@@ -9345,6 +9345,9 @@ mod stale_answer_tests {
 
     #[test]
     fn a_late_profile_card_is_dropped_and_each_says_whom_it_is_for() {
+        let _turn = super::helper_tests::PROFILE_CARD_TESTS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         // Person A's card was asked for, then B's.
         let a = PROFILE_CARD_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
         let b = PROFILE_CARD_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;

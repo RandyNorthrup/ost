@@ -214,25 +214,30 @@ fn short_errors_are_one_line() {
     assert_eq!(short_error(&anyhow::anyhow!("")), "");
 }
 
+/// Held by the tests that move the process-wide profile card generation,
+/// so one test's request doesn't make another's answer stale.
+pub(super) static PROFILE_CARD_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// The profile card answer is tagged with whom it is for, an error or a
 /// non-object answer keeps the id, and a stale answer is dropped.
 #[test]
 fn profile_card_answers_are_for_the_newest_request() {
-    PROFILE_CARD_GENERATION.store(7, Ordering::SeqCst);
+    let _turn = PROFILE_CARD_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let g = PROFILE_CARD_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     assert_eq!(
-        profile_card_answer(Ok(json!({"name": "A"})), "oid-a", "8:orgid:a", 7),
+        profile_card_answer(Ok(json!({"name": "A"})), "oid-a", "8:orgid:a", g),
         Some(json!({"name": "A", "for": "8:orgid:a"}))
     );
     assert_eq!(
-        profile_card_answer(Ok(json!(null)), "oid-a", "8:orgid:a", 7),
+        profile_card_answer(Ok(json!(null)), "oid-a", "8:orgid:a", g),
         Some(json!({"id": "oid-a", "for": "8:orgid:a"}))
     );
     assert_eq!(
-        profile_card_answer(Err("Not found".into()), "oid-b", "8:orgid:b", 7),
+        profile_card_answer(Err("Not found".into()), "oid-b", "8:orgid:b", g),
         Some(json!({"id": "oid-b", "error": "Not found", "for": "8:orgid:b"}))
     );
     assert_eq!(
-        profile_card_answer(Ok(json!({"name": "A"})), "oid-a", "a", 6),
+        profile_card_answer(Ok(json!({"name": "A"})), "oid-a", "a", g - 1),
         None
     );
 }
