@@ -110,3 +110,54 @@ The files left out hold 31,488 of the 193,019 measured lines (16%), of
 which `backend_qobject.rs` is 23,005. Quote the two figures together, as in
 the table: line coverage is 87.92% of the code that can run in CI and
 75.27% of all of it (main's run 47500796279).
+
+## QML
+
+**No QML coverage figure is quoted: the one FLOSS tool can't measure
+OST's QML reliably.** The figures above are the Rust code's only; the QML
+(desktop/qml, 362 files, 171,801 lines) is tested by CI's JavaScript tests
+of the logic it imports (desktop/tests) and by the app's own checks, but its
+line coverage isn't known.
+
+### What was tried (TASK-0553, 2026-12-05)
+
+[qoverage](https://github.com/SanderVocke/qoverage) 0.1.14 (GPL-3.0,
+"pre-alpha", line coverage only) is the only maintained FLOSS QML coverage
+tool. It rewrites each QML file through Qt's `qmldom` so that object
+creation, binding evaluation and JavaScript blocks report to a tracker, and
+the app prints the counts when its QML singleton is destroyed. The run used
+a test-harness build of ost-desktop, which loads QML from a folder
+(`OST_QML_DIR`), on linuxlt (Ubuntu 26.04, Qt 6.10), against CI's two QML
+checks: the startup guard (`tools/perf/ci_guard.sh`'s run: start, no
+account, the sign-in page) and the video tile test (`--video-item-test`).
+
+What happened, file by file:
+
+| Step | Result on desktop/qml |
+|------|-----------------------|
+| Instrument, as released | 68 of 362 files skipped ("Failed to parse"): 102,222 lines (59%), Main.qml among them. qmldom's AST dump doesn't escape string literals and regular expressions (QTBUG-116618), and qoverage's workaround covers only some cases: a regex with `<`, `>` or `&`, a string ending in `\"`, a multi-line string, a control character, a template literal or a quoted property name breaks it. |
+| Instrument, with a stricter escape of those values (a local patch, not upstream) | All 362 files instrumented (2 minutes; 21 minutes as released, which also stalls for minutes when it searches for qmldom without `--qmldom`). |
+| Load the instrumented QML | 19 instrumented files are no longer valid QML: 62,484 lines (36%), among them Main.qml, CallWindow.qml, Conversation.qml, SettingsView.qml, MeetingForm.qml and HarnessTimers.qml. The rewrite breaks arrow functions with expression bodies inside other expressions (`[() => openCalendar(), null]`); OST's QML has 7,464 of those. With Main.qml broken the app doesn't start at all. |
+| Run CI's checks with those 19 files left uninstrumented | Both pass. Startup to the first frame takes 49.6 s, against 14.9 s for the same QML uninstrumented from a folder and 1.4 s compiled in (same build, linuxlt idle): every constant binding (`width: 600`) becomes a JavaScript block that reports to the tracker, so the QML measured doesn't run as the shipped, compiled QML does. |
+| The figure | 5,711 of the 67,405 lines qoverage tracks in the other 343 files ran (8.47%); 134 of those files ran at all. The 19 broken files can't be measured, and signal handlers written as arrow functions (`onPicked: i => …`, 1,536 in OST's QML) aren't tracked in any file. |
+
+So the only number it gives covers 64% of the QML, counts declarations as
+covered when objects are created, misses handler bodies, and changes how
+the measured QML runs. It doesn't support a whole-project figure, and
+OpenSSF's `test_most` stays unmet: CI's automated runs exercise little of
+the QML beyond start-up (the harness's other checks need a signed-in test
+account, so they run on the test machines, not in CI).
+
+The other options weren't tried. igouss/qmlcoverage is a prototype
+superseded by igouss/qtdeclarative-coverage, a fork of Qt's qtdeclarative
+that adds a coverage debug service (QTBUG-151755, last changed 2026-11):
+using it means building a patched Qt for CI, so it's a path for later if
+the service lands in Qt itself. mutaphysis/qml-tools last changed in
+January 2023 and uses Qt's private APIs.
+
+To repeat the trial: `pip install qoverage`; copy desktop/qml; `qoverage
+instrument --qmldom <its bundled qmldom> --in-place --glob './**/*.qml'` in
+the copy; run a test-harness ost-desktop with `OST_QML_DIR=<copy>`,
+`QML_IMPORT_PATH=$(qoverage --importpath)`, `QT_QPA_PLATFORM=offscreen` and
+CI's arguments; then `qoverage collect --files-path <copy> --input <log>
+--report report.xml`. qmlformat finds the files the instrumentation broke.
