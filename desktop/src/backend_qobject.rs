@@ -1120,13 +1120,15 @@ impl qobject::Backend {
                 }
                 return;
             };
+            // A replacement is answered as muted as the call it replaced.
+            let muted = std::mem::take(&mut slot.replacement_muted);
             drop(slot);
             // The meeting's roster from the attach (a room invited into a
             // meeting: what is presented there already).
             let initial_roster = call.initial_roster_event();
             let result = async {
                 let auth = CallAuth::load().await?;
-                auth.answer(call, with_video, true).await
+                auth.answer(call, with_video, !muted).await
             }
             .await;
             match result {
@@ -1218,7 +1220,7 @@ impl qobject::Backend {
                         this.as_mut().set_call_e2ee(e2ee);
                         this.as_mut()
                             .set_call_e2ee_numbers(QString::from(e2ee_numbers.as_str()));
-                        this.as_mut().set_call_muted(false);
+                        this.as_mut().set_call_muted(muted);
                         this.as_mut().set_call_state(QString::from("connected"));
                     });
                 }

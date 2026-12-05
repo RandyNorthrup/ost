@@ -30,6 +30,9 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 - Open in desktop app (TASK-0564) checks the type of the file it actually
   downloads, not the name the message showed, before handing it to the
   desktop's app.
+- Calls (TASK-0570): a call you're transferred to, or a call that
+  replaces yours, keeps your mute; the microphone no longer comes on while
+  the window shows Muted.
 - Reproducible builds (TASK-0527): the Ubuntu .debs, the AppImage and the
   tarball build bit-for-bit the same from the same source, wherever and
   whenever they're built (`SOURCE_DATE_EPOCH` from the tagged commit, no
