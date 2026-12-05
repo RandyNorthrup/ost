@@ -796,6 +796,21 @@ pub fn mark_server_muted(roster: &mut [Participant], ids: &[String]) -> bool {
     changed
 }
 
+/// Whom a participant list asked for as the call started (getAllParticipants)
+/// adds to the roster once its answer comes: those the roster doesn't have,
+/// except anyone a live roster update named since it was asked for. The
+/// list is older than those updates: someone who left meanwhile stays gone,
+/// and someone they added or changed is already as they say.
+pub fn list_additions(
+    roster: &[Participant],
+    named_since: &std::collections::HashSet<String>,
+    list: Vec<Participant>,
+) -> Vec<Participant> {
+    list.into_iter()
+        .filter(|p| !roster.iter().any(|r| r.id == p.id) && !named_since.contains(&p.id))
+        .collect()
+}
+
 /// Apply a delta to a roster kept in join order.
 pub fn apply(roster: &mut Vec<Participant>, delta: Vec<Participant>) {
     for mut p in delta {
@@ -899,6 +914,39 @@ mod tests {
     }
 
     use super::*;
+
+    /// TASK-0497: the participant list is asked for once the call shows,
+    /// and live roster updates can land before its answer.
+    #[test]
+    fn an_older_participant_list_does_not_undo_live_updates() {
+        let people = |ids: &[(&str, &str)]| {
+            let ev = serde_json::json!({"callAgentPath": "conversation/rosterUpdate/", "body": {"participants":
+                ids.iter().map(|(id, state)| (id.to_string(), serde_json::json!({"state": state, "details": {"displayName": id}})))
+                    .collect::<serde_json::Map<_, _>>()
+            }});
+            roster_delta(&ev.to_string()).unwrap()
+        };
+        // Ann was in the join's roster; Bo and Cy were in the meeting when
+        // the list was asked for; Bo left before its answer came.
+        let mut roster = people(&[("8:orgid:ann", "active")]);
+        let mut named_since = std::collections::HashSet::new();
+        let left = people(&[("8:orgid:bo", "inactive")]);
+        named_since.extend(left.iter().map(|p| p.id.clone()));
+        apply(&mut roster, left);
+        let list = people(&[
+            ("8:orgid:ann", "active"),
+            ("8:orgid:bo", "active"),
+            ("8:orgid:cy", "active"),
+        ]);
+        let added = list_additions(&roster, &named_since, list.clone());
+        assert_eq!(
+            added.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
+            vec!["8:orgid:cy"]
+        );
+        // Without live updates, everyone the roster lacks.
+        let none = std::collections::HashSet::new();
+        assert_eq!(list_additions(&roster, &none, list).len(), 2);
+    }
 
     #[test]
     fn the_town_hall_composition_bot_is_hidden() {
