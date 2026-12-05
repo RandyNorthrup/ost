@@ -58,15 +58,6 @@ fn content_of<'a>(
         .map(|c| (c, false))
 }
 
-/// The queue of the meeting `call_id`, shown or held for a waiting call.
-fn meeting_queue(slot: &CallSlot, call_id: &str) -> Option<OpQueue> {
-    slot.outgoing
-        .iter()
-        .chain(slot.waiting_held.as_ref().and_then(|h| h.outgoing()))
-        .find(|c| c.call_id() == call_id)
-        .map(|c| c.queue().clone())
-}
-
 impl qobject::Backend {
     pub(crate) fn show_content(mut self: Pin<&mut Self>) {
         let c = &self.rust().content;
