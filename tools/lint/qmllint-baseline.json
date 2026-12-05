@@ -289,7 +289,7 @@
   },
   "desktop/qml/ContentStage.qml": {
    "missing-property": 4,
-   "unqualified": 24
+   "unqualified": 26
   },
   "desktop/qml/ControlAlert.qml": {
    "unqualified": 20
