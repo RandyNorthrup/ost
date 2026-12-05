@@ -135,6 +135,35 @@ linuxdeploy-x86_64.AppImage --appdir AppDir "$@" \
 # Qt Design Studio's metadata for the Controls styles isn't used at run time.
 rm -rf AppDir/usr/qml/QtQuick/Controls/designer
 
+# What the Qt plugin deploys but OST never loads (TASK-0550):
+#   - QtTest and Qt Quick Test: only the test harness's QML imports them, and
+#     release builds don't compile that QML in (desktop/build.rs);
+#   - the Material, Universal and Imagine Controls styles: OST's QML uses
+#     Basic, and QtQuick.Controls falls back to Fusion on Linux (the other
+#     styles are optional imports, picked only by QT_QUICK_CONTROLS_STYLE);
+#   - QML modules nothing imports: Particles, LocalStorage (and Qt SQL),
+#     XmlListModel, VectorImage, Shapes' Design Studio helpers;
+#   - the NMEA position plugin (serial GPS receivers; Qt Serial Port);
+#   - Chromium's DevTools front end: release builds turn the remote
+#     debugging port off (desktop/src/main.rs), and nothing opens DevTools.
+# A check below fails the build if anything left still links to them.
+UNUSED_QML="QtTest QtQuick/Particles QtQuick/LocalStorage QtQml/XmlListModel QtQuick/VectorImage QtQuick/Shapes/DesignHelpers QtQuick/Controls/Material QtQuick/Controls/Universal QtQuick/Controls/Imagine"
+UNUSED_LIBS="libQt6Test libQt6QuickTest libQt6QuickParticles libQt6QmlLocalStorage libQt6Sql libQt6QmlXmlListModel libQt6QuickVectorImage libQt6QuickVectorImageGenerator libQt6QuickVectorImageHelpers libQt6QuickShapesDesignHelpers libQt6QuickControls2Material libQt6QuickControls2MaterialStyleImpl libQt6QuickControls2Universal libQt6QuickControls2UniversalStyleImpl libQt6QuickControls2Imagine libQt6QuickControls2ImagineStyleImpl libQt6SerialPort"
+for m in $UNUSED_QML; do rm -rf "AppDir/usr/qml/$m"; done
+for l in $UNUSED_LIBS; do rm -f AppDir/usr/lib/"$l".so*; done
+rm -f AppDir/usr/plugins/position/libqtposition_nmea.so AppDir/usr/resources/qtwebengine_devtools_resources.pak
+missing=$(find AppDir -type f \( -name '*.so*' -o -path '*/usr/bin/*' \) -exec sh -c '
+  for f; do
+    readelf -d "$f" 2>/dev/null | sed -n "s/.*(NEEDED).*\[\(.*\)\]/\1/p" | while read -r n; do
+      for l in $0; do case "$n" in "$l".so*) echo "$f needs $n" ;; esac; done
+    done
+  done' "$UNUSED_LIBS" {} +)
+if [ -n "$missing" ]; then
+  echo "error: a removed library is still needed:" >&2
+  echo "$missing" >&2
+  exit 1
+fi
+
 # Whatever a plugin's own deployment brought in from the excluded set goes.
 # shellcheck disable=SC2086  # each entry is a glob (libGL*.so*), expanded on purpose
 for e in $EXCLUDES; do rm -f AppDir/usr/lib/$e; done
@@ -172,5 +201,12 @@ chmod 755 AppDir/AppRun
 # mksquashfs sorts the entries and dates the image by SOURCE_DATE_EPOCH.
 chmod -R u+rwX,go+rX,go-w AppDir
 find AppDir -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
-ARCH=x86_64 VERSION="$V" appimagetool-x86_64.AppImage --no-appstream --runtime-file "$T/runtime-x86_64" AppDir "$OUT"
+# The strongest compression the runtime reads: it supports only zlib and
+# zstd (not xz), so zstd at its top level with squashfs's largest blocks
+# (1 MiB; appimagetool's defaults are level 15 and 128 KiB). About 8% smaller
+# than the defaults, and it reads back as fast (TASK-0550).
+ARCH=x86_64 VERSION="$V" appimagetool-x86_64.AppImage --no-appstream --runtime-file "$T/runtime-x86_64" \
+  --comp zstd --mksquashfs-opt -b --mksquashfs-opt 1M \
+  --mksquashfs-opt -Xcompression-level --mksquashfs-opt 22 \
+  AppDir "$OUT"
 ls -la "$OUT"
