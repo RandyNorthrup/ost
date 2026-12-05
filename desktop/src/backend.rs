@@ -7716,13 +7716,8 @@ enum Placement {
 
 /// Hold (or resume) the call: the answered call, else the placed one (Hold,
 /// or the first call while a consult or a waiting call goes on), in its
-/// queue without holding the slot.
-async fn set_first_held(held: bool) -> anyhow::Result<()> {
-    set_first_held_in(None, held).await
-}
-
-/// [`set_first_held`] on the call `expected` only (the one a click was
-/// for), if it's still the call shown.
+/// queue without holding the slot; only the call `expected` (the one a
+/// click or a switch was for, None: any), if it's still the call shown.
 async fn set_first_held_in(expected: Option<&str>, held: bool) -> anyhow::Result<()> {
     let auth = answered_call_auth().await;
     media_op(|slot, queue| {
@@ -7755,10 +7750,13 @@ fn publish_consult(qt: &cxx_qt::CxxQtThread<qobject::Backend>, slot: &CallSlot) 
 
 /// The consult call is over (they hung up or didn't answer, or you ended
 /// it): back to the held call, as Teams' Resume.
-/// Returns whether the first call is to be resumed: the caller does that
-/// with [`resume_first`] once it has let the slot go.
+/// Returns the first call to be resumed (its id), if it is: the caller
+/// does that with [`resume_first`] once it has let the slot go.
 #[must_use]
-fn consult_ended(qt: &cxx_qt::CxxQtThread<qobject::Backend>, slot: &mut CallSlot) -> bool {
+fn consult_ended(
+    qt: &cxx_qt::CxxQtThread<qobject::Backend>,
+    slot: &mut CallSlot,
+) -> Option<String> {
     use teams_cli::calling::consult::{Action, Event};
     let (next, action) = slot.consult_state.step(Event::ConsultEnded);
     slot.consult_state = next;
@@ -7768,15 +7766,48 @@ fn consult_ended(qt: &cxx_qt::CxxQtThread<qobject::Backend>, slot: &mut CallSlot
         slot.consult = None;
     }
     publish_consult(qt, slot);
-    resume
+    if !resume {
+        return None;
+    }
+    MediaCall::of(slot).and_then(|c| media_call_id(&c))
 }
 
-/// Take the first call off hold after its consult ended.
-async fn resume_first(qt: &cxx_qt::CxxQtThread<qobject::Backend>) {
-    if let Err(e) = set_first_held(false).await {
-        tracing::warn!("resume after consult: {}", short_error(&e));
+/// Take the first call (`first`, the one held for the consult) off hold
+/// after its consult ended: only that call, only while it's still the one
+/// shown and no other consult holds it again (a token refresh may be
+/// awaited first).
+async fn resume_first(qt: &cxx_qt::CxxQtThread<qobject::Backend>, first: &str) {
+    use teams_cli::calling::consult::Consult;
+    let auth = answered_call_auth().await;
+    let resumed = media_op(|slot, queue| {
+        if !matches!(slot.consult_state, Consult::Idle) {
+            return None;
+        }
+        Some(
+            match shown_media(slot, queue).filter(|c| is_expected(c, Some(first)))? {
+                MediaCall::Answered(call) => MediaOp::Answered(match loaded_auth(&auth) {
+                    Ok(auth) => call.hold_op(auth, false),
+                    Err(e) => Op::fail(e),
+                }),
+                MediaCall::Placed(call) => MediaOp::Placed(call.hold_op(false)),
+            },
+        )
+    })
+    .await;
+    match resumed {
+        None => {
+            tracing::info!("resume after consult: the call changed or another consult began");
+            return;
+        }
+        Some(Err(e)) => tracing::warn!("resume after consult: {}", short_error(&e)),
+        Some(Ok(())) => {}
     }
-    let _ = qt.queue(|mut this| this.as_mut().set_call_held(false));
+    let first = first.to_string();
+    let _ = qt.queue(move |mut this| {
+        if shown_call_id(this.rust()).as_deref() == Some(first.as_str()) {
+            this.as_mut().set_call_held(false);
+        }
+    });
 }
 
 /// Whether Teams would offer you Park Call in this call (your park policy
@@ -12729,8 +12760,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                 tracing::info!("the consult call ended");
                 let resume = consult_ended(qt, &mut slot);
                 drop(slot);
-                if resume {
-                    resume_first(qt).await;
+                if let Some(first) = resume {
+                    resume_first(qt, &first).await;
                 }
             }
             return;

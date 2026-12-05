@@ -7449,17 +7449,16 @@ impl qobject::Backend {
                         ours,
                         "consult: the first call isn't held for it; not placed"
                     );
-                    let resume = ours && {
+                    let resume = if ours {
                         slot.cancel_consult = None;
                         consult_ended(&qt, &mut slot)
+                    } else {
+                        None
                     };
                     drop(slot);
                     // Back off hold only on the call that was held for it.
-                    if resume
-                        && same
-                        && let Err(e) = set_first_held_in(Some(&first), false).await
-                    {
-                        tracing::warn!("consult: resume: {}", short_error(&e));
+                    if resume.is_some() && same {
+                        resume_first(&qt, &first).await;
                     }
                     if ours {
                         let why = match &held {
@@ -7506,8 +7505,8 @@ impl qobject::Backend {
                     let msg = tr("Consult: %1").replace("%1", &short_error(&e));
                     let resume = consult_ended(&qt, &mut slot);
                     drop(slot);
-                    if resume {
-                        resume_first(&qt).await;
+                    if let Some(first) = resume {
+                        resume_first(&qt, &first).await;
                     }
                     let _ = qt.queue(move |mut this| {
                         this.as_mut().set_status_text(QString::from(msg.as_str()))
@@ -7565,11 +7564,11 @@ impl qobject::Backend {
                     consult_ended(&qt, &mut slot)
                 } else {
                     publish_consult(&qt, &slot);
-                    false
+                    None
                 };
                 drop(slot);
-                if resume {
-                    resume_first(&qt).await;
+                if let Some(first) = resume {
+                    resume_first(&qt, &first).await;
                 }
                 let msg = tr("Transfer failed");
                 let _ = qt.queue(move |mut this| {
@@ -7949,8 +7948,8 @@ impl qobject::Backend {
             let call = slot.consult.take();
             let resume = consult_ended(&qt, &mut slot);
             drop(slot);
-            if resume {
-                resume_first(&qt).await;
+            if let Some(first) = resume {
+                resume_first(&qt, &first).await;
             }
             if let Some(call) = call {
                 tracing::info!("consult call ended");
