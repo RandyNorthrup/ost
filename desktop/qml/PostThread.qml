@@ -647,6 +647,8 @@ Item {
         Accessible.name: win.deeplinkBanner
     }
     function deeplinkBarForTest() { return deeplinkBar }
+    /// A reply's row (its slot's reply item), for the harness to hover.
+    function replyRowForTest(i) { const s = replyRepeater.itemAt(i); return s ? s.repForTest : null }
     /// The harness's look at the view: header, card, deep link, replies.
     function stateForTest() {
         return { channel: win.channelName, title: win.headerTitle, goToChannel: win.inPane, wide: win.wide,
@@ -845,17 +847,26 @@ Item {
                         onLoaded: item.message = postItem.m
                     }
                     HoverHandler { id: postHover }
-                    HoverBar {
+                    // (Made the first time it's wanted, then kept: most posts
+                    // are never hovered, as Conversation's bars.)
+                    Loader {
                         id: postBar
-                        visible: !!postItem.m && !postItem.m.deleted && !postItem.editing && !win.selecting
-                            && (postHover.hovered || postBar.hovered || thost.menuOpenFor(postItem.m.id, "post"))
-                        host: thost
-                        message: postItem.m || ({})
-                        context: "post"
-                        acts: postItem.m && postItem.m.mine
-                            ? [{ key: "edit", icon: "edit-20", tip: qsTr("Edit") }]
-                            : [{ key: "reply", icon: "quote-reply-20", tip: qsTr("Reply with quote") }]
-                        x: HoverPlace.barX(0, card.width - 10, width, card.width); y: 11; z: 5
+                        readonly property bool hovered: !!item && item.hovered
+                        readonly property bool wanted: !!postItem.m && !postItem.m.deleted && !postItem.editing && !win.selecting
+                            && (postHover.hovered || hovered || thost.menuOpenFor(postItem.m.id, "post"))
+                        property bool made: false
+                        onWantedChanged: if (wanted) made = true
+                        active: made || wanted
+                        x: item ? HoverPlace.barX(0, card.width - 10, item.width, card.width) : 0; y: 11; z: 5
+                        sourceComponent: HoverBar {
+                            visible: postBar.wanted
+                            host: thost
+                            message: postItem.m || ({})
+                            context: "post"
+                            acts: postItem.m && postItem.m.mine
+                                ? [{ key: "edit", icon: "edit-20", tip: qsTr("Edit") }]
+                                : [{ key: "reply", icon: "quote-reply-20", tip: qsTr("Reply with quote") }]
+                        }
                     }
                     TapHandler {
                         acceptedButtons: Qt.RightButton
@@ -1120,19 +1131,27 @@ Item {
                             onLoaded: item.message = rep.modelData
                         }
                         HoverHandler { id: repHover }
-                        HoverBar {
+                        // (Made the first time it's wanted, then kept.)
+                        Loader {
                             id: repBar
-                            visible: !rep.modelData.deleted && !rep.editing && !rep.callRow && !win.selecting
-                                && (repHover.hovered || repBar.hovered || thost.menuOpenFor(rep.modelData.id, "reply"))
-                            host: thost
-                            message: rep.modelData
-                            context: "reply"
-                            acts: rep.modelData.mine
-                                ? [{ key: "edit", icon: "edit-20", tip: qsTr("Edit") }]
-                                : [{ key: "reply", icon: "quote-reply-20", tip: qsTr("Reply with quote") }]
+                            readonly property bool hovered: !!item && item.hovered
+                            readonly property bool wanted: !rep.modelData.deleted && !rep.editing && !rep.callRow && !win.selecting
+                                && (repHover.hovered || hovered || thost.menuOpenFor(rep.modelData.id, "reply"))
+                            property bool made: false
+                            onWantedChanged: if (wanted) made = true
+                            active: made || wanted
                             // Flush with the card's end, 28 above the reply
                             // (its bottom 4 into it), as measured.
-                            x: HoverPlace.barX(0, rep.width, width, rep.width); y: -28; z: 5
+                            x: item ? HoverPlace.barX(0, rep.width, item.width, rep.width) : 0; y: -28; z: 5
+                            sourceComponent: HoverBar {
+                                visible: repBar.wanted
+                                host: thost
+                                message: rep.modelData
+                                context: "reply"
+                                acts: rep.modelData.mine
+                                    ? [{ key: "edit", icon: "edit-20", tip: qsTr("Edit") }]
+                                    : [{ key: "reply", icon: "quote-reply-20", tip: qsTr("Reply with quote") }]
+                            }
                         }
                         TapHandler {
                             acceptedButtons: Qt.RightButton

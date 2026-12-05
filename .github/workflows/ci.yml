@@ -333,7 +333,7 @@ jobs:
           grep -rqs --include='*.qrc' 'qml/Main.qml' $out/ost-desktop-*/out \
             || { echo "::error::found no QML module resource list to check"; exit 1; }
           if grep -rls --include='*.qrc' -e 'HarnessScript.qml' -e 'HarnessTimers.qml' -e 'KeysTest.qml' -e 'KbDialogTest.qml' \
-               -e 'MenuKeysTest.qml' -e 'FlyoutsTest.qml' -e 'QuickViewsTest.qml' -e 'OpenPerfTest.qml' -e 'VideoItemTest.qml' $out/ost-desktop-*/out; then
+               -e 'MenuKeysTest.qml' -e 'ThreadOpenTest.qml' -e 'FlyoutsTest.qml' -e 'QuickViewsTest.qml' -e 'OpenPerfTest.qml' -e 'VideoItemTest.qml' $out/ost-desktop-*/out; then
             echo "::error::a release build compiled the test harness's QML"; exit 1
           fi
           if grep -qa 'ost-harness-script' target/release/ost-desktop; then
