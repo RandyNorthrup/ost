@@ -6601,6 +6601,11 @@ impl qobject::Backend {
         let device = camera_device();
         let qt = self.qt_thread();
         let generation = call_generation();
+        // Camera turns overlap now (no lock is held while one is out): only
+        // the latest one changes the window, or undoes a failed start.
+        static CAMERA_TURNS: AtomicU64 = AtomicU64::new(0);
+        let turn = CAMERA_TURNS.fetch_add(1, Ordering::SeqCst) + 1;
+        let latest = move || CAMERA_TURNS.load(Ordering::SeqCst) == turn;
         runtime().spawn(async move {
             /// What follows once the call slot is let go.
             enum Next {
@@ -6643,6 +6648,7 @@ impl qobject::Backend {
                     Ok(()) => Ok(Some(on)),
                     Err(e) => {
                         if on
+                            && latest()
                             && let Some(mut call) =
                                 media_by_queue(&mut *call_slot().lock().await, &queue)
                         {
@@ -6662,7 +6668,7 @@ impl qobject::Backend {
             };
             let _ = qt.queue(move |mut this| match result {
                 // Shown only for the call it was asked in.
-                _ if call_generation() != generation => {}
+                _ if call_generation() != generation || !latest() => {}
                 Ok(Some(c)) => this.as_mut().show_call_camera(c),
                 Ok(None) => {}
                 Err(e) => {
