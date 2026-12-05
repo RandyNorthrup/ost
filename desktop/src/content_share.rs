@@ -1014,18 +1014,19 @@ async fn start_content(
         }
         other => anyhow::bail!("Can't present {other}"),
     };
-    // In the call's queue, sent without the call slot.
-    let correlation =
-        outgoing_op(|call| call.start_content_sharing_op(content, &subject, state.as_deref()))
-            .await
-            .context("Not in a meeting")??;
-    let s = call_slot()
-        .lock()
-        .await
-        .outgoing
-        .as_ref()
-        .and_then(|call| call.my_content().cloned())
-        .filter(|m| m.correlation_id == correlation)
-        .context("The session didn't start")?;
+    // In the call's queue, sent without the call slot; the session is read
+    // off the meeting the reply was applied to (held for a waiting call by
+    // then, it may be).
+    let s = outgoing_op(|call| {
+        call.start_content_sharing_op(content, &subject, state.as_deref())
+            .then_on_call(|call, correlation| {
+                call.my_content()
+                    .filter(|m| m.correlation_id == correlation)
+                    .cloned()
+                    .context("The session didn't start")
+            })
+    })
+    .await
+    .context("Not in a meeting")??;
     Ok((s, board))
 }
