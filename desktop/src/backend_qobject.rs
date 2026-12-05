@@ -4969,7 +4969,6 @@ impl qobject::Backend {
                 |s| s.outgoing.as_mut(),
                 OutgoingCall::queue,
                 outgoing_by_queue,
-                PrepareOn::Asked,
                 |call: &mut OutgoingCall| {
                     let e = call.event();
                     // Teams: no-op once live, ended or already changing.
