@@ -1,11 +1,11 @@
 ---
 id: TASK-0564
 title: 'Q25 audit: Open in desktop app checks the downloaded file''s own type'
-status: In Progress
+status: Done
 assignee:
   - '@claude-q25'
 created_date: '2026-12-05T22:46:00Z'
-updated_date: '2026-12-05T23:04:00Z'
+updated_date: '2026-12-05T23:43:00Z'
 labels:
   - security
 dependencies: []
@@ -20,8 +20,8 @@ Hardening from the Q25 pre-0.5.0 security re-audit: Open in desktop app (Setting
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Open in desktop app hands a file to the desktop only when the downloaded item's own name is an Office file OST may open locally (link_gate::previewable_locally); otherwise it opens the file on the web or refuses
-- [ ] #2 A test fails without the change
+- [x] #1 Open in desktop app hands a file to the desktop only when the downloaded item's own name is an Office file OST may open locally (link_gate::previewable_locally); otherwise it opens the file on the web or refuses
+- [x] #2 A test fails without the change
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -45,3 +45,14 @@ Changes:
 
 Tests: drive_net_tests open_in_app_decides_on_the_name_the_copy_gets (refused before any download, a path in the name, an Office file still copied); backend_helper_tests open_in_desktop_app_takes_office_files_only.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Open in desktop app decides on the file it really downloads.
+
+- api::drive::local_copy_if(client, item, kind_ok) checks the exact file name the copy gets before anything is downloaded; local_copy is it with no restriction.
+- open_file uses it with desktop_office_file (an Office extension on link_gate::previewable_locally's allowlist); any other file shows the existing "didn't open" toast.
+
+Tests: drive_net_tests::open_in_app_decides_on_the_name_the_copy_gets (no download for a refused name, a path in the name, an Office file still copied); backend_helper_tests::open_in_desktop_app_takes_office_files_only.
+<!-- SECTION:FINAL_SUMMARY:END -->
