@@ -6,10 +6,33 @@
   "search_people": "ost te",
   "search_messages": "perf",
   "switch_team": "OST Test Team",
+  "chats20": [
+    "19:4287e791-1b98-4963-8b94-281c50472683_9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5@unq.gbl.spaces",
+    "19:ef213c7c46cf4036b11608300e96fee4@thread.v2",
+    "19:15bade1a5950460aaec5301805ac44a0@thread.v2",
+    "19:9b29e808de5f42a9b1325a841020517d@thread.v2",
+    "19:c919d5abe8aa43578990fa67bbed4fe1@thread.v2",
+    "19:cdcf1e87aa414137bfe794da6c76f031@thread.v2",
+    "19:d90803ea01374df5967b450e95ebdf30@thread.v2",
+    "19:cc2b784fb409448ba1c00a15c3990ad0@thread.v2",
+    "19:6e30eaddf8b44deba2eedb7b4edcacb4@thread.v2",
+    "19:5909192a523e478c8270bbdf73fb38a7@thread.v2",
+    "19:82e93707909b432ab10df5c6d94c207a@thread.v2",
+    "19:4c60d2c38af4401ca225fafa7388ff35@thread.v2",
+    "19:66e33f0a278d4ad9b7d4e13c034969d4@thread.v2",
+    "19:a1a9b0b6d0364611957e273ea04a2c48@thread.v2",
+    "19:d8bf00cf887d40f09cf7cd240a92b028@thread.v2",
+    "19:5a8d76f45f15445b8c409a1629215153@thread.v2",
+    "19:28db9912fc1646609d80f6e0b0a7b43b@thread.v2",
+    "19:44a1fc408c1d481bbffa870abf6d980b@thread.v2",
+    "19:ce5228b42df04313af356e0677b726b6@thread.v2",
+    "19:be1922290c9242bf939929e514af5ac3@thread.v2"
+  ],
   "_notes": {
     "meeting": "Schedule 'OST perf meeting' as ost-test1 (no invitees) for the day of the run, put its join link here (not in git), and delete it afterwards (--perf-suite=unmeeting).",
     "group_chat": "members ost-test1 and OST Test 2 (plus the Workflows bot's posts); the busiest group chat with only test accounts. receive_latency pings go here.",
     "channel": "team 'OST Test Team', classic post layout; the post with 'Open 11 replies from OST Test 3 and you' is the thread used for open_thread",
-    "switch_team": "switch_teams: the team chosen in Teams and channels (collapsed first) until its channels are shown"
+    "switch_team": "switch_teams: the team chosen in Teams and channels (collapsed first) until its channels are shown",
+    "chats20": "ram_20chats_mb: the 20 chats both clients open, by id: the 1:1 with OST Test 2, OST group test and 'OST perf chat 1'..'18' (group chats with OST Test 2 and OST Test 3 made by --suite seedchats, one message each). Not the 1:1 with OST Test 3: it's Teams' neutral chat (teams_cdp.mjs), open before the first."
   }
 }

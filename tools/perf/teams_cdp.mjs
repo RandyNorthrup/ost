@@ -648,7 +648,7 @@ async function main() {
     // targets.json chats20: the 20 chats both clients open, by id (each with messages, only test
     // accounts in it; OST's chats20 step opens the same ones). Without it, the rows in list order.
     const ids = Array.isArray(T.chats20) ? T.chats20 : null;
-    const rowOf = id => `__ost.qa('[role=treeitem][data-item-type=chat]').find(e => (e.getAttribute('aria-labelledby') || '').split(/\s+/).includes('title-chat-list-item_' + ${J(id)}))`;
+    const rowOf = id => `__ost.qa('[role=treeitem][data-item-type=chat]').find(e => (e.getAttribute('aria-labelledby') || '').split(' ').includes('title-chat-list-item_' + ${J(id)}))`;
     const rows = `__ost.qa('[role=treeitem][data-item-type=chat]')`;
     const total = ids ? ids.length : await ev(c, `${rows}.length`);
     // A chat counts once its messages are shown (new message nodes within 15 s);
