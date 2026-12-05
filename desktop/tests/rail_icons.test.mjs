@@ -19,7 +19,7 @@ function railGlyphs() {
     const glyphs = RAIL.match(/readonly property var glyphs: \(\{([\s\S]*?)\}\)/);
     assert.ok(glyphs, "AppRail.qml has a glyphs map");
     for (const m of glyphs[1].matchAll(/:\s*"([a-z0-9-]+)"/g)) names.add(m[1]);
-    const extra = RAIL.match(/readonly property var extraApps: \[([\s\S]*?)\n    \]/);
+    const extra = RAIL.match(/readonly property var extraApps: \[([\s\S]*?)\n {4}\]/);
     assert.ok(extra, "AppRail.qml has an extraApps list");
     for (const m of extra[1].matchAll(/icon:\s*"([a-z0-9-]+)"/g)) names.add(m[1]);
     return [...names];
