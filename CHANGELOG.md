@@ -81,6 +81,13 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ### Changed
 
+- A smaller AppImage (TASK-0550): 245 MB, down from 277 MB, so it's now
+  smaller than Teams desktop's 274 MB installer. It leaves out the Qt parts
+  OST never loads: QtTest, the Material, Universal and Imagine control
+  styles, five unused QML modules, the serial GPS position plugin and
+  Chromium's DevTools front end. It's also compressed harder (zstd level
+  22, 1 MiB blocks) and starts as quickly. The tarball shrinks the same
+  way.
 - Less memory at idle (TASK-0492). A start no longer runs Qt WebEngine: a
   browser sign-in's tokens are renewed over HTTPS with its refresh token,
   as Teams on the web does, and the web view only signs in again silently
