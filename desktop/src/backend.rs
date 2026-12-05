@@ -7079,19 +7079,26 @@ async fn outgoing_op<T: 'static>(
     .await
 }
 
-/// [`outgoing_op`] only while the placed call is still `call_id`: the next
-/// step of something begun in that meeting (None once it isn't).
+/// A queued operation on the meeting `call_id` only (the next step of
+/// something begun in it, or what the window shows done already), prepared
+/// in its queue wherever it is by its turn: shown, or held for a waiting
+/// call taken meanwhile. Never another meeting shown in its place; None
+/// once it's gone.
 async fn outgoing_op_in<T: 'static>(
     call_id: &str,
     prepare: impl FnOnce(&mut OutgoingCall) -> Op<OutgoingCall, T>,
 ) -> Option<anyhow::Result<T>> {
-    queued_op(
-        |s| s.outgoing.as_mut(),
-        OutgoingCall::queue,
-        outgoing_by_queue,
-        |call| (call.call_id() == call_id).then(|| prepare(call)),
-    )
-    .await
+    let queue = meeting_queue(&*call_slot().lock().await, call_id)?;
+    queued_op_on(&queue, outgoing_by_queue, prepare).await
+}
+
+/// The queue of the meeting `call_id`, shown or held for a waiting call.
+fn meeting_queue(slot: &CallSlot, call_id: &str) -> Option<OpQueue> {
+    slot.outgoing
+        .iter()
+        .chain(slot.waiting_held.as_ref().and_then(|h| h.outgoing()))
+        .find(|c| c.call_id() == call_id)
+        .map(|c| c.queue().clone())
 }
 
 /// The ids of this app's calls that the Qt thread reads (the other-device
