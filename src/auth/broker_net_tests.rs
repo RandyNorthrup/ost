@@ -25,6 +25,13 @@ fn sign_in(server: &MockServer) {
     server.sign_in_with(c);
 }
 
+/// How many times the broker's tokens were forgotten, process-wide. Other
+/// tests (a sign-in, a sign-out, `clear()`) may forget them while one runs;
+/// what a test expects kept holds only while this hasn't moved.
+fn cleared() -> u64 {
+    CLEARED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 async fn answer(request: &str, trusted: bool) -> Value {
     serde_json::from_str(&execute(request, ORIGIN, trusted, true).await).unwrap()
 }
@@ -90,6 +97,7 @@ async fn a_token_is_minted_once_and_then_kept() {
         "GetToken",
         json!({ "clientId": "broker-test-kept", "scope": "api://kept/.default" }),
     );
+    let before = cleared();
     let v = answer(&ask, true).await;
     assert_eq!(v["success"], true, "{v}");
     assert_eq!(v["token"]["access_token"], "app-access");
@@ -106,10 +114,14 @@ async fn a_token_is_minted_once_and_then_kept() {
     );
     assert!(sent[0].text().contains("refresh_token=test-refresh"));
 
-    // Asked again: the kept token, no second request.
+    // Asked again: the kept token, no second request (unless another
+    // test made the broker forget its tokens meanwhile).
     let again = answer(&ask, true).await;
     assert_eq!(again["token"]["access_token"], "app-access");
-    assert_eq!(server.requests_to(TOKEN_HOST).len(), 1);
+    if cleared() == before {
+        assert_eq!(server.requests_to(TOKEN_HOST).len(), 1);
+    }
+    let asked = server.requests_to(TOKEN_HOST).len();
 
     // forceRefresh mints a new one.
     server.json(
@@ -130,7 +142,7 @@ async fn a_token_is_minted_once_and_then_kept() {
     assert_eq!(forced["token"]["expires_in"], 1800);
     // No account in the id token: the stored sign-in's.
     assert_eq!(forced["account"]["homeAccountId"], test_support::ME_OID);
-    assert_eq!(server.requests_to(TOKEN_HOST).len(), 2);
+    assert_eq!(server.requests_to(TOKEN_HOST).len(), asked + 1);
 }
 
 #[tokio::test]
@@ -147,6 +159,7 @@ async fn a_token_close_to_expiry_is_not_kept_and_clear_forgets_tokens() {
         "GetToken",
         json!({ "clientId": "broker-test-short", "scope": "api://short/.default", "claims": "{}" }),
     );
+    let before = cleared();
     let v = answer(&ask, true).await;
     assert_eq!(v["token"]["access_token"], "short");
     assert_eq!(v["token"]["expires_in"], 60);
@@ -167,7 +180,9 @@ async fn a_token_close_to_expiry_is_not_kept_and_clear_forgets_tokens() {
         .unwrap()
         .as_ref()
         .and_then(|c| c.get(&key).map(|e| e.access_token.clone()));
-    assert_eq!(kept.as_deref(), Some("short"));
+    if cleared() == before {
+        assert_eq!(kept.as_deref(), Some("short"));
+    }
     clear();
     let kept = CACHE
         .lock()
