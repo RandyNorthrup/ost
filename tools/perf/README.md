@@ -31,13 +31,26 @@ tools/perf/ost_bench.py target/debug/ost-desktop ost.jsonl --runs 1 --suite idle
 
 **The allocator's own counters.** With `RUST_LOG=…,ost_mem=debug` each idle trim logs the heap in use (`heap_used_mb`, chunk headers included), the free space inside it (`heap_free_mb`, what fragmentation holds) and the blocks mapped on their own (`mapped_mb`). For a running build without that log, `sudo gdb -p <pid> -batch -ex 'call (void)malloc_stats()'` prints each arena's size and use to OST's stderr. Count heaptrack's live allocations from a run ended with `kill -KILL`: one ended with SIGTERM closes the window and frees its QML first, so its "leaked" total is only what survived that teardown (TASK-0492).
 
-**Receive latency.** Start the receiving side first, with `--suite receive --perf-receive-chat=<group chat>`. Then send the pings as OST Test 2 on the same machine:
+**Receive latency (TASK-0547).** One sender serves both clients, so they time the same messages: OST on linuxlt and Teams desktop on testpc1 both watch the `OST group test` chat as ost-test1, and OST Test 2 sends the pings from linuxlt. Start both receivers first, then the sender:
 
 ```sh
-OST_PROFILE=test2 tools/perf/ping.sh target/debug/teams-cli '<chat id>' 6 15
+# 1. OST (linuxlt): opens the chat and times each ping for 150 s.
+OST_PROFILE=spatest tools/perf/ost_bench.py target/release/ost-desktop ost.jsonl --runs 1 --suite receive \
+  --timeout 400 -- --perf-receive-chat="OST~group~test" --perf-receive-secs=150
+# 2. Teams desktop (from the laptop, CDP tunnel up): the same chat, 150 s.
+tools/perf/teams_desktop.sh receive 150
+# 3. The sender (linuxlt), once both are watching: 6 pings, 15 s apart.
+OST_PROFILE=test2 tools/perf/ping.sh target/release/teams-cli '<chat id>' 6 15
 ```
 
-The receive step logs the chat's id (`receive_chat`) and, at the end, the ids of the pings it saw (`receive_ids`). Delete the pings as OST Test 2 with `--delete-test-messages=<ids>`.
+- Each ping's text carries the sender's clock (`OST perf ping <epoch ms>`), taken just before `teams-cli send` starts.
+- OST's step times each ping to the first frame that shows it. The `model` detail is the time to the timeline that has it.
+- Teams' side (`teams_cdp.mjs receive`) times each ping to its message node in the open chat, plus one frame. The page's clock and the sender's are both put on the laptop's clock. Each offset is measured over 15 round trips before and after the batch, using the sample with the shortest round trip. Each result's note gives the offsets, their error bound and their drift.
+- The receive step logs the chat's id (`receive_chat`) and, at the end, the ids of the pings it saw (`receive_ids`). Delete the pings as OST Test 2 with `--delete-test-messages=<ids>`.
+
+**switch_teams (TASK-0548).** Both clients show teams and channels inside Chat in this tenant (the unified view), so the metric is choosing a team in "Teams and channels" until its channels are shown. The team is `targets.json` `switch_team` (default: the channel's team). It is collapsed first and expanded again by the timed click, 5 times. OST: `--suite teams` (`--perf-switch-team=<name>`, `--perf-switch-runs=5`). Teams: `teams_desktop.sh metrics 5 switch_teams`.
+
+**RAM after 20 chats (TASK-0549).** Both clients open the same 20 chats, the ids in `targets.json` `chats20`: chats with messages and only test accounts in them. Pass them to OST with `--perf-chats20="$(jq -r '.chats20 | join("|")' $T)"`. Teams' `open20` finds each row by its id. Two of them are group chats with OST Test 2 and OST Test 3 made for this, `OST perf chat 1` and `OST perf chat 2`. `--suite seedchats --perf-seed-chats=2 --perf-seed-oids=<OST Test 2's oid>,<OST Test 3's oid>` makes them if they are missing.
 
 **OneDrive data.** The 300-item folder is set up once with `--suite seed300` and removed with `--suite unseed300`, which deletes it and empties it from the recycle bin.
 

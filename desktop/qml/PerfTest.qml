@@ -30,8 +30,12 @@ import QtQuick
 //             each is deleted again
 //   receive   for --perf-receive-secs (120), in --perf-receive-chat=<name>:
 //             receive_latency for each "OST perf ping <epoch ms>" that
-//             arrives (tools/perf/ping.sh sends them)
-//   teams     the Teams app (separate chats and channels): switch_teams
+//             arrives (tools/perf/ping.sh sends them), to the frame that
+//             shows it ("model": to the timeline that has it)
+//   teams     switch_teams: in the unified Chat and Teams view, a team
+//             (--perf-switch-team, default --perf-channel's team) chosen
+//             to its channels shown, --perf-switch-runs (5) times; in the
+//             separate layout, the Teams app picked to its team list
 //   thread    in the --perf-channel channel, the post with most replies:
 //             open_thread
 //   search    --perf-search ("ost te") typed in the search box:
@@ -41,6 +45,8 @@ import QtQuick
 //   calendar  calendar_week
 //   onedrive  My files: onedrive_root; the "OST perf 300" folder's
 //             first page shown: onedrive_folder300
+//   seedchats make the --perf-seed-chats (2) group chats "OST perf chat <n>"
+//             with --perf-seed-oids, each with a message (chats20's set)
 //   seed300 / unseed300   make / delete (and purge) the "OST perf 300"
 //             folder with 300 folders in it
 //   meeting   schedule "OST perf meeting" (--perf-meeting-subject), a Teams
@@ -52,7 +58,8 @@ import QtQuick
 //             connected: join_meeting; leaves after 5 s
 //   call      Teams' echo-bot test call: call_connect; call_cpu_start /
 //             call_cpu_end mark 15 s of the call for CPU sampling
-//   chats20   open 20 chats 1.5 s apart, then chats20_done (RAM sampling)
+//   chats20   open 20 chats 1.5 s apart (--perf-chats20=<id>|…, else the
+//             first 20), then chats20_done (RAM sampling)
 //   idle      idle_start, --perf-idle-secs (600) later idle_sample, 60 s
 //             later idle_end (RAM and CPU sampling)
 // --perf-startup: only qml_ready and first_frame (or "first_frame timeout"
@@ -447,40 +454,89 @@ Item {
     function step_receive(done) {
         const c = findChat(arg("--perf-receive-chat", "OST group test"))
         if (!c) { log("receive_latency nochat"); done(); return }
-        const seen = {}
+        const seen = {}, pings = []
         const secs = Number(arg("--perf-receive-secs", "120"))
         openTimed(c.id, c.name, () => {
             log("receive_chat", JSON.stringify(c.id))
             const end = Date.now() + secs * 1000
-            const poll = () => {
+            // Each new "OST perf ping <epoch ms>" from someone else, timed
+            // when the timeline that has it is set (one parse a change,
+            // not a poll), to the frame that shows it, as Teams' side is
+            // timed (teams_cdp.mjs receive).
+            const check = () => {
+                if (be.currentChatId !== c.id) return
+                if ((be.messagesJson || "").indexOf("OST perf ping ") < 0) return
+                const inModel = Date.now()
                 for (const m of messages()) {
                     const g = /OST perf ping (\d{13})/.exec(m.text || "")
-                    if (g && !seen[m.id] && !m.mine) {
-                        seen[m.id] = true
-                        const sentAt = Number(g[1])
-                        // In the model (an occluded window presents no frame
-                        // to wait for; a shown one adds at most one).
-                        log("receive_latency", Math.round(Date.now() - sentAt), "id", m.id)
-                    }
+                    if (!g || seen[m.id] || m.mine) continue
+                    seen[m.id] = true
+                    pings.push(m.id)
+                    const sentAt = Number(g[1]), id = m.id
+                    afterFrame(presented => log("receive_latency", Math.round(Date.now() - sentAt), "id", id,
+                                                "model", Math.round(inModel - sentAt), presented ? "" : "noframe"))
                 }
-                if (Date.now() > end) { log("receive_ids", Object.keys(seen).join(",")); done(); return }
-                later(10, poll)
             }
             // The pings already there aren't measured.
             for (const m of messages()) seen[m.id] = true
-            poll()
+            receiveWatch.check = check
+            const stop = () => {
+                if (Date.now() < end) { later(1000, stop); return }
+                receiveWatch.check = null
+                log("receive_ids", pings.join(","))
+                done()
+            }
+            stop()
         })
     }
+    Connections {
+        id: receiveWatch
+        property var check: null
+        target: receiveWatch.check ? perf.be : null
+        function onMessagesJsonChanged() { if (receiveWatch.check) receiveWatch.check() }
+    }
 
+    // switch_teams in the unified Chat and Teams view (Teams' simple
+    // collaboration layout, which both clients show in this tenant):
+    // choosing a team (its header in Teams and channels, collapsed) to its
+    // channels shown, --perf-switch-runs (5) times. In the separate
+    // layout: the Teams app picked to its team list.
     function step_teams(done) {
-        if (!win.kRail.split) { log("switch_teams na unified"); done(); return }
-        const start = Date.now()
-        win.kRail.pickNow("teams")
-        timed(start, () => win.collabPane === "teams" && (be.teamsJson || "[]").length > 2, 30000, (ms, ok) => {
-            log("switch_teams", ok ? ms : "timeout")
-            win.kRail.pickNow("chat")
-            done()
-        })
+        if (win.kRail.split) {
+            const start = Date.now()
+            win.kRail.pickNow("teams")
+            timed(start, () => win.collabPane === "teams" && (be.teamsJson || "[]").length > 2, 30000, (ms, ok) => {
+                log("switch_teams", ok ? ms : "timeout", "split")
+                win.kRail.pickNow("chat")
+                done()
+            })
+            return
+        }
+        const name = arg("--perf-switch-team", (arg("--perf-channel") || "/").split("/")[0])
+        const runs = Number(arg("--perf-switch-runs", "5"))
+        let teams = []
+        try { teams = JSON.parse(be.teamsJson || "[]") } catch (e) {}
+        const team = teams.find(t => t.name === name) || teams.find(t => (t.channels || []).length > 0)
+        const header = team ? win.kChatList.rowsForTest["team:" + team.id] : null
+        const rows = header ? header.parent : null
+        if (!rows || !(team.channels || []).length) { log("switch_teams noteam", JSON.stringify(name)); done(); return }
+        const wasOpen = rows.userOpen
+        // Its channel rows laid out (the header is the column's first child).
+        const shown = () => rows.open && rows.children.some(ch => ch !== header && ch.visible && ch.height > 0)
+        let i = 0
+        const one = () => {
+            if (i++ >= runs) { rows.userOpen = wasOpen; done(); return }
+            rows.userOpen = false
+            later(1500, () => {
+                const start = Date.now()
+                rows.userOpen = true
+                timed(start, shown, 30000, (ms, ok) => {
+                    log("switch_teams", ok ? ms : "timeout", "unified", JSON.stringify(team.name), "channels", team.channels.length)
+                    later(1500, one)
+                })
+            })
+        }
+        one()
     }
 
     function step_thread(done) {
@@ -576,6 +632,30 @@ Item {
                 })
             })
         })
+    }
+
+    // seedchats: ost-test1 has the --perf-seed-chats (2) group chats
+    // "OST perf chat <n>" with --perf-seed-oids (object ids, comma-separated:
+    // OST Test 2 and OST Test 3, test accounts only), each with a message,
+    // for chats20's 20 chats with messages; the ones there already are kept.
+    function step_seedchats(done) {
+        const n = Number(arg("--perf-seed-chats", "2"))
+        const oids = arg("--perf-seed-oids")
+        if (!oids) { log("seedchats nooids"); done(); return }
+        let k = 1, made = 0
+        const one = () => {
+            while (k <= n && chats().some(c => c.name === "OST perf chat " + k)) k++
+            if (k > n) { log("seedchats_done", "made", made); done(); return }
+            const topic = "OST perf chat " + k
+            be.createGroupChat(oids, topic, topic + ": one of the chats the RAM after 20 chats benchmark opens")
+            k++
+            waitFor(() => chats().some(c => c.name === topic), 60000, ok => {
+                if (ok) made++
+                else log("seedchats_failed", JSON.stringify(topic))
+                later(1500, one)
+            })
+        }
+        one()
     }
 
     function step_seed300(done) {
@@ -715,7 +795,12 @@ Item {
 
     function step_chats20(done) {
         const open = be.currentChatId
-        const list = chats().filter(c => c.id !== open && !c.id.startsWith("48:")).slice(0, 20)
+        // --perf-chats20=<id>|<id>|…: the chats Teams' side opens too
+        // (targets.json chats20); else the first 20 in the list.
+        const ids = arg("--perf-chats20").split("|").filter(s => s.length > 0)
+        const list = ids.length > 0
+            ? ids.map(id => chats().find(c => c.id === id) || { id: id, name: "" })
+            : chats().filter(c => c.id !== open && !c.id.startsWith("48:")).slice(0, 20)
         // RAM is sampled (chats20_done) only after 20 chats all showed their
         // messages; otherwise chats20_incomplete, and no sample.
         let i = 0, opened = 0
