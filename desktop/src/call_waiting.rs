@@ -76,6 +76,22 @@ pub(super) fn leave_held(slot: &mut CallSlot, call_id: &str) -> bool {
     true
 }
 
+/// The call held for a waiting call stays held (nothing of it is sent or
+/// played) whatever an operation's reply just applied to it did (a Resume
+/// that was out as the waiting call was taken): called under the same
+/// lock, after each reply is applied ([`super::queued_op`],
+/// [`super::media_op`]).
+pub(super) fn keep_held(slot: &mut CallSlot) {
+    if let Some(held) = slot.waiting_held.as_ref() {
+        if let Some(c) = &held.active {
+            c.set_held(true);
+        }
+        if let Some(c) = &held.outgoing {
+            c.set_held(true);
+        }
+    }
+}
+
 impl Held {
     /// The held call (an operation that was out as it was put on hold
     /// applies its reply to it: [`super::outgoing_by_queue`]).

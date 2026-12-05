@@ -5068,21 +5068,27 @@ async fn media_op<T: 'static>(
         };
         let mut slot = call_slot().lock().await;
         let call = media_by_queue(&mut slot, &queue);
+        use std::ops::ControlFlow::{Break, Continue};
         let applied = match (call, sent) {
             (Some(MediaCall::Answered(c)), Sent::Answered(apply)) => match apply(c) {
-                Applied::Done(r) => return Some(r),
-                Applied::Then(next) => MediaOp::Answered(next),
+                Applied::Done(r) => Break(r),
+                Applied::Then(next) => Continue(MediaOp::Answered(next)),
             },
             (Some(MediaCall::Placed(c)), Sent::Placed(apply)) => match apply(c) {
-                Applied::Done(r) => return Some(r),
-                Applied::Then(next) => MediaOp::Placed(next),
+                Applied::Done(r) => Break(r),
+                Applied::Then(next) => Continue(MediaOp::Placed(next)),
             },
             _ => {
                 tracing::info!("media operation: the call ended before its reply was applied");
                 return None;
             }
         };
-        op = applied;
+        // A call held for a waiting call stays held (call_waiting).
+        call_waiting::keep_held(&mut slot);
+        op = match applied {
+            Break(r) => return Some(r),
+            Continue(next) => next,
+        };
     }
 }
 
@@ -6822,7 +6828,9 @@ async fn queued_op<C: 'static, T: 'static>(
             tracing::info!("call operation: the call ended before its reply was applied");
             return None;
         };
-        match apply(call) {
+        let applied = apply(call);
+        call_waiting::keep_held(&mut slot);
+        match applied {
             Applied::Done(r) => return Some(r),
             Applied::Then(next) => op = next,
         }
@@ -13103,6 +13111,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
             // offer_capture).
             let request = call.describe_media_request(camera, sharing);
             let queue = call.queue().clone();
+            let generation = call_generation();
             drop(slot);
             if let Err(e) = request.await {
                 tracing::warn!("media descriptions (moved leg): {}", short_error(&e));
@@ -13115,6 +13124,10 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                     }
                 }
                 let _ = qt.queue(move |mut this| {
+                    // Shown only while that call is still the one shown.
+                    if call_generation() != generation {
+                        return;
+                    }
                     if camera {
                         this.as_mut().show_call_camera(false);
                     }
