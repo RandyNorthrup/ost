@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import QtQuick.Controls.Basic
 
 // A Loop component as Teams shows it in the compose box and in a message
@@ -156,19 +157,28 @@ Rectangle {
             contentItem: Text { text: qsTr("Shared locations"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.text }
         }
     }
+    // A sent component in a timeline (a chat, a post, its thread): its web
+    // view (about 60 ms to make) is made once the messages around it have
+    // been drawn, with the loading indicator meanwhile, as Teams draws its
+    // frame and loads the component into it. A compose or edit box's is
+    // made at once (its page is asked for its title when it's sent).
+    readonly property bool inTimeline: mode === "embed" || mode === "message"
+    property bool framed: !inTimeline
+    Connections {
+        target: root.Window.window
+        enabled: !root.framed
+        function onFrameSwapped() { root.framed = true }
+    }
+    // (No window to draw it, as in a card made off screen: at once.)
+    Component.onCompleted: if (!root.Window.window) root.framed = true
     Loader {
         id: loop
         x: 2.67; y: 50.7
         width: parent.width - 5.33; height: 320
         // Only while shown (a compose box keeps its card hidden until a
         // component is inserted).
-        active: root.live && !root.resetting && (root.mode === "compose" || root.componentUrl.length > 0)
-        // A sent component in a timeline (a chat, a post, its thread): its
-        // web view (about 60 ms to make) is made after the messages around
-        // it are shown, with the loading indicator meanwhile, as Teams
-        // shows its frame and loads the component into it. A compose or
-        // edit box's is made at once (its page is asked for its title).
-        asynchronous: root.mode === "embed" || root.mode === "message"
+        active: root.live && !root.resetting && root.framed && (root.mode === "compose" || root.componentUrl.length > 0)
+        asynchronous: root.inTimeline
         sourceComponent: LoopPage {
             kind: root.mode === "embed" || root.mode === "edit" ? "message" : root.mode
             create: root.mode === "compose"
