@@ -260,7 +260,6 @@ Every crate compiled into ost-desktop:
 | inventory | 0.3.25 | MIT OR Apache-2.0 | https://github.com/dtolnay/inventory |
 | ipnet | 2.12.2 | MIT OR Apache-2.0 | https://github.com/krisprice/ipnet |
 | is_terminal_polyfill | 1.70.2 | MIT OR Apache-2.0 | https://github.com/polyfill-rs/is_terminal_polyfill |
-| itertools | 0.13.0 | MIT OR Apache-2.0 | https://github.com/rust-itertools/itertools |
 | itertools | 0.14.0 | MIT OR Apache-2.0 | https://github.com/rust-itertools/itertools |
 | itertools | 0.15.0 | MIT OR Apache-2.0 | https://github.com/rust-itertools/itertools |
 | itoa | 1.0.18 | MIT OR Apache-2.0 | https://github.com/dtolnay/itoa |
@@ -5171,7 +5170,6 @@ DEALINGS IN THE SOFTWARE.
 #### MIT License (MIT)
 
 - either 1.19.0
-- itertools 0.13.0 (by bluss)
 - itertools 0.14.0 (by bluss)
 - itertools 0.15.0 (by bluss)
 - maplit 1.0.2 (by bluss)
