@@ -65,6 +65,14 @@ personal account, as in Teams.
   diamond need Microsoft 365 too. Files you share are stored in your
   OneDrive (5 GB free); when it's full, OST says "Attachment storage is
   full".
+- **Record** opens **Plans and upgrades** even if you have Microsoft 365.
+  OST can't record a personal account's meetings yet.
+- Two things follow Teams' code but haven't been checked against Teams:
+  - the limit on calls from chats with more than 20 people;
+  - extras for Microsoft 365 subscribers.
+- From a work account, starting a new chat with a personal account by its
+  email address depends on Microsoft's people search finding that address.
+  That depends on the person's privacy setting.
 
 Signing out of the personal account signs out of that account only; your
 other accounts stay signed in.

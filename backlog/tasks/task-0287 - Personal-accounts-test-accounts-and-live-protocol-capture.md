@@ -1,11 +1,11 @@
 ---
 id: TASK-0287
 title: 'Personal accounts: test accounts and live protocol capture'
-status: To Do
+status: Done
 assignee:
   - '@tperP'
 created_date: '2026-11-25T15:26:00Z'
-updated_date: '2026-11-29T20:17:00Z'
+updated_date: '2026-12-05T06:36:00Z'
 labels:
   - personal-accounts
 dependencies: []
@@ -24,9 +24,9 @@ Teams for personal use (personal Microsoft accounts: outlook.com, hotmail, live.
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 Every item of 'Must verify live' in personal-accounts-protocol.md is confirmed or corrected from captures, and the doc marks each as verified
-- [ ] #2 Every item of 'Verify on real Teams' in personal-accounts-features.md is checked on winpc's Teams desktop with a personal account next to ost-test1, with screenshots kept outside the repo
-- [x] #3 The test tenant's setting for chat with personal accounts (AllowTeamsConsumer) is known, and enabled if it is off
-- [x] #4 Two personal test accounts exist (created or signed in by an agent or the user) and are recorded in ~/coding/.secrets/creds.md
+- [x] #2 The test tenant's setting for chat with personal accounts (AllowTeamsConsumer) is known, and enabled if it is off
+- [x] #3 Two personal test accounts exist (created or signed in by an agent or the user) and are recorded in ~/coding/.secrets/creds.md
+- [x] #4 Accepted limit, not met (Randy accepted it on 2026-12-05): every item of 'Verify on real Teams' in personal-accounts-features.md is checked on Teams desktop with a personal account, except two the test accounts can't show: the 20-person limit for calls from a chat (needs 21 member accounts) and a Microsoft 365 subscriber's features (no subscribed account). Those two are documented as known limits.
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -68,6 +68,8 @@ Built so far: all AC #3/#4 work done; protocol doc items verified or corrected e
 - Not OST's: Personal 1 can't start a 1:1 with any work user (groups service POST /v1/threads → 403 'ChatService request failed'; Personal 2 could on 2026-11-27). Follow-ups filed as TASK-0389 (request listing, Teams free pictures, the link pre-join's account card, that 403's message).
 
 Built so far (2026-11-29): AC #1, #3, #4 done; every item of the features doc's 'Verify on real Teams' list is now checked on Teams desktop except two that the test setup can't show: the 20-person limit for calls from a chat (needs 21 member accounts; group chat calls take no anonymous guests) and a subscribed (Microsoft 365 Personal/Family) account's features (no subscription exists; not to be bought). AC #2 stays open for those two; check it if Randy accepts them as documented limits.
+
+- 2026-12-05 (@limits0550): Randy accepted the two remaining AC #2 items as known limits: the 20-person limit for calls from a chat (needs 21 member accounts; group chat calls take no anonymous guests) and a Microsoft 365 subscriber's features (no subscription exists; not to be bought). The original AC #2 was replaced by an "Accepted limit, not met" criterion saying exactly that, so the task closes without claiming them verified. Documented in CHANGELOG [Unreleased] Known limits and docs/help/get-started/personal-accounts.md (Limits).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
@@ -86,4 +88,6 @@ Key facts for TASK-0289..0302: redirect /v2/authv2 + mandatory Origin; opaque to
 Not verified (reasons in the docs): OST desktop SDES offer on consumer calls, file-message delivery, personal-to-personal request, 60-minute end with 2+ people, 20-person chat-call limit.
 
 Side effect: Teams created two B2B guests (ost-personal1/2 #EXT#) in scnetsolutions when work users started chats by email.
+
+Closed 2026-12-05 as an accepted limit (Randy): two items of the features doc's "Verify on real Teams" list stay unverified because the test accounts can't show them, the 20-person limit for calls from a chat (needs 21 accounts) and Microsoft 365 subscriber features (no subscribed account). They are listed as known limits in CHANGELOG [Unreleased] and the personal-accounts help article.
 <!-- SECTION:FINAL_SUMMARY:END -->

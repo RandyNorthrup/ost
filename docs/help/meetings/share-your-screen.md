@@ -12,3 +12,8 @@ featured: true
 
 To stop, select **Stop sharing**, or close the window you're sharing.
 When someone else shares, their screen takes the stage.
+
+When you present with **Standout** or **Reporter**, people using Teams
+desktop see your camera with a black box where the background was cut
+out. People using OST see it cut out. Teams desktop cuts out only cameras
+sent from Teams itself.

@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@t397b'
 created_date: '2026-11-30T02:04:00Z'
-updated_date: '2026-11-30T05:34:00Z'
+updated_date: '2026-12-05T06:36:00Z'
 labels:
   - personal-accounts
 dependencies: []
@@ -53,6 +53,10 @@ Follow-up from TASK-0394 (PR #106): OST Personal 1 was suspended by Outlook.com 
 - Tentative and Decline were not re-sent (one RSVP allowed); they use the same request with another responseType (unit test personal_rsvp_is_teams_frees_request) and went out in Teams' form in the earlier run. The page's Remove (by iCalUID) was checked at the API level only (below).
 - Cleanup: "Canceled: OST TEST 397 rsvp ost" (by iCalUID) and "Canceled: OST TEST 397 remove ost" (by objectId) removed from Personal 2's calendar with calendar::personal_remove_from_calendar (scratch example, not committed), both 2xx; Personal 2's calendar 11/1-1/31 has no OST TEST 397 events left, nor has OST Test 3's. The t397bp2 profile, its keyring entry, web data and the virtual mic were removed from testpc1. Personal 2 ended signed in fine (no lock, no further check).
 - Built so far: everything for AC #1 (PR #108) and its live check (this PR). Left: AC #2, TASK-0394's leftovers on OST Personal 1, which is still suspended (its unlock code can't be sent).
+
+- 2026-12-04 22:31 PST (@limits0550, helper agent): AC #2 retried. One unlock code was requested for OST Personal 1 (sent to ost-test1 at 22:31:50, arrived 22:31:52, read with graph_beta_get) and accepted. login.live.com then went to account.live.com/Abuse: "Your account has been locked. We detected activity that goes against the Microsoft Services Agreement and have locked your account. You'll just need to show you're human in the next step." Stopped there as instructed (a human check; only Randy can pass it). Not clicked, not retried; nothing deleted, nothing sent.
+- Still on OST Personal 1: meetings "OST TEST 394 invitee email" (…AAvwAAAE=) and "OST TEST 394 invitee mri" (…AAvwBAAAA), messages 1795996095237 and 1795996153017 in 19:uni01_ru62pr7flyfldfokj4wjvg67uunk34y2tfz54g22b5253v2a5sfa@thread.v2, and Microsoft Teams Chat Files/OST TEST 394 reshare.txt. Once Randy passes the check: delete them as organizer/sender (calendar::delete_event cancels, so "invitee email" likely sends one cancellation to Personal 2; "invitee mri" reached no one).
+Built so far: AC #1 done (PR #108 and its live check); AC #2 waits on Randy passing Personal 1's human check.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
