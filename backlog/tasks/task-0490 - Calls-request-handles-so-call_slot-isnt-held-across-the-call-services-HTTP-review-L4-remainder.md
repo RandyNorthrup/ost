@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@perf-callslot'
 created_date: '2026-12-03T11:56:00Z'
-updated_date: '2026-12-05T08:25:00Z'
+updated_date: '2026-12-05T11:34:00Z'
 labels:
   - perf
   - calling
@@ -77,6 +77,8 @@ Review finding perf L4 (C-1): background tasks hold the global call_slot() lock 
   - A re-answer's outcome is shown only for its call.
 - Rebased onto main after TASK-0538 (a hold ends our share: its share watch keeps the share-turn and generation guards), TASK-0541, TASK-0542, TASK-0543 and TASK-0545.
 - Box tests at a9bf0c59 on testpc2: calling lib 877, desktop 183. Desktop clippy clean on linuxlt at 75f599c9.
+
+- 2026-12-05: after #240 (TASK-0497) landed, seed_roster awaits nothing: it is a plain function now and is no longer an exception in call_slot_scopes' LOCAL list (lock, stats, audio_stats, video_stats only). More Codex fixes: a held call's re-answer follows it by its queue even once it is back on screen (PrepareOn removed; queued_op_on); stop sharing and camera off stop the local capture before any token refresh; a superseded Take control is not installed; Accept answers only the call accepted.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
@@ -126,4 +128,6 @@ Codex review (12 rounds): the lock no longer serialized call actions, so each re
 - the per-call queue with prepare placement;
 - a hold epoch that keeps a call held for a waiting call held;
 - numbered lobby polls.
+
+seed_roster is no longer a lock-scope exception (since #240 it awaits nothing).
 <!-- SECTION:FINAL_SUMMARY:END -->
