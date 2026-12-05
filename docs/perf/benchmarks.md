@@ -376,6 +376,70 @@ Each cell is the median, then the p90 (nearest rank), then the number of runs. E
 - A new `meeting` step schedules "OST perf meeting" (no invitees, starting in 5 minutes) unless this week has one, and logs its join link (`PERF meeting_url`) for `--perf-meeting` and the Teams runs. `unmeeting` deletes it.
 - After the test call, the call isn't over until its device-check report is closed, so a `join` after a `call` in the same launch was refused (`join_meeting timeout state ended`, on main too). The harness now closes the report as its Close button does.
 
+### Rerun: receive latency, switching teams and RAM after 20 chats (2026-12-05, TASK-0546 to TASK-0549)
+
+These three rows had holes:
+- `receive_latency` had one loaded OST sample and no Teams number.
+- `switch_teams` was "n/a unified" for OST.
+- Teams' `ram_20chats_mb` couldn't open 20 chats.
+
+The harness now measures all three on both clients (`tools/perf/README.md`), and the metric table above has the new definitions.
+
+**Builds:**
+- **OST before** is main `1d69fc30` plus this harness (PerfTest.qml only), a release + `test-harness` build.
+- **OST after** adds #252 (TASK-0546: a pushed message is shown from the push) at `e99fb63a`, its first review fixes, built the same way.
+- The `switch_teams` and `ram_20chats_mb` rows ran on the after build only: #252 doesn't change either.
+- Both ran on linuxlt as ost-test1 (profile `spatest`), with linuxlt's build lock held.
+- **Teams desktop** is 26334.1702.5446.5646 (WebView2 158) on testpc1, as ost-test1.
+
+**Load:**
+- linuxlt's 1-minute load was 0.00–0.45 for every OST run (rule: under 1.5).
+- testpc1 never got under the 15% CPU rule. Two `sshd` processes there each used a whole thread all day (12 threads: 17%). They had run for days and weren't ours to stop.
+- So every Teams run was forced at 17.5–22% CPU, with no WSL build running (vmmemWSL used 0.0 s of CPU in each 10 s check). Its cells are marked †.
+
+**Raw runs:** `docs/perf/results/2026-12-05/`, one file per build:
+- `ost-before.jsonl`, `ost-after.jsonl` and `teams.jsonl` are the runs in the table. Each line says its session.
+- `ost-after-first.jsonl` and `teams-ram20-same-session.jsonl` are the runs left out (see below).
+- The after columns: `tools/perf/summarize.py ost-after.jsonl teams.jsonl`. It pools Teams' 18 receive pings.
+
+| Metric | OST before | OST after | Teams desktop | Winner |
+|---|---|---|---|---|
+| `receive_latency` | 1.96 s (3.12 s) n=18 | **1.51 s** (1.81 s) n=12 | 1.56 s (1.89 s) n=12 † (all 18: 1.61 s) | OST: 10 of the 12 pings both timed, median −268 ms |
+| `switch_teams` (unified: a team chosen to its channels shown) | – | **17 ms** (19 ms) n=25 | 89 ms (262 ms) n=5 † | OST, −72 ms (−81%) |
+| `ram_20chats_mb` (the same 20 chats) | – | **584 MB** (587 MB) n=5 | 1579 MB (1716 MB) n=5 † | OST, −995 MB (−63%) |
+
+**`receive_latency`:**
+- **Method:** one sender, OST Test 2 on linuxlt (`ping.sh`, 6 pings 15 s apart a session), so OST and Teams desktop timed the same messages at the same time.
+  - Before: 3 sessions with the before build, Teams in the third.
+  - After: 2 sessions with the after build, Teams in both.
+  - Teams' clocks were put on the laptop's with round trips of 2–3 ms (error at most ±3 ms). Over a session the offsets drifted by at most 2 ms; testpc1's clock was 1.16 s behind.
+- **Where the time goes:** a message's id is the time the service stored it, on the service's own clock, so these splits are good to a few tens of ms.
+  - From the sender's start to the service storing the message took 0.5–2.0 s. Most of that is `teams-cli` starting up and getting its tokens. Both clients pay it alike, and it is why the totals vary so much from ping to ping.
+  - After the service stored the message:
+    - OST before (the push, then a fetch of the chat's page): median 1.11 s.
+    - Teams desktop: median 0.41 s in the after sessions and 0.66 s in the before session.
+    - OST after: median 0.13 s. The push reaches OST about 0.1–0.4 s after the store; showing it takes about 25 ms (`shown from the push` in the log).
+- **Same pings, before:** OST was slower on all 6 pings Teams also timed, by a median 0.52 s.
+- **Same pings, after:** OST was faster on 10 of 12, by a median 268 ms. The two it lost were by 42 ms and 85 ms.
+- **A first build of #252,** before its review fixes, timed 6 pings alone at a median 0.89 s. The service was quicker in that session. Those runs are left out of the table.
+
+**`switch_teams`:**
+- Both clients show channels inside Chat in this tenant. So the honest equivalent of "switch to a team" is choosing a team in "Teams and channels": its header row, collapsed first, until its channel rows are shown. The team is OST Test Team, with 5 channels.
+- Neither client fetches anything for this: both keep the channel list. So it times the UI.
+- Teams' click is a real input event, timed from the `pointerdown` the page saw. OST's harness sets the team's open state directly, as its other steps call the backend directly (`selectChat`), timed to the next presented frame.
+- **The old Teams number isn't comparable:** 638 ms, timed from Calendar → Chat until the section was laid out.
+
+**`ram_20chats_mb`:**
+- **The same 20 chats:** both clients now open the 20 chats in `targets.json` `chats20`, by id. They are:
+  - the 1:1 with OST Test 2;
+  - `OST group test`;
+  - `OST perf chat 1` to `18`: group chats with OST Test 2 and OST Test 3, one message each, made with `--suite seedchats`.
+
+  Before this, Teams desktop found only 18 chats with messages in ost-test1's list, and OST opened the first 20 in its own list.
+- **One run is one fresh launch.** OST ran 5 cold launches. Teams was restarted before each of its 5 passes (`FRESH=1`) and given 90 s to settle.
+- **The same Teams session gives more.** Opening the 20 chats 5 times over in one long-running Teams session gave 1423–1707 MB, growing with each pass (private bytes 1.9–2.2 GB).
+- **The units aren't the same:** OST's number is PSS over its process tree. Teams' is the private working set over `ms-teams` and its WebView2 tree. See TASK-0492 for how they compare. Teams' private bytes after a fresh pass were 1767–1942 MB (median 1805 MB).
+
 ## Where OST wins
 
 - **Chat-list scrolling.** OST presents a frame every 17 ms (p90 19 ms), with 1.7% of frames over 25 ms. Teams desktop takes 26 ms (p90 31 ms) with 56% over 25 ms; Teams web takes 33 ms (p90 50 ms) with 80% over. Qt Quick's scene graph has no layout or style pass on scroll.
@@ -386,6 +450,7 @@ Each cell is the median, then the p90 (nearest rank), then the number of runs. E
 - **Starting a call and joining a meeting (since TASK-0497 and TASK-0498).** The echo-bot test call connects in 2.22 s, against Teams desktop's 3.20 s, using 6.5% of a core against 13.5%. Join now on a meeting connects in 0.61 s, against 1.80 s. See the rerun above.
 - **Receive latency (since TASK-0546).** On the same 12 messages, OST showed each a median 268 ms sooner than Teams desktop: 1.51 s against 1.56 s from the sender's start, and 0.13 s against 0.41 s from when the service stored it. OST shows the pushed message itself; it used to fetch the chat again. See the rerun above.
 - **Choosing a team (unified view).** OST shows a team's channels in 17 ms, against Teams desktop's 89 ms. Both keep the channel list locally.
+- **RAM after the same 20 chats.** OST holds 584 MB (PSS), against Teams desktop's 1579 MB (private working set), each measured after a fresh start.
 - **Download and install size.** OST's Ubuntu `.deb` is 45 MB to download and 179 MB installed, without the distribution's Qt (with all of it on a bare Ubuntu 26.04: 312 MB and 1069 MB). Teams' MSIX is 274 MB to download and 372 MB installed, without WebView2. OST's self-contained AppImage is 245 MB to download and runs in place (277 MB before TASK-0550).
 
 ## Where OST loses and why

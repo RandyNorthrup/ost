@@ -575,7 +575,7 @@ async function startup() {
 
 // ---------------------------------------------------------------- receive_latency
 // receive --sender-host H [--secs 150] [--chat name]: open the chat (targets.json group_chat) and time
-// each "OST perf ping <epoch ms>" from someone else until it is shown in the open chat + one frame.
+// each new "OST perf ping <epoch ms>" until it is shown in the open chat + one frame.
 // The epoch is the sender's clock (tools/perf/ping.sh on H, e.g. linuxlt as OST Test 2), the page's
 // Date.now() is Teams' machine's: both are put on this machine's clock with offsets measured over
 // round trips (the sample with the shortest round trip, error at most half of it), before and after.
@@ -609,8 +609,8 @@ async function receive(c) {
   await ev(c, String.raw`(() => { const w = window.__ostRecv = { seen: new Set(), out: [] };
     const scan = () => { for (const m of document.querySelectorAll('[data-tid=message-pane-list-viewport] [data-tid=chat-pane-message]')) {
       const g = /OST perf ping (\d{13})/.exec(m.textContent); if (!g || w.seen.has(g[1])) continue; w.seen.add(g[1]);
-      if (!w.armed) continue; const tc = Date.now(); const r = m.getBoundingClientRect();
-      requestAnimationFrame(() => setTimeout(() => w.out.push({ sent: Number(g[1]), tc, t1: Date.now(), mid: m.dataset.mid || '', boxed: r.width > 0 && r.height > 0 }), 0)); } };
+      if (!w.armed) continue; const tc = Date.now();
+      requestAnimationFrame(() => setTimeout(() => w.out.push({ sent: Number(g[1]), tc, t1: Date.now(), mid: m.dataset.mid || '' }), 0)); } };
     scan(); w.armed = true; w.mo = new MutationObserver(scan); w.mo.observe(document, { subtree: true, childList: true, characterData: true }); w.iv = setInterval(scan, 16); return w.seen.size; })()`);
   const title = await ev(c, `(__ost.q('[data-tid=chat-title]') || {}).textContent || ''`);
   log(`receive: watching "${title.trim()}" for ${secs} s; send the pings now (tools/perf/ping.sh as another account on ${host})`);
