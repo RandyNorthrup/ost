@@ -14,6 +14,14 @@ cargo-fuzz = true
 [workspace]
 members = ["."]
 
+# The main workspace's zbus 6 ports (see its Cargo.toml): a workspace of
+# its own doesn't get the main one's patches, and without them its lockfile
+# keeps zbus 5 and the unmaintained zvariant crates
+# (RUSTSEC-2026-0370/0371/0372).
+[patch.crates-io]
+ksni = { path = "../vendor/ksni" }
+zbus-secret-service-keyring-store = { path = "../vendor/zbus-secret-service-keyring-store" }
+
 [features]
 # The H.264 depacketizer the desktop uses lives behind teams-cli's video
 # feature (camera and codec libraries; see the build dependencies in

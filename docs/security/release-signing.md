@@ -51,8 +51,9 @@ update packages using the new algorithms" (PP-26-4956, section 4).
      attached.
   4. It removes the key.
 
-  A release without the secret fails. A dry run without it is left
-  unsigned, with a warning.
+  A release without the secret fails. A dry run (which may run on any
+  branch) never gets the key and is never signed with it, so a signature
+  by this key always means a tagged release's files.
 
 ## Verifying a download
 
@@ -65,17 +66,21 @@ Debian 13, Fedora 43 or later, Arch, or Homebrew's `openssl@3` on macOS.
 2. Run the script:
 
    ```
-   sh verify-release.sh <folder>
+   sh verify-release.sh <folder> [<file> ...]
    ```
 
    The script is [`tools/verify-release.sh`](../../tools/verify-release.sh).
-   It does three checks:
+   Without file names it checks every file in the folder, so keep only
+   the release's files there or name the ones to check. It does three
+   checks:
    - The public key's fingerprint is the one above. The fingerprint is
      pinned in the script, and you can check it against this page or
      SECURITY.md.
    - The signature over `SHA512SUMS` verifies, and the CBOM's does too
      when the CBOM was downloaded.
-   - Every downloaded file matches `SHA512SUMS`.
+   - Every file it checks is listed in `SHA512SUMS` and matches it; it
+     names each one. A file the sums don't list fails: the signature
+     doesn't cover it.
 
    Set `OST_RELEASE_PUBKEY` to use the key from a repository checkout
    instead of the downloaded copy.

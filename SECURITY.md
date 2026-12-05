@@ -190,8 +190,11 @@ attestations use ECDSA P-256, which a quantum computer could forge; the
 ML-DSA-87 signature can't be. With OpenSSL 3.5 or later:
 
 ```sh
-sh tools/verify-release.sh <download folder>
+sh tools/verify-release.sh <download folder> [<file> ...]
 ```
+
+It checks every file in the folder (or only the files named) and fails on
+a file `SHA512SUMS` doesn't list.
 
 The packages themselves aren't GPG-signed, and there is no signed apt, dnf
 or Flatpak repository yet; the attestation and the ML-DSA-87 signature are
