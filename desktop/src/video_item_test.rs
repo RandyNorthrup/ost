@@ -496,6 +496,9 @@ fn thread_ticks() -> HashMap<String, u64> {
 }
 
 fn feed_bench(tiles: usize, w: u32, h: u32, secs: u64, rgba: bool) {
+    // The clock starts with the window's (its QML quits `secs` on), so
+    // making the pictures comes out of the warm-up.
+    let start = Instant::now();
     // A few frames of a moving bar over a gradient, reused in turn.
     let colour = |k: u32, x: u32, y: u32| -> [u8; 3] {
         if (x * 6 / w.max(1)) == k {
@@ -506,37 +509,48 @@ fn feed_bench(tiles: usize, w: u32, h: u32, secs: u64, rgba: bool) {
     };
     let pictures: Vec<Vec<u8>> = (0..6)
         .map(|k| {
-            let mut v = Vec::with_capacity((w * h * 4) as usize);
-            for y in 0..h {
-                for x in 0..w {
-                    let [r, g, b] = colour(k, x, y);
-                    v.extend_from_slice(&[r, g, b, 255]);
+            if rgba {
+                let mut v = Vec::with_capacity((w * h * 4) as usize);
+                for y in 0..h {
+                    for x in 0..w {
+                        let [r, g, b] = colour(k, x, y);
+                        v.extend_from_slice(&[r, g, b, 255]);
+                    }
                 }
+                v
+            } else {
+                // The same picture as 4:2:0 (BT.601 limited), packed as
+                // calling::frames keeps decoded ones.
+                let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
+                let yuv = |x: u32, y: u32| {
+                    let [r, g, b] = colour(k, x, y).map(f32::from);
+                    [
+                        0.257 * r + 0.504 * g + 0.098 * b + 16.0,
+                        -0.148 * r - 0.291 * g + 0.439 * b + 128.0,
+                        0.439 * r - 0.368 * g - 0.071 * b + 128.0,
+                    ]
+                    .map(|c| c.round() as u8)
+                };
+                let mut b = frames::YuvBuilder::new(w, h, false);
+                let luma: Vec<u8> = (0..w * h).map(|i| yuv(i % w, i / w)[0]).collect();
+                let (mut u, mut v) = (Vec::new(), Vec::new());
+                for i in 0..cw * ch {
+                    let c = yuv(i % cw * 2, i / cw * 2);
+                    u.push(c[1]);
+                    v.push(c[2]);
+                }
+                b.copy_planes(&luma, &u, &v, (w as usize, cw as usize, cw as usize));
+                b.finish().data.to_vec()
             }
-            v
         })
         .collect();
-    let yuv_pictures: Vec<(usize, Vec<u8>)> = if rgba {
-        Vec::new()
-    } else {
-        (0..6)
-            .map(|k| {
-                let p = yuv_picture(
-                    w,
-                    h,
-                    |x, y| ost_vfx::rgb_to_yuv(colour(k, x, y)).map(|c| c.round() as u8),
-                    None,
-                );
-                (p.stride, p.data.to_vec())
-            })
-            .collect()
-    };
+    let stride = frames::Yuv::stride_for(w as usize);
     let keys: Vec<String> = (0..tiles).map(|i| format!("vb-{i}")).collect();
-    let start = Instant::now();
     let warmup = Duration::from_secs(3);
     let end = Duration::from_secs(secs.saturating_sub(1).max(4));
     let period = Duration::from_micros(33_333);
-    let mut n = 0u64;
+    // (From the next frame due once the pictures are made: no burst.)
+    let mut n = (start.elapsed().as_micros() / period.as_micros()) as u64 + 1;
     loop {
         let due = start + period * n as u32;
         if let Some(wait) = due.checked_duration_since(Instant::now()) {
@@ -554,15 +568,14 @@ fn feed_bench(tiles: usize, w: u32, h: u32, secs: u64, rgba: bool) {
             s.cpu_start = Some((Instant::now(), thread_ticks()));
         }
         for key in &keys {
-            let i = (n as usize) % pictures.len();
+            let picture = pictures[(n as usize) % pictures.len()].clone();
             if rgba {
-                frames::publish(key, w, h, pictures[i].clone());
+                frames::publish(key, w, h, picture);
             } else {
-                let (stride, data) = &yuv_pictures[i];
                 let yuv = frames::Yuv {
-                    stride: *stride,
+                    stride,
                     alpha: false,
-                    data: std::sync::Arc::new(data.clone()),
+                    data: std::sync::Arc::new(picture),
                 };
                 frames::publish_yuv(key, w, h, yuv);
             }
