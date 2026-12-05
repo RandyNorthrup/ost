@@ -13935,6 +13935,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
         // out), the slot locked only to prepare and apply it: a new
         // offer's media connects without it.
         let auth = answered_call_auth().await;
+        // Its outcome is shown only while the call it was for is shown (a
+        // waiting call may be taken while the re-answer is out).
+        let generation = call_generation();
         let result = media_op(|slot, queue| {
             Some(match media_by_queue(slot, queue)? {
                 MediaCall::Answered(call) => MediaOp::Answered(match loaded_auth(&auth) {
@@ -13959,6 +13962,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
             Ok(held) => {
                 tracing::info!(held, moved, "re-offer answered");
                 let _ = qt.queue(move |mut this| {
+                    if call_generation() != generation {
+                        return;
+                    }
                     this.as_mut().set_call_held_by_peer(held);
                     if moved && this.rust().call_meeting {
                         this.as_mut().apply_roster(Vec::new());
