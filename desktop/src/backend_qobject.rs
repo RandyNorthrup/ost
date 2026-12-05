@@ -6007,14 +6007,18 @@ impl qobject::Backend {
             serde_json::from_str(&self.rust().call_phone_json.to_string()).unwrap_or_default();
         let mri = self.rust().phone_mri.clone();
         let qt = self.qt_thread();
+        let generation = call_generation();
         runtime().spawn(async move {
-            let remove = {
+            // The meeting whose phone is disconnected: its phone state is
+            // shown only while it's still the one shown.
+            let (remove, asked) = {
                 let slot = call_slot().lock().await;
                 let Some(call) = slot.outgoing.as_ref() else {
                     return;
                 };
-                (!mri.is_empty())
-                    .then(|| call.remove_request(&mri, phone["number"].as_str().unwrap_or("")))
+                let remove = (!mri.is_empty())
+                    .then(|| call.remove_request(&mri, phone["number"].as_str().unwrap_or("")));
+                (remove, call.call_id().to_string())
             };
             if let Some(remove) = remove
                 && let Err(e) = remove.await
@@ -6027,11 +6031,15 @@ impl qobject::Backend {
                 .await
                 .outgoing
                 .as_ref()
+                .filter(|call| call.call_id() == asked)
                 .map(|call| phone_json(call, "", "", ""))
             else {
                 return;
             };
             let _ = qt.queue(move |mut this| {
+                if call_generation() != generation {
+                    return;
+                }
                 this.as_mut().rust_mut().phone_mri.clear();
                 this.as_mut()
                     .set_call_phone_json(QString::from(json.as_str()));
@@ -6973,7 +6981,6 @@ impl qobject::Backend {
         // shown may change while the picker or the request is out).
         let generation = call_generation();
         // Share turns overlap now: only the latest one changes the window.
-        static SHARE_TURNS: AtomicU64 = AtomicU64::new(0);
         let turn = SHARE_TURNS.fetch_add(1, Ordering::SeqCst) + 1;
         let shown =
             move || call_generation() == generation && SHARE_TURNS.load(Ordering::SeqCst) == turn;
