@@ -5555,6 +5555,11 @@ async fn reoffer_reply(
 /// so the window doesn't go on showing a share nothing is sent of.
 fn spawn_share_watch(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
     runtime().spawn(async move {
+        // A hold already on when the share started (the other side's:
+        // ours disables Share) isn't a reason to end it; one from now on is.
+        let peer_held =
+            MediaCall::of(&mut *call_slot().lock().await).is_some_and(|c| c.held_by_peer());
+        let mut was_held = call_on_hold(&qt, peer_held).await;
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
             let mut slot = call_slot().lock().await;
@@ -5568,19 +5573,13 @@ fn spawn_share_watch(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
             let ended = call.share_ended();
             let peer_held = call.held_by_peer();
             drop(slot);
-            // The call's hold as the window has it: ours (Hold, a consult,
-            // a waiting call answered) or the other side's (the roster).
-            // Not the media's held flag, which also means "Don't use
-            // audio" or phone audio in a meeting (Codex on #239).
-            let (tx, rx) = tokio::sync::oneshot::channel();
-            let _ = qt.queue(move |this| {
-                let _ = tx.send(this.rust().call_held || this.rust().call_held_by_peer);
-            });
-            let held = peer_held || rx.await.unwrap_or(false);
+            let held = call_on_hold(&qt, peer_held).await;
+            let newly_held = held && !was_held;
+            was_held = held;
             if gone && !held {
                 return;
             }
-            if gone || held || ended {
+            if gone || newly_held || ended {
                 if !gone && let Err(e) = stop_screen().await {
                     tracing::warn!("share: {}", short_error(&e));
                 }
@@ -5592,6 +5591,18 @@ fn spawn_share_watch(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
             }
         }
     });
+}
+
+/// The call's hold as the window has it: ours (Hold, a consult, a waiting
+/// call answered) or the other side's (the roster), or `peer_held` (the
+/// other side's last offer). Not the media's held flag, which also means
+/// "Don't use audio" or phone audio in a meeting (Codex on #239).
+async fn call_on_hold(qt: &cxx_qt::CxxQtThread<qobject::Backend>, peer_held: bool) -> bool {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let _ = qt.queue(move |this| {
+        let _ = tx.send(this.rust().call_held || this.rust().call_held_by_peer);
+    });
+    peer_held || rx.await.unwrap_or(false)
 }
 
 /// The chat call we're watching without joining (its live roster).
