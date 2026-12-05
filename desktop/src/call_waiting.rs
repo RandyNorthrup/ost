@@ -1045,7 +1045,7 @@ impl qobject::Backend {
 }
 
 /// Which waiting call it is (the service's call id, and the caller).
-fn waiting_key(c: &IncomingCall) -> (Option<String>, Option<String>) {
+pub(super) fn waiting_key(c: &IncomingCall) -> (Option<String>, Option<String>) {
     (c.call_id(), c.caller_id())
 }
 
