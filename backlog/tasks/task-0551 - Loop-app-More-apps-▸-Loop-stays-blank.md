@@ -1,9 +1,11 @@
 ---
 id: TASK-0551
 title: Loop app (More apps ▸ Loop) stays blank
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@slim550'
 created_date: '2026-12-05T07:48:00Z'
+updated_date: '2026-12-05T10:08:00Z'
 labels:
   - loop
   - bug

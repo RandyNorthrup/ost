@@ -633,6 +633,14 @@
                 if (handlers.has("updateBoardContentFromTeams")) send("updateBoardContentFromTeams", ["[]", ""]);
                 ost.event("readyForUrl", "{}");
                 return;
+            case "webStorage.isWebStorageClearedOnUserLogOut":
+                // Whether signing out clears the app's web storage. Teams
+                // answers true on desktop (its sdkHostType "Desktop"; false
+                // on the web), and OST clears a profile's web storage at
+                // sign-out too. The Loop app waits for this answer before
+                // it draws anything (TASK-0551): TeamsJS never times out.
+                respond(source, from, d, [true]);
+                return;
             case "shortcutRelay.getHostShortcuts":
                 // Teams' own keyboard shortcuts, which the app passes up.
                 respond(source, from, d, [{ shortcuts: Array.isArray(cfg.shortcuts) ? cfg.shortcuts : HOST_SHORTCUTS, overridableShortcuts: [] }]);
