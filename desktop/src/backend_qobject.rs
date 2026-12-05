@@ -840,6 +840,7 @@ impl qobject::Backend {
         // The messages kept from chats' last visits (shown again when one
         // reopens) go with the account.
         server_timelines().lock().unwrap().clear();
+        pushed_messages().lock().unwrap().clear();
         older_pages().lock().unwrap().clear();
         read_at_open().lock().unwrap().clear();
         self.as_mut().set_current_chat_id(QString::default());
@@ -1008,7 +1009,45 @@ impl qobject::Backend {
                 }
                 let unread = push.unread_conversation_ids(&me);
                 tracing::info!(chats = ids.len(), new = unread.len(), "chat push");
-                let _ = qt.queue(move |mut this| this.as_mut().on_chat_push(ids, unread));
+                // New messages the push carries whole are shown from it,
+                // as Teams shows them, not by fetching the chat's page
+                // again (TASK-0546). Their pictures are fetched first, off
+                // this loop, so a call's push isn't kept waiting.
+                let whole: Vec<_> = push
+                    .whole_messages()
+                    .into_iter()
+                    .filter(|w| !w.messages.is_empty())
+                    .collect();
+                if whole.is_empty() {
+                    let _ = qt
+                        .queue(move |mut this| this.as_mut().on_chat_push(ids, unread, Vec::new()));
+                    continue;
+                }
+                let qt = qt.clone();
+                runtime().spawn(async move {
+                    let watch = crate::open_timing::Watch::start();
+                    let mut shown = Vec::with_capacity(whole.len());
+                    for w in whole {
+                        let n = w.messages.len();
+                        let views = pushed_views(w.messages).await;
+                        // (The whole push, or the chat is fetched as well.)
+                        let complete = w.complete && views.as_ref().is_some_and(|v| v.len() == n);
+                        shown.push((w.conversation_id, views.unwrap_or_default(), complete));
+                    }
+                    tracing::debug!(target: "ost_perf", ms = watch.ms(), "push: messages viewed");
+                    let _ = qt.queue(move |mut this| {
+                        let mut applied = Vec::new();
+                        for (id, views, complete) in shown {
+                            if !views.is_empty()
+                                && this.as_mut().show_pushed_messages(&id, &views)
+                                && complete
+                            {
+                                applied.push(id);
+                            }
+                        }
+                        this.as_mut().on_chat_push(ids, unread, applied);
+                    });
+                });
             }
         });
     }
@@ -10029,9 +10068,40 @@ impl qobject::Backend {
         });
     }
 
+    /// Show messages a push carried whole in the open chat
+    /// (TASK-0546): added to its timeline and drawn, and the chat marked
+    /// read up to them as a load would. Whether they were shown (not when
+    /// the chat isn't open or its first load hasn't come back).
+    pub(super) fn show_pushed_messages(
+        mut self: Pin<&mut Self>,
+        chat_id: &str,
+        views: &[api::messages::MessageView],
+    ) -> bool {
+        if self.rust().current_chat_id.to_string() != chat_id {
+            return false;
+        }
+        let Some(newest) = show_pushed(chat_id, views) else {
+            return false;
+        };
+        self.as_mut().publish_open_timeline();
+        if newest.is_some() {
+            self.as_mut().rust_mut().newest_message_id = newest;
+            self.as_mut().mark_current_read();
+        }
+        tracing::info!(messages = views.len(), "shown from the push");
+        true
+    }
+
     /// Pushed chat events: `ids` the conversations they changed, `unread`
-    /// those of them that got a new message from someone else.
-    pub(super) fn on_chat_push(mut self: Pin<&mut Self>, ids: Vec<String>, unread: Vec<String>) {
+    /// those of them that got a new message from someone else, and
+    /// `shown` those whose push was shown whole (`show_pushed_messages`):
+    /// the open one isn't fetched again for it.
+    pub(super) fn on_chat_push(
+        mut self: Pin<&mut Self>,
+        ids: Vec<String>,
+        unread: Vec<String>,
+        shown: Vec<String>,
+    ) {
         // Waiting in a lobby whose chat already exists: the first push of
         // the lobby chat thread is how its messages reach us (no
         // conversationUpdate then); a meeting thread that is the lobby's
@@ -10125,7 +10195,7 @@ impl qobject::Backend {
             // channel shows its replies (and, in the Threads layout, their
             // counts and replies also sent to the channel).
             if id == current || id.split(';').next() == Some(current.as_str()) {
-                reload = true;
+                reload |= !shown.contains(&id);
             } else if unread.contains(&id) {
                 list_changed |= self.as_mut().rust_mut().unread.insert(id);
             } else if id.starts_with("19:")
@@ -13901,6 +13971,12 @@ impl qobject::Backend {
     /// Redraw the open chat's messages being sent over its last timeline.
     pub(super) fn refresh_lies(mut self: Pin<&mut Self>) {
         self.as_mut().refresh_thread_windows();
+        self.publish_open_timeline();
+    }
+
+    /// Draw the open chat's timeline as kept (`server_timelines`), with
+    /// what is being sent over it; nothing when that changes nothing.
+    pub(super) fn publish_open_timeline(mut self: Pin<&mut Self>) {
         let chat_id = self.rust().current_chat_id.to_string();
         if chat_id.is_empty() {
             return;

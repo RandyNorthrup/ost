@@ -9710,6 +9710,228 @@ fn server_timelines() -> &'static std::sync::Mutex<HashMap<String, Vec<api::mess
     MAP.get_or_init(Default::default)
 }
 
+/// Messages shown in the open chat straight from a push (TASK-0546), with
+/// when they came, by chat, until a fetched page has them: a page fetched
+/// before the push (a load already running then) mustn't take them off
+/// the chat again.
+type PushedSoFar = HashMap<String, Vec<(std::time::Instant, api::messages::MessageView)>>;
+
+fn pushed_messages() -> &'static std::sync::Mutex<PushedSoFar> {
+    static MAP: OnceLock<std::sync::Mutex<PushedSoFar>> = OnceLock::new();
+    MAP.get_or_init(Default::default)
+}
+
+/// How long a pushed message waits for a page to have it. A load running
+/// when it came ends well within this; a later load's page has it.
+const PUSHED_KEPT_FOR: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// `views` (pushed) added to `timeline` where it doesn't have them yet, in
+/// arrival order, each message once (a copy already there wins: it is the
+/// same message or a newer state of it). Whether anything was added.
+fn add_pushed(
+    timeline: &mut Vec<api::messages::MessageView>,
+    views: &[api::messages::MessageView],
+) -> bool {
+    let have: HashSet<&str> = timeline.iter().map(|m| m.id.as_str()).collect();
+    let new: Vec<api::messages::MessageView> = views
+        .iter()
+        .filter(|v| !have.contains(v.id.as_str()))
+        .cloned()
+        .collect();
+    if new.is_empty() {
+        return false;
+    }
+    let before = timeline.len();
+    timeline.extend(new);
+    api::messages::sort_by_arrival(timeline);
+    // (Your own message sent from another device can be here twice: a
+    // retried send's copies, by client message id.)
+    api::messages::drop_resends(timeline);
+    timeline.len() != before
+}
+
+/// A fetched timeline with the pushed messages it lacks that came after
+/// its newest message (its page was asked for before they arrived). The
+/// ones the page has are forgotten (its copy is the service's latest), and
+/// so are those older than [`PUSHED_KEPT_FOR`].
+fn merge_pushed(
+    timeline: &mut Vec<api::messages::MessageView>,
+    pushed: &mut Vec<(std::time::Instant, api::messages::MessageView)>,
+    now: std::time::Instant,
+) {
+    let id_of = |m: &api::messages::MessageView| m.id.parse::<u64>().unwrap_or(0);
+    let newest = timeline.iter().map(id_of).max().unwrap_or(0);
+    let have: HashSet<String> = timeline.iter().map(|m| m.id.clone()).collect();
+    pushed.retain(|(at, m)| now.duration_since(*at) < PUSHED_KEPT_FOR && !have.contains(&m.id));
+    let late: Vec<api::messages::MessageView> = pushed
+        .iter()
+        .filter(|(_, m)| id_of(m) > newest)
+        .map(|(_, m)| m.clone())
+        .collect();
+    add_pushed(timeline, &late);
+}
+
+/// `chat_id`'s fetched timeline with the messages pushed meanwhile
+/// ([`merge_pushed`]).
+fn with_pushed(chat_id: &str, timeline: &mut Vec<api::messages::MessageView>) {
+    let mut map = pushed_messages().lock().unwrap();
+    if let Some(list) = map.get_mut(chat_id) {
+        merge_pushed(timeline, list, std::time::Instant::now());
+        if list.is_empty() {
+            map.remove(chat_id);
+        }
+    }
+}
+
+/// The chat's messages as OST shows them, made from the messages a push
+/// carried whole (`event_hub::WholeMessages`): parsed as a page's are,
+/// their pictures and the rest fetched into the cache. None when a message
+/// isn't one a page would show as it came, or there is no client: the
+/// chat is fetched instead.
+async fn pushed_views(messages: Vec<serde_json::Value>) -> Option<Vec<api::messages::MessageView>> {
+    use futures::StreamExt;
+    let client = TeamsClient::new().await.ok()?;
+    let me = client.self_mri().unwrap_or_default();
+    let own_name = client.display_name().unwrap_or_default();
+    let mut views = Vec::with_capacity(messages.len());
+    for m in &messages {
+        views.push(api::messages::message_view(m, &me, &own_name)?);
+    }
+    futures::stream::iter(views.iter_mut())
+        .for_each_concurrent(LOCALIZE_AT_ONCE, |m| localize_message(&client, m))
+        .await;
+    Some(views)
+}
+
+/// Show pushed messages (`views`) in `chat_id`'s timeline when it is the
+/// open chat and its timeline is in memory: added to it, and kept until a
+/// page has them ([`with_pushed`]). The timeline's newest message ids
+/// (to mark it read) when they were; None when they weren't (the chat
+/// isn't open, or its first load hasn't come back: that load shows them).
+fn show_pushed(
+    chat_id: &str,
+    views: &[api::messages::MessageView],
+) -> Option<Option<(String, String)>> {
+    {
+        let now = std::time::Instant::now();
+        let mut map = pushed_messages().lock().unwrap();
+        let list = map.entry(chat_id.to_string()).or_default();
+        list.retain(|(at, _)| now.duration_since(*at) < PUSHED_KEPT_FOR);
+        list.extend(views.iter().cloned().map(|v| (now, v)));
+    }
+    let mut timelines = server_timelines().lock().unwrap();
+    let timeline = timelines.get_mut(chat_id)?;
+    add_pushed(timeline, views);
+    Some(
+        timeline
+            .iter()
+            .rev()
+            .find(|m| m.kind == "message")
+            .map(|m| (m.id.clone(), m.client_message_id.clone())),
+    )
+}
+
+#[cfg(test)]
+mod pushed_messages_tests {
+    use super::*;
+    use api::messages::MessageView;
+    use std::time::{Duration, Instant};
+
+    fn m(id: &str, text: &str) -> MessageView {
+        MessageView {
+            id: id.into(),
+            client_message_id: format!("c{id}"),
+            kind: "message".into(),
+            sender_mri: "8:orgid:them".into(),
+            text: text.into(),
+            ..Default::default()
+        }
+    }
+    fn texts(t: &[MessageView]) -> Vec<&str> {
+        t.iter().map(|m| m.text.as_str()).collect()
+    }
+
+    #[test]
+    fn pushed_messages_go_in_arrival_order_once() {
+        let mut t = vec![m("10", "a"), m("30", "c")];
+        assert!(add_pushed(&mut t, &[m("40", "d"), m("20", "b")]));
+        assert_eq!(texts(&t), ["a", "b", "c", "d"]);
+        // The same push again (or a page that has them): nothing changes,
+        // and the copy already shown stays.
+        assert!(!add_pushed(&mut t, &[m("20", "b again")]));
+        assert_eq!(texts(&t), ["a", "b", "c", "d"]);
+        // A retried send's second copy (same client message id) replaces
+        // the first, as on a page.
+        let mut again = m("50", "d resent");
+        again.client_message_id = "c40".into();
+        add_pushed(&mut t, &[again]);
+        assert_eq!(texts(&t), ["a", "b", "c", "d resent"]);
+    }
+
+    #[test]
+    fn a_page_fetched_before_the_push_keeps_the_pushed_message() {
+        let now = Instant::now();
+        let mut pushed = vec![(now, m("40", "pushed"))];
+        // The page's newest is older than the push: it was asked for first.
+        let mut page = vec![m("10", "a"), m("30", "c")];
+        merge_pushed(&mut page, &mut pushed, now);
+        assert_eq!(texts(&page), ["a", "c", "pushed"]);
+        assert_eq!(pushed.len(), 1, "kept until a page has it");
+        // A later page has it (edited meanwhile): its copy wins, and the
+        // pushed one is forgotten.
+        let mut page = vec![m("10", "a"), m("30", "c"), m("40", "edited")];
+        merge_pushed(&mut page, &mut pushed, now);
+        assert_eq!(texts(&page), ["a", "c", "edited"]);
+        assert!(pushed.is_empty());
+    }
+
+    #[test]
+    fn a_pushed_message_a_newer_page_lacks_is_not_brought_back() {
+        // The page came after it (newer messages on it) and doesn't list
+        // it (hidden or removed meanwhile): the page is right.
+        let now = Instant::now();
+        let mut pushed = vec![(now, m("20", "gone"))];
+        let mut page = vec![m("10", "a"), m("30", "c")];
+        merge_pushed(&mut page, &mut pushed, now);
+        assert_eq!(texts(&page), ["a", "c"]);
+        // Old pushes are forgotten.
+        let mut pushed = vec![(now, m("40", "old"))];
+        let mut page = vec![m("10", "a")];
+        merge_pushed(
+            &mut page,
+            &mut pushed,
+            now + PUSHED_KEPT_FOR + Duration::from_secs(1),
+        );
+        assert_eq!(texts(&page), ["a"]);
+        assert!(pushed.is_empty());
+    }
+
+    #[test]
+    fn shown_only_in_a_loaded_timeline_and_kept_for_its_next_page() {
+        let chat = "19:pushed-test-1@thread.v2";
+        // Not loaded yet: not shown, but its first page will have it.
+        assert_eq!(show_pushed(chat, &[m("40", "pushed")]), None);
+        let mut page = vec![m("10", "a")];
+        with_pushed(chat, &mut page);
+        assert_eq!(texts(&page), ["a", "pushed"]);
+        // Loaded: shown, with its newest ids for the read mark.
+        server_timelines()
+            .lock()
+            .unwrap()
+            .insert(chat.into(), vec![m("10", "a")]);
+        assert_eq!(
+            show_pushed(chat, &[m("50", "next")]),
+            Some(Some(("50".to_string(), "c50".to_string())))
+        );
+        let t = server_timelines().lock().unwrap().remove(chat).unwrap();
+        assert_eq!(texts(&t), ["a", "next"]);
+        // A page with both forgets them.
+        let mut page = vec![m("10", "a"), m("40", "pushed"), m("50", "next")];
+        with_pushed(chat, &mut page);
+        assert!(!pushed_messages().lock().unwrap().contains_key(chat));
+    }
+}
+
 /// The chats' pinned banners (`pinned_json`), by chat: a late load of the
 /// chat left before can't replace the open chat's banner before its own
 /// load shows it (review H7b).
@@ -11557,6 +11779,8 @@ async fn load_messages(
             entry.1.is_some(),
         )
     };
+    // (Messages shown from a push while this page was on its way.)
+    with_pushed(&chat_id, &mut timeline);
     api::messages::mark_first_unread(&mut timeline, opened_at);
     if !tombstones {
         let here = deleted_here().lock().unwrap();
