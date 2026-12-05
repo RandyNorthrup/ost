@@ -6740,12 +6740,16 @@ impl qobject::Backend {
         self.as_mut().set_call_held(held);
         let qt = self.qt_thread();
         let generation = call_generation();
+        // A failed turn is undone only if no later one was asked.
+        static HOLD_TURNS: AtomicU64 = AtomicU64::new(0);
+        let turn = HOLD_TURNS.fetch_add(1, Ordering::SeqCst) + 1;
         runtime().spawn(async move {
             if let Err(e) = set_first_held(held).await {
                 tracing::warn!("hold: {}", short_error(&e));
                 let _ = qt.queue(move |mut this| {
                     // Undone only on the call it was asked in.
-                    if call_generation() != generation {
+                    if call_generation() != generation || HOLD_TURNS.load(Ordering::SeqCst) != turn
+                    {
                         return;
                     }
                     this.as_mut().set_call_held(!held);
