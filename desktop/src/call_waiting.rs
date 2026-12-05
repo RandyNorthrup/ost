@@ -666,15 +666,24 @@ impl qobject::Backend {
             // A 1:1 first call's hold (the service's) goes out before the
             // switch, in that call's queue without the slot (TASK-0490);
             // taken back if the switch doesn't happen after all.
-            let hold_first = {
-                let slot = call_slot().lock().await;
-                switch_blocked(&slot).is_none()
-                    && slot.waiting.is_some()
-                    && (slot.active.is_some() || slot.outgoing.is_some())
-                    && !ui.meeting
+            // The waiting call accepted and the first call held for it: the
+            // switch goes on only with these two (while the hold is out, the
+            // waiting call may hang up and another ring in its place).
+            let (hold_first, accepted, first_id) = {
+                let mut slot = call_slot().lock().await;
+                let accepted = slot.waiting.as_ref().map(waiting_key);
+                let first_id = MediaCall::of(&mut slot).and_then(|c| media_call_id(&c));
+                (
+                    switch_blocked(&slot).is_none()
+                        && accepted.is_some()
+                        && first_id.is_some()
+                        && !ui.meeting,
+                    accepted,
+                    first_id,
+                )
             };
             let first_held = if hold_first {
-                Some(set_first_held(true).await)
+                Some(set_first_held_in(first_id.as_deref(), true).await)
             } else {
                 None
             };
@@ -686,8 +695,9 @@ impl qobject::Backend {
                         teams_cli::calling::consult::Consult::Idle
                     )
                 {
-                    runtime().spawn(async {
-                        if let Err(e) = set_first_held(false).await {
+                    let first_id = first_id.clone();
+                    runtime().spawn(async move {
+                        if let Err(e) = set_first_held_in(first_id.as_deref(), false).await {
                             tracing::warn!("call waiting: resume: {}", short_error(&e));
                         }
                     });
@@ -712,7 +722,20 @@ impl qobject::Backend {
                 }
                 return;
             }
-            let Some(call) = slot.waiting.take() else {
+            // Only the call that was accepted (not one that rang after it
+            // hung up), and only while the first call is still the one
+            // held for it.
+            let first_now = MediaCall::of(&mut slot).and_then(|c| media_call_id(&c));
+            if first_now.is_some() && first_now != first_id {
+                tracing::info!("call waiting: the first call changed; not switched");
+                undo_hold(&slot);
+                return;
+            }
+            let Some(call) = slot
+                .waiting
+                .take_if(|c| accepted.as_ref() == Some(&waiting_key(c)))
+            else {
+                tracing::info!("call waiting: the accepted call isn't waiting any more");
                 undo_hold(&slot);
                 return;
             };
@@ -839,13 +862,17 @@ impl qobject::Backend {
                 video = with_video,
                 "call waiting: answering the second call"
             );
+            // The meeting its content is saved with (content_share's
+            // content_of finds it there by this).
+            let held_for = first_id.clone().unwrap_or_default();
             let _ = qt.queue(move |mut this| {
                 // The held call's content sharing (Whiteboard, PowerPoint
                 // Live, Excel Live, Annotate) waits with it; the second
                 // call starts with none.
                 if first {
                     let recent = this.rust().content.recent.clone();
-                    let content = std::mem::take(&mut this.as_mut().rust_mut().content);
+                    let mut content = std::mem::take(&mut this.as_mut().rust_mut().content);
+                    content.held_for = held_for;
                     this.as_mut().rust_mut().held_content = Some(content);
                     this.as_mut().rust_mut().content.recent = recent;
                     this.as_mut().show_content();
@@ -1015,6 +1042,11 @@ impl qobject::Backend {
         self.as_mut().show_recording_consent(ui.recording_consent);
         self.as_mut().call_switched();
     }
+}
+
+/// Which waiting call it is (the service's call id, and the caller).
+fn waiting_key(c: &IncomingCall) -> (Option<String>, Option<String>) {
+    (c.call_id(), c.caller_id())
 }
 
 #[cfg(test)]

@@ -3018,6 +3018,10 @@ impl OutgoingCall {
             (&mids.0, &mids.1),
         );
         let (net, link, leg_move) = (self.net(), link.clone(), self.leg_move.clone());
+        // The leg it goes to: if the call moves to another leg while it's
+        // out, the new leg is described as the move finishes, so the old
+        // leg's failure is no longer this media's.
+        let leg = leg_move.moves();
         Box::pin(async move {
             match net.post(&link, &body, "Media descriptions").await {
                 // Just let in from the lobby: the service may already have
@@ -3027,6 +3031,13 @@ impl OutgoingCall {
                 Err(e) if leg_move.defer() => {
                     tracing::info!(
                         "media descriptions wait for the moved call leg: {}",
+                        e.to_string().chars().take(160).collect::<String>()
+                    );
+                    Ok(())
+                }
+                Err(e) if leg_move.moves() != leg => {
+                    tracing::info!(
+                        "media descriptions: the old call leg's answer, after the move: {}",
                         e.to_string().chars().take(160).collect::<String>()
                     );
                     Ok(())
@@ -4610,6 +4621,9 @@ struct LegMove(std::sync::Arc<LegMoveFlags>);
 struct LegMoveFlags {
     moving: std::sync::atomic::AtomicBool,
     owed: std::sync::atomic::AtomicBool,
+    /// Moves finished so far: a description sent before one went to the
+    /// leg it moved from.
+    moves: std::sync::atomic::AtomicU64,
 }
 
 impl LegMove {
@@ -4634,8 +4648,14 @@ impl LegMove {
     /// (a description is owed, or something of ours is sending).
     fn finish(&self, sending: bool) -> bool {
         use std::sync::atomic::Ordering::Relaxed;
+        self.0.moves.fetch_add(1, Relaxed);
         self.0.moving.store(false, Relaxed);
         self.0.owed.swap(false, Relaxed) || sending
+    }
+
+    /// How many moves have finished.
+    fn moves(&self) -> u64 {
+        self.0.moves.load(std::sync::atomic::Ordering::Relaxed)
     }
 }
 
