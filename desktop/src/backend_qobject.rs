@@ -7534,6 +7534,9 @@ impl qobject::Backend {
                 .consult
                 .as_ref()
                 .and_then(|c| c.replace_link().map(str::to_string));
+            // The consult transferred (End consult may take it while the
+            // transfer is out).
+            let tag = slot.consult_tag.clone();
             tracing::info!(replaces = replaces.is_some(), "consult transfer");
             let request = match (slot.active.as_ref(), slot.outgoing.as_ref()) {
                 (Some(call), _) => loaded_auth(&auth)
@@ -7549,9 +7552,25 @@ impl qobject::Backend {
             if let Err(e) = result {
                 tracing::warn!("consult transfer: {}", short_error(&e));
                 let mut slot = call_slot().lock().await;
+                // Another consult since: it isn't this one's to change.
+                if slot.consult_tag != tag {
+                    return;
+                }
                 let (next, _) = slot.consult_state.step(Event::Failed);
                 slot.consult_state = next;
-                publish_consult(&qt, &slot);
+                // Its consult call ended while the transfer was out (End
+                // consult, or they hung up): the consult is over, and the
+                // first call comes back off hold.
+                let resume = if slot.consult.is_none() {
+                    consult_ended(&qt, &mut slot)
+                } else {
+                    publish_consult(&qt, &slot);
+                    false
+                };
+                drop(slot);
+                if resume {
+                    resume_first(&qt).await;
+                }
                 let msg = tr("Transfer failed");
                 let _ = qt.queue(move |mut this| {
                     this.as_mut().set_status_text(QString::from(msg.as_str()))
