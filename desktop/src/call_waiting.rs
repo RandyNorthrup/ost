@@ -737,6 +737,8 @@ impl qobject::Backend {
             // exists; a meeting's videos and presentation stop coming.
             if let Some(c) = slot.active.as_mut() {
                 c.set_held(true);
+                // A Resume of it still out doesn't unhold it.
+                c.queue().force_hold();
                 if let Err(e) = c.set_camera(false, None) {
                     tracing::debug!("call waiting: camera: {}", short_error(&e));
                 }
@@ -747,6 +749,7 @@ impl qobject::Backend {
             }
             if let Some(c) = slot.outgoing.as_mut() {
                 c.set_held(true);
+                c.queue().force_hold();
                 if let Err(e) = c.set_camera(false, None) {
                     tracing::debug!("call waiting: camera: {}", short_error(&e));
                 }
