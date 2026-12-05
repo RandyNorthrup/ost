@@ -31,7 +31,86 @@ pub(super) struct Held {
     superseded_untagged: bool,
 }
 
+/// Leave the call held for a waiting call, if it's `call_id` (Leave on all
+/// devices asked of it before the switch): it's taken out of the slot, its
+/// ends noted as not the call shown's, and hung up without the slot.
+/// Whether it was.
+pub(super) fn leave_held(slot: &mut CallSlot, call_id: &str) -> bool {
+    if slot
+        .waiting_held
+        .as_ref()
+        .and_then(|h| h.call_id())
+        .as_deref()
+        != Some(call_id)
+    {
+        return false;
+    }
+    let Some(held) = slot.waiting_held.take() else {
+        return false;
+    };
+    slot.left_calls.push(call_id.to_string());
+    if let Some(c) = &held.outgoing {
+        slot.left_tags.push(c.call_tag().to_string());
+        c.supersede_media();
+    }
+    if let Some(c) = &held.active {
+        c.supersede_media();
+    }
+    let Held {
+        active, outgoing, ..
+    } = held;
+    runtime().spawn(async move {
+        if let Some(call) = outgoing
+            && let Err(e) = call.hang_up().await
+        {
+            tracing::warn!("call waiting: leaving the held call: {}", short_error(&e));
+        }
+        if let Some(call) = active
+            && let Ok(auth) = CallAuth::load().await
+            && let Err(e) = auth.hang_up(call).await
+        {
+            tracing::warn!("call waiting: leaving the held call: {}", short_error(&e));
+        }
+    });
+    tracing::info!("call waiting: the held call left");
+    true
+}
+
+/// The call held for a waiting call stays held (nothing of it is sent or
+/// played) whatever an operation's reply just applied to it did (a Resume
+/// that was out as the waiting call was taken): called under the same
+/// lock, after each reply is applied ([`super::queued_op`],
+/// [`super::media_op`]).
+pub(super) fn keep_held(slot: &mut CallSlot) {
+    if let Some(held) = slot.waiting_held.as_ref() {
+        if let Some(c) = &held.active {
+            c.set_held(true);
+        }
+        if let Some(c) = &held.outgoing {
+            c.set_held(true);
+        }
+    }
+}
+
 impl Held {
+    /// The held call (an operation that was out as it was put on hold
+    /// applies its reply to it: [`super::outgoing_by_queue`]).
+    pub(super) fn outgoing(&self) -> Option<&OutgoingCall> {
+        self.outgoing.as_ref()
+    }
+
+    pub(super) fn outgoing_mut(&mut self) -> Option<&mut OutgoingCall> {
+        self.outgoing.as_mut()
+    }
+
+    pub(super) fn active(&self) -> Option<&ActiveCall> {
+        self.active.as_ref()
+    }
+
+    pub(super) fn active_mut(&mut self) -> Option<&mut ActiveCall> {
+        self.active.as_mut()
+    }
+
     fn call_id(&self) -> Option<String> {
         self.active
             .as_ref()
@@ -347,20 +426,40 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
         return false;
     }
     if teams_cli::calling::incoming::is_renegotiation_event(json) {
-        let result = match (held.active.as_mut(), held.outgoing.as_mut()) {
-            (Some(call), _) => match CallAuth::load().await {
-                Ok(auth) => call.answer_renegotiation(&auth, &v).await,
-                Err(e) => Err(e),
-            },
-            (None, Some(call)) => call.answer_renegotiation(&v).await,
-            _ => return true,
+        // Answered in the held call's queue, without the slot: found by
+        // its queue wherever it is by then (shown again, if the window went
+        // back to it while a token refresh was awaited).
+        let answered = held.active.is_some();
+        let queue = match (&held.active, &held.outgoing) {
+            (Some(c), _) => c.queue().clone(),
+            (None, Some(c)) => c.queue().clone(),
+            (None, None) => return true,
+        };
+        drop(guard);
+        let result = if answered {
+            let auth = Some(CallAuth::load().await);
+            queued_op_on(
+                &queue,
+                active_by_queue,
+                |call: &mut ActiveCall| match loaded_auth(&auth) {
+                    Ok(auth) => call.answer_renegotiation_op(auth, &v),
+                    Err(e) => Op::fail(e),
+                },
+            )
+            .await
+        } else {
+            queued_op_on(&queue, outgoing_by_queue, |call: &mut OutgoingCall| {
+                call.answer_renegotiation_op(&v)
+            })
+            .await
         };
         match result {
-            Ok(_) => tracing::info!("call waiting: the held call's re-offer answered"),
-            Err(e) => tracing::warn!(
+            Some(Ok(_)) => tracing::info!("call waiting: the held call's re-offer answered"),
+            Some(Err(e)) => tracing::warn!(
                 "call waiting: the held call's re-offer: {}",
                 short_error(&e)
             ),
+            None => {}
         }
         return true;
     }
@@ -563,10 +662,51 @@ impl qobject::Backend {
         self.as_mut().set_call_waiting_json(QString::default());
         let qt = self.qt_thread();
         runtime().spawn(async move {
+            // A 1:1 first call's hold (the service's) goes out before the
+            // switch, in that call's queue without the slot (TASK-0490);
+            // taken back if the switch doesn't happen after all.
+            // The waiting call accepted and the first call held for it: the
+            // switch goes on only with these two (while the hold is out, the
+            // waiting call may hang up and another ring in its place).
+            let (hold_first, accepted, first_id) = {
+                let mut slot = call_slot().lock().await;
+                let accepted = slot.waiting.as_ref().map(waiting_key);
+                let first_id = MediaCall::of(&mut slot).and_then(|c| media_call_id(&c));
+                (
+                    switch_blocked(&slot).is_none()
+                        && accepted.is_some()
+                        && first_id.is_some()
+                        && !ui.meeting,
+                    accepted,
+                    first_id,
+                )
+            };
+            let first_held = if hold_first {
+                Some(set_first_held_in(first_id.as_deref(), true).await)
+            } else {
+                None
+            };
+            let undo_hold = |slot: &CallSlot| {
+                // Not if a consult started meanwhile needs the first call held.
+                if matches!(first_held, Some(Ok(())))
+                    && matches!(
+                        slot.consult_state,
+                        teams_cli::calling::consult::Consult::Idle
+                    )
+                {
+                    let first_id = first_id.clone();
+                    runtime().spawn(async move {
+                        if let Err(e) = set_first_held_in(first_id.as_deref(), false).await {
+                            tracing::warn!("call waiting: resume: {}", short_error(&e));
+                        }
+                    });
+                }
+            };
             let mut slot = call_slot().lock().await;
             // Something began after it rang that the switch would break:
             // it goes on ringing.
             if let Some(why) = switch_blocked(&slot) {
+                undo_hold(&slot);
                 if let Some(c) = slot.waiting.as_ref() {
                     tracing::info!(why, "call waiting: not now");
                     let toast = toast_json(
@@ -581,7 +721,21 @@ impl qobject::Backend {
                 }
                 return;
             }
-            let Some(call) = slot.waiting.take() else {
+            // Only the call that was accepted (not one that rang after it
+            // hung up), and only while the first call is still the one
+            // held for it.
+            let first_now = MediaCall::of(&mut slot).and_then(|c| media_call_id(&c));
+            if first_now.is_some() && first_now != first_id {
+                tracing::info!("call waiting: the first call changed; not switched");
+                undo_hold(&slot);
+                return;
+            }
+            let Some(call) = slot
+                .waiting
+                .take_if(|c| accepted.as_ref() == Some(&waiting_key(c)))
+            else {
+                tracing::info!("call waiting: the accepted call isn't waiting any more");
+                undo_hold(&slot);
                 return;
             };
             // The call ended while this one rang: it's answered as any call.
@@ -594,17 +748,27 @@ impl qobject::Backend {
                 }
                 Ok(())
             } else {
-                set_first_held(&mut slot, true).await
+                first_held.unwrap_or_else(|| Err(anyhow::anyhow!("the first call changed")))
             };
             if let Err(e) = held {
                 tracing::warn!("call waiting: hold: {}", short_error(&e));
             }
+            // The first call's mic as it is now (before its hold below
+            // touches it): it may have been muted or unmuted while the hold
+            // was out, after the window's state was saved.
+            let mic_muted = slot
+                .active
+                .as_ref()
+                .map(|c| c.is_muted())
+                .or_else(|| slot.outgoing.as_ref().map(|c| c.is_muted()));
             // Whatever the service said, nothing of the first call is sent
             // or played while the second is on (its media's own hold); our
             // camera and screen stop now, before the second call's media
             // exists; a meeting's videos and presentation stop coming.
             if let Some(c) = slot.active.as_mut() {
                 c.set_held(true);
+                // A Resume of it still out doesn't unhold it.
+                c.queue().force_hold();
                 if let Err(e) = c.set_camera(false, None) {
                     tracing::debug!("call waiting: camera: {}", short_error(&e));
                 }
@@ -615,6 +779,7 @@ impl qobject::Backend {
             }
             if let Some(c) = slot.outgoing.as_mut() {
                 c.set_held(true);
+                c.queue().force_hold();
                 if let Err(e) = c.set_camera(false, None) {
                     tracing::debug!("call waiting: camera: {}", short_error(&e));
                 }
@@ -660,6 +825,9 @@ impl qobject::Backend {
             // The held meeting's Interpreter stays with it; the second call
             // starts with none.
             let mut ui = ui;
+            if first && let Some(muted) = mic_muted {
+                ui.muted = muted;
+            }
             if first {
                 let saved =
                     std::mem::take(&mut *interp().lock().unwrap_or_else(|e| e.into_inner()));
@@ -693,13 +861,17 @@ impl qobject::Backend {
                 video = with_video,
                 "call waiting: answering the second call"
             );
+            // The meeting its content is saved with (content_share's
+            // content_of finds it there by this).
+            let held_for = first_id.clone().unwrap_or_default();
             let _ = qt.queue(move |mut this| {
                 // The held call's content sharing (Whiteboard, PowerPoint
                 // Live, Excel Live, Annotate) waits with it; the second
                 // call starts with none.
                 if first {
                     let recent = this.rust().content.recent.clone();
-                    let content = std::mem::take(&mut this.as_mut().rust_mut().content);
+                    let mut content = std::mem::take(&mut this.as_mut().rust_mut().content);
+                    content.held_for = held_for;
                     this.as_mut().rust_mut().held_content = Some(content);
                     this.as_mut().rust_mut().content.recent = recent;
                     this.as_mut().show_content();
@@ -869,6 +1041,11 @@ impl qobject::Backend {
         self.as_mut().show_recording_consent(ui.recording_consent);
         self.as_mut().call_switched();
     }
+}
+
+/// Which waiting call it is (the service's call id, and the caller).
+pub(super) fn waiting_key(c: &IncomingCall) -> (Option<String>, Option<String>) {
+    (c.call_id(), c.caller_id())
 }
 
 #[cfg(test)]

@@ -84,6 +84,7 @@ fn active(n: CallNotification, me: Option<LocalParticipant>) -> ActiveCall {
         tags: Default::default(),
         recorder: Default::default(),
         invited: Vec::new(),
+        ops: Default::default(),
     }
     .with_conversation()
 }
