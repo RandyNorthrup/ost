@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@perf-callslot'
 created_date: '2026-12-03T11:56:00Z'
-updated_date: '2026-12-05T00:59:00Z'
+updated_date: '2026-12-05T03:12:00Z'
 labels:
   - perf
   - calling
@@ -58,6 +58,12 @@ Review finding perf L4 (C-1): background tasks hold the global call_slot() lock 
 
 - Codex review on c1f998d8 (5 findings, fixed in df3a1d22): the new media session takes the camera, mute and hold as they are once it has connected; a content session being joined is followed from the start (settle_join keeps newer updates); replies find their call by queue wherever it went (outgoing_by_queue, active_by_queue, media_by_queue); a merge that succeeds after the consult ended changes nothing; offer_capture installs its capture only for a re-offer that was made (Op::is_failed). Also a raised hand's id from the roster isn't cleared by a reply without one.
 - Tests: calling:: lib tests on the MacBook box (876 passed); the PR's CI Build and test (with call_slot_scopes) and clippy passed on c1f998d8; clippy on the fixes passed (ghbuild).
+
+- 2026-12-05: rebased onto TASK-0529's move of the QObject block (backend_qobject.rs): the branch was squashed into one commit and its backend.rs hunks split between backend.rs and backend_qobject.rs (same +1141/-498 lines). Earlier fix hashes in these notes are from before the squash.
+- Codex rounds 2-12 (fixed, threads replied and resolved):
+  - Operations: an operation is prepared on its call found by its queue only while it is still where it was asked (PrepareOn::Asked); re-answers wherever the call went (Anywhere). A held call's media is re-held after any reply (call_waiting::keep_held), and a Resume answered after a waiting-call switch doesn't unhold it even once it is back (OpQueue hold epoch, force_hold).
+  - Results: shown only for the call they were asked in (call_generation; take control, presenting and content state go to the held meeting's saved content when it's held). Camera, share, hold and hand turns are numbered so a stale completion doesn't overwrite a newer one. Lobby polls are numbered (a roster update outdates those asked so far). The transcript, consent, phone disconnect and Leave on all devices are bound to their call, and a merge after the consult ended changes nothing.
+  - Steps: multi-step meeting actions stay in their meeting (outgoing_op_in). A re-answer's unclaimed new media session ends superseded. A failed share re-offer leaves the waiting capture alone (Op::is_failed).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
@@ -101,4 +107,10 @@ Live (linuxlt, after vs. origin/main with the same hook and logging):
 - 1:1 call with hold/resume delayed 3 s: both builds held, resumed and sent tones; before: the slot was held 3.4 s each time; after: never.
 
 Not verified live: a share start on a slow network (it needs the desktop's picker), consult/transfer/merge, Call me and adding a room.
+
+Codex review (12 rounds): the lock no longer serialized call actions, so each result is now bound to its call and turn:
+- call generation and per-action turn numbers;
+- the per-call queue with prepare placement;
+- a hold epoch that keeps a call held for a waiting call held;
+- numbered lobby polls.
 <!-- SECTION:FINAL_SUMMARY:END -->
