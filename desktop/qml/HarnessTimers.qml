@@ -11587,7 +11587,8 @@ QtObject {
     // move:<app>:<order> (Teams' reorder to that order), storeunpin /
     // storepin, customize (Activity ▸ Customize app bar, app-bar-
     // customize.png), block:<app> / unblock:<app> (Block / Unblock bot
-    // conversation), botchat:<app> (the bot's 1:1 chat and its state), tip:<app> (its tooltip, an APPBAR tip line and
+    // conversation), botchat:<app> (the bot's 1:1 chat and its state),
+    // open:<app> / go:<key> / rail:<app> (below), tip:<app> (its tooltip, an APPBAR tip line and
     // app-bar-tip-<app>.png). <app> is the app's name as the bar or the flyout
     // shows it. Quits unless --app-bar-stay.
     // --app-bar-test's tip:<app>: 600 ms after showing it (past Fluent's
@@ -11654,6 +11655,22 @@ QtObject {
                 const t = tile(name); if (t) { r = t.menuForTest().join(" ; "); Qt.callLater(() => window.contentItem.grabToImage(g => g.saveToFile(window.shotPath.replace(".png", "-app-bar-" + name.replace(/\W/g, "") + ".png")))) }
             } else if (verb === "flyout") {
                 rail.openFlyout(); Qt.callLater(() => window.contentItem.grabToImage(g => g.saveToFile(window.shotPath.replace(".png", "-app-bar-flyout.png")))); r = "open"
+            // open:<app>: that View more apps row picked (the app takes the
+            // bar's extra slot); go:<key>: another app picked (rail.pick);
+            // rail:<app>: what that tile draws (TASK-0555: glyph, tinted
+            // outline or colour icon) and app-bar-rail-<app>-<selected>.png.
+            } else if (verb === "open") {
+                const k = flyKey(name); if (k) { rail.openApp(k); r = k }
+            } else if (verb === "go") { rail.pick(name); r = name
+            } else if (verb === "rail") {
+                const t = tile(name)
+                if (t) {
+                    const e = t.modelData
+                    r = JSON.stringify({ selected: t.selected, glyph: e.iconUrl || e.image ? "" : e.icon, outline: e.iconUrl || "", colour: e.image || "", size: e.image ? e.imageSize : 0,
+                        core: e.app ? e.app.core : null })
+                    const f = window.shotPath.replace(".png", "-app-bar-rail-" + name.replace(/\W/g, "") + "-" + (t.selected ? "selected" : "unselected") + ".png")
+                    Qt.callLater(() => window.contentItem.grabToImage(g => g.saveToFile(f)))
+                }
             } else if (verb === "pin") r = pickIn(name, qsTr("Pin"))
             else if (verb === "unpin") r = pickIn(name, qsTr("Unpin"))
             else if (verb === "up") r = pickIn(name, qsTr("Move up"))
