@@ -678,8 +678,14 @@ impl qobject::Backend {
             } else {
                 None
             };
-            let undo_hold = || {
-                if matches!(first_held, Some(Ok(()))) {
+            let undo_hold = |slot: &CallSlot| {
+                // Not if a consult started meanwhile needs the first call held.
+                if matches!(first_held, Some(Ok(())))
+                    && matches!(
+                        slot.consult_state,
+                        teams_cli::calling::consult::Consult::Idle
+                    )
+                {
                     runtime().spawn(async {
                         if let Err(e) = set_first_held(false).await {
                             tracing::warn!("call waiting: resume: {}", short_error(&e));
@@ -691,7 +697,7 @@ impl qobject::Backend {
             // Something began after it rang that the switch would break:
             // it goes on ringing.
             if let Some(why) = switch_blocked(&slot) {
-                undo_hold();
+                undo_hold(&*slot);
                 if let Some(c) = slot.waiting.as_ref() {
                     tracing::info!(why, "call waiting: not now");
                     let toast = toast_json(
@@ -707,7 +713,7 @@ impl qobject::Backend {
                 return;
             }
             let Some(call) = slot.waiting.take() else {
-                undo_hold();
+                undo_hold(&*slot);
                 return;
             };
             // The call ended while this one rang: it's answered as any call.
