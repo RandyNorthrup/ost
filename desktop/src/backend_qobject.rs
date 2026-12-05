@@ -7376,7 +7376,8 @@ impl qobject::Backend {
         let tag = outgoing::new_call_tag();
         let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
         runtime().spawn(async move {
-            {
+            // The first call: the one held for the consult.
+            let first = {
                 let mut slot = call_slot().lock().await;
                 let (next, action) = slot.consult_state.step(Event::Start(Person {
                     mri: mri.clone(),
@@ -7385,15 +7386,63 @@ impl qobject::Backend {
                 if action != Action::HoldAndCall {
                     return;
                 }
+                let Some(first) = MediaCall::of(&mut slot).and_then(|c| media_call_id(&c)) else {
+                    return;
+                };
                 slot.consult_state = next;
                 slot.consult_tag = Some(tag.clone());
                 slot.cancel_consult = Some(cancel_tx);
                 publish_consult(&qt, &slot);
-            }
-            if !was_held && let Err(e) = set_first_held(true).await {
-                tracing::warn!("consult hold: {}", short_error(&e));
-            }
+                first
+            };
             if !was_held {
+                // The hold is out without the slot: the first call may have
+                // ended (and another taken its place) or the consult been
+                // ended meanwhile. The consult goes on only if that call is
+                // held and still the one shown, and the consult still ours.
+                let held = set_first_held_in(Some(&first), true).await;
+                let mut slot = call_slot().lock().await;
+                let same = MediaCall::of(&mut slot).is_some_and(|c| is_expected(&c, Some(&first)));
+                let ours = slot.consult_tag.as_deref() == Some(tag.as_str())
+                    && matches!(
+                        slot.consult_state,
+                        teams_cli::calling::consult::Consult::Placing { .. }
+                    );
+                if let Err(e) = &held {
+                    tracing::warn!("consult hold: {}", short_error(e));
+                }
+                if held.is_err() || !same || !ours {
+                    tracing::info!(
+                        held = held.is_ok(),
+                        same,
+                        ours,
+                        "consult: the first call isn't held for it; not placed"
+                    );
+                    let resume = ours && {
+                        slot.cancel_consult = None;
+                        consult_ended(&qt, &mut slot)
+                    };
+                    drop(slot);
+                    // Back off hold only on the call that was held for it.
+                    if resume
+                        && same
+                        && let Err(e) = set_first_held_in(Some(&first), false).await
+                    {
+                        tracing::warn!("consult: resume: {}", short_error(&e));
+                    }
+                    if ours {
+                        let why = match &held {
+                            Err(e) => short_error(e),
+                            Ok(()) => "The call has ended".to_string(),
+                        };
+                        let msg = tr("Consult: %1").replace("%1", &why);
+                        let _ = qt.queue(move |mut this| {
+                            this.as_mut().set_status_text(QString::from(msg.as_str()))
+                        });
+                    }
+                    return;
+                }
+                drop(slot);
                 let _ = qt.queue(|mut this| this.as_mut().set_call_held(true));
             }
             tracing::info!("consult call placed");
