@@ -11062,6 +11062,7 @@ icons/calendar-agenda-20.svg: 1.1.347 assets/Calendar Agenda/SVG/ic_fluent_calen
 icons/calendar-arrow-right-20.svg: 1.1.347 assets/Calendar Arrow Right/SVG/ic_fluent_calendar_arrow_right_20_regular.svg
 icons/calendar-cancel-20.svg: 1.1.347 assets/Calendar Cancel/SVG/ic_fluent_calendar_cancel_20_regular.svg
 icons/calendar-checkmark-16.svg: 1.1.347 assets/Calendar Checkmark/SVG/ic_fluent_calendar_checkmark_16_regular.svg
+icons/calendar-clock-20-filled.svg: 1.1.347 assets/Calendar Clock/SVG/ic_fluent_calendar_clock_20_filled.svg
 icons/calendar-clock-20.svg: 1.1.347 assets/Calendar Clock/SVG/ic_fluent_calendar_clock_20_regular.svg
 icons/calendar-date-20.svg: 1.1.330 assets/Calendar Date/SVG/ic_fluent_calendar_date_20_regular.svg
 icons/calendar-day-20.svg: 1.1.347 assets/Calendar Day/SVG/ic_fluent_calendar_day_20_regular.svg
@@ -11885,6 +11886,7 @@ icons/thumb-like-16-filled.svg: 1.1.330 assets/Thumb Like/SVG/ic_fluent_thumb_li
 icons/thumb-like-16.svg: 1.1.330 assets/Thumb Like/SVG/ic_fluent_thumb_like_16_regular.svg
 icons/thumb-like-20-filled.svg: 1.1.330 assets/Thumb Like/SVG/ic_fluent_thumb_like_20_filled.svg
 icons/thumb-like-20.svg: 1.1.330 assets/Thumb Like/SVG/ic_fluent_thumb_like_20_regular.svg
+icons/ticket-diagonal-20-filled.svg: 1.1.347 assets/Ticket Diagonal/SVG/ic_fluent_ticket_diagonal_20_filled.svg
 icons/ticket-diagonal-20.svg: 1.1.347 assets/Ticket Diagonal/SVG/ic_fluent_ticket_diagonal_20_regular.svg
 icons/tile-check-filled.svg: 1.1.347 assets/Checkmark/SVG/ic_fluent_checkmark_12_filled.svg (frame 16 16 1 1 10 10)
 icons/tile-check-outline.svg: 1.1.347 assets/Checkmark/SVG/ic_fluent_checkmark_12_regular.svg (frame 16 16 1 1 10 10)

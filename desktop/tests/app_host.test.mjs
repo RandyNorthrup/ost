@@ -370,3 +370,17 @@ test("a configuration page sets only an address on the app's domains", async () 
     assert.deepEqual(h.events.filter(e => e.name === "settings").map(e => e.data.contentUrl), [VALID + "/tab"]);
     assert.equal(h.requests.filter(q => q.kind === "saveTab").length, 0, "the dialog saves it, not the page");
 });
+
+// The Loop app (More apps ▸ Loop) asks webStorage.isWebStorageClearedOnUserLogOut
+// before it draws anything, and TeamsJS waits for the answer with no time
+// limit: unanswered, the page stayed blank (TASK-0551). Teams desktop answers
+// true (its hub SDK's sdkHostType "Desktop").
+test("webStorage.isWebStorageClearedOnUserLogOut is answered true, as Teams desktop does", async () => {
+    const h = await host();
+    const init = await h.ask("initialize", APP);
+    const runtime = JSON.parse(init[0].data.args[3]);
+    assert.ok(runtime.supports.webStorage, "the runtime says webStorage is supported");
+    const r = await h.ask("webStorage.isWebStorageClearedOnUserLogOut", APP);
+    assert.deepEqual(r.map(p => p.data.args), [[true]]);
+    assert.ok(!h.logs.some(l => l.includes("unhandled webStorage")), "not left unhandled");
+});
