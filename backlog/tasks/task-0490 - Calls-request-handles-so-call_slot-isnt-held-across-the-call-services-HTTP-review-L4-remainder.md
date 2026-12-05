@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@perf-callslot'
 created_date: '2026-12-03T11:56:00Z'
-updated_date: '2026-12-05T00:12:00Z'
+updated_date: '2026-12-05T00:59:00Z'
 labels:
   - perf
   - calling
@@ -55,6 +55,9 @@ Review finding perf L4 (C-1): background tasks hold the global call_slot() lock 
     - after: 8 slow lobby polls; 6 roster updates handled, 2 of them while a 6 s poll was out; OST Test 2 admitted 0.3 s after the roster showed them waiting; 0 call-slot waits or holds of 200 ms or more.
     - before: 16 slow polls; each held the slot about 6.1 s (refresh_lobby); 51 waits of 200 ms or more, the longest 24.6 s in on_call_event (roster handling), 18 s in the admit; the admit went out 6.3 s after the roster showed them waiting, and the roster update for their admission was handled about 50 s late.
   - 1:1 call OST Test 3 -> OST Test 2 with --hold-test and Hold/Resume/Re-answer delayed 3 s: held, resumed, tones sent in both builds; before: the hold and the resume held the slot 3.4 s each (the stats logger waited 2.4-2.9 s); after: none. OST Test 2's first media description got a 504 after 11 s in both builds (the service); after this, an answered meeting's first description is sent on its own so the call is stored at once.
+
+- Codex review on c1f998d8 (5 findings, fixed in df3a1d22): the new media session takes the camera, mute and hold as they are once it has connected; a content session being joined is followed from the start (settle_join keeps newer updates); replies find their call by queue wherever it went (outgoing_by_queue, active_by_queue, media_by_queue); a merge that succeeds after the consult ended changes nothing; offer_capture installs its capture only for a re-offer that was made (Op::is_failed). Also a raised hand's id from the roster isn't cleared by a reply without one.
+- Tests: calling:: lib tests on the MacBook box (876 passed); the PR's CI Build and test (with call_slot_scopes) and clippy passed on c1f998d8; clippy on the fixes passed (ghbuild).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
