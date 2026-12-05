@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@recv-agent'
 created_date: '2026-12-05T06:25:00Z'
-updated_date: '2026-12-05T08:12:00Z'
+updated_date: '2026-12-05T08:56:00Z'
 labels:
   - perf
 dependencies: []
@@ -55,6 +55,9 @@ Apply a pushed new message to the open chat straight from the push, as Teams doe
   - Background chats' unread state waited on picture downloads. Now on_chat_push runs at once, and only the open chat's messages are parsed and localized.
   - The timeline is now kept on disk after messages are shown from a push.
 - Workspace and desktop clippy (all targets, -D warnings) clean on Actions.
+
+- Codex round 2 (f46a55eb), fixed in 16a8007d: a page asked for after a push wins over that push while its pictures still load (`kept_pages`); the read target comes from the kept timeline after the merge; pushed messages get the page's names (`name_events`, now public). Codex clean on 16a8007d.
+- Measured with the harness (TASK-0547, #253): receive_latency 1.96 s before, 1.51 s after; Teams desktop 1.56 s on the same 12 pings, and OST was faster on 10 of them.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
