@@ -86,7 +86,7 @@ case "$cmd" in
     L=$(FORCE=1 load_note)
     for i in 1 2 3 4 5; do   # five consecutive 60 s windows after the 10 min
       s=$(T=180 rps -Action sample -Seconds 60); echo "$s"
-      emit idle_ram_mb mb "$(field private_ws_mb <<<"$s" | tr -d ,)" "$i" "$L" "private working set, ms-teams + WebView2 tree, $((10 + i - 1)) min idle; private bytes $(field private_mb <<<"$s" | tr -d ,) MB"
+      emit idle_ram_mb mb "$(field private_ws_mb <<<"$s" | tr -d ,)" "$i" "$L" "private working set, ms-teams + WebView2 tree, $((10 + i - 1)) min idle; private bytes $(field private_mb <<<"$s" | tr -d ,) MB; working set $(field ws_mb <<<"$s" | tr -d ,) MB"
       emit idle_cpu_pct pct "$(field cpu_pct <<<"$s")" "$i" "$L" "60 s window starting $((10 + i - 1)) min idle"
     done ;;
   ram20)
@@ -100,7 +100,7 @@ case "$cmd" in
       if ! CDP open20 --port "$LPORT"; then continue; fi
       sleep 3
       s=$(rps -Action sample -Seconds 2); echo "$s"
-      emit ram_20chats_mb mb "$(field private_ws_mb <<<"$s" | tr -d ,)" "$i" "$L" "private working set after pass $i of opening targets.json chats20 ($how); private bytes $(field private_mb <<<"$s" | tr -d ,) MB"
+      emit ram_20chats_mb mb "$(field private_ws_mb <<<"$s" | tr -d ,)" "$i" "$L" "private working set after pass $i of opening targets.json chats20 ($how); private bytes $(field private_mb <<<"$s" | tr -d ,) MB; working set $(field ws_mb <<<"$s" | tr -d ,) MB"
     done ;;
   callcpu)
     n=${1:-5}; tunnel_up

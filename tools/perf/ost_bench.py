@@ -64,17 +64,24 @@ def tree(pid):
     return out
 
 
-def pss_mb(pid):
-    total = 0
+def mem_mb(pid):
+    """The tree's memory in the units Teams' side reports too (MB, 2^20
+    bytes): rss (resident, shared pages included: Windows' working set),
+    private (Private_Clean + Private_Dirty, resident: the private working
+    set), committed (Anonymous + Swap: Windows' private bytes) and pss."""
+    keys = {"Rss": "rss", "Pss": "pss", "Private_Clean": "private", "Private_Dirty": "private",
+            "Anonymous": "committed", "Swap": "committed"}
+    tot = dict.fromkeys(("rss", "pss", "private", "committed"), 0)
     for p in tree(pid):
         try:
             with open(f"/proc/{p}/smaps_rollup") as f:
                 for line in f:
-                    if line.startswith("Pss:"):
-                        total += int(line.split()[1])
-        except OSError:
+                    k, _, rest = line.partition(":")
+                    if k in keys:
+                        tot[keys[k]] += int(rest.split()[0])
+        except (OSError, ValueError, IndexError):
             pass
-    return round(total / 1024, 1)
+    return {k: round(v / 1024, 1) for k, v in tot.items()}
 
 
 def cpu_ticks(pid):
@@ -200,9 +207,11 @@ def run_once(args, i, mode, extra):
             body = m.group(1)
             word = body.split()[0] if body.split() else ""
             if word == "chats20_done":
-                add("ram_20chats_mb", pss_mb(proc.pid), unit="mb")
+                m = mem_mb(proc.pid)
+                add("ram_20chats_mb", m["pss"], unit="mb", mem=m)
             elif word == "idle_sample":
-                add("idle_ram_mb", pss_mb(proc.pid), unit="mb")
+                m = mem_mb(proc.pid)
+                add("idle_ram_mb", m["pss"], unit="mb", mem=m)
                 marks["idle"] = (time.time(), cpu_ticks(proc.pid))
             elif word == "idle_end" and "idle" in marks:
                 t, c = marks.pop("idle")
