@@ -267,14 +267,10 @@ fn publish(mode: Mode, background: Option<Background>) {
         let layout = (mode != Mode::ContentOnly).then(|| {
             serde_json::to_value(Published::initial(mode, background)).unwrap_or_default()
         });
-        let mut slot = call_slot().lock().await;
-        let Some(call) = slot.outgoing.as_mut() else {
-            return;
-        };
-        if let Err(e) = call.weather_person(layout).await {
-            tracing::warn!("presenter mode: {}", short_error(&e));
-        } else {
-            tracing::info!(?mode, "presenter mode published");
+        match outgoing_op(|call| call.weather_person_op(layout)).await {
+            Some(Err(e)) => tracing::warn!("presenter mode: {}", short_error(&e)),
+            Some(Ok(())) => tracing::info!(?mode, "presenter mode published"),
+            None => {}
         }
     });
 }
@@ -451,10 +447,9 @@ impl qobject::Backend {
                     s.work_height.round() as u32,
                     s.full_height.round() as u32,
                 ));
-                let mut slot = call_slot().lock().await;
-                if let Some(call) = slot.outgoing.as_mut()
-                    && let Err(e) = call
-                        .screen_sharer_attributes(if whole_screen { 1 } else { 2 }, size)
+                let source = if whole_screen { 1 } else { 2 };
+                if let Some(Err(e)) =
+                    outgoing_request(|call| call.screen_sharer_attributes_request(source, size))
                         .await
                 {
                     tracing::warn!("screen sharer attributes: {}", short_error(&e));
