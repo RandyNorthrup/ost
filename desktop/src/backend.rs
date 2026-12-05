@@ -9876,6 +9876,15 @@ fn show_pushed(
     }
     let timeline = timelines.get_mut(chat_id)?;
     add_pushed(timeline, views);
+    // The "Last read" line, as a load puts it: after your read position
+    // when the chat was opened.
+    let opened_at = read_at_open()
+        .lock()
+        .unwrap()
+        .get(chat_id)
+        .copied()
+        .flatten();
+    api::messages::mark_first_unread(timeline, opened_at);
     Some(newest_ids(timeline))
 }
 
@@ -9974,6 +9983,27 @@ mod pushed_messages_tests {
         );
         assert_eq!(texts(&page), ["a"]);
         assert!(pushed.is_empty());
+    }
+
+    #[test]
+    fn a_pushed_message_after_the_read_position_gets_the_last_read_line() {
+        let chat = "19:pushed-test-3@thread.v2";
+        let arrived = Instant::now();
+        server_timelines()
+            .lock()
+            .unwrap()
+            .insert(chat.into(), vec![m("10", "a"), m("20", "b")]);
+        read_at_open().lock().unwrap().insert(chat.into(), Some(20));
+        show_pushed(chat, &[m("30", "new")], arrived);
+        let t = server_timelines().lock().unwrap().remove(chat).unwrap();
+        let marked: Vec<&str> = t
+            .iter()
+            .filter(|m| m.first_unread)
+            .map(|m| m.text.as_str())
+            .collect();
+        assert_eq!(marked, ["new"]);
+        read_at_open().lock().unwrap().remove(chat);
+        pushed_messages().lock().unwrap().remove(chat);
     }
 
     #[test]

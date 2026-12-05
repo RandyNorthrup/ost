@@ -25847,6 +25847,11 @@ impl qobject::Backend {
             }
             tracing::info!("read receipts changed");
             let _ = qt.queue(move |mut this| {
+                // The kept timeline too: a message shown from a push
+                // redraws from it (TASK-0546).
+                if let Some(t) = server_timelines().lock().unwrap().get_mut(&chat_id) {
+                    api::messages::apply_seen(t, horizon);
+                }
                 // Only if the same chat is still open and unchanged meanwhile.
                 if this.rust().current_chat_id.to_string() == chat_id
                     && this.rust().messages_json.to_string() == shown
