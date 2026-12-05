@@ -19697,13 +19697,28 @@ impl qobject::Backend {
     pub fn leave_on_all_devices(self: Pin<&mut Self>) {
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            if let Some(Err(e)) =
-                outgoing_request(|call| call.remove_my_other_devices_request()).await
+            let mut asked = String::new();
+            if let Some(Err(e)) = outgoing_request(|call| {
+                asked = call.call_id().to_string();
+                call.remove_my_other_devices_request()
+            })
+            .await
             {
                 tracing::warn!("leave on all devices: {}", short_error(&e));
             }
-            // Then leave, as Teams does.
-            let _ = qt.queue(|this| this.hang_up());
+            // Then leave that call, as Teams does: held for a waiting call
+            // taken meanwhile, it's left where it is; shown, as Leave. (An
+            // answered call has no other devices to remove: just Leave.)
+            if !asked.is_empty() && call_waiting::leave_held(&mut *call_slot().lock().await, &asked)
+            {
+                return;
+            }
+            let _ = qt.queue(move |this| {
+                let shown = this.rust().call_ids.placed.as_ref().map(|p| p.0.as_str());
+                if asked.is_empty() || shown == Some(asked.as_str()) {
+                    this.hang_up();
+                }
+            });
         });
     }
 

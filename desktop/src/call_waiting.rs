@@ -31,6 +31,51 @@ pub(super) struct Held {
     superseded_untagged: bool,
 }
 
+/// Leave the call held for a waiting call, if it's `call_id` (Leave on all
+/// devices asked of it before the switch): it's taken out of the slot, its
+/// ends noted as not the call shown's, and hung up without the slot.
+/// Whether it was.
+pub(super) fn leave_held(slot: &mut CallSlot, call_id: &str) -> bool {
+    if slot
+        .waiting_held
+        .as_ref()
+        .and_then(|h| h.call_id())
+        .as_deref()
+        != Some(call_id)
+    {
+        return false;
+    }
+    let Some(held) = slot.waiting_held.take() else {
+        return false;
+    };
+    slot.left_calls.push(call_id.to_string());
+    if let Some(c) = &held.outgoing {
+        slot.left_tags.push(c.call_tag().to_string());
+        c.supersede_media();
+    }
+    if let Some(c) = &held.active {
+        c.supersede_media();
+    }
+    let Held {
+        active, outgoing, ..
+    } = held;
+    runtime().spawn(async move {
+        if let Some(call) = outgoing
+            && let Err(e) = call.hang_up().await
+        {
+            tracing::warn!("call waiting: leaving the held call: {}", short_error(&e));
+        }
+        if let Some(call) = active
+            && let Ok(auth) = CallAuth::load().await
+            && let Err(e) = auth.hang_up(call).await
+        {
+            tracing::warn!("call waiting: leaving the held call: {}", short_error(&e));
+        }
+    });
+    tracing::info!("call waiting: the held call left");
+    true
+}
+
 impl Held {
     /// The held call (an operation that was out as it was put on hold
     /// applies its reply to it: [`super::outgoing_by_queue`]).

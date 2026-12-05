@@ -159,23 +159,45 @@ impl qobject::Backend {
         let corr = correlation.to_string();
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let r = outgoing_op(|call| call.take_content_control_op(&corr))
-                .await
-                .unwrap_or_else(|| Err(anyhow::anyhow!("Not in a meeting")));
+            let mut asked = String::new();
+            let r = outgoing_op(|call| {
+                asked = call.call_id().to_string();
+                call.take_content_control_op(&corr)
+            })
+            .await
+            .unwrap_or_else(|| Err(anyhow::anyhow!("Not in a meeting")));
             let _ = qt.queue(move |mut this| {
+                // The meeting that asked: shown, or held for a waiting call
+                // taken meanwhile (its content waits in held_content).
+                let shown = this.rust().call_ids.placed.as_ref().map(|p| p.0.as_str())
+                    == Some(asked.as_str());
                 match r {
                     Ok(s) => {
-                        let c = &mut this.as_mut().rust_mut().content;
-                        c.others.retain(|o| o.correlation_id != s.correlation_id);
-                        c.taken_by.clear();
-                        c.mine = Some(s);
+                        let mut rust = this.as_mut().rust_mut();
+                        let content = if shown {
+                            Some(&mut rust.content)
+                        } else {
+                            rust.held_content.as_mut()
+                        };
+                        match content {
+                            Some(c) => {
+                                c.others.retain(|o| o.correlation_id != s.correlation_id);
+                                c.taken_by.clear();
+                                c.mine = Some(s);
+                            }
+                            None => tracing::info!("taking control: the meeting is gone"),
+                        }
                     }
                     Err(e) => {
                         tracing::warn!("taking control of the presentation: {}", short_error(&e));
-                        this.as_mut().rust_mut().content.error = short_error(&e);
+                        if shown {
+                            this.as_mut().rust_mut().content.error = short_error(&e);
+                        }
                     }
                 }
-                this.as_mut().show_content();
+                if shown {
+                    this.as_mut().show_content();
+                }
             });
         });
     }
