@@ -9793,7 +9793,8 @@ fn has_pushed(chat_id: &str) -> bool {
 
 /// When the page of each chat's kept timeline (`server_timelines`) was
 /// asked for: a push that arrived before then is in it already, or was
-/// deleted or hidden since.
+/// deleted or hidden since. None until the chat's visit has loaded it
+/// (opening a chat forgets its entry).
 fn kept_pages() -> &'static std::sync::Mutex<HashMap<String, std::time::Instant>> {
     static MAP: OnceLock<std::sync::Mutex<HashMap<String, std::time::Instant>>> = OnceLock::new();
     MAP.get_or_init(Default::default)
@@ -9845,9 +9846,10 @@ async fn pushed_views(
 
 /// Show pushed messages (`views`, whose push arrived at `arrived`) in
 /// `chat_id`'s timeline when it is in memory: added to it, and kept until a
-/// page has them ([`with_pushed`]). Not when the kept timeline came from a
-/// page asked for after the push: that page has them, or they were deleted
-/// or hidden since (a later push fetched it while these were prepared).
+/// page has them ([`with_pushed`]). Only in a timeline this visit of the
+/// chat has loaded (`kept_pages`), and not when it came from a page asked
+/// for after the push: that page has them, or they were deleted or hidden
+/// since (a later push fetched it while these were prepared).
 /// The timeline's newest message ids (to mark it read) when it is shown;
 /// None when there is no timeline yet (its first load hasn't come back:
 /// that load adds them).
@@ -9859,12 +9861,8 @@ fn show_pushed(
     // (Under the timelines' lock, as a load keeps its timeline: a load
     // never keeps one without a message shown meanwhile.)
     let mut timelines = server_timelines().lock().unwrap();
-    let superseded = kept_pages()
-        .lock()
-        .unwrap()
-        .get(chat_id)
-        .is_some_and(|asked| *asked > arrived);
-    if superseded {
+    let kept = kept_pages().lock().unwrap().get(chat_id).copied();
+    if kept.is_some_and(|asked| asked > arrived) {
         return timelines.get(chat_id).map(|t| newest_ids(t));
     }
     {
@@ -9874,6 +9872,10 @@ fn show_pushed(
         list.retain(|(at, _)| now.duration_since(*at) < PUSHED_KEPT_FOR);
         list.extend(views.iter().cloned().map(|v| (arrived, v)));
     }
+    // A timeline this visit hasn't loaded yet (one kept from an earlier
+    // visit or on disk, maybe missing what came since) isn't added to:
+    // the chat's load adds them (and is asked for again if it failed).
+    kept?;
     let timeline = timelines.get_mut(chat_id)?;
     add_pushed(timeline, views);
     // The "Last read" line, as a load puts it: after your read position
@@ -9994,6 +9996,10 @@ mod pushed_messages_tests {
             .unwrap()
             .insert(chat.into(), vec![m("10", "a"), m("20", "b")]);
         read_at_open().lock().unwrap().insert(chat.into(), Some(20));
+        kept_pages()
+            .lock()
+            .unwrap()
+            .insert(chat.into(), arrived - Duration::from_millis(100));
         show_pushed(chat, &[m("30", "new")], arrived);
         let t = server_timelines().lock().unwrap().remove(chat).unwrap();
         let marked: Vec<&str> = t
@@ -10004,6 +10010,7 @@ mod pushed_messages_tests {
         assert_eq!(marked, ["new"]);
         read_at_open().lock().unwrap().remove(chat);
         pushed_messages().lock().unwrap().remove(chat);
+        kept_pages().lock().unwrap().remove(chat);
     }
 
     #[test]
@@ -10042,21 +10049,31 @@ mod pushed_messages_tests {
         let mut page = vec![m("10", "a")];
         with_pushed(chat, &mut page, asked);
         assert_eq!(texts(&page), ["a", "pushed"]);
-        // Loaded: shown, with its newest ids for the read mark.
+        // Kept from an earlier visit, not loaded yet in this one: not
+        // shown (its load adds it).
         server_timelines()
             .lock()
             .unwrap()
             .insert(chat.into(), vec![m("10", "a")]);
+        assert_eq!(show_pushed(chat, &[m("45", "later")], arrived), None);
+        // Loaded in this visit: shown, with its newest ids for the read mark.
+        kept_pages().lock().unwrap().insert(chat.into(), asked);
         assert_eq!(
             show_pushed(chat, &[m("50", "next")], arrived),
             Some(Some(("50".to_string(), "c50".to_string())))
         );
         let t = server_timelines().lock().unwrap().remove(chat).unwrap();
         assert_eq!(texts(&t), ["a", "next"]);
-        // A page with both forgets them.
-        let mut page = vec![m("10", "a"), m("40", "pushed"), m("50", "next")];
+        // A page with them all forgets them.
+        let mut page = vec![
+            m("10", "a"),
+            m("40", "pushed"),
+            m("45", "later"),
+            m("50", "next"),
+        ];
         with_pushed(chat, &mut page, asked);
         assert!(!has_pushed(chat));
+        kept_pages().lock().unwrap().remove(chat);
     }
 }
 

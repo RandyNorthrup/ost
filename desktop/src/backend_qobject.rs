@@ -10605,6 +10605,10 @@ impl qobject::Backend {
         let watch = Watch::start();
         self.as_mut().set_current_chat_id(chat_id.clone());
         mark("select: currentChatId set (QML bindings)", watch.ms(), 0);
+        // (This visit hasn't loaded the chat yet: until it has, a pushed
+        // message is shown by that load, not added to what is kept from
+        // the last visit, TASK-0546.)
+        kept_pages().lock().unwrap().remove(&chat_id.to_string());
         let watch = Watch::start();
         self.as_mut().set_current_chat_name(chat_name.clone());
         mark("select: currentChatName set (QML bindings)", watch.ms(), 0);
