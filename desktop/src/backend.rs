@@ -5763,6 +5763,33 @@ async fn reoffer_reply(
 /// changes the window.
 static SHARE_TURNS: AtomicU64 = AtomicU64::new(0);
 
+/// A share start is out (its picker open, its offer or description
+/// pending): another isn't started over it, as its completion would hide
+/// the first's share while it goes on. Held until the start's outcome is in
+/// the window ([`ShareStarting::release`]).
+static SHARE_STARTING: AtomicBool = AtomicBool::new(false);
+
+#[must_use]
+struct ShareStarting;
+
+impl ShareStarting {
+    /// This start's claim, unless another start is out.
+    fn claim() -> Option<Self> {
+        (!SHARE_STARTING.swap(true, Ordering::SeqCst)).then_some(ShareStarting)
+    }
+
+    /// Let it go once the window has the start's outcome (queued after it).
+    fn release(self, qt: &cxx_qt::CxxQtThread<qobject::Backend>) {
+        let _ = qt.queue(move |_| drop(self));
+    }
+}
+
+impl Drop for ShareStarting {
+    fn drop(&mut self) {
+        SHARE_STARTING.store(false, Ordering::SeqCst);
+    }
+}
+
 /// While we share: when the shared window goes away (or sharing is
 /// stopped from the desktop), stop and tell the call, as Teams does.
 /// A hold (ours or the other side's) ends the share too, as Teams desktop
@@ -6891,7 +6918,7 @@ async fn queued_op<C: 'static, T: 'static>(
 ) -> Option<anyhow::Result<T>> {
     let queue = find(&mut *call_slot().lock().await).map(|c| queue_of(c).clone())?;
     let _turn = queue.turn().await;
-    let mut op = {
+    let op = {
         let mut slot = call_slot().lock().await;
         let call = match prepare_on {
             PrepareOn::Asked => find(&mut slot).filter(|c| queue_of(c).same(&queue))?,
@@ -6899,10 +6926,33 @@ async fn queued_op<C: 'static, T: 'static>(
         };
         prepare(call)?
     };
+    apply_steps(&queue, locate, op).await
+}
+
+/// [`queued_op`] on the call whose operations go through `queue`, prepared
+/// wherever it is by its turn (shown, or held for a waiting call): what the
+/// call itself needs, begun while it was shown (a content join its roster
+/// asked for).
+async fn queued_op_on<C: 'static, T: 'static>(
+    queue: &OpQueue,
+    locate: for<'a, 'b> fn(&'a mut CallSlot, &'b OpQueue) -> Option<&'a mut C>,
+    prepare: impl FnOnce(&mut C) -> Op<C, T>,
+) -> Option<anyhow::Result<T>> {
+    let _turn = queue.turn().await;
+    let op = prepare(locate(&mut *call_slot().lock().await, queue)?);
+    apply_steps(queue, locate, op).await
+}
+
+/// Send `op` and apply each step's reply to its call, found by `queue`.
+async fn apply_steps<C: 'static, T: 'static>(
+    queue: &OpQueue,
+    locate: for<'a, 'b> fn(&'a mut CallSlot, &'b OpQueue) -> Option<&'a mut C>,
+    mut op: Op<C, T>,
+) -> Option<anyhow::Result<T>> {
     loop {
         let apply = op.send().await;
         let mut slot = call_slot().lock().await;
-        let Some(call) = locate(&mut slot, &queue) else {
+        let Some(call) = locate(&mut slot, queue) else {
             tracing::info!("call operation: the call ended before its reply was applied");
             return None;
         };
@@ -7053,20 +7103,6 @@ async fn outgoing_op_in<T: 'static>(
         outgoing_by_queue,
         PrepareOn::Asked,
         |call| (call.call_id() == call_id).then(|| prepare(call)),
-    )
-    .await
-}
-
-/// [`queued_op`] on the answered call.
-async fn active_op<T: 'static>(
-    prepare: impl FnOnce(&mut ActiveCall) -> Op<ActiveCall, T>,
-) -> Option<anyhow::Result<T>> {
-    queued_op(
-        |s| s.active.as_mut(),
-        ActiveCall::queue,
-        active_by_queue,
-        PrepareOn::Asked,
-        |call| Some(prepare(call)),
     )
     .await
 }

@@ -615,19 +615,22 @@ impl qobject::Backend {
         runtime().spawn(async move {
             // A meeting we joined, or one we were invited into and
             // answered (a Teams Rooms device).
-            let answered = {
+            // Its queue: the joins go to that meeting even if it's held for
+            // a waiting call by their turn (the window keeps the sessions
+            // as seen, so they aren't asked again once it's back).
+            let (answered, queue) = {
                 let mut guard = call_slot().lock().await;
                 let slot = &mut *guard;
                 if let Some(call) = slot.outgoing.as_mut() {
                     for g in &gone {
                         call.forget_content(g);
                     }
-                    false
+                    (false, call.queue().clone())
                 } else if let Some(call) = slot.active.as_mut() {
                     for g in &gone {
                         call.forget_content(g);
                     }
-                    true
+                    (true, call.queue().clone())
                 } else {
                     // Not answered yet (a room's invitation: the roster can
                     // come before the answer): seen again as new next time,
@@ -646,9 +649,9 @@ impl qobject::Backend {
             // Each join goes out without the call slot.
             for s in fresh {
                 let joined = if answered {
-                    active_op(|call| call.join_content_op(s)).await
+                    queued_op_on(&queue, active_by_queue, |call| call.join_content_op(s)).await
                 } else {
-                    outgoing_op(|call| call.join_content_op(s)).await
+                    queued_op_on(&queue, outgoing_by_queue, |call| call.join_content_op(s)).await
                 };
                 let Some(joined) = joined else {
                     return;
