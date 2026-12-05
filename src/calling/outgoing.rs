@@ -3860,14 +3860,19 @@ pub(crate) fn settle_join(
             return Err(e);
         }
     };
+    // The session as registered when the join was sent: if no update came
+    // meanwhile, the reply's state is the latest even without a sequence
+    // number.
+    let (sent_sequence, sent_state) = (session.sequence, session.state.clone());
     joined_session(&mut session, &text);
     let now = joined
         .get_mut(&correlation)
         .context("The content session ended while it was joined")?;
     now.links = session.links;
-    if session.sequence > now.sequence {
+    let untouched = now.sequence == sent_sequence && now.state == sent_state;
+    if untouched || session.sequence > now.sequence {
         now.state = session.state;
-        now.sequence = session.sequence;
+        now.sequence = now.sequence.max(session.sequence);
     }
     tracing::info!(%correlation, kind = now.kind(), "content sharing: joined");
     Ok(now.clone())
@@ -6187,6 +6192,39 @@ async fn start_tagged(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_join_reply_settles_as_the_session_stands() {
+        use super::super::content_sharing::Session;
+        use std::collections::HashMap;
+        let sent = Session {
+            correlation_id: "c".into(),
+            ..Default::default()
+        };
+        let joined = |now: Session| HashMap::from([("c".to_string(), now)]);
+        // No update meanwhile: an unnumbered reply's state is taken.
+        let mut map = joined(sent.clone());
+        let reply = r#"{"sessionState":"{\"slide\":3}"}"#.to_string();
+        let s = super::settle_join(&mut map, sent.clone(), Ok(reply.clone())).unwrap();
+        assert_eq!(s.state, r#"{"slide":3}"#);
+        // An update came meanwhile: it's newer than an unnumbered reply.
+        let newer = Session {
+            state: r#"{"slide":5}"#.into(),
+            sequence: 4,
+            ..sent.clone()
+        };
+        let mut map = joined(newer);
+        let s = super::settle_join(&mut map, sent.clone(), Ok(reply)).unwrap();
+        assert_eq!((s.state.as_str(), s.sequence), (r#"{"slide":5}"#, 4));
+        // A numbered reply newer than the update wins.
+        let reply = r#"{"sessionState":"{\"slide\":6}","sequenceNumber":7}"#.to_string();
+        let s = super::settle_join(&mut map, sent.clone(), Ok(reply)).unwrap();
+        assert_eq!((s.state.as_str(), s.sequence), (r#"{"slide":6}"#, 7));
+        // A failed join forgets it; a join of an ended session is an error.
+        assert!(super::settle_join(&mut map, sent.clone(), Err(anyhow::anyhow!("x"))).is_err());
+        assert!(map.is_empty());
+        assert!(super::settle_join(&mut map, sent, Ok("{}".into())).is_err());
+    }
+
     #[test]
     fn room_invitation_as_teams_sends_it() {
         let b = room_invite_body(
