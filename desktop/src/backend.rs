@@ -5703,6 +5703,11 @@ async fn reoffer_reply(
     true
 }
 
+/// Share turns (Share, Stop sharing, a share that stopped by itself): they
+/// overlap now (no lock is held while one is out), so only the latest one
+/// changes the window.
+static SHARE_TURNS: AtomicU64 = AtomicU64::new(0);
+
 /// While we share: when the shared window goes away (or sharing is
 /// stopped from the desktop), stop and tell the call, as Teams does.
 /// A hold (ours or the other side's) ends the share too, as Teams desktop
@@ -5741,13 +5746,22 @@ fn spawn_share_watch(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
                 return;
             }
             if gone || newly_held || ended {
+                // A turn of its own: shown only in this call, and only if
+                // no later share turn was asked meanwhile.
+                let generation = call_generation();
+                let turn = SHARE_TURNS.fetch_add(1, Ordering::SeqCst) + 1;
                 if !gone && let Err(e) = stop_screen().await {
                     tracing::warn!("share: {}", short_error(&e));
                 }
                 if held {
                     tracing::info!(lost = gone, "our share ended with the call's hold");
                 }
-                let _ = qt.queue(|mut this| this.as_mut().set_call_sharing(false));
+                let _ = qt.queue(move |mut this| {
+                    if call_generation() == generation && SHARE_TURNS.load(Ordering::SeqCst) == turn
+                    {
+                        this.as_mut().set_call_sharing(false)
+                    }
+                });
                 return;
             }
         }
