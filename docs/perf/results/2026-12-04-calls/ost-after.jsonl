@@ -1,0 +1,15 @@
+{"client": "ost", "build": "task-0497-call-connect", "host": "linuxlt", "metric": "call_connect", "run": 0, "ms": 2602.0, "mode": "cold", "load": 8.14, "ts": "2026-12-04T23:19:25+00:00"}
+{"client": "ost", "build": "task-0497-call-connect", "host": "linuxlt", "metric": "call_cpu_pct", "run": 0, "pct": 10.02, "mode": "cold", "load": 8.14, "ts": "2026-12-04T23:19:25+00:00"}
+{"client": "ost", "build": "task-0497-call-connect", "host": "linuxlt", "metric": "call_connect", "run": 0, "ms": 2076.0, "mode": "cold", "load": 4.31, "ts": "2026-12-04T23:24:53+00:00"}
+{"client": "ost", "build": "task-0497-call-connect", "host": "linuxlt", "metric": "call_cpu_pct", "run": 0, "pct": 4.59, "mode": "cold", "load": 4.31, "ts": "2026-12-04T23:24:53+00:00"}
+{"client": "ost", "build": "task-0497-call-connect", "host": "linuxlt", "metric": "call_connect", "run": 0, "ms": 2217.0, "mode": "cold", "load": 7.87, "ts": "2026-12-04T23:30:22+00:00"}
+{"client": "ost", "build": "task-0497-call-connect", "host": "linuxlt", "metric": "call_cpu_pct", "run": 0, "pct": 8.97, "mode": "cold", "load": 7.87, "ts": "2026-12-04T23:30:22+00:00"}
+{"client": "ost", "build": "task-0497-call-connect", "host": "linuxlt", "metric": "call_connect", "run": 0, "ms": 2208.0, "mode": "cold", "load": 3.02, "ts": "2026-12-04T23:35:47+00:00"}
+{"client": "ost", "build": "task-0497-call-connect", "host": "linuxlt", "metric": "call_cpu_pct", "run": 0, "pct": 6.45, "mode": "cold", "load": 3.02, "ts": "2026-12-04T23:35:47+00:00"}
+{"client": "ost", "build": "task-0497-call-connect", "host": "linuxlt", "metric": "call_connect", "run": 0, "ms": 2887.0, "mode": "cold", "load": 6.1, "ts": "2026-12-04T23:41:12+00:00"}
+{"client": "ost", "build": "task-0497-call-connect", "host": "linuxlt", "metric": "call_cpu_pct", "run": 0, "pct": 5.4, "mode": "cold", "load": 6.1, "ts": "2026-12-04T23:41:12+00:00"}
+{"client": "ost", "build": "task-0497-call-connect", "host": "linuxlt", "metric": "join_meeting", "run": 0, "ms": 608.0, "mode": "cold", "load": 4.35, "ts": "2026-12-04T23:43:58+00:00", "detail": {"state": "connected"}}
+{"client": "ost", "build": "task-0497-call-connect", "host": "linuxlt", "metric": "join_meeting", "run": 0, "ms": 640.0, "mode": "cold", "load": 6.26, "ts": "2026-12-04T23:46:27+00:00", "detail": {"state": "connected"}}
+{"client": "ost", "build": "task-0497-call-connect", "host": "linuxlt", "metric": "join_meeting", "run": 0, "ms": 497.0, "mode": "cold", "load": 6.23, "ts": "2026-12-04T23:49:00+00:00", "detail": {"state": "connected"}}
+{"client": "ost", "build": "task-0497-call-connect", "host": "linuxlt", "metric": "join_meeting", "run": 0, "ms": 476.0, "mode": "cold", "load": 2.89, "ts": "2026-12-04T23:51:22+00:00", "detail": {"state": "connected"}}
+{"client": "ost", "build": "task-0497-call-connect", "host": "linuxlt", "metric": "join_meeting", "run": 0, "ms": 1036.0, "mode": "cold", "load": 1.64, "ts": "2026-12-04T23:53:40+00:00", "detail": {"state": "connected"}}

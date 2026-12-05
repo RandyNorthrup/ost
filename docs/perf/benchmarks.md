@@ -329,6 +329,52 @@ How it compares with Teams:
 - **OST's whole resident set (677 MB) is below Teams' private bytes alone.**
 - **On the scoreboard's metric (PSS against Teams' private working set) OST still loses:** 522 MB against a working set Windows trims to 62–359 MB. TASK-0492's first criterion stays open until the metric compares committed private memory.
 
+### Rerun after TASK-0497 and TASK-0498: starting a call, joining a meeting, call CPU (2026-12-04)
+
+| Metric | OST before | OST after | Teams desktop | Winner |
+|---|---|---|---|---|
+| `call_connect` | 11.98 s (12.94 s) n=5 | **2.22 s** (2.89 s) n=5 | 3.20 s (4.86 s) n=6 | OST, −0.98 s (−31%) |
+| `call_cpu_pct` | 8.4% (9.3%) n=5 | **6.5%** (10.0%) n=5 | 13.5% (18.0%) n=5 | OST, −7.1 points (−52%) |
+| `join_meeting` | 835 ms (1.16 s) n=5 | **608 ms** (1.04 s) n=5 | 1.80 s (4.63 s) n=5 | OST, −1.19 s (−66%) |
+
+Each cell is the median, then the p90 (nearest rank), then the number of runs. Every cell is loaded (†): neither machine met the load rule.
+
+**Builds and runs:**
+- **Before** is main `333457b6`; **after** is the TASK-0497 branch on the same code plus main's test-only fix `708b890c`. Both are release + `test-harness` builds.
+- **OST:** linuxlt, profile `spatest` (ost-test1), cold launches. Before and after alternated launch by launch.
+  - Call rows: 23:16–23:41 UTC, suite `chats,channel,calendar,onedrive,call`, so the push channel is up when the call starts, as for a user. Load 4.6–7.5 (before) and 3.0–8.1 (after), from other agents' builds and OST runs.
+  - Join row: 23:43–23:55 UTC, suite `chats,channel,calendar,onedrive,join`, with no test call before it (see the harness fix below). The pre-join screen is open 8 s before Join now, so the preheat is up. Load 2.3–6.4 and 1.6–6.3.
+- **Teams desktop:** 26334.1702.5446.5646 on testpc1, ost-test1, the same evening. Calls 22:20–22:44 UTC, join 23:56–00:00 UTC. Windows CPU was 17.6–28.3% before each run, with no WSL build running (Teams itself and the Windows desktop). One call run never connected and isn't counted. The CDP driver found Teams' call UI already connected when it first looked, so its call times are upper bounds by up to one poll.
+- **No camera on either side.** Teams' test call and OST's both start with the camera on when there is one. testpc1 has no camera, and linuxlt has one, so OST ran with `OST_CAMERA_DEVICE=/dev/video99` (a camera that isn't there). With linuxlt's camera on, OST's call CPU was 20.3% in one run: the camera's capture, colour conversion, denoising and H.264 encoding. That can't be compared with Teams on this PC.
+- Raw runs: `docs/perf/results/2026-12-04-calls/`.
+
+**Where the 12 s went, and the fixes (TASK-0497).** The calling log of a before run (times from the call button):
+
+| Step | Before | After |
+|---|---|---|
+| Echo chat looked up (`GET threads/…`) | 0.17 s, before anything else | alongside the call's media preparation |
+| `POST …/epconv` sent | 0.41 s | 0.22 s |
+| 201 Created; the bot invited | 1.22 s | 1.29 s (the service's own 1.07 s) |
+| `callAcceptance` through the push channel | 1.78 s | 1.69 s |
+| Invite's HTTP answer (202) | **10.04 s; the call waited for it** | 2.48 s, logged only |
+| Acceptance acknowledged (`POST …/acknowledgement`, 0.35 s) | before the media | alongside the media |
+| Microphone, then speaker opened (0.1 s each) | one after the other | together |
+| ICE: the first path answered → "connected" | **+0.60 s, a fixed wait for a better path** | at once when the best-ranked path answered |
+| DTLS-SRTP | 0.29 s | 0.23 s |
+| Participants (`getAllParticipants`) | waited for, under the call lock | after the call shows connected |
+| Connected | 11.76 s | 2.08 s |
+
+- **The invite's answer:** the echo bot's acceptance comes through the push channel about 0.4 s after the invite, but the invite's own `202 Accepted` takes up to 8.8 s. The invite is now sent as its own task. The call goes on when the acceptance comes. If the invite fails before an answer, the call fails with its error and leaves the conversation. If it fails after the bot answered, that is logged: the acceptance is the service's word, and the call's own events end it if the service ends it.
+- **ICE:** when the processor offers relay candidates, OST waited 600 ms after the first answer in case a better-ranked path answered. It now stops as soon as the path that answered is the best-ranked one.
+
+**Joining a meeting (TASK-0498).** From Join now, OST sends the preheated call's endpoint state (0.22 s) and shows the meeting. It used to wait for two more requests first: the endpoint metadata `PUT` (now sent without waiting for it, still after the join) and `getAllParticipants` (now asked for once the call is shown, and applied if it's still the same call). The baseline's 4.07 s was taken at load 7–19, when the preheat often wasn't up by Join now. Today's main took 835 ms.
+
+**Call CPU (TASK-0497).** Camera-less, OST's call is the microphone's audio processing (WebRTC AEC3, noise suppression) and Opus encoding (`perf record`: `celt_encode_with_ec`, `silk_*`, `MatchedFilter`), about 6% of one core. The baseline's 31.5% included the camera.
+
+**The harness:**
+- A new `meeting` step schedules "OST perf meeting" (no invitees, starting in 5 minutes) unless this week has one, and logs its join link (`PERF meeting_url`) for `--perf-meeting` and the Teams runs. `unmeeting` deletes it.
+- After the test call, the call isn't over until its device-check report is closed, so a `join` after a `call` in the same launch was refused (`join_meeting timeout state ended`, on main too). The harness now closes the report as its Close button does.
+
 ## Where OST wins
 
 - **Chat-list scrolling.** OST presents a frame every 17 ms (p90 19 ms), with 1.7% of frames over 25 ms. Teams desktop takes 26 ms (p90 31 ms) with 56% over 25 ms; Teams web takes 33 ms (p90 50 ms) with 80% over. Qt Quick's scene graph has no layout or style pass on scroll.
@@ -336,6 +382,7 @@ How it compares with Teams:
 - **Calendar week.** OST takes 171 ms, against Teams web's 258 ms and Teams desktop's 370 ms. OST preloads the week at sign-in, so switching to Calendar only draws it. Teams' Calendar is outlook.office.com in an iframe.
 - **Scrolling back to a chat's first message.** OST took 0.70 s, against about 2.3 s for both Teams clients. OST had one run, taken at load 18. OST's first page already holds the chat's 55 messages; Teams pages them in as you scroll.
 - **Opening a conversation and searching (since TASK-0493 to TASK-0496).** A chat opens in 0.12–0.27 s, against 0.44–0.63 s for Teams. A channel opens in 0.21 s, against 0.37–0.40 s. A post's thread opens in 0.33 s, against 0.39–0.45 s. People suggestions show in 50 ms, against 0.47–0.53 s. Message results show in 0.50 s, against 0.58–0.74 s. See the rerun above.
+- **Starting a call and joining a meeting (since TASK-0497 and TASK-0498).** The echo-bot test call connects in 2.22 s, against Teams desktop's 3.20 s, using 6.5% of a core against 13.5%. Join now on a meeting connects in 0.61 s, against 1.80 s. See the rerun above.
 - **Download and install size.** OST's Ubuntu `.deb` is 45 MB to download and 179 MB installed, without the distribution's Qt (with all of it on a bare Ubuntu 26.04: 312 MB and 1069 MB). Teams' MSIX is 274 MB to download and 372 MB installed, without WebView2. OST's self-contained AppImage is 245 MB to download and runs in place (277 MB before TASK-0550).
 
 ## Where OST loses and why
@@ -384,7 +431,9 @@ The baseline lost these rows by 0.4–2.7 s. #182, #187 and #189 brought them to
   - The connection and the Substrate token were warm before Enter: the focused box's zero-query suggestions use the same host and token.
   - The first page size made no difference once the kept messages show first, so `PAGE_SIZE` stays 200 (scroll-back needs no request for most chats).
 
-### 7. Starting a 1:1 call (echo bot): 15 s, against Teams desktop's 6 s (TASK-0497)
+### 7. Starting a 1:1 call (echo bot): 15 s, against Teams desktop's 6 s (TASK-0497): now won
+
+**Now 2.22 s, against Teams desktop's 3.20 s the same day; call CPU 6.5% against 13.5%, both without a camera.** See the rerun above. The baseline's analysis follows.
 
 The calling log of the run with `teams_cli::calling=info` (12:03 UTC):
 - **12:03:31.79:** `POST …/epconv`.
@@ -396,7 +445,9 @@ The calling log of the run with `teams_cli::calling=info` (12:03 UTC):
 
 Call CPU is a small loss too: 31% against 26% (one core = 100%).
 
-### 8. Joining a meeting: 4.1 s, against Teams desktop's 1.6 s and Teams web's 3.2 s (TASK-0498)
+### 8. Joining a meeting: 4.1 s, against Teams desktop's 1.6 s and Teams web's 3.2 s (TASK-0498): now won
+
+**Now 608 ms, against Teams desktop's 1.80 s the same day.** See the rerun above. The baseline's analysis follows.
 
 From Join now to connected, OST makes 27 requests. Among them are several `flightproxy … userstore` lookups (about 220 ms each) and an Outlook token mint (211 ms), on top of the media setup.
 
