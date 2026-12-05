@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Effects
 import QtQuick.Window
+import "app_tile.mjs" as AppTile
 
 // Left app bar: icon-only buttons on a 44 px pitch, selected one marked by a
 // 3 px brand bar and a filled brand-coloured icon.
@@ -177,10 +178,15 @@ Rectangle {
         return true
     }
     function isPinnedApp(a) { return a.order !== null && a.order !== undefined }
+    // An app OST has no glyph for shows what Teams' tile shows
+    // (app_tile.mjs): an app that isn't core (Shifts, Loop, Avatars) its
+    // outline icon, tinted; a core app its colour icon as it is.
     function entryFor(a) {
         const key = keyOf(a.id)
         const glyph = glyphs[key]
-        return { key: key, appId: a.id, icon: glyph || "apps-20", iconUrl: glyph ? "" : (a.outline || a.icon || ""),
+        const own = glyph ? { outline: "", color: "" } : AppTile.barIcon(a)
+        return { key: key, appId: a.id, icon: glyph || "apps-20", iconUrl: own.outline,
+                 image: own.color, imageSize: own.color ? 20 : 24,
                  label: coreLabels[key] || a.name, keys: "", app: a }
     }
     /// The pinned apps on the bar, in Teams' order (Store keeps its own
@@ -347,12 +353,15 @@ Rectangle {
                     width: 40; height: 40; radius: theme.radius
                     color: hover.hovered && !parent.selected ? theme.hover : "transparent"
                 }
-                // A colour app mark (Teams free's Copilot), 24 px.
+                // A colour mark as it is, the same selected or not: Teams
+                // free's Copilot 24 px; an app's colour icon 20 px (Teams'
+                // tile image size).
                 Image {
+                    id: appColour
                     visible: !!modelData.image
                     anchors.horizontalCenter: parent.horizontalCenter
-                    y: root.showNames ? 8 : (parent.height - height) / 2
-                    width: 24; height: 24; sourceSize: Qt.size(48, 48)
+                    y: root.showNames ? 8 + (24 - height) / 2 : (parent.height - height) / 2
+                    width: modelData.imageSize || 24; height: width; sourceSize: Qt.size(48, 48)
                     source: modelData.image || ""
                     asynchronous: true; smooth: true
                 }
@@ -362,7 +371,9 @@ Rectangle {
                     y: root.showNames ? 8 : (parent.height - height) / 2
                     size: 24
                     name: modelData.iconUrl || modelData.image ? "" : parent.selected ? modelData.icon + "-filled" : modelData.icon
-                    color: theme.onFill([hcFill1, hcFill2], parent.selected ? theme.brand : theme.icon)
+                    // Teams' tile colour (app_tile.mjs): #616161, brand
+                    // when selected (measured on testpc1 2026-12-05).
+                    color: theme.onFill([hcFill1, hcFill2], AppTile.tint(parent.selected, theme))
                 }
                 Image {
                     id: appOutline
@@ -378,7 +389,7 @@ Rectangle {
                     id: appOutlineFill
                     visible: false
                     width: 20; height: 20
-                    color: theme.onFill([hcFill1, hcFill2], parent.selected ? theme.brand : theme.icon)
+                    color: theme.onFill([hcFill1, hcFill2], AppTile.tint(parent.selected, theme))
                     layer.enabled: true
                 }
                 MultiEffect {
@@ -504,7 +515,7 @@ Rectangle {
         { key: "avatars", label: qsTr("Avatars"), icon: "person-20" }
     ]
     readonly property var flyoutEntries: barApps.length
-        ? flyoutApps.map(a => { const e = entryFor(a); return Object.assign(e, { tile: a.core ? "" : (a.icon || "") }) })
+        ? flyoutApps.map(a => { const e = entryFor(a); return Object.assign(e, { tile: AppTile.flyoutTile(a, glyphs[e.key]) }) })
         : fallbackFlyout
     function openFlyout() { moreApps.open() }
     function repeaterForTest() { return railRepeater }
