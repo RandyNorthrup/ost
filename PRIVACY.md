@@ -254,7 +254,11 @@ lists every change and asks; `--dry-run` only lists them:
    (never to a real modem's). WirePlumber is restarted.
 2. `/etc/dbus-1/system.d/ost-hfp-calls.conf` (with `sudo`): your user may
    own ModemManager's name on the system bus, where OST offers its calls to
-   PipeWire. Nobody else gains anything.
+   PipeWire. While ModemManager is off, any program you run could take
+   that name, and system services that read modems there (NetworkManager,
+   GeoClue) would see what it offers. Other users gain no rights, but they
+   can list the calls OST offers there (state and caller's name), as they
+   can a real modem's calls.
 3. ModemManager, only if it runs without a modem and only with your
    separate yes (or `--disable-modemmanager`): it's stopped and disabled,
    so OST can take its name. A modem plugged in later isn't detected until

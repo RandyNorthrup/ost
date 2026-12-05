@@ -25,7 +25,7 @@
 # OST_RELEASE_MLDSA87_KEY secret; the public key is attached as
 # ost-release-mldsa87.pub.pem, and tools/verify-release.sh checks them
 # (docs/security/release-signing.md). A release fails without the key; a
-# dry run without it is left unsigned, with a warning.
+# dry run is never signed with it (it never gets the key).
 # Every released file, SHA256SUMS included, gets a GitHub build-provenance
 # attestation (SLSA provenance v1, signed through Sigstore), which ties it to
 # this workflow, the tag and its commit; each package also gets SBOM
@@ -183,7 +183,11 @@ jobs:
           apt-get install -y -q --no-install-recommends liblayershellqtinterface-dev layer-shell-qt curl file \
             patchelf nlohmann-json3-dev cimg-dev libpng-dev libjpeg-dev
       # The downloaded crates only: cargo unpacks them itself (see above).
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Dry runs only: a release restores no cache (any run on main can
+      # write one, and cargo unpacks a cached .crate without checking it
+      # against Cargo.lock again).
+      - if: needs.version.outputs.dry_run == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             /cargo/registry/cache
@@ -399,7 +403,9 @@ jobs:
         with:
           persist-credentials: false
       - run: sh desktop/packaging/build-deb.sh --deps-only
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Dry runs only (see the ubuntu job).
+      - if: needs.version.outputs.dry_run == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cargo/registry
           key: cargo-registry-${{ hashFiles('Cargo.lock') }}
@@ -436,7 +442,9 @@ jobs:
         with:
           persist-credentials: false
       - run: sh desktop/packaging/build-rpm.sh --deps-only
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Dry runs only (see the ubuntu job).
+      - if: needs.version.outputs.dry_run == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cargo/registry
           key: cargo-registry-${{ hashFiles('Cargo.lock') }}
@@ -491,7 +499,8 @@ jobs:
             -r desktop/packaging/flatpak/cargo-generator-requirements.txt
           "$G/venv/bin/python" -I "$G/bin/flatpak-cargo-generator.py" Cargo.lock -o desktop/packaging/flatpak/cargo-sources.json
           rm -rf "$G"
-      - if: steps.has.outputs.yes == 'true'
+      # Dry runs only (see the ubuntu job).
+      - if: steps.has.outputs.yes == 'true' && needs.version.outputs.dry_run == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .flatpak-builder
@@ -612,14 +621,18 @@ jobs:
       # attested with everything else.
       - name: ML-DSA-87 signatures (SHA512SUMS, the CBOM)
         env:
-          MLDSA_KEY: ${{ secrets.OST_RELEASE_MLDSA87_KEY }}
+          # A dry run never gets the key, not even in its environment.
+          MLDSA_KEY: ${{ needs.version.outputs.dry_run != 'true' && secrets.OST_RELEASE_MLDSA87_KEY || '' }}
           DRY_RUN: ${{ needs.version.outputs.dry_run }}
         run: |
+          # Only a release is signed with the release key: a dry run (any
+          # branch) never is, so the key's signature always means a
+          # release's files.
+          if [ "$DRY_RUN" = true ]; then
+            echo "::notice::A dry run isn't signed with the release key: its SHA512SUMS and CBOM have no ML-DSA-87 signatures"
+            exit 0
+          fi
           if [ -z "$MLDSA_KEY" ]; then
-            if [ "$DRY_RUN" = true ]; then
-              echo "::warning::OST_RELEASE_MLDSA87_KEY isn't available: this dry run's SHA512SUMS and CBOM are not signed"
-              exit 0
-            fi
             echo "::error::OST_RELEASE_MLDSA87_KEY isn't set: a release must carry its ML-DSA-87 signatures"
             exit 1
           fi
@@ -742,10 +755,13 @@ jobs:
       attestations: read
     env:
       V: ${{ needs.version.outputs.version }}
-      AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+    # AUR_SSH_KEY is only in the push step's environment, not in the
+    # package installs and checkout before it.
     steps:
       - id: key
-        run: '[ -n "$AUR_SSH_KEY" ] && echo "yes=true" >> "$GITHUB_OUTPUT" || echo "::notice::AUR_SSH_KEY is not set: the AUR packages were not updated"'
+        env:
+          HAS_KEY: ${{ secrets.AUR_SSH_KEY != '' }}
+        run: '[ "$HAS_KEY" = true ] && echo "yes=true" >> "$GITHUB_OUTPUT" || echo "::notice::AUR_SSH_KEY is not set: the AUR packages were not updated"'
       - if: steps.key.outputs.yes == 'true'
         run: pacman -Sy --noconfirm --needed git
       - if: steps.key.outputs.yes == 'true'
@@ -764,6 +780,8 @@ jobs:
           gh attestation verify "$RUNNER_TEMP/release/SHA256SUMS" -R "$GITHUB_REPOSITORY"
       - if: steps.key.outputs.yes == 'true'
         name: Update and push the AUR packages
+        env:
+          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
         run: SHA256SUMS="$RUNNER_TEMP/release/SHA256SUMS" sh desktop/packaging/update-aur.sh "$V"
 
   # ---- The bundled libraries' source for a release that is already out

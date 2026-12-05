@@ -33,6 +33,13 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 - Calls (TASK-0570): a call you're transferred to, or a call that
   replaces yours, keeps your mute; the microphone no longer comes on while
   the window shows Muted.
+- Release verification (TASK-0562): `tools/verify-release.sh` checks every
+  file in the folder, or the files you name, and fails on a file
+  `SHA512SUMS` doesn't list, naming each file it verified. Only tagged
+  releases are signed with the ML-DSA-87 release key (dry runs never get
+  it), release builds restore no CI caches, and the AUR key is only in the
+  step that pushes. `install-hfp-calls.sh` writes its system D-Bus policy
+  straight into a root-owned file.
 - Reproducible builds (TASK-0527): the Ubuntu .debs, the AppImage and the
   tarball build bit-for-bit the same from the same source, wherever and
   whenever they're built (`SOURCE_DATE_EPOCH` from the tagged commit, no

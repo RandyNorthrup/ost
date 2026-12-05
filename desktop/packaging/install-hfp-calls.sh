@@ -11,8 +11,10 @@
 #   1. ~/.config/wireplumber/wireplumber.conf.d/ost-hfp-calls.conf (your
 #      user): the gateway looks for OST's modem, never a real one's.
 #   2. /etc/dbus-1/system.d/ost-hfp-calls.conf (sudo): your user may own
-#      ModemManager's name (org.freedesktop.ModemManager1) on the system bus;
-#      nobody else gains anything.
+#      ModemManager's name (org.freedesktop.ModemManager1) on the system bus.
+#      While ModemManager is off, any program you run could take that name,
+#      and system services that read modems there (NetworkManager, GeoClue)
+#      would see what it offers. Other users gain no rights.
 #   3. WirePlumber is restarted (audio pauses for a moment).
 # And only if you agree to it separately: ModemManager mustn't hold that name.
 # If it runs without any modem, the script asks whether to stop and disable it
@@ -177,7 +179,9 @@ echo "  1. $(describe "$wp_conf" "$tmp/wireplumber.conf") $wp_conf"
 echo "     PipeWire's HFP gateway hands a headset's answer and hang-up to OST's calls."
 echo "  2. $(describe "$policy" "$tmp/dbus-policy.conf") $policy (sudo)"
 echo "     User $user may own org.freedesktop.ModemManager1 on the system bus, where OST"
-echo "     offers its calls to PipeWire. Nobody else gains anything."
+echo "     offers its calls to PipeWire. While ModemManager is off, any program you run"
+echo "     could take that name, and system services that read modems (NetworkManager,"
+echo "     GeoClue) would see what it offers. Other users gain no rights."
 echo "  3. Restart WirePlumber: audio pauses for a moment."
 mm_question=0
 if mm_active; then
@@ -217,7 +221,12 @@ if [ -e "$policy" ] && ! ours "$policy" && [ ! -e "$root_state/dbus-policy.orig"
   sudo install -d -m755 -o root -g root "$root_state"
   sudo install -m644 -o root -g root "$policy" "$root_state/dbus-policy.orig"
 fi
-sudo install -m644 -o root -g root "$tmp/dbus-policy.conf" "$policy"
+# Rendered again from the template straight into a root-owned file next to
+# the policy (dbus reads only *.conf there) and moved into place: never a
+# copy of a file in a folder of yours, which anything running as you could
+# change while the questions above wait.
+sed "s/@USER@/$user/g" "$here/ost-hfp-calls.dbus.conf" \
+  | sudo sh -c 'set -eu; umask 022; t=$(mktemp "$1.XXXXXX"); cat > "$t"; chown root:root "$t"; chmod 644 "$t"; mv -f "$t" "$1"' sh "$policy"
 echo "Installed $wp_conf and $policy."
 
 if [ "$mm_question" = 1 ]; then
