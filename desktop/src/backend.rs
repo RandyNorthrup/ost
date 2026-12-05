@@ -12749,6 +12749,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
             }
         }
         let _ = qt.queue(move |mut this| {
+            note_live_roster(&delta);
             if !this.rust().call_meeting {
                 // A 1:1 call: the roster tells when the other person holds.
                 let me = this.rust().user_mri.to_string().to_ascii_lowercase();
@@ -13561,33 +13562,77 @@ async fn seed_roster(qt: &cxx_qt::CxxQtThread<qobject::Backend>, call: &outgoing
         }
     };
     let call_id = call.call_id().to_string();
+    // Live roster updates from here on are noted (in the Qt thread's order,
+    // as they're applied), so the list's older answer doesn't undo them.
+    let asked = {
+        let mut since = roster_since().lock().unwrap_or_else(|e| e.into_inner());
+        let asked = since.as_ref().map_or(1, |(n, _)| n + 1);
+        *since = Some((asked, std::collections::HashSet::new()));
+        asked
+    };
     let qt = qt.clone();
     runtime().spawn(async move {
-        match request.await {
-            Ok(people) => {
-                tracing::info!(count = people.len(), "call participants");
-                let _ = qt.queue(move |mut this| {
-                    let same_call = last_call_ids()
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .placed
-                        .as_ref()
-                        .is_some_and(|p| p.0 == call_id);
-                    if !same_call {
-                        return;
+        let answer = request.await;
+        let _ = qt.queue(move |mut this| {
+            let named_since = {
+                let mut since = roster_since().lock().unwrap_or_else(|e| e.into_inner());
+                match since.take() {
+                    Some((n, named)) if n == asked => Some(named),
+                    // A later call's list is being asked for: this one's
+                    // answer is stale.
+                    other => {
+                        *since = other;
+                        None
                     }
-                    let known: Vec<String> =
-                        this.rust().roster.iter().map(|p| p.id.clone()).collect();
-                    let missing = people
-                        .into_iter()
-                        .filter(|p| !known.contains(&p.id))
-                        .collect();
-                    this.as_mut().apply_roster(missing)
-                });
-            }
-            Err(e) => tracing::info!("participants: {}", short_error(&e)),
-        }
+                }
+            };
+            let people = match answer {
+                Ok(people) => people,
+                Err(e) => {
+                    tracing::info!("participants: {}", short_error(&e));
+                    return;
+                }
+            };
+            tracing::info!(count = people.len(), "call participants");
+            let same_call = last_call_ids()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .placed
+                .as_ref()
+                .is_some_and(|p| p.0 == call_id);
+            let Some(named_since) = named_since.filter(|_| same_call) else {
+                return;
+            };
+            let missing = teams_cli::calling::roster::list_additions(
+                &this.rust().roster,
+                &named_since,
+                people,
+            );
+            this.as_mut().apply_roster(missing)
+        });
     });
+}
+
+/// While a placed call's participant list is being asked for
+/// ([`seed_roster`]): which request that is, and the people live roster
+/// updates have named since.
+#[allow(clippy::type_complexity)]
+fn roster_since() -> &'static std::sync::Mutex<Option<(u64, std::collections::HashSet<String>)>> {
+    static SINCE: OnceLock<std::sync::Mutex<Option<(u64, std::collections::HashSet<String>)>>> =
+        OnceLock::new();
+    SINCE.get_or_init(Default::default)
+}
+
+/// A live roster update, as it's applied: noted for a participant list
+/// still being asked for.
+fn note_live_roster(delta: &[teams_cli::calling::roster::Participant]) {
+    if let Some((_, named)) = roster_since()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_mut()
+    {
+        named.extend(delta.iter().map(|p| p.id.clone()));
+    }
 }
 
 /// Where a custom emoji's picture is cached (~/.cache/ost/custom-emoji).
