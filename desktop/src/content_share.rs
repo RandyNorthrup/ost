@@ -31,6 +31,9 @@ pub struct ContentShare {
     /// The meeting (call id) it was saved with while that meeting is held
     /// for a waiting call ([`content_of`]).
     pub held_for: String,
+    /// Stop presenting, so far: a start answered after one is stopped
+    /// already (its session may have shown first, by its own event).
+    pub stops: u64,
 }
 
 /// The content state of the meeting `call_id`, and whether it's shown: the
@@ -90,6 +93,7 @@ impl qobject::Backend {
         }
         self.as_mut().rust_mut().content.starting = kind.clone();
         self.as_mut().rust_mut().content.error.clear();
+        let stops = self.rust().content.stops;
         self.as_mut().show_content();
         let title = self.rust().call_peer.to_string();
         let me_oid = teams_cli::identity::mri_id(&self.rust().user_mri.to_string()).to_string();
@@ -123,6 +127,11 @@ impl qobject::Backend {
                 };
                 content.starting.clear();
                 match r {
+                    // Stopped while it was starting: it stays stopped (the
+                    // stop goes out after it, in the meeting's queue).
+                    Ok(_) if content.stops != stops => {
+                        tracing::info!("presenting {kind}: stopped while it started");
+                    }
                     Ok((s, board)) => {
                         tracing::info!(kind = s.kind(), "presenting content");
                         content.mine = Some(s);
@@ -211,6 +220,7 @@ impl qobject::Backend {
 
     /// Stop presenting (Teams' Stop sharing / Stop presenting).
     pub fn content_share_stop(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().content.stops += 1;
         self.as_mut().rust_mut().content.mine = None;
         self.as_mut().rust_mut().content.board.clear();
         self.as_mut().show_content();
