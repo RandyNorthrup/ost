@@ -280,10 +280,9 @@ pub fn consumer_id_ok(id: &str) -> bool {
 }
 
 /// A middle-tier token (audience api.spaces.skype.com), reused until close
-/// to expiry so pictures don't each mint one.
+/// to expiry so pictures don't each mint one (the sign-in's own token
+/// cache, which signing out clears).
 pub(crate) async fn middle_tier_token() -> Result<String> {
-    use std::sync::Mutex;
-    use std::time::{Duration, Instant};
     // A personal account's middle-tier token (Teams free's `mtsvc.fl`
     // audience) is its primary token, kept fresh with the others.
     let config = crate::config::Config::load()?;
@@ -293,15 +292,7 @@ pub(crate) async fn middle_tier_token() -> Result<String> {
             .map(|t| t.token)
             .context("The personal account's middle-tier token has expired");
     }
-    static CACHE: Mutex<Option<(String, Instant)>> = Mutex::new(None);
-    if let Some((t, at)) = CACHE.lock().unwrap().as_ref()
-        && at.elapsed() < Duration::from_secs(45 * 60)
-    {
-        return Ok(t.clone());
-    }
-    let t = crate::auth::oauth::access_token_for("https://api.spaces.skype.com/.default").await?;
-    *CACHE.lock().unwrap() = Some((t.clone(), Instant::now()));
-    Ok(t)
+    crate::auth::oauth::access_token_for("https://api.spaces.skype.com/.default").await
 }
 
 /// A person's or team's picture as Teams shows it, from the Teams

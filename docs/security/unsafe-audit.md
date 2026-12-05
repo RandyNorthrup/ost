@@ -68,6 +68,7 @@ An `unsafe extern "C" { … }` block declares C++ functions. Its signatures must
 | `calling/webrtc_audio.rs`: `dtls_handshake` | `SSL_ctrl(DTLS_CTRL_HANDLE_TIMEOUT)`, which the openssl crate doesn't wrap. | The SSL is owned by `mid` on this thread. `SslRef` is a zero-sized handle, so no Rust reference covers the memory OpenSSL changes. | Call tests (DTLS handshake) |
 | `tls.rs`: `negotiated`, `peer_groups` | `SSL_ctrl(SSL_CTRL_GET_NEGOTIATED_GROUP / SSL_CTRL_GET_GROUPS)`, which the openssl crate doesn't wrap. | Each takes the live SSL behind a borrowed `SslRef`. `SSL_get1_groups` is called first with a null array for the count, then with a `Vec` of exactly that many ints, after the handshake, when the list can't change. Group ids are named in Rust (NIDs and IANA code points), not with `SSL_group_to_name`, which openSUSE's libssl doesn't export. | `tls::tests` (local TLS servers) |
 | `private_fs.rs`: `passwd_home`, `exclusive` | `getpwuid_r`, `flock`. | `pwd` and `buf` are owned and outlive the read of `pw_dir`; `flock` is on a descriptor this function owns. | `private_fs` tests |
+| `private_files.rs`: `private_dir`, `users_own_dir` | `geteuid`. | No preconditions; it can't fail. | `private_files` tests, `instance_socket_tests` |
 
 ### desktop/src/ (the Qt app)
 
@@ -108,7 +109,7 @@ An `unsafe extern "C" { … }` block declares C++ functions. Its signatures must
 | `ost_vfx_player_open`, `_fps`, `_next`, `_close` | A handle from `open`, used by one thread at a time, closed once. `out` is one I420 frame of the open size. |
 | `ost_type_keys`, `ost_mouse_drag`, `ost_mouse_move` | GUI thread. The live KeyTyper. `utf8` is NUL-terminated. |
 | `ost_rich_*` | GUI thread. The live RichText. Every returned `char *` is freed once with `ost_rich_free`. |
-| `ost_video_update_node`, `ost_video_item_init`, `ost_video_item_rhi` | The live VideoFrame. `update_node` is called on the render thread while the GUI thread waits, with Qt's old node and one frame reference, which it releases once. The pixels are `fw * fh * 4` RGBA bytes (mode 0), or a packed YUV buffer of `rows` rows of `stride` bytes (modes 1 and 2, checked with `Yuv::planes`; C++ checks the rows cover the planes). |
+| `ost_video_update_node`, `ost_video_item_init`, `ost_video_item_rhi` | The live VideoFrame. `update_node` is called on the render thread while the GUI thread waits, with Qt's old node and one frame reference, which it releases once (also when the image or texture can't be made: it then deletes the old node and draws nothing). The pixels are `fw * fh * 4` RGBA bytes (mode 0), or a packed YUV buffer of `rows` rows of `stride` bytes (modes 1 and 2, checked with `Yuv::planes`; C++ checks, in 64-bit arithmetic, that the rows cover the planes). |
 | `ost_install_translator`, `ost_webengine_initialize`, `ost_enable_qml_debugging`, `ost_dev_qml_dir`, `ost_add_icon_provider`, `ost_install_qt_message_handler`, `ost_quit_web_begin`, `ost_quit_web_finish` | Main or GUI thread, at the point in start-up or shutdown each needs (see `main.rs`). The quit steps run after the event loop ends: `begin` while the engine is alive, `finish` once it is gone and the application is still alive. |
 
 ## Sanitizers

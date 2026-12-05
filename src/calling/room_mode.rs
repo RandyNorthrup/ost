@@ -199,11 +199,25 @@ pub struct Salts {
     since: Instant,
 }
 
-/// A random 16-bit salt (Teams: `crypto.getRandomValues(new Uint16Array(1))`).
+/// A random 16-bit salt (Teams: `crypto.getRandomValues(new Uint16Array(1))`),
+/// never 0: a pairing request with no salt or an unreadable one reads as
+/// 0, so 0 is never a valid salt.
 fn random_salt() -> u16 {
-    let mut b = [0u8; 2];
-    getrandom::fill(&mut b).expect("OS CSPRNG failed");
-    u16::from_le_bytes(b)
+    nonzero_salt(|| {
+        let mut b = [0u8; 2];
+        getrandom::fill(&mut b).expect("OS CSPRNG failed");
+        u16::from_le_bytes(b)
+    })
+}
+
+/// The first of `draw`'s values that isn't 0.
+fn nonzero_salt(mut draw: impl FnMut() -> u16) -> u16 {
+    loop {
+        let s = draw();
+        if s != 0 {
+            return s;
+        }
+    }
 }
 
 impl Default for Salts {
@@ -250,6 +264,10 @@ impl Salts {
 
     /// Teams Rooms' isValidProof(token, saltLifetime).
     pub fn is_valid(&self, token: u32) -> bool {
+        // 0 is what a missing or unreadable token reads as: never valid.
+        if token == 0 {
+            return false;
+        }
         if token == u32::from(self.salt) {
             return true;
         }
@@ -655,6 +673,22 @@ mod tests {
         short.tick(t + Duration::from_secs(60));
         short.salt = 0x5555;
         assert!(short.is_valid(0x5555) && !short.is_valid(0x4444));
+    }
+
+    /// A salt is never 0, and 0 is never valid, even as a salt set by hand.
+    #[test]
+    fn salt_zero_is_never_made_or_taken() {
+        let mut draws = [0u16, 0, 0x2a].into_iter();
+        assert_eq!(nonzero_salt(|| draws.next().unwrap()), 0x2a);
+        for _ in 0..1000 {
+            assert_ne!(random_salt(), 0);
+        }
+        let mut s = Salts::new(Duration::from_secs(60), 1, Duration::from_secs(60));
+        s.salt = 0;
+        assert!(!s.is_valid(0));
+        let t0 = s.since;
+        s.tick(t0 + Duration::from_secs(60));
+        assert!(!s.is_valid(0));
     }
 
     #[test]

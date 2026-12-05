@@ -43,10 +43,21 @@ pub struct Rewrite {
     pub tenant_id: String,
 }
 
+/// The answer so far, as reported: through the one sanitizer for HTML from
+/// outside, like the final answer, so the popover never holds the
+/// service's raw HTML (it shows the last partial when the final answer
+/// comes empty).
+fn partial(request: String, so_far: &str) -> Event {
+    Event::Partial {
+        request,
+        html: crate::html_safe::sanitize(so_far),
+    }
+}
+
 /// What a request reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
-    /// The answer so far (HTML, maybe cut inside a tag).
+    /// The answer so far (sanitized HTML, maybe cut inside a tag).
     Partial {
         request: String,
         html: String,
@@ -392,7 +403,7 @@ async fn run(
                                     events(Event::Done { request, html });
                                 }
                             }
-                            None if !part.is_empty() => events(Event::Partial { request: p.0.clone(), html: p.1.clone() }),
+                            None if !part.is_empty() => events(partial(p.0.clone(), &p.1)),
                             None => {}
                         }
                     }
@@ -448,6 +459,22 @@ pub fn streaming_text(html: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A partial answer is sanitized like the final one.
+    #[test]
+    fn partial_answers_are_sanitized() {
+        let Event::Partial { request, html } = partial(
+            "r1".into(),
+            "<p onclick=\"x\">Hi</p><script>alert(1)</script><img src=\"https://evil.example/a.png\" onerror=\"y\"><p>an",
+        ) else {
+            panic!("not a partial");
+        };
+        assert_eq!(request, "r1");
+        assert!(html.contains("Hi"), "{html}");
+        for gone in ["onclick", "<script", "alert", "onerror"] {
+            assert!(!html.contains(gone), "{gone} in {html}");
+        }
+    }
 
     fn rewrite() -> Rewrite {
         Rewrite {

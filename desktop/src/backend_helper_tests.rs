@@ -962,6 +962,14 @@ fn feedback_details_are_owner_only() {
         0o600
     );
     assert!(save_feedback_details(&dir.join("missing"), "x").is_err());
+    // A symlink in the file's place is not written through.
+    let linked = dir.join("linked");
+    std::fs::create_dir_all(&linked).unwrap();
+    let target = dir.join("elsewhere.txt");
+    std::fs::write(&target, "untouched").unwrap();
+    std::os::unix::fs::symlink(&target, linked.join(teams_cli::feedback::DETAILS_FILE)).unwrap();
+    assert!(save_feedback_details(&linked, "x").is_err());
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "untouched");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

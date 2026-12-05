@@ -160,8 +160,10 @@ extern "C" void *ost_video_update_node(void *itemPtr, void *oldPtr, const unsign
     const double w = item ? item->width() : 0, h = item ? item->height() : 0;
     const bool rhi = win && QSGRendererInterface::isApiRhiBased(win->rendererInterface()->graphicsApi());
     const bool yuv = mode == 1 || mode == 2;
-    const bool packedOk
-            = !yuv || (rhi && stride >= fw && stride % 4 == 0 && rows >= fh + (fh + 1) / 2 + (mode == 2 ? fh : 0));
+    // The rows a packed picture needs, counted in 64 bits so a huge height
+    // can't wrap around.
+    const qint64 packedRows = qint64(fh) + (qint64(fh) + 1) / 2 + (mode == 2 ? qint64(fh) : 0);
+    const bool packedOk = !yuv || (rhi && stride >= fw && stride % 4 == 0 && qint64(rows) >= packedRows);
     if (!frame || !pixels || !win || w <= 0 || h <= 0 || fw <= 0 || fh <= 0 || mode < 0 || mode > 2 || !packedOk) {
         if (frame)
             ost_video_frame_release(frame);
@@ -187,7 +189,20 @@ extern "C" void *ost_video_update_node(void *itemPtr, void *oldPtr, const unsign
             // with the image.
             const QImage image(pixels, fw, fh, qsizetype(fw) * 4, QImage::Format_RGBA8888, ost_video_frame_release,
                                frame);
-            node->image->setTexture(win->createTextureFromImage(image));
+            // A null image never calls its cleanup, so the frame is
+            // released here; without a texture there is nothing to draw
+            // (the image's cleanup releases the frame as it goes).
+            if (image.isNull()) {
+                ost_video_frame_release(frame);
+                delete node;
+                return nullptr;
+            }
+            QSGTexture *texture = win->createTextureFromImage(image);
+            if (!texture) {
+                delete node;
+                return nullptr;
+            }
+            node->image->setTexture(texture);
         } else {
             ost_video_frame_release(frame);
         }
@@ -224,7 +239,19 @@ extern "C" void *ost_video_update_node(void *itemPtr, void *oldPtr, const unsign
                                           QImage::Format_RGBA8888_Premultiplied, ost_video_frame_release, frame)
                                  : QImage(pixels, fw, fh, qsizetype(fw) * 4, QImage::Format_RGBA8888_Premultiplied,
                                           ost_video_frame_release, frame);
+        // A null image never calls its cleanup, so the frame is released
+        // here; without a texture there is nothing to draw (the image's
+        // cleanup releases the frame as it goes).
+        if (image.isNull()) {
+            ost_video_frame_release(frame);
+            delete node;
+            return nullptr;
+        }
         material->texture.reset(win->createTextureFromImage(image));
+        if (!material->texture) {
+            delete node;
+            return nullptr;
+        }
         // The shader filters the YUV planes itself, from whole texels.
         material->texture->setFiltering(yuv ? QSGTexture::Nearest : QSGTexture::Linear);
         material->texture->setHorizontalWrapMode(QSGTexture::ClampToEdge);

@@ -1495,16 +1495,10 @@ pub(crate) fn suggestions_base(client: &TeamsClient) -> Result<String> {
     Ok(base.strip_suffix("/api").unwrap_or(base).to_string())
 }
 
+/// The app suggestion service's token, from the sign-in's own token cache
+/// (cleared when signing out).
 pub(crate) async fn suggestions_token() -> Result<String> {
-    static CACHE: Mutex<Option<(String, std::time::Instant)>> = Mutex::new(None);
-    if let Some((t, at)) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
-        && at.elapsed() < std::time::Duration::from_secs(45 * 60)
-    {
-        return Ok(t.clone());
-    }
-    let t = crate::auth::oauth::access_token_for(SUGGESTIONS_SCOPE).await?;
-    *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some((t.clone(), std::time::Instant::now()));
-    Ok(t)
+    crate::auth::oauth::access_token_for(SUGGESTIONS_SCOPE).await
 }
 
 /// Teams' clientInfo header for these services.

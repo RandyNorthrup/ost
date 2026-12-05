@@ -84,6 +84,13 @@ fn the_masked_copy_masks_every_line_and_is_owner_only() {
     let mode = std::fs::metadata(&to).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o600);
     assert!(copy_masked(&dir.join("absent.log"), &to).is_err());
+    // A symlink in the copy's place is not written through.
+    let target = dir.join("elsewhere.txt");
+    std::fs::write(&target, "untouched").unwrap();
+    let link = dir.join("linked.log");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    assert!(copy_masked(&from, &link).is_err());
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "untouched");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

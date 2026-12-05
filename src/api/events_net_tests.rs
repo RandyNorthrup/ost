@@ -767,8 +767,8 @@ async fn templates_are_saved_listed_edited_and_deleted() {
         "GET",
         &list,
         200,
-        json!({"value": [{"id": "t1", "name": "Mine", "description": "About", "eventTemplateData": {
-            "title": "Launch", "eventType": "Webinar", "theme": {"promoImage": "0-ea-d8-abc"},
+        json!({"value": [{"id": "t1", "name": "Mine", "description": "<p>About</p><script>x</script>", "eventTemplateData": {
+            "title": "Launch", "description": "<p onclick=\"x\">Agenda</p>", "eventType": "Webinar", "theme": {"promoImage": "0-ea-d8-abc"},
             "access": {"accessType": "Public", "inviteOnly": false, "isRegistrationEnabled": true},
             "presenters": [{"displayName": "Ann"}, {"displayName": "Room", "userPurpose": "room"}],
             "attendees": [{"displayName": "Bob"}], "team": [], "meetingOptions": {"x": 1}
@@ -776,6 +776,9 @@ async fn templates_are_saved_listed_edited_and_deleted() {
     );
     let v = templates(&client).await.unwrap();
     assert_eq!(v[0]["id"], "t1");
+    // Both descriptions are sanitized, like every other event description.
+    assert_eq!(v[0]["description"], "<p>About</p>");
+    assert_eq!(v[0]["data"]["description"], "<p>Agenda</p>");
     assert_eq!(
         v[0]["promo"],
         format!("{AMS}/v1/objects/0-ea-d8-abc/views/imgpsh_fullsize?v=1")

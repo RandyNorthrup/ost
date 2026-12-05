@@ -192,6 +192,80 @@ pub async fn read_capped(mut resp: reqwest::Response, max: usize) -> anyhow::Res
     Ok(out)
 }
 
+/// Whether an address is on the public internet: not loopback, private,
+/// link-local, carrier-grade NAT, multicast, documentation or reserved.
+pub(crate) fn public_ip(ip: std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    match ip {
+        IpAddr::V4(a) => {
+            let [b0, b1, ..] = a.octets();
+            !(a.is_private()
+                || a.is_loopback()
+                || a.is_link_local()
+                || a.is_unspecified()
+                || a.is_broadcast()
+                || a.is_documentation()
+                || a.is_multicast()
+                || b0 == 0
+                || (b0 == 100 && (64..128).contains(&b1))
+                || (b0 == 192 && b1 == 0 && a.octets()[2] == 0)
+                || (b0 == 198 && (b1 == 18 || b1 == 19))
+                || b0 >= 240)
+        }
+        IpAddr::V6(a) => {
+            if let Some(v4) = a.to_ipv4_mapped() {
+                return public_ip(IpAddr::V4(v4));
+            }
+            let s0 = a.segments()[0];
+            !(a.is_loopback()
+                || a.is_unspecified()
+                || a.is_multicast()
+                || (s0 & 0xfe00) == 0xfc00
+                || (s0 & 0xffc0) == 0xfe80
+                || (s0 == 0x2001 && a.segments()[1] == 0x0db8)
+                || (s0 == 0x0064 && a.segments()[1] == 0xff9b))
+        }
+    }
+}
+
+/// Whether `url` is https with no user info, to a named host (checked
+/// again once resolved, see [`PublicDns`]) or a public IP address. An IP
+/// address in the URL is connected to without any name resolution, so the
+/// resolver alone doesn't cover it.
+pub(crate) fn public_https_url(url: &url::Url) -> bool {
+    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() {
+        return false;
+    }
+    match url.host() {
+        Some(url::Host::Domain(d)) => !d.is_empty(),
+        Some(url::Host::Ipv4(a)) => public_ip(a.into()),
+        Some(url::Host::Ipv6(a)) => public_ip(a.into()),
+        None => false,
+    }
+}
+
+/// Name resolution that keeps only public addresses: a host that resolves
+/// only to loopback or a private network is not connected to. For clients
+/// that fetch addresses a third party chose (a live stream's playlist, a
+/// card's pictures).
+pub(crate) struct PublicDns;
+
+impl reqwest::dns::Resolve for PublicDns {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let host = name.as_str().to_string();
+        Box::pin(async move {
+            let addrs: Vec<std::net::SocketAddr> = tokio::net::lookup_host((host.as_str(), 0))
+                .await?
+                .filter(|a| public_ip(a.ip()))
+                .collect();
+            if addrs.is_empty() {
+                return Err("the host has no public address".into());
+            }
+            Ok(Box::new(addrs.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
+
 /// A local HTTP server for tests of capped and timed reads.
 #[cfg(test)]
 pub(crate) mod mock {
@@ -278,6 +352,39 @@ mod tests {
         .await;
         let r = reqwest::get(&url).await.unwrap();
         assert_eq!(read_capped(r, 1000).await.unwrap().len(), 800);
+    }
+
+    /// Loopback, private, link-local and the other non-public ranges are
+    /// refused, by address in the URL and by a name that resolves only to
+    /// one.
+    #[tokio::test]
+    async fn only_public_addresses_are_reached() {
+        use reqwest::dns::Resolve;
+        let ok = |u: &str| public_https_url(&url::Url::parse(u).unwrap());
+        assert!(ok("https://cdn.example/a.png"));
+        assert!(ok("https://52.113.194.132/a.png"));
+        for u in [
+            "http://cdn.example/a.png",
+            "https://user:pw@cdn.example/a.png",
+            "https://127.0.0.1/a.png",
+            "https://10.0.0.1/a.png",
+            "https://172.16.0.1/a.png",
+            "https://192.168.1.1/a.png",
+            "https://169.254.169.254/a.png",
+            "https://100.64.0.1/a.png",
+            "https://[::1]/a.png",
+            "https://[fd00::1]/a.png",
+            "https://[fe80::1]/a.png",
+            "https://[::ffff:10.0.0.1]/a.png",
+        ] {
+            assert!(!ok(u), "{u}");
+        }
+        assert!(
+            PublicDns
+                .resolve("localhost".parse().unwrap())
+                .await
+                .is_err()
+        );
     }
 
     #[test]
