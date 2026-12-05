@@ -11260,7 +11260,7 @@ QtObject {
             else if (step === 5) { const c = peopleApp.find("OST People test"); console.warn("APPS contact added", !!c); if (c) peopleApp.op("favorite", c, { on: true }) }
             else if (step === 7) { const c = peopleApp.find("OST People test"); console.warn("APPS favorite", !!c && c.favorite); peopleApp.view = "favorites"; cap("people-favorites") }
             else if (step === 8) { peopleApp.view = "all"; cap("people-all"); const c = peopleApp.find("OST People test"); if (c) peopleApp.remove(c.id) }
-            else if (step === 10) { console.warn("APPS contact deleted", !peopleApp.find("OST People test"), "rail extras", rail.opened.join(",")); Qt.quit() }
+            else if (step === 10) { console.warn("APPS contact deleted", !peopleApp.find("OST People test"), "rail extras", rail.hoistedEntries.map(e => e.key).join(",")); Qt.quit() }
             step++
         }
     },
@@ -11634,6 +11634,10 @@ QtObject {
         function state() {
             return rail.barEntries.map(e => e.label + (e.app ? "=" + e.app.order : "")).join(" ") + " | store " + (rail.storeUnpinned ? "unpinned" : "pinned")
                 + " | flyout " + rail.flyoutEntries.map(e => e.label).join(", ")
+                // The app in use and the bar's extra tile, and View more
+                // apps' rows as drawn (TASK-0556).
+                + " | current " + rail.current + " | hoisted " + rail.hoistedEntries.map(e => e.label).join(", ")
+                + " | rows " + rail.moreAppsRowsForTest("").join(", ")
         }
         onTriggered: {
             if (idx < 0) { console.warn("APPBAR start", state()); idx = 0; return }
@@ -11662,6 +11666,13 @@ QtObject {
             } else if (verb === "open") {
                 const k = flyKey(name); if (k) { rail.openApp(k); r = k }
             } else if (verb === "go") { rail.pick(name); r = name
+            // search:<text>: View more apps open with <text> in its search
+            // box; the rows' keys and app-bar-search-<text>.png.
+            } else if (verb === "search") {
+                rail.openFlyout()
+                r = rail.moreAppsRowsForTest(name, false).join(", ")
+                const f = window.shotPath.replace(".png", "-app-bar-search-" + name.replace(/\W/g, "") + ".png")
+                Qt.callLater(() => { rail.moreAppsRowsForTest(name, true); Qt.callLater(() => window.contentItem.grabToImage(g => g.saveToFile(f))) })
             } else if (verb === "rail") {
                 const t = tile(name)
                 if (t) {

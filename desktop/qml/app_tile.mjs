@@ -40,3 +40,54 @@ export function flyoutTile(app, glyph) {
 export function tint(selected, theme) {
     return selected ? theme.brand : theme.textSecondary;
 }
+
+// How long an app opened from View more apps stays on the bar (TASK-0556),
+// read from Teams 26334's own code (async-entry module 221020, the app
+// bar's context) and checked on testpc1:
+// - the bar's extra tile (`hoistedItem`) isn't kept for the app you
+//   opened: it is the app in use (`isInUse`, which follows the bar's
+//   selection) whenever the bar doesn't show that app (its place in
+//   Teams' order is past the pinned apps that fit) and it isn't anchored
+//   (Store). Teams works it out again whenever the selection changes, so
+//   picking an app on the bar drops it at once, and another app from View
+//   more apps takes its place. How the app was opened doesn't matter:
+//   View more apps, a deep link (msteams:/l/entity/…) or Back all select
+//   it.
+// - It sits under the pinned apps, above Store and View more apps.
+// - View more apps leaves out the app in use (`overflowItems` filters
+//   `!isInUse`); its search covers every app instead: View more apps',
+//   the bar's, the extra tile's and Store, each once.
+// - A pinned app is never hoisted.
+// Tested by desktop/tests/app_tile.test.mjs.
+
+/// The app the bar shows for now under its pinned apps (Teams'
+/// hoistedItem): `current`, the app in use, unless the bar shows it
+/// (`barKeys`) or it's one of `anchored` (Store, View more apps); else "".
+export function hoisted(current, barKeys, anchored) {
+    if (!current || (barKeys || []).indexOf(current) >= 0 || (anchored || []).indexOf(current) >= 0) {
+        return "";
+    }
+    return current;
+}
+
+/// View more apps' rows for `query`: with no query, `rows.flyout` without
+/// the app in use (`hoistedKey`); with one, every app whose label has it
+/// (ignoring case) from `rows.flyout`, `rows.bar`, `rows.hoisted` and
+/// `rows.anchored` in that order, each key once.
+export function moreAppsRows(rows, hoistedKey, query) {
+    const flyout = rows.flyout || [];
+    if (!query) {
+        return flyout.filter((e) => e.key !== hoistedKey);
+    }
+    const q = query.toLowerCase();
+    const seen = new Set();
+    const out = [];
+    for (const e of flyout.concat(rows.bar || [], rows.hoisted || [], rows.anchored || [])) {
+        if (seen.has(e.key) || (e.label || "").toLowerCase().indexOf(q) < 0) {
+            continue;
+        }
+        seen.add(e.key);
+        out.push(e);
+    }
+    return out;
+}

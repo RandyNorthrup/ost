@@ -86,8 +86,6 @@ Rectangle {
     visible: !collapsed
     clip: true
 
-    // Apps opened from "View more apps" join the rail, as in Teams.
-    property var opened: []
     readonly property var extraApps: [
         { key: "planner", icon: "clipboard-task-list-ltr-24", label: qsTr("Planner"), keys: "" },
         { key: "people", icon: "people-20", label: qsTr("People"), keys: "" },
@@ -216,31 +214,31 @@ Rectangle {
     // Teams' shortcuts: Ctrl+1 … the bar's apps in order.
     readonly property var barEntries: (personal ? personalEntries : barApps.length ? pinnedEntries : defaultApps)
         .map((a, i) => Object.assign({}, a, { keys: i < 9 ? "Ctrl+" + (i + 1) : "" }))
-    /// The app opened from View more apps takes the one extra slot.
-    readonly property var openedEntries: opened.concat(current !== "add" && current !== "more" ? [current] : [])
-        .filter((k, i, all) => all.indexOf(k) === i && !barEntries.some(a => a.key === k))
+    /// The bar's extra tile under the pinned apps (Teams' hoistedItem,
+    /// app_tile.mjs): the app in use while the bar doesn't show it, so it
+    /// leaves as soon as you pick another app.
+    readonly property var hoistedEntries: [AppTile.hoisted(current, barEntries.map(a => a.key), ["add", "more"])]
+        .filter(k => !!k)
         .map(k => { const a = barApp(k); return a ? entryFor(a) : extraApps.find(e => e.key === k) })
-        .filter(e => !!e).slice(0, 1)
+        .filter(e => !!e)
+    readonly property string hoistedKey: hoistedEntries.length ? hoistedEntries[0].key : ""
     /// Store's Unpin (Teams' appBar client preference isStoreUnpinned, kept
     /// on this device): Store then sits at the end of View more apps.
     property bool storeUnpinned: backend.setting("appBarStoreUnpinned") === "true"
     function setStoreUnpinned(on) { backend.setSetting("appBarStoreUnpinned", on ? "true" : "false"); storeUnpinned = on }
-    readonly property var apps: personal ? barEntries : barEntries.concat(openedEntries).concat(storeUnpinned ? [] : [
+    readonly property var apps: personal ? barEntries : barEntries.concat(hoistedEntries).concat(storeUnpinned ? [] : [
         { key: "add", icon: "add-app", label: qsTr("Store"), keys: "", store: true }]).concat([
         { key: "more", icon: "more", label: qsTr("View more apps"), keys: "" },
     ])
     /// Teams' "Open 1st app on app bar" … (Ctrl+1 …).
     function pickAt(i) { if (i < barEntries.length) pick(barEntries[i].key) }
-    // Teams keeps one slot for an app opened from View more apps: the
-    // newest replaces the last.
+    // An app opened from View more apps (or a link, or Back) shows on the
+    // bar only while it's in use (hoistedEntries), as in Teams.
     function openApp(key) {
         if (leaveGuard && key !== current) { leaveGuard(() => openAppNow(key)); return }
         openAppNow(key)
     }
-    function openAppNow(key) {
-        opened = barEntries.some(a => a.key === key) ? opened : [key]
-        current = key
-    }
+    function openAppNow(key) { current = key }
     /// The app bar menu of an app, as Teams builds it (TileContextMenu,
     /// measured on winpc 2026-11-20): Open in new window | About, Share
     /// app, the app's own actions | Move up, Move down, Pin or Unpin |
@@ -523,6 +521,20 @@ Rectangle {
     readonly property var flyoutEntries: barApps.length
         ? flyoutApps.map(a => { const e = entryFor(a); return Object.assign(e, { tile: AppTile.flyoutTile(a, glyphs[e.key]) }) })
         : fallbackFlyout
+    /// A bar tile as a View more apps row (its colour icon, as the
+    /// flyout draws a platform app).
+    function flyoutRow(e) { return e.app ? Object.assign({}, e, { tile: AppTile.flyoutTile(e.app, glyphs[e.key]) }) : e }
+    /// View more apps' rows for `query`: your unpinned apps but the one in
+    /// use; a search finds any app (app_tile.mjs moreAppsRows).
+    function moreAppsFor(query) {
+        return AppTile.moreAppsRows({
+            flyout: flyoutEntries, bar: barEntries.map(e => flyoutRow(e)), hoisted: hoistedEntries.map(e => flyoutRow(e)),
+            anchored: storeUnpinned ? [] : [{ key: "add", icon: "add-app", label: qsTr("Store"), store: true }]
+        }, hoistedKey, query)
+    }
+    /// View more apps' rows' keys for `query` (harness); `type` also
+    /// types it into the open flyout's search box.
+    function moreAppsRowsForTest(query, type) { if (type) appSearch.text = query; return moreAppsFor(query).map(e => e.key) }
     function openFlyout() { moreApps.open() }
     function repeaterForTest() { return railRepeater }
     function closeMenusForTest() {
@@ -547,7 +559,7 @@ Rectangle {
         height: listView.y + listView.height + (storeRow.visible ? 1 + 8 + 42 : 0) + 11
         onOpened: { appSearch.text = ""; appSearch.forceActiveFocus() }
         background: FluentSurface { depth: 16; radius: 8; color: theme.menu }
-        readonly property var shown: root.flyoutEntries.filter(a => !appSearch.text || a.label.toLowerCase().indexOf(appSearch.text.toLowerCase()) >= 0)
+        readonly property var shown: root.moreAppsFor(appSearch.text)
         contentItem: Item {
             // Teams' filled search box: grey, a brand line under it while
             // focused.
