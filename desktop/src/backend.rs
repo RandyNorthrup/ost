@@ -13564,12 +13564,12 @@ async fn seed_roster(qt: &cxx_qt::CxxQtThread<qobject::Backend>, call: &outgoing
     let call_id = call.call_id().to_string();
     // Live roster updates from here on are noted (in the Qt thread's order,
     // as they're applied), so the list's older answer doesn't undo them.
-    let asked = {
-        let mut since = roster_since().lock().unwrap_or_else(|e| e.into_inner());
-        let asked = since.as_ref().map_or(1, |(n, _)| n + 1);
-        *since = Some((asked, std::collections::HashSet::new()));
-        asked
-    };
+    // (Never the same number twice, so an older call's answer can't take
+    // a newer call's notes.)
+    static ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let asked = ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    *roster_since().lock().unwrap_or_else(|e| e.into_inner()) =
+        Some((asked, std::collections::HashSet::new()));
     let qt = qt.clone();
     runtime().spawn(async move {
         let answer = request.await;
