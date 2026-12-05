@@ -5610,6 +5610,7 @@ async fn reoffer_reply(
     qt: &cxx_qt::CxxQtThread<qobject::Backend>,
     reply: anyhow::Result<teams_cli::calling::incoming::ReofferAnswer>,
 ) -> bool {
+    let generation = call_generation();
     let auth = answered_call_auth().await;
     let mut guard = call_slot().lock().await;
     let slot = &mut *guard;
@@ -5662,15 +5663,15 @@ async fn reoffer_reply(
     // A meeting is told what our camera and sharing lines now do, as Teams
     // does, so its roster shows them and others can ask for them.
     drop(guard);
-    if let Some(ack) = ack
-        && let Err(e) = ack.await
-    {
-        tracing::warn!("re-offer: {}", short_error(&e));
-    }
+    // The window shows it at once, for this call only (the call shown may
+    // change while the acknowledgement is out).
     match result {
         Ok((camera, sharing)) => {
             tracing::info!(?camera, ?sharing, "media changed");
             let _ = qt.queue(move |mut this| {
+                if call_generation() != generation {
+                    return;
+                }
                 if let Some(c) = camera {
                     this.as_mut().show_call_camera(c);
                 }
@@ -5685,11 +5686,19 @@ async fn reoffer_reply(
         Err(e) => {
             tracing::warn!("re-offer: {}", short_error(&e));
             let _ = qt.queue(move |mut this| {
+                if call_generation() != generation {
+                    return;
+                }
                 this.as_mut().set_call_sharing(false);
                 this.as_mut()
                     .set_status_text(QString::from(short_error(&e).as_str()));
             });
         }
+    }
+    if let Some(ack) = ack
+        && let Err(e) = ack.await
+    {
+        tracing::warn!("re-offer: {}", short_error(&e));
     }
     true
 }
