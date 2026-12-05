@@ -402,6 +402,12 @@ Rectangle {
                     source: appOutlineFill
                     maskEnabled: true
                     maskSource: appOutline
+                    // The icon's alpha as is (Teams' mask-image), edges
+                    // soft: a smoothstep from 0 to 1. MultiEffect's
+                    // defaults make any non-zero alpha opaque, which drew
+                    // Shifts' cut-out clock hand thin and its corners hard.
+                    maskThresholdMin: 0.5
+                    maskSpreadAtMin: 1.0
                 }
                 Text {
                     visible: root.showNames && modelData.key !== "more"
