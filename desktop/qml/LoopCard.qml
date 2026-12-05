@@ -163,6 +163,12 @@ Rectangle {
         // Only while shown (a compose box keeps its card hidden until a
         // component is inserted).
         active: root.live && !root.resetting && (root.mode === "compose" || root.componentUrl.length > 0)
+        // A sent component in a timeline (a chat, a post, its thread): its
+        // web view (about 60 ms to make) is made after the messages around
+        // it are shown, with the loading indicator meanwhile, as Teams
+        // shows its frame and loads the component into it. A compose or
+        // edit box's is made at once (its page is asked for its title).
+        asynchronous: root.mode === "embed" || root.mode === "message"
         sourceComponent: LoopPage {
             kind: root.mode === "embed" || root.mode === "edit" ? "message" : root.mode
             create: root.mode === "compose"
