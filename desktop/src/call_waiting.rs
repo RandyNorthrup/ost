@@ -697,7 +697,7 @@ impl qobject::Backend {
             // Something began after it rang that the switch would break:
             // it goes on ringing.
             if let Some(why) = switch_blocked(&slot) {
-                undo_hold(&*slot);
+                undo_hold(&slot);
                 if let Some(c) = slot.waiting.as_ref() {
                     tracing::info!(why, "call waiting: not now");
                     let toast = toast_json(
@@ -713,7 +713,7 @@ impl qobject::Backend {
                 return;
             }
             let Some(call) = slot.waiting.take() else {
-                undo_hold(&*slot);
+                undo_hold(&slot);
                 return;
             };
             // The call ended while this one rang: it's answered as any call.
