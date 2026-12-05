@@ -6944,25 +6944,41 @@ impl qobject::Backend {
         self.as_mut().rust_mut().presenting.kind = None;
         let action = format!("contentCamera:{}", String::from(device));
         let qt = self.qt_thread();
+        // Offered only to the call it was asked in, and shown only there
+        // (a token refresh is awaited first; another call may be shown by
+        // then).
+        let expected = shown_call_id(self.rust());
+        let generation = call_generation();
+        let turn = SHARE_TURNS.fetch_add(1, Ordering::SeqCst) + 1;
+        let shown =
+            move || call_generation() == generation && SHARE_TURNS.load(Ordering::SeqCst) == turn;
         runtime().spawn(async move {
-            match offer_camera_content(camera).await {
+            match offer_camera_content(camera, expected).await {
                 Ok(true) => {
-                    let _ = qt.queue(|mut this| this.as_mut().set_call_sharing(true));
+                    let _ = qt.queue(move |mut this| {
+                        if shown() {
+                            this.as_mut().set_call_sharing(true);
+                        }
+                    });
                     spawn_share_watch(qt.clone());
                 }
                 Ok(false) => {}
                 Err(e) if e.is::<ConsentNeeded>() => {
                     let _ = qt.queue(move |mut this| {
-                        this.as_mut()
-                            .recording_consent_asked(QString::from(action.as_str()))
+                        if shown() {
+                            this.as_mut()
+                                .recording_consent_asked(QString::from(action.as_str()))
+                        }
                     });
                 }
                 Err(e) => {
                     tracing::warn!("content from camera: {}", short_error(&e));
                     let _ = qt.queue(move |mut this| {
-                        this.as_mut().set_status_text(QString::from(
-                            tr("Couldn't share your content").as_str(),
-                        ));
+                        if shown() {
+                            this.as_mut().set_status_text(QString::from(
+                                tr("Couldn't share your content").as_str(),
+                            ));
+                        }
                     });
                 }
             }
