@@ -648,8 +648,7 @@ Item {
     }
     function deeplinkBarForTest() { return deeplinkBar }
     /// A reply's row (its slot's reply item), for the harness to hover.
-    function replyRowForTest(i) { const s = replyRepeater.itemAt(i); return s ? s.repForTest : null }
-    /// The harness's look at the view: header, card, deep link, replies.
+    function replyRowForTest(i) { const s = replyRepeater.itemAt(i); return s ? s.repForTest : null }    /// The harness's look at the view: header, card, deep link, replies.
     function stateForTest() {
         return { channel: win.channelName, title: win.headerTitle, goToChannel: win.inPane, wide: win.wide,
                  viewW: Math.round(win.viewW), card: [Math.round(win.cardX), win.cardY, Math.round(win.cardW)],
