@@ -9791,12 +9791,43 @@ fn has_pushed(chat_id: &str) -> bool {
     pushed_messages().lock().unwrap().contains_key(chat_id)
 }
 
-/// The chat's messages as OST shows them, made from the messages a push
-/// carried whole (`event_hub::WholeMessages`): parsed as a page's are,
+/// When the page of each chat's kept timeline (`server_timelines`) was
+/// asked for: a push that arrived before then is in it already, or was
+/// deleted or hidden since.
+fn kept_pages() -> &'static std::sync::Mutex<HashMap<String, std::time::Instant>> {
+    static MAP: OnceLock<std::sync::Mutex<HashMap<String, std::time::Instant>>> = OnceLock::new();
+    MAP.get_or_init(Default::default)
+}
+
+/// A timeline's newest message's ids (server id, client message id): what
+/// marking it read names.
+fn newest_ids(timeline: &[api::messages::MessageView]) -> Option<(String, String)> {
+    timeline
+        .iter()
+        .rev()
+        .find(|m| m.kind == "message")
+        .map(|m| (m.id.clone(), m.client_message_id.clone()))
+}
+
+/// `chat_id`'s kept timeline's newest message's ids ([`newest_ids`]).
+fn kept_newest_ids(chat_id: &str) -> Option<(String, String)> {
+    server_timelines()
+        .lock()
+        .unwrap()
+        .get(chat_id)
+        .and_then(|t| newest_ids(t))
+}
+
+/// `chat_id`'s messages as OST shows them, made from the messages a push
+/// carried whole (`event_hub::WholeMessages`): parsed as a page's are, with
+/// the names a page adds (forwarded messages' senders, who reacted) and
 /// their pictures and the rest fetched into the cache. None when a message
 /// isn't one a page would show as it came, or there is no client: the
 /// chat is fetched instead.
-async fn pushed_views(messages: Vec<serde_json::Value>) -> Option<Vec<api::messages::MessageView>> {
+async fn pushed_views(
+    chat_id: &str,
+    messages: Vec<serde_json::Value>,
+) -> Option<Vec<api::messages::MessageView>> {
     use futures::StreamExt;
     let client = TeamsClient::new().await.ok()?;
     let me = client.self_mri().unwrap_or_default();
@@ -9805,6 +9836,7 @@ async fn pushed_views(messages: Vec<serde_json::Value>) -> Option<Vec<api::messa
     for m in &messages {
         views.push(api::messages::message_view(m, &me, &own_name)?);
     }
+    api::messages::name_events(&client, chat_id, &mut views).await;
     futures::stream::iter(views.iter_mut())
         .for_each_concurrent(LOCALIZE_AT_ONCE, |m| localize_message(&client, m))
         .await;
@@ -9813,9 +9845,12 @@ async fn pushed_views(messages: Vec<serde_json::Value>) -> Option<Vec<api::messa
 
 /// Show pushed messages (`views`, whose push arrived at `arrived`) in
 /// `chat_id`'s timeline when it is in memory: added to it, and kept until a
-/// page has them ([`with_pushed`]). The timeline's newest message ids (to
-/// mark it read) when they were shown; None when there is no timeline yet
-/// (its first load hasn't come back: that load adds them).
+/// page has them ([`with_pushed`]). Not when the kept timeline came from a
+/// page asked for after the push: that page has them, or they were deleted
+/// or hidden since (a later push fetched it while these were prepared).
+/// The timeline's newest message ids (to mark it read) when it is shown;
+/// None when there is no timeline yet (its first load hasn't come back:
+/// that load adds them).
 fn show_pushed(
     chat_id: &str,
     views: &[api::messages::MessageView],
@@ -9824,6 +9859,14 @@ fn show_pushed(
     // (Under the timelines' lock, as a load keeps its timeline: a load
     // never keeps one without a message shown meanwhile.)
     let mut timelines = server_timelines().lock().unwrap();
+    let superseded = kept_pages()
+        .lock()
+        .unwrap()
+        .get(chat_id)
+        .is_some_and(|asked| *asked > arrived);
+    if superseded {
+        return timelines.get(chat_id).map(|t| newest_ids(t));
+    }
     {
         let now = std::time::Instant::now();
         let mut map = pushed_messages().lock().unwrap();
@@ -9833,13 +9876,7 @@ fn show_pushed(
     }
     let timeline = timelines.get_mut(chat_id)?;
     add_pushed(timeline, views);
-    Some(
-        timeline
-            .iter()
-            .rev()
-            .find(|m| m.kind == "message")
-            .map(|m| (m.id.clone(), m.client_message_id.clone())),
-    )
+    Some(newest_ids(timeline))
 }
 
 /// Keep `chat_id`'s timeline on disk as it is in memory now (messages
@@ -9937,6 +9974,30 @@ mod pushed_messages_tests {
         );
         assert_eq!(texts(&page), ["a"]);
         assert!(pushed.is_empty());
+    }
+
+    #[test]
+    fn not_shown_over_a_timeline_from_a_later_page() {
+        // A later push (a delete) fetched the chat while this one's
+        // pictures loaded: the page asked for after it is right.
+        let chat = "19:pushed-test-2@thread.v2";
+        let arrived = Instant::now();
+        server_timelines()
+            .lock()
+            .unwrap()
+            .insert(chat.into(), vec![m("10", "a")]);
+        kept_pages()
+            .lock()
+            .unwrap()
+            .insert(chat.into(), arrived + Duration::from_millis(200));
+        assert_eq!(
+            show_pushed(chat, &[m("40", "deleted since")], arrived),
+            Some(Some(("10".to_string(), "c10".to_string())))
+        );
+        let t = server_timelines().lock().unwrap().remove(chat).unwrap();
+        assert_eq!(texts(&t), ["a"]);
+        assert!(!has_pushed(chat));
+        kept_pages().lock().unwrap().remove(chat);
     }
 
     #[test]
@@ -11882,18 +11943,15 @@ async fn load_messages(
         images as i64,
     );
     let serialize_watch = Watch::start();
-    let last_id = timeline
-        .iter()
-        .rev()
-        .find(|m| m.kind == "message")
-        .map(|m| (m.id.clone(), m.client_message_id.clone()));
     {
         // And those shown while its pictures loaded, as it is kept: under
         // the lock show_pushed takes, so none is left out.
         let mut timelines = server_timelines().lock().unwrap();
         with_pushed(&chat_id, &mut timeline, asked);
         timelines.insert(chat_id.clone(), timeline.clone());
+        kept_pages().lock().unwrap().insert(chat_id.clone(), asked);
     }
+    let last_id = newest_ids(&timeline);
     keep_timeline(&chat_id);
     keep_on_disk(&client, generation, &chat_id, &timeline);
     let timeline = with_lies(&chat_id, timeline);
