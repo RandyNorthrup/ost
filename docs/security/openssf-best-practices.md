@@ -76,7 +76,7 @@ Links are to `main`; "the form" means the bestpractices.dev questionnaire.
 | `build_floss_tools` | SHOULD | Yes | Rust, Qt, GCC/Clang, CMake: all FLOSS |
 | `test`: an automated test suite, documented | MUST | Yes | `cargo test` (engine, desktop backend, video effects), `node --test desktop/tests/*.test.mjs`; [CONTRIBUTING.md "Test"](../../CONTRIBUTING.md#test) |
 | `test_invocation`: the standard way | SHOULD | Yes | `cargo test`, `node --test` |
-| `test_most`: most of the code | SUGGESTED | Partly | The Rust code mostly is: the unit tests cover 84.37% of the Rust lines that can run in CI and 72.53% of all of them (cargo-llvm-cov, the Coverage workflow, 2026-12-05; [coverage.md](../testing/coverage.md)). The QML interface (about 172k lines) is not yet measured: FLOSS QML coverage tools exist ([qoverage](https://github.com/SanderVocke/qoverage)) but are immature, and a qoverage trial is queued. Until then QML is checked with the test harness, much of it by hand rather than in CI, and its JavaScript modules by Node tests. So the code as a whole isn't mostly covered by automated tests yet |
+| `test_most`: most of the code | SUGGESTED | Partly | The Rust code mostly is: the unit tests cover 87.93% of the Rust lines that can run in CI and 75.28% of all of them (cargo-llvm-cov, the Coverage workflow, 2026-12-05; [coverage.md](../testing/coverage.md)). The QML interface (about 172k lines) is not yet measured: FLOSS QML coverage tools exist ([qoverage](https://github.com/SanderVocke/qoverage)) but are immature, and a qoverage trial is queued. Until then QML is checked with the test harness, much of it by hand rather than in CI, and its JavaScript modules by Node tests. So the code as a whole isn't mostly covered by automated tests yet |
 | `test_continuous_integration` | SUGGESTED | Yes | [.github/workflows/ci.yml](../../.github/workflows/ci.yml): every push and pull request |
 | `test_policy`: tests added with new functionality | MUST | Yes | [CONTRIBUTING.md "Test"](../../CONTRIBUTING.md#test): "Tests come with the change" |
 | `tests_are_added`: evidence the policy is followed | MUST | Yes | Changes land with their tests, e.g. TASK-0462 (12b79502: app host hardening, `desktop/tests/media_gate.test.mjs`), TASK-0483 (e451434a), TASK-0470 (420a5663); `git log --diff-filter=A -- desktop/tests` lists more, and the Rust tests sit in each module's `#[cfg(test)]` |
@@ -179,7 +179,7 @@ rows marked **No** below are MUST criteria that don't hold today.
 | `interfaces_current`: no deprecated APIs | SHOULD | Yes | Rust deprecation warnings fail CI (`-D warnings`) |
 | `automated_integration_testing` | MUST | Yes | CI's "Build and test" on every push and pull request, with a pass/fail report per job |
 | `regression_tests_added50`: regression tests for ≥ 50% of bug fixes in 6 months | MUST | Yes | The policy ([CONTRIBUTING.md "Test"](../../CONTRIBUTING.md#test)) asks for a test with every bug fix. Merged pull requests titled as fixes (2026-11-25 to 2026-12-03): #164, #181, #185, #191 and #194 added automated tests; #198 (a C++ shutdown crash) and #180 (remote control) were checked live; #2 was a formatting fix |
-| `test_statement_coverage80` | MUST | Yes | Rust statement (line) coverage of the unit tests, measured with cargo-llvm-cov by the [Coverage workflow](../../.github/workflows/coverage.yml) on every push to `main`: **84.37%** of the code that can run in CI, **72.53%** with nothing left out (2026-12-05, CI run 47451514406). Left out, by file: the desktop QObject's Qt-thread invokables (`desktop/src/backend_qobject.rs`, 23,005 lines) and 14 camera, audio-device, headset, Bluetooth, portal and live-call files (7,951 lines); [docs/testing/coverage.md](../testing/coverage.md) lists each with its size and reason. The workflow fails below its floor (84%, on the first figure). QML (about 172k lines) is not yet measured: FLOSS QML coverage tools exist (qoverage) but are immature; a qoverage trial is queued |
+| `test_statement_coverage80` | MUST | Yes | Rust statement (line) coverage of the unit tests, measured with cargo-llvm-cov by the [Coverage workflow](../../.github/workflows/coverage.yml) on every push to `main`: **87.93%** of the code that can run in CI, **75.28%** with nothing left out (2026-12-05, CI run 47480550148). Left out, by file: the desktop QObject's Qt-thread invokables (`desktop/src/backend_qobject.rs`, 23,005 lines) and 20 camera, audio-device, headset, Bluetooth, portal, live-call, scene-graph and logind files (8,483 lines); [docs/testing/coverage.md](../testing/coverage.md) lists each with its size and reason. The workflow fails below its floor (87%, on the first figure). QML (about 172k lines) is not yet measured: FLOSS QML coverage tools exist (qoverage) but are immature; a qoverage trial is queued |
 | `test_policy_mandated` | MUST | Yes | [CONTRIBUTING.md "Test"](../../CONTRIBUTING.md#test): "Tests come with the change" |
 | `tests_documented_added` | MUST | Yes | CONTRIBUTING.md "Test" and "Pull requests" |
 | `warnings_strict` | MUST | Yes | `-D warnings` in CI |
@@ -226,7 +226,7 @@ licence headers.
 | `build_reproducible` | MUST | Yes | As `build_repeatable`: [reproducible-builds.md](reproducible-builds.md), checked weekly by [reproducible.yml](../../.github/workflows/reproducible.yml) |
 | `test_invocation` | MUST | Yes | `cargo test`, `node --test` |
 | `test_continuous_integration` | MUST | Yes | [ci.yml](../../.github/workflows/ci.yml) |
-| `test_statement_coverage90` | MUST | **No** | 84.37% of the lines that can run in CI, 72.53% of all (2026-12-05) |
+| `test_statement_coverage90` | MUST | **No** | 87.93% of the lines that can run in CI, 75.28% of all (2026-12-05) |
 | `test_branch_coverage80` | MUST | **No** | Not measured (cargo-llvm-cov's branch coverage needs nightly Rust) |
 | `crypto_used_network` | MUST | Yes | As silver: no plain-text protocol remains (TASK-0467 removed the `ws://` fallback) |
 | `crypto_tls12` | MUST | Yes | As silver |
@@ -240,7 +240,7 @@ licence headers.
 
 | Gap | Level | Who can close it |
 |---|---|---|
-| Statement coverage to 80% (`test_statement_coverage80`) | Silver | Done 2026-12-05 (TASK-0529..0537): 84.37% with the files in docs/testing/coverage.md left out, 72.53% with nothing left out; the Coverage workflow's floor keeps it |
+| Statement coverage to 80% (`test_statement_coverage80`) | Silver | Done 2026-12-05 (TASK-0529..0537): 87.93% with the files in docs/testing/coverage.md left out, 75.28% with nothing left out; the Coverage workflow's floor keeps it |
 | MD5 and SHA-1 in TURN, STUN and SRTP (`crypto_weaknesses`) | Silver | Not OST's choice: the protocols Microsoft's media servers require. Stays **No** unless the badge accepts protocol-mandated use |
 | A second maintainer (`bus_factor`) | Silver (SHOULD), gold | The maintainer, per [GOVERNANCE.md](../../GOVERNANCE.md#becoming-a-maintainer) |
 | Review by a second person on half of the changes (`two_person_review`) | Gold | Needs a second human reviewer |
