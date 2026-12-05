@@ -4999,9 +4999,10 @@ impl MediaCall<'_> {
         either!(self, c => c.share_ended())
     }
 
-    /// On hold, by us or by the other side.
-    fn on_hold(&self) -> bool {
-        either!(self, c => c.is_held() || c.is_held_by_peer())
+    /// Held by the other side, as its last offer says (a 1:1 call's
+    /// own media: not our "no computer audio", which holds it too).
+    fn held_by_peer(&self) -> bool {
+        either!(self, c => c.is_held_by_peer())
     }
 }
 
@@ -5564,12 +5565,22 @@ fn spawn_share_watch(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
             // already), unless the call is on hold, when it was lost with
             // the media session the hold replaced.
             let gone = !call.is_sharing();
-            let held = call.on_hold();
+            let ended = call.share_ended();
+            let peer_held = call.held_by_peer();
+            drop(slot);
+            // The call's hold as the window has it: ours (Hold, a consult,
+            // a waiting call answered) or the other side's (the roster).
+            // Not the media's held flag, which also means "Don't use
+            // audio" or phone audio in a meeting (Codex on #239).
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            let _ = qt.queue(move |this| {
+                let _ = tx.send(this.rust().call_held || this.rust().call_held_by_peer);
+            });
+            let held = peer_held || rx.await.unwrap_or(false);
             if gone && !held {
                 return;
             }
-            if gone || held || call.share_ended() {
-                drop(slot);
+            if gone || held || ended {
                 if !gone && let Err(e) = stop_screen().await {
                     tracing::warn!("share: {}", short_error(&e));
                 }
