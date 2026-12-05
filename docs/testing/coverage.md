@@ -73,7 +73,7 @@ left out, side by side in the run's summary. Quote both.
 
 | File | Lines (llvm-cov) | Why it can't run in CI |
 |------|-----------------:|------------------------|
-| `desktop/src/backend_qobject.rs` | BACKEND_LINES | The desktop backend QObject's QML-facing invokables (the cxx-qt `impl qobject::Backend` block, moved out of backend.rs unchanged). Each runs on the Qt thread of the running app and drives the signed-in account's live services; a unit test has neither a Qt event loop nor an account. The helpers they call stay in `backend.rs` and are measured. |
+| `desktop/src/backend_qobject.rs` | 23,005 | The desktop backend QObject's QML-facing invokables (the cxx-qt `impl qobject::Backend` block, moved out of backend.rs unchanged). Each runs on the Qt thread of the running app and drives the signed-in account's live services; a unit test has neither a Qt event loop nor an account. The helpers they call stay in `backend.rs` and are measured. |
 | `src/calling/call_test.rs` | 1,169 | The Test call: a real call to Microsoft's echo service (live Trouter session and media relays). Its parsing is tested. |
 | `src/calling/camera_pw.rs` | 1,325 | Cameras through PipeWire and the Camera portal. |
 | `src/calling/camera.rs` | 852 | V4L2 camera capture and the camera list. |
@@ -96,4 +96,9 @@ Line counts are llvm-cov's (lines with code) when the file was left out.
 | Date | Nothing left out | With the files above left out | Floor |
 |------|-----------------:|------------------------------:|------:|
 | 2026-12-03 (before the tests in TASK-0529..0537) | 51.5% | 51.5% (nothing listed) | none |
-| FIGURES_ROW |
+| 2026-12-05 (#222, #226, #227, #228, #236 merged, the files above left out (#234); CI run 47451514406) | 72.53% (52,997 of 192,932 lines missed) | 84.37% (25,310 of 161,976 lines missed) | 84% |
+
+The files left out hold 30,956 of the 192,932 measured lines (16%), of
+which `backend_qobject.rs` is 23,005. Quote the two figures together, as in
+the table: line coverage is 84.37% of the code that can run in CI and
+72.53% of all of it.
