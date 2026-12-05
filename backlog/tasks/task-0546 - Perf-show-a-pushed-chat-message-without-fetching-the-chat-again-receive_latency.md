@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@recv-agent'
 created_date: '2026-12-05T06:25:00Z'
-updated_date: '2026-12-05T09:29:00Z'
+updated_date: '2026-12-05T09:30:00Z'
 labels:
   - perf
 dependencies: []
@@ -65,17 +65,39 @@ Apply a pushed new message to the open chat straight from the push, as Teams doe
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-OST now shows a pushed chat message straight from the push, as Teams does, instead of fetching the open chat's page again and rebuilding it (the 3.4 s the scoreboard's receive_latency analysis found).
+OST now shows a pushed chat message straight from the push, as Teams does. It no longer fetches the open chat's page again and rebuilds it, which cost about 3.4 s in the scoreboard's receive_latency analysis.
 
 Changes:
-- `event_hub::ChatPush::whole_messages()`: per chat, the new messages a push carries whole (NewMessage, Text / RichText / RichText/Html, with a numeric id, sender, time and content; not an edit or delete), and whether that is all the push says about the chat. Typing indicators don't count either way; channels, posts, replies and `48:` streams are never listed as whole.
-- Desktop push loop: those messages are parsed as a page's are (`message_view`), their pictures fetched into the cache (off the push loop), then added to the open chat's kept timeline (`show_pushed`), drawn (`publish_open_timeline`, shared with `refresh_lies`) and marked read. `on_chat_push` skips the fetch for chats shown whole; any other event (edit or delete `MessageUpdate`, read receipts, conversation updates, members, cards, calls) still fetches.
-- A message shown from a push is kept for 120 s; a page fetched before it arrived (a load already running) gets it added back if it is newer than the page's newest message (`with_pushed` in `load_messages`). A page that has it wins (its copy is the service's latest). Sign-out clears them.
+- `event_hub::ChatPush::whole_messages()`: per chat, the new messages a push carries whole, and whether that is all the push says about the chat.
+  - A whole message is a NewMessage of type Text, RichText or RichText/Html, with a numeric id, sender, time and content, and isn't an edit or a delete.
+  - Typing indicators don't count either way.
+  - Channels, posts, replies and `48:` streams are never listed as whole.
+- `on_chat_push` handles unread state and other chats at once. For the open chat, `show_from_push`:
+  - parses the messages as a page's are (`message_view`, `name_events`) and fetches their pictures off the GUI thread;
+  - adds them to the kept timeline (`show_pushed`), recounts the "Last read" line, and draws it (`publish_open_timeline`, shared with `refresh_lies`);
+  - keeps it on disk and marks the chat read.
+
+  The chat isn't fetched again for a push that said nothing else. Edit and delete `MessageUpdate`s, read receipts, conversation updates, members, cards and calls still fetch. If the messages can't be shown, the chat is fetched.
+- Consistency with loads:
+  - A shown message is kept for up to 120 s. A page asked for before its push arrived gets it added back, also when the load keeps its timeline (under the same lock).
+  - A page asked for after the push wins, even over a push whose pictures are still loading (`kept_pages`).
+  - The read target comes from the kept timeline.
+  - `refresh_receipts` updates the kept timeline too.
+  - Sign-out clears them.
 
 Tests:
-- event_hub: which pushes are whole, typing, edits/deletes/MessageUpdate/ThreadUpdate/read receipts/cards/calls, missing fields, channels and streams, a whole message read as a page message.
-- desktop `pushed_messages_tests`: order and dedupe (resends by client message id), a stale page keeps the pushed message, a newer page that lacks it wins, expiry, not shown before the chat's first load.
-- Live (linuxlt, release harness build): OST Test 2's ping was shown 25 ms after its push arrived; ost-test1's message from Teams desktop shown from the push; its edit and delete fetched as before.
+- event_hub: which pushes are whole; typing indicators; edits, deletes, MessageUpdate, ThreadUpdate, read receipts, cards and calls; missing fields; channels and streams; a whole message reads as a page message.
+- desktop `pushed_messages_tests`:
+  - order, and dedupe of resends;
+  - a page asked for before the push keeps the message, and one asked for after is right without it;
+  - expiry;
+  - nothing shown before the first load;
+  - a later page wins over a push still being prepared;
+  - the "Last read" line.
+- Live (linuxlt, release harness build):
+  - OST Test 2's ping was shown 25 ms after its push arrived.
+  - ost-test1's message from Teams desktop was shown from the push.
+  - Its edit and delete fetched as before.
 
-The before/after receive_latency numbers are measured in TASK-0547 (harness PR).
+Measured in TASK-0547 (#253): receive_latency 1.96 s before, 1.25 s after. On the same 18 pings, Teams desktop took 1.44 s, and OST was faster on 15 of them.
 <!-- SECTION:FINAL_SUMMARY:END -->
