@@ -163,6 +163,105 @@ impl ChatPush {
     pub fn typing_events(&self) -> Vec<Typing> {
         typing_events_in(&self.events)
     }
+
+    /// The new messages this push carries whole, by conversation: what a
+    /// client can show straight from the push, as Teams does, instead of
+    /// fetching the conversation's page again. A conversation is
+    /// `complete` when that is everything the push says about it; any
+    /// other event for it (an edit, a delete, a reaction, a read receipt,
+    /// a member change, a message without its content) still needs the
+    /// fetch. Typing indicators say nothing either way. Only chats (not a
+    /// channel, its posts or replies, nor a `48:` stream) are listed.
+    pub fn whole_messages(&self) -> Vec<WholeMessages> {
+        whole_messages_in(&self.events)
+    }
+}
+
+/// The new messages a push carries whole for one chat
+/// ([`ChatPush::whole_messages`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct WholeMessages {
+    pub conversation_id: String,
+    /// The messages, as the chat service lists them in a conversation's
+    /// page (the push's `resource`), in the push's order.
+    pub messages: Vec<Value>,
+    /// Nothing else in the push is about this chat.
+    pub complete: bool,
+}
+
+/// Message types shown from a push without a fetch: a person's (or bot's)
+/// text and rich text. Cards, media, calls and system events have parts a
+/// page adds (names, recaps, linked calls), so they're fetched.
+const WHOLE_MESSAGE_TYPES: [&str; 3] = ["Text", "RichText", "RichText/Html"];
+
+/// Whether an event is a new message a client can show as it came: a
+/// NewMessage of a [`WHOLE_MESSAGE_TYPES`] type in a chat, not an edit or
+/// a delete, with its id, sender, time and content.
+fn is_whole_new_message(ev: &Value) -> bool {
+    if ev.get("resourceType").and_then(Value::as_str) != Some("NewMessage") {
+        return false;
+    }
+    let Some(r) = ev.get("resource") else {
+        return false;
+    };
+    let text = |k: &str| r.get(k).and_then(Value::as_str);
+    let has = |k: &str| text(k).is_some_and(|v| !v.is_empty());
+    let kind = text("messagetype").unwrap_or_default();
+    // (An edit of an older message, Skype's way, or a delete.)
+    let changed = r.get("skypeeditedid").is_some()
+        || r.get("deletetime").is_some()
+        || r.pointer("/properties/deletetime").is_some()
+        || r.pointer("/properties/edittime").is_some();
+    // The chat service numbers messages by arrival; a page orders by it.
+    let numbered =
+        text("id").is_some_and(|i| !i.is_empty() && i.bytes().all(|b| b.is_ascii_digit()));
+    WHOLE_MESSAGE_TYPES.contains(&kind)
+        && !changed
+        && numbered
+        && has("from")
+        && (has("originalarrivaltime") || has("composetime"))
+        && text("content").is_some()
+        // A channel reply's link names its post (`…;messageid=<post>`).
+        && text("conversationLink").is_some_and(|l| !l.contains(";messageid="))
+}
+
+/// Whether a conversation id is a chat's (not a channel's or a stream's).
+fn is_chat_conversation(id: &str) -> bool {
+    (id.starts_with("19:") || id.starts_with("8:"))
+        && !id.contains(';')
+        && !id.ends_with("@thread.tacv2")
+        && !id.ends_with("@thread.skype")
+}
+
+/// [`ChatPush::whole_messages`].
+fn whole_messages_in(events: &[Value]) -> Vec<WholeMessages> {
+    let mut out: Vec<WholeMessages> = Vec::new();
+    for ev in events {
+        if is_control(ev) {
+            continue;
+        }
+        let Some(id) = event_conversation_id(ev) else {
+            continue;
+        };
+        let whole = is_chat_conversation(&id) && is_whole_new_message(ev);
+        let i = match out.iter().position(|w| w.conversation_id == id) {
+            Some(i) => i,
+            None => {
+                out.push(WholeMessages {
+                    conversation_id: id,
+                    messages: Vec::new(),
+                    complete: true,
+                });
+                out.len() - 1
+            }
+        };
+        if whole && let Some(r) = ev.get("resource") {
+            out[i].messages.push(r.clone());
+        } else {
+            out[i].complete = false;
+        }
+    }
+    out
 }
 
 /// The conversation ids a chat-service event changed. Handles a single
@@ -666,6 +765,209 @@ mod tests {
         let odd = ChatPush::parse(r#"{"eventMessages":"x","resourceType":"NewMessage"}"#);
         assert_eq!(odd.events.len(), 1);
         assert_eq!(odd.events[0]["eventMessages"], "x");
+    }
+
+    /// A pushed message shaped as the chat service sends it (content
+    /// trimmed): `extra` adds or overrides resource fields.
+    fn pushed(conv: &str, id: &str, extra: serde_json::Value) -> serde_json::Value {
+        let mut r = serde_json::json!({
+            "id": id,
+            "clientmessageid": format!("c{id}"),
+            "type": "Message",
+            "messagetype": "RichText/Html",
+            "contenttype": "text",
+            "content": "<p>OST perf ping 1795000000000</p>",
+            "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:them",
+            "imdisplayname": "OST Test 2",
+            "conversationLink": format!("https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/{conv}"),
+            "composetime": "2026-12-04T20:00:00.0000000Z",
+            "originalarrivaltime": "2026-12-04T20:00:00.0000000Z",
+        });
+        for (k, v) in extra.as_object().cloned().unwrap_or_default() {
+            if v.is_null() {
+                r.as_object_mut().unwrap().remove(&k);
+            } else {
+                r[k] = v;
+            }
+        }
+        serde_json::json!({ "resourceType": "NewMessage", "resource": r })
+    }
+
+    fn batch(events: &[serde_json::Value]) -> String {
+        serde_json::json!({ "eventMessages": events }).to_string()
+    }
+
+    #[test]
+    fn whole_new_messages_are_listed_by_chat() {
+        let a = "19:a@thread.v2";
+        let push = ChatPush::parse(&batch(&[
+            pushed(a, "1795000000001", serde_json::json!({})),
+            pushed(
+                a,
+                "1795000000002",
+                serde_json::json!({ "messagetype": "Text" }),
+            ),
+        ]));
+        let w = push.whole_messages();
+        assert_eq!(w.len(), 1);
+        assert_eq!(w[0].conversation_id, a);
+        assert!(w[0].complete);
+        let ids: Vec<&str> = w[0]
+            .messages
+            .iter()
+            .map(|m| m["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids, ["1795000000001", "1795000000002"]);
+        // A single event (not a batch) and a 1:1 chat.
+        let one = pushed(
+            "19:x_y@unq.gbl.spaces",
+            "1795000000003",
+            serde_json::json!({}),
+        );
+        let w = ChatPush::parse(&one.to_string()).whole_messages();
+        assert!(w[0].complete && w[0].messages.len() == 1);
+    }
+
+    #[test]
+    fn a_whole_pushed_message_reads_as_a_page_message() {
+        let ev = pushed("19:a@thread.v2", "1795000000001", serde_json::json!({}));
+        let w = ChatPush::parse(&ev.to_string()).whole_messages();
+        let v = crate::api::messages::message_view(&w[0].messages[0], "8:orgid:me", "Me").unwrap();
+        assert_eq!(v.id, "1795000000001");
+        assert_eq!(v.client_message_id, "c1795000000001");
+        assert_eq!(v.sender, "OST Test 2");
+        assert_eq!(v.sender_mri, "8:orgid:them");
+        assert_eq!(v.text, "OST perf ping 1795000000000");
+        assert!(!v.mine && !v.deleted && !v.edited);
+    }
+
+    #[test]
+    fn typing_says_nothing_about_a_chat() {
+        let a = "19:a@thread.v2";
+        let typing = pushed(
+            a,
+            "1",
+            serde_json::json!({ "messagetype": "Control/Typing", "content": "" }),
+        );
+        assert!(
+            ChatPush::parse(&typing.to_string())
+                .whole_messages()
+                .is_empty()
+        );
+        let w = ChatPush::parse(&batch(&[
+            typing,
+            pushed(a, "1795000000001", serde_json::json!({})),
+        ]))
+        .whole_messages();
+        assert!(w[0].complete && w[0].messages.len() == 1);
+    }
+
+    #[test]
+    fn anything_but_a_whole_new_message_needs_a_fetch() {
+        let a = "19:a@thread.v2";
+        let fetch = |ev: serde_json::Value| {
+            let w = ChatPush::parse(&ev.to_string()).whole_messages();
+            assert_eq!(w.len(), 1, "{ev}");
+            assert!(!w[0].complete, "{ev}");
+            assert!(w[0].messages.is_empty(), "{ev}");
+        };
+        // Edits and deletes, both ways the service marks them.
+        fetch(pushed(
+            a,
+            "1795000000001",
+            serde_json::json!({ "skypeeditedid": "c1" }),
+        ));
+        fetch(pushed(
+            a,
+            "1795000000001",
+            serde_json::json!({ "properties": { "edittime": "1795000000500" } }),
+        ));
+        fetch(pushed(
+            a,
+            "1795000000001",
+            serde_json::json!({ "properties": { "deletetime": "1795000000500" } }),
+        ));
+        fetch(pushed(
+            a,
+            "1795000000001",
+            serde_json::json!({ "deletetime": "1795000000500" }),
+        ));
+        // Message updates (reactions) and thread changes.
+        let mut update = pushed(
+            a,
+            "1795000000001",
+            serde_json::json!({ "properties": { "emotions": "[]" } }),
+        );
+        update["resourceType"] = "MessageUpdate".into();
+        fetch(update);
+        fetch(
+            serde_json::json!({ "resourceType": "ThreadUpdate", "resourceLink": format!("https://x/v1/threads/{a}"), "resource": {} }),
+        );
+        // A read receipt, a card, a call, a system event.
+        fetch(pushed(
+            a,
+            "1795000000001",
+            serde_json::json!({ "messagetype": "ThreadActivity/MemberConsumptionHorizonUpdate" }),
+        ));
+        fetch(pushed(
+            a,
+            "1795000000001",
+            serde_json::json!({ "messagetype": "RichText/Media_Card" }),
+        ));
+        fetch(pushed(
+            a,
+            "1795000000001",
+            serde_json::json!({ "messagetype": "Event/Call" }),
+        ));
+        // Without its content, sender, time or a numeric id.
+        fetch(pushed(
+            a,
+            "1795000000001",
+            serde_json::json!({ "content": null }),
+        ));
+        fetch(pushed(
+            a,
+            "1795000000001",
+            serde_json::json!({ "from": null }),
+        ));
+        fetch(pushed(
+            a,
+            "1795000000001",
+            serde_json::json!({ "composetime": null, "originalarrivaltime": null }),
+        ));
+        fetch(pushed(a, "", serde_json::json!({})));
+        fetch(pushed(a, "abc", serde_json::json!({})));
+        // A new message with something else in the same push: shown, and
+        // fetched too.
+        let w = ChatPush::parse(&batch(&[
+            pushed(a, "1795000000001", serde_json::json!({})),
+            pushed(
+                a,
+                "1795000000002",
+                serde_json::json!({ "skypeeditedid": "c1" }),
+            ),
+        ]))
+        .whole_messages();
+        assert!(!w[0].complete);
+        assert_eq!(w[0].messages.len(), 1);
+    }
+
+    #[test]
+    fn channels_and_streams_are_never_shown_from_a_push() {
+        for conv in [
+            "19:c@thread.tacv2",
+            "19:c@thread.tacv2;messageid=1795000000000",
+            "19:c@thread.skype",
+            "48:notifications",
+        ] {
+            let w =
+                ChatPush::parse(&pushed(conv, "1795000000001", serde_json::json!({})).to_string())
+                    .whole_messages();
+            assert!(
+                w.iter().all(|w| !w.complete && w.messages.is_empty()),
+                "{conv}"
+            );
+        }
     }
 
     #[test]
