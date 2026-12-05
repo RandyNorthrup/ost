@@ -76,6 +76,8 @@ async fn connect_opens_the_sessions_socket() {
 
     assert_eq!(sock.recv_frame().await.unwrap().as_deref(), Some("1::"));
     sock.send_text("2::").await.unwrap();
+    // The server hands over what it read once the client has gone.
+    drop(sock);
     assert_eq!(got.recv().await.as_deref(), Some("2::"));
 }
 

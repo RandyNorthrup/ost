@@ -360,18 +360,6 @@ async fn pushed_chat_events_reach_the_tui() {
     assert!(connected);
     assert!(pushes[0].is_empty(), "your own message: {:?}", pushes[0]);
     assert_eq!(pushes[1], [conv.to_string()]);
-
-    // More events than the hub buffers: the TUI is told to reload.
-    for _ in 0..1100 {
-        event_hub::publish(EventKind::Call, "{}".into());
-    }
-    loop {
-        let r = tokio::time::timeout(Duration::from_secs(30), backend.recv())
-            .await
-            .expect("lag in time")
-            .expect("running");
-        if matches!(r, BackendResponse::PushLagged) {
-            break;
-        }
-    }
+    // (Overflowing the hub to see PushLagged would evict other tests'
+    // events from the process-wide hub, so it isn't done here.)
 }
