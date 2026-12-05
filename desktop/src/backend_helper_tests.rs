@@ -799,6 +799,19 @@ fn shown_translations_replace_the_text() {
     }
 }
 
+/// A transfer's new call and a replacement take over the mute of the
+/// call they replace (the answered one first), and start unmuted only
+/// when that call was unmuted or there was none.
+#[test]
+fn a_call_taking_over_keeps_the_mute() {
+    assert!(carried_mute(Some(true), None));
+    assert!(carried_mute(None, Some(true)));
+    assert!(carried_mute(Some(true), Some(false)));
+    assert!(!carried_mute(Some(false), Some(true)));
+    assert!(!carried_mute(Some(false), None));
+    assert!(!carried_mute(None, None));
+}
+
 #[test]
 fn office_files_by_extension() {
     assert!(is_office_file("Plan.DOCX"));
