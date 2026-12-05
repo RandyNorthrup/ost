@@ -6653,7 +6653,15 @@ impl qobject::Backend {
             };
             let result = match next {
                 Next::Describe(describe, queue) => match describe_media(describe).await {
-                    Ok(()) => Ok(Some(on)),
+                    // Recording consent may have become required meanwhile:
+                    // the camera that just started stops again.
+                    Ok(()) => {
+                        if on && undo_unconsented(&queue, true, false).await {
+                            Ok(Some(false))
+                        } else {
+                            Ok(Some(on))
+                        }
+                    }
                     Err(e) => {
                         if on
                             && latest()

@@ -5528,6 +5528,9 @@ async fn offer_capture(
             }
             return Err(e);
         }
+        if undo_unconsented(&queue, false, true).await {
+            return Err(anyhow::Error::new(ConsentNeeded));
+        }
         return Ok(true);
     }
     // The call whose capture waits for its answer.
@@ -5555,6 +5558,47 @@ async fn offer_capture(
         }
     }
     offered.map(|()| false)
+}
+
+/// The meeting's recording began needing our consent while our camera or
+/// share was being described (no lock is held across that any more): what
+/// started stops again on that call (`queue`) and the meeting is told.
+/// Whether it did.
+async fn undo_unconsented(queue: &OpQueue, camera: bool, share: bool) -> bool {
+    let describe = {
+        let mut guard = call_slot().lock().await;
+        let slot = &mut *guard;
+        let required = slot
+            .outgoing
+            .as_ref()
+            .filter(|c| c.queue().same(queue))
+            .is_some_and(|c| {
+                let (details, consent) = c.recording_consent();
+                details.required(consent)
+            });
+        if !required {
+            return false;
+        }
+        let Some(mut call) = media_by_queue(slot, queue) else {
+            return false;
+        };
+        tracing::info!(
+            camera,
+            share,
+            "recording consent needed: what just started stops"
+        );
+        if camera {
+            let _ = either!(&mut call, c => c.set_camera(false, None));
+        }
+        if share {
+            call.stop_share();
+        }
+        describe_of(slot)
+    };
+    if let Err(e) = describe_media(describe).await {
+        tracing::warn!("media descriptions (consent needed): {}", short_error(&e));
+    }
+    true
 }
 
 /// Re-offer the meeting's audio when spatial audio wants it the other way
