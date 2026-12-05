@@ -5041,7 +5041,7 @@ impl<T: 'static> MediaOp<T> {
 /// or re-answer in the call's queue, the slot locked only to prepare and
 /// apply it. `prepare` finds the call by its queue: [`shown_media`] for
 /// what you asked of it, [`media_by_queue`] for what the call needs
-/// wherever it went (see [`Placement`]).
+/// wherever it went (see [`PrepareOn`]).
 async fn media_op<T: 'static>(
     prepare: impl FnOnce(&mut CallSlot, &OpQueue) -> Option<MediaOp<T>>,
 ) -> Option<anyhow::Result<T>> {
@@ -5553,7 +5553,7 @@ async fn sync_unmixed_audio() {
         |s| s.outgoing.as_mut(),
         OutgoingCall::queue,
         outgoing_by_queue,
-        Placement::Where,
+        PrepareOn::Asked,
         |call: &mut OutgoingCall| {
             let change = call.unmixed_change()?;
             if call.reoffer_pending() {
@@ -6745,10 +6745,10 @@ impl Drop for CallSlotGuard<'_> {
 /// reply, never while it's sent. `find` picks the call out of the slot;
 /// `locate` finds it again by its queue for each reply, wherever it went
 /// meanwhile (held for a waiting call and back, a breakout room's main
-/// meeting). What you asked of a call (`Placement::Where`) is prepared
+/// meeting). What you asked of a call (`PrepareOn::Asked`) is prepared
 /// only while it is still where `find` found it: a resume that waited its
 /// turn doesn't touch a meeting held for a waiting call meanwhile. What
-/// the call itself needs (`Placement::Anywhere`: a re-answer) is prepared
+/// the call itself needs (`PrepareOn::Anywhere`: a re-answer) is prepared
 /// wherever it went. None when there is no such call (or it ended or
 /// moved before the operation was prepared, or `prepare` declined); a call
 /// that ends while its request is out drops the reply.
@@ -6756,16 +6756,16 @@ async fn queued_op<C: 'static, T: 'static>(
     find: fn(&mut CallSlot) -> Option<&mut C>,
     queue_of: fn(&C) -> &OpQueue,
     locate: for<'a, 'b> fn(&'a mut CallSlot, &'b OpQueue) -> Option<&'a mut C>,
-    placement: Placement,
+    prepare_on: PrepareOn,
     prepare: impl FnOnce(&mut C) -> Option<Op<C, T>>,
 ) -> Option<anyhow::Result<T>> {
     let queue = find(&mut *call_slot().lock().await).map(|c| queue_of(c).clone())?;
     let _turn = queue.turn().await;
     let mut op = {
         let mut slot = call_slot().lock().await;
-        let call = match placement {
-            Placement::Where => find(&mut slot).filter(|c| queue_of(c).same(&queue))?,
-            Placement::Anywhere => locate(&mut slot, &queue)?,
+        let call = match prepare_on {
+            PrepareOn::Asked => find(&mut slot).filter(|c| queue_of(c).same(&queue))?,
+            PrepareOn::Anywhere => locate(&mut slot, &queue)?,
         };
         prepare(call)?
     };
@@ -6786,9 +6786,9 @@ async fn queued_op<C: 'static, T: 'static>(
 /// Where a queued operation's call must be when it's prepared
 /// ([`queued_op`], [`media_op`]).
 #[derive(Clone, Copy, PartialEq)]
-enum Placement {
+enum PrepareOn {
     /// Still where it was asked of (you asked it of that call there).
-    Where,
+    Asked,
     /// Wherever it went (the call itself needs it: a re-answer).
     Anywhere,
 }
@@ -6837,7 +6837,7 @@ fn active_by_queue<'a>(slot: &'a mut CallSlot, queue: &OpQueue) -> Option<&'a mu
 
 /// The connected call shown, if its operations go through `queue`: what
 /// you asked of a call (hold, resume, camera, share, invite) is prepared
-/// only while it's still the call shown ([`Placement::Where`]).
+/// only while it's still the call shown ([`PrepareOn::Asked`]).
 fn shown_media<'a>(slot: &'a mut CallSlot, queue: &OpQueue) -> Option<MediaCall<'a>> {
     MediaCall::of(slot).filter(|c| c.queue().same(queue))
 }
@@ -6878,7 +6878,7 @@ async fn outgoing_op<T: 'static>(
         |s| s.outgoing.as_mut(),
         OutgoingCall::queue,
         outgoing_by_queue,
-        Placement::Where,
+        PrepareOn::Asked,
         |call| Some(prepare(call)),
     )
     .await
@@ -6894,7 +6894,7 @@ async fn outgoing_op_in<T: 'static>(
         |s| s.outgoing.as_mut(),
         OutgoingCall::queue,
         outgoing_by_queue,
-        Placement::Where,
+        PrepareOn::Asked,
         |call| (call.call_id() == call_id).then(|| prepare(call)),
     )
     .await
@@ -6908,7 +6908,7 @@ async fn active_op<T: 'static>(
         |s| s.active.as_mut(),
         ActiveCall::queue,
         active_by_queue,
-        Placement::Where,
+        PrepareOn::Asked,
         |call| Some(prepare(call)),
     )
     .await
@@ -20583,7 +20583,7 @@ impl qobject::Backend {
                 |s| s.outgoing.as_mut(),
                 OutgoingCall::queue,
                 outgoing_by_queue,
-                Placement::Where,
+                PrepareOn::Asked,
                 |call: &mut OutgoingCall| {
                     let e = call.event();
                     // Teams: no-op once live, ended or already changing.

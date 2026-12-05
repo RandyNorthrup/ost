@@ -419,7 +419,7 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
                 |s| s.waiting_held.as_mut().and_then(|h| h.active.as_mut()),
                 ActiveCall::queue,
                 active_by_queue,
-                Placement::Anywhere,
+                PrepareOn::Anywhere,
                 |call: &mut ActiveCall| {
                     Some(match loaded_auth(&auth) {
                         Ok(auth) => call.answer_renegotiation_op(auth, &v),
@@ -433,7 +433,7 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
                 |s| s.waiting_held.as_mut().and_then(|h| h.outgoing.as_mut()),
                 OutgoingCall::queue,
                 outgoing_by_queue,
-                Placement::Anywhere,
+                PrepareOn::Anywhere,
                 |call: &mut OutgoingCall| Some(call.answer_renegotiation_op(&v)),
             )
             .await
