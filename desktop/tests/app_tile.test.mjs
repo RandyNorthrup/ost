@@ -66,4 +66,9 @@ test("the rail draws its tiles with app_tile.mjs", () => {
     assert.ok(fill, "the rail has the outline icon's fill");
     assert.match(fill[1], /AppTile\.tint\(parent\.selected, theme\)/);
     assert.doesNotMatch(glyph[1] + fill[1], /theme\.icon/);
+    // The outline icon's alpha is kept (soft edges), not cut at 0.
+    const mask = RAIL.match(/maskSource: appOutline([\s\S]*?)\n {16}\}/);
+    assert.ok(mask, "the rail masks the outline icon");
+    assert.match(mask[1], /maskThresholdMin: 0\.5/);
+    assert.match(mask[1], /maskSpreadAtMin: 1\.0/);
 });
