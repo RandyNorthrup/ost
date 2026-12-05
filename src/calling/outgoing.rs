@@ -1179,7 +1179,17 @@ impl OutgoingCall {
     /// Agree (Yes) or not (No) to being recorded, as Teams'
     /// ExplicitRecordingConsentMixin does: our published state
     /// "consentToRecording" or "denyConsentToRecording".
-    pub fn publish_recording_consent_op(&mut self, agree: bool) -> Op<Self, ()> {
+    /// Returns the meeting's consent as it then stands (this call's).
+    pub fn publish_recording_consent_op(
+        &mut self,
+        agree: bool,
+    ) -> Op<
+        Self,
+        (
+            super::recording_consent::Details,
+            super::recording_consent::Consent,
+        ),
+    > {
         use super::recording_consent::Consent;
         let Some(link) = self.state_links.0.clone() else {
             return Op::fail(anyhow::anyhow!(
@@ -1199,7 +1209,7 @@ impl OutgoingCall {
                     Consent::Declined
                 };
                 tracing::info!(agree, "recording consent published");
-                Ok(())
+                Ok(call.recording_consent())
             },
         )
     }
@@ -3386,7 +3396,10 @@ impl OutgoingCall {
     }
 
     pub async fn publish_recording_consent(&mut self, agree: bool) -> Result<()> {
-        self.publish_recording_consent_op(agree).run(self).await
+        self.publish_recording_consent_op(agree)
+            .run(self)
+            .await
+            .map(|_| ())
     }
 
     pub async fn publish_meeting_states(

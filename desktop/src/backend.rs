@@ -20245,17 +20245,10 @@ impl qobject::Backend {
         let action = action.to_string();
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let result = match outgoing_op(|call| call.publish_recording_consent_op(agree)).await {
-                Some(Ok(())) => call_slot()
-                    .lock()
-                    .await
-                    .outgoing
-                    .as_ref()
-                    .map(|call| call.recording_consent())
-                    .context("No call"),
-                Some(Err(e)) => Err(e),
-                None => Err(anyhow::anyhow!("No call")),
-            };
+            // The consent as the call that published it now stands.
+            let result = outgoing_op(|call| call.publish_recording_consent_op(agree))
+                .await
+                .unwrap_or_else(|| Err(anyhow::anyhow!("No call")));
             let state = match result {
                 Ok(state) => state,
                 Err(e) => {
