@@ -1098,11 +1098,20 @@ impl qobject::Backend {
         }
         self.as_mut().set_call_state(QString::from("connecting"));
         let qt = self.qt_thread();
+        // The call accepted: only it is answered (while its probe finishes,
+        // it may hang up and another ring in its place).
+        let accepted = self.rust().call_ids.ringing.clone();
         runtime().spawn(async move {
             // A probe of the ringing call's invitation finishes first (the
             // answer reuses it).
             drop(ringing_probe().lock().await);
             let mut slot = call_slot().lock().await;
+            if let Some(other) = slot.ringing.as_ref()
+                && accepted.as_ref() != Some(&call_waiting::waiting_key(other))
+            {
+                tracing::info!("the call accepted isn't the one ringing now; not answered");
+                return;
+            }
             let Some(call) = slot.ringing.take() else {
                 // A waiting call accepted that ended meanwhile: back to the
                 // call it was accepted over.
@@ -6626,7 +6635,8 @@ impl qobject::Backend {
                 Reoffer,
                 Done(anyhow::Result<Option<bool>>),
             }
-            let auth = answered_call_auth().await;
+            // The camera stops (or starts) first; a token refresh for the
+            // re-offer is awaited only after.
             let next = {
                 let mut guard = call_slot().lock().await;
                 let slot = &mut *guard;
@@ -6681,14 +6691,17 @@ impl qobject::Backend {
                     }
                 },
                 // In the call's queue, sent without the slot.
-                Next::Reoffer => media_op(|slot, queue| {
-                    shown_media(slot, queue)
-                        .filter(|c| is_expected(c, expected.as_deref()))
-                        .map(|mut c| c.offer_media_op(&auth, Reoffer::Camera(on)))
-                })
-                .await
-                .unwrap_or_else(|| Err(anyhow::anyhow!("The call has ended")))
-                .map(|()| (!on).then_some(false)),
+                Next::Reoffer => {
+                    let auth = answered_call_auth().await;
+                    media_op(|slot, queue| {
+                        shown_media(slot, queue)
+                            .filter(|c| is_expected(c, expected.as_deref()))
+                            .map(|mut c| c.offer_media_op(&auth, Reoffer::Camera(on)))
+                    })
+                    .await
+                    .unwrap_or_else(|| Err(anyhow::anyhow!("The call has ended")))
+                    .map(|()| (!on).then_some(false))
+                }
                 Next::Done(result) => result,
             };
             let _ = qt.queue(move |mut this| match result {

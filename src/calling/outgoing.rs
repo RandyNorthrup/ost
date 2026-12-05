@@ -2076,6 +2076,8 @@ impl OutgoingCall {
         let Some(link) = s.links.take_control.clone() else {
             return Op::fail(anyhow::anyhow!("The session has no takeControl link"));
         };
+        // Someone else taking it over while ours is out supersedes ours.
+        let updates = s.presenter_updates;
         let body = cs::take_control_body(&self.content_from());
         tracing::info!(%correlation, "content sharing: taking control");
         let request = self.content_request(reqwest::Method::POST, &link, &body, correlation);
@@ -2084,6 +2086,14 @@ impl OutgoingCall {
             let text = reply?;
             // The session as it is now (it may have moved on, or ended,
             // while the request was out).
+            let now = call
+                .joined_content
+                .get(&correlation)
+                .context("The presentation ended")?;
+            anyhow::ensure!(
+                now.presenter_updates == updates,
+                "Someone else took control of the presentation"
+            );
             let mut mine = call
                 .joined_content
                 .remove(&correlation)
@@ -2155,11 +2165,13 @@ impl OutgoingCall {
             return Some((corr, presenter, true));
         }
         if let Some(s) = self.joined_content.get_mut(&corr)
-            && s.presenter != presenter
             && presenter != me
         {
-            s.presenter = presenter.clone();
-            return Some((corr, presenter, false));
+            s.presenter_updates += 1;
+            if s.presenter != presenter {
+                s.presenter = presenter.clone();
+                return Some((corr, presenter, false));
+            }
         }
         None
     }
