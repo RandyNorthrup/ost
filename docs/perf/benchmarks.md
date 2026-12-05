@@ -389,7 +389,7 @@ The harness now measures all three on both clients (`tools/perf/README.md`), and
 - **OST before** is main `1d69fc30` plus this harness (PerfTest.qml only), a release + `test-harness` build.
 - **OST after** adds #252 (TASK-0546: a pushed message is shown from the push), built the same way:
   - two sessions at `e99fb63a`, after its first review fixes;
-  - one session at `16a8007d`, its final commit.
+  - one session at `16a8007d`, after its second review round. The fixes after it (`5e55fe90`) only recount the "Last read" line and keep the Seen marks when a pushed message is drawn, a pass over the timeline in memory.
 
   The receive path is the same in both.
 - The `switch_teams` and `ram_20chats_mb` rows ran on the after build only: #252 doesn't change either.
