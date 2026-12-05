@@ -6972,6 +6972,11 @@ impl qobject::Backend {
         // The result is shown only for the call it was asked in (the call
         // shown may change while the picker or the request is out).
         let generation = call_generation();
+        // Share turns overlap now: only the latest one changes the window.
+        static SHARE_TURNS: AtomicU64 = AtomicU64::new(0);
+        let turn = SHARE_TURNS.fetch_add(1, Ordering::SeqCst) + 1;
+        let shown =
+            move || call_generation() == generation && SHARE_TURNS.load(Ordering::SeqCst) == turn;
         runtime().spawn(async move {
             let result = if on {
                 offer_screen(kind).await
@@ -6981,7 +6986,7 @@ impl qobject::Backend {
             if let Ok(true) = result {
                 // Sharing in a meeting: it started at once.
                 let _ = qt.queue(move |mut this| {
-                    if call_generation() == generation {
+                    if shown() {
                         this.as_mut().set_call_sharing(true)
                     }
                 });
@@ -6992,7 +6997,7 @@ impl qobject::Backend {
                 // A recording started while the picker was open: ask first.
                 let action = format!("share:{}", share_source_name(kind));
                 let _ = qt.queue(move |mut this| {
-                    if call_generation() == generation {
+                    if shown() {
                         this.as_mut()
                             .recording_consent_asked(QString::from(action.as_str()))
                     }
@@ -7000,7 +7005,7 @@ impl qobject::Backend {
             } else if let Err(e) = result {
                 tracing::warn!("share: {}", short_error(&e));
                 let _ = qt.queue(move |mut this| {
-                    if call_generation() == generation {
+                    if shown() {
                         this.as_mut().set_status_text(QString::from(
                             tr("Couldn't share your content").as_str(),
                         ));
@@ -7008,7 +7013,7 @@ impl qobject::Backend {
                 });
             } else if !on {
                 let _ = qt.queue(move |mut this| {
-                    if call_generation() == generation {
+                    if shown() {
                         this.as_mut().set_call_sharing(false)
                     }
                 });
