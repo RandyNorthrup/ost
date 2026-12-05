@@ -569,6 +569,21 @@ async fn send_reanswer(
     Ok((sdp, moved, offer, offered_type))
 }
 
+/// A re-answer's new media session, connected but not installed yet: if
+/// its call is gone before it is (the step that installs it is dropped),
+/// it ends as superseded, leaving the echo canceller and the media state
+/// to the call that goes on.
+struct Unclaimed(Option<webrtc_audio::WebRtcAudioSession>);
+
+impl Drop for Unclaimed {
+    fn drop(&mut self) {
+        if let Some(session) = self.0.take() {
+            tracing::info!("a re-answer's new media session ends unused");
+            session.supersede();
+        }
+    }
+}
+
 /// The re-answer was taken: a re-answered offer's type is noted; a new
 /// offer's session starts (without the call), then takes over from the old
 /// one.
@@ -587,9 +602,15 @@ fn apply_reanswer(
         return Applied::Done(Ok(session.as_ref().is_some_and(|s| s.is_held_by_peer())));
     };
     Applied::Then(Op::new(
-        webrtc_audio::WebRtcAudioSession::start(local, parsed),
+        async move {
+            webrtc_audio::WebRtcAudioSession::start(local, parsed)
+                .await
+                .map(|s| Unclaimed(Some(s)))
+        },
         move |session: &mut Option<webrtc_audio::WebRtcAudioSession>, fresh| {
-            let mut fresh = fresh?;
+            let Some(mut fresh) = fresh?.0.take() else {
+                anyhow::bail!("No new media session");
+            };
             // What the old session does now (the camera may have been
             // turned off or on while the new one connected).
             let (muted, held) = session
