@@ -1754,6 +1754,23 @@ async fn taking_control_makes_a_viewed_session_ours_until_someone_takes_it_back(
     assert!(!c.joined_content["v1"].mine);
     c.forget_content("v1");
     assert!(c.joined_content.is_empty());
+
+    // Someone else takes it over while our takeover is out: ours, answered
+    // after, doesn't make it ours again.
+    let mut s = viewed("v1");
+    s.links.take_control = Some(l("takeControl"));
+    c.joined_content.insert("v1".into(), s);
+    let apply = c.take_content_control_op("v1").send().await;
+    let third = json!({ "contentSharing": { "contentSharingCorrelationId": "v1", "presenter": "8:orgid:third" } });
+    assert!(c.content_presenter(&third).is_some());
+    match apply(&mut c) {
+        super::super::call_request::Applied::Done(r) => {
+            assert!(err_text(r).contains("Someone else took control"));
+        }
+        super::super::call_request::Applied::Then(_) => panic!("one step"),
+    }
+    assert!(c.my_content().is_none());
+    assert_eq!(c.joined_content["v1"].presenter, "8:orgid:third");
 }
 
 #[tokio::test]

@@ -479,6 +479,10 @@ pub struct Session {
     pub join_link: Option<String>,
     #[serde(skip)]
     pub links: SessionLinks,
+    /// Presenter updates seen for it (someone else presenting): a takeover
+    /// of ours that answers after one was superseded by it.
+    #[serde(skip)]
+    pub presenter_updates: u64,
 }
 
 impl Session {
@@ -636,6 +640,7 @@ pub fn session_from_roster(info: &str, presenter: &str, presenter_name: &str) ->
             .filter(|u| super::incoming::is_service_link(u))
             .map(str::to_string),
         links: SessionLinks::default(),
+        presenter_updates: 0,
     })
 }
 

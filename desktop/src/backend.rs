@@ -5639,20 +5639,25 @@ async fn sync_unmixed_audio() {
 
 /// Stop sending our screen and tell the call.
 async fn stop_screen() -> anyhow::Result<()> {
-    let auth = answered_call_auth().await;
-    let describe = {
+    // The capture stops at once; a token refresh for the re-offer is
+    // awaited only after, and the re-offer goes to the call it stopped on.
+    let (describe, stopped) = {
         let mut guard = call_slot().lock().await;
         let slot = &mut *guard;
         slot.share_pending = None;
         let mut call = MediaCall::of(slot).context("The call has ended")?;
         call.stop_share();
-        call.describes_media().then(|| describe_of(slot))
+        let stopped = media_call_id(&call);
+        (call.describes_media().then(|| describe_of(slot)), stopped)
     };
     if let Some(describe) = describe {
         return describe_media(describe).await;
     }
+    let auth = answered_call_auth().await;
     media_op(|slot, queue| {
-        Some(shown_media(slot, queue)?.offer_media_op(&auth, Reoffer::Share(false)))
+        shown_media(slot, queue)
+            .filter(|c| is_expected(c, stopped.as_deref()))
+            .map(|mut c| c.offer_media_op(&auth, Reoffer::Share(false)))
     })
     .await
     .context("The call has ended")?
@@ -7121,6 +7126,9 @@ struct CallIds {
     held_main: Option<String>,
     /// The ringing call's group chat, when a group chat's call rings.
     ringing_group: Option<String>,
+    /// Which call rings ([`call_waiting::waiting_key`]): the one an
+    /// Accept is for.
+    ringing: Option<(Option<String>, Option<String>)>,
 }
 
 impl CallIds {
@@ -7136,6 +7144,7 @@ impl CallIds {
                 .ringing
                 .as_ref()
                 .and_then(|c| c.group_thread().map(str::to_string)),
+            ringing: slot.ringing.as_ref().map(call_waiting::waiting_key),
         }
     }
 
