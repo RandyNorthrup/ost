@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@recv-agent'
 created_date: '2026-12-05T06:25:00Z'
-updated_date: '2026-12-05T08:56:00Z'
+updated_date: '2026-12-05T09:29:00Z'
 labels:
   - perf
 dependencies: []
@@ -58,6 +58,8 @@ Apply a pushed new message to the open chat straight from the push, as Teams doe
 
 - Codex round 2 (f46a55eb), fixed in 16a8007d: a page asked for after a push wins over that push while its pictures still load (`kept_pages`); the read target comes from the kept timeline after the merge; pushed messages get the page's names (`name_events`, now public). Codex clean on 16a8007d.
 - Measured with the harness (TASK-0547, #253): receive_latency 1.96 s before, 1.51 s after; Teams desktop 1.56 s on the same 12 pings, and OST was faster on 10 of them.
+
+- Codex round 3 (38564786), fixed in 5e55fe90: the "Last read" line is recounted on the kept timeline with the read position at open, as a load does; refresh_receipts applies the peer horizon to the kept timeline too, so a redraw for a pushed message keeps the Seen marks.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
