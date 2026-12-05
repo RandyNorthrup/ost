@@ -694,10 +694,20 @@ impl qobject::Backend {
                         teams_cli::calling::consult::Consult::Idle
                     )
                 {
-                    let first_id = first_id.clone();
+                    let Some(first_id) = first_id.clone() else {
+                        return;
+                    };
+                    // Prepared only while no consult holds it (one may begin
+                    // before this resume's turn).
                     runtime().spawn(async move {
-                        if let Err(e) = set_first_held_in(first_id.as_deref(), false).await {
-                            tracing::warn!("call waiting: resume: {}", short_error(&e));
+                        match resume_if_idle(&first_id).await {
+                            Some(Err(e)) => {
+                                tracing::warn!("call waiting: resume: {}", short_error(&e))
+                            }
+                            None => tracing::info!(
+                                "call waiting: not resumed (the call changed, or a consult holds it)"
+                            ),
+                            Some(Ok(())) => {}
                         }
                     });
                 }

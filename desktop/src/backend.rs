@@ -5505,6 +5505,14 @@ async fn offer_capture(
 ) -> anyhow::Result<bool> {
     let auth = answered_call_auth().await;
     let mut share = Some((capture, frames));
+    // The call's turn first: a re-answer moving its media to a new session
+    // (which takes the camera along, not a share) finishes before the
+    // share starts, so it starts on the session that stays.
+    let queue = MediaCall::of(&mut *call_slot().lock().await)
+        .filter(|c| is_expected(c, expected))
+        .map(|c| c.queue().clone())
+        .context("The call has ended")?;
+    let turn = queue.turn().await;
     let describe = {
         let mut guard = call_slot().lock().await;
         let slot = &mut *guard;
@@ -5519,7 +5527,7 @@ async fn offer_capture(
         // Only to the call it was asked for (the picker and a token
         // refresh are awaited first).
         let mut call = MediaCall::of(slot)
-            .filter(|c| is_expected(c, expected))
+            .filter(|c| is_expected(c, expected) && c.queue().same(&queue))
             .context("The call has ended")?;
         if call.describes_media() {
             let (capture, frames) = share.take().context("Nothing to share")?;
@@ -5530,6 +5538,8 @@ async fn offer_capture(
             None
         }
     };
+    // A re-offer below takes the turn itself.
+    drop(turn);
     if let Some((describe, queue)) = describe {
         if let Err(e) = describe_media(describe).await {
             // The share stops on the call that started it (another may
@@ -7790,24 +7800,7 @@ fn consult_ended(
 /// shown and no other consult holds it again (a token refresh may be
 /// awaited first).
 async fn resume_first(qt: &cxx_qt::CxxQtThread<qobject::Backend>, first: &str) {
-    use teams_cli::calling::consult::Consult;
-    let auth = answered_call_auth().await;
-    let resumed = media_op(|slot, queue| {
-        if !matches!(slot.consult_state, Consult::Idle) {
-            return None;
-        }
-        Some(
-            match shown_media(slot, queue).filter(|c| is_expected(c, Some(first)))? {
-                MediaCall::Answered(call) => MediaOp::Answered(match loaded_auth(&auth) {
-                    Ok(auth) => call.hold_op(auth, false),
-                    Err(e) => Op::fail(e),
-                }),
-                MediaCall::Placed(call) => MediaOp::Placed(call.hold_op(false)),
-            },
-        )
-    })
-    .await;
-    match resumed {
+    match resume_if_idle(first).await {
         None => {
             tracing::info!("resume after consult: the call changed or another consult began");
             return;
@@ -7821,6 +7814,29 @@ async fn resume_first(qt: &cxx_qt::CxxQtThread<qobject::Backend>, first: &str) {
             this.as_mut().set_call_held(false);
         }
     });
+}
+
+/// Resume the call `first`, prepared in its queue only while it's still
+/// the one shown and no consult holds it (a consult begun since holds it
+/// for itself): None when it isn't.
+async fn resume_if_idle(first: &str) -> Option<anyhow::Result<()>> {
+    use teams_cli::calling::consult::Consult;
+    let auth = answered_call_auth().await;
+    media_op(|slot, queue| {
+        if !matches!(slot.consult_state, Consult::Idle) {
+            return None;
+        }
+        Some(
+            match shown_media(slot, queue).filter(|c| is_expected(c, Some(first)))? {
+                MediaCall::Answered(call) => MediaOp::Answered(match loaded_auth(&auth) {
+                    Ok(auth) => call.hold_op(auth, false),
+                    Err(e) => Op::fail(e),
+                }),
+                MediaCall::Placed(call) => MediaOp::Placed(call.hold_op(false)),
+            },
+        )
+    })
+    .await
 }
 
 /// Whether Teams would offer you Park Call in this call (your park policy
