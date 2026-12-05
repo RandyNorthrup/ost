@@ -27,7 +27,7 @@ It's split into four sub-claims, each with its argument and evidence.
 | | Sub-claim | Argument | Evidence |
 |---|---|---|---|
 | C1 | The security requirements are stated | What users can and can't expect is written down: [SECURITY.md "How OST protects your account"](../../SECURITY.md#how-ost-protects-your-account) and "Data, tokens and system changes", [PRIVACY.md](../../PRIVACY.md), the threat model's assumptions | Those documents |
-| C2 | The threats to those requirements are known | A STRIDE threat model, built from the code, per trust boundary | [threat-model.md](threat-model.md); its inputs include an independent code review whose findings were verified by hand |
+| C2 | The threats to those requirements are known | A STRIDE threat model, built from the code, per trust boundary | [threat-model.md](threat-model.md); its inputs include two AI-assisted code reviews whose findings were verified by hand (December 2026; the second is the [pre-0.5.0 re-audit](audit-2026-12-05.md)) |
 | C3 | The design counters them | Secure design principles are applied ([below](#secure-design-principles)) | Mitigations cited in the threat model |
 | C4 | The implementation counters common weaknesses | Each common weakness class is countered by the language, a design rule, a test or a tool ([below](#common-implementation-weaknesses)) | Tests, CI checks, CodeQL, fuzzing, sanitizers |
 
@@ -113,8 +113,10 @@ and how OST counters each:
 
 ## Known gaps
 
-Every finding of the December 2026 review is fixed (re-checked on
-`65c74e6f`, TASK-0528). What the register still lists as open or accepted:
+Every finding of the first December 2026 review is fixed (re-checked on
+`65c74e6f`, TASK-0528, and again in the
+[pre-0.5.0 re-audit](audit-2026-12-05.md), which lists its own findings,
+their fixes and what is left as low-severity follow-up work). What the register still lists as open or accepted:
 whether Microsoft's middle tier enforces the tenant's app permission policy
 (not verified; the admin policy blocks apps locally), three default HTTP
 clients for a fixed call-signalling address (low), and two accepted
