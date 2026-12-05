@@ -122,3 +122,14 @@
 2026-12-04T23:59:57.892379Z  INFO ost_desktop::backend: peer hold state held=true
 2026-12-04T23:59:57.892772Z  INFO ost_desktop::backend: our share ended with the other side's hold
 2026-12-04T23:59:58.243799Z  INFO teams_cli::calling::outgoing: Media descriptions: HTTP 200 OK
+
+### C4. After the Codex fix on #239 (the watch goes by the call's hold as the window has it, not the media's
+### held flag, which "Don't use audio" and phone audio in a meeting also set): Teams 26304
+# The share runs for 30 s without being stopped, then OST's Hold ends it. Here the mixer's move came before the
+# watch's next look, so the share was already lost with the replaced media session (lost=true) and is ended visibly.
+2026-12-05T00:30:24.868563Z  INFO ost_desktop::backend: outgoing call connected has_audio=true can_dtmf=false can_video=true can_share=true camera=false e2ee=false
+2026-12-05T00:31:05.920841Z  INFO ost_desktop::backend: media changed camera=None sharing=Some(true)
+2026-12-05T00:31:35.383498Z  INFO teams_cli::calling::incoming: Hold: HTTP 202 Accepted
+2026-12-05T00:31:35.962555Z  INFO teams_cli::calling::incoming: answering the meeting processor's move as a meeting slots=9 data=Some(426) share=true twcc=5
+2026-12-05T00:31:37.208273Z  INFO ost_desktop::backend: our share ended with the call's hold lost=true
+2026-12-05T00:31:46.382936Z  INFO teams_cli::calling::incoming: Resume: HTTP 202 Accepted
