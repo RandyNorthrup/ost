@@ -731,6 +731,14 @@ impl qobject::Backend {
             if let Err(e) = held {
                 tracing::warn!("call waiting: hold: {}", short_error(&e));
             }
+            // The first call's mic as it is now (before its hold below
+            // touches it): it may have been muted or unmuted while the hold
+            // was out, after the window's state was saved.
+            let mic_muted = slot
+                .active
+                .as_ref()
+                .map(|c| c.is_muted())
+                .or_else(|| slot.outgoing.as_ref().map(|c| c.is_muted()));
             // Whatever the service said, nothing of the first call is sent
             // or played while the second is on (its media's own hold); our
             // camera and screen stop now, before the second call's media
@@ -795,6 +803,9 @@ impl qobject::Backend {
             // The held meeting's Interpreter stays with it; the second call
             // starts with none.
             let mut ui = ui;
+            if first && let Some(muted) = mic_muted {
+                ui.muted = muted;
+            }
             if first {
                 let saved =
                     std::mem::take(&mut *interp().lock().unwrap_or_else(|e| e.into_inner()));
