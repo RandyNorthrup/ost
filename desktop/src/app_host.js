@@ -693,10 +693,12 @@
         let lastPrint = -Infinity;
         addEventListener("message", e => {
             const d = e.data;
-            // A frame a video app drew (from its frame's texture stream).
-            if (video && d && d.ostTexture === "out" && frame && e.source === frame.contentWindow) { video.drawn(d); return; }
-            if (video && d && d.ostTexture === "log" && frame && e.source === frame.contentWindow) { ost.log("app: " + String(d.text || "").slice(0, 300)); return; }
-            if (!d || typeof d !== "object" || !frame) return;
+            // A frame a video app drew (from its frame's texture stream),
+            // or its log line: from the app's frame, on the app's own origin
+            // (the one its "in" frames go to), never a page it navigated to.
+            const fromVideoApp = video && frame && e.source === frame.contentWindow && e.origin === cfg.video.appOrigin;
+            if (fromVideoApp && d && d.ostTexture === "out") { video.drawn(d); return; }
+            if (fromVideoApp && d && d.ostTexture === "log") { ost.log("app: " + String(d.text || "").slice(0, 300)); return; }            if (!d || typeof d !== "object" || !frame) return;
             const fromFrame = e.source === frame.contentWindow;
             // A print from the app's frame or a frame in it (OST's print
             // hook): its document, for the host to print. Only from a page

@@ -212,8 +212,8 @@ QtObject {
     /// becomes markup (an <img> in it would load).
     function esc(t) { return String(t === undefined || t === null ? "" : t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;") }
     /// Markdown from a service (Copilot's notes) for Text.MarkdownText with
-    /// nothing in it that loads: outside code, images become links (their
-    /// text) and raw HTML shows as text (markdown_safe.mjs).
+    /// nothing in it that loads: everywhere, code included, images become
+    /// links (their text) and raw HTML shows as text (markdown_safe.mjs).
     function safeMarkdown(t) { return MarkdownSafe.safeMarkdown(t) }
     function linkCss(c, plain) { return "<style>a { color: " + c + (plain ? "; text-decoration: none" : "") + "; }</style>" }
     // Message HTML as shown: a shared contact's card icon in brand colour.

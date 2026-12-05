@@ -23,13 +23,18 @@
         stream = canvas.captureStream(15);
         return stream;
     };
+    // Frames come only from the host page (ppt_host.js, this frame's
+    // parent), as an ArrayBuffer of at most 4096 × 4096.
+    const MAX_SIDE = 4096;
     window.addEventListener("message", e => {
         const d = e.data;
-        if (!d || typeof d !== "object" || d.bufferMetadata === undefined || !d.arrayBuffer) return;
+        if (e.source !== window.parent || window.parent === window) return;
+        if (!d || typeof d !== "object" || d.bufferMetadata === undefined || !(d.arrayBuffer instanceof ArrayBuffer)) return;
         let m;
         try { m = JSON.parse(d.bufferMetadata); } catch (x) { return; }
+        if (!m || typeof m !== "object") return;
         const w = m.width | 0, h = m.height | 0;
-        if (!w || !h || d.arrayBuffer.byteLength < w * h * 4) return;
+        if (w <= 0 || h <= 0 || w > MAX_SIDE || h > MAX_SIDE || d.arrayBuffer.byteLength < w * h * 4) return;
         ensure();
         if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
         const src = new Uint8Array(d.arrayBuffer, 0, w * h * 4);
