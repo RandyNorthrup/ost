@@ -331,7 +331,7 @@ Every crate compiled into ost-desktop:
 | pin-project-lite | 0.2.19 | Apache-2.0 OR MIT | https://github.com/taiki-e/pin-project-lite |
 | pipewire | 0.10.1 | MIT | https://gitlab.freedesktop.org/pipewire/pipewire-rs |
 | pipewire-sys | 0.10.1 | MIT | https://gitlab.freedesktop.org/pipewire/pipewire-rs |
-| png | 0.17.16 | MIT OR Apache-2.0 | https://github.com/image-rs/image-png |
+| png | 0.18.1 | MIT OR Apache-2.0 | https://github.com/image-rs/image-png |
 | polling | 3.11.0 | Apache-2.0 OR MIT | https://github.com/smol-rs/polling |
 | potential_utf | 0.1.6 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | powerfmt | 0.2.1 | MIT OR Apache-2.0 | https://github.com/jhpratt/powerfmt |
@@ -362,9 +362,9 @@ Every crate compiled into ost-desktop:
 | regex-automata | 0.4.19 | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
 | regex-syntax | 0.8.12 | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
 | reqwest | 0.13.5 | MIT OR Apache-2.0 | https://github.com/seanmonstar/reqwest |
-| rquickjs | 0.14.0 | MIT | https://github.com/DelSkayn/rquickjs.git |
-| rquickjs-core | 0.14.0 | MIT | https://github.com/DelSkayn/rquickjs.git |
-| rquickjs-sys | 0.14.0 | MIT | https://github.com/DelSkayn/rquickjs.git |
+| rquickjs | 0.15.0 | MIT | https://github.com/DelSkayn/rquickjs.git |
+| rquickjs-core | 0.15.0 | MIT | https://github.com/DelSkayn/rquickjs.git |
+| rquickjs-sys | 0.15.0 | MIT | https://github.com/DelSkayn/rquickjs.git |
 | rustc-hash | 2.1.3 | Apache-2.0 OR MIT | https://github.com/rust-lang/rustc-hash |
 | rustfft | 6.4.1 | MIT OR Apache-2.0 | https://github.com/ejmahler/RustFFT |
 | rustix | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | https://github.com/bytecodealliance/rustix |
@@ -3918,7 +3918,7 @@ SOFTWARE.
 - dasp_sample 0.11.0 (by mitchmindtree)
 - libm 0.2.16 (by Alex Crichton, Amanieu d'Antras, Jorge Aparicio, Trevor Gross)
 - nom-language 0.1.0 (by contact@geoffroycouprie.com)
-- rquickjs-core 0.14.0 (by Mees Delzenne, K.)
+- rquickjs-core 0.15.0 (by Mees Delzenne, K.)
 - tract-extra 0.23.11 (by Mathieu Poumeyrol)
 - tract-transformers 0.23.11 (by Mathieu Poumeyrol, Louis Chouraki)
 - v4l2-sys-mit 0.3.0 (by Christopher N. Hesse)
@@ -7020,7 +7020,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #### MIT License (MIT)
 
-- png 0.17.16 (by The image-rs Developers)
+- png 0.18.1 (by The image-rs Developers)
 
 ````text
 Copyright (c) 2015 nwin
@@ -7439,7 +7439,7 @@ THE SOFTWARE.
 
 #### MIT License (MIT)
 
-- rquickjs 0.14.0 (by Mees Delzenne, K.)
+- rquickjs 0.15.0 (by Mees Delzenne, K.)
 
 ````text
 MIT License
@@ -7468,7 +7468,7 @@ SOFTWARE.
 
 #### MIT License (MIT)
 
-- rquickjs-sys 0.14.0 (by Mees Delzenne)
+- rquickjs-sys 0.15.0 (by Mees Delzenne)
 
 ````text
 The MIT License (MIT)
@@ -9749,7 +9749,7 @@ use or other dealings in these Data Files or Software without prior
 written authorization of the copyright holder.
 ````
 
-#### rquickjs-sys 0.14.0: quickjs/LICENSE
+#### rquickjs-sys 0.15.0: quickjs/LICENSE
 
 ````text
 The MIT License (MIT)
@@ -9778,7 +9778,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-#### rquickjs-sys 0.14.0: vendor/wasi-libc/NOTICE.md
+#### rquickjs-sys 0.15.0: vendor/wasi-libc/NOTICE.md
 
 ````text
 # Vendored wasi-libc
