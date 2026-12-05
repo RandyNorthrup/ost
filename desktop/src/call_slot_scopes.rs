@@ -23,10 +23,8 @@
 //! beyond the name of what's awaited.
 
 /// What may be awaited while the slot is held: local work, never the
-/// network (another lock, a media session's counters). `seed_roster`
-/// holds events for a call that isn't stored yet (TASK-0489's notes);
-/// TASK-0497 takes its participants request out.
-const LOCAL: &[&str] = &["lock", "stats", "audio_stats", "video_stats", "seed_roster"];
+/// network (another lock, a media session's counters).
+const LOCAL: &[&str] = &["lock", "stats", "audio_stats", "video_stats"];
 
 const OPEN: &[char] = &['(', '[', '{'];
 const CLOSE: &[char] = &[')', ']', '}'];

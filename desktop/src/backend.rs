@@ -12833,7 +12833,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                         .set_call_breakout_room_json(QString::default());
                     this.as_mut().set_call_state(QString::from("connecting"));
                 });
-                seed_roster(qt, &call).await;
+                seed_roster(qt, &call);
                 call_slot().lock().await.outgoing = Some(call);
                 let _ = qt.queue(move |mut this| {
                     this.as_mut().show_joined(view, false);
@@ -14095,7 +14095,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                     this.as_mut()
                         .set_call_breakout_room_json(QString::default());
                 });
-                seed_roster(qt, &call).await;
+                seed_roster(qt, &call);
                 call_slot().lock().await.outgoing = Some(call);
                 let _ = qt.queue(move |mut this| {
                     this.as_mut().show_joined(view, true);
@@ -14513,7 +14513,7 @@ async fn replay_early_rosters(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
     }
 }
 
-async fn seed_roster(qt: &cxx_qt::CxxQtThread<qobject::Backend>, call: &outgoing::OutgoingCall) {
+fn seed_roster(qt: &cxx_qt::CxxQtThread<qobject::Backend>, call: &outgoing::OutgoingCall) {
     // The joined call's ids reach the window before its roster (content
     // already shared there builds its frame from them), ahead of the
     // call being stored.
