@@ -6622,7 +6622,6 @@ impl qobject::Backend {
         let expected = shown_call_id(self.rust());
         // Camera turns overlap now (no lock is held while one is out): only
         // the latest one changes the window, or undoes a failed start.
-        static CAMERA_TURNS: AtomicU64 = AtomicU64::new(0);
         let turn = CAMERA_TURNS.fetch_add(1, Ordering::SeqCst) + 1;
         let latest = move || CAMERA_TURNS.load(Ordering::SeqCst) == turn;
         runtime().spawn(async move {
