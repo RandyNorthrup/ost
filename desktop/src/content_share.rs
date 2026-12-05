@@ -70,24 +70,35 @@ impl qobject::Backend {
         runtime().spawn(async move {
             let r = start_content(&kind, &args, &title, &me_oid).await;
             let _ = qt.queue(move |mut this| {
-                // Shown in the meeting it was started in only (the call
-                // shown may have changed meanwhile).
-                if call_generation() != generation {
+                // The meeting it was started in: shown, or held for a
+                // waiting call taken meanwhile (its content waits in
+                // held_content, still starting); else it's gone.
+                let shown = call_generation() == generation;
+                let mut rust = this.as_mut().rust_mut();
+                let content = if shown {
+                    Some(&mut rust.content)
+                } else {
+                    rust.held_content.as_mut().filter(|c| c.starting == kind)
+                };
+                let Some(content) = content else {
+                    tracing::info!("presenting {kind}: the meeting is gone");
                     return;
-                }
-                this.as_mut().rust_mut().content.starting.clear();
+                };
+                content.starting.clear();
                 match r {
                     Ok((s, board)) => {
                         tracing::info!(kind = s.kind(), "presenting content");
-                        this.as_mut().rust_mut().content.mine = Some(s);
-                        this.as_mut().rust_mut().content.board = board;
+                        content.mine = Some(s);
+                        content.board = board;
                     }
                     Err(e) => {
                         tracing::warn!("presenting {kind}: {}", short_error(&e));
-                        this.as_mut().rust_mut().content.error = short_error(&e);
+                        content.error = short_error(&e);
                     }
                 }
-                this.as_mut().show_content();
+                if shown {
+                    this.as_mut().show_content();
+                }
             });
         });
     }
