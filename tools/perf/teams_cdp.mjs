@@ -129,8 +129,8 @@ const typeText = (c, text) => c.send('Input.insertText', { text });
 // Installed once per document (idempotent). __ost.arm(cond) starts watching, __ost.result() resolves
 // to {t0, t1, ms}. t0 = last input event the page saw (or explicit start), t1 = condition true + one frame.
 const LIB = String.raw`(() => {
-  if (window.__ost && window.__ost.v === 3) return 'ok';
-  const o = window.__ost = { lastInput: 0, v: 3 };
+  if (window.__ost && window.__ost.v === 4) return 'ok';
+  const o = window.__ost = { lastInput: 0, v: 4 };
   for (const t of ['pointerdown', 'mousedown', 'keydown', 'beforeinput'])
     window.addEventListener(t, () => { if (!o.inputSeen) { o.inputSeen = true; o.lastInput = Date.now(); } }, true);
   o.presented = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
@@ -139,6 +139,12 @@ const LIB = String.raw`(() => {
   o.vis = el => { if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight; };
   o.chatRow = name => o.qa('[role=treeitem][data-item-type=chat]').find(e => (e.querySelector('[id^="title-chat-list-item"]') || e).textContent.trim().replace(/\s+/g, ' ').startsWith(name));
   // the chat list is virtualized and new meeting chats push old ones down: scroll until the row exists
+  // a chat row by its id (aria-labelledby names title-chat-list-item_<id>), scrolled into the
+  // virtualized list as findChat does
+  o.chatRowId = id => o.qa('[role=treeitem][data-item-type=chat]').find(e => (e.getAttribute('aria-labelledby') || '').split(' ').includes('title-chat-list-item_' + id));
+  o.findChatId = async id => { const s = o.q('[data-tid=simple-collab-dnd-rail]'); let r = o.chatRowId(id);
+    for (let y = 0; !r && s && y <= s.scrollHeight; y += 300) { s.scrollTop = y; await new Promise(res => setTimeout(res, 300)); r = o.chatRowId(id); }
+    if (r) r.scrollIntoView({ block: 'center' }); return !!r; };
   o.findChat = async name => { const s = o.q('[data-tid=simple-collab-dnd-rail]'); let r = o.chatRow(name);
     for (let y = 0; !r && s && y <= s.scrollHeight; y += 300) { s.scrollTop = y; await new Promise(res => setTimeout(res, 300)); r = o.chatRow(name); }
     if (r) r.scrollIntoView({ block: 'center' }); return !!r; };
@@ -588,9 +594,20 @@ async function offsetOf(sample, n = 15) { // sample() -> [local before, remote, 
 function hostClock(host) { // a shell on host printing its epoch ms for each line sent to it
   const p = spawn('ssh', ['-o', 'BatchMode=yes', '-T', host, `python3 -u -c 'import sys,time
 for l in sys.stdin: print(int(time.time()*1000), flush=True)'`], { stdio: ['pipe', 'pipe', 'ignore'] });
-  let buf = '', waiters = [];
-  p.stdout.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); const w = waiters.shift(); if (w) w(Number(line)); } });
-  return { ask: () => new Promise(r => { waiters.push(r); p.stdin.write('\n'); }), close: () => p.kill() };
+  let buf = '', waiters = [], gone = null;
+  // (A request fails when the session ends, or after 10 s, instead of waiting for ever.)
+  const fail = why => { gone = gone || why; for (const w of waiters.splice(0)) w.rej(new Error(gone)); };
+  p.on('exit', code => fail(`clock session on ${host} ended (${code})`));
+  p.on('error', e => fail(`clock session on ${host}: ${e.message}`));
+  p.stdin.on('error', e => fail(`clock session on ${host}: ${e.message}`));
+  p.stdout.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); const w = waiters.shift(); if (w) w.res(Number(line)); } });
+  const ask = () => new Promise((res, rej) => {
+    if (gone) { rej(new Error(gone)); return; }
+    const to = setTimeout(() => fail(`no answer from the clock on ${host} in 10 s`), 10000); to.unref();
+    waiters.push({ res: v => { clearTimeout(to); res(v); }, rej: e => { clearTimeout(to); rej(e); } });
+    p.stdin.write('\n');
+  });
+  return { ask, close: () => p.kill() };
 }
 async function receive(c) {
   const host = opt['sender-host'] || 'linuxlt';
@@ -648,7 +665,7 @@ async function main() {
     // targets.json chats20: the 20 chats both clients open, by id (each with messages, only test
     // accounts in it; OST's chats20 step opens the same ones). Without it, the rows in list order.
     const ids = Array.isArray(T.chats20) ? T.chats20 : null;
-    const rowOf = id => `__ost.qa('[role=treeitem][data-item-type=chat]').find(e => (e.getAttribute('aria-labelledby') || '').split(' ').includes('title-chat-list-item_' + ${J(id)}))`;
+    const rowOf = id => `__ost.chatRowId(${J(id)})`;
     const rows = `__ost.qa('[role=treeitem][data-item-type=chat]')`;
     const total = ids ? ids.length : await ev(c, `${rows}.length`);
     // A chat counts once its messages are shown (new message nodes within 15 s);
@@ -657,7 +674,7 @@ async function main() {
     for (let i = 0; i < total && n < 20; i++) {
       try {
         await ev(c, `__ost.mark('[data-tid=chat-pane-message]')`);
-        if (ids && !(await ev(c, `!!(${rowOf(ids[i])})`))) { log('open20', ids[i], 'not in the chat list'); continue; }
+        if (ids && !(await ev(c, `__ost.findChatId(${J(ids[i])})`, 60000))) { log('open20', ids[i], 'not in the chat list'); continue; }
         await click(c, ids ? rowOf(ids[i]) : `${rows}[${i}]`);
         const shown = await ev(c, `(async () => { const t = Date.now(); while (Date.now() - t < 15000) {
             if (__ost.qa('[data-tid=chat-pane-message]').some(m => !m.__ostOld && __ost.vis(m))) return true;

@@ -473,8 +473,11 @@ Item {
                     seen[m.id] = true
                     pings.push(m.id)
                     const sentAt = Number(g[1]), id = m.id
-                    afterFrame(presented => log("receive_latency", Math.round(Date.now() - sentAt), "id", id,
-                                                "model", Math.round(inModel - sentAt), presented ? "" : "noframe"))
+                    // (No frame presented, an unexposed window: no number,
+                    // as the other frame-timed steps.)
+                    afterFrame(presented => presented
+                        ? log("receive_latency", Math.round(Date.now() - sentAt), "id", id, "model", Math.round(inModel - sentAt))
+                        : log("receive_latency", "noframe", "id", id, "model", Math.round(inModel - sentAt)))
                 }
             }
             // The pings already there aren't measured.
