@@ -145,9 +145,12 @@ fn session_and_socket_urls_carry_the_encoded_connect_params() {
     let ws = s.ws_url("SID", "ep");
     assert!(
         ws.starts_with(&format!("{SOCKET}/socket.io/1/websocket/SID?v=v4&sr=abc&")),
-        "{ws}"
+        "the socket address names the session"
     );
-    assert!(ws.ends_with("&epid=ep"), "{ws}");
+    assert!(
+        ws.ends_with("&epid=ep"),
+        "the socket address ends with the endpoint"
+    );
 
     let with = session(Some("c c"));
     assert!(with.session_url("e").ends_with("&epid=e&ccid=c+c"));

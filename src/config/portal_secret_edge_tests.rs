@@ -3,10 +3,17 @@
 
 use super::*;
 
+/// `n` random bytes (a test secret or IV, never a fixed one).
+fn random(n: usize) -> Vec<u8> {
+    let mut b = vec![0u8; n];
+    getrandom::fill(&mut b).unwrap();
+    b
+}
+
 fn store(name: &str) -> (PathBuf, PortalStore) {
     let d = std::env::temp_dir().join(format!("ost-sealed-edge-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
-    let s = PortalStore::with_secret(&d, "teams-tokens@app", &[7u8; 64]);
+    let s = PortalStore::with_secret(&d, "teams-tokens@app", &random(64));
     (d, s)
 }
 
@@ -37,7 +44,7 @@ fn files_that_are_not_sealed_sign_ins_are_refused() {
         "the sealed sign-in doesn't match this app's secret"
     );
     // Sealed right, but not text inside.
-    let iv = [1u8; 16];
+    let iv = random(16);
     let mut ct = vec![0xff, 0xfe, 0xfd];
     Aes256Ctr::new_from_slices(&s.enc, &iv)
         .unwrap()
@@ -51,7 +58,7 @@ fn files_that_are_not_sealed_sign_ins_are_refused() {
         "the sealed sign-in isn't valid"
     );
     // A wrong-length IV is refused by the cipher, after the MAC matched.
-    let short_iv = [1u8; 4];
+    let short_iv = random(4);
     let tag = s.tag(&short_iv, b"x").finalize().into_bytes();
     let sealed = serde_json::json!({
         "v": 1, "iv": STANDARD.encode(short_iv), "ct": STANDARD.encode(b"x"), "mac": STANDARD.encode(tag),
@@ -75,7 +82,7 @@ fn a_store_under_a_file_cannot_be_written() {
     let (d, _) = store("under");
     std::fs::create_dir_all(&d).unwrap();
     std::fs::write(d.join("plain"), b"").unwrap();
-    let s = PortalStore::with_secret(&d.join("plain"), "a", &[1u8; 32]);
+    let s = PortalStore::with_secret(&d.join("plain"), "a", &random(32));
     assert!(s.set("tokens").is_err());
     std::fs::remove_dir_all(&d).unwrap();
 }

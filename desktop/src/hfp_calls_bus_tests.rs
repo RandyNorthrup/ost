@@ -68,6 +68,9 @@ fn refused(r: zbus::Result<()>) -> String {
         Err(zbus::Error::MethodError(name, msg, _)) => {
             format!("{} {}", name.as_str(), msg.unwrap_or_default())
         }
+        // zbus hands the freedesktop errors back as their own type
+        // (`AccessDenied("…")`, `NotSupported("…")`, `Failed("…")`).
+        Err(zbus::Error::FDO(e)) => format!("{e:?}"),
         other => panic!("{other:?}"),
     }
 }
