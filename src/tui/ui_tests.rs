@@ -25,7 +25,7 @@ fn header_and_status_bar_while_connecting() {
     assert!(s[0].trim_end().ends_with("Loading..."), "{}", s[0]);
     let status = &s[19];
     assert!(
-        status.contains("o Connecting... | (none) | Tab: sidebar | ?: help | C-k: search"),
+        status.contains("o Connecting...  | (none) | Tab: sidebar  | ?: help | C-k: search"),
         "{status}"
     );
     // The sidebar shows it is loading; the messages pane what to do.
@@ -65,7 +65,11 @@ fn online_with_a_chat_open() {
     assert!(s[0].trim_end().ends_with("Pat Doe"));
     let star = s[0].find("* online").unwrap() as u16;
     assert_eq!(buf[(star, 0)].fg, Color::Green);
-    assert!(s[19].contains("* Connected | Engineering > #Dev | Tab: compose"));
+    assert!(
+        s[19].contains("* Connected  | Engineering > #Dev | Tab: compose "),
+        "{}",
+        s[19]
+    );
     assert!(s.iter().any(|r| r.contains(" Engineering > #Dev ")));
     assert!(s.iter().any(|r| r.contains("standup in five")));
     assert!(
