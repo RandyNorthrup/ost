@@ -862,6 +862,9 @@ Item {
         onUseIn: (app, place) => root.useAppIn(app, place)
     }
 
+    /// The Store's search for `q` (View more apps' Search in Store), or
+    /// its home for none.
+    function showSearch(q) { home(); search.text = q }
     // Test harness hooks
     function searchForTest(q) { search.text = q }
     /// The quick-start dialog again (a tab configuration's Back).

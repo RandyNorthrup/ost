@@ -30,6 +30,10 @@ Rectangle {
     property bool upgradeShown: true
     /// The room the other-accounts hub takes at the bottom.
     property real bottomReserve: 0
+    /// The orgs pinned to the bar from that hub (each a tile over it):
+    /// Teams keeps a tile's room under the bar for each edge its hub pins,
+    /// one with none (barFit).
+    property int hubPinned: 0
     signal upgradeRequested()
     /// Teams free's app bar (Teams desktop 26304 and teams.live.com,
     /// 2026-11-28; its app ids): Chat, Meet, People, Copilot, Communities,
@@ -214,23 +218,49 @@ Rectangle {
     // Teams' shortcuts: Ctrl+1 … the bar's apps in order.
     readonly property var barEntries: (personal ? personalEntries : barApps.length ? pinnedEntries : defaultApps)
         .map((a, i) => Object.assign({}, a, { keys: i < 9 ? "Ctrl+" + (i + 1) : "" }))
-    /// The bar's extra tile under the pinned apps (Teams' hoistedItem,
-    /// app_tile.mjs): the app in use while the bar doesn't show it, so it
-    /// leaves as soon as you pick another app.
-    readonly property var hoistedEntries: [AppTile.hoisted(current, barEntries.map(a => a.key), ["add", "more"])]
-        .filter(k => !!k)
-        .map(k => { const a = barApp(k); return a ? entryFor(a) : extraApps.find(e => e.key === k) })
-        .filter(e => !!e)
+    /// The entry the bar draws for `key`: a pinned app's own, else that
+    /// app's (null: not an app the bar can show).
+    function entryOf(key) {
+        const b = barEntries.find(e => e.key === key)
+        if (b) return b
+        const a = barApp(key)
+        return a ? entryFor(a) : extraApps.find(e => e.key === key) || null
+    }
+    /// How many of barEntries the bar shows and its extra tile under them
+    /// (app_tile.mjs barLayout, Teams' overflowIndex and hoistedItem):
+    /// the pinned apps that fit the window, and the app in use while the
+    /// bar doesn't show it, so it leaves as soon as you pick another app.
+    /// Worked out again from what the bar showed whenever the app in use,
+    /// the window or the bar changes.
+    property var layout: ({ shown: -1, hoisted: "" })
+    readonly property var layoutInputs: [current, height, barEntries, showNames, storeUnpinned, hubPinned, personal]
+    onLayoutInputsChanged: relayout()
+    Component.onCompleted: relayout()
+    function relayout() {
+        if (personal) { layout = { shown: barEntries.length, hoisted: "" }; return }
+        layout = AppTile.barLayout(barEntries.map(a => a.key), current, {
+            space: height, tile: showNames ? 56 : 44, anchored: storeUnpinned ? 0 : 1, accounts: 1 + hubPinned,
+            anchoredKeys: ["add", "more"], isApp: k => !!entryOf(k)
+        }, layout.shown)
+    }
+    /// The pinned apps the bar shows, and those that don't fit (View more
+    /// apps lists them first).
+    readonly property var shownEntries: layout.shown < 0 ? barEntries : barEntries.slice(0, layout.shown)
+    readonly property var overflowEntries: layout.shown < 0 ? [] : barEntries.slice(layout.shown)
+    readonly property var hoistedEntries: layout.hoisted ? [entryOf(layout.hoisted)].filter(e => !!e) : []
     readonly property string hoistedKey: hoistedEntries.length ? hoistedEntries[0].key : ""
     /// Store's Unpin (Teams' appBar client preference isStoreUnpinned, kept
     /// on this device): Store then sits at the end of View more apps.
     property bool storeUnpinned: backend.setting("appBarStoreUnpinned") === "true"
     function setStoreUnpinned(on) { backend.setSetting("appBarStoreUnpinned", on ? "true" : "false"); storeUnpinned = on }
-    readonly property var apps: personal ? barEntries : barEntries.concat(hoistedEntries).concat(storeUnpinned ? [] : [
+    // The extra tile sits under an inset divider (Teams' Divider, margin
+    // 2 px above and below: the tile 5 px lower, measured on testpc1).
+    readonly property var apps: personal ? barEntries : shownEntries.concat(hoistedEntries.length ? [{ key: "", divider: true, label: "", icon: "", keys: "" }] : [])
+        .concat(hoistedEntries).concat(storeUnpinned ? [] : [
         { key: "add", icon: "add-app", label: qsTr("Store"), keys: "", store: true }]).concat([
         { key: "more", icon: "more", label: qsTr("View more apps"), keys: "" },
     ])
-    /// Teams' "Open 1st app on app bar" … (Ctrl+1 …).
+    /// Teams' "Open 1st app on app bar" … (Ctrl+1 …), shown or not.
     function pickAt(i) { if (i < barEntries.length) pick(barEntries[i].key) }
     // An app opened from View more apps (or a link, or Back) shows on the
     // bar only while it's in use (hoistedEntries), as in Teams.
@@ -239,7 +269,8 @@ Rectangle {
         openAppNow(key)
     }
     function openAppNow(key) {
-        // An app the bar shows (a search's pinned row) as its tile picks it.
+        // A pinned app (a search's pinned row, or one that doesn't fit)
+        // as its tile picks it.
         if (barEntries.some(a => a.key === key)) pickNow(key)
         else current = key
     }
@@ -252,7 +283,7 @@ Rectangle {
         const a = entry.app || barApp(entry.key)
         const groups = []
         // (Teams free's app bar has no app menu.)
-        if (entry.key === "more" || personal) return []
+        if (entry.key === "more" || entry.divider || personal) return []
         if (entry.store) return inBar
             ? [[{ key: "unpinStore", label: qsTr("Unpin"), icon: "nmc-unpin" }], [{ key: "customize", label: qsTr("Customize app bar"), icon: "nmc-settings" }]]
             : [[{ key: "pinStore", label: qsTr("Pin"), icon: "nmc-pin" }]]
@@ -331,7 +362,9 @@ Rectangle {
                 readonly property bool selected: !root.noneChosen && (root.split && (modelData.key === "chat" || modelData.key === "teams")
                     ? root.current === "chat" && root.collabPane === (modelData.key === "teams" ? "teams" : "chats")
                     : root.current === modelData.key)
-                width: root.width; height: root.showNames ? 56 : 40
+                width: root.width; height: modelData.divider ? (root.showNames ? 5 : 1) : root.showNames ? 56 : 40
+                enabled: !modelData.divider
+                Rectangle { visible: !!modelData.divider; x: 12; width: parent.width - 24; height: 1; anchors.verticalCenter: parent.verticalCenter; color: theme.divider }
                 // With app names (Teams, measured): the chosen app's whole 68 x 56
                 // item is filled, its bar 3 x 47, the label 10 px under the icon.
                 Rectangle {
@@ -470,7 +503,7 @@ Rectangle {
                 ToolTipLabel { id: railTip; text: modelData.keys ? qsTr("%1 (%2)").arg(modelData.label).arg(modelData.keys) : modelData.label; shown: hover.hovered || railItem.tipShownForTest }
                 property bool tipShownForTest: false
                 function tipForTest() { return railTip }
-                Accessible.role: Accessible.Button
+                Accessible.role: modelData.divider ? Accessible.Separator : Accessible.Button
                 Accessible.name: modelData.keys ? qsTr("%1 (%2)").arg(modelData.label).arg(modelData.keys) : modelData.label
             }
         }
@@ -528,17 +561,29 @@ Rectangle {
     /// A bar tile as a View more apps row (its colour icon, as the
     /// flyout draws a platform app).
     function flyoutRow(e) { return e.app ? Object.assign({}, e, { tile: AppTile.flyoutTile(e.app, glyphs[e.key]) }) : e }
-    /// View more apps' rows for `query`: your unpinned apps but the one in
-    /// use; a search finds any app (app_tile.mjs moreAppsRows).
+    /// View more apps' rows for `query`: the pinned apps that don't fit
+    /// and your unpinned apps, but the one in use; a search finds any app
+    /// (app_tile.mjs moreAppsRows).
     function moreAppsFor(query) {
         return AppTile.moreAppsRows({
+            overflow: overflowEntries.map(e => flyoutRow(e)),
             flyout: flyoutEntries, bar: barEntries.map(e => flyoutRow(e)), hoisted: hoistedEntries.map(e => flyoutRow(e)),
             anchored: storeUnpinned ? [] : [{ key: "add", icon: "add-app", label: qsTr("Store"), store: true }]
         }, hoistedKey, query)
     }
     /// View more apps' rows' keys for `query` (harness); `type` also
     /// types it into the open flyout's search box.
-    function moreAppsRowsForTest(query, type) { if (type) appSearch.text = query; return moreAppsFor(query).map(e => e.key) }
+    function moreAppsRowsForTest(query, type) { if (type) appSearch.text = query; return moreAppsFor(query).map(e => e.divider ? "|" : e.key) }
+    /// The open flyout as drawn (harness): its height, the list's, the
+    /// clear button's and No results found's state.
+    function flyoutStateForTest() {
+        return { open: moreApps.opened, height: moreApps.height, list: listView.visible ? listView.height : 0, fits: moreApps.fits, cap: moreApps.cap,
+                 clear: clearSearch.visible, noResults: moreApps.noResults, store: storeRow.visible, text: appSearch.text }
+    }
+    function clearSearchForTest() { clearSearch.clear() }
+    function searchInStoreForTest() { searchInStore.go() }
+    /// Search in Store (No results found): the Store's search for `query`.
+    signal storeSearchRequested(string query)
     function openFlyout() { moreApps.open() }
     function repeaterForTest() { return railRepeater }
     function closeMenusForTest() {
@@ -561,6 +606,14 @@ Rectangle {
         onHeightChanged: if (visible) place()
         width: 300; padding: 0
         height: listView.y + listView.height + (storeRow.visible ? 1 + 8 + 42 : 0) + 11
+        // The list's height (app_tile.mjs flyoutListCap / Fits): Teams'
+        // 420 px, at most half the window, fitting its rows only while
+        // there are fewer than 10 apps to list without a search, so a
+        // search keeps the flyout's height. (Teams' list box starts 4 px
+        // above OST's first row.)
+        readonly property real cap: AppTile.flyoutListCap(root.Window.height) - 4
+        readonly property bool noResults: appSearch.text.length > 0 && shown.length === 0
+        readonly property bool fits: AppTile.flyoutListFits(root.moreAppsFor("").filter(e => !e.divider).length, noResults)
         onOpened: { appSearch.text = ""; appSearch.forceActiveFocus() }
         background: FluentSurface { depth: 16; radius: 8; color: theme.menu }
         readonly property var shown: root.moreAppsFor(appSearch.text)
@@ -574,18 +627,41 @@ Rectangle {
                 FluentIcon { x: 8; anchors.verticalCenter: parent.verticalCenter; name: "search-20"; size: 16; color: theme.textSecondary }
                 TextInput {
                     id: appSearch
-                    x: 32; width: parent.width - 40; anchors.verticalCenter: parent.verticalCenter
+                    x: 32; width: (clearSearch.visible ? clearSearch.x - 4 : parent.width - 8) - x; anchors.verticalCenter: parent.verticalCenter
                     font.family: theme.font; font.pixelSize: theme.base; color: theme.text; clip: true
                     Text { visible: !appSearch.text; text: qsTr("Search apps"); color: theme.textSecondary; font: appSearch.font }
                     // Escape empties a search first, then closes (Teams).
                     Keys.onEscapePressed: { if (appSearch.text) appSearch.text = ""; else moreApps.close() }
                     Accessible.name: qsTr("Search apps")
                 }
+                // Teams' clear button (a small transparent Button, Dismiss
+                // 20, "Clear search"; testpc1: 24 x 24, 10 px in from the
+                // box's end) while there is text: it empties the box and
+                // focuses it.
+                Rectangle {
+                    id: clearSearch
+                    function clear() { appSearch.text = ""; appSearch.forceActiveFocus() }
+                    visible: appSearch.text.length > 0
+                    x: parent.width - 10 - width; anchors.verticalCenter: parent.verticalCenter
+                    width: 24; height: 24; radius: theme.radius
+                    color: "transparent"
+                    FluentIcon {
+                        anchors.centerIn: parent; size: 20
+                        name: clearHover.hovered ? "dismiss-20-filled" : "dismiss-20"
+                        color: clearHover.hovered ? theme.brand : theme.textStrong
+                    }
+                    HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: clearSearch.clear() }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Clear search")
+                    Accessible.onPressAction: clear()
+                }
             }
             ListView {
                 id: listView
                 x: 13; y: 55; width: 271
-                height: Math.max(40, Math.min(contentHeight, 8 * 42 - 2))
+                height: moreApps.fits ? Math.max(40, Math.min(contentHeight, moreApps.cap)) : moreApps.cap
+                visible: !moreApps.noResults
                 clip: true; spacing: 2
                 boundsBehavior: Flickable.StopAtBounds
                 model: moreApps.shown
@@ -599,6 +675,41 @@ Rectangle {
                     width: 269; height: modelData.divider ? 5 : 40
                     Rectangle { visible: !!slot.modelData.divider; x: 2; y: 2; width: 268; height: 1; color: theme.dividerSoft }
                     FlyoutRow { id: flyoutRow; visible: !slot.modelData.divider; entry: slot.modelData }
+                }
+            }
+            // Nothing found: Teams' "No results found", a divider and its
+            // app acquisition link, "Search in Store", which opens the
+            // Store's search for the text (measured on testpc1: the text
+            // 17 in and 61 down, the divider at 93, the 32 px button at
+            // 101, icon AddSquare 20 and the label in brand colour).
+            Item {
+                id: noResults
+                visible: moreApps.noResults
+                anchors.fill: parent
+                Text {
+                    x: 17; y: 61
+                    textFormat: Text.PlainText
+                    text: qsTr("No results found")
+                    font.family: theme.font; font.pixelSize: theme.base; color: theme.textStrong
+                }
+                Rectangle { x: 17; y: 93; width: 266; height: 1; color: theme.dividerSoft }
+                Item {
+                    id: searchInStore
+                    function go() { const q = appSearch.text.trim(); moreApps.close(); root.storeSearchRequested(q) }
+                    x: 17; y: 101; width: storeLink.x + storeLink.implicitWidth + 12; height: 32
+                    FluentIcon { x: 0; anchors.verticalCenter: parent.verticalCenter; size: 20; name: storeHover.hovered ? "add-square-20-filled" : "add-square-20"; color: theme.brand }
+                    Text {
+                        id: storeLink
+                        x: 26; anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
+                        text: qsTr("Search in Store")
+                        font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.brand
+                    }
+                    HoverHandler { id: storeHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: searchInStore.go() }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: storeLink.text
+                    Accessible.onPressAction: go()
                 }
             }
             Rectangle { visible: storeRow.visible; x: 15; y: listView.y + listView.height + 4; width: 268; height: 1; color: theme.dividerSoft }
