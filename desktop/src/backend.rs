@@ -11996,10 +11996,28 @@ async fn localize_message(client: &TeamsClient, m: &mut api::messages::MessageVi
 /// A roster update can say the lobby changed while the join is still
 /// finishing (the organizer's first updates carry the lobby count before
 /// the call is ours): then ask once the call is in place.
+/// Lobby polls asked, and the latest whose list is shown (or that a roster
+/// update made old): [`refresh_lobby`].
+static LOBBY_POLLS_ASKED: AtomicU64 = AtomicU64::new(0);
+static LOBBY_POLLS_SHOWN: AtomicU64 = AtomicU64::new(0);
+
 async fn refresh_lobby(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
+    // Polls go out without the call slot, so they can overlap: each is
+    // numbered, and a list shows only if no later one (or a later roster
+    // update, apply_roster) is shown already and the meeting that was
+    // asked is still the one in the window.
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+    let mut asked = (0, String::new());
     let people = loop {
-        if let Some(people) = outgoing_request(|call| call.lobby_request()).await {
+        if let Some(people) = outgoing_request(|call| {
+            asked = (
+                LOBBY_POLLS_ASKED.fetch_add(1, Ordering::SeqCst) + 1,
+                call.call_id().to_string(),
+            );
+            call.lobby_request()
+        })
+        .await
+        {
             break people;
         }
         if tokio::time::Instant::now() >= deadline {
@@ -12012,6 +12030,13 @@ async fn refresh_lobby(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
         Ok(list) => {
             tracing::info!(waiting = list.len(), "lobby");
             let _ = qt.queue(move |mut this| {
+                let (n, call) = asked;
+                let current = this.rust().call_ids.placed.as_ref().map(|p| p.0.as_str());
+                if current != Some(call.as_str())
+                    || LOBBY_POLLS_SHOWN.fetch_max(n, Ordering::SeqCst) > n
+                {
+                    return;
+                }
                 this.as_mut().rust_mut().lobby_people = list;
                 this.as_mut().publish_lobby();
             });
@@ -23261,6 +23286,9 @@ impl qobject::Backend {
             let mut lobby = std::mem::take(&mut self.as_mut().rust_mut().lobby_people);
             if teams_cli::calling::roster::apply_lobby(&mut lobby, &delta) {
                 tracing::info!(waiting = lobby.len(), "lobby from the roster");
+                // Lobby polls asked before this are older than it.
+                LOBBY_POLLS_SHOWN
+                    .fetch_max(LOBBY_POLLS_ASKED.load(Ordering::SeqCst), Ordering::SeqCst);
             }
             self.as_mut().rust_mut().lobby_people = lobby;
         }
