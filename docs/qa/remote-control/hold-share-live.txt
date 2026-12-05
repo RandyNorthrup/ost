@@ -151,3 +151,10 @@
 2026-12-05T01:18:42.360755Z  INFO teams_cli::calling::incoming: Hold: HTTP 202 Accepted
 2026-12-05T01:18:43.340402Z  INFO ost_desktop::backend: our share ended with the call's hold lost=false
 2026-12-05T01:18:58.366509Z  INFO teams_cli::calling::incoming: Resume: HTTP 202 Accepted
+
+### C6. After the third Codex fix on #239 (each side's hold is watched on its own): Teams 26304
+# Teams holds, and OST shares while held (not stopped). Then OST's own Hold, with Teams' hold still on, ends the share.
+2026-12-05T02:10:07.637892Z  INFO ost_desktop::backend: peer hold state held=true
+2026-12-05T02:10:35.717901Z  INFO teams_cli::calling::screencast: screen capture started node=249
+2026-12-05T02:10:55.988961Z  INFO teams_cli::calling::incoming: Hold: HTTP 202 Accepted
+2026-12-05T02:10:56.228122Z  INFO ost_desktop::backend: our share ended with the call's hold lost=false
