@@ -2211,7 +2211,7 @@ pub async fn person_name(client: &TeamsClient, mri: &str) -> Option<String> {
 
 /// Fill in system events' sentences, resolving people's names (from the
 /// event, else Graph; remembered for the session).
-async fn name_events(client: &TeamsClient, chat_id: &str, out: &mut [MessageView]) {
+pub async fn name_events(client: &TeamsClient, chat_id: &str, out: &mut [MessageView]) {
     let cache = names();
     let mut wanted: Vec<String> = Vec::new();
     {

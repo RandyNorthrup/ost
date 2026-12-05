@@ -841,6 +841,7 @@ impl qobject::Backend {
         // reopens) go with the account.
         server_timelines().lock().unwrap().clear();
         pushed_messages().lock().unwrap().clear();
+        kept_pages().lock().unwrap().clear();
         older_pages().lock().unwrap().clear();
         read_at_open().lock().unwrap().clear();
         self.as_mut().set_current_chat_id(QString::default());
@@ -10056,7 +10057,7 @@ impl qobject::Backend {
     ) {
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let views = pushed_views(messages).await;
+            let views = pushed_views(&chat_id, messages).await;
             let _ = qt.queue(move |mut this| {
                 // (Another chat opened meanwhile: it loads its own.)
                 if this.rust().current_chat_id.to_string() != chat_id {
@@ -14152,7 +14153,10 @@ impl qobject::Backend {
                             this.as_mut()
                                 .set_chat_read_to(QString::from(read_to.as_str()));
                         }
-                        this.as_mut().rust_mut().newest_message_id = last_id;
+                        // (The kept timeline: newer when a message was
+                        // shown from a push meanwhile.)
+                        this.as_mut().rust_mut().newest_message_id =
+                            kept_newest_ids(&wanted).or(last_id);
                         this.as_mut().mark_current_read();
                     }
                     Err(e) => {
