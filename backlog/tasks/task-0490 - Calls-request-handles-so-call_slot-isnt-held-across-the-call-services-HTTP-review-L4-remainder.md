@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@perf-callslot'
 created_date: '2026-12-03T11:56:00Z'
-updated_date: '2026-12-05T11:34:00Z'
+updated_date: '2026-12-05T16:31:00Z'
 labels:
   - perf
   - calling
@@ -79,6 +79,8 @@ Review finding perf L4 (C-1): background tasks hold the global call_slot() lock 
 - Box tests at a9bf0c59 on testpc2: calling lib 877, desktop 183. Desktop clippy clean on linuxlt at 75f599c9.
 
 - 2026-12-05: after #240 (TASK-0497) landed, seed_roster awaits nothing: it is a plain function now and is no longer an exception in call_slot_scopes' LOCAL list (lock, stats, audio_stats, video_stats only). More Codex fixes: a held call's re-answer follows it by its queue even once it is back on screen (PrepareOn removed; queued_op_on); stop sharing and camera off stop the local capture before any token refresh; a superseded Take control is not installed; Accept answers only the call accepted.
+
+- 2026-12-05 live recheck of AC #4 at 3202851f (linuxlt, harness build from testpc2): OST Test 3 organizes a lobby-held meeting with every Lobby request delayed 6 s (OST_SLOW_CALL_REQUESTS=Lobby=6000), OST Test 2 waits in the lobby and is admitted (--join-admit-each). 7 slow lobby polls; 5 roster updates handled, 2 of them while a poll was out (including the admission's, 2.6 s after Admit); Admit sent 1.8 s after OST Test 2 showed in the lobby (the harness's step timer), while a poll was out; call slot waits >= 200 ms: 0, holds >= 200 ms: 0. Meeting deleted, linuxlt folder removed.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
