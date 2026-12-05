@@ -151,12 +151,29 @@ impl<C: 'static, T: 'static> Op<C, T> {
 /// first come first served (Tokio's mutex is fair). One per call; clones
 /// share it.
 #[derive(Clone, Default)]
-pub struct OpQueue(Arc<tokio::sync::Mutex<()>>);
+pub struct OpQueue(
+    Arc<tokio::sync::Mutex<()>>,
+    /// Bumped each time the call is held from outside its own operations
+    /// (a waiting call taken): a Resume sent before that doesn't unhold it.
+    Arc<std::sync::atomic::AtomicU64>,
+);
 
 impl OpQueue {
     /// Wait for this call's turn.
     pub async fn turn(&self) -> tokio::sync::OwnedMutexGuard<()> {
         self.0.clone().lock_owned().await
+    }
+
+    /// The call was held from outside its operations (a waiting call was
+    /// taken): a Resume already out doesn't unhold its media when it
+    /// answers ([`OpQueue::hold_epoch`]).
+    pub fn force_hold(&self) {
+        self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// How many times the call was held from outside its operations.
+    pub fn hold_epoch(&self) -> u64 {
+        self.1.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// Whether both are the same call's queue (how an operation finds its

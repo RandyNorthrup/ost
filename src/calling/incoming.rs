@@ -1804,11 +1804,20 @@ impl ActiveCall {
             return Op::fail(anyhow::anyhow!("The call isn't on hold"));
         };
         let completion = me.callback("call/resumeCompletion/");
+        // Held from outside meanwhile (a waiting call taken): the service
+        // resumed, but our media stays held until the call is resumed again.
+        let epoch = self.ops.hold_epoch();
         Op::new(
             async move { request_resume(&http, &token, &link, &completion).await },
-            |call: &mut Self, resumed| {
+            move |call: &mut Self, resumed| {
                 settle_resume(&mut call.resume_link, resumed)?;
-                call.set_held(false);
+                if call.ops.hold_epoch() == epoch {
+                    call.set_held(false);
+                } else {
+                    tracing::info!(
+                        "resume answered after the call was held for another: it stays held"
+                    );
+                }
                 Ok(())
             },
         )
