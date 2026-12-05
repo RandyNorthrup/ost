@@ -269,6 +269,11 @@ mod tests {
         let q = OpQueue::default();
         assert!(q.same(&q.clone()));
         assert!(!q.same(&OpQueue::default()));
+        // A hold from outside shows in every clone (a Resume prepared
+        // before it sees the epoch moved).
+        let epoch = q.hold_epoch();
+        q.clone().force_hold();
+        assert_ne!(q.hold_epoch(), epoch);
         let order = Arc::new(std::sync::Mutex::new(Vec::new()));
         let first = q.turn().await;
         let mut waiting = Vec::new();
