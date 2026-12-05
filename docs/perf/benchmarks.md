@@ -96,8 +96,10 @@ Lower is better for every metric.
 | `idle_cpu_pct` | 2.3% (2.3%) n=1 † | 1.4% (5.4%) n=5 † | 2.8% (3.9%) n=4 † | Teams desktop | +0.9% (+62%) |
 | `ram_20chats_mb` | 2558 MB (2558 MB) n=1 | 1139 MB (1243 MB) n=5 † | 2131 MB (2163 MB) n=5 † | Teams desktop | +1418 MB (+124%) |
 | `call_cpu_pct` | 31.5% (42.4%) n=6 † | 26.4% (31.2%) n=5 † | 50.5% (64.5%) n=5 † | Teams desktop | +5.1% (+19%) |
-| `install_mb` | 174 MB (174 MB) n=1 | 372 MB (372 MB) n=1 | – | OST | −198 MB (−53%) |
-| `download_mb` | 45 MB (45 MB) n=1 | 274 MB (274 MB) n=1 | – | OST | −229 MB (−83%) |
+| `install_mb` (.deb) | 179 MB (179 MB) n=1 | 372 MB (372 MB) n=1 | – | OST | −193 MB (−52%) |
+| `install_mb` (AppImage) | 245 MB (245 MB) n=1 | 372 MB (372 MB) n=1 | – | OST | −127 MB (−34%) |
+| `download_mb` (.deb) | 45 MB (45 MB) n=1 | 274 MB (274 MB) n=1 | – | OST | −229 MB (−83%) |
+| `download_mb` (AppImage) | 245 MB (245 MB) n=1 | 274 MB (274 MB) n=1 | – | OST | −29 MB (−11%) |
 | `first_frame` | 20.61 s (22.50 s) n=5 | – | – | – | – |
 | `qml_ready` | 19.67 s (21.42 s) n=5 | – | – | – | – |
 | `scrollback_all` | 696 ms (696 ms) n=1 † | 2.33 s (2.35 s) n=5 † | 2.28 s (2.78 s) n=5 † | OST | −1.58 s (−69%) |
@@ -126,9 +128,10 @@ Not measured, or measured differently:
   - The echo bot hangs up after about 25 s, so CPU is averaged over 15 s (OST) or 20 s (Teams), starting 2–3 s after connect.
   - Neither PC uses a real camera: Teams desktop has none on testpc1, Teams web used Chrome's fake devices, and OST's camera stays off.
   - OST on linuxlt used the real microphone, which linuxlt allows.
-- **`install_mb`, `download_mb`:**
-  - OST's numbers are the Ubuntu 26.04 `.deb`: 45 MB to download, 174 MB installed. They leave out the distribution's Qt 6 and QtWebEngine packages it depends on.
-  - The self-contained AppImage is 277 MB.
+- **`install_mb`, `download_mb`** (remeasured 2026-12-05 after TASK-0550, from the main build in PR #249's reproducible-build run; MB here are 2^20 bytes, as on Teams' side; raw lines in `docs/perf/results/2026-12-05/sizes.jsonl`):
+  - **.deb** (Ubuntu 26.04): 45 MB to download, 179 MB installed (dpkg's Installed-Size). Both leave out the distribution's Qt 6, QtWebEngine and FFmpeg packages it depends on. On a bare `ubuntu:26.04` container, installing it with its dependencies downloads 312 MB and uses 1069 MB of disk, more than Teams. On a desktop that already has Qt 6 (KDE Plasma) most of that is already installed.
+  - **AppImage** (self-contained, any distribution): 245 MB to download. It runs in place from that one file, so it also takes 245 MB on disk. Unpacked (the tarball's install script, or `--appimage-extract`), it takes 753 MB.
+  - Before TASK-0550 the AppImage was 277 MB (0.4.2), bigger than Teams' 274 MB. It now leaves out Qt parts OST never loads (QtTest, three unused Controls styles, five unused QML modules, the NMEA position plugin and Chromium's DevTools front end: 21 MB unpacked, while main's own binary grew by about 5 MB since 0.4.2). It also uses zstd level 22 with 1 MiB blocks instead of level 15 with 128 KiB, which saves most of the 32 MB. The AppImage runtime reads only zlib and zstd. Reading the five largest files through the mounted image took the same time as before (about 1.0 s for both, linuxlt at load 2–3).
   - Teams' installed size leaves out the shared WebView2 runtime.
 - **`chatlist_scroll_*`:** the chat lists are only about 830–920 px taller than their viewports, so each run covers few frames. OST scrolled 5 times, Teams once.
 - **OST under WSL on testpc1:** not run. testpc1 was building all day, and WSLg's software rendering would only add a handicap. The linuxlt rows are the OST numbers.
@@ -333,7 +336,7 @@ How it compares with Teams:
 - **Calendar week.** OST takes 171 ms, against Teams web's 258 ms and Teams desktop's 370 ms. OST preloads the week at sign-in, so switching to Calendar only draws it. Teams' Calendar is outlook.office.com in an iframe.
 - **Scrolling back to a chat's first message.** OST took 0.70 s, against about 2.3 s for both Teams clients. OST had one run, taken at load 18. OST's first page already holds the chat's 55 messages; Teams pages them in as you scroll.
 - **Opening a conversation and searching (since TASK-0493 to TASK-0496).** A chat opens in 0.12–0.27 s, against 0.44–0.63 s for Teams. A channel opens in 0.21 s, against 0.37–0.40 s. A post's thread opens in 0.33 s, against 0.39–0.45 s. People suggestions show in 50 ms, against 0.47–0.53 s. Message results show in 0.50 s, against 0.58–0.74 s. See the rerun above.
-- **Download and install size.** OST's Ubuntu `.deb` is 45 MB to download and 174 MB installed, without the distribution's Qt. Teams' MSIX is 274 MB to download and 372 MB installed, without WebView2. OST's self-contained AppImage (277 MB) is about the size of Teams' download.
+- **Download and install size.** OST's Ubuntu `.deb` is 45 MB to download and 179 MB installed, without the distribution's Qt (with all of it on a bare Ubuntu 26.04: 312 MB and 1069 MB). Teams' MSIX is 274 MB to download and 372 MB installed, without WebView2. OST's self-contained AppImage is 245 MB to download and runs in place (277 MB before TASK-0550).
 
 ## Where OST loses and why
 
