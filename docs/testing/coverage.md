@@ -74,6 +74,12 @@ left out, side by side in the run's summary. Quote both.
 | File | Lines (llvm-cov) | Why it can't run in CI |
 |------|-----------------:|------------------------|
 | `desktop/src/backend_qobject.rs` | 23,005 | The desktop backend QObject's QML-facing invokables (the cxx-qt `impl qobject::Backend` block, moved out of backend.rs unchanged). Each runs on the Qt thread of the running app and drives the signed-in account's live services; a unit test has neither a Qt event loop nor an account. The helpers they call stay in `backend.rs` and are measured. |
+| `desktop/src/video_item.rs` | 190 | The `VideoFrame` QML item: a scene-graph item that uploads each decoded frame as a texture, so it needs a QQuickWindow on a GPU. |
+| `desktop/src/camera_feed.rs` | 133 | The `CameraFeed` QML item: opens a real camera (PipeWire, the Camera portal or V4L2) for the clip recorder and face capture. |
+| `desktop/src/clip_mask.rs` | 124 | The `ClipMask` QML item: segments frames from the clip recorder's camera video sink and paints the mask on the Qt scene graph. |
+| `desktop/src/lock_watch.rs` | 38 | The machine's lock state from logind on the system bus (`LockedHint`, suspend and resume). |
+| `desktop/src/window_tool.rs` | 27 | The `WindowTool` QML item: asks the compositor (through Qt's native window) whether its window is shown and places it in a layer-shell layer. |
+| `desktop/src/key_typer.rs` | 20 | The `KeyTyper` QML item: sends real key events into its own window. |
 | `src/calling/call_test.rs` | 1,169 | The Test call: a real call to Microsoft's echo service (live Trouter session and media relays). Its parsing is tested. |
 | `src/calling/camera_pw.rs` | 1,325 | Cameras through PipeWire and the Camera portal. |
 | `src/calling/camera.rs` | 852 | V4L2 camera capture and the camera list. |
