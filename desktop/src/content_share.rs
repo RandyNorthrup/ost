@@ -181,36 +181,39 @@ impl qobject::Backend {
                 tokio::time::sleep(std::time::Duration::from_millis(500)).await;
                 slot = call_slot().lock().await;
             }
+            // In the meeting's queue (states keep their order), sent without
+            // the call slot, to that meeting wherever it is by its turn
+            // (held for a waiting call taken meanwhile, too); our session as
+            // it then stands is read off it.
+            let Some(queue) = meeting_queue(&slot, &asked) else {
+                return;
+            };
             drop(slot);
-            // In the call's queue (states keep their order), sent without
-            // the call slot.
-            let Some(updated) =
-                outgoing_op_in(&asked, |call| call.update_content_state_op(&state)).await
+            let Some(updated) = queued_op_on(&queue, outgoing_by_queue, |call| {
+                call.update_content_state_op(&state)
+                    .then_on_call(|call, ()| Ok(call.my_content().cloned()))
+            })
+            .await
             else {
                 return;
             };
-            if let Err(e) = updated {
-                tracing::warn!("content state: {}", short_error(&e));
-                return;
-            }
-            let Some(mine) = call_slot()
-                .lock()
-                .await
-                .outgoing
-                .as_ref()
-                .filter(|call| call.call_id() == asked)
-                .map(|call| call.my_content().cloned())
-            else {
-                return;
-            };
-            let _ = qt.queue(move |mut this| {
-                if this.rust().call_ids.placed.as_ref().map(|p| p.0.as_str())
-                    != Some(asked.as_str())
-                {
+            let mine = match updated {
+                Ok(mine) => mine,
+                Err(e) => {
+                    tracing::warn!("content state: {}", short_error(&e));
                     return;
                 }
-                this.as_mut().rust_mut().content.mine = mine;
-                this.as_mut().show_content();
+            };
+            let _ = qt.queue(move |mut this| {
+                // That meeting's content: shown, or saved with it.
+                let mut rust = this.as_mut().rust_mut();
+                let Some((content, shown)) = content_of(&mut rust, &asked) else {
+                    return;
+                };
+                content.mine = mine;
+                if shown {
+                    this.as_mut().show_content();
+                }
             });
         });
     }
