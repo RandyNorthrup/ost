@@ -4094,7 +4094,10 @@ Window {
         personal: backend.personalAccount
         upgradeShown: backend.ecsSetting("core", "isPremiumButtonInAppBarEnabled") !== "false"
         bottomReserve: mtmaHub.visible ? mtmaHub.height : 0
+        hubPinned: mtmaHub.pinned.length
         onUpgradeRequested: window.openPlans(true)
+        // View more apps' Search in Store: the Store's search for the text.
+        onStoreSearchRequested: query => { window.needStore().showSearch(query); rail.pick("add") }
         showNames: window.appBarNames
         autoCollapse: window.appBarAutoCollapse
         split: window.splitView && !backend.personalAccount

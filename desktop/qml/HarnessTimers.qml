@@ -11588,7 +11588,8 @@ QtObject {
     // storepin, customize (Activity ▸ Customize app bar, app-bar-
     // customize.png), block:<app> / unblock:<app> (Block / Unblock bot
     // conversation), botchat:<app> (the bot's 1:1 chat and its state),
-    // open:<app> / go:<key> / rail:<app> (below), tip:<app> (its tooltip, an APPBAR tip line and
+    // open:<app> / go:<key> / rail:<app> / search:<text> / height:<px> /
+    // flyoutstate / clear / instore (below), tip:<app> (its tooltip, an APPBAR tip line and
     // app-bar-tip-<app>.png). <app> is the app's name as the bar or the flyout
     // shows it. Quits unless --app-bar-stay.
     // --app-bar-test's tip:<app>: 600 ms after showing it (past Fluent's
@@ -11638,14 +11639,19 @@ QtObject {
                 // apps' rows as drawn (TASK-0556).
                 + " | current " + rail.current + " | hoisted " + rail.hoistedEntries.map(e => e.label).join(", ")
                 + " | rows " + rail.moreAppsRowsForTest("").join(", ")
+                // The tiles the bar shows and the pinned apps that don't
+                // fit, in a window this tall (TASK-0558).
+                + " | shown " + rail.shownEntries.map(e => e.label).join(", ") + " | overflow " + rail.overflowEntries.map(e => e.label).join(", ")
+                + " | window " + window.height + " rail " + rail.height
         }
         onTriggered: {
             if (idx < 0) { console.warn("APPBAR start", state()); idx = 0; return }
             if (idx >= ops.length) { if (Qt.application.arguments.indexOf("--app-bar-stay") < 0) Qt.quit(); stop(); return }
             const op = ops[idx++]
             const [verb, name, arg] = op.split(":")
-            rail.closeMenusForTest()
-            const flyKey = n => { const e = rail.flyoutEntries.find(f => f.label === n); return e ? e.key : "" }
+            // (The open flyout stays for flyoutstate, clear and instore.)
+            if (["flyoutstate", "clear", "instore"].indexOf(verb) < 0) rail.closeMenusForTest()
+            const flyKey = n => { const e = rail.flyoutEntries.concat(rail.overflowEntries).find(f => f.label === n); return e ? e.key : "" }
             const pickIn = (n, label) => { const t = tile(n); if (t) return t.menuForTest() && t.pickForTest(label); const k = flyKey(n); return k ? rail.flyoutPickForTest(k, label) : false }
             let r = ""
             if (verb === "menus") {
@@ -11673,6 +11679,18 @@ QtObject {
                 r = rail.moreAppsRowsForTest(name, false).join(", ")
                 const f = window.shotPath.replace(".png", "-app-bar-search-" + name.replace(/\W/g, "") + ".png")
                 Qt.callLater(() => { rail.moreAppsRowsForTest(name, true); Qt.callLater(() => window.contentItem.grabToImage(g => g.saveToFile(f))) })
+            // height:<px>: the window that tall (TASK-0558); flyoutstate:
+            // the open View more apps' heights, clear button and No
+            // results found (TASK-0559); clear / instore: its clear button
+            // or Search in Store pressed (then the Store's search).
+            } else if (verb === "height") { window.height = parseInt(name); r = name
+            } else if (verb === "flyoutstate") { r = JSON.stringify(rail.flyoutStateForTest())
+            } else if (verb === "clear") { rail.clearSearchForTest(); r = JSON.stringify(rail.flyoutStateForTest())
+            } else if (verb === "instore") {
+                rail.searchInStoreForTest()
+                const f = window.shotPath.replace(".png", "-app-bar-instore.png")
+                r = rail.current
+                Qt.callLater(() => { console.warn("APPBAR store", window.store ? window.store.query : "", window.store ? window.store.page : ""); window.contentItem.grabToImage(g => g.saveToFile(f)) })
             } else if (verb === "rail") {
                 const t = tile(name)
                 if (t) {

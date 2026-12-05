@@ -63,7 +63,8 @@ export function tint(selected, theme) {
 //   match), each by name. Escape in a search box with text empties it.
 //   An unpinned Store stays at the foot unless nothing is found (Teams
 //   then offers "Search in Store").
-// - A pinned app is never hoisted.
+// - A pinned app the bar shows is never hoisted; one that doesn't fit is
+//   (TASK-0558, below).
 // Tested by desktop/tests/app_tile.test.mjs.
 
 /// The app the bar shows for now under its pinned apps (Teams'
@@ -76,6 +77,70 @@ export function hoisted(current, barKeys, anchored) {
     return current;
 }
 
+// Which pinned apps fit on the bar (TASK-0558), read from Teams 26334's
+// own code (async-entry: the app bar's Iht visibility vector, its bottom
+// padding effect and module 218744's sizes) and measured on testpc1:
+// - Teams asks one media query per locked or pinned tile: tile i shows
+//   while the window is taller than the first tile's top + (i + 1) tiles
+//   + the room kept under them. The first tile always shows.
+// - The room kept: 4 + a tile for View more apps + a tile for the extra
+//   (hoisted) tile when there is one + a tile per anchored tile (Store,
+//   unless unpinned) + 40 + a tile per edge the accounts hub pins, plus
+//   one. With ost-test1 signed in alone on testpc1 (no hub shown, Store
+//   pinned, no extra tile) tile 5 showed from a 489 px window and tile 6
+//   from 533 (first tile at 48): 220 px kept, so one pinned edge; an org
+//   pinned from the hub adds its tile.
+// - A tile is 44 px, 56 with app names.
+// - The apps that don't fit join View more apps at its top, in the bar's
+//   order, then a divider and the unpinned apps (overflowItems: the
+//   sorted apps from the first that doesn't fit, grouped by Qpt). Picking
+//   one hoists it as any app from View more apps, which takes a tile's
+//   room, so another pinned app may leave the bar until another app is
+//   picked (testpc1: Activity, Chat, Calendar, Calls at 486 px; OneDrive
+//   from View more apps showed under Calendar and Calls joined View more
+//   apps; Calendar put Calls back).
+// - Ctrl+1 … still open the pinned apps in order, shown or not.
+
+/// How many of the bar's `count` locked and pinned tiles fit: `space`
+/// from the first tile's top to the window's foot, `tile` a tile's pitch,
+/// `extra` whether the bar shows a hoisted tile, `anchored` how many
+/// anchored tiles it shows (Store), `accounts` the edges its accounts hub
+/// pins (1 with none pinned).
+export function barFit(count, space, tile, extra, anchored, accounts) {
+    const kept = 4 + tile + (extra ? tile : 0) + tile * anchored + 40 + (1 + accounts) * tile;
+    let n = 0;
+    while (n < count && space > (n + 1) * tile + kept) {
+        n++;
+    }
+    return Math.min(count, Math.max(n, 1));
+}
+
+/// The bar for `keys` (its locked and pinned apps in order) with
+/// `current` in use: `{ shown, hoisted }`, how many of `keys` it shows and
+/// the extra tile's key ("" for none). `o`: `space`, `tile`, `anchored`,
+/// `accounts` (barFit), `anchoredKeys` (never hoisted) and `isApp(key)`
+/// (whether `current` is an app the bar can show). Teams works the two
+/// out from each other, starting from what the bar showed (`prev`, its
+/// `shown`): a pinned app in use that only fits without an extra tile
+/// stays hoisted once it is (picked from View more apps) and stays in
+/// its place once it is (picked on the bar).
+export function barLayout(keys, current, o, prev) {
+    const fit = (extra) => barFit(keys.length, o.space, o.tile, extra, o.anchored, o.accounts);
+    const extraAt = (n) => {
+        const k = hoisted(current, keys.slice(0, n), o.anchoredKeys);
+        return k && o.isApp(k) ? k : "";
+    };
+    let shown = prev === undefined || prev < 0 ? fit(false) : Math.min(prev, keys.length);
+    for (let i = 0; i < 3; i++) {
+        const next = fit(!!extraAt(shown));
+        if (next === shown) {
+            break;
+        }
+        shown = next;
+    }
+    return { shown: shown, hoisted: extraAt(shown) };
+}
+
 /// How `label` matches a View more apps search `q` (lower case): 0 when
 /// it starts with it, 1 when one of its words does, -1 otherwise.
 export function searchMatch(label, q) {
@@ -86,8 +151,9 @@ export function searchMatch(label, q) {
     return name.split(/\s+/).some((w) => w.startsWith(q)) ? 1 : -1;
 }
 
-/// View more apps' rows for `query`: with no query, `rows.flyout` without
-/// the app in use (`hoistedKey`). With one, the apps that match it
+/// View more apps' rows for `query`: with no query, the pinned apps that
+/// don't fit (`rows.overflow`), `{ divider: true }` and `rows.flyout`,
+/// each without the app in use (`hoistedKey`). With one, the apps that match it
 /// (searchMatch): `rows.bar`'s, then `{ divider: true }`, then those of
 /// `rows.flyout`, `rows.hoisted` and `rows.anchored` (Store), each key
 /// once; in each group the names that start with it first, then the
@@ -95,7 +161,9 @@ export function searchMatch(label, q) {
 export function moreAppsRows(rows, hoistedKey, query) {
     const flyout = rows.flyout || [];
     if (!query) {
-        return flyout.filter((e) => e.key !== hoistedKey);
+        const over = (rows.overflow || []).filter((e) => e.key !== hoistedKey);
+        const rest = flyout.filter((e) => e.key !== hoistedKey);
+        return over.length && rest.length ? over.concat([{ key: "", divider: true }], rest) : over.concat(rest);
     }
     const q = query.toLowerCase();
     const seen = new Set();
@@ -116,4 +184,30 @@ export function moreAppsRows(rows, hoistedKey, query) {
     const pinned = group(rows.bar || []);
     const rest = group(flyout.concat(rows.hoisted || [], rows.anchored || []));
     return pinned.length && rest.length ? pinned.concat([{ key: "", divider: true }], rest) : pinned.concat(rest);
+}
+
+// View more apps' list (TASK-0559), read from Teams 26334's own code
+// (async-entry Tht and its Griffel classes) and checked on testpc1:
+// - the list (menuScrollContainer) is 420 px tall, at most half the
+//   window (30% in a window 400 px tall or less), and scrolls;
+// - it fits its rows instead (height: fit-content) while View more apps
+//   lists fewer than 10 apps without a search; a search doesn't change
+//   that, so with 10 or more apps the flyout keeps its height and the
+//   rows found sit at its top;
+// - with nothing found it shows "No results found", a divider and the
+//   tenant's first app acquisition link ("Search in Store", which opens
+//   the Store's search for the text) in a box of that same full height,
+//   with no Store footer;
+// - with text in the box, a clear button (Dismiss 20, "Clear search")
+//   sits at its right end; it empties the box and focuses it.
+
+/// The list's tallest height in a window `windowHeight` tall.
+export function flyoutListCap(windowHeight) {
+    return Math.min(420, windowHeight * (windowHeight <= 400 ? 0.3 : 0.5));
+}
+
+/// Whether the list fits its rows: fewer than 10 apps to list without a
+/// search (`count`), unless it shows No results found.
+export function flyoutListFits(count, noResults) {
+    return !noResults && count < 10;
 }
