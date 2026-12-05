@@ -1,0 +1,124 @@
+# TASK-0538: OST sharing when a hold moves a 1:1 call to Teams' mixer (2026-12-04)
+# OST (OST Test 3) on linuxlt; Teams desktop 26334.1702 (ost-test1) on testpc1 and 26304.1216 (OST Test 2) on testpc2.
+# Speakers and microphones muted; test accounts only; the shares are linuxlt's and the test PCs' test desktops.
+# Lines from OST's log (RUST_LOG=info,teams_cli::calling=debug) and its SDP dumps (OST_TROUTER_DUMP_DIR).
+
+## A. Before the fix: what the move does to OST's share (main at 333457b6)
+
+### A1. OST places the call to Teams 26304, shares its screen (Teams: Take control), holds, resumes
+2026-12-04T22:24:12.985705Z  INFO teams_cli::calling::screencast: screen capture started node=126
+2026-12-04T22:24:13.770752Z  INFO ost_desktop::backend: media changed camera=None sharing=Some(true)
+2026-12-04T22:24:13.902254Z  INFO teams_cli::calling::webrtc_video: video frames sent sent=1 w=1280 h=720
+2026-12-04T22:24:39.451495Z  INFO teams_cli::calling::incoming: Hold: HTTP 202 Accepted
+2026-12-04T22:24:40.098095Z  INFO teams_cli::calling::incoming: answering the meeting processor's move as a meeting slots=9 data=Some(213) share=true twcc=5
+2026-12-04T22:24:41.517251Z  INFO teams_cli::calling::incoming: media moved to the new offer meeting=true
+2026-12-04T22:24:41.520004Z  INFO ost_desktop::backend: describing our media to Teams' mixer
+2026-12-04T22:24:41.715384Z  INFO teams_cli::calling::outgoing: Media descriptions: HTTP 406 Not Acceptable: {"operationFailure":{"reason":"clientError",...
+#   (the move still under way; retried, TASK-0504)
+2026-12-04T22:24:42.947653Z  INFO teams_cli::calling::outgoing: Media descriptions: HTTP 200 OK
+2026-12-04T22:24:52.473785Z  INFO teams_cli::calling::incoming: Resume: HTTP 202 Accepted
+# OST's window still said sharing (RC state sharing=true) until it was stopped by hand at 22:25:48.
+#
+# The mixer's move offer, its sharing line (the processor's mid 3, sendrecv, no a=content line):
+#   m=video 3481 RTP/AVP 114 122 107 116 123 115 125 99 112
+#   a=x-source-streamid:212
+#   a=label:applicationsharing-video
+#   a=mid:3
+#   a=rtpmap:107 H264/90000 (also H265v2 114, x-h264uc 122, AV1 116)
+#   a=x-ssrc-range:65703-65802
+# OST's answer to it (in the new media session):
+#   m=video 60464 RTP/SAVP 107
+#   a=mid:3
+#   a=sendrecv
+#   a=label:applicationsharing-video
+#   a=x-ssrc-range:1174505342-1174505342
+# The roster after the resume: OST's sharing stream (source 212), as our UpdateMediaDescriptions
+# (requestId 2, the 200 above) described it:
+#   {"direction":"recvonly","label":"applicationsharing-video","mdRequestId":2,...,"sourceId":212}
+#
+# So the SDP was right (the mid maps to the mixer's 3; our SSRC is declared; a sharing line needs no
+# a=content:slides and no re-INVITE on the mixer, where shares are described, not re-offered). What
+# was missing: the new media session had no share. The screen sender belonged to the session the move
+# replaced, which stopped (with its capture), so nothing was sent; and is_sharing() of the new session
+# was false, so every description, including the one re-sent after the resume (tried earlier on this
+# branch), said recvonly. Teams had nothing to show, and no description could change that.
+
+### A2. Teams 26334 puts the call on hold while OST shares (a test call another agent's Teams placed
+### on testpc1 held ours): the same, from the other side's hold
+2026-12-04T22:21:54.639685Z  INFO ost_desktop::backend: media changed camera=None sharing=Some(true)
+2026-12-04T22:22:01.123327Z  INFO teams_cli::calling::incoming: answering the meeting processor's move as a meeting slots=9 data=Some(213) share=true twcc=5
+2026-12-04T22:22:02.429701Z  INFO ost_desktop::backend: describing our media to Teams' mixer
+2026-12-04T22:22:02.552078Z  INFO teams_cli::calling::outgoing: Media descriptions: HTTP 200 OK
+2026-12-04T22:22:02.805292Z  INFO ost_desktop::backend: peer hold state held=true
+#   roster: {"direction":"recvonly","label":"applicationsharing-video",...,"sourceId":212}
+
+## B. What Teams desktop does with its own share at a hold (OST places the call and views)
+
+### B1. Teams 26304 shares its screen, then presses Hold, then Resume
+2026-12-04T22:31:14.177823Z  INFO teams_cli::calling::webrtc_audio: 1:1 call: screen control watches the other side's share source=Some(50846)
+2026-12-04T22:31:15.845526Z DEBUG teams_cli::calling::webrtc_audio: video stream routed ssrc=50746 pt=102 to="share"
+# Hold: Teams first re-offers without its sharing line (the share ends), then the mixer moves the call.
+2026-12-04T22:32:03.023825Z  INFO teams_cli::calling::webrtc_audio: 1:1 call: screen control watches the other side's share source=None
+2026-12-04T22:32:04.658609Z  INFO teams_cli::calling::incoming: answering the meeting processor's move as a meeting slots=9 data=Some(213) share=true twcc=5
+2026-12-04T22:32:06.374717Z  INFO ost_desktop::backend: peer hold state held=true
+2026-12-04T22:32:41.589534Z  INFO ost_desktop::backend: peer hold state held=false
+# After the resume testpc2's Teams isn't sharing (UIA: "Share" enabled, no "Stop sharing").
+
+### B2. Teams 26334, the same
+2026-12-04T22:35:10.188149Z  INFO teams_cli::calling::webrtc_audio: 1:1 call: screen control watches the other side's share source=Some(58952)
+2026-12-04T22:35:11.018504Z DEBUG teams_cli::calling::webrtc_audio: video stream routed ssrc=58852 pt=102 to="share"
+2026-12-04T22:35:33.034248Z  INFO teams_cli::calling::webrtc_audio: 1:1 call: screen control watches the other side's share source=None
+#   Teams' re-offer at the hold: a=group:BUNDLE 0 3 / m=video 0 RTP/SAVP 34 / m=video 0 RTP/SAVP 102 (its sharing line turned down)
+2026-12-04T22:35:35.080426Z  INFO teams_cli::calling::incoming: answering the meeting processor's move as a meeting slots=9 data=Some(639) share=true twcc=5
+2026-12-04T22:35:36.868859Z  INFO ost_desktop::backend: peer hold state held=true
+2026-12-04T22:36:05.510295Z  INFO ost_desktop::backend: peer hold state held=false
+# After the resume testpc1's Teams isn't sharing ("Share" enabled).
+# And when the other side holds while Teams shares, Teams stops its share too (certification S6, run A).
+#
+# => Teams desktop never carries a share through a hold: either side's hold ends it, before the move.
+#    OST now does the same (C).
+
+## C. After the fix (this branch): a hold ends OST's share, as Teams does; sharing again after the resume works
+
+### C1. Teams 26304 (testpc2): OST places the call, shares (Teams: Take control), holds, resumes, shares again
+2026-12-04T23:28:34.344354Z  INFO ost_desktop::backend: outgoing call connected has_audio=true can_dtmf=false can_video=true can_share=true camera=false e2ee=false
+2026-12-04T23:28:49.661981Z  INFO ost_desktop::backend: media changed camera=None sharing=Some(true)
+2026-12-04T23:29:10.484516Z  INFO teams_cli::calling::incoming: Hold: HTTP 202 Accepted
+2026-12-04T23:29:10.803615Z  INFO ost_desktop::backend: our share ended with the call's hold lost=false
+2026-12-04T23:29:10.829244Z  WARN ost_desktop::backend: re-offer: The other side Escalation in progress.
+2026-12-04T23:29:11.002681Z  INFO teams_cli::calling::incoming: answering the meeting processor's move as a meeting slots=9 data=Some(213) share=true twcc=5
+2026-12-04T23:29:12.423491Z  INFO teams_cli::calling::outgoing: Media descriptions: HTTP 200 OK
+2026-12-04T23:29:41.497706Z  INFO teams_cli::calling::incoming: Resume: HTTP 202 Accepted
+2026-12-04T23:29:59.278734Z  INFO teams_cli::calling::outgoing: Media descriptions: HTTP 200 OK
+# The stop re-offer at the hold is refused while the mixer takes the call ("Escalation in progress"); the share is
+# already stopped locally, and the description of our lines to the mixer says it isn't sending (recvonly).
+# testpc2 UIA: during the hold neither "Take control" nor "Content shared by OST Test 3"; after the resume and a
+# new share, "Take control" and "Content shared by OST Test 3".
+
+### C2. Teams 26334 (testpc1): the same
+2026-12-04T23:32:12.385456Z  INFO ost_desktop::backend: outgoing call connected has_audio=true can_dtmf=false can_video=true can_share=true camera=false e2ee=false
+2026-12-04T23:32:26.562322Z  INFO ost_desktop::backend: media changed camera=None sharing=Some(true)
+2026-12-04T23:32:50.526126Z  INFO teams_cli::calling::incoming: Hold: HTTP 202 Accepted
+2026-12-04T23:32:50.876411Z  INFO ost_desktop::backend: our share ended with the call's hold lost=false
+2026-12-04T23:32:50.886533Z  WARN ost_desktop::backend: re-offer: The other side Escalation in progress.
+2026-12-04T23:32:51.301716Z  INFO teams_cli::calling::incoming: answering the meeting processor's move as a meeting slots=9 data=Some(213) share=true twcc=5
+2026-12-04T23:32:52.881022Z  INFO teams_cli::calling::outgoing: Media descriptions: HTTP 406 Not Acceptable: {"operationFailure":{"reason":"clientError","sender":null,"code":491,"subCode":10027,"phras
+2026-12-04T23:32:54.125183Z  INFO teams_cli::calling::outgoing: Media descriptions: HTTP 200 OK
+2026-12-04T23:33:15.522892Z  INFO teams_cli::calling::incoming: Resume: HTTP 202 Accepted
+2026-12-04T23:33:33.923347Z  INFO teams_cli::calling::outgoing: Media descriptions: HTTP 200 OK
+2026-12-04T23:34:03.635133Z  INFO teams_cli::calling::outgoing: Media descriptions: HTTP 200 OK
+# testpc1 UIA: "Take control" before the hold, none during it, "Take control" again after the resume and a new share.
+
+### C3. The other side's hold (on Teams' mixer only the roster says so): OST shares, Teams presses Hold
+# Teams 26304 (testpc2):
+2026-12-04T23:56:06.894918Z  INFO teams_cli::calling::outgoing: Media descriptions: HTTP 200 OK
+2026-12-04T23:56:07.596600Z  INFO teams_cli::calling::outgoing: Media descriptions: HTTP 200 OK
+2026-12-04T23:56:44.575831Z  INFO ost_desktop::backend: peer hold state held=true
+2026-12-04T23:56:44.576618Z  INFO ost_desktop::backend: our share ended with the other side's hold
+2026-12-04T23:56:44.980702Z  INFO teams_cli::calling::outgoing: Media descriptions: HTTP 200 OK
+# OST's window: "On hold", the Share button back, no "You're sharing your screen" bar.
+# Teams 26334 (testpc1):
+2026-12-04T23:59:24.018731Z  INFO ost_desktop::backend: peer hold state held=false
+2026-12-04T23:59:57.892379Z  INFO ost_desktop::backend: peer hold state held=true
+2026-12-04T23:59:57.892772Z  INFO ost_desktop::backend: our share ended with the other side's hold
+2026-12-04T23:59:58.243799Z  INFO teams_cli::calling::outgoing: Media descriptions: HTTP 200 OK

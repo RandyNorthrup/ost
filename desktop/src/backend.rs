@@ -4998,6 +4998,11 @@ impl MediaCall<'_> {
     fn share_ended(&self) -> bool {
         either!(self, c => c.share_ended())
     }
+
+    /// On hold, by us or by the other side.
+    fn on_hold(&self) -> bool {
+        either!(self, c => c.is_held() || c.is_held_by_peer())
+    }
 }
 
 /// What to tell a meeting about our camera and sharing lines: a meeting
@@ -5541,6 +5546,12 @@ async fn reoffer_reply(
 
 /// While we share: when the shared window goes away (or sharing is
 /// stopped from the desktop), stop and tell the call, as Teams does.
+/// A hold (ours or the other side's) ends the share too, as Teams desktop
+/// ends its own (TASK-0538: measured on 26334 and 26304, which re-offer
+/// without their sharing line before the hold and don't share after the
+/// resume). The hold moves a 1:1 call to Teams' mixer in a new media
+/// session, which has no share: one gone that way is ended here as well,
+/// so the window doesn't go on showing a share nothing is sent of.
 fn spawn_share_watch(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
     runtime().spawn(async move {
         loop {
@@ -5549,13 +5560,21 @@ fn spawn_share_watch(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
             let Some(call) = MediaCall::of(&mut slot) else {
                 return;
             };
-            if !call.is_sharing() {
+            // No share any more: stopped by us (the window says so
+            // already), unless the call is on hold, when it was lost with
+            // the media session the hold replaced.
+            let gone = !call.is_sharing();
+            let held = call.on_hold();
+            if gone && !held {
                 return;
             }
-            if call.share_ended() {
+            if gone || held || call.share_ended() {
                 drop(slot);
-                if let Err(e) = stop_screen().await {
+                if !gone && let Err(e) = stop_screen().await {
                     tracing::warn!("share: {}", short_error(&e));
+                }
+                if held {
+                    tracing::info!(lost = gone, "our share ended with the call's hold");
                 }
                 let _ = qt.queue(|mut this| this.as_mut().set_call_sharing(false));
                 return;
@@ -12712,6 +12731,18 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                     if held != this.rust().call_held_by_peer {
                         tracing::info!(held, "peer hold state");
                         this.as_mut().set_call_held_by_peer(held);
+                        // Their hold ends our share, as Teams desktop's
+                        // share ends at ours (TASK-0538). On Teams' mixer
+                        // it comes only here (no re-offer holds us).
+                        if held && this.rust().call_sharing {
+                            tracing::info!("our share ended with the other side's hold");
+                            this.as_mut().set_call_sharing(false);
+                            runtime().spawn(async {
+                                if let Err(e) = stop_screen().await {
+                                    tracing::warn!("share: {}", short_error(&e));
+                                }
+                            });
+                        }
                     }
                     // After a hold the call runs on Teams' mixer as a
                     // meeting session: their screen is asked for there by
