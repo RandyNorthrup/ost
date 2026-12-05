@@ -388,6 +388,7 @@ The harness now measures all three on both clients (`tools/perf/README.md`), and
 **Builds:**
 - **OST before** is main `1d69fc30` plus this harness (PerfTest.qml only), a release + `test-harness` build.
 - **OST after** adds #252 (TASK-0546: a pushed message is shown from the push) at `e99fb63a`, its first review fixes, built the same way.
+- #252's last review fix (`16a8007d`) wasn't timed on its own. It adds names for forwarded senders and reactions, which makes no request for a plain message from a known sender, and makes a later page win over a push still being prepared. Neither is on the path a new message takes to the screen.
 - The `switch_teams` and `ram_20chats_mb` rows ran on the after build only: #252 doesn't change either.
 - Both ran on linuxlt as ost-test1 (profile `spatest`), with linuxlt's build lock held.
 - **Teams desktop** is 26334.1702.5446.5646 (WebView2 158) on testpc1, as ost-test1.
