@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@recv-agent'
 created_date: '2026-12-05T06:25:00Z'
-updated_date: '2026-12-05T09:17:00Z'
+updated_date: '2026-12-05T09:24:00Z'
 labels:
   - perf
 dependencies: []
@@ -47,6 +47,8 @@ The scoreboard's receive_latency row has one loaded OST sample and no Teams desk
 - Load: linuxlt 0.00-0.45. testpc1 stayed at 17.5-22% CPU all day: two sshd processes each used a whole thread for days. They weren't ours, so the Teams runs were forced (†).
 
 - A sixth session with #252's final commit (16a8007d), at linuxlt load 1.44: OST faster on 5 of 6 pings. The after column now pools its 3 sessions (18 pings) against Teams' same 18 pings: OST 1.25 s, Teams 1.44 s, OST faster on 15 of 18 (median -268 ms). Teams' 6 pings from the before session are in their own file, so summarize.py compares the same pings.
+
+- Codex review (b64c0bb0), fixed in f82ee994: no receive number when no frame was presented; the sender's clock session fails a request when it ends or after 10 s instead of hanging.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

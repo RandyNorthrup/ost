@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@recv-agent'
 created_date: '2026-12-05T06:26:00Z'
-updated_date: '2026-12-05T08:44:00Z'
+updated_date: '2026-12-05T09:24:00Z'
 labels:
   - perf
 dependencies: []
@@ -41,6 +41,8 @@ Teams desktop's open20 (tools/perf/teams_cdp.mjs) found only 18 chats that showe
 - targets.json `chats20`: the 1:1 with OST Test 2, OST group test and the 18 perf chats, by id. Not the 1:1 with OST Test 3, which is Teams' neutral chat and already open before the first. open20 finds each row by its `title-chat-list-item_<id>`; PerfTest chats20 takes `--perf-chats20`. Teams opened 20 of 20, OST 20 of 20.
 - teams_desktop.sh ram20 `FRESH=1` restarts Teams before each pass (90 s to settle), as each OST run is a launch.
 - Measured 2026-12-05: OST 584 MB PSS (n=5, load 0.00-0.08); Teams desktop 1579 MB private working set (n=5 fresh; private bytes 1767-1942 MB; forced at 17.7% CPU). Passes repeated in one long-running Teams session gave 1423-1707 MB, growing.
+
+- Codex review (b64c0bb0), fixed in f82ee994: open20 scrolls the virtualized chat list to each configured id (`__ost.findChatId`) before skipping it; checked live (21 rows rendered at first, 20 of 20 opened).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
