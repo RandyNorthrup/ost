@@ -96,6 +96,25 @@ impl<C: 'static, T: 'static> Op<C, T> {
         )
     }
 
+    /// The same operation, its outcome then read off the call it was
+    /// applied to (in the same turn, wherever the caller found that call).
+    pub fn then_on_call<U: 'static>(
+        self,
+        f: impl FnOnce(&mut C, T) -> Result<U> + Send + 'static,
+    ) -> Op<C, U> {
+        let failed = self.1;
+        Op(
+            Box::pin(async move {
+                let apply = self.0.await;
+                Box::new(move |call: &mut C| match apply(call) {
+                    Applied::Done(r) => Applied::Done(r.and_then(|t| f(call, t))),
+                    Applied::Then(next) => Applied::Then(next.then_on_call(f)),
+                }) as Apply<C, U>
+            }),
+            failed,
+        )
+    }
+
     /// A request that changes nothing on the call afterwards (its order is
     /// what matters: a published state's sequence number).
     pub fn request(request: impl Future<Output = Result<T>> + Send + 'static) -> Self
@@ -247,6 +266,17 @@ mod tests {
         let outer: Op<(i32, i32), i32> = op.map_call(second);
         assert_eq!(outer.run(&mut holder).await.unwrap(), 11);
         assert_eq!(holder, (0, 11));
+        // Its outcome read off the call it was applied to, after every step.
+        let op: Op<i32, i32> = Op::staged(async { Ok(1) }, |c: &mut i32, r: Result<i32>| {
+            *c += r.unwrap();
+            Applied::Then(Op::new(async { Ok(2) }, |c: &mut i32, r: Result<i32>| {
+                *c += r?;
+                Ok(7)
+            }))
+        });
+        let mut m = 0;
+        let read = op.then_on_call(|c: &mut i32, t| Ok((*c, t)));
+        assert_eq!(read.run(&mut m).await.unwrap(), (3, 7));
         // A failed preparation reaches the caller when applied.
         let op: Op<i32, ()> = Op::fail(anyhow::anyhow!("no link"));
         assert!(op.is_failed());
