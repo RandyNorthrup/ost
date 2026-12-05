@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude-q25-rust'
 created_date: '2026-12-05T22:46:00Z'
-updated_date: '2026-12-05T22:50:00Z'
+updated_date: '2026-12-05T23:04:00Z'
 labels:
   - security
 dependencies: []
@@ -50,3 +50,16 @@ Low-severity findings from the Q25 pre-0.5.0 security re-audit in the Rust engin
 10. room remote per-meeting bad-salt budget, session cap, nonzero salt
 Tests per item; build/test on testpc2 (-j 6) or ghbuild.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Items 1-10 from the Q25 audit, 11-13 added by the coordinator (Compose Copilot partials, static token caches, IC3 token links).
+- 4: PublicDns/public_ip moved to src/net.rs with public_https_url; IP literals bypass a resolver, so fetch_anonymous and the redirect policy also check the URL.
+- 5: scope_host compares the host as written to the parsed host, since url::Url drops tabs/newlines, decodes % and converts IDN.
+- 9: users_own_dir in private_files (geteuid, recorded in unsafe-audit.md).
+- 10: per-meeting budget 10 wrong salts (kept only for the current meeting), 8 sessions max, salt 0 never made or accepted.
+- 12: no new test; the tokens now come from oauth::access_token_for (MINTED, cleared by forget_session_tokens).
+- 13: the leave link was already filtered with is_service_link where it was read; the check is now at every IC3-token send site in signaling.rs too.
+- 7: not unit tested (scene graph); reviewed by reading.
+<!-- SECTION:NOTES:END -->

@@ -217,7 +217,13 @@ async fn emoticon_pictures_are_downloaded_once() {
     )
     .await;
     let url = format!("{base}smile/default/30_f.png?v=1");
-    let path = image_file(&url, &dir.0).await.unwrap();
+    // The local server is plain http on loopback, which image_file's own
+    // fetch refuses: the download goes through the plain helper.
+    let http = reqwest::Client::new();
+    let max = REMOTE_IMAGE_MAX_BYTES;
+    let path = image_file_with(&url, &dir.0, fetch_capped(&http, &url, max))
+        .await
+        .unwrap();
     assert!(path.starts_with(dir.0.join("emoticons")));
     // Anything but a name character becomes "_".
     let name = path.file_name().unwrap().to_str().unwrap().to_string();
@@ -241,8 +247,15 @@ async fn emoticon_pictures_are_downloaded_once() {
         std::time::Duration::from_millis(1),
     )
     .await;
+    let gone = format!("{refused}gone.png");
     assert!(
-        image_file(&format!("{refused}gone.png"), &dir.0)
+        image_file_with(&gone, &dir.0, fetch_capped(&http, &gone, max))
+            .await
+            .is_err()
+    );
+    // And image_file itself never fetches from loopback.
+    assert!(
+        image_file(&format!("{base}other.png"), &dir.0)
             .await
             .is_err()
     );

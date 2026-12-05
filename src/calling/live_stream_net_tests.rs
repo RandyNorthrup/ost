@@ -2,6 +2,7 @@
 //! server, and its loopback server.
 
 use super::*;
+use crate::net::public_ip;
 use crate::test_support::{MockServer, Reply};
 use serde_json::json;
 
