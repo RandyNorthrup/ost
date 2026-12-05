@@ -158,16 +158,25 @@ Rectangle {
         }
     }
     // A sent component in a timeline (a chat, a post, its thread): its web
-    // view (about 60 ms to make) is made once the messages around it have
-    // been drawn, with the loading indicator meanwhile, as Teams draws its
-    // frame and loads the component into it. A compose or edit box's is
-    // made at once (its page is asked for its title when it's sent).
+    // view (about 60 ms to make) is made after a frame has drawn the card
+    // on screen, with the loading indicator meanwhile, as Teams loads a
+    // component's frame once it's scrolled into view. So a thread or chat
+    // shows its messages first, and a card above or below the view makes
+    // nothing until it's scrolled to. Once made, it's kept. A compose or
+    // edit box's is made at once (its page is asked for its title when
+    // it's sent).
     readonly property bool inTimeline: mode === "embed" || mode === "message"
     property bool framed: !inTimeline
+    function onScreen() {
+        const w = root.Window.window
+        if (!w || !root.visible) return false
+        const p = root.mapToItem(w.contentItem, 0, 0)
+        return p.y + root.height > 0 && p.y < w.contentItem.height && p.x + root.width > 0 && p.x < w.contentItem.width
+    }
     Connections {
         target: root.Window.window
         enabled: !root.framed
-        function onFrameSwapped() { root.framed = true }
+        function onFrameSwapped() { if (root.onScreen()) root.framed = true }
     }
     // (No window to draw it, as in a card made off screen: at once.)
     Component.onCompleted: if (!root.Window.window) root.framed = true
