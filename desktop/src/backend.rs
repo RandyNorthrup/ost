@@ -5670,7 +5670,9 @@ async fn reoffer_reply(
     reply: anyhow::Result<teams_cli::calling::incoming::ReofferAnswer>,
 ) -> bool {
     let generation = call_generation();
-    let auth = answered_call_auth().await;
+    // The answer is taken by the call whose re-offer waits, at once (a
+    // token refresh for its acknowledgement is awaited only after, and the
+    // acknowledgement goes to that call only).
     let mut guard = call_slot().lock().await;
     let slot = &mut *guard;
     let pending = slot.share_pending.take();
@@ -5678,14 +5680,12 @@ async fn reoffer_reply(
         slot.share_pending = pending;
         return false;
     };
-    // The answer's acknowledgement goes out once the slot is let go.
+    let answered = media_call_id(&call);
+    // The answer's acknowledgement link: acknowledged once the slot is let go.
     let mut ack = None;
     let outcome = match reply {
         Ok(answer) => {
-            ack = answer
-                .ack
-                .as_deref()
-                .map(|link| call.acknowledge_answer_request(&auth, link));
+            ack = answer.ack.clone();
             call.take_reoffer_answer(&answer.sdp)
         }
         Err(e) => {
@@ -5754,10 +5754,19 @@ async fn reoffer_reply(
             });
         }
     }
-    if let Some(ack) = ack
-        && let Err(e) = ack.await
-    {
-        tracing::warn!("re-offer: {}", short_error(&e));
+    if let Some(link) = ack {
+        let auth = answered_call_auth().await;
+        let ack = MediaCall::of(&mut *call_slot().lock().await)
+            .filter(|c| answered.is_some() && media_call_id(c) == answered)
+            .map(|c| c.acknowledge_answer_request(&auth, &link));
+        match ack {
+            Some(ack) => {
+                if let Err(e) = ack.await {
+                    tracing::warn!("re-offer: {}", short_error(&e));
+                }
+            }
+            None => tracing::info!("re-offer: the call changed before its answer was acknowledged"),
+        }
     }
     true
 }
