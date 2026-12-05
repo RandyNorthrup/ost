@@ -7561,7 +7561,7 @@ impl qobject::Backend {
                 .and_then(|c| c.self_mri())
                 .context("Not signed in");
             let client = TeamsClient::new().await;
-            let (target, first_leg) = {
+            let (target, first_leg, consult) = {
                 let mut slot = call_slot().lock().await;
                 let (next, action) = slot.consult_state.step(Event::Merge);
                 if action != Action::SendMerge {
@@ -7588,7 +7588,22 @@ impl qobject::Backend {
                             .get(&first_peer.to_ascii_lowercase())
                             .cloned()
                     });
-                (target, first_leg)
+                // The consult it merges (another may follow if this one
+                // ends while the chat is created).
+                let consult = (
+                    slot.consult_tag.clone(),
+                    slot.consult.as_ref().map(|c| c.call_id().to_string()),
+                );
+                (target, first_leg, consult)
+            };
+            // Still this merge: the same consult call, still merging.
+            let ours = move |slot: &CallSlot| {
+                slot.consult_tag == consult.0
+                    && slot.consult.as_ref().map(|c| c.call_id().to_string()) == consult.1
+                    && matches!(
+                        slot.consult_state,
+                        teams_cli::calling::consult::Consult::Merging { .. }
+                    )
             };
             // The chat and the merge go out without the call slot (the
             // consult stays merging meanwhile).
@@ -7607,13 +7622,14 @@ impl qobject::Backend {
                     // (silent); without it they are invited and ring.
                     replacement: first_leg.clone(),
                 };
-                let merge = call_slot()
-                    .lock()
-                    .await
-                    .consult
-                    .as_ref()
-                    .map(|consult| consult.merge_in_request(&thread, &[person]))
-                    .context("No consult call")?;
+                let merge = {
+                    let slot = call_slot().lock().await;
+                    anyhow::ensure!(ours(&slot), "The consult ended");
+                    slot.consult
+                        .as_ref()
+                        .map(|consult| consult.merge_in_request(&thread, &[person]))
+                        .context("No consult call")?
+                };
                 merge.await?;
                 anyhow::Ok(thread)
             }
@@ -7622,11 +7638,7 @@ impl qobject::Backend {
             // The consult may have ended while the merge was out (its
             // person hung up, and the first call was resumed): the calls
             // stay as they are.
-            let still_merging = slot.consult.is_some()
-                && matches!(
-                    slot.consult_state,
-                    teams_cli::calling::consult::Consult::Merging { .. }
-                );
+            let still_merging = ours(&slot);
             match result {
                 Ok(_) if !still_merging => {
                     tracing::info!("calls merged after the consult ended: nothing changes here");
@@ -7679,6 +7691,9 @@ impl qobject::Backend {
                         this.as_mut()
                             .set_status_text(QString::from(tr("Calls merged")));
                     });
+                }
+                Err(e) if !still_merging => {
+                    tracing::info!("merge after the consult ended: {}", short_error(&e));
                 }
                 Err(e) => {
                     tracing::warn!("merge: {}", short_error(&e));
