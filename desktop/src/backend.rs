@@ -5501,36 +5501,46 @@ async fn offer_capture(
         if call.describes_media() {
             let (capture, frames) = share.take().context("Nothing to share")?;
             call.start_share(capture, frames)?;
-            Some(describe_of(slot))
+            let queue = call.queue().clone();
+            Some((describe_of(slot), queue))
         } else {
             None
         }
     };
-    if let Some(describe) = describe {
+    if let Some((describe, queue)) = describe {
         if let Err(e) = describe_media(describe).await {
-            if let Some(mut call) = MediaCall::of(&mut *call_slot().lock().await) {
+            // The share stops on the call that started it (another may
+            // have taken its place meanwhile).
+            if let Some(mut call) = media_by_queue(&mut *call_slot().lock().await, &queue) {
                 call.stop_share();
             }
             return Err(e);
         }
         return Ok(true);
     }
-    let mut waiting = false;
+    // The call whose capture waits for its answer.
+    let mut waiting = None;
     let offered = media_op(|slot| {
-        let op = MediaCall::of(slot)?.offer_media_op(&auth, Reoffer::Share(true));
+        let mut call = MediaCall::of(slot)?;
+        let op = call.offer_media_op(&auth, Reoffer::Share(true));
         // What the answer starts waits from now: the answer may come
         // before the request's own reply. A re-offer that couldn't be made
         // (another one still waits for its answer) leaves that one's alone.
         if !op.is_failed() {
+            waiting = Some(call.queue().clone());
             slot.share_pending = share.take();
-            waiting = true;
         }
         Some(op)
     })
     .await
     .context("The call has ended")?;
-    if offered.is_err() && waiting {
-        call_slot().lock().await.share_pending = None;
+    if offered.is_err()
+        && let Some(queue) = waiting
+    {
+        let mut slot = call_slot().lock().await;
+        if MediaCall::of(&mut slot).is_some_and(|c| c.queue().same(&queue)) {
+            slot.share_pending = None;
+        }
     }
     offered.map(|()| false)
 }
@@ -12593,10 +12603,11 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
             // share the old leg refused would have (toggle_camera,
             // offer_capture).
             let request = call.describe_media_request(camera, sharing);
+            let queue = call.queue().clone();
             drop(slot);
             if let Err(e) = request.await {
                 tracing::warn!("media descriptions (moved leg): {}", short_error(&e));
-                if let Some(call) = call_slot().lock().await.outgoing.as_mut() {
+                if let Some(call) = outgoing_by_queue(&mut *call_slot().lock().await, &queue) {
                     if camera {
                         let _ = call.set_camera(false, None);
                     }
@@ -22040,7 +22051,9 @@ impl qobject::Backend {
         runtime().spawn(async move {
             /// What follows once the call slot is let go.
             enum Next {
-                Describe(Describe),
+                /// The meeting is told; a failure turns the camera off
+                /// again on that call (its queue).
+                Describe(Describe, OpQueue),
                 Reoffer,
                 Done(anyhow::Result<Option<bool>>),
             }
@@ -22058,8 +22071,9 @@ impl qobject::Backend {
                 if call.describes_media() {
                     // A meeting: the camera starts (or stops), then the
                     // meeting is told.
+                    let queue = call.queue().clone();
                     match either!(&mut call, c => c.set_camera(on, device)) {
-                        Ok(()) => Next::Describe(describe_of(slot)),
+                        Ok(()) => Next::Describe(describe_of(slot), queue),
                         Err(e) => Next::Done(Err(e)),
                     }
                 } else if call.can_reoffer() {
@@ -22072,10 +22086,12 @@ impl qobject::Backend {
                 }
             };
             let result = match next {
-                Next::Describe(describe) => match describe_media(describe).await {
+                Next::Describe(describe, queue) => match describe_media(describe).await {
                     Ok(()) => Ok(Some(on)),
                     Err(e) => {
-                        if on && let Some(mut call) = MediaCall::of(&mut *call_slot().lock().await)
+                        if on
+                            && let Some(mut call) =
+                                media_by_queue(&mut *call_slot().lock().await, &queue)
                         {
                             let _ = either!(&mut call, c => c.set_camera(false, None));
                         }

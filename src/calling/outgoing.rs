@@ -2023,7 +2023,7 @@ impl OutgoingCall {
         correlation: &str,
     ) -> Op<Self, super::content_sharing::Session> {
         use super::content_sharing as cs;
-        let Some(s) = self.joined_content.get(correlation).cloned() else {
+        let Some(s) = self.joined_content.get(correlation) else {
             return Op::fail(anyhow::anyhow!("Not viewing that session"));
         };
         let Some(link) = s.links.take_control.clone() else {
@@ -2035,7 +2035,12 @@ impl OutgoingCall {
         let correlation = correlation.to_string();
         Op::new(request, move |call: &mut Self, reply| {
             let text = reply?;
-            let mut mine = s;
+            // The session as it is now (it may have moved on, or ended,
+            // while the request was out).
+            let mut mine = call
+                .joined_content
+                .remove(&correlation)
+                .context("The presentation ended")?;
             mine.mine = true;
             mine.presenter = call
                 .me
@@ -2049,14 +2054,18 @@ impl OutgoingCall {
                 mine.links.merge(cs::SessionLinks::from(
                     c.get("links").unwrap_or(&serde_json::Value::Null),
                 ));
+                // The reply's state, unless an update that came meanwhile
+                // is newer.
+                let seq = c.get("sequenceNumber").and_then(|n| n.as_u64());
                 if let Some(st) = c
                     .get("sessionState")
                     .and_then(|s| s.as_str())
                     .filter(|s| !s.is_empty())
+                    && seq.is_none_or(|n| n >= mine.sequence)
                 {
                     mine.state = st.to_string();
                 }
-                if let Some(n) = c.get("sequenceNumber").and_then(|n| n.as_u64()) {
+                if let Some(n) = seq {
                     mine.sequence = mine.sequence.max(n);
                 }
             }
@@ -2064,7 +2073,6 @@ impl OutgoingCall {
                 update = mine.links.update_state.is_some(),
                 "content sharing: we present now"
             );
-            call.joined_content.remove(&correlation);
             call.my_content = Some(mine.clone());
             Ok(mine)
         })
