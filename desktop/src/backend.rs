@@ -5559,7 +5559,7 @@ fn spawn_share_watch(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
         // ours disables Share) isn't a reason to end it; one from now on is.
         let peer_held =
             MediaCall::of(&mut *call_slot().lock().await).is_some_and(|c| c.held_by_peer());
-        let mut was_held = call_on_hold(&qt, peer_held).await;
+        let mut was = call_on_hold(&qt, peer_held).await;
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
             let mut slot = call_slot().lock().await;
@@ -5573,9 +5573,12 @@ fn spawn_share_watch(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
             let ended = call.share_ended();
             let peer_held = call.held_by_peer();
             drop(slot);
-            let held = call_on_hold(&qt, peer_held).await;
-            let newly_held = held && !was_held;
-            was_held = held;
+            // Each side's hold on its own: one already on doesn't hide the
+            // other's coming (Codex on #239).
+            let now = call_on_hold(&qt, peer_held).await;
+            let held = now.0 || now.1;
+            let newly_held = (now.0 && !was.0) || (now.1 && !was.1);
+            was = now;
             if gone && !held {
                 return;
             }
@@ -5593,16 +5596,18 @@ fn spawn_share_watch(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
     });
 }
 
-/// The call's hold as the window has it: ours (Hold, a consult, a waiting
-/// call answered) or the other side's (the roster), or `peer_held` (the
-/// other side's last offer). Not the media's held flag, which also means
-/// "Don't use audio" or phone audio in a meeting (Codex on #239).
-async fn call_on_hold(qt: &cxx_qt::CxxQtThread<qobject::Backend>, peer_held: bool) -> bool {
+/// The call's hold as the window has it, (ours, the other side's): ours
+/// is Hold, a consult or a waiting call answered; theirs comes from the
+/// roster, or `peer_held` (their last offer). Not the media's held flag,
+/// which also means "Don't use audio" or phone audio in a meeting (Codex
+/// on #239).
+async fn call_on_hold(qt: &cxx_qt::CxxQtThread<qobject::Backend>, peer_held: bool) -> (bool, bool) {
     let (tx, rx) = tokio::sync::oneshot::channel();
     let _ = qt.queue(move |this| {
-        let _ = tx.send(this.rust().call_held || this.rust().call_held_by_peer);
+        let _ = tx.send((this.rust().call_held, this.rust().call_held_by_peer));
     });
-    peer_held || rx.await.unwrap_or(false)
+    let (ours, theirs) = rx.await.unwrap_or((false, false));
+    (ours, theirs || peer_held)
 }
 
 /// The chat call we're watching without joining (its live roster).
