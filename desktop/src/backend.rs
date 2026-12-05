@@ -6884,6 +6884,22 @@ async fn outgoing_op<T: 'static>(
     .await
 }
 
+/// [`outgoing_op`] only while the placed call is still `call_id`: the next
+/// step of something begun in that meeting (None once it isn't).
+async fn outgoing_op_in<T: 'static>(
+    call_id: &str,
+    prepare: impl FnOnce(&mut OutgoingCall) -> Op<OutgoingCall, T>,
+) -> Option<anyhow::Result<T>> {
+    queued_op(
+        |s| s.outgoing.as_mut(),
+        OutgoingCall::queue,
+        outgoing_by_queue,
+        Placement::Where,
+        |call| (call.call_id() == call_id).then(|| prepare(call)),
+    )
+    .await
+}
+
 /// [`queued_op`] on the answered call.
 async fn active_op<T: 'static>(
     prepare: impl FnOnce(&mut ActiveCall) -> Op<ActiveCall, T>,
@@ -9390,6 +9406,14 @@ static CHANNEL_ACTIVITY: std::sync::Mutex<std::collections::BTreeMap<String, i64
 /// out only while that call goes on (it is read without the call slot, so
 /// asking never waits on a call request in progress).
 static CALL_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// The call shown's generation ([`CALL_GENERATION`]: it changes as a call
+/// ends or a waiting call is taken). A request's result for the window is
+/// shown only while it's still the one the request started in: the call
+/// shown can change while the request is out (TASK-0490).
+fn call_generation() -> u64 {
+    CALL_GENERATION.load(Ordering::SeqCst)
+}
 
 /// The newest profile card asked for (load_profile_card).
 static PROFILE_CARD_GENERATION: AtomicU64 = AtomicU64::new(0);
@@ -19659,6 +19683,7 @@ impl qobject::Backend {
             state_id.to_string(),
         );
         let qt = self.qt_thread();
+        let generation = call_generation();
         runtime().spawn(async move {
             // Sent without the call slot; published states (spotlight, a
             // lowered hand) in the call's queue.
@@ -19681,14 +19706,21 @@ impl qobject::Backend {
             let Some(result) = result else {
                 return;
             };
+            // Shown only in the meeting it was done in.
             if !muted.is_empty() {
-                let _ = qt.queue(move |this| this.show_server_muted(&muted));
+                let _ = qt.queue(move |this| {
+                    if call_generation() == generation {
+                        this.show_server_muted(&muted)
+                    }
+                });
             }
             if let Err(e) = result {
                 tracing::warn!(action, "participant action: {}", short_error(&e));
                 let _ = qt.queue(move |mut this| {
-                    this.as_mut()
-                        .set_status_text(QString::from(short_error(&e).as_str()))
+                    if call_generation() == generation {
+                        this.as_mut()
+                            .set_status_text(QString::from(short_error(&e).as_str()))
+                    }
                 });
             }
         });
@@ -19920,13 +19952,19 @@ impl qobject::Backend {
 
     pub fn mute_all(self: Pin<&mut Self>) {
         let qt = self.qt_thread();
+        let generation = call_generation();
         runtime().spawn(async move {
             let Some(result) = outgoing_request(|call| call.mute_all_request()).await else {
                 return;
             };
             match result {
                 Ok(muted) if !muted.is_empty() => {
-                    let _ = qt.queue(move |this| this.show_server_muted(&muted));
+                    let _ = qt.queue(move |this| {
+                        // Shown only in the meeting it was done in.
+                        if call_generation() == generation {
+                            this.show_server_muted(&muted)
+                        }
+                    });
                 }
                 Ok(_) => {}
                 Err(e) => tracing::warn!("mute all failed: {}", short_error(&e)),
@@ -20349,6 +20387,7 @@ impl qobject::Backend {
         let link = self.call_meeting_link();
         let live_notes = self.rust().call_ai_facilitator_live_notes;
         let qt = self.qt_thread();
+        let generation = call_generation();
         runtime().spawn(async move {
             // Teams' Turn on / Turn off Facilitator: the meeting's
             // Facilitator option first (organizers).
@@ -20383,7 +20422,10 @@ impl qobject::Backend {
                 // Off: Teams takes the Facilitator agent out of the call and
                 // turns its settings off.
                 "facilitatorOff" => {
+                    // Both steps in the same meeting.
+                    let mut asked = String::new();
                     let remove = call_slot().lock().await.outgoing.as_ref().and_then(|call| {
+                        asked = call.call_id().to_string();
                         call.joined_roster()
                             .into_iter()
                             .find(|p| p.id.eq_ignore_ascii_case(teams_cli::calling::meeting_options::FACILITATOR_BOT))
@@ -20394,7 +20436,7 @@ impl qobject::Backend {
                     {
                         tracing::warn!("removing Facilitator: {}", short_error(&e));
                     }
-                    outgoing_op(|call| {
+                    outgoing_op_in(&asked, |call| {
                         call.update_meeting_settings_op(serde_json::json!({
                             "groupCopilotDetails": { "enabled": false, "liveNotesEnabled": false, "speechEnabled": false }
                         }))
@@ -20432,7 +20474,10 @@ impl qobject::Backend {
                 // Teams: "Couldn't lock the meeting" with Try again.
                 let failed = action.clone();
                 let _ = qt.queue(move |this| {
-                    this.meeting_action_failed(QString::from(failed.as_str()))
+                    // Shown in the meeting it was done in only.
+                    if call_generation() == generation {
+                        this.meeting_action_failed(QString::from(failed.as_str()))
+                    }
                 });
             }
         });
@@ -20483,14 +20528,22 @@ impl qobject::Backend {
                 call.event()
             };
             show("sendingLive", "", e);
-            let Some(r) = outgoing_op(|call| call.set_meeting_layout_op(&sources)).await else {
+            let mut asked = String::new();
+            let Some(r) = outgoing_op(|call| {
+                asked = call.call_id().to_string();
+                call.set_meeting_layout_op(&sources)
+            })
+            .await
+            else {
                 return;
             };
+            // Shown for the meeting it was sent in only.
             let Some(e) = call_slot()
                 .lock()
                 .await
                 .outgoing
                 .as_ref()
+                .filter(|c| c.call_id() == asked)
                 .map(|c| c.event())
             else {
                 return;
@@ -20522,6 +20575,9 @@ impl qobject::Backend {
                         .set_call_event_json(QString::from(text.as_str()))
                 });
             };
+            // The meeting it's done in: the later steps (after the
+            // curtain's seconds) go to it, or nowhere.
+            let mut asked = String::new();
             let mut event = None;
             let curtain = queued_op(
                 |s| s.outgoing.as_mut(),
@@ -20536,6 +20592,7 @@ impl qobject::Backend {
                         return None;
                     }
                     event = Some(e);
+                    asked = call.call_id().to_string();
                     Some(call.publish_curtain_op(live))
                 },
             )
@@ -20555,11 +20612,13 @@ impl qobject::Backend {
                 teams_cli::calling::live_event::CURTAIN_SECONDS,
             ))
             .await;
-            let Some(r) = outgoing_op(|call| call.update_live_state_op(live)).await else {
+            let Some(r) = outgoing_op_in(&asked, |call| call.update_live_state_op(live)).await
+            else {
                 return;
             };
             if let Some(id) = curtain.as_deref()
-                && let Some(Err(e)) = outgoing_op(|call| call.remove_own_state_op(id)).await
+                && let Some(Err(e)) =
+                    outgoing_op_in(&asked, |call| call.remove_own_state_op(id)).await
             {
                 tracing::warn!("event curtain removal: {}", short_error(&e));
             }
@@ -20568,6 +20627,7 @@ impl qobject::Backend {
                 .await
                 .outgoing
                 .as_ref()
+                .filter(|c| c.call_id() == asked)
                 .map(|c| c.event())
             else {
                 return;
@@ -21506,6 +21566,7 @@ impl qobject::Backend {
             *n = shown.clone();
         }
         let qt = self.qt_thread();
+        let generation = call_generation();
         runtime().spawn(async move {
             let connecting = {
                 let mut slot = call_slot().lock().await;
@@ -21537,9 +21598,17 @@ impl qobject::Backend {
                 Err(e) => {
                     tracing::warn!("call me: {}", short_error(&e));
                     let mut slot = call_slot().lock().await;
+                    // Shown only in the meeting it was asked in.
+                    if call_generation() != generation {
+                        return;
+                    }
                     let Some(call) = slot.outgoing.as_mut() else { return };
                     let json = phone_json(call, "failed", &shown, &tr("We could not complete the call. The user is unavailable at the moment."));
-                    let _ = qt.queue(move |mut this| this.as_mut().set_call_phone_json(QString::from(json.as_str())));
+                    let _ = qt.queue(move |mut this| {
+                        if call_generation() == generation {
+                            this.as_mut().set_call_phone_json(QString::from(json.as_str()))
+                        }
+                    });
                 }
             }
         });
@@ -22143,6 +22212,7 @@ impl qobject::Backend {
         }
         let device = camera_device();
         let qt = self.qt_thread();
+        let generation = call_generation();
         runtime().spawn(async move {
             /// What follows once the call slot is let go.
             enum Next {
@@ -22203,6 +22273,8 @@ impl qobject::Backend {
                 Next::Done(result) => result,
             };
             let _ = qt.queue(move |mut this| match result {
+                // Shown only for the call it was asked in.
+                _ if call_generation() != generation => {}
                 Ok(Some(c)) => this.as_mut().show_call_camera(c),
                 Ok(None) => {}
                 Err(e) => {
@@ -22273,10 +22345,15 @@ impl qobject::Backend {
         let held = !self.rust().call_held;
         self.as_mut().set_call_held(held);
         let qt = self.qt_thread();
+        let generation = call_generation();
         runtime().spawn(async move {
             if let Err(e) = set_first_held(held).await {
                 tracing::warn!("hold: {}", short_error(&e));
                 let _ = qt.queue(move |mut this| {
+                    // Undone only on the call it was asked in.
+                    if call_generation() != generation {
+                        return;
+                    }
                     this.as_mut().set_call_held(!held);
                     this.as_mut().set_status_text(QString::from(
                         tr("Hold: %1").replace("%1", &short_error(&e)).as_str(),
@@ -39123,8 +39200,15 @@ impl qobject::Backend {
                 }
                 Err(_) => String::new(),
             };
-            // In the call's queue, sent without the call slot.
-            let Some(added) = outgoing_op(|call| call.add_room_op(&mri, &name, code, false)).await
+            // In the call's queue, sent without the call slot; the
+            // meetingRoom then goes to the same meeting.
+            let generation = call_generation();
+            let mut asked = String::new();
+            let Some(added) = outgoing_op(|call| {
+                asked = call.call_id().to_string();
+                call.add_room_op(&mri, &name, code, false)
+            })
+            .await
             else {
                 return;
             };
@@ -39132,13 +39216,22 @@ impl qobject::Backend {
                 tracing::warn!("adding the room: {}", short_error(&e));
                 let text = short_error(&e);
                 let _ = qt.queue(move |mut this| {
-                    this.as_mut()
-                        .room_add_result(false, QString::from(text.as_str()))
+                    if call_generation() == generation {
+                        this.as_mut()
+                            .room_add_result(false, QString::from(text.as_str()))
+                    }
                 });
                 return;
             }
-            if let Some(Err(e)) =
-                outgoing_request(|call| call.publish_meeting_room_request(&mri, &email)).await
+            let meeting_room = call_slot()
+                .lock()
+                .await
+                .outgoing
+                .as_ref()
+                .filter(|call| call.call_id() == asked)
+                .map(|call| call.publish_meeting_room_request(&mri, &email));
+            if let Some(request) = meeting_room
+                && let Err(e) = request.await
             {
                 tracing::warn!("joined in the room: {}", short_error(&e));
             }
