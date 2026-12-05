@@ -6959,6 +6959,9 @@ impl qobject::Backend {
             self.as_mut().rust_mut().presenting.kind = Some(kind);
         }
         let qt = self.qt_thread();
+        // The result is shown only for the call it was asked in (the call
+        // shown may change while the picker or the request is out).
+        let generation = call_generation();
         runtime().spawn(async move {
             let result = if on {
                 offer_screen(kind).await
@@ -6967,7 +6970,11 @@ impl qobject::Backend {
             };
             if let Ok(true) = result {
                 // Sharing in a meeting: it started at once.
-                let _ = qt.queue(|mut this| this.as_mut().set_call_sharing(true));
+                let _ = qt.queue(move |mut this| {
+                    if call_generation() == generation {
+                        this.as_mut().set_call_sharing(true)
+                    }
+                });
                 spawn_share_watch(qt.clone());
             } else if let Err(e) = result.as_ref()
                 && e.is::<ConsentNeeded>()
@@ -6975,17 +6982,26 @@ impl qobject::Backend {
                 // A recording started while the picker was open: ask first.
                 let action = format!("share:{}", share_source_name(kind));
                 let _ = qt.queue(move |mut this| {
-                    this.as_mut()
-                        .recording_consent_asked(QString::from(action.as_str()))
+                    if call_generation() == generation {
+                        this.as_mut()
+                            .recording_consent_asked(QString::from(action.as_str()))
+                    }
                 });
             } else if let Err(e) = result {
                 tracing::warn!("share: {}", short_error(&e));
                 let _ = qt.queue(move |mut this| {
-                    this.as_mut()
-                        .set_status_text(QString::from(tr("Couldn't share your content").as_str()));
+                    if call_generation() == generation {
+                        this.as_mut().set_status_text(QString::from(
+                            tr("Couldn't share your content").as_str(),
+                        ));
+                    }
                 });
             } else if !on {
-                let _ = qt.queue(|mut this| this.as_mut().set_call_sharing(false));
+                let _ = qt.queue(move |mut this| {
+                    if call_generation() == generation {
+                        this.as_mut().set_call_sharing(false)
+                    }
+                });
             }
         });
     }
