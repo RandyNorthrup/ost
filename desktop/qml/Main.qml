@@ -4745,7 +4745,6 @@ Window {
         onConfirmed: {
             const key = rail.keyOf(appUninstall.appId)
             if (rail.current === key) rail.current = "chat"
-            rail.opened = rail.opened.filter(k => k !== key)
             backend.storeRequest("uninstall", "appbar:uninstall", JSON.stringify({ app: appUninstall.appId, thread: "" }))
         }
     }
@@ -4966,7 +4965,6 @@ Window {
                 // opened, and the app leaves the app bar (Teams).
                 onHostEvent: (name, json) => {
                     if (name !== "navigateBack") return
-                    rail.opened = rail.opened.filter(k => k !== "office")
                     rail.current = window.officeFrom || "chat"
                     Qt.callLater(() => { window.officeFile = null })
                 }
