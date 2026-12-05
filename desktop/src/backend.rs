@@ -5039,7 +5039,9 @@ impl<T: 'static> MediaOp<T> {
 
 /// [`queued_op`] on the connected call (answered, else placed): a re-offer
 /// or re-answer in the call's queue, the slot locked only to prepare and
-/// apply it.
+/// apply it. `prepare` finds the call by its queue: [`shown_media`] for
+/// what you asked of it, [`media_by_queue`] for what the call needs
+/// wherever it went (see [`Placement`]).
 async fn media_op<T: 'static>(
     prepare: impl FnOnce(&mut CallSlot, &OpQueue) -> Option<MediaOp<T>>,
 ) -> Option<anyhow::Result<T>> {
@@ -5519,7 +5521,7 @@ async fn offer_capture(
     // The call whose capture waits for its answer.
     let mut waiting = None;
     let offered = media_op(|slot, queue| {
-        let mut call = MediaCall::of(slot).filter(|c| c.queue().same(queue))?;
+        let mut call = shown_media(slot, queue)?;
         let op = call.offer_media_op(&auth, Reoffer::Share(true));
         // What the answer starts waits from now: the answer may come
         // before the request's own reply. A re-offer that couldn't be made
@@ -5551,6 +5553,7 @@ async fn sync_unmixed_audio() {
         |s| s.outgoing.as_mut(),
         OutgoingCall::queue,
         outgoing_by_queue,
+        Placement::Where,
         |call: &mut OutgoingCall| {
             let change = call.unmixed_change()?;
             if call.reoffer_pending() {
@@ -5582,7 +5585,7 @@ async fn stop_screen() -> anyhow::Result<()> {
         return describe_media(describe).await;
     }
     media_op(|slot, queue| {
-        Some(media_by_queue(slot, queue)?.offer_media_op(&auth, Reoffer::Share(false)))
+        Some(shown_media(slot, queue)?.offer_media_op(&auth, Reoffer::Share(false)))
     })
     .await
     .context("The call has ended")?
@@ -6740,22 +6743,31 @@ impl Drop for CallSlotGuard<'_> {
 /// operations keep their order: a resume after its hold, a re-answer after
 /// our re-offer), the slot locked only to prepare it and to apply each
 /// reply, never while it's sent. `find` picks the call out of the slot;
-/// `locate` finds it again by its queue to prepare the operation and for
-/// each reply, wherever it went meanwhile (held for a waiting call and
-/// back, a breakout room's main meeting). None when there is no such call
-/// (or it ended before the operation was prepared, or `prepare` declined);
-/// a call that ends while its request is out drops the reply.
+/// `locate` finds it again by its queue for each reply, wherever it went
+/// meanwhile (held for a waiting call and back, a breakout room's main
+/// meeting). What you asked of a call (`Placement::Where`) is prepared
+/// only while it is still where `find` found it: a resume that waited its
+/// turn doesn't touch a meeting held for a waiting call meanwhile. What
+/// the call itself needs (`Placement::Anywhere`: a re-answer) is prepared
+/// wherever it went. None when there is no such call (or it ended or
+/// moved before the operation was prepared, or `prepare` declined); a call
+/// that ends while its request is out drops the reply.
 async fn queued_op<C: 'static, T: 'static>(
     find: fn(&mut CallSlot) -> Option<&mut C>,
     queue_of: fn(&C) -> &OpQueue,
     locate: for<'a, 'b> fn(&'a mut CallSlot, &'b OpQueue) -> Option<&'a mut C>,
+    placement: Placement,
     prepare: impl FnOnce(&mut C) -> Option<Op<C, T>>,
 ) -> Option<anyhow::Result<T>> {
     let queue = find(&mut *call_slot().lock().await).map(|c| queue_of(c).clone())?;
     let _turn = queue.turn().await;
     let mut op = {
         let mut slot = call_slot().lock().await;
-        prepare(locate(&mut slot, &queue)?)?
+        let call = match placement {
+            Placement::Where => find(&mut slot).filter(|c| queue_of(c).same(&queue))?,
+            Placement::Anywhere => locate(&mut slot, &queue)?,
+        };
+        prepare(call)?
     };
     loop {
         let apply = op.send().await;
@@ -6769,6 +6781,16 @@ async fn queued_op<C: 'static, T: 'static>(
             Applied::Then(next) => op = next,
         }
     }
+}
+
+/// Where a queued operation's call must be when it's prepared
+/// ([`queued_op`], [`media_op`]).
+#[derive(Clone, Copy, PartialEq)]
+enum Placement {
+    /// Still where it was asked of (you asked it of that call there).
+    Where,
+    /// Wherever it went (the call itself needs it: a re-answer).
+    Anywhere,
 }
 
 /// The placed call whose operations go through `queue`, wherever it is
@@ -6813,6 +6835,13 @@ fn active_by_queue<'a>(slot: &'a mut CallSlot, queue: &OpQueue) -> Option<&'a mu
         .filter(|c| c.queue().same(queue))
 }
 
+/// The connected call shown, if its operations go through `queue`: what
+/// you asked of a call (hold, resume, camera, share, invite) is prepared
+/// only while it's still the call shown ([`Placement::Where`]).
+fn shown_media<'a>(slot: &'a mut CallSlot, queue: &OpQueue) -> Option<MediaCall<'a>> {
+    MediaCall::of(slot).filter(|c| c.queue().same(queue))
+}
+
 /// The connected call (answered or placed) whose operations go through
 /// `queue`, wherever it is now.
 fn media_by_queue<'a>(slot: &'a mut CallSlot, queue: &OpQueue) -> Option<MediaCall<'a>> {
@@ -6849,6 +6878,7 @@ async fn outgoing_op<T: 'static>(
         |s| s.outgoing.as_mut(),
         OutgoingCall::queue,
         outgoing_by_queue,
+        Placement::Where,
         |call| Some(prepare(call)),
     )
     .await
@@ -6862,6 +6892,7 @@ async fn active_op<T: 'static>(
         |s| s.active.as_mut(),
         ActiveCall::queue,
         active_by_queue,
+        Placement::Where,
         |call| Some(prepare(call)),
     )
     .await
@@ -7482,7 +7513,7 @@ enum Placement {
 async fn set_first_held(held: bool) -> anyhow::Result<()> {
     let auth = answered_call_auth().await;
     media_op(|slot, queue| {
-        Some(match media_by_queue(slot, queue)? {
+        Some(match shown_media(slot, queue)? {
             MediaCall::Answered(call) => MediaOp::Answered(match loaded_auth(&auth) {
                 Ok(auth) => call.hold_op(auth, held),
                 Err(e) => Op::fail(e),
@@ -11996,8 +12027,8 @@ async fn localize_message(client: &TeamsClient, m: &mut api::messages::MessageVi
 /// A roster update can say the lobby changed while the join is still
 /// finishing (the organizer's first updates carry the lobby count before
 /// the call is ours): then ask once the call is in place.
-/// Lobby polls asked, and the latest whose list is shown (or that a roster
-/// update made old): [`refresh_lobby`].
+/// Lobby polls asked, and the latest that is shown or old (a roster update
+/// makes every poll asked so far old): [`refresh_lobby`].
 static LOBBY_POLLS_ASKED: AtomicU64 = AtomicU64::new(0);
 static LOBBY_POLLS_SHOWN: AtomicU64 = AtomicU64::new(0);
 
@@ -12033,7 +12064,7 @@ async fn refresh_lobby(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
                 let (n, call) = asked;
                 let current = this.rust().call_ids.placed.as_ref().map(|p| p.0.as_str());
                 if current != Some(call.as_str())
-                    || LOBBY_POLLS_SHOWN.fetch_max(n, Ordering::SeqCst) > n
+                    || LOBBY_POLLS_SHOWN.fetch_max(n, Ordering::SeqCst) >= n
                 {
                     return;
                 }
@@ -20245,15 +20276,29 @@ impl qobject::Backend {
         let action = action.to_string();
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            // The consent as the call that published it now stands.
-            let result = outgoing_op(|call| call.publish_recording_consent_op(agree))
-                .await
-                .unwrap_or_else(|| Err(anyhow::anyhow!("No call")));
+            // The consent as the call that published it now stands; the
+            // window shows it (and does what was asked) only while that
+            // call is still the one shown (a waiting call may have been
+            // taken meanwhile).
+            let mut asked = String::new();
+            let result = outgoing_op(|call| {
+                asked = call.call_id().to_string();
+                call.publish_recording_consent_op(agree)
+            })
+            .await
+            .unwrap_or_else(|| Err(anyhow::anyhow!("No call")));
+            let shown = move |this: &Pin<&mut qobject::Backend>| {
+                this.rust().call_ids.placed.as_ref().map(|p| p.0.as_str()) == Some(asked.as_str())
+            };
             let state = match result {
                 Ok(state) => state,
                 Err(e) => {
                     tracing::warn!("recording consent: {}", short_error(&e));
-                    let _ = qt.queue(move |mut this| this.as_mut().recording_consent_failed(agree));
+                    let _ = qt.queue(move |mut this| {
+                        if shown(&this) {
+                            this.as_mut().recording_consent_failed(agree)
+                        }
+                    });
                     return;
                 }
             };
@@ -20261,6 +20306,10 @@ impl qobject::Backend {
             // holds its mute asks the meeting (its unmute link), which it
             // grants once we've agreed (measured 2026-12-03).
             let _ = qt.queue(move |mut this| {
+                if !shown(&this) {
+                    tracing::info!("recording consent: the call shown changed; nothing more done");
+                    return;
+                }
                 this.as_mut().show_recording_consent(state);
                 if !agree {
                     return;
@@ -20463,6 +20512,7 @@ impl qobject::Backend {
                 |s| s.outgoing.as_mut(),
                 OutgoingCall::queue,
                 outgoing_by_queue,
+                Placement::Where,
                 |call: &mut OutgoingCall| {
                     let e = call.event();
                     // Teams: no-op once live, ended or already changing.
@@ -22130,7 +22180,7 @@ impl qobject::Backend {
                 },
                 // In the call's queue, sent without the slot.
                 Next::Reoffer => media_op(|slot, queue| {
-                    Some(media_by_queue(slot, queue)?.offer_media_op(&auth, Reoffer::Camera(on)))
+                    Some(shown_media(slot, queue)?.offer_media_op(&auth, Reoffer::Camera(on)))
                 })
                 .await
                 .unwrap_or_else(|| Err(anyhow::anyhow!("The call has ended")))
@@ -23117,7 +23167,7 @@ impl qobject::Backend {
                         ended = true;
                         return None;
                     }
-                    Some(match media_by_queue(slot, queue)? {
+                    Some(match shown_media(slot, queue)? {
                         MediaCall::Answered(call) => MediaOp::Answered(match loaded_auth(&auth) {
                             Ok(auth) => call.invite_people_op(auth, &thread, people),
                             Err(e) => Op::fail(e),
@@ -23279,7 +23329,7 @@ impl qobject::Backend {
             let mut lobby = std::mem::take(&mut self.as_mut().rust_mut().lobby_people);
             if teams_cli::calling::roster::apply_lobby(&mut lobby, &delta) {
                 tracing::info!(waiting = lobby.len(), "lobby from the roster");
-                // Lobby polls asked before this are older than it.
+                // Lobby polls asked so far (still out or not) are older than it.
                 LOBBY_POLLS_SHOWN
                     .fetch_max(LOBBY_POLLS_ASKED.load(Ordering::SeqCst), Ordering::SeqCst);
             }
