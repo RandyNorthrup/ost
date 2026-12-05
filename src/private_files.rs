@@ -57,6 +57,19 @@ pub fn private_dir(dir: &Path) -> io::Result<PathBuf> {
     Ok(dir)
 }
 
+/// Whether `dir` is a real folder (not a link) of this user's that no one
+/// else can write to (no group or other write bit): a place where nobody
+/// else can put or replace a socket or file.
+#[cfg(unix)]
+pub fn users_own_dir(dir: &Path) -> bool {
+    let Ok(m) = fs::symlink_metadata(dir) else {
+        return false;
+    };
+    // SAFETY: geteuid has no preconditions and can't fail.
+    let me = unsafe { libc::geteuid() };
+    m.is_dir() && m.uid() == me && m.permissions().mode() & 0o022 == 0
+}
+
 /// A new file `name` in `dir` (one of ours from an earlier run is replaced),
 /// created with `create_new` and mode 0600, so it is never one that was
 /// there before.

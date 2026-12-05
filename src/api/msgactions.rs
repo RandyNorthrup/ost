@@ -825,21 +825,10 @@ pub async fn report_meeting(
     Ok(())
 }
 
-/// An AAD token for CSA (the chat service aggregator's resource), cached
-/// for 45 minutes.
+/// An AAD token for CSA (the chat service aggregator's resource), from the
+/// sign-in's own token cache (cleared when signing out).
 async fn csa_token() -> Result<String> {
-    use std::sync::Mutex;
-    use std::time::{Duration, Instant};
-    static CACHE: Mutex<Option<(String, Instant)>> = Mutex::new(None);
-    if let Some((t, at)) = CACHE.lock().unwrap().as_ref()
-        && at.elapsed() < Duration::from_secs(45 * 60)
-    {
-        return Ok(t.clone());
-    }
-    let t = crate::auth::oauth::access_token_for("https://chatsvcagg.teams.microsoft.com/.default")
-        .await?;
-    *CACHE.lock().unwrap() = Some((t.clone(), Instant::now()));
-    Ok(t)
+    crate::auth::oauth::access_token_for("https://chatsvcagg.teams.microsoft.com/.default").await
 }
 
 /// One message's on-demand translation (CSA's reply item).

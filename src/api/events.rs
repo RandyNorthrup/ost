@@ -1570,11 +1570,11 @@ pub async fn templates(client: &TeamsClient) -> Result<Value> {
         json!({
             "id": t.get("id").cloned().unwrap_or_default(),
             "name": t.get("name").cloned().unwrap_or_default(),
-            "description": t.get("description").cloned().unwrap_or_default(),
+            "description": safe_html(t.get("description")),
             "promo": promo_url(&ams, d.pointer("/theme/promoImage").and_then(Value::as_str).unwrap_or_default()),
             "data": {
                 "title": d.get("title").cloned().unwrap_or_default(),
-                "description": d.get("description").cloned().unwrap_or_default(),
+                "description": safe_html(d.get("description")),
                 "type": d.get("eventType").cloned().unwrap_or_default(),
                 "access": d.pointer("/access/accessType").cloned().unwrap_or_default(),
                 "inviteOnly": d.pointer("/access/inviteOnly").cloned().unwrap_or_default(),

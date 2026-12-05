@@ -82,8 +82,29 @@ pub fn request_open_link(link: String) {
 /// for the default profile. Inside Flatpak, in the app's own runtime
 /// folder, the one every instance of the app shares.
 pub fn instance_socket_for(profile: &str) -> Option<std::path::PathBuf> {
-    let mut dir = std::path::PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?);
-    if let Some(id) = std::env::var_os("FLATPAK_ID").filter(|i| !i.is_empty()) {
+    let runtime = std::path::PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?);
+    instance_socket_in(&runtime, std::env::var_os("FLATPAK_ID"), profile)
+}
+
+/// [`instance_socket_for`] in runtime folder `runtime`: only when that is
+/// a real folder of this user's that no one else can write to, so nobody
+/// else can put a socket of theirs where another launch hands its links.
+fn instance_socket_in(
+    runtime: &std::path::Path,
+    flatpak_id: Option<std::ffi::OsString>,
+    profile: &str,
+) -> Option<std::path::PathBuf> {
+    if !teams_cli::private_files::users_own_dir(runtime) {
+        static WARNED: std::sync::Once = std::sync::Once::new();
+        WARNED.call_once(|| {
+            tracing::warn!(
+                "the runtime folder isn't this user's own or others can write to it: no single-instance socket"
+            )
+        });
+        return None;
+    }
+    let mut dir = runtime.to_path_buf();
+    if let Some(id) = flatpak_id.filter(|i| !i.is_empty()) {
         dir = dir.join("app").join(id);
     }
     Some(if profile.is_empty() {
@@ -91,6 +112,45 @@ pub fn instance_socket_for(profile: &str) -> Option<std::path::PathBuf> {
     } else {
         dir.join(format!("ost-desktop-{profile}.sock"))
     })
+}
+
+#[cfg(test)]
+mod instance_socket_tests {
+    use super::instance_socket_in;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// The socket goes only in a runtime folder that is the user's own and
+    /// not writable by others: not a shared folder, a link or a file.
+    #[test]
+    fn the_socket_needs_the_users_own_runtime_folder() {
+        let base = std::env::temp_dir().join(format!("ost-instance-socket-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let run = base.join("run");
+        std::fs::create_dir_all(&run).unwrap();
+        std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(
+            instance_socket_in(&run, None, ""),
+            Some(run.join("ost-desktop.sock"))
+        );
+        assert_eq!(
+            instance_socket_in(&run, Some("io.github.ost".into()), "test2"),
+            Some(run.join("app/io.github.ost/ost-desktop-test2.sock"))
+        );
+        for mode in [0o777, 0o775, 0o757, 0o1777] {
+            std::fs::set_permissions(&run, std::fs::Permissions::from_mode(mode)).unwrap();
+            assert_eq!(instance_socket_in(&run, None, ""), None, "{mode:o}");
+        }
+        std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let link = base.join("link");
+        std::os::unix::fs::symlink(&run, &link).unwrap();
+        assert_eq!(instance_socket_in(&link, None, ""), None);
+        let file = base.join("file");
+        std::fs::write(&file, "").unwrap();
+        assert_eq!(instance_socket_in(&file, None, ""), None);
+        assert_eq!(instance_socket_in(&base.join("missing"), None, ""), None);
+        assert_eq!(instance_socket_in(std::path::Path::new(""), None, ""), None);
+        std::fs::remove_dir_all(&base).unwrap();
+    }
 }
 
 /// A running profile's instance socket (main.rs's), if one answers.
@@ -11315,11 +11375,13 @@ fn new_feedback_dir() -> std::path::PathBuf {
 fn save_feedback_details(dir: &std::path::Path, text: &str) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
+    // Never through a symlink already in its place.
     let mut f = std::fs::OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(true)
         .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
         .open(dir.join(teams_cli::feedback::DETAILS_FILE))?;
     f.write_all(text.as_bytes())
 }
@@ -14501,6 +14563,75 @@ async fn resume_roster(qt: &cxx_qt::CxxQtThread<qobject::Backend>, call: &outgoi
     });
 }
 
+/// What the meeting's mute in a rosterUpdate does to our own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MeetingMuteTurn {
+    /// The meeting muted us while we were unmuted: the mic closes.
+    Mute,
+    /// The meeting let the unmute we asked for: the mic opens.
+    Unmute,
+    /// The meeting let us, but recording consent is now required: the
+    /// unmute we asked for is dropped and the mic stays closed.
+    DropPending,
+    Nothing,
+}
+
+fn meeting_mute_turn(
+    server_muted: bool,
+    muted: bool,
+    unmute_pending: bool,
+    consent_required: bool,
+) -> MeetingMuteTurn {
+    if server_muted {
+        if muted {
+            MeetingMuteTurn::Nothing
+        } else {
+            MeetingMuteTurn::Mute
+        }
+    } else if !unmute_pending {
+        MeetingMuteTurn::Nothing
+    } else if consent_required {
+        MeetingMuteTurn::DropPending
+    } else {
+        MeetingMuteTurn::Unmute
+    }
+}
+
+#[cfg(test)]
+mod meeting_mute_turn_tests {
+    use super::{MeetingMuteTurn, meeting_mute_turn};
+
+    /// The meeting lifting its mute opens the mic only for an unmute we
+    /// asked for, and never while recording consent is required.
+    #[test]
+    fn a_lifted_mute_never_skips_recording_consent() {
+        assert_eq!(
+            meeting_mute_turn(false, true, true, false),
+            MeetingMuteTurn::Unmute
+        );
+        assert_eq!(
+            meeting_mute_turn(false, true, true, true),
+            MeetingMuteTurn::DropPending
+        );
+        assert_eq!(
+            meeting_mute_turn(false, true, false, false),
+            MeetingMuteTurn::Nothing
+        );
+        assert_eq!(
+            meeting_mute_turn(true, false, false, false),
+            MeetingMuteTurn::Mute
+        );
+        assert_eq!(
+            meeting_mute_turn(true, false, false, true),
+            MeetingMuteTurn::Mute
+        );
+        assert_eq!(
+            meeting_mute_turn(true, true, true, false),
+            MeetingMuteTurn::Nothing
+        );
+    }
+}
+
 /// Our endpoint muted (or unmuted) by the meeting, from a rosterUpdate.
 /// One that comes while we are still joining (no call in the slot yet,
 /// such as the service muting us as we join after Mute all) is kept and
@@ -14544,14 +14675,22 @@ async fn own_server_mute(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str)
             let n = this.rust().call_muted_remotely + 1;
             this.as_mut().set_call_muted_remotely(n);
         }
-        if server_muted && !this.rust().call_muted {
+        let turn = meeting_mute_turn(
+            server_muted,
+            this.rust().call_muted,
+            this.rust().unmute_pending,
+            this.rust().call_recording_consent_required,
+        );
+        if turn == MeetingMuteTurn::Mute {
             this.as_mut().set_call_muted(true);
             runtime().spawn(async {
                 if let Some(call) = call_slot().lock().await.outgoing.as_ref() {
                     call.set_muted(true);
                 }
             });
-        } else if !server_muted && this.rust().unmute_pending {
+        } else if turn == MeetingMuteTurn::DropPending {
+            this.as_mut().rust_mut().unmute_pending = false;
+        } else if turn == MeetingMuteTurn::Unmute {
             this.as_mut().rust_mut().unmute_pending = false;
             this.as_mut().set_call_muted(false);
             // Then our own endpoint state says unmuted too.
@@ -15080,10 +15219,24 @@ async fn suggest_names(client: &TeamsClient, reply: &serde_json::Value) -> api::
 
 /// Keep inline images in a private cache (~/.cache/ost/images, 0700/0600)
 /// so they are fetched once.
+/// Whether `id` can name a file in the image cache: letters, digits, '-'
+/// and '_' only. The ids come from services (search suggestions pass them
+/// through as they arrive), so anything else could reach a path outside
+/// the cache folder.
+pub(crate) fn image_cache_id_ok(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
 async fn cached_image(
     client: &TeamsClient,
     img: &api::messages::InlineImage,
 ) -> anyhow::Result<std::path::PathBuf> {
+    if !image_cache_id_ok(&img.id) {
+        anyhow::bail!("Not a picture id");
+    }
     let base = std::env::var_os("XDG_CACHE_HOME")
         .map(std::path::PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache")))
@@ -15120,6 +15273,34 @@ async fn cached_image(
     std::fs::write(&part, &bytes)?;
     std::fs::rename(&part, &path)?;
     Ok(path)
+}
+
+#[cfg(test)]
+mod image_cache_id_tests {
+    use super::image_cache_id_ok;
+
+    /// Plain ids name a cache file; anything that could leave the folder,
+    /// or name no file at all, is refused.
+    #[test]
+    fn only_plain_ids_name_cache_files() {
+        assert!(image_cache_id_ok("0-weu-d1-0123abcdef"));
+        assert!(image_cache_id_ok("abc_DEF-123-thumb"));
+        for bad in [
+            "",
+            "..",
+            "../x",
+            "a/b",
+            "a\\b",
+            "/etc/passwd",
+            "a.b",
+            "a b",
+            "a?b",
+            "a%2fb",
+            "\u{e9}",
+        ] {
+            assert!(!image_cache_id_ok(bad), "{bad:?}");
+        }
+    }
 }
 
 /// Where drafts are kept: the account's drafts.json (`state_file`,
@@ -16004,7 +16185,9 @@ fn collect_support_files_now() {
         let desktop = xdg_user_dir("DESKTOP").unwrap_or_else(|| home.join("Desktop"));
         let stamp = teams_cli::clock::format(&teams_cli::clock::local_now(), "%Y %m %d %H %M %S");
         let dir = desktop.join(format!("OST Support Logs {stamp}"));
-        std::fs::create_dir_all(&dir)?;
+        // The Desktop as it is; the logs' own folder owner-only.
+        std::fs::create_dir_all(&desktop)?;
+        teams_cli::private_fs::create_private_dir(&dir)?;
         // The logs are copied masked line by line (feedback::mask_line), as
         // a feedback report's log is (review M-07.4).
         teams_cli::feedback::copy_masked(&crate::log_path(), &dir.join("ost-desktop.log"))?;

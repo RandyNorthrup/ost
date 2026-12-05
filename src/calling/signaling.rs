@@ -142,6 +142,7 @@ pub async fn create_conversation(
     epconv_url: &str,
     params: &ConversationCallParams<'_>,
 ) -> Result<ConversationCreated> {
+    ensure_service_link(epconv_url, "Conversation service")?;
     let tc = |path: &str| trouter_callback(params.trouter_surl, params.endpoint_id, path);
     let cause_id = &params.message_id[..8.min(params.message_id.len())];
 
@@ -1411,6 +1412,7 @@ async fn join_conversation_with(
     opts: &CreateOptions<'_>,
     meeting_data: Option<&serde_json::Value>,
 ) -> Result<(String, Option<String>, serde_json::Value)> {
+    ensure_service_link(epconv_url, "Conversation service")?;
     let tc = |path: &str| trouter_callback(params.trouter_surl, params.endpoint_id, path);
     let mut payload = serde_json::json!({
         "conversationRequest": {
@@ -1568,13 +1570,20 @@ pub async fn resolve_meeting_code(
         .and_then(|s| s.as_str())
         .unwrap_or_default()
         .to_string();
+    // The leave link gets the IC3 token: checked here too, as every link
+    // the token goes to is, not only where the answer is read.
     if let Some(leave) = leave {
-        let _ = http
-            .delete(&leave)
-            .headers(super::consumer::auth_headers(params.ic3_token))
-            .header("x-microsoft-skype-client", SKYPE_CLIENT_HEADER)
-            .send()
-            .await;
+        match ensure_service_link(&leave, "Meeting code leave link") {
+            Ok(()) => {
+                let _ = http
+                    .delete(&leave)
+                    .headers(super::consumer::auth_headers(params.ic3_token))
+                    .header("x-microsoft-skype-client", SKYPE_CLIENT_HEADER)
+                    .send()
+                    .await;
+            }
+            Err(e) => tracing::warn!("{e:#}"),
+        }
     }
     Ok((thread, organizer, tenant, subject))
 }
@@ -1834,6 +1843,10 @@ async fn create_call_with(
             epconv_url
         }
     );
+    if let Err(e) = ensure_service_link(&target_url, "Call target") {
+        leave_joined_conversation().await;
+        return Err(e);
+    }
 
     let resp = http
         .post(&target_url)
@@ -1933,6 +1946,7 @@ pub async fn invite_user(
     callee_mri: &str,
     include_video: bool,
 ) -> Result<()> {
+    ensure_service_link(conversation_controller, "Conversation controller")?;
     let tc = |path: &str| trouter_callback(params.trouter_surl, params.endpoint_id, path);
 
     // Derive /add URL from conversation controller
@@ -2044,6 +2058,7 @@ pub async fn subscribe_conversation(
     conversation_url: &str,
     params: &ConversationCallParams<'_>,
 ) -> Result<String> {
+    ensure_service_link(conversation_url, "Call to watch")?;
     let tc = |path: &str| trouter_callback(params.trouter_surl, params.endpoint_id, path);
     let payload = serde_json::json!({
         "conversationRequest": {

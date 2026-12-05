@@ -4689,6 +4689,11 @@ impl qobject::Backend {
             tracing::info!(required, ?state, "recording consent");
             self.as_mut().set_call_recording_consent_required(required);
         }
+        if required {
+            // An unmute asked while the meeting muted us waits for the
+            // meeting to let it; consent now comes first, so it goes.
+            self.as_mut().rust_mut().unmute_pending = false;
+        }
         if required && !was {
             if self.rust().call_camera_on {
                 self.as_mut().toggle_camera();
@@ -6758,7 +6763,10 @@ impl qobject::Backend {
             drop(slot);
             let _ = qt.queue(move |mut this| {
                 if ask {
-                    this.as_mut().rust_mut().unmute_pending = true;
+                    // Not if consent became required meanwhile.
+                    if !this.rust().call_recording_consent_required {
+                        this.as_mut().rust_mut().unmute_pending = true;
+                    }
                 } else {
                     this.as_mut().set_call_muted(muted);
                 }
@@ -9335,6 +9343,9 @@ impl qobject::Backend {
                 for g in groups.iter_mut().filter(|g| g["id"] == "IMAGES") {
                     for it in g["items"].as_array_mut().into_iter().flatten() {
                         let id = it["ams"].as_str().unwrap_or_default().to_string();
+                        if !image_cache_id_ok(&id) {
+                            continue;
+                        }
                         let img = api::messages::InlineImage {
                             url: format!("{ams}/v1/objects/{id}/views/imgo"),
                             id,
@@ -9434,7 +9445,7 @@ impl qobject::Backend {
                     for g in v["groups"].as_array_mut().into_iter().flatten() {
                         for it in g["items"].as_array_mut().into_iter().flatten() {
                             let id = it["ams"].as_str().unwrap_or_default().to_string();
-                            if id.is_empty() {
+                            if !image_cache_id_ok(&id) {
                                 continue;
                             }
                             let img = api::messages::InlineImage {

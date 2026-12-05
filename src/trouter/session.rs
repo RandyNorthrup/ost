@@ -207,7 +207,9 @@ pub async fn get_session_id(
     if !status.is_success() {
         anyhow::bail!("Socket.io session request failed: {} — {}", status, text);
     }
-    tracing::debug!("Session response: {}", text);
+    // Its first field is the session id, the socket's credential: only the
+    // reply's length is logged.
+    tracing::debug!("Session response: {} bytes", text.len());
 
     // Format: "{session_id}:180:180:websocket,xhr-polling"
     let session_id = text

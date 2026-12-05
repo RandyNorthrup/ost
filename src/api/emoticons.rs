@@ -571,14 +571,32 @@ async fn fetch_limited(
             fetch_anonymous(url, max).await
         }
     };
+    picture_within(timeout, fetch).await
+}
+
+/// `fetch`, given up after `timeout`.
+async fn picture_within(
+    timeout: std::time::Duration,
+    fetch: impl std::future::Future<Output = Result<Vec<u8>>>,
+) -> Result<Vec<u8>> {
     tokio::time::timeout(timeout, fetch)
         .await
         .map_err(|_| anyhow::anyhow!("The picture took too long"))?
 }
 
-/// A third-party picture's bytes, with no credentials, up to `max`.
+/// A third-party picture's bytes, with no credentials, up to `max`: only
+/// from a public https address.
 async fn fetch_anonymous(url: &str, max: usize) -> Result<Vec<u8>> {
-    let resp = anonymous_client()
+    anyhow::ensure!(
+        url::Url::parse(url).is_ok_and(|u| crate::net::public_https_url(&u)),
+        "Not a public https address"
+    );
+    fetch_capped(&anonymous_client()?, url, max).await
+}
+
+/// `url`'s body through `http`, up to `max`.
+async fn fetch_capped(http: &reqwest::Client, url: &str, max: usize) -> Result<Vec<u8>> {
+    let resp = http
         .get(url)
         .header(reqwest::header::USER_AGENT, "Mozilla/5.0")
         .send()
@@ -587,29 +605,33 @@ async fn fetch_anonymous(url: &str, max: usize) -> Result<Vec<u8>> {
     crate::net::read_capped(resp, max).await
 }
 
-/// A client for third-party pictures: no cookies or credentials, and no
+/// A client for third-party pictures: no cookies or credentials, TLS 1.2
+/// or later, public addresses only (also after a redirect), and no
 /// redirect to plain http. One for the process, so its connections are
 /// kept (TASK-0458).
-fn anonymous_client() -> reqwest::Client {
-    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+fn anonymous_client() -> Result<reqwest::Client> {
+    static CLIENT: std::sync::OnceLock<Option<reqwest::Client>> = std::sync::OnceLock::new();
     CLIENT
         .get_or_init(|| {
             reqwest::Client::builder()
+                .tls_version_min(reqwest::tls::Version::TLS_1_2)
+                .dns_resolver(std::sync::Arc::new(crate::net::PublicDns))
                 .connect_timeout(crate::auth::token_hosts::CONNECT_TIMEOUT)
                 .read_timeout(crate::auth::token_hosts::READ_TIMEOUT)
                 .redirect(reqwest::redirect::Policy::custom(|a| {
                     if a.previous().len() >= 10 {
                         a.error("too many redirects")
-                    } else if a.url().scheme() == "https" {
+                    } else if crate::net::public_https_url(a.url()) {
                         a.follow()
                     } else {
                         a.stop()
                     }
                 }))
                 .build()
-                .unwrap_or_else(|_| reqwest::Client::new())
+                .ok()
         })
         .clone()
+        .context("No client for pictures")
 }
 
 /// An emoticon image on disk, downloading it the first time.
@@ -729,8 +751,8 @@ mod tests {
     }
 
     /// Card pictures stop at the byte cap and the time limit, against a
-    /// local server (plain http is refused by the function itself, so the
-    /// fetch helper is driven directly).
+    /// local server (plain http and loopback are refused by the functions
+    /// themselves, so the fetch helpers are driven directly).
     #[tokio::test]
     async fn remote_pictures_are_capped_and_timed() {
         use crate::net::mock::{chunk, serve};
@@ -742,7 +764,8 @@ mod tests {
             ms,
         )
         .await;
-        let e = fetch_anonymous(&url, 1024 * 1024).await.unwrap_err();
+        let http = reqwest::Client::new();
+        let e = fetch_capped(&http, &url, 1024 * 1024).await.unwrap_err();
         assert!(e.to_string().contains("larger than"), "{e}");
         // A server that trickles its body forever is cut off by the timeout.
         let url = serve(
@@ -752,11 +775,9 @@ mod tests {
         )
         .await;
         let started = std::time::Instant::now();
-        let e = fetch_limited(
-            &url,
-            None,
-            REMOTE_IMAGE_MAX_BYTES,
+        let e = picture_within(
             std::time::Duration::from_millis(300),
+            fetch_capped(&http, &url, REMOTE_IMAGE_MAX_BYTES),
         )
         .await
         .unwrap_err();
@@ -765,6 +786,31 @@ mod tests {
         // Plain http never goes out.
         let dir = std::env::temp_dir().join(format!("ost-card-{}", std::process::id()));
         assert!(remote_image_file(&url, &dir, None, false).await.is_err());
+    }
+
+    /// A third-party picture is never fetched from loopback or a private
+    /// address, named by address or by a name that resolves only to one:
+    /// nothing reaches the local server.
+    #[tokio::test]
+    async fn card_pictures_skip_private_addresses() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (hit_tx, mut hit) = tokio::sync::mpsc::unbounded_channel::<()>();
+        tokio::spawn(async move {
+            while let Ok((_s, _)) = listener.accept().await {
+                let _ = hit_tx.send(());
+            }
+        });
+        for u in [
+            format!("https://127.0.0.1:{port}/a.png"),
+            format!("https://localhost:{port}/a.png"),
+            format!("https://[::1]:{port}/a.png"),
+            "https://10.0.0.1/a.png".to_string(),
+            "https://169.254.169.254/a.png".to_string(),
+        ] {
+            assert!(fetch_anonymous(&u, 1024).await.is_err(), "{u}");
+        }
+        assert!(hit.try_recv().is_err(), "a private address was contacted");
     }
 
     #[test]

@@ -1286,7 +1286,7 @@ pub async fn preview(client: &TeamsClient, item: &DriveItem) -> Result<Preview> 
         item.kind.to_ascii_lowercase()
     };
     let path = dir.join(format!("{}.{ext}", check_id(&item.id)?));
-    super::disk_cache::stream_to_path(&mut resp, &path)
+    super::disk_cache::stream_to_private(&mut resp, &path)
         .await
         .context("Preview")?;
     Ok(Preview {
@@ -1685,7 +1685,7 @@ pub async fn local_copy_if(
         .graph_get(&format!("{}/content", item_path(&item.drive_id, &item.id)?))
         .await?;
     let path = dir.join(name);
-    super::disk_cache::stream_to_path(&mut resp, &path)
+    super::disk_cache::stream_to_private(&mut resp, &path)
         .await
         .context("Download")?;
     Ok(path)

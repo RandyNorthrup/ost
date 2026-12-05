@@ -1506,6 +1506,12 @@ async fn previews_by_kind_through_graph() {
         "{path}"
     );
     assert_eq!(std::fs::read(&path).unwrap(), b"%PDF-1.7");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600, "{mode:o}");
+    }
     std::fs::remove_file(&path).unwrap();
     // A picture: as it is, by its own extension.
     let img_id = unique_id();
@@ -1546,6 +1552,13 @@ async fn open_in_app_saves_a_copy_in_the_cache() {
         path.display()
     );
     assert_eq!(std::fs::read(&path).unwrap(), b"DOCX");
+    // Only you can read it.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600, "{mode:o}");
+    }
     // Replaced each time.
     let again = local_copy(&client, &it).await.unwrap();
     assert_eq!(again, path);

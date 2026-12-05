@@ -21,6 +21,8 @@
 
 use serde_json::Value;
 
+use crate::net::PublicDns;
+
 /// One stream of the composition bot (Teams' `StreamDetail`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -523,78 +525,13 @@ fn site_host(url: &str) -> Option<String> {
 /// weigh; a segment is a few seconds of media, well under it.
 pub const MAX_UPSTREAM_BYTES: usize = 32 * 1024 * 1024;
 
-/// Whether an address is on the public internet: not loopback, private,
-/// link-local, carrier-grade NAT, multicast, documentation or reserved.
-fn public_ip(ip: std::net::IpAddr) -> bool {
-    use std::net::IpAddr;
-    match ip {
-        IpAddr::V4(a) => {
-            let [b0, b1, ..] = a.octets();
-            !(a.is_private()
-                || a.is_loopback()
-                || a.is_link_local()
-                || a.is_unspecified()
-                || a.is_broadcast()
-                || a.is_documentation()
-                || a.is_multicast()
-                || b0 == 0
-                || (b0 == 100 && (64..128).contains(&b1))
-                || (b0 == 192 && b1 == 0 && a.octets()[2] == 0)
-                || (b0 == 198 && (b1 == 18 || b1 == 19))
-                || b0 >= 240)
-        }
-        IpAddr::V6(a) => {
-            if let Some(v4) = a.to_ipv4_mapped() {
-                return public_ip(IpAddr::V4(v4));
-            }
-            let s0 = a.segments()[0];
-            !(a.is_loopback()
-                || a.is_unspecified()
-                || a.is_multicast()
-                || (s0 & 0xfe00) == 0xfc00
-                || (s0 & 0xffc0) == 0xfe80
-                || (s0 == 0x2001 && a.segments()[1] == 0x0db8)
-                || (s0 == 0x0064 && a.segments()[1] == 0xff9b))
-        }
-    }
-}
-
 /// Whether the proxy may fetch `url` at all: https with no user info, to a
 /// named host (checked again once resolved, see [`PublicDns`]) or a public
 /// IP address. A playlist names its own variants, segments and keys, so
 /// without this a stream could point OST's loopback proxy at the local
 /// network.
 fn upstream_allowed(url: &url::Url) -> bool {
-    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() {
-        return false;
-    }
-    match url.host() {
-        Some(url::Host::Domain(d)) => !d.is_empty(),
-        Some(url::Host::Ipv4(a)) => public_ip(a.into()),
-        Some(url::Host::Ipv6(a)) => public_ip(a.into()),
-        None => false,
-    }
-}
-
-/// Name resolution for the proxy's upstream requests that keeps only
-/// public addresses: a host that resolves only to loopback or a private
-/// network is not connected to.
-struct PublicDns;
-
-impl reqwest::dns::Resolve for PublicDns {
-    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
-        let host = name.as_str().to_string();
-        Box::pin(async move {
-            let addrs: Vec<std::net::SocketAddr> = tokio::net::lookup_host((host.as_str(), 0))
-                .await?
-                .filter(|a| public_ip(a.ip()))
-                .collect();
-            if addrs.is_empty() {
-                return Err("the stream's host has no public address".into());
-            }
-            Ok(Box::new(addrs.into_iter()) as reqwest::dns::Addrs)
-        })
-    }
+    crate::net::public_https_url(url)
 }
 
 /// The proxy's upstream client: https only, public addresses only (also

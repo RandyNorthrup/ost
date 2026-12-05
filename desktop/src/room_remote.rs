@@ -10,7 +10,10 @@
 //!   sessions are dropped and their commands refused.
 //! - `pair` is taken when it carries one of the room's recent beacon salts;
 //!   the answer names the room, what a remote may do and the room's state.
-//!   A session that sends a wrong salt [`MAX_BAD_SALTS`] times is dropped.
+//!   A session that sends a wrong salt [`MAX_BAD_SALTS`] times is dropped,
+//!   and once a meeting's sessions have sent [`MAX_MEETING_BAD_SALTS`]
+//!   wrong ones the room takes no more pairing for it. The room keeps at
+//!   most [`MAX_SESSIONS`] sessions.
 //! - A paired remote's commands work the room's own controls: mic, camera,
 //!   captions, speaker volume (steps of 10; the lowest step mutes the
 //!   speaker), the stage layout and leaving the meeting.
@@ -64,6 +67,26 @@ struct RoomSession {
 /// Wrong pairing salts a session may send before it's dropped (a salt is
 /// 16 bits: guessing needs many tries).
 const MAX_BAD_SALTS: u8 = 3;
+
+/// Wrong pairing salts one meeting's sessions may send, together, before
+/// the room takes no more pairing for that meeting: a new session would
+/// otherwise get [`MAX_BAD_SALTS`] fresh tries each time.
+const MAX_MEETING_BAD_SALTS: u8 = 10;
+
+/// Remote sessions the room keeps at once.
+const MAX_SESSIONS: usize = 8;
+
+/// A `pair` request's salt: a 16-bit number other than 0 (no salt, one
+/// that isn't a number or one out of range is none).
+fn pair_salt(details: &serde_json::Value) -> Option<u16> {
+    details
+        .get("salt")
+        .and_then(|s| s.as_array())
+        .and_then(|a| a.first())
+        .and_then(|v| v.as_u64())
+        .and_then(|s| u16::try_from(s).ok())
+        .filter(|s| *s != 0)
+}
 
 impl RoomSession {
     /// Count a wrong salt; true when the session has used up its tries.
@@ -128,6 +151,39 @@ struct RoomSide {
     /// What the paired remotes were last told.
     told_state: Option<RoomState>,
     told_caps: Option<Capabilities>,
+    /// Wrong pairing salts so far, by meeting (its chat's thread id), for
+    /// the meeting the room is in.
+    meeting_bad_salts: HashMap<String, u8>,
+}
+
+impl RoomSide {
+    /// Whether the room takes a new session for meeting `thread`: not
+    /// once that meeting's sessions have sent too many wrong salts, nor
+    /// with [`MAX_SESSIONS`] sessions already.
+    fn takes_session(&self, thread: &str) -> bool {
+        !self.pairing_closed(thread) && self.sessions.len() < MAX_SESSIONS
+    }
+
+    /// Whether meeting `thread`'s sessions have used up its wrong salts.
+    fn pairing_closed(&self, thread: &str) -> bool {
+        self.meeting_bad_salts
+            .get(thread)
+            .is_some_and(|n| *n >= MAX_MEETING_BAD_SALTS)
+    }
+
+    /// Count a wrong salt from session `id`, for it and for its meeting;
+    /// true when the session is to be dropped (its tries or its meeting's
+    /// are used up).
+    fn wrong_salt(&mut self, id: &str) -> bool {
+        let Some(s) = self.sessions.get_mut(id) else {
+            return false;
+        };
+        s.paired = false;
+        let spent = s.bad_salt();
+        let n = self.meeting_bad_salts.entry(s.thread.clone()).or_default();
+        *n = n.saturating_add(1);
+        spent || *n >= MAX_MEETING_BAD_SALTS
+    }
 }
 
 static ROOM: std::sync::LazyLock<Mutex<RoomSide>> = std::sync::LazyLock::new(Default::default);
@@ -277,15 +333,27 @@ async fn on_incoming_session(s: rr::IncomingSession) {
         me,
         &debug,
     );
-    room().sessions.insert(
-        session.clone(),
-        RoomSession {
-            controller: s.controller_endpoint.clone(),
-            chain: s.chain_id.clone(),
-            thread: s.thread_id.clone(),
-            ..Default::default()
-        },
-    );
+    {
+        let mut r = room();
+        // Only this meeting's wrong salts are kept.
+        r.meeting_bad_salts.retain(|t, _| *t == s.thread_id);
+        if !r.takes_session(&s.thread_id) {
+            tracing::info!(
+                sessions = r.sessions.len(),
+                "room remote: no more sessions for this meeting, session ignored"
+            );
+            return;
+        }
+        r.sessions.insert(
+            session.clone(),
+            RoomSession {
+                controller: s.controller_endpoint.clone(),
+                chain: s.chain_id.clone(),
+                thread: s.thread_id.clone(),
+                ..Default::default()
+            },
+        );
+    }
     match rr::post(&http, &token, &s.accept, &body, &s.chain_id).await {
         Ok((status, reply)) if (200..300).contains(&status) => {
             tracing::info!(status, "room remote: session accepted");
@@ -428,19 +496,18 @@ async fn room_command(link: Option<String>, m: Message) {
 /// Teams Rooms' RemoteControllerPairCommand.
 async fn pair(id: &str, m: &Message) {
     let details = m.details();
-    let salt = details
-        .get("salt")
-        .and_then(|s| s.as_array())
-        .and_then(|a| a.first())
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0);
-    let valid = crate::room_host::salt_valid((salt & 0xffff) as u32);
-    tracing::info!(valid, "room remote: pairing");
+    // Not once the meeting's sessions have used up their wrong salts.
+    let closed = {
+        let r = room();
+        r.sessions
+            .get(id)
+            .is_some_and(|s| r.pairing_closed(&s.thread))
+    };
+    let valid =
+        !closed && pair_salt(&details).is_some_and(|s| crate::room_host::salt_valid(u32::from(s)));
+    tracing::info!(valid, closed, "room remote: pairing");
     if !valid {
-        let spent = room().sessions.get_mut(id).is_some_and(|s| {
-            s.paired = false;
-            s.bad_salt()
-        });
+        let spent = room().wrong_salt(id);
         respond(
             id,
             m,
@@ -1224,6 +1291,69 @@ mod tests {
         }
         assert!(s.bad_salt());
         assert!(s.bad_salt());
+    }
+
+    /// New sessions don't bring new tries: once one meeting's sessions have
+    /// sent [`MAX_MEETING_BAD_SALTS`] wrong salts between them, the room
+    /// takes no more sessions or pairing for it; another meeting's are
+    /// counted apart.
+    #[test]
+    fn a_meeting_stops_pairing_after_too_many_wrong_salts() {
+        const A: &str = "19:meeting_a@thread.v2";
+        let mut r = RoomSide::default();
+        let mut wrong = 0u32;
+        let mut n = 0;
+        while !r.pairing_closed(A) {
+            assert!(r.takes_session(A));
+            n += 1;
+            let id = format!("s{n}");
+            r.sessions.insert(id.clone(), session(A));
+            // Each session tries until it's dropped (or the meeting closes).
+            loop {
+                wrong += 1;
+                if r.wrong_salt(&id) {
+                    r.sessions.remove(&id);
+                    break;
+                }
+            }
+        }
+        assert_eq!(wrong, u32::from(MAX_MEETING_BAD_SALTS));
+        assert!(!r.takes_session(A));
+        assert!(r.takes_session("19:meeting_b@thread.v2"));
+        // A session not (or no longer) kept counts nothing.
+        assert!(!r.wrong_salt("gone"));
+    }
+
+    #[test]
+    fn the_room_keeps_a_few_sessions_at_most() {
+        const A: &str = "19:meeting_a@thread.v2";
+        let mut r = RoomSide::default();
+        for i in 0..MAX_SESSIONS {
+            assert!(r.takes_session(A));
+            r.sessions.insert(i.to_string(), session(A));
+        }
+        assert!(!r.takes_session(A));
+    }
+
+    /// A pairing salt is a 16-bit number other than 0: missing, not a
+    /// number, 0 or out of range is no salt (never read as 0 or cut down).
+    #[test]
+    fn pairing_salts_are_read_strictly() {
+        use serde_json::json;
+        assert_eq!(pair_salt(&json!({"salt": [4242]})), Some(4242));
+        assert_eq!(pair_salt(&json!({"salt": [65535]})), Some(65535));
+        for bad in [
+            json!({}),
+            json!({"salt": []}),
+            json!({"salt": ["4242"]}),
+            json!({"salt": [0]}),
+            json!({"salt": [-1]}),
+            json!({"salt": [65536 + 4242]}),
+            json!({"salt": 4242}),
+            json!({"salt": [1.5]}),
+        ] {
+            assert_eq!(pair_salt(&bad), None, "{bad}");
+        }
     }
 }
 

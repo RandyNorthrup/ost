@@ -258,8 +258,13 @@ pub fn copy_masked(from: &std::path::Path, to: &std::path::Path) -> std::io::Res
     let reader = std::io::BufReader::new(std::fs::File::open(from)?);
     let mut open = std::fs::OpenOptions::new();
     open.create(true).write(true).truncate(true);
+    // Never through a symlink already at `to` (it would write the log
+    // wherever the link points).
     #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        open.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    }
     let mut out = std::io::BufWriter::new(open.open(to)?);
     for line in reader.split(b'\n') {
         let line = line?;

@@ -77,6 +77,46 @@ impl Kind {
     }
 }
 
+/// A scope URL's host, lower case: only for an https URL with no user
+/// info and no port, whose host as written is letters, digits, dots and
+/// hyphens alone (the URL parser would otherwise take out tabs and line
+/// breaks, decode `%` escapes and convert other scripts before the host
+/// is compared).
+fn scope_host(scope: &str) -> Option<String> {
+    if !scope.is_ascii()
+        || scope
+            .chars()
+            .any(|c| c.is_ascii_whitespace() || c.is_ascii_control())
+    {
+        return None;
+    }
+    let u = url::Url::parse(scope).ok()?;
+    if u.scheme() != "https"
+        || !u.username().is_empty()
+        || u.password().is_some()
+        || u.port().is_some()
+    {
+        return None;
+    }
+    let Some(url::Host::Domain(host)) = u.host() else {
+        return None;
+    };
+    // The host as written: the text after "https://" up to the path, query
+    // or fragment, the same as the parsed one.
+    let written = scope
+        .get(..8)
+        .filter(|p| p.eq_ignore_ascii_case("https://"))
+        .and(scope.get(8..))?
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or_default();
+    let host_ok = !host.is_empty()
+        && host
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-');
+    (host_ok && written.eq_ignore_ascii_case(host)).then(|| host.to_string())
+}
+
 /// The resource Teams asks Azure AD for (`<resource>/.default`) when Loop
 /// asks the host for `scopes`; `None` for a resource the Loop host has no
 /// business with (only SharePoint, the push channel, AugLoop, Graph and
@@ -84,33 +124,26 @@ impl Kind {
 pub fn token_resource(scopes: &[String]) -> Option<String> {
     let mut found: Option<String> = None;
     for s in scopes.iter().map(|s| s.trim()).filter(|s| !s.is_empty()) {
-        let r = if let Some(rest) = s.strip_prefix("https://") {
-            let host = rest
-                .split('/')
-                .next()
-                .unwrap_or_default()
-                .to_ascii_lowercase();
+        let r = if s.contains("://") {
+            let host = scope_host(s)?;
             let ok = (host.ends_with(".sharepoint.com") && host.len() > ".sharepoint.com".len())
                 || host == "pushchannel.1drv.ms"
                 || host == "augloop.office.com"
                 || host == "graph.microsoft.com"
                 // The page's recent-files mark (WorkingSetFiles), as Teams.
                 || host == "substrate.office.com";
-            if !ok || host.contains(':') {
+            if !ok {
                 return None;
             }
             // AugLoop's resource keeps its version path, as Teams asks.
             if host == "augloop.office.com"
-                && rest
-                    .to_ascii_lowercase()
-                    .starts_with("augloop.office.com/v2/")
+                && url::Url::parse(s)
+                    .is_ok_and(|u| u.path().to_ascii_lowercase().starts_with("/v2/"))
             {
                 "https://augloop.office.com/v2".to_string()
             } else {
                 format!("https://{host}")
             }
-        } else if s.contains("://") {
-            return None;
         } else {
             // A bare permission ("user.read") is Graph's.
             "https://graph.microsoft.com".to_string()
@@ -1132,6 +1165,41 @@ mod tests {
             None
         );
         assert_eq!(token_resource(&[]), None);
+    }
+
+    /// A scope whose host, as written, is more than letters, digits, dots
+    /// and hyphens gets no token, however the rest of it ends.
+    #[test]
+    fn scope_hosts_are_parsed_strictly() {
+        for bad in [
+            "https://outlook.office.com x.sharepoint.com/a",
+            "https://outlook.office.com\tx.sharepoint.com/a",
+            "https://outlook.office.com?x.sharepoint.com/a",
+            "https://outlook.office.com#x.sharepoint.com",
+            "https://outlook.office.com@x.sharepoint.com/a",
+            "https://user:pw@x.sharepoint.com/a",
+            "https://x.sharepoint.com:8443/a",
+            "https://x.sharepoint.com:443/a",
+            "https://x%2esharepoint.com/a",
+            "https://x.sharepoint.com%2f@evil.example/a",
+            "https://\u{e9}.sharepoint.com/a",
+            "https://x.share\npoint.com/a",
+            "https://x_y.sharepoint.com/a",
+            "https://10.0.0.1/a",
+            "https://[::1]/a",
+            "ftp://x.sharepoint.com/a",
+        ] {
+            assert_eq!(token_resource(&s(&[bad])), None, "{bad:?}");
+        }
+        // Case doesn't matter; a query or fragment after the host is fine.
+        assert_eq!(
+            token_resource(&s(&["https://X.SharePoint.com/AllSites.Write"])).as_deref(),
+            Some("https://x.sharepoint.com/.default")
+        );
+        assert_eq!(
+            token_resource(&s(&["https://x.sharepoint.com?a=b"])).as_deref(),
+            Some("https://x.sharepoint.com/.default")
+        );
     }
 
     #[test]

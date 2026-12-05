@@ -348,6 +348,11 @@ fn secret_patterns() -> &'static [(Regex, &'static str)] {
                 "<token>",
             ),
             (r"\bEw[A-Za-z0-9+/]{100,}={0,2}".into(), "<token>"),
+            // SDP's media keys (SDES `a=crypto:… inline:<key>|2^31`) and ICE
+            // passwords (`a=ice-pwd:<pwd>`), also in an SDP carried JSON
+            // escaped (its line ends as the characters `\r\n`).
+            (r#"\b(inline:)[^|\s"'\\]+"#.into(), "$1<redacted>"),
+            (r#"(a=ice-pwd:)[^\s"'\\]+"#.into(), "$1<redacted>"),
             // Any long opaque run (not across '/': long paths stay
             // readable).
             (r"[A-Za-z0-9+_.%=-]{200,}".into(), "<long value>"),
@@ -571,6 +576,42 @@ mod tests {
         assert!(
             out.contains("$top=50") && out.contains("errorcode=403"),
             "{out}"
+        );
+    }
+
+    /// SDP's media keys and ICE passwords go, raw and JSON escaped; the
+    /// rest of the SDP stays.
+    #[test]
+    fn sdp_media_keys_and_ice_passwords_go() {
+        let sdp = "v=0\r\na=ice-ufrag:Ufrag\r\na=ice-pwd:SECRETpwd+/x\r\na=crypto:2 AES_CM_128_HMAC_SHA1_80 inline:SECRETkey+/AbC0123==|2^31\r\nm=audio 9 RTP/SAVP 0\r\n";
+        let out = gone(&format!("DEBUG offer {sdp}"), Level::Secrets, &["SECRET"]);
+        assert!(
+            out.contains("a=ice-ufrag:Ufrag")
+                && out.contains("a=ice-pwd:<redacted>")
+                && out.contains("inline:<redacted>|2^31")
+                && out.contains("m=audio 9 RTP/SAVP 0"),
+            "{out}"
+        );
+        // Escaped inside a JSON body (`\r\n` as backslash-r backslash-n).
+        let body = serde_json::json!({ "sdp": sdp, "callId": "c1" }).to_string();
+        assert!(body.contains(r"\r\n"), "{body}");
+        let out = gone(
+            &format!("DEBUG Phase 2 payload: {body}"),
+            Level::Secrets,
+            &["SECRET"],
+        );
+        assert!(
+            out.contains(r"a=ice-pwd:<redacted>\r\n")
+                && out.contains(r"inline:<redacted>|2^31\r\n")
+                && out.contains("c1"),
+            "{out}"
+        );
+        // A key or password the line ends on, or quoted.
+        gone("a=ice-pwd:SECRETa", Level::Secrets, &["SECRET"]);
+        gone(
+            r#"x "a=crypto:1 AES_CM_128_HMAC_SHA1_32 inline:SECRETb" y"#,
+            Level::Secrets,
+            &["SECRET"],
         );
     }
 
