@@ -248,7 +248,11 @@ pub fn run_vm(
             }
         };
         loop {
-            while ctx.execute_pending_job() {
+            // Every queued job, as Teams' runner awaits them. A job that
+            // throws stops the drain (rquickjs keeps its exception in the
+            // runtime) and the next drain goes on with the rest; a plan
+            // past its time limit throws from the interrupt handler.
+            while ctx.drain_jobs().is_err() {
                 if timed_out() {
                     break;
                 }

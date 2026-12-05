@@ -29,13 +29,13 @@ futures = "0.3"
 zbus = { version = "6.2", features = ["tokio"] }
 # The tray icon and menu (StatusNotifierItem + DBus menu).
 ksni = { version = "0.3", default-features = false, features = ["async-io"] }
-png = "0.17"
+png = "0.18"
 # The Teams Rooms home screen's QR code (room mode).
 qrcode = { version = "0.15", default-features = false }
 # Copilot's code-mode plans (OneDrive's knowledge agent): QuickJS, the
 # engine Teams runs them in, in a process of their own that a seccomp
 # filter keeps off files, sockets and exec (src/ka_sandbox.rs).
-rquickjs = "=0.14.0"
+rquickjs = "=0.15.0"
 seccompiler = "0.5"
 libc = "0.2"
 
