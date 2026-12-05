@@ -12,8 +12,10 @@ anonymous regions, the libraries) follow.
 The like-for-like numbers against Windows' counters for Teams:
 - "private" (Private_Clean + Private_Dirty, resident) is closest to a
   Windows process's private working set;
-- "anon" + "swap" (anonymous memory, resident or swapped) is closest to
-  its private bytes, the memory it has committed for itself.
+- "anon" + "swap" (anonymous memory, resident or swapped) is the private
+  memory it has touched. Windows' private bytes also count committed pages
+  never touched: their counterpart is the size of the accountable mappings
+  (VmFlags `ac`), which tools/perf/ost_bench.py records as `committed`.
 """
 import json
 import os

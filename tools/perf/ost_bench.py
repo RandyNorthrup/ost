@@ -65,20 +65,31 @@ def tree(pid):
 
 
 def mem_mb(pid):
-    """The tree's memory in the units Teams' side reports too (MB, 2^20
-    bytes): rss (resident, shared pages included: Windows' working set),
-    private (Private_Clean + Private_Dirty, resident: the private working
-    set), committed (Anonymous + Swap: Windows' private bytes) and pss."""
+    """The tree's memory, in MB (2^20 bytes), in the units Teams' side
+    reports too:
+    - rss: resident, shared pages included (Windows' working set);
+    - private: Private_Clean + Private_Dirty, resident (the private
+      working set);
+    - committed: the size of every mapping the kernel charges to the commit
+      limit (VmFlags `ac`: private writable memory, touched or not), as
+      Windows' private bytes count committed private memory;
+    - anon: Anonymous + Swap, the private memory actually touched;
+    - pss."""
     keys = {"Rss": "rss", "Pss": "pss", "Private_Clean": "private", "Private_Dirty": "private",
-            "Anonymous": "committed", "Swap": "committed"}
-    tot = dict.fromkeys(("rss", "pss", "private", "committed"), 0)
+            "Anonymous": "anon", "Swap": "anon"}
+    tot = dict.fromkeys(("rss", "pss", "private", "committed", "anon"), 0)
     for p in tree(pid):
         try:
-            with open(f"/proc/{p}/smaps_rollup") as f:
+            size = 0
+            with open(f"/proc/{p}/smaps") as f:
                 for line in f:
                     k, _, rest = line.partition(":")
                     if k in keys:
                         tot[keys[k]] += int(rest.split()[0])
+                    elif k == "Size":
+                        size = int(rest.split()[0])
+                    elif k == "VmFlags" and "ac" in rest.split():
+                        tot["committed"] += size
         except (OSError, ValueError, IndexError):
             pass
     return {k: round(v / 1024, 1) for k, v in tot.items()}
