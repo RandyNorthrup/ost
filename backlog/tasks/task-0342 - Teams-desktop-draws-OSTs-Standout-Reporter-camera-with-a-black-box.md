@@ -1,11 +1,11 @@
 ---
 id: TASK-0342
 title: Teams desktop draws OST's Standout/Reporter camera with a black box
-status: In Progress
+status: Done
 assignee:
   - '@meet'
 created_date: '2026-11-26T21:39:00Z'
-updated_date: '2026-11-27T08:07:00Z'
+updated_date: '2026-12-05T06:36:00Z'
 labels:
   - bug
   - calls
@@ -31,8 +31,8 @@ Also seen in the same check: while OST controlled Teams' shared test window, "OS
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 OST's Standout and Reporter camera shows cut out, with no black box, in Teams desktop, verified live
-- [x] #2 Keys OST sends while controlling a Teams share arrive with their modifiers, verified live
+- [x] #1 Keys OST sends while controlling a Teams share arrive with their modifiers, verified live
+- [x] #2 Accepted limit, not met (Randy accepted it on 2026-12-05): Teams desktop still draws OST's Standout and Reporter camera with a black box. Teams desktop cuts a presenter out only from Teams' native media format, which Microsoft's media processor doesn't forward from OST (H.264 crop-info SEI and X-H264UC send both tried live). OST viewers cut it out. Documented as a known limit.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -130,4 +130,21 @@ Teams desktop was in a scheduled test meeting, sharing a window, with its status
   - Result: the processor forwarded none of it. testpc2 kept sending VSRs for OST's camera (PSFB FMT 15, 120 bytes, several a second), but no camera RTP arrived on 3480, only RTCP and STUN. Teams desktop showed "Loading content…" in Standout, the share without the presenter in the second run, and a blank OST Test 3 tile once sharing stopped (screens checked, pictures deleted).
 - Conclusion: the processor takes X-H264UC from OST only in its own move re-offer, and then drops OST's native stream. Teams' own PACSI is 43 bytes where OST's is shorter, so something the processor checks differs. Teams' native payloads are SRTP-encrypted end to end on the wire, so there's no clear-text reference to match. AC #1 is closed out as a Teams-side limitation: Teams desktop cuts a presenter out only from a native Teams sender, and OST can't produce a stream the processor forwards that way. OST keeps sending Teams' exact implicit-mask picture: OST viewers cut it out, and Teams desktop places it correctly with a black background.
 - Also found: after a lobby admission, OST's first camera toggle fails. UpdateMediaDescriptions answers 406, code 481 subCode 10021 "Call is ended", detail 10109 "Participant retarget was successful": it still uses the pre-move call leg's link. A later toggle (after the share's re-offer) worked. Filed as a follow-up task.
+
+- 2026-12-05 (@limits0550): Randy accepted the black box as a known limit. The original AC #1 ("shows cut out, with no black box, in Teams desktop") was replaced by an "Accepted limit, not met" criterion, so the task closes without claiming it fixed. Documented in CHANGELOG [Unreleased] Known limits and docs/help/meetings/share-your-screen.md.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Closed 2026-12-05 as an accepted limit (Randy): Teams desktop draws OST's Standout/Reporter camera with a black box, and OST can't change that.
+
+What was found (live, winpc and testpc2 Teams desktop):
+- OST sends what Teams' own presenter camera sends in every channel that could be compared: RTP extensions, SPS, SDP, published state, roster (with the negotiation tag added), and the same implicit-mask picture. OST viewers cut it out.
+- An MS-H264PF cropping-info SEI (OST_CROP_SEI=1, off by default) reaches Teams desktop as its own NAL, but the media processor builds the PACSI itself for an H.264 sender, so the crop info isn't where Teams puts it; still black.
+- Sending X-H264UC with OST's own PACSI (OST_VIDEO_NATIVE_SEND=1, off by default): the processor negotiates it only in its own re-offer and then forwards nothing.
+
+Also done: keys OST sends while controlling a Teams share arrive with their modifiers (AC #1, verified live).
+
+Documented as a known limit in CHANGELOG [Unreleased] and the Share your screen help article.
+<!-- SECTION:FINAL_SUMMARY:END -->

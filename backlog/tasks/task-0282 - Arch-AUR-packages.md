@@ -4,7 +4,7 @@ title: Arch AUR packages
 status: In Progress
 assignee: []
 created_date: '2026-11-25T01:16:00Z'
-updated_date: '2026-11-25T08:12:00Z'
+updated_date: '2026-12-05T06:36:00Z'
 labels:
   - packaging
 dependencies: []
@@ -31,4 +31,7 @@ Offer OST on the Arch User Repository: ost-bin (from the release AppImage/tarbal
 - ost built in a clean archlinux:latest container on linuxlt (Qt 6.12.0, FFmpeg 9.1, rust 1.100): no source changes needed. Needed options=(!lto) (makepkg LTO makes the C++ objects GCC bitcode the Rust link cannot resolve). Installed in a fresh container, started on linuxlt's Wayland desktop, signed in fresh as OST Test 3 (chats loaded), removed.
 - namcap: PKGBUILDs clean. ost package: only false positives left (compiled-in QML module com.ost.desktop, sh for the optional HFP script, ld-linux, qt6-svg/qt6-wayland which Qt loads as plugins). ost-bin: warnings and QML-module errors come from the bundled Ubuntu libraries and QML (namcap maps QML imports only to /usr/lib/qt6/qml), inherent to a bundled -bin.
 - AUR account: registration closed (HTTP 503, temporarily closed, no date). SSH key ready at ~/.ssh/aur_ost; ~/.ssh/config has Host aur.archlinux.org.
+
+- 2026-12-05 (@limits0550): Known limit, blocked outside our control: AUR account registration is still closed, so the ost/ost-bin PKGBUILDs (built and tested) can't be published. Documented in CHANGELOG [Unreleased] Known limits and README Install. AC #2 stays open until registration reopens.
+Built so far: both PKGBUILDs build, install and start on Arch (AC #1, #3); publishing waits on an AUR account.
 <!-- SECTION:NOTES:END -->

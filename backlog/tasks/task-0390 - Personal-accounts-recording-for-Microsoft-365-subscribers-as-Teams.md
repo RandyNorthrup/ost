@@ -4,6 +4,7 @@ title: 'Personal accounts: recording for Microsoft 365 subscribers, as Teams'
 status: To Do
 assignee: []
 created_date: '2026-11-29T20:09:00Z'
+updated_date: '2026-12-05T06:36:00Z'
 labels:
   - personal-accounts
 dependencies: []
@@ -20,3 +21,9 @@ From TASK-0302 (PR #94): Record on a personal account's call bar always opens Se
 - [ ] #1 With a Microsoft 365 personal account, Record behaves as in Teams for personal use (captured and checked live)
 - [ ] #2 Without a subscription, Record still opens the plans offer
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- 2026-12-05 (@limits0550): Known limit, blocked outside our control: needs a personal test account with a Microsoft 365 subscription; none exists and none is to be bought. Documented in CHANGELOG [Unreleased] Known limits and docs/help/get-started/personal-accounts.md (Limits).
+<!-- SECTION:NOTES:END -->

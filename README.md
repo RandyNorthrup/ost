@@ -51,7 +51,9 @@ Take the .deb named for your release: each is built against that
 release's own Qt, so one built for another release doesn't install (the
 Ubuntu 26.04 one needs Qt 6.10, Ubuntu 26.10 has Qt 6.11).
 
-Arch Linux packages are coming to the AUR. OST runs on 64-bit x86 Linux
+Arch Linux packages for the AUR are ready, but the AUR has closed new
+account registration, so they aren't published yet; on Arch, use the
+AppImage or the tarball. OST runs on 64-bit x86 Linux
 with Wayland or X11. Requirements, checksums, the terminal client package,
 updating and uninstalling are covered in
 [Installation](https://github.com/RandyNorthrup/ost/wiki/Installation).

@@ -5,7 +5,7 @@ status: To Do
 assignee:
   - '@tperH'
 created_date: '2026-11-25T15:26:00Z'
-updated_date: '2026-11-29T16:50:00Z'
+updated_date: '2026-12-05T06:36:00Z'
 labels:
   - personal-accounts
 dependencies:
@@ -73,6 +73,8 @@ Built so far: everything in PR #68 (merged 2026-11-27): names/pictures via fetch
 
 - 2026-11-29 (tperH) Retried AC #2. Teams free's email switch (Settings > Privacy > Manage contact information) posts {mt}/beta/scd/searchability {msaEmails:[{address, searchable:true}]} and gets 200, but users/me still answers searchable:false and the switch is off again after a reload, on both OST Personal 1 and 2 (tried on the web 2026-11-28 and 2026-11-29; the 2026-11-27 Teams desktop attempt had reverted the same way). Both accounts are adults (ageGroup 3). Showing the email on the profile card (PATCH users/me visibility Public) does stick but doesn't make it searchable: OST Test 3's new chat To: box (--external-search-test on linuxlt, build 4443f78e) still gave 'No people found' for both addresses (externalsearchv3 []). Personal 2's email was set back to Hide; nothing else changed. Details in protocol doc §14.
 - Left for AC #2: unchanged. OST's search > External row > sticky thread path is built and was verified from the found-person step (by MRI) and with a real discoverable account's lookup; only an end-to-end run from a typed test address is missing, and it needs a personal test account whose email Microsoft lets be searchable (the switch doesn't persist on these new accounts; a different or older account, or Microsoft support, may be needed).
+
+- 2026-12-05 (@limits0550): Known limit, blocked outside our control: AC #2 needs Microsoft's people search (externalsearchv3) to return a personal account's address, and the personal test accounts' email discoverability setting doesn't persist, so the search answers []. Documented in CHANGELOG [Unreleased] Known limits and docs/help/get-started/personal-accounts.md (Limits).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

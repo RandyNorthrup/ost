@@ -96,6 +96,45 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   Illustrations and pictures in views you haven't opened are no longer
   decoded.
 
+### Known limits
+
+These are blocked by things outside OST's control. Each stays tracked in
+its task.
+
+- **No AUR packages yet** (TASK-0282, TASK-0284). The `ost` and `ost-bin`
+  PKGBUILDs build and install on current Arch, and the release workflow
+  publishes them once an AUR account exists. The AUR has closed account
+  registration, with no date to reopen. On Arch, use the AppImage or the
+  tarball until then.
+- **Calls to phone numbers aren't proven** (TASK-0354, TASK-0347). Calls'
+  dial pad reaches Microsoft. The test account's phone number is still
+  waiting on Microsoft's identity check, so Microsoft answers "No viable
+  path" and no call to a phone number has connected in testing. Dialing a
+  number into a call from its People pane isn't built yet; it waits on the
+  same number.
+- **Recording with a personal account** (TASK-0390). **Record** always
+  opens Plans and upgrades, even with a Microsoft 365 subscription. Seeing
+  what Teams does for a subscriber needs a subscribed test account.
+- **Personal accounts, not checked against Teams** (TASK-0287; accepted).
+  Two parts of Teams for personal use can't be shown with the test
+  accounts:
+  - the limit on calls from chats with more than 20 people, which needs 21
+    accounts;
+  - what Microsoft 365 subscribers get.
+  OST follows Teams' code for both.
+- **Starting a chat with a personal account by email** (TASK-0289).
+  Microsoft's people search doesn't return the personal test accounts'
+  addresses: their "find me by email" privacy setting doesn't stay on. So
+  starting such a chat from a work account isn't checked end to end. Chats
+  the personal account starts, and chat requests, work.
+- **Standout and Reporter in Teams desktop** (TASK-0342; accepted). When
+  you present with Standout or Reporter, Teams desktop draws your camera
+  with a black box where the background was cut out. OST viewers draw it
+  cut out. Teams desktop cuts a presenter out only when the camera comes
+  from Teams' own native media format. Microsoft's media servers don't
+  forward that format from OST. OST already sends the same picture as
+  Teams' camera does.
+
 ## [0.4.2] - 2026-12-02
 
 ### Security

@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-task-0354'
 created_date: '2026-11-27T17:31:00Z'
-updated_date: '2026-11-30T03:27:00Z'
+updated_date: '2026-12-05T06:36:00Z'
 labels: []
 dependencies: []
 priority: medium
@@ -54,6 +54,8 @@ Built so far: B-02..B-05 and B-10 are done and checked live. For B-01, the dial 
 - Not changed on the account: forwarding, delegation and the delegation settings were only read (menus opened, nothing picked).
 
 - Codex fixes (PR #104, 2026-11-29): (1) dial pad without PSTN: Teams 26304 (287061 bundle) enables Call on picked || typed whatever the policy (zl) and sends the typed text to startPstnCall as a 4: id (Fl/Ll) with no policy check, so OST keeps that and says so in CallsDialPane. (2) Exemptions' Continue saves every VIP add/remove first (button 'Saving your settings'), keeps the edits, goes to Review only when all succeeded, else shows pa_onboarding_save_error and stays, as Teams' bypass step does; list edit results now carry list, mri and a count. (3) The Calls pop-out forwards openSettings through openInMain('settings') to the main window's Settings. Live on linuxlt (ost-test1, profile t354, GitHub build e6b0cf1e): --calls-app-test VIP save failure kept the VIP and showed the error, a later success went to Review (results handed in, nothing saved to the account); the pop-out's Device settings opened Settings > Devices in the main window.
+
+- 2026-12-05 (@limits0550): Known limit, blocked outside our control: AC #1's connected PSTN call waits on ost-test1's phone number, which is pending Microsoft's identity (KYC) check; the dial-out reaches Microsoft and gets 403 "No viable path". Documented in CHANGELOG [Unreleased] Known limits and docs/help/calls-and-devices/make-a-call.md.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
