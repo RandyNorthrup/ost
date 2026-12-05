@@ -122,8 +122,9 @@ Environment:
 
 Not measured, or measured differently:
 - **`scrollback_200`:** no ost-test1 chat has 200 messages. The 1:1 with OST Test 2 had its history removed in November and holds 55. Teams' `scrollback_all` times scrolling back to that chat's first message. OST loads all 55 with the chat (its first page is 200 messages), so its scroll back costs no request: one run took 0.70 s, at load 18.
-- **`switch_teams`:** both clients show channels inside Chat in this tenant (the unified view). Teams' number times Calendar → Chat until the "Teams and channels" section is laid out. OST's harness measures the Teams app only in the separate-view layout, so it logged "n/a unified".
-- **`receive_latency`:** OST only, and loaded (load 13.9). Teams' side wasn't measured.
+- **`switch_teams`:** both clients show channels inside Chat in this tenant (the unified view). Teams' number here times Calendar → Chat until the "Teams and channels" section is laid out. OST's harness measured the Teams app only in the separate-view layout, so it logged "n/a unified". Since 2026-12-05 the metric is choosing a team until its channels are shown, on both clients: see "Rerun: receive latency, switching teams and RAM after 20 chats".
+- **`receive_latency`:** OST only, and loaded (load 13.9). Teams' side wasn't measured. Both are measured since 2026-12-05 (same rerun).
+- **`ram_20chats_mb`:** each client opened the first 20 chats in its own list, and Teams desktop found only 18 chats with messages. Since 2026-12-05 both open the same 20 chats (same rerun).
 - **`call_cpu_pct`:**
   - The echo bot hangs up after about 25 s, so CPU is averaged over 15 s (OST) or 20 s (Teams), starting 2–3 s after connect.
   - Neither PC uses a real camera: Teams desktop has none on testpc1, Teams web used Chrome's fake devices, and OST's camera stays off.
@@ -383,6 +384,8 @@ Each cell is the median, then the p90 (nearest rank), then the number of runs. E
 - **Scrolling back to a chat's first message.** OST took 0.70 s, against about 2.3 s for both Teams clients. OST had one run, taken at load 18. OST's first page already holds the chat's 55 messages; Teams pages them in as you scroll.
 - **Opening a conversation and searching (since TASK-0493 to TASK-0496).** A chat opens in 0.12–0.27 s, against 0.44–0.63 s for Teams. A channel opens in 0.21 s, against 0.37–0.40 s. A post's thread opens in 0.33 s, against 0.39–0.45 s. People suggestions show in 50 ms, against 0.47–0.53 s. Message results show in 0.50 s, against 0.58–0.74 s. See the rerun above.
 - **Starting a call and joining a meeting (since TASK-0497 and TASK-0498).** The echo-bot test call connects in 2.22 s, against Teams desktop's 3.20 s, using 6.5% of a core against 13.5%. Join now on a meeting connects in 0.61 s, against 1.80 s. See the rerun above.
+- **Receive latency (since TASK-0546).** On the same 12 messages, OST showed each a median 268 ms sooner than Teams desktop: 1.51 s against 1.56 s from the sender's start, and 0.13 s against 0.41 s from when the service stored it. OST shows the pushed message itself; it used to fetch the chat again. See the rerun above.
+- **Choosing a team (unified view).** OST shows a team's channels in 17 ms, against Teams desktop's 89 ms. Both keep the channel list locally.
 - **Download and install size.** OST's Ubuntu `.deb` is 45 MB to download and 179 MB installed, without the distribution's Qt (with all of it on a bare Ubuntu 26.04: 312 MB and 1069 MB). Teams' MSIX is 274 MB to download and 372 MB installed, without WebView2. OST's self-contained AppImage is 245 MB to download and runs in place (277 MB before TASK-0550).
 
 ## Where OST loses and why
@@ -459,12 +462,14 @@ This hasn't been profiled beyond the request log. #178 (TASK-0473, call lifecycl
 - Another 0.7–2.5 s passes between the last response and `drive_busy` clearing, which is client time.
 - **OST lists only the first 200 items of the 300-item folder:** it doesn't follow `@odata.nextLink`. #173 (TASK-0468) fixes that, and TASK-0470 is speeding up OneDrive.
 
-### Receive latency (OST only, so not scored)
+### Receive latency: 4.5 s, and Teams not measured (TASK-0546, TASK-0547): now won
+
+**Now 1.51 s, against Teams desktop's 1.56 s on the same 12 messages.** OST was faster on 10 of them, by a median 268 ms. After the service stored a message, OST showed it in a median 0.13 s, against Teams' 0.41 s. See the rerun above. The baseline's analysis follows.
 
 - A message from OST Test 2 reached OST's model 3.0–5.0 s after the send (median 4.5 s, at load 13.9).
 - The push itself arrived 1.2 s after the send (`chat push chats=1 new=1`).
-- OST then fetches the chat's newest page again (`…/messages`, 290–560 ms) and rebuilds the timeline, which takes another 3.4 s. The pushed message isn't applied directly.
-- Teams' side wasn't measured, so there is no task until it is.
+- OST then fetched the chat's newest page again (`…/messages`, 290–560 ms) and rebuilt the timeline, which took another 3.4 s. The pushed message wasn't applied directly.
+- **The fix (TASK-0546, #252):** a new message the push carries whole is parsed as a page's is and added to the open chat's timeline, without a fetch. The push's `resource` is the message exactly as a page lists it. Edits, deletes, read receipts and anything else still fetch.
 
 ## Rerunning
 

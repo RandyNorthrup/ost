@@ -13,7 +13,8 @@
 #   teams_desktop.sh metrics N [list]  N runs of the interactive metrics
 #   teams_desktop.sh idle              10 min idle, then private working set (MB) and CPU % over 60 s
 #   teams_desktop.sh receive [secs]    receive_latency of the pings tools/perf/ping.sh sends meanwhile
-#   teams_desktop.sh ram20             open targets.json chats20, 1.5 s apart, then private working set
+#   teams_desktop.sh ram20 [N]         open targets.json chats20, 1.5 s apart, then private working set
+#                                      (FRESH=1: Teams restarted before each pass)
 #   teams_desktop.sh callcpu N         echo-bot test call, CPU % over 20 s from 3 s after connect
 #   teams_desktop.sh size              install_mb (MSTeams package folder) and download_mb (the MSIX)
 #   teams_desktop.sh cdp-off           remove the env var, restart Teams normally, close the tunnel
@@ -89,13 +90,17 @@ case "$cmd" in
       emit idle_cpu_pct pct "$(field cpu_pct <<<"$s")" "$i" "$L" "60 s window starting $((10 + i - 1)) min idle"
     done ;;
   ram20)
+    # N passes; FRESH=1 restarts Teams before each (90 s to settle), as OST's runs are each a
+    # new launch; otherwise the passes repeat in the running Teams session.
     tunnel_up; L=$(load_note)
-    for i in $(seq "${1:-1}"); do  # repeated passes in the same Teams session
+    for i in $(seq "${1:-1}"); do
+      how="same session"
+      if [ "${FRESH:-0}" = 1 ]; then rps -Action stop >/dev/null; rps -Action launch >/dev/null; sleep 90; tunnel_up; how="Teams started 90 s before"; fi
       # (Fewer than 20 chats shown: no sample for this pass.)
       if ! CDP open20 --port "$LPORT"; then continue; fi
       sleep 3
       s=$(rps -Action sample -Seconds 2); echo "$s"
-      emit ram_20chats_mb mb "$(field private_ws_mb <<<"$s" | tr -d ,)" "$i" "$L" "private working set after pass $i of opening 20 chats (same session); private bytes $(field private_mb <<<"$s" | tr -d ,) MB"
+      emit ram_20chats_mb mb "$(field private_ws_mb <<<"$s" | tr -d ,)" "$i" "$L" "private working set after pass $i of opening targets.json chats20 ($how); private bytes $(field private_mb <<<"$s" | tr -d ,) MB"
     done ;;
   callcpu)
     n=${1:-5}; tunnel_up
@@ -114,5 +119,5 @@ case "$cmd" in
     # the x64 MSIX that teamsbootstrapper.exe downloads (fwlink 2196106)
     len=$(curl -sIL https://go.microsoft.com/fwlink/?linkid=2196106 | tr -d '\r' | awk 'tolower($1)=="content-length:"{v=$2} END{print v}')
     emit download_mb mb "$(awk -v b="$len" 'BEGIN{printf "%.1f", b/1048576}')" 1 "" "MSTeams-x64.msix via go.microsoft.com/fwlink/?linkid=2196106" ;;
-  *) sed -n '2,23p' "$0"; exit 2 ;;
+  *) sed -n '2,24p' "$0"; exit 2 ;;
 esac
