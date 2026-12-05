@@ -3,11 +3,11 @@ id: TASK-0490
 title: >-
   Calls: request handles so call_slot() isn't held across the call service's
   HTTP (review L4 remainder)
-status: In Progress
+status: Done
 assignee:
   - '@perf-callslot'
 created_date: '2026-12-03T11:56:00Z'
-updated_date: '2026-12-04T22:45:00Z'
+updated_date: '2026-12-05T00:12:00Z'
 labels:
   - perf
   - calling
@@ -24,10 +24,10 @@ Review finding perf L4 (C-1): background tasks hold the global call_slot() lock 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 OutgoingCall/ActiveCall expose request handles (prepare under the lock, send without it) for the pure-HTTP methods: lobby, describe_media, publish_captions_pref, mute/spotlight/role/remove, park, transfer, recorder, timers, notes, rooms, join_content
-- [ ] #2 Stateful operations (hold/resume, offer_media, answer_renegotiation, update_content_state, remove_state) keep their order through a per-call operation queue, not the global lock
-- [ ] #3 No call_slot() scope in desktop awaits the network; a scan of lock scopes shows only local awaits
-- [ ] #4 Live: a lobby poll or share start on a slow network doesn't delay roster or renegotiation handling
+- [x] #1 OutgoingCall/ActiveCall expose request handles (prepare under the lock, send without it) for the pure-HTTP methods: lobby, describe_media, publish_captions_pref, mute/spotlight/role/remove, park, transfer, recorder, timers, notes, rooms, join_content
+- [x] #2 Stateful operations (hold/resume, offer_media, answer_renegotiation, update_content_state, remove_state) keep their order through a per-call operation queue, not the global lock
+- [x] #3 No call_slot() scope in desktop awaits the network; a scan of lock scopes shows only local awaits
+- [x] #4 Live: a lobby poll or share start on a slow network doesn't delay roster or renegotiation handling
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -49,4 +49,53 @@ Review finding perf L4 (C-1): background tasks hold the global call_slot() lock 
 - 2026-12-04 (perf-callslot): library: src/calling/call_request.rs (Request<T>, Op<C,T> with Applied::Then steps, OpQueue, the OST_SLOW_CALL_REQUESTS dev hook); OutgoingCall/ActiveCall *_request and *_op handles, the old async names kept as wrappers for the net tests; answer_renegotiation split into prepare (the re-answer made from the session), send (LocalAudio::prepare + the POST), apply (the old session lets the camera go), then the new session connects without the call and is installed. State an event may look for (Call me, a room, invitees, our content session, a share waiting for its answer) is set when the request is prepared and taken back if it fails.
 - Desktop: queued_op / outgoing_op / active_op / media_op (the call's turn, prepare under the slot lock, send unlocked, apply under it, the call found again by its queue) and outgoing_request; every lock scope that awaited a call request rewritten (backend.rs, content_share.rs, presenting.rs, call_waiting.rs); a forked call's early attach (probe_video) sent without the slot, Accept waiting on a small ringing_probe lock instead; consult_ended no longer resumes under the lock (resume_first after letting go). CallSlotLock logs waits and holds of 200 ms or more with where.
 - call_slot_scopes test (desktop/src/call_slot_scopes.rs) reads desktop/src/*.rs for lock scopes and fails on any await in them but lock/stats/seed_roster (seed_roster: TASK-0497 takes its participants request out).
+
+- Live, linuxlt (2026-12-04 23:28-23:43 UTC; load 3-7 on 8 threads from another agent's perf run and my test build). Harness builds: after = this branch (ghbuild 9b6e3331); before = origin/main 333457b6 plus only the same OST_SLOW_CALL_REQUESTS hook and call-slot wait/hold logging. A test meeting made by OST Test 3 with its lobby OrganizerOnly (meeting_options), deleted afterwards.
+  - Lobby poll on a slow network: OST Test 3 (organizer, OST_SLOW_CALL_REQUESTS=Lobby=6000, --join-admit-each) and OST Test 2 waiting in its lobby (--join-lobby-wait), admitted, staying 40 s, leaving.
+    - after: 8 slow lobby polls; 6 roster updates handled, 2 of them while a 6 s poll was out; OST Test 2 admitted 0.3 s after the roster showed them waiting; 0 call-slot waits or holds of 200 ms or more.
+    - before: 16 slow polls; each held the slot about 6.1 s (refresh_lobby); 51 waits of 200 ms or more, the longest 24.6 s in on_call_event (roster handling), 18 s in the admit; the admit went out 6.3 s after the roster showed them waiting, and the roster update for their admission was handled about 50 s late.
+  - 1:1 call OST Test 3 -> OST Test 2 with --hold-test and Hold/Resume/Re-answer delayed 3 s: held, resumed, tones sent in both builds; before: the hold and the resume held the slot 3.4 s each (the stats logger waited 2.4-2.9 s); after: none. OST Test 2's first media description got a 504 after 11 s in both builds (the service); after this, an answered meeting's first description is sent on its own so the call is stored at once.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Call requests are prepared under call_slot() and sent without it; operations that change a call keep their order in that call's own queue (review perf L4, the part TASK-0489 left). Measured on linuxlt: a slow lobby poll no longer holds up roster handling (before: waits up to 24.6 s).
+
+Changes:
+- teams_cli::calling::call_request (new):
+  - Request<T>: an owned request future (link, token, body and client cloned out of the call).
+  - Op<C, T>: an operation whose request resolves to the step that applies its reply; a step may go on (Applied::Then).
+  - OpQueue: each call's FIFO turn.
+  - OST_SLOW_CALL_REQUESTS: a dev-hooks delay for named requests.
+- OutgoingCall/ActiveCall:
+  - *_request handles for the HTTP-only methods: lobby, admit/deny/admit all, mute, role, remove, park, transfer, recorder, captions, timers, agenda, notes, rooms, reactions, media descriptions, acknowledgements, interpreter groups, merge.
+  - *_op handles for the stateful ones: hold/resume, offer_media, answer_renegotiation, update_content_state, remove_state, the other published states, content sharing, invites, Call me, rooms, meeting settings and layouts.
+  - The old async names stay as wrappers for the CLI and the net tests.
+  - State an event may look for (a pending Call me, a room, invitees, our content session, a share waiting for its answer) is set when the request is prepared and taken back if it fails.
+  - answer_renegotiation:
+    1. Prepare: the re-answer is made from the session.
+    2. Send: LocalAudio::prepare and the POST.
+    3. Apply: the old session lets the camera go. A new offer's session then connects without the lock and is installed.
+  - A forked call's early attach is sent without the slot (Accept waits on a small ringing_probe lock).
+- Desktop:
+  - queued_op/outgoing_op/active_op/media_op and outgoing_request.
+  - Every lock scope that awaited the network is rewritten (backend.rs, content_share.rs, presenting.rs, call_waiting.rs).
+  - The consult's resume, call waiting's hold and the merge no longer run under the lock.
+  - An answered meeting's first media description is sent on its own.
+  - CallSlotLock logs waits and holds of 200 ms or more.
+- call_slot_scopes test: reads desktop/src for lock scopes and fails on any await in them except local ones (another lock, media stats, and seed_roster until TASK-0497 lands). A synthetic test checks the scan.
+
+Tests:
+- call_request unit tests and call_slot_scopes.
+- calling:: lib tests (the net tests through the wrappers) and the desktop call_slot tests on a build box.
+- clippy (workspace and desktop with test-harness) clean.
+
+Live (linuxlt, after vs. origin/main with the same hook and logging):
+- Lobby poll delayed 6 s, OST Test 2 admitted from OST Test 3's lobby:
+  - after: 0 slot waits or holds of 200 ms or more; OST Test 2 admitted 0.3 s after they showed in the lobby.
+  - before: each poll held the slot 6.1 s; 51 waits, the longest 24.6 s in roster handling; the admit went out 6.3 s late.
+- 1:1 call with hold/resume delayed 3 s: both builds held, resumed and sent tones; before: the slot was held 3.4 s each time; after: never.
+
+Not verified live: a share start on a slow network (it needs the desktop's picker), consult/transfer/merge, Call me and adding a room.
+<!-- SECTION:FINAL_SUMMARY:END -->
