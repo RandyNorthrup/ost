@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@recv-agent'
 created_date: '2026-12-05T06:25:00Z'
-updated_date: '2026-12-05T08:44:00Z'
+updated_date: '2026-12-05T09:17:00Z'
 labels:
   - perf
 dependencies: []
@@ -45,6 +45,8 @@ The scoreboard's receive_latency row has one loaded OST sample and no Teams desk
 - PerfTest `receive`: checks on each messagesJson change instead of parsing every 10 ms, and logs the latency at the next presented frame (`model` = in the timeline). `receive_ids` now lists only the pings, not every message in the chat; the old list would have deleted others' messages if passed to --delete-test-messages.
 - Measured (docs/perf/results/2026-12-05): OST before 1.96 s (n=18); OST after (#252) 1.51 s (n=12); Teams desktop 1.56 s on the same 12 pings (1.61 s over 18). Same pings: before, OST slower on 6/6 (median +0.52 s); after, OST faster on 10/12 (median -268 ms). After the service stored a message: OST 0.13 s, Teams 0.41 s, OST before 1.11 s.
 - Load: linuxlt 0.00-0.45. testpc1 stayed at 17.5-22% CPU all day: two sshd processes each used a whole thread for days. They weren't ours, so the Teams runs were forced (†).
+
+- A sixth session with #252's final commit (16a8007d), at linuxlt load 1.44: OST faster on 5 of 6 pings. The after column now pools its 3 sessions (18 pings) against Teams' same 18 pings: OST 1.25 s, Teams 1.44 s, OST faster on 15 of 18 (median -268 ms). Teams' 6 pings from the before session are in their own file, so summarize.py compares the same pings.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
@@ -53,9 +55,13 @@ The scoreboard's receive_latency row has one loaded OST sample and no Teams desk
 Both clients' receive_latency is now measured on the same messages at once, and OST wins after TASK-0546.
 
 Changes:
-- tools/perf/teams_cdp.mjs `receive` and teams_desktop.sh `receive`: Teams desktop's side, with the page's and the sender's clocks corrected to one clock by measured offsets (error and drift in each result's note).
-- PerfTest.qml `receive`: timed to the first frame that shows the ping, one parse per timeline change; `receive_ids` lists only the pings.
+- tools/perf/teams_cdp.mjs `receive` and teams_desktop.sh `receive`: Teams desktop's side. The page's clock and the sender's are corrected to one clock by measured offsets, with the error and drift in each result's note.
+- PerfTest.qml `receive`: timed to the first frame that shows the ping, with one parse per timeline change; `receive_ids` lists only the pings.
 - README and benchmarks.md: how to run both receivers with one sender, the metric's definition, the 2026-12-05 rerun and the analysis ("now won").
 
-Results (2026-12-05, docs/perf/results/2026-12-05): OST 1.96 s before, 1.51 s after; Teams desktop 1.56 s on the same 12 pings, so OST is faster on 10 of 12 by a median 268 ms. Teams' cells are loaded († testpc1 17-22% CPU from two stray sshd processes).
+Results (2026-12-05, docs/perf/results/2026-12-05):
+- OST before #252: 1.96 s (n=18). On the 6 pings Teams shared, OST was slower on all 6.
+- OST after #252: 1.25 s, against Teams desktop's 1.44 s on the same 18 pings. OST was faster on 15 of them, by a median 268 ms.
+- After the service stored a message: OST 0.15 s, Teams 0.41 s.
+- Teams' cells are loaded (†): testpc1 was at 17–22% CPU from two stray sshd processes.
 <!-- SECTION:FINAL_SUMMARY:END -->
