@@ -6609,6 +6609,9 @@ impl qobject::Backend {
         let device = camera_device();
         let qt = self.qt_thread();
         let generation = call_generation();
+        // The call it's for: a token refresh may be awaited before the
+        // camera is touched, and another call may be shown by then.
+        let expected = shown_call_id(self.rust());
         // Camera turns overlap now (no lock is held while one is out): only
         // the latest one changes the window, or undoes a failed start.
         static CAMERA_TURNS: AtomicU64 = AtomicU64::new(0);
@@ -6630,6 +6633,10 @@ impl qobject::Backend {
                 let Some(mut call) = MediaCall::of(slot) else {
                     return;
                 };
+                if !is_expected(&call, expected.as_deref()) {
+                    tracing::info!("camera: the call changed; not turned");
+                    return;
+                }
                 // As Teams does, the camera line sends only while the
                 // camera is on: turning it on is offered first (it starts
                 // once answered, in reoffer_reply); turning it off stops
@@ -6675,7 +6682,9 @@ impl qobject::Backend {
                 },
                 // In the call's queue, sent without the slot.
                 Next::Reoffer => media_op(|slot, queue| {
-                    Some(shown_media(slot, queue)?.offer_media_op(&auth, Reoffer::Camera(on)))
+                    shown_media(slot, queue)
+                        .filter(|c| is_expected(c, expected.as_deref()))
+                        .map(|mut c| c.offer_media_op(&auth, Reoffer::Camera(on)))
                 })
                 .await
                 .unwrap_or_else(|| Err(anyhow::anyhow!("The call has ended")))
@@ -6756,11 +6765,13 @@ impl qobject::Backend {
         self.as_mut().set_call_held(held);
         let qt = self.qt_thread();
         let generation = call_generation();
+        // The call it's for (not one that replaced it meanwhile).
+        let expected = shown_call_id(self.rust());
         // A failed turn is undone only if no later one was asked.
         static HOLD_TURNS: AtomicU64 = AtomicU64::new(0);
         let turn = HOLD_TURNS.fetch_add(1, Ordering::SeqCst) + 1;
         runtime().spawn(async move {
-            if let Err(e) = set_first_held(held).await {
+            if let Err(e) = set_first_held_in(expected.as_deref(), held).await {
                 tracing::warn!("hold: {}", short_error(&e));
                 let _ = qt.queue(move |mut this| {
                     // Undone only on the call it was asked in.
@@ -6992,9 +7003,12 @@ impl qobject::Backend {
         let turn = SHARE_TURNS.fetch_add(1, Ordering::SeqCst) + 1;
         let shown =
             move || call_generation() == generation && SHARE_TURNS.load(Ordering::SeqCst) == turn;
+        // The call it's offered to: not one shown by the time the picker
+        // closes.
+        let expected = shown_call_id(self.rust());
         runtime().spawn(async move {
             let result = if on {
-                offer_screen(kind).await
+                offer_screen(kind, expected).await
             } else {
                 stop_screen().await.map(|()| false)
             };

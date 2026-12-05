@@ -5436,7 +5436,11 @@ async fn describe_media(d: Describe) -> anyhow::Result<()> {
 /// Ask the desktop what to share (its picker), then offer it to the call.
 /// Sending starts when Teams answers ([`reoffer_reply`]); in a meeting it
 /// starts at once and the meeting is told (returns true).
-async fn offer_screen(kind: teams_cli::calling::screencast::Source) -> anyhow::Result<bool> {
+/// `expected`: the call the click was for (it's offered there only).
+async fn offer_screen(
+    kind: teams_cli::calling::screencast::Source,
+    expected: Option<String>,
+) -> anyhow::Result<bool> {
     // Only open the desktop's picker when the call can take a screen.
     {
         let mut slot = call_slot().lock().await;
@@ -5444,7 +5448,7 @@ async fn offer_screen(kind: teams_cli::calling::screencast::Source) -> anyhow::R
         anyhow::ensure!(call.can_share(), "This call can't take a shared screen");
     }
     let (capture, frames) = teams_cli::calling::screencast::ScreenCapture::start_kind(kind).await?;
-    offer_capture(capture, frames).await
+    offer_capture(capture, frames, expected.as_deref()).await
 }
 
 /// Teams' Content from camera: share this camera as the screen is.
@@ -5458,7 +5462,7 @@ async fn offer_camera_content(
     }
     let (capture, frames) =
         teams_cli::calling::screencast::ScreenCapture::from_content_camera(&camera);
-    offer_capture(capture, frames).await
+    offer_capture(capture, frames, None).await
 }
 
 /// The content camera of Content from camera's setup dialog.
@@ -5495,6 +5499,7 @@ fn share_source_name(kind: teams_cli::calling::screencast::Source) -> &'static s
 async fn offer_capture(
     capture: teams_cli::calling::screencast::ScreenCapture,
     frames: std::sync::mpsc::Receiver<teams_cli::calling::camera::YuvFrame>,
+    expected: Option<&str>,
 ) -> anyhow::Result<bool> {
     let auth = answered_call_auth().await;
     let mut share = Some((capture, frames));
@@ -5509,7 +5514,11 @@ async fn offer_capture(
         }) {
             return Err(anyhow::Error::new(ConsentNeeded));
         }
-        let mut call = MediaCall::of(slot).context("The call has ended")?;
+        // Only to the call it was asked for (the picker and a token
+        // refresh are awaited first).
+        let mut call = MediaCall::of(slot)
+            .filter(|c| is_expected(c, expected))
+            .context("The call has ended")?;
         if call.describes_media() {
             let (capture, frames) = share.take().context("Nothing to share")?;
             call.start_share(capture, frames)?;
@@ -5536,7 +5545,7 @@ async fn offer_capture(
     // The call whose capture waits for its answer.
     let mut waiting = None;
     let offered = media_op(|slot, queue| {
-        let mut call = shown_media(slot, queue)?;
+        let mut call = shown_media(slot, queue).filter(|c| is_expected(c, expected))?;
         let op = call.offer_media_op(&auth, Reoffer::Share(true));
         // What the answer starts waits from now: the answer may come
         // before the request's own reply. A re-offer that couldn't be made
@@ -6956,6 +6965,31 @@ fn active_by_queue<'a>(slot: &'a mut CallSlot, queue: &OpQueue) -> Option<&'a mu
         .filter(|c| c.queue().same(queue))
 }
 
+/// The id of a connected call (answered or placed).
+fn media_call_id(call: &MediaCall<'_>) -> Option<String> {
+    match call {
+        MediaCall::Answered(c) => c.call_id(),
+        MediaCall::Placed(c) => Some(c.call_id().to_string()),
+    }
+}
+
+/// The call the window shows (as [`MediaCall::of`] picks it: answered,
+/// else placed), from its mirror of the slot: what a click is for. Its
+/// action is dropped if, by the time it's prepared, the call shown is
+/// another ([`is_expected`]); a token refresh or the share picker can be
+/// awaited before then.
+fn shown_call_id(rust: &BackendRust) -> Option<String> {
+    rust.call_ids
+        .answered
+        .clone()
+        .or_else(|| rust.call_ids.placed.as_ref().map(|p| p.0.clone()))
+}
+
+/// Whether `call` is the one a click was for (None: any).
+fn is_expected(call: &MediaCall<'_>, expected: Option<&str>) -> bool {
+    expected.is_none_or(|e| media_call_id(call).as_deref() == Some(e))
+}
+
 /// The connected call shown, if its operations go through `queue`: what
 /// you asked of a call (hold, resume, camera, share, invite) is prepared
 /// only while it's still the call shown ([`PrepareOn::Asked`]).
@@ -7648,9 +7682,16 @@ enum Placement {
 /// or the first call while a consult or a waiting call goes on), in its
 /// queue without holding the slot.
 async fn set_first_held(held: bool) -> anyhow::Result<()> {
+    set_first_held_in(None, held).await
+}
+
+/// [`set_first_held`] on the call `expected` only (the one a click was
+/// for), if it's still the call shown.
+async fn set_first_held_in(expected: Option<&str>, held: bool) -> anyhow::Result<()> {
     let auth = answered_call_auth().await;
     media_op(|slot, queue| {
-        Some(match shown_media(slot, queue)? {
+        let call = shown_media(slot, queue).filter(|c| is_expected(c, expected))?;
+        Some(match call {
             MediaCall::Answered(call) => MediaOp::Answered(match loaded_auth(&auth) {
                 Ok(auth) => call.hold_op(auth, held),
                 Err(e) => Op::fail(e),
