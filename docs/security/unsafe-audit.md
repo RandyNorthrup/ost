@@ -88,7 +88,7 @@ An `unsafe extern "C" { … }` block declares C++ functions. Its signatures must
 | `ka_sandbox.rs`: `child_main`, `confine`, the test constructor and probes | Process setup for Copilot's code sandbox: rlimits, `close_range`, `tzset`, `_exit`, raw syscalls for seccomp probes, and `.init_array`. | Integer-only syscalls; live local structs; `_exit` ends the process. `.init_array` holds an `extern "C" fn()`, run once before `main`. | `ka_sandbox` tests (seccomp kills, rlimits, fds, env) |
 | `key_typer.rs`, `window_tool.rs`, `rich_text.rs` | `webengine.cpp`, `native.cpp`, `richtext.cpp`. | `item_ptr` of the live item on the GUI thread; nothing kept after the call. richtext's returned strings are `malloc`ed and freed once with `ost_rich_free` (`take`). | `rich_text::tests::exported_code_blocks` (ASan and UBSan over richtext.cpp); harness |
 | `video_effects.rs`: `add_upload`, `Player`, `unsafe impl Send for Player` | `vfxpicture.cpp`, `vfxplayer.cpp` (FFmpeg). | The handle is non-null from `open` and closed once. Frames are `SEND_W * SEND_H * 3 / 2` bytes. Send: FFmpeg state only, and `Player` is not Sync. | `background_player_refuses_one_bit_pictures` and the player tests |
-| `video_item.rs`: `update_paint_node`, `initialize`, `ost_video_frame_release` | Qt's scene graph through `videonode.cpp` (GPU textures, TASK-0506). | `item_ptr` of the live item. `update_paint_node` runs on the render thread while the GUI thread waits. The frame's pixels go to C++ as one `Arc` reference (`Arc::into_raw`), and `videonode.cpp` hands that back exactly once to `ost_video_frame_release`. | Harness (`video_item_test`, which checks the drawn frames) |
+| `video_item.rs`: `update_paint_node`, `initialize`, `ost_video_frame_release` | Qt's scene graph through `videonode.cpp` (GPU textures, TASK-0506). | `item_ptr` of the live item. `update_paint_node` runs on the render thread while the GUI thread waits. The frame's pixels (RGBA, or its packed YUV planes, TASK-0512) go to C++ as one `Arc` reference (`Arc::into_raw`), and `videonode.cpp` hands that back exactly once to `ost_video_frame_release`. | Harness (`video_item_test`, which checks the drawn frames) |
 
 `vfx/src/` has no unsafe code.
 
@@ -98,6 +98,7 @@ An `unsafe extern "C" { … }` block declares C++ functions. Its signatures must
 |---|---|
 | `ost_apm_new`, `_set`, `_render`, `_capture`, `_free` | A handle from `new`, not yet freed. Frames of exactly `num_frames()` samples (refused otherwise). Calls serialised. Freed once. |
 | `ost_camera_feed_show` | GUI thread. `sink` is null or a live QObject. `rgba` is null or `w * h * 4` bytes. |
+| `ost_camera_feed_show_yuv` | GUI thread. `sink` is a live QObject. `data` is a `w` x `h` `frames::Yuv` buffer with rows `stride` bytes long (checked with `Yuv::planes`). |
 | `ost_camera_feed_save` | `rgba` is `w * h * 4` bytes. `path` is NUL-terminated. Any thread. |
 | `ost_clip_render` | NUL-terminated strings. `error` has `error_len` bytes. Any thread. Frames that don't fit the encoders are refused. |
 | `ost_clip_frames_prepare`, `_start`, `_pause`, `_resume`, `_stop`, `_release` | GUI thread. `helper` is the live ClipFrames. Released before the item goes (`Drop`). |
@@ -107,7 +108,7 @@ An `unsafe extern "C" { … }` block declares C++ functions. Its signatures must
 | `ost_vfx_player_open`, `_fps`, `_next`, `_close` | A handle from `open`, used by one thread at a time, closed once. `out` is one I420 frame of the open size. |
 | `ost_type_keys`, `ost_mouse_drag`, `ost_mouse_move` | GUI thread. The live KeyTyper. `utf8` is NUL-terminated. |
 | `ost_rich_*` | GUI thread. The live RichText. Every returned `char *` is freed once with `ost_rich_free`. |
-| `ost_video_update_node`, `ost_video_item_init` | The live VideoFrame. `update_node` is called on the render thread while the GUI thread waits, with Qt's old node and one frame reference, which it releases once. |
+| `ost_video_update_node`, `ost_video_item_init`, `ost_video_item_rhi` | The live VideoFrame. `update_node` is called on the render thread while the GUI thread waits, with Qt's old node and one frame reference, which it releases once. The pixels are `fw * fh * 4` RGBA bytes (mode 0), or a packed YUV buffer of `rows` rows of `stride` bytes (modes 1 and 2, checked with `Yuv::planes`; C++ checks the rows cover the planes). |
 | `ost_install_translator`, `ost_webengine_initialize`, `ost_enable_qml_debugging`, `ost_dev_qml_dir`, `ost_add_icon_provider`, `ost_install_qt_message_handler`, `ost_quit_web_begin`, `ost_quit_web_finish` | Main or GUI thread, at the point in start-up or shutdown each needs (see `main.rs`). The quit steps run after the event loop ends: `begin` while the engine is alive, `finish` once it is gone and the application is still alive. |
 
 ## Sanitizers
