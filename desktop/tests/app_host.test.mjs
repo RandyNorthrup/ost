@@ -384,3 +384,16 @@ test("webStorage.isWebStorageClearedOnUserLogOut is answered true, as Teams desk
     assert.deepEqual(r.map(p => p.data.args), [[true]]);
     assert.ok(!h.logs.some(l => l.includes("unhandled webStorage")), "not left unhandled");
 });
+
+// A video app's log lines and drawn frames (ostTexture "log" and "out") are
+// taken from its frame only while it is on the app's own origin, the one
+// its frames are posted to (Q25, TASK-0566).
+test("a video app's log lines come only from the app's own origin", async () => {
+    const h = await host({ cfg: { video: { socket: "ws://127.0.0.1:1/x", appOrigin: APP } } });
+    h.message({ ostTexture: "log", text: "foreign" }, FOREIGN);
+    h.message({ ostTexture: "log", text: "valid" }, VALID);
+    h.message({ ostTexture: "log", text: "other window" }, APP, h.otherWindow());
+    h.message({ ostTexture: "log", text: "own" }, APP);
+    await settle();
+    assert.deepEqual(h.logs.filter(l => l.startsWith("app: ")), ["app: own"]);
+});

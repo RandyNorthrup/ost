@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtWebEngine
+import "ka_tools_url.mjs" as KaTools
 
 // OneDrive's Copilot pane (Home ▸ For you ▸ Summarize / Recap this
 // meeting), as Teams' OneDrive app opens it (measured on winpc 2026-11-26,
@@ -280,8 +281,8 @@ FluentSurface {
                         web.runJavaScript(pane.hostScript(), WebEngineScript.ApplicationWorld)
                     } else if (m.event === "kaContext") {
                         // The agent is hosted when the page context turns it on
-                        // and names Microsoft's CDN for its tools.
-                        const urls = (m.urls || []).filter(u => /^https:\/\/[^/]+\.public\.onecdn\.static\.microsoft\//.test(u))
+                        // and names Microsoft's CDN for its tools (ka_tools_url.mjs).
+                        const urls = (Array.isArray(m.urls) ? m.urls : []).filter(u => typeof u === "string" && KaTools.isKaToolsUrl(u))
                         pane.ka = pane.kaBase && m.on && urls.length > 0
                             ? { state: Object.assign({}, pane.kaBase.state, { kaToolsUrls: urls, kaToolsDevMode: !!m.dev }), tools: pane.kaBase.tools } : null
                         console.info("ODSPCHAT knowledge agent " + (pane.ka ? "on" : "off") + " (page " + !!m.on + ", tools " + urls.length + ")")
