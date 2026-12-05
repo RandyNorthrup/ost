@@ -150,9 +150,9 @@ public:
 // row and `rows` rows, with an alpha plane for 2, RHI only). The frame is
 // this function's to release. `fresh`: the frame is one the node hasn't
 // shown yet, so it's uploaded; otherwise only the geometry follows the item.
-extern "C" void *ost_video_update_node(void *itemPtr, void *oldPtr, const unsigned char *pixels, void *frame,
-                                       int fw, int fh, int mode, int stride, int rows, bool fresh, bool fit,
-                                       double radius, bool letterbox) noexcept
+extern "C" void *ost_video_update_node(void *itemPtr, void *oldPtr, const unsigned char *pixels, void *frame, int fw,
+                                       int fh, int mode, int stride, int rows, bool fresh, bool fit, double radius,
+                                       bool letterbox) noexcept
 {
     auto *item = static_cast<QQuickItem *>(itemPtr);
     auto *old = static_cast<QSGNode *>(oldPtr);
@@ -160,7 +160,8 @@ extern "C" void *ost_video_update_node(void *itemPtr, void *oldPtr, const unsign
     const double w = item ? item->width() : 0, h = item ? item->height() : 0;
     const bool rhi = win && QSGRendererInterface::isApiRhiBased(win->rendererInterface()->graphicsApi());
     const bool yuv = mode == 1 || mode == 2;
-    const bool packedOk = !yuv || (rhi && stride >= fw && stride % 4 == 0 && rows >= fh + (fh + 1) / 2 + (mode == 2 ? fh : 0));
+    const bool packedOk
+            = !yuv || (rhi && stride >= fw && stride % 4 == 0 && rows >= fh + (fh + 1) / 2 + (mode == 2 ? fh : 0));
     if (!frame || !pixels || !win || w <= 0 || h <= 0 || fw <= 0 || fh <= 0 || mode < 0 || mode > 2 || !packedOk) {
         if (frame)
             ost_video_frame_release(frame);

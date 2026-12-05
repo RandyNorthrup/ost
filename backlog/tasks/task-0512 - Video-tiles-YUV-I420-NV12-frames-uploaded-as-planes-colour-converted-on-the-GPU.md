@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@perf-yuv'
 created_date: '2026-12-03T16:44:00Z'
-updated_date: '2026-12-05T00:40:00Z'
+updated_date: '2026-12-05T01:07:00Z'
 labels:
   - perf
   - video
@@ -57,7 +57,7 @@ Built so far: TASK-0506 (scene-graph item, texture + shader, frame-arrival redra
 - ost-vfx: `planar_conversion_matches_i420_to_rgba` (exact, padded rows, odd sizes), `implicit_mask_planes_match_implicit_mask_rgba` (exact).
 - frames: packing incl. odd sizes and alpha, conversion once on demand, and `decoded_frames_keep_the_decoders_colours`: colour bars encoded and decoded by OpenH264; the frame's RGBA vs the decoder's own `write_rgba8` within 2, bars within 24 of nominal.
 - webrtc_video: previews published as YUV equal `i420_to_rgba`; the receiver/masked tests check YUV (alpha plane) + RGBA on demand.
-- `--video-item-test`: new YUV tiles (100% colour bars, then reversed; YUV with an alpha plane) checked within 6 of the CPU conversion. linuxlt RHI (Wayland, GPU): PASS, every bar within 1 (e.g. white 255 vs 254, cyan 1,255,255 vs 0,255,255). Software (offscreen): PASS, exact.
+- `--video-item-test`: step 1 is RGBA as before; steps 2 and 3 feed the same items YUV (100% colour bars, 100 x 50: fitted 1:1, filled 2x, mirrored, rounded; and the mask stream as YUV with an alpha plane), checked within 6 of the CPU conversion. The test QML is unchanged (no new qmllint findings). linuxlt RHI (Wayland, GPU): PASS, every check within 1 (e.g. white 255 vs 254, cyan 1,255,255 vs 0,255,255). Software (offscreen): PASS, exact. CI runs the software one.
 
 ## Measurements (linuxlt, 2026-12-04 16:21-16:37 PST, same machine and hour, interleaved before/after; 1-min load 0.04-1.08, median 0.52)
 Before = origin/main 333457b6 harness build; after = this branch; `--video-item-bench=<n> --video-item-bench-secs=20`, 1280x720 tiles at 30 fps, 5 runs each, medians. CPU = the process without the feed thread.
@@ -103,7 +103,7 @@ VideoFrame (TASK-0506) draws on the GPU, but calling::frames still stored RGBA: 
 `--video-item-bench`, 1280x720 at 30 fps, CPU without the feed: 1 tile 5.1% -> 2.9%, 4 tiles 14.2% -> 10.0%, 9 tiles 23.6% -> 14.3% (per tile 2.62 -> 1.59 at 9). The decoding thread's work per 720p frame: 0.89 ms -> 0.24 ms.
 
 ## Tests
-Exact CPU-conversion tests in ost-vfx; frames packing and on-demand conversion; an OpenH264 encode/decode of colour bars matching the decoder's own RGBA within 2; `--video-item-test` YUV tiles within 6 of the CPU (linuxlt RHI within 1, software exact; CI runs the software one). Live: a real meeting between OST Test 2 and Test 3 with a test-pattern camera; GPU-drawn tile and CPU conversion agree within 2.
+Exact CPU-conversion tests in ost-vfx; frames packing and on-demand conversion; an OpenH264 encode/decode of colour bars matching the decoder's own RGBA within 2; `--video-item-test` feeds its tiles YUV after the RGBA step, checked within 6 of the CPU (linuxlt RHI within 1, software exact; CI runs the software one). Live: a real meeting between OST Test 2 and Test 3 with a test-pattern camera; GPU-drawn tile and CPU conversion agree within 2.
 
 ## Not verified
 The colour matrix Teams' senders signal (OST assumes BT.601 for every stream, as before); GLES2-only GPUs.

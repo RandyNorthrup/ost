@@ -3,15 +3,13 @@
 //! VideoFrame items, and after the run, the checks of what it grabbed (or
 //! the bench's numbers).
 //!
-//! The test feeds two RGBA streams: "vt-a" (200 x 100, red | blue; then
-//! 100 x 50, blue | red; then cleared) and "vt-mask" (200 x 100, its left
-//! half transparent, its right half blue); and two YUV ones, as decoded
-//! and camera frames are kept: "vt-yuv" (200 x 100 colour bars; then the
-//! bars reversed) and "vt-yuva" (100 x 100 with an alpha plane, its left
-//! half clear). Their colours are checked closely against the CPU's
-//! conversion (the GPU converts them on the RHI path). Each next step
-//! starts once the QML has grabbed the last one, so nothing depends on
-//! timing.
+//! The test feeds two streams: "vt-a" (200 x 100 RGBA, red | blue; then
+//! 100 x 50 YUV colour bars; then cleared) and "vt-mask" (200 x 100 RGBA,
+//! its left half transparent, its right half blue; then the same as YUV
+//! with an alpha plane). The YUV frames are as decoded and camera frames
+//! are kept; the GPU converts them on the RHI path, and their colours are
+//! checked closely against the CPU's conversion. Each next step starts
+//! once the QML has grabbed the last one, so nothing depends on timing.
 //!
 //! The bench feeds `<tiles>` streams of moving test frames at 30 fps (as
 //! YUV, or RGBA with --video-item-bench-format=rgba) and prints
@@ -129,17 +127,17 @@ const BARS: [[u8; 3]; 8] = [
     [16, 128, 128],
 ];
 const BAR_NAMES: [&str; 8] = [
-    "yuv: white bar",
-    "yuv: yellow bar",
-    "yuv: cyan bar",
-    "yuv: green bar",
-    "yuv: magenta bar",
-    "yuv: red bar",
-    "yuv: blue bar",
-    "yuv: black bar",
+    "yuv, fitted: white bar",
+    "yuv, fitted: yellow bar",
+    "yuv, fitted: cyan bar",
+    "yuv, fitted: green bar",
+    "yuv, fitted: magenta bar",
+    "yuv, fitted: red bar",
+    "yuv, fitted: blue bar",
+    "yuv, fitted: black bar",
 ];
-/// vt-yuva's opaque half (an orange).
-const ORANGE_YUV: [u8; 3] = [150, 60, 190];
+/// Blue as Y, U, V (the CPU makes it 0, 0, 255).
+const BLUE_YUV: [u8; 3] = BARS[6];
 
 /// A `w` x `h` 4:2:0 picture, each pixel's Y, U, V from `at(x, y)` (the
 /// chroma from each 2 x 2 block's top left), with an alpha plane from
@@ -171,17 +169,9 @@ fn yuv_picture(
     b.finish()
 }
 
-/// The colour bars, `reversed` or not, 200 x 100.
-fn bars(reversed: bool) -> frames::Yuv {
-    yuv_picture(
-        200,
-        100,
-        |x, _| {
-            let k = (x / 25) as usize;
-            BARS[if reversed { 7 - k } else { k }]
-        },
-        None,
-    )
+/// The bar a column of the 100 x 50 bars picture is in.
+fn bar_at(x: u32) -> usize {
+    (x * 8 / 100) as usize
 }
 
 /// What the CPU makes of a Y, U, V colour (as RGBA readers get it).
@@ -191,24 +181,28 @@ fn rgb_of(yuv: [u8; 3]) -> [u8; 3] {
 
 fn feed_test(dir: &Path) {
     frames::publish("vt-mask", 200, 100, halves(200, 100, RED, 0, BLUE));
-    frames::publish_yuv("vt-yuv", 200, 100, bars(false));
-    frames::publish_yuv(
-        "vt-yuva",
-        100,
-        100,
-        yuv_picture(
-            100,
-            100,
-            |x, _| if x < 50 { [16, 128, 128] } else { ORANGE_YUV },
-            Some(&|x: u32, _: u32| -> u8 { if x < 50 { 0 } else { 255 } }),
-        ),
-    );
     frames::publish("vt-a", 200, 100, halves(200, 100, RED, 255, BLUE));
     if !wait_for(dir, "1") {
         return;
     }
-    frames::publish_yuv("vt-yuv", 200, 100, bars(true));
-    frames::publish("vt-a", 100, 50, halves(100, 50, BLUE, 255, RED));
+    // The same items, now fed YUV (as decoded and camera frames are).
+    frames::publish_yuv(
+        "vt-mask",
+        200,
+        100,
+        yuv_picture(
+            200,
+            100,
+            |x, _| if x < 100 { BARS[7] } else { BLUE_YUV },
+            Some(&|x: u32, _: u32| -> u8 { if x < 100 { 0 } else { 255 } }),
+        ),
+    );
+    frames::publish_yuv(
+        "vt-a",
+        100,
+        50,
+        yuv_picture(100, 50, |x, _| BARS[bar_at(x)], None),
+    );
     if !wait_for(dir, "2") {
         return;
     }
@@ -216,29 +210,52 @@ fn feed_test(dir: &Path) {
 }
 
 /// The test window's size.
-const WINDOW: (f64, f64) = (330.0, 330.0);
+const WINDOW: (f64, f64) = (330.0, 220.0);
 
 /// A pixel check: at (x, y) of the test window, `want` (each channel
 /// within 40).
 struct Want(&'static str, u32, u32, [u8; 3]);
 
-/// How far the YUV tiles' colours may be from the CPU's conversion (the
+/// How far the YUV frames' colours may be from the CPU's conversion (the
 /// GPU rounds where the CPU truncates).
 const COLOUR_TOLERANCE: i32 = 6;
 
-/// The YUV tiles' checks (each within COLOUR_TOLERANCE): the bars' middles
-/// (shown 1:1, so bilinear sampling gives the samples themselves).
+/// The YUV frames' checks (each within COLOUR_TOLERANCE), where bilinear
+/// sampling only meets samples of one colour: every bar's middle in the
+/// fitted tile (1:1), two bars in the filled one (scaled 2x), and both
+/// halves of the frame with an alpha plane.
 fn colour_wants(step: &str) -> Vec<Want> {
-    let reversed = step != "1";
-    let mut v: Vec<Want> = (0..8)
-        .map(|k| {
-            let yuv = BARS[if reversed { 7 - k } else { k }];
-            let name = BAR_NAMES[if reversed { 7 - k } else { k }];
-            Want(name, 12 + 25 * k as u32, 270, rgb_of(yuv))
-        })
-        .collect();
-    v.push(Want("yuv alpha: clear half", 245, 270, GREEN));
-    v.push(Want("yuv alpha: opaque half", 295, 270, rgb_of(ORANGE_YUV)));
+    let mut v = Vec::new();
+    if step == "2" {
+        for (k, name) in BAR_NAMES.iter().enumerate() {
+            // The fitted tile (x 110) shows the 100 x 50 bars 1:1 from y 25.
+            let x = (25 * k as u32 + 12) / 2;
+            v.push(Want(name, 110 + x, 50, rgb_of(BARS[bar_at(x)])));
+        }
+        // The filled tile shows its middle half, twice the size: window x
+        // is frame x * 2 - 50.
+        v.push(Want(
+            "yuv, new frame without a timer: cyan",
+            12,
+            50,
+            rgb_of(BARS[2]),
+        ));
+        v.push(Want(
+            "yuv, new frame without a timer: red",
+            87,
+            50,
+            rgb_of(BARS[5]),
+        ));
+    }
+    if step != "1" {
+        v.push(Want("yuv with alpha: clear half", 245, 160, GREEN));
+        v.push(Want(
+            "yuv with alpha: opaque half",
+            295,
+            160,
+            rgb_of(BLUE_YUV),
+        ));
+    }
     v
 }
 
@@ -263,11 +280,8 @@ fn wants(step: &str, rhi: bool) -> Vec<Want> {
             Want("alpha: transparent half", 245, 160, GREEN),
             Want("alpha: opaque half", 295, 160, BLUE),
         ],
-        "2" => vec![
-            Want("new frame without a timer: left", 25, 50, BLUE),
-            Want("new frame without a timer: right", 75, 50, RED),
-            Want("new frame, fitted", 135, 50, BLUE),
-        ],
+        // (The YUV frames: colour_wants.)
+        "2" => vec![Want("fit: bar above the new frame", 135, 10, BAR)],
         _ => vec![
             Want("cleared: nothing drawn", 25, 50, GREEN),
             Want("cleared: nothing drawn (fit)", 135, 50, GREEN),
