@@ -670,7 +670,7 @@ async function main() {
     if (n < 20) throw new Error(`open20: only ${n} of 20 chats showed their messages`);
     return;
   }
-  if (cmd === 'receive') return receive(c);
+  if (cmd === 'receive') { await receive(c); c.close(); return; }
   if (cmd === 'testcall') { // start the echo-bot test call and return once connected
     const { pc, t1 } = await startTestCall(c); pc.close();
     // (A call that never connected: no call to sample, so the wrappers stop.)
