@@ -6,6 +6,9 @@
 //   node teams_cdp.mjs run     --port P --client teams-web|teams-desktop --host linuxlt|testpc1
 //                              --out results.jsonl [--runs 5] [--metrics a,b,...] [--load "note"]
 //                              [--targets tools/perf/targets.json] [--gap 2000]
+//   node teams_cdp.mjs receive --port P --client ... --host ... --out ... --sender-host linuxlt [--secs 150]
+//                              receive_latency: time each "OST perf ping <ms>" (tools/perf/ping.sh) shown
+//   node teams_cdp.mjs open20  --port P   open targets.json chats20 (ram_20chats_mb)
 //   node teams_cdp.mjs startup --port P --t0 <epoch ms of launch, same machine as Teams>
 //                              --kind cold|warm --client ... --host ... --out ... --run i [--load ...]
 //
@@ -32,7 +35,7 @@
 // The rest (calendar, OneDrive, meeting, call) are documented next to their metric below.
 
 import fs from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 
 // ---------------------------------------------------------------- args
 const argv = process.argv.slice(2);
@@ -308,14 +311,24 @@ M.chatlist_scroll = async c => {
   return { multi: [['chatlist_scroll_p50', { ms: +r.p50.toFixed(2) }], ['chatlist_scroll_p90', { ms: +r.p90.toFixed(2) }], ['chatlist_scroll_jank', { pct: +r.jank.toFixed(2) }]], note: `frames=${r.frames} px=${r.px}` };
 };
 
-// switch_teams: unified Chat+Teams view. Start in Calendar; click the Chat app button; stop when the
-// "Teams and channels" section's team rows are shown.
+// switch_teams (unified Chat and Teams view, the layout both clients show in this tenant): choose
+// a team in "Teams and channels" (its header row, collapsed first) until its channel rows are shown.
+// Start = the click the page saw; stop = a channel row of that team has a box + one frame. The team
+// is targets.json switch_team (default: the channel's team). Both clients keep the channel list
+// locally, so this times the UI, not the network. The team is left expanded, as it starts.
+const SWITCH_TEAM = T.switch_team || T.channel.split('/')[0];
+const teamRow = `__ost.qa('[role=treeitem][data-item-type=team]').find(e => (e.querySelector(':scope > .fui-TreeItemLayout') || e).textContent.trim().startsWith(${J(SWITCH_TEAM)}))`;
+const teamHead = `((${teamRow}) || document.createElement('i')).querySelector(':scope > .fui-TreeItemLayout')`;
+const teamOpen = `(() => { const t = ${teamRow}; return !!t && t.getAttribute('aria-expanded') === 'true' && [...t.querySelectorAll('[role=treeitem][data-item-type=channel]')].some(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }); })()`;
 M.switch_teams = async c => {
-  await neutral(c); await click(c, appBtn('Calendar')); await sleep(3000);
-  // Teams keeps the (hidden) chat/teams tree in the DOM while Calendar is shown, so the stop is
-  // "a team row has a box again", and we check that none had one before the click.
-  if (await ev(c, `__ost.qa('[role=treeitem][data-item-type=team]').some(e => e.getBoundingClientRect().width > 0)`)) throw new Error('team rows still visible in Calendar');
-  return { ms: await timed(c, `() => __ost.qa('[role=treeitem][data-item-type=team]').some(e => e.getBoundingClientRect().width > 0)`, () => click(c, appBtn('Chat'))) };
+  await neutral(c);
+  if (!(await ev(c, `!!(${teamHead})`))) throw new Error('team not in Teams and channels: ' + SWITCH_TEAM);
+  if (await ev(c, `(${teamRow}).getAttribute('aria-expanded') === 'true'`)) { await click(c, teamHead); await sleep(1500); }
+  if (await ev(c, teamOpen)) throw new Error('team still expanded before the click');
+  await sleep(500);
+  const ms = await timed(c, `() => ${teamOpen}`, () => click(c, teamHead));
+  const channels = await ev(c, `(${teamRow}).querySelectorAll('[role=treeitem][data-item-type=channel]').length`);
+  return { ms, note: `team ${SWITCH_TEAM}, ${channels} channels` };
 };
 
 const [teamName, chanName] = T.channel.split('/');
@@ -560,6 +573,63 @@ async function startup() {
   } finally { for (const c of conns.values()) c.close(); }
 }
 
+// ---------------------------------------------------------------- receive_latency
+// receive --sender-host H [--secs 150] [--chat name]: open the chat (targets.json group_chat) and time
+// each "OST perf ping <epoch ms>" from someone else until it is shown in the open chat + one frame.
+// The epoch is the sender's clock (tools/perf/ping.sh on H, e.g. linuxlt as OST Test 2), the page's
+// Date.now() is Teams' machine's: both are put on this machine's clock with offsets measured over
+// round trips (the sample with the shortest round trip, error at most half of it), before and after.
+// latency = (shown - page offset) - (sent - sender offset).
+async function offsetOf(sample, n = 15) { // sample() -> [local before, remote, local after]
+  let best = null;
+  for (let i = 0; i < n; i++) { const [a, r, b] = await sample(); if (!best || b - a < best.rtt) best = { rtt: b - a, off: r - (a + b) / 2 }; await sleep(50); }
+  return best;
+}
+function hostClock(host) { // a shell on host printing its epoch ms for each line sent to it
+  const p = spawn('ssh', ['-o', 'BatchMode=yes', '-T', host, `python3 -u -c 'import sys,time
+for l in sys.stdin: print(int(time.time()*1000), flush=True)'`], { stdio: ['pipe', 'pipe', 'ignore'] });
+  let buf = '', waiters = [];
+  p.stdout.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); const w = waiters.shift(); if (w) w(Number(line)); } });
+  return { ask: () => new Promise(r => { waiters.push(r); p.stdin.write('\n'); }), close: () => p.kill() };
+}
+async function receive(c) {
+  const host = opt['sender-host'] || 'linuxlt';
+  const secs = Number(opt.secs || 150);
+  const chat = opt.chat || T.group_chat;
+  await neutral(c); await goChat(c, chat, 3000);
+  const clock = hostClock(host); await clock.ask(); // (the ssh session is up)
+  const offsets = async () => ({
+    page: await offsetOf(async () => { const a = Date.now(); const r = await ev(c, 'Date.now()'); return [a, r, Date.now()]; }),
+    sender: await offsetOf(async () => { const a = Date.now(); const r = await clock.ask(); return [a, r, Date.now()]; }),
+  });
+  const before = await offsets();
+  log('offsets before', JSON.stringify(before));
+  // In the page: every message node with a ping's text that wasn't there before, timed when it
+  // appears and after the frame that shows it.
+  await ev(c, String.raw`(() => { const w = window.__ostRecv = { seen: new Set(), out: [] };
+    const scan = () => { for (const m of document.querySelectorAll('[data-tid=message-pane-list-viewport] [data-tid=chat-pane-message]')) {
+      const g = /OST perf ping (\d{13})/.exec(m.textContent); if (!g || w.seen.has(g[1])) continue; w.seen.add(g[1]);
+      if (!w.armed) continue; const tc = Date.now(); const r = m.getBoundingClientRect();
+      requestAnimationFrame(() => setTimeout(() => w.out.push({ sent: Number(g[1]), tc, t1: Date.now(), mid: m.dataset.mid || '', boxed: r.width > 0 && r.height > 0 }), 0)); } };
+    scan(); w.armed = true; w.mo = new MutationObserver(scan); w.mo.observe(document, { subtree: true, childList: true, characterData: true }); w.iv = setInterval(scan, 16); return w.seen.size; })()`);
+  const title = await ev(c, `(__ost.q('[data-tid=chat-title]') || {}).textContent || ''`);
+  log(`receive: watching "${title.trim()}" for ${secs} s; send the pings now (tools/perf/ping.sh as another account on ${host})`);
+  const end = Date.now() + secs * 1000; let got = [];
+  while (Date.now() < end) { await sleep(1000); got = await ev(c, 'window.__ostRecv.out'); }
+  await ev(c, 'window.__ostRecv.mo.disconnect(), clearInterval(window.__ostRecv.iv), 0');
+  const after = await offsets(); clock.close();
+  log('offsets after', JSON.stringify(after));
+  const pageOff = (before.page.off + after.page.off) / 2, sendOff = (before.sender.off + after.sender.off) / 2;
+  const err = Math.round((Math.max(before.page.rtt, after.page.rtt) + Math.max(before.sender.rtt, after.sender.rtt)) / 2);
+  const drift = Math.round(Math.abs(after.page.off - before.page.off) + Math.abs(after.sender.off - before.sender.off));
+  for (const [i, g] of got.entries()) {
+    refreshLoad();
+    const ms = Math.round((g.t1 - pageOff) - (g.sent - sendOff));
+    emit({ metric: 'receive_latency', run: i + 1, ms, note: `sender ${host}; page offset ${Math.round(pageOff)} ms, sender offset ${Math.round(sendOff)} ms (±${err} ms, drift ${drift} ms); shown-to-frame ${g.t1 - g.tc} ms; mid ${g.mid}` });
+  }
+  if (!got.length) log('receive: no pings arrived');
+}
+
 // ---------------------------------------------------------------- main
 async function main() {
   if (cmd === 'startup') return startup();
@@ -571,23 +641,28 @@ async function main() {
   const c = await connect(await findTarget(PORT, 30000));
   await lib(c);
   if (cmd === 'neutral') { await neutral(c); c.close(); return; }
-  if (cmd === 'open20') { // ram_20chats_mb: open 20 different chats (distinct rows; names can repeat), 1.5 s apart
+  if (cmd === 'open20') { // ram_20chats_mb: open 20 different chats, 1.5 s apart
     await neutral(c);
     const more = `__ost.qa('[role=treeitem][data-item-type=chats] [role=treeitem]').find(e => /^See more/.test(e.textContent.trim()))`;
     if (await ev(c, `!!(${more})`)) { await click(c, more); await sleep(2500); }
+    // targets.json chats20: the 20 chats both clients open, by id (each with messages, only test
+    // accounts in it; OST's chats20 step opens the same ones). Without it, the rows in list order.
+    const ids = Array.isArray(T.chats20) ? T.chats20 : null;
+    const rowOf = id => `__ost.qa('[role=treeitem][data-item-type=chat]').find(e => (e.getAttribute('aria-labelledby') || '').split(/\s+/).includes('title-chat-list-item_' + ${J(id)}))`;
     const rows = `__ost.qa('[role=treeitem][data-item-type=chat]')`;
-    const total = await ev(c, `${rows}.length`);
+    const total = ids ? ids.length : await ev(c, `${rows}.length`);
     // A chat counts once its messages are shown (new message nodes within 15 s);
     // fewer than 20 such chats fails the command, so no RAM sample is taken.
     let n = 0;
     for (let i = 0; i < total && n < 20; i++) {
       try {
         await ev(c, `__ost.mark('[data-tid=chat-pane-message]')`);
-        await click(c, `${rows}[${i}]`);
+        if (ids && !(await ev(c, `!!(${rowOf(ids[i])})`))) { log('open20', ids[i], 'not in the chat list'); continue; }
+        await click(c, ids ? rowOf(ids[i]) : `${rows}[${i}]`);
         const shown = await ev(c, `(async () => { const t = Date.now(); while (Date.now() - t < 15000) {
             if (__ost.qa('[data-tid=chat-pane-message]').some(m => !m.__ostOld && __ost.vis(m))) return true;
             await new Promise(r => setTimeout(r, 50)); } return false; })()`, 30000);
-        if (shown) n++; else log('open20 row', i, 'no messages within 15 s');
+        if (shown) n++; else log('open20 row', i, ids ? ids[i] : '', 'no messages within 15 s');
       } catch (e) { log('open20 row', i, e.message); }
       await sleep(1500);
     }
@@ -595,6 +670,7 @@ async function main() {
     if (n < 20) throw new Error(`open20: only ${n} of 20 chats showed their messages`);
     return;
   }
+  if (cmd === 'receive') return receive(c);
   if (cmd === 'testcall') { // start the echo-bot test call and return once connected
     const { pc, t1 } = await startTestCall(c); pc.close();
     // (A call that never connected: no call to sample, so the wrappers stop.)

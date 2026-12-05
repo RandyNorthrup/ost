@@ -125,7 +125,7 @@ def parse(line):
     if (
         k.endswith(("_done", "_incomplete"))
         or k.startswith("send_cleanup")
-        or k.startswith(("seed300", "unseed300", "unmeeting"))
+        or k.startswith(("seed300", "unseed300", "unmeeting", "seedchats"))
         or k in ("receive_chat", "receive_ids")
     ):
         return []  # markers and setup steps, not measurements

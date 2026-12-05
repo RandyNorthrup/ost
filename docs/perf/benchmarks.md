@@ -42,8 +42,8 @@ Each metric starts at a **start** event and ends at a **stop** event. "Shown" me
 | `open_chat_group` | Open a busy group chat | click | messages shown | `targets.json` `group_chat` |
 | `scrollback_200` (`scrollback_all`) | Scroll back 200 messages | the first scroll to the top of the open 1:1 chat | the 200th message behind the newest is loaded and shown | repeated scroll-to-top, as a user would. No ost-test1 chat has 200 messages any more (the 1:1 with OST Test 2 has 55), so `scrollback_all` times scrolling to the oldest message instead |
 | `send_delivered` | Send to delivered | Enter pressed in the compose box | the message shows as sent (Teams' "Sent" tick; OST's message has its server id) | text `OST perf <nonce>`, in the 1:1 chat; deleted afterwards |
-| `receive_latency` | Another account's message appears | just before OST Test 2's send call (`tools/perf/ping.sh`, `teams-cli send`, wall clock) | the message is in the open chat's model | the sender runs on the receiver's machine, so there's no clock offset; `OST group test` chat |
-| `switch_teams` | Switch to Teams/channels | click on Teams (or the Teams section in the unified view) | the team list shown | |
+| `receive_latency` | Another account's message appears | just before OST Test 2's send call (`tools/perf/ping.sh` on linuxlt, `teams-cli send`; the time is in the message) | the message shown in the open chat: the first frame after it's in the timeline (OST), or after its message node appears (Teams) | `OST group test` chat. One sender serves both clients at once. OST runs on the sender's machine, so it has no clock offset. Teams' page clock and the sender's are put on one clock by measured offsets (round trips, shortest sample; ±half its round trip) |
+| `switch_teams` | Choose another team | click on a team in "Teams and channels" (collapsed) | its channel rows shown | the unified Chat and Teams view, which both clients show in this tenant; `targets.json` `switch_team` (OST Test Team, 5 channels). Both keep the channel list locally, so this times the UI, not the network. Before 2026-12-05: Calendar → Chat until the team rows were shown (Teams only) |
 | `open_channel` | Open a channel | click on the channel | its posts shown | `targets.json` `channel` |
 | `open_thread` | Open a post's thread | click on a post's replies | the replies shown | |
 | `search_people` | People search | the last key of the query typed in the top search box | people suggestions shown | the query is `ost te`, so debounce counts in both clients |
@@ -54,7 +54,7 @@ Each metric starts at a **start** event and ends at a **stop** event. "Shown" me
 | `onedrive_root` | OneDrive root | click on OneDrive (then My files) | the root items shown | |
 | `onedrive_folder300` | 300-item folder | click on the `OST perf 300` folder | its first page of items shown | made with `--suite seed300`, removed with `--suite unseed300` |
 | `idle_ram_mb`, `idle_cpu_pct` | Idle resources | signed in, chat list shown, 10 min idle, window visible | PSS (Linux) or private working set (Windows) summed over the process tree, and average CPU over the next 60 s | |
-| `ram_20chats_mb` | RAM after 20 chats | after opening 20 different chats, 1.5 s apart | as above | |
+| `ram_20chats_mb` | RAM after 20 chats | after opening 20 different chats, 1.5 s apart | as above | the same 20 chats on both clients, by id (`targets.json` `chats20`): each has messages and only test accounts. Before 2026-12-05 each client opened the first 20 chats in its own list |
 | `call_cpu_pct` | CPU in a call | 30 s into the echo-bot call, camera off | average CPU over 30 s, summed over the tree (100% = one core) | |
 | `install_mb`, `download_mb` | Install and download size | | the installed size on disk, and the installer download | |
 

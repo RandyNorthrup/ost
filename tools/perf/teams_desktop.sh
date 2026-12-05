@@ -12,7 +12,8 @@
 #        interactive seen in the page with Date.now() on the same clock.
 #   teams_desktop.sh metrics N [list]  N runs of the interactive metrics
 #   teams_desktop.sh idle              10 min idle, then private working set (MB) and CPU % over 60 s
-#   teams_desktop.sh ram20             open 20 chats 1.5 s apart, then private working set
+#   teams_desktop.sh receive [secs]    receive_latency of the pings tools/perf/ping.sh sends meanwhile
+#   teams_desktop.sh ram20             open targets.json chats20, 1.5 s apart, then private working set
 #   teams_desktop.sh callcpu N         echo-bot test call, CPU % over 20 s from 3 s after connect
 #   teams_desktop.sh size              install_mb (MSTeams package folder) and download_mb (the MSIX)
 #   teams_desktop.sh cdp-off           remove the env var, restart Teams normally, close the tunnel
@@ -72,6 +73,10 @@ case "$cmd" in
     n=${1:-5}; list=${2:-}; tunnel_up
     L=$(load_note)
     with_buildlock node "$HERE/teams_cdp.mjs" run --port "$LPORT" --client teams-desktop --host testpc1 --out "$OUT" --runs "$n" --load "$L" --load-cmd "$0" ${list:+--metrics "$list"} ;;
+  receive)   # receive_latency: watch targets.json group_chat for N s (default 150) while ping.sh
+             # sends from SENDER (default linuxlt, as OST Test 2); see tools/perf/README.md
+    secs=${1:-150}; tunnel_up; L=$(load_note)
+    CDP receive --port "$LPORT" --client teams-desktop --host testpc1 --out "$OUT" --load "$L" --secs "$secs" --sender-host "${SENDER:-linuxlt}" ;;
   loadnote)  # one measurement's load note (teams_cdp.mjs --load-cmd)
     echo "testpc1 $(rps -Action load | grep cpu_pct)" ;;
   idle)
@@ -109,5 +114,5 @@ case "$cmd" in
     # the x64 MSIX that teamsbootstrapper.exe downloads (fwlink 2196106)
     len=$(curl -sIL https://go.microsoft.com/fwlink/?linkid=2196106 | tr -d '\r' | awk 'tolower($1)=="content-length:"{v=$2} END{print v}')
     emit download_mb mb "$(awk -v b="$len" 'BEGIN{printf "%.1f", b/1048576}')" 1 "" "MSTeams-x64.msix via go.microsoft.com/fwlink/?linkid=2196106" ;;
-  *) sed -n '2,26p' "$0"; exit 2 ;;
+  *) sed -n '2,23p' "$0"; exit 2 ;;
 esac
