@@ -124,8 +124,15 @@ Item {
             + " const w = d.createTreeWalker(d.body, NodeFilter.SHOW_TEXT); let n; const t = " + JSON.stringify(text) + ";"
             + " while ((n = w.nextNode())) if (n.nodeValue.indexOf(t) >= 0) { const el = n.parentElement; return el.tagName + ' ' + f.contentWindow.getComputedStyle(el).fontWeight } return 'not found' })()", cb)
     }
+    // What the page shows as text (the harness's check): the text of every
+    // same-origin frame, nested ones too, as drawn (innerText). When none
+    // shows, a note of what the frames hold, so an empty read says why.
     function textForTest(cb) {
-        web.runJavaScript("(() => { const f = document.querySelector('iframe'); const d = f && f.contentDocument; return d ? d.body.innerText.slice(0, 2000) : '' })()", cb)
+        web.runJavaScript("(() => { const out = [], seen = [];"
+            + " const walk = (d, depth) => { if (!d || !d.body || depth > 4) return; const t = d.body.innerText.trim();"
+            + " seen.push(d.location.pathname.split('/').pop() + ':' + t.length + ':' + d.querySelectorAll('[contenteditable=true]').length); if (t) out.push(t);"
+            + " for (const f of d.querySelectorAll('iframe')) { let c = null; try { c = f.contentDocument } catch (e) {} walk(c, depth + 1) } };"
+            + " walk(document, 0); const s = out.join('\\n'); return (s || '(nothing shown: ' + seen.join(' ') + ')').slice(0, 2000) })()", cb)
     }
 
     QtObject {
@@ -241,16 +248,27 @@ Item {
     // Covered until the page is drawn (Teams shows its loading page
     // meanwhile); the view itself stays shown so it keeps rendering.
     Rectangle { anchors.fill: parent; color: theme.surface; visible: root.state_ !== "ready" }
+    // The web channel's script, read once the page is made. A page closed
+    // before it arrives (a compose box's card replaced at once) drops the
+    // request, so its answer never reaches a page that's gone.
+    property var channelRequest: null
     Component.onCompleted: {
         web.profile = webAppsProfile.shared()
         const x = new XMLHttpRequest()
         x.onreadystatechange = () => {
-            if (x.readyState !== XMLHttpRequest.DONE) return
+            if (x.readyState !== XMLHttpRequest.DONE || root.channelRequest !== x) return
+            root.channelRequest = null
             root.channelJs = x.responseText
             root.start()
         }
+        root.channelRequest = x
         x.open("GET", "qrc:///qtwebchannel/qwebchannel.js")
         x.send()
+    }
+    Component.onDestruction: {
+        const x = channelRequest
+        channelRequest = null
+        if (x) { x.onreadystatechange = null; x.abort() }
     }
     onComponentUrlChanged: start()
 }
