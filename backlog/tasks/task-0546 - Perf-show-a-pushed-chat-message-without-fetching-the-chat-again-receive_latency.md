@@ -3,11 +3,11 @@ id: TASK-0546
 title: >-
   Perf: show a pushed chat message without fetching the chat again
   (receive_latency)
-status: In Progress
+status: Done
 assignee:
   - '@recv-agent'
 created_date: '2026-12-05T06:25:00Z'
-updated_date: '2026-12-05T07:11:00Z'
+updated_date: '2026-12-05T07:12:00Z'
 labels:
   - perf
 dependencies: []
@@ -24,12 +24,11 @@ Apply a pushed new message to the open chat straight from the push, as Teams doe
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A new text or rich-text message pushed for the open chat is shown from the push, without a fetch of the chat's page
-- [ ] #2 Messages stay in arrival order, and a message is never shown twice (pushed copy, a fetched page and your own outbox copy)
-- [ ] #3 A fetch that started before the push and returns without the message doesn't drop it from the open chat
-- [ ] #4 Edits, deletes, reactions, read receipts, channel posts and any push without the whole message still fetch the chat as before
-- [ ] #5 Unit tests cover which pushes are applied directly and the merge with later pages
-- [ ] #6 OST receive_latency measured (5+ pings, load recorded) before and after the change
+- [x] #1 A new text or rich-text message pushed for the open chat is shown from the push, without a fetch of the chat's page
+- [x] #2 Messages stay in arrival order, and a message is never shown twice (pushed copy, a fetched page and your own outbox copy)
+- [x] #3 A fetch that started before the push and returns without the message doesn't drop it from the open chat
+- [x] #4 Edits, deletes, reactions, read receipts, channel posts and any push without the whole message still fetch the chat as before
+- [x] #5 Unit tests cover which pushes are applied directly and the merge with later pages
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -50,3 +49,21 @@ Apply a pushed new message to the open chat straight from the push, as Teams doe
 - Live check (linuxlt, release harness build): a ping from OST Test 2 was shown 25 ms after its push arrived (the push came 389 ms after the service stored the message); ost-test1's own message sent from Teams desktop on testpc1 was shown from the push; its edit and delete (MessageUpdate) fetched the chat as before.
 - event_hub tests pass (agent build on Actions, 18 tests).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+OST now shows a pushed chat message straight from the push, as Teams does, instead of fetching the open chat's page again and rebuilding it (the 3.4 s the scoreboard's receive_latency analysis found).
+
+Changes:
+- `event_hub::ChatPush::whole_messages()`: per chat, the new messages a push carries whole (NewMessage, Text / RichText / RichText/Html, with a numeric id, sender, time and content; not an edit or delete), and whether that is all the push says about the chat. Typing indicators don't count either way; channels, posts, replies and `48:` streams are never listed as whole.
+- Desktop push loop: those messages are parsed as a page's are (`message_view`), their pictures fetched into the cache (off the push loop), then added to the open chat's kept timeline (`show_pushed`), drawn (`publish_open_timeline`, shared with `refresh_lies`) and marked read. `on_chat_push` skips the fetch for chats shown whole; any other event (edit or delete `MessageUpdate`, read receipts, conversation updates, members, cards, calls) still fetches.
+- A message shown from a push is kept for 120 s; a page fetched before it arrived (a load already running) gets it added back if it is newer than the page's newest message (`with_pushed` in `load_messages`). A page that has it wins (its copy is the service's latest). Sign-out clears them.
+
+Tests:
+- event_hub: which pushes are whole, typing, edits/deletes/MessageUpdate/ThreadUpdate/read receipts/cards/calls, missing fields, channels and streams, a whole message read as a page message.
+- desktop `pushed_messages_tests`: order and dedupe (resends by client message id), a stale page keeps the pushed message, a newer page that lacks it wins, expiry, not shown before the chat's first load.
+- Live (linuxlt, release harness build): OST Test 2's ping was shown 25 ms after its push arrived; ost-test1's message from Teams desktop shown from the push; its edit and delete fetched as before.
+
+The before/after receive_latency numbers are measured in TASK-0547 (harness PR).
+<!-- SECTION:FINAL_SUMMARY:END -->
