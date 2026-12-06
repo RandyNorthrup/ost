@@ -81,6 +81,29 @@ Item {
     assert.deepEqual(gone.stale, [key]);
 });
 
+test("a Text whose text a wrapper forwards by alias needs a textFormat (Q25)", () => {
+    const { findings } = lint({
+        "A.qml": `import QtQuick
+Item {
+    component Row: Item {
+        property alias text: inner.text
+        Text { id: inner; font.pixelSize: 12 }
+    }
+    component Safe: Item {
+        property alias text: plain.text
+        Text { id: plain; textFormat: Text.PlainText }
+    }
+    component Field: Item {
+        property alias text: edit.text
+        TextEdit { id: edit }
+    }
+    Row { text: model.location }
+}
+`,
+    });
+    assert.deepEqual(findings.map((f) => [f.line, f.text]), [[5, "alias of inner.text"]]);
+});
+
 test("components built on Text: their own textFormat covers their instances", () => {
     const { findings } = lint({
         "Plain.qml": "import QtQuick\nText {\n    textFormat: Text.PlainText\n}\n",

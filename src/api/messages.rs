@@ -2711,6 +2711,20 @@ pub fn reasoning_view(arg: impl Fn(&str) -> serde_json::Value) -> serde_json::Va
 /// - `Action.ODSL`: Copilot's own statements (kind "odsl"; counted, not
 ///   drawn by OST).
 ///
+/// Whether a suggested action's mention id is an MRI as Teams writes them
+/// (`8:orgid:<guid>`, `28:<app id>`, `8:live:.cid.…`): a type prefix and
+/// only letters, digits and `:._-@`, never quotes or markup.
+fn compose_mention_id_ok(mri: &str) -> bool {
+    mri.split_once(':').is_some_and(|(kind, rest)| {
+        !kind.is_empty()
+            && kind.bytes().all(|b| b.is_ascii_digit())
+            && !rest.is_empty()
+            && rest
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '.' | '_' | '-' | '@'))
+    })
+}
+
 /// An action whose title or type isn't text makes Teams drop them all.
 pub fn suggested_actions(v: Option<&serde_json::Value>) -> Vec<serde_json::Value> {
     use serde_json::{Value, json};
@@ -2766,6 +2780,13 @@ pub fn suggested_actions(v: Option<&serde_json::Value>) -> Vec<serde_json::Value
             } else {
                 String::new()
             };
+            // The id and app id go into the compose box's link markup:
+            // only what an MRI or an app id can be.
+            if !compose_mention_id_ok(mri)
+                || !app.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+            {
+                return None;
+            }
             mentions.push(json!({ "id": id.parse::<i64>().unwrap_or(0), "name": s(m, "/mentionText"), "mri": mri, "appId": app }));
         }
         Some(json!({ "title": title, "kind": "compose", "html": html, "mentions": mentions }))
@@ -7955,6 +7976,31 @@ mod tests {
         );
         let odsl = serde_json::json!({"actions": [{"title": "Report", "type": "Action.ODSL", "value": {"actions": {}}}]});
         assert_eq!(super::suggested_actions(Some(&odsl))[0]["kind"], "odsl");
+        // A compose action's mention whose id or app id isn't one (it would
+        // go into the compose box's link markup) isn't offered (Q25).
+        for (id, app) in [
+            ("28:x\" onmouseover=\"y", "87daf61a"),
+            ("28:x><img src=https://e/p>", "87daf61a"),
+            ("28:3cf96df7", "87daf61a\"><img"),
+            ("nokind", ""),
+        ] {
+            let bad = serde_json::json!({"actions": [{"title": "@agent", "type": "Action.Compose", "value": {"type": "Teams.chatMessage", "data": {
+                "body": {"content": "<at id=\"0\">Agent</at>"},
+                "mentions": [{"id": 0, "mentionText": "Agent", "mentioned": {"user": {"appId": app, "id": id}}}]}}}]});
+            assert!(
+                super::suggested_actions(Some(&bad))
+                    .iter()
+                    .all(|a| a["kind"] != "compose"),
+                "{id} {app}"
+            );
+        }
+        for good in [
+            "8:orgid:0a1b2c3d-0000-4000-8000-00000000000a",
+            "28:3cf96df7",
+            "8:live:.cid.12ab",
+        ] {
+            assert!(super::compose_mention_id_ok(good), "{good}");
+        }
         // Its statements, the bookkeeping ones left out.
         let st = super::odsl_statements(
             r#"{"actions":{"odsl":{"statements":[{"name":"orchestratorMetadata","arguments":[]},{"name":"tasks","arguments":[{"name":"group","value":"g1"}]},{"name":"statusReportConfiguration","arguments":{"a":{"name":"x","value":1}}}]}}}"#,

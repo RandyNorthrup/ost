@@ -277,7 +277,7 @@ Item {
         property alias text: t.text
         property bool strong: false
         height: 48
-        Text { id: t; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 12; elide: Text.ElideRight; font.family: theme.font; font.pixelSize: theme.base; color: parent.strong ? theme.text : theme.textStrong }
+        Text { id: t; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; width: parent.width - 12; elide: Text.ElideRight; font.family: theme.font; font.pixelSize: theme.base; color: parent.strong ? theme.text : theme.textStrong }
     }
 
     // Test harness hooks

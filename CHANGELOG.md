@@ -22,6 +22,11 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ### Security
 
+- Plain text where it belongs (TASK-0573): calendar event details,
+  OneDrive, channel files and People rows, and other wrapped labels show
+  what others wrote as plain text, so markup in an event's place or preview
+  can't load pictures; the QML text-format lint now covers wrapped labels.
+  Mention links a bot's compose action or a quick reply builds are escaped.
 - App host hardening (TASK-0563): the meeting stage frames shared
   whiteboards, annotations and Excel Live only from those services' own
   hosts; the teams you're in and a chat's members go only to an app's own

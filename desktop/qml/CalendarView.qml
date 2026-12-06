@@ -3233,6 +3233,8 @@ Item {
         FluentIcon { id: drIcon; x: 2; y: dr.iconTop; size: 20; color: theme.textSecondary }
         Text {
             id: drText
+            // An event's place and preview come from whoever sent it.
+            textFormat: Text.PlainText
             x: 35; y: dr.textTop; width: dr.suffix || dr.link ? Math.min(implicitWidth, dr.link ? 314 : 250) : 314; wrapMode: Text.Wrap; maximumLineCount: dr.lines; elide: Text.ElideRight
             lineHeight: dr.line ? 20 : 1; lineHeightMode: dr.line ? Text.FixedHeight : Text.ProportionalHeight
             font.family: theme.font; font.pixelSize: 14; color: dr.link ? root.calLink : theme.textSecondary
