@@ -71,7 +71,10 @@ SNAP_AFTER="2 6 24 72"
 
 # snapshot <src> <version> <dir>: the source package through apt from the
 # Ubuntu archive as it was a few hours after Launchpad says the version was
-# published there. Launchpad only gives the time: the files and their sums
+# published in this series' release, -updates or -security pocket (the
+# suites searched; each such publication is tried, earliest first, so a
+# version first published elsewhere or held in -proposed is looked for once
+# it reached them). Launchpad only gives the time: the files and their sums
 # come from the snapshot's Sources index, which apt checks against the
 # archive's signed InRelease (Ubuntu's archive keyring), and apt checks each
 # file against it.
@@ -80,11 +83,17 @@ snapshot() {
   [ -n "$SERIES" ] || { echo "error: no Ubuntu series in /etc/os-release" >&2; return 1; }
   [ -s "$KEYRING" ] || { echo "error: no Ubuntu archive keyring ($KEYRING)" >&2; return 1; }
   q="$LP?ws.op=getPublishedSources&exact_match=true&source_name=$(jq -rn --arg s "$s_src" '$s|@uri')&version=$(jq -rn --arg s "$s_ver" '$s|@uri')"
-  when=$(curl -fsSL --retry 3 "$q" | jq -r '[.entries[].date_published // empty] | sort | .[0] // empty')
-  [ -n "$when" ] || { echo "error: Launchpad has no $s_src $s_ver published in the Ubuntu archive" >&2; return 1; }
-  t0=$(date -u -d "$when" +%s) || { echo "error: Launchpad's publication time for $s_src $s_ver isn't a time: $when" >&2; return 1; }
-  for h in $SNAP_AFTER; do
-    ts=$(date -u -d "@$((t0 + h * 3600))" +%Y%m%dT%H%M%SZ)
+  whens=$(curl -fsSL --retry 3 "$q" | jq -r --arg s "/$SERIES" \
+    '[.entries[] | select((.distro_series_link // "" | endswith($s)) and (.pocket == "Release" or .pocket == "Updates" or .pocket == "Security"))
+      | .date_published // empty] | unique | .[]')
+  [ -n "$whens" ] || { echo "error: Launchpad has no $s_src $s_ver published in $SERIES, $SERIES-updates or $SERIES-security" >&2; return 1; }
+  tries=""
+  for when in $whens; do
+    t0=$(date -u -d "$when" +%s) || { echo "error: Launchpad's publication time for $s_src $s_ver isn't a time: $when" >&2; return 1; }
+    for h in $SNAP_AFTER; do tries="$tries $((t0 + h * 3600))"; done
+  done
+  for t in $tries; do
+    ts=$(date -u -d "@$t" +%Y%m%dT%H%M%SZ)
     a=$(mktemp -d)
     mkdir -p "$a/sources" "$a/lists/partial" "$a/cache/archives/partial"
     printf 'Types: deb-src\nURIs: %s/%s\nSuites: %s %s-updates %s-security\nComponents: main restricted universe multiverse\nSigned-By: %s\n' \
