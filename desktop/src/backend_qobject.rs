@@ -14984,6 +14984,11 @@ impl qobject::Backend {
         let url = url.to_string();
         if api::emoticons::fun_media_host(&url) {
             api::emoticons::pin_fun_media(&url, on);
+            // One going may make room for a GIF that was waiting for it:
+            // the pictures are asked for again (Codex on #275).
+            if !on && api::emoticons::take_fun_media_waiting() {
+                emoticon_landed(&self.qt_thread());
+            }
         }
     }
 
@@ -15005,6 +15010,12 @@ impl qobject::Backend {
                 Ok(path) => {
                     emoticon_files().done(&key, format!("file://{}", path.display()));
                     emoticon_landed(&qt);
+                }
+                // No room while the GIFs on screen fill the folder: not a
+                // failure (no back-off); it's asked for again when one goes.
+                Err(e) if e.is::<api::emoticons::FunMediaNoRoom>() => {
+                    emoticon_files().forget(&key);
+                    tracing::debug!("GIF or sticker waits for room");
                 }
                 Err(e) => {
                     emoticon_files().failed(&key);

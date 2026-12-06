@@ -400,6 +400,12 @@ impl FetchMap {
     pub fn failed(&self, key: &str) {
         self.failed_at(key, Instant::now())
     }
+
+    /// Nothing is known of `key` (its fetch didn't happen, and nothing
+    /// failed): the next [`FetchMap::begin`] starts it at once.
+    pub fn forget(&self, key: &str) {
+        self.lock().remove(key);
+    }
 }
 
 #[cfg(test)]
@@ -718,6 +724,20 @@ mod tests {
         std::fs::write(&p, b"").unwrap();
         assert!(!fresh(&p, Duration::from_secs(600)), "an empty file");
         std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// A fetch that didn't happen (a GIF waiting for room) leaves no
+    /// back-off: the next ask starts it at once.
+    #[test]
+    fn a_forgotten_fetch_starts_again_at_once() {
+        let m = FetchMap::new();
+        let t0 = Instant::now();
+        assert_eq!(m.begin_at("u", t0), Fetch::Start);
+        m.failed_at("u", t0);
+        assert_eq!(m.begin_at("u", t0), Fetch::Wait);
+        m.forget("u");
+        assert_eq!(m.begin_at("u", t0), Fetch::Start);
+        assert_eq!(m.begin_at("u", t0), Fetch::Wait, "in flight");
     }
 
     #[test]
