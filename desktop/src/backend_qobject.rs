@@ -727,6 +727,13 @@ impl qobject::Backend {
         crate::mem_trim::trim(&why.to_string());
     }
 
+    pub fn heap_in_use_mb(&self) -> f64 {
+        if !cfg!(feature = "test-harness") {
+            return -1.0;
+        }
+        crate::mem_trim::heap_in_use_mb()
+    }
+
     pub fn perf_mark(&self, stage: &QString, took_ms: f64, count: i32) {
         crate::open_timing::mark(&stage.to_string(), took_ms, i64::from(count));
     }

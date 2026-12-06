@@ -27,3 +27,18 @@ fn one_trim_at_a_time() {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
 }
+
+/// Memory in use counts large blocks, which glibc maps on their own, as
+/// well as its arenas' chunks: a 16 MB buffer shows while it lives.
+#[test]
+fn heap_in_use_counts_mapped_blocks() {
+    let before = heap_in_use_mb();
+    let buf = std::hint::black_box(vec![1u8; 16 * 1024 * 1024]);
+    let during = heap_in_use_mb();
+    drop(buf);
+    if cfg!(all(target_os = "linux", target_env = "gnu")) {
+        assert!(during - before > 15.0, "{before} -> {during}");
+    } else {
+        assert_eq!(during, 0.0);
+    }
+}

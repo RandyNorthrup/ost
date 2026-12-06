@@ -60,6 +60,10 @@ import QtQuick
 //             call_cpu_end mark 15 s of the call for CPU sampling
 //   chats20   open 20 chats 1.5 s apart (--perf-chats20=<id>|…, else the
 //             first 20), then chats20_done (RAM sampling)
+//   gifs      in the first --perf-chats chat, each GIF and sticker played
+//             through once: gif_each per picture, then gif_kept_mb (the
+//             memory playing them kept, MB), gifs, decoded_mb (all their
+//             frames decoded) and looped (how many started over)
 //   idle      idle_start, --perf-idle-secs (600) later idle_sample, 60 s
 //             later idle_end (RAM and CPU sampling)
 // --perf-startup: only qml_ready and first_frame (or "first_frame timeout"
@@ -818,6 +822,88 @@ Item {
             openTimed(c.id, c.name, (ms, ok) => { if (ok) opened++; later(1500, one) })
         }
         one()
+    }
+
+    // The GIFs and stickers in the first --perf-chats chat (the message
+    // list walked top to bottom), each played until it shows its first
+    // frame again or for 30 s: what that kept in memory (the allocator's
+    // memory in use after, less before, while it is still on screen),
+    // against what all its frames decoded take, and whether it looped
+    // (TASK-0575).
+    function step_gifs(done) {
+        const c = pickChats()[0]
+        if (!c) { log("gifs none"); done(); return }
+        openTimed(c.id, c.name, (openMs, opened) => {
+            if (!opened) { log("gifs timeout"); done(); return }
+            later(1500, () => {
+                const list = flickables(win.kConversation, []).filter(l => l.positionViewAtEnd !== undefined)
+                    .sort((a, b) => b.count - a.count)[0]
+                if (!list) { log("gifs nolist"); done(); return }
+                const seen = new Set()
+                let n = 0, looped = 0, kept = 0, decoded = 0
+                // The fun pictures' AnimatedImages built under an item.
+                const anims = (item, out) => {
+                    for (const ch of item.children) {
+                        if (ch.frameCount !== undefined && ch.currentFrame !== undefined && ch.paused !== undefined
+                                && ch.parent && ch.parent.fun === true && ch.visible)
+                            out.push(ch)
+                        anims(ch, out)
+                    }
+                    return out
+                }
+                const playOne = (img, cb) => {
+                    seen.add(img)
+                    gc()
+                    const before = be.heapInUseMb()
+                    const start = Date.now()
+                    let last = img.currentFrame, wrapped = false, frames = 0
+                    img.parent.playing = true
+                    waitFor(() => {
+                        const f = img.currentFrame
+                        if (f !== last) { frames++; if (f < last) wrapped = true; last = f }
+                        return wrapped
+                    }, 30000, () => {
+                        const after = be.heapInUseMb()
+                        const s = img.sourceSize
+                        const all = img.frameCount * s.width * s.height * 4 / 1048576
+                        img.parent.playing = false
+                        n++; if (wrapped) looped++
+                        kept += after - before; decoded += all
+                        log("gif_each", "frames", img.frameCount, "shown", frames, "size", s.width + "x" + s.height,
+                            "decoded_mb", all.toFixed(1), "kept_mb", (after - before).toFixed(1), "looped", wrapped ? 1 : 0)
+                        cb()
+                    })
+                }
+                // Each stop: wait for its pictures to load, play the new ones.
+                const stop = () => {
+                    waitFor(() => anims(list.contentItem, []).every(a => a.status !== AnimatedImage.Loading && a.status !== AnimatedImage.Null), 15000, () => {
+                        const todo = anims(list.contentItem, []).filter(a => !seen.has(a) && a.status === AnimatedImage.Ready)
+                        const each = () => {
+                            if (todo.length) { playOne(todo.shift(), each); return }
+                            const bottom = list.originY + list.contentHeight - list.height
+                            if (list.contentY >= bottom - 1) {
+                                log("gif_kept_mb", kept.toFixed(1), "gifs", n, "decoded_mb", decoded.toFixed(1), "looped", looped)
+                                done()
+                                return
+                            }
+                            list.contentY = Math.min(bottom, list.contentY + list.height / 2)
+                            later(500, stop)
+                        }
+                        each()
+                    })
+                }
+                // Every message loaded (as convscroll), then from the top.
+                const start = Date.now()
+                const top = () => { list.contentY = list.originY; later(1500, stop) }
+                const loadAll = () => {
+                    if (!be.messagesHasOlder && !be.messagesLoadingOlder) { later(1500, top); return }
+                    if (Date.now() - start > 120000) { log("gifs older_timeout"); top(); return }
+                    if (!be.messagesLoadingOlder) list.positionViewAtEnd()
+                    later(100, loadAll)
+                }
+                loadAll()
+            })
+        })
     }
 
     function step_idle(done) {

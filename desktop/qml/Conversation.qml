@@ -3809,14 +3809,21 @@ Rectangle {
                                 // widest bubble, 900), not at full size.
                                 sourceSize.width: Math.ceil(Math.min(pic.w0, 900) * Screen.devicePixelRatio)
                             }
+                            // Read from OST's disk cache (cardImage), not from
+                            // the network: a file can be read again from its
+                            // start, so the GIF loops without keeping its
+                            // frames. Cached (AnimatedImage's default), every
+                            // frame played stays decoded: OST group test's 4
+                            // GIFs and sticker kept 155 MB once each had played
+                            // through, 1 MB now (PerfTest gifs, TASK-0575).
                             AnimatedImage {
                                 id: funImage
                                 visible: pic.fun
                                 anchors.fill: parent
-                                source: pic.fun ? pic.modelData.url : ""
+                                source: { backend.emoticonsVersion; return pic.fun ? backend.cardImage(pic.modelData.url || "") : "" }
                                 fillMode: Image.PreserveAspectFit
                                 asynchronous: true
-                                cache: true
+                                cache: false
                                 playing: pic.playing && status === AnimatedImage.Ready
                                 paused: !pic.playing
                             }
