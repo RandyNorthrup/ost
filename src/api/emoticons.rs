@@ -397,12 +397,18 @@ pub async fn load_catalog(cache_dir: &Path, locale: &str) -> Result<Catalog> {
 pub const REMOTE_IMAGE_MAX_BYTES: usize = 10 * 1024 * 1024;
 /// How long fetching one remote picture may take in all.
 pub const REMOTE_IMAGE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
-/// The most a message's GIF or sticker may weigh (Giphy takes GIFs up to
-/// 100 MB). These play from the disk cache too (TASK-0575), where they
-/// used to load straight from the network with no limit.
-pub const FUN_MEDIA_MAX_BYTES: usize = 100 * 1024 * 1024;
+/// The most a message's GIF or sticker may weigh. These play from the
+/// disk cache (TASK-0575), where they used to load straight from the
+/// network, held in memory, with no limit; Giphy's GIFs in Teams' picker
+/// are a few MB.
+pub const FUN_MEDIA_MAX_BYTES: usize = 40 * 1024 * 1024;
 /// How long fetching one GIF or sticker may take in all.
-pub const FUN_MEDIA_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(180);
+pub const FUN_MEDIA_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+/// The most the GIFs and stickers kept on disk (`fun-media`) may take: the
+/// oldest go to make room for a new one, whatever the sweeper does.
+pub const FUN_MEDIA_DISK_CAP: u64 = 200 * 1024 * 1024;
+/// GIFs and stickers downloaded at the same time, at most.
+const FUN_MEDIA_PARALLEL: usize = 2;
 
 /// Whether a picture comes from where a message's GIFs and stickers do:
 /// Giphy's media hosts or Teams' static content, over https, with no user
@@ -490,7 +496,7 @@ pub async fn remote_image_file(
 ) -> Result<PathBuf> {
     picture_file(
         url,
-        url,
+        "card-images",
         cache_dir,
         client,
         svg,
@@ -502,15 +508,29 @@ pub async fn remote_image_file(
 
 /// A message's GIF or sticker on disk, downloading it the first time, as
 /// [`remote_image_file`] but up to [`FUN_MEDIA_MAX_BYTES`] and
-/// [`FUN_MEDIA_TIMEOUT`]: only from [`fun_media_host`]s, without
-/// credentials, and kept apart from card pictures (Codex on #275: a card
-/// naming a Giphy address keeps the card limits).
+/// [`FUN_MEDIA_TIMEOUT`], kept apart from card pictures (Codex on #275: a
+/// card naming a Giphy address keeps the card limits). Only from
+/// [`fun_media_host`]s, without credentials; at most
+/// [`FUN_MEDIA_PARALLEL`] at a time, and the folder stays within
+/// [`FUN_MEDIA_DISK_CAP`] (the oldest files go first).
 pub async fn fun_media_file(url: &str, cache_dir: &Path) -> Result<PathBuf> {
+    static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(FUN_MEDIA_PARALLEL);
     anyhow::ensure!(fun_media_host(url), "Not a GIF or sticker address");
-    let key = format!("fun\u{1f}{url}");
+    let base = picture_base(cache_dir, FUN_MEDIA_DIR, url);
+    if let Some(p) = kept_picture(&base, false) {
+        return Ok(p);
+    }
+    let _slot = SLOTS.acquire().await?;
+    if let Some(p) = kept_picture(&base, false) {
+        return Ok(p);
+    }
+    make_room(
+        &cache_dir.join(FUN_MEDIA_DIR),
+        FUN_MEDIA_DISK_CAP.saturating_sub(FUN_MEDIA_MAX_BYTES as u64),
+    );
     picture_file(
         url,
-        &key,
+        FUN_MEDIA_DIR,
         cache_dir,
         None,
         false,
@@ -520,30 +540,68 @@ pub async fn fun_media_file(url: &str, cache_dir: &Path) -> Result<PathBuf> {
     .await
 }
 
-/// A remote picture on disk under `card-images`, named by a hash of
-/// `name_key`, fetched up to `max` bytes within `timeout`.
+/// The cache folder a message's GIFs and stickers are kept in.
+pub const FUN_MEDIA_DIR: &str = "fun-media";
+
+/// Delete the oldest files in `dir` (by modification time) until what is
+/// left takes at most `budget` bytes.
+fn make_room(dir: &Path, budget: u64) {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = rd
+        .flatten()
+        .filter_map(|e| {
+            let m = e.metadata().ok().filter(|m| m.is_file())?;
+            Some((m.modified().ok()?, m.len(), e.path()))
+        })
+        .collect();
+    let mut total: u64 = files.iter().map(|f| f.1).sum();
+    files.sort();
+    for (_, len, path) in files {
+        if total <= budget {
+            break;
+        }
+        if std::fs::remove_file(&path).is_ok() {
+            total = total.saturating_sub(len);
+        }
+    }
+}
+
+/// Where a remote picture is kept: `folder` in the cache, named by a hash
+/// of its address (the extension is the format's).
+fn picture_base(cache_dir: &Path, folder: &str, url: &str) -> PathBuf {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    url.hash(&mut h);
+    cache_dir.join(folder).join(format!("{:016x}", h.finish()))
+}
+
+/// The kept copy at `base`, in any format (an SVG only when `svg_kept`).
+fn kept_picture(base: &Path, svg_kept: bool) -> Option<PathBuf> {
+    CACHED_EXTS
+        .iter()
+        .filter(|ext| svg_kept || **ext != "svg")
+        .map(|ext| base.with_extension(ext))
+        .find(|p| p.exists())
+}
+
+/// A remote picture on disk under `folder`, fetched up to `max` bytes
+/// within `timeout` unless it is kept already.
 async fn picture_file(
     url: &str,
-    name_key: &str,
+    folder: &str,
     cache_dir: &Path,
     client: Option<&super::client::TeamsClient>,
     svg: bool,
     max: usize,
     timeout: std::time::Duration,
 ) -> Result<PathBuf> {
-    use std::hash::{Hash, Hasher};
     // (A kept SVG was only kept when allowed: see below.)
     let svg_kept = svg || microsoft_static(url);
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    name_key.hash(&mut h);
-    let base = cache_dir
-        .join("card-images")
-        .join(format!("{:016x}", h.finish()));
-    for ext in CACHED_EXTS {
-        let p = base.with_extension(ext);
-        if (svg_kept || *ext != "svg") && p.exists() {
-            return Ok(p);
-        }
+    let base = picture_base(cache_dir, folder, url);
+    if let Some(p) = kept_picture(&base, svg_kept) {
+        return Ok(p);
     }
     // The service rewrites card images to Teams' URL proxy
     // (`…asyncgw.teams.microsoft.com/urlp/v1/url/content?url=…`), which, like
@@ -806,6 +864,35 @@ mod tests {
         ] {
             assert!(!fun_media_host(u), "{u}");
         }
+    }
+
+    /// The GIF folder keeps within its budget, the oldest files going
+    /// first (Codex security review on #275).
+    #[test]
+    fn the_fun_media_folder_drops_its_oldest_files_to_make_room() {
+        let dir = std::env::temp_dir().join(format!("ost-fun-room-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let now = std::time::SystemTime::now();
+        for (i, name) in ["a", "b", "c", "d"].iter().enumerate() {
+            let p = dir.join(name);
+            std::fs::write(&p, vec![0u8; 100]).unwrap();
+            let f = std::fs::File::options().write(true).open(&p).unwrap();
+            f.set_modified(now - std::time::Duration::from_secs(100 - i as u64 * 10))
+                .unwrap();
+        }
+        make_room(&dir, 250);
+        let mut left: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["c", "d"]);
+        make_room(&dir, 1000);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+        std::fs::remove_dir_all(&dir).unwrap();
+        // A missing folder is nothing to do.
+        make_room(&dir, 0);
     }
 
     /// Anything else is refused before any request.
