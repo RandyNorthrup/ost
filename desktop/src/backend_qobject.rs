@@ -8295,6 +8295,9 @@ impl qobject::Backend {
     /// Show the call as over; the UI fades it out from "ended".
     pub(super) fn end_call_ui(mut self: Pin<&mut Self>) {
         teams_cli::calling::meeting_media::clear_control_role();
+        // Nobody controls our screen once the call is over (the injector
+        // stops now, not when the window's sharing state catches up).
+        presenting::set_control_granted(false);
         self.as_mut().forget_invites();
         self.as_mut().set_call_remote_frame(QString::default());
         self.as_mut().set_call_group(false);

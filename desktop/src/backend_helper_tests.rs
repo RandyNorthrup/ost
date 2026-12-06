@@ -1058,6 +1058,29 @@ fn files_inside_a_folder_are_resolved_not_read_as_text() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
+/// A folder upload takes the folder's own files and folders, not what
+/// its symbolic links point to; and it has a depth limit.
+#[cfg(unix)]
+#[test]
+fn folder_uploads_skip_links() {
+    let root = std::env::temp_dir().join(format!("ost-upload-tree-{}", std::process::id()));
+    let (dir, outside) = (root.join("pick"), root.join("outside"));
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(dir.join("a.txt"), b"a").unwrap();
+    std::fs::write(outside.join("secret.txt"), b"s").unwrap();
+    std::os::unix::fs::symlink(outside.join("secret.txt"), dir.join("link.txt")).unwrap();
+    std::os::unix::fs::symlink(&outside, dir.join("linked-folder")).unwrap();
+    // A link back to the folder itself (a loop).
+    std::os::unix::fs::symlink(&dir, dir.join("sub").join("loop")).unwrap();
+    assert_eq!(
+        upload_entries(&dir).unwrap(),
+        [(dir.join("a.txt"), false), (dir.join("sub"), true)]
+    );
+    assert!(upload_entries(&dir.join("sub")).unwrap().is_empty());
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
 /// App catalog icons reach QML only as https addresses.
 #[test]
 fn catalog_icons_are_https_or_none() {

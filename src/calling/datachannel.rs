@@ -6,7 +6,7 @@
 use bytes::Bytes;
 use sctp_proto::{
     Association, AssociationHandle, ClientConfig, DatagramEvent, Endpoint, EndpointConfig, Event,
-    PayloadProtocolIdentifier, ServerConfig, StreamEvent,
+    PayloadProtocolIdentifier, ServerConfig, StreamEvent, TransportConfig,
 };
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -23,6 +23,34 @@ const CHANNEL_RELIABLE: u8 = 0x00;
 const SCTP_MTU: u32 = 1200;
 /// The receive buffer: as large as any UDP datagram.
 const RECV_BUF: usize = 65536;
+/// The largest message a peer's fragments are put back together into
+/// (WebRTC's usual 64 KiB; the media control plane's messages are small),
+/// and all that waits to be put back together at once: past these the
+/// fragments are refused, not buffered.
+const MAX_MESSAGE: u32 = 64 * 1024;
+const MAX_REASSEMBLY: u32 = 1024 * 1024;
+
+/// The association's limits ([`MAX_MESSAGE`], [`MAX_REASSEMBLY`]), set here
+/// rather than left to the library's defaults.
+fn transport() -> Arc<TransportConfig> {
+    Arc::new(
+        TransportConfig::default()
+            .with_max_receive_message_size(MAX_MESSAGE)
+            .with_max_receive_buffer_size(MAX_REASSEMBLY),
+    )
+}
+
+fn server_config() -> ServerConfig {
+    let mut c = ServerConfig::new();
+    c.transport = transport();
+    c
+}
+
+fn client_config() -> ClientConfig {
+    let mut c = ClientConfig::default();
+    c.transport = transport();
+    c
+}
 
 /// What carries the SCTP packets: one DTLS application-data record each.
 pub trait Datagrams {
@@ -150,13 +178,10 @@ fn run<T: Datagrams>(
     endpoint_config.max_payload_size(SCTP_MTU);
     // Both ends may open the association (WebRTC peers each send INIT);
     // whichever comes up first carries the channel.
-    let mut endpoint = Endpoint::new(
-        Arc::new(endpoint_config),
-        Some(Arc::new(ServerConfig::new())),
-    );
+    let mut endpoint = Endpoint::new(Arc::new(endpoint_config), Some(Arc::new(server_config())));
     let mut assocs: HashMap<AssociationHandle, Association> = HashMap::new();
     let (ours, assoc) = endpoint
-        .connect(Instant::now(), ClientConfig::default(), remote)
+        .connect(Instant::now(), client_config(), remote)
         .map_err(|e| anyhow::anyhow!("SCTP connect: {e:?}"))?;
     assocs.insert(ours, assoc);
     let mut active: Option<AssociationHandle> = None;
@@ -386,7 +411,7 @@ mod tests {
             let remote = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 5000);
             let mut ep = Endpoint::new(
                 Arc::new(EndpointConfig::new()),
-                Some(Arc::new(ServerConfig::new())),
+                Some(Arc::new(server_config())),
             );
             let mut assoc: Option<(AssociationHandle, sctp_proto::Association)> = None;
             let mut opened = false;
@@ -507,7 +532,7 @@ mod tests {
             let remote = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 5000);
             let mut ep = Endpoint::new(
                 Arc::new(EndpointConfig::new()),
-                Some(Arc::new(ServerConfig::new())),
+                Some(Arc::new(server_config())),
             );
             let mut assoc: Option<(AssociationHandle, sctp_proto::Association)> = None;
             let deadline = Instant::now() + Duration::from_secs(10);

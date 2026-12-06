@@ -322,10 +322,15 @@ async fn check_proximity(id: &str, signature: Option<i64>) -> bool {
 async fn on_command(m: Message) {
     let details = m.details();
     let id = m.registration_id.clone();
+    // Where a phone's commands come from is kept for the phones paired
+    // here only: an unpaired sender naming a paired phone's id can't
+    // redirect what goes to that phone (answers go to the sender's own
+    // address, `respond`).
     if !m.transport_details.url.is_empty() {
-        state()
-            .urls
-            .insert(id.clone(), m.transport_details.url.clone());
+        let mut s = state();
+        if s.devices.iter().any(|d| d.end_point_id == id) {
+            s.urls.insert(id.clone(), m.transport_details.url.clone());
+        }
     }
     let signature = details.get("endpointSignature").and_then(|v| v.as_i64());
     tracing::info!(command = %m.command, "Better Together: command");
@@ -394,9 +399,20 @@ async fn on_command(m: Message) {
                 .and_then(|v| v.as_str())
                 .unwrap_or(&id)
                 .to_string();
-            let ok = {
+            // Only the phone itself moves its pairing: the sender is the
+            // paired endpoint, or the new one heard nearby (as autopair
+            // asks); never onto another paired phone's id.
+            let allowed = endpoint_update_allowed(&id, &prev, &new_id)
+                && (prev == id || check_proximity(&id, signature).await);
+            let ok = allowed && {
                 let mut s = state();
-                match s.devices.iter_mut().find(|d| d.end_point_id == prev) {
+                let taken = new_id != prev && s.devices.iter().any(|d| d.end_point_id == new_id);
+                match s
+                    .devices
+                    .iter_mut()
+                    .find(|d| d.end_point_id == prev)
+                    .filter(|_| !taken)
+                {
                     Some(d) => {
                         d.end_point_id = new_id;
                         if let Some(n) = details.get("newEndpointDetails") {
@@ -484,6 +500,9 @@ async fn on_pair(m: Message, details: serde_json::Value, signature: Option<i64>)
                 s.devices.retain(|d| d.end_point_id != id);
                 s.devices.push(device);
                 s.misses.remove(&id);
+                if !m.transport_details.url.is_empty() {
+                    s.urls.insert(id.clone(), m.transport_details.url.clone());
+                }
             }
             tracing::info!("Better Together: phone paired");
             changed();
@@ -497,6 +516,12 @@ async fn on_pair(m: Message, details: serde_json::Value, signature: Option<i64>)
             respond(&m, false, r).await;
         }
     }
+}
+
+/// Whether `sender` may move a pairing from `prev` to `new_id`: it is one
+/// of the two (the phone before or after it re-registered).
+fn endpoint_update_allowed(sender: &str, prev: &str, new_id: &str) -> bool {
+    !sender.is_empty() && (sender == prev || sender == new_id)
 }
 
 /// The user's answer to the pairing prompt (Connect / Cancel).
@@ -627,5 +652,15 @@ mod tests {
         assert_eq!(bt::connection_type(&wired(0)), bt::CONNECTION_WIRED);
         assert!(!salt_proves_near(&wired(0), 0));
         assert!(!salt_proves_near(&wired(7), 4242));
+    }
+
+    /// Only the phone itself, before or after it re-registered, moves its
+    /// pairing; a third endpoint can't move another phone's.
+    #[test]
+    fn only_the_phone_moves_its_pairing() {
+        assert!(endpoint_update_allowed("a", "a", "a2"));
+        assert!(endpoint_update_allowed("a2", "a", "a2"));
+        assert!(!endpoint_update_allowed("evil", "a", "a2"));
+        assert!(!endpoint_update_allowed("", "", ""));
     }
 }

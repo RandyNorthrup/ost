@@ -74,6 +74,34 @@ async fn a_meeting_file_is_downloaded_into_the_folder() {
     .unwrap();
     assert_eq!(p, dir.join("abrec.mp4"));
     assert_eq!(std::fs::read(&p).unwrap(), b"VIDEO");
+    // The same name again: a new file beside it, the first one kept.
+    std::fs::write(&p, b"MINE").unwrap();
+    let again = download(
+        &format!("{SP}/personal/u/_api/v2.0/drives/d/items/R"),
+        false,
+        "abrec.mp4",
+        &dir,
+    )
+    .await
+    .unwrap();
+    assert_eq!(again, dir.join("abrec (1).mp4"));
+    assert_eq!(std::fs::read(&p).unwrap(), b"MINE");
+    // Names with nothing usable left are refused before anything is asked.
+    let asked = server.requests_to(SP).len();
+    for bad in ["", ".", "..", " / ", "\u{0}", "\n\t", "<>|"] {
+        let e = download(
+            &format!("{SP}/personal/u/_api/v2.0/drives/d/items/R"),
+            false,
+            bad,
+            &dir,
+        )
+        .await
+        .unwrap_err();
+        assert!(e.to_string().contains("Not a file name"), "{bad:?}: {e}");
+    }
+    assert_eq!(server.requests_to(SP).len(), asked);
+    // Control characters go from a name that has more.
+    assert_eq!(download_name("a\u{0}b\nc.mp4").as_deref(), Some("abc.mp4"));
     // An address that already ends in /content is used as it is.
     download(
         &format!("{SP}/personal/u/_api/v2.0/drives/d/items/R/content"),
@@ -93,7 +121,7 @@ async fn a_meeting_file_is_downloaded_into_the_folder() {
     .unwrap();
     assert_eq!(std::fs::read(&p).unwrap(), b"DOCX");
     let sent = server.requests_to(SP);
-    assert_eq!(sent.len(), 3);
+    assert_eq!(sent.len(), 4);
     assert!(
         sent.iter()
             .all(|r| r.header("authorization") == Some(bearer().as_str()))

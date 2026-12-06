@@ -7781,6 +7781,8 @@ async fn take_transfer(
             if slot.active.take().is_some() {
                 slot.superseded_untagged = true;
             }
+            // Nothing of a share in it carries over to the new call.
+            shared_call_gone(&qt);
             if let Some(old) = slot.outgoing.take() {
                 slot.left_tags.push(old.call_tag().to_string());
             }
@@ -10896,6 +10898,25 @@ fn editor() -> &'static api::editor::Editor {
     })
 }
 
+/// How deep a folder upload goes (folders in folders): deeper is refused
+/// rather than walked without end.
+const MAX_UPLOAD_DEPTH: usize = 32;
+
+/// What a folder upload takes from `dir`: its files and folders, sorted,
+/// as (path, is a folder). Symbolic links are skipped: they could lead out
+/// of the folder chosen (or around in a circle).
+fn upload_entries(dir: &std::path::Path) -> std::io::Result<Vec<(std::path::PathBuf, bool)>> {
+    let mut entries: Vec<(std::path::PathBuf, bool)> = std::fs::read_dir(dir)?
+        .filter_map(|e| e.ok())
+        .filter_map(|e| {
+            let t = e.file_type().ok()?;
+            (!t.is_symlink() && (t.is_dir() || t.is_file())).then(|| (e.path(), t.is_dir()))
+        })
+        .collect();
+    entries.sort();
+    Ok(entries)
+}
+
 /// Upload a local folder and what is in it into a OneDrive folder (the
 /// picker's Upload ▸ Folder); the files uploaded.
 fn upload_tree<'a>(
@@ -10904,7 +10925,22 @@ fn upload_tree<'a>(
     parent_id: &'a str,
     dir: &'a std::path::Path,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<usize>> + Send + 'a>> {
+    upload_tree_at(client, drive_id, parent_id, dir, 0)
+}
+
+/// [`upload_tree`] `depth` folders down.
+fn upload_tree_at<'a>(
+    client: &'a TeamsClient,
+    drive_id: &'a str,
+    parent_id: &'a str,
+    dir: &'a std::path::Path,
+    depth: usize,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<usize>> + Send + 'a>> {
     Box::pin(async move {
+        anyhow::ensure!(
+            depth < MAX_UPLOAD_DEPTH,
+            "The folder has folders more than {MAX_UPLOAD_DEPTH} deep"
+        );
         let name = dir
             .file_name()
             .and_then(|n| n.to_str())
@@ -10917,14 +10953,9 @@ fn upload_tree<'a>(
             folder.drive_id.clone()
         };
         let mut n = 0;
-        let mut entries: Vec<_> = std::fs::read_dir(dir)?
-            .filter_map(|e| e.ok())
-            .map(|e| e.path())
-            .collect();
-        entries.sort();
-        for p in entries {
-            if p.is_dir() {
-                n += upload_tree(client, &drive, &folder.id, &p).await?;
+        for (p, is_dir) in upload_entries(dir)? {
+            if is_dir {
+                n += upload_tree_at(client, &drive, &folder.id, &p, depth + 1).await?;
             } else {
                 api::drive::upload(client, &drive, &folder.id, &p).await?;
                 n += 1;
@@ -12910,6 +12941,20 @@ fn event_call_tag(json: &str) -> Option<String> {
         .and_then(|v| v["callTag"].as_str().map(str::to_string))
 }
 
+/// The call we may have shared our screen in went away for us (parked,
+/// transferred, ended): nobody controls our screen from now on, the
+/// remote-desktop session stops at once, and the window stops sharing
+/// (its presenter state follows, `presenting_sharing_changed`).
+fn shared_call_gone(qt: &cxx_qt::CxxQtThread<qobject::Backend>) {
+    presenting::set_control_granted(false);
+    teams_cli::calling::meeting_media::clear_control_role();
+    let _ = qt.queue(|mut this| {
+        if this.rust().call_sharing {
+            this.as_mut().set_call_sharing(false);
+        }
+    });
+}
+
 async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
     // The event's callback tag, parsed once: which of our calls (the
     // consult, one we moved out of, the preheat, the kept or held main
@@ -13979,6 +14024,10 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
         // until we leave it (measured live).
         let replaced_active = slot.active.take();
         let replaced_outgoing = slot.outgoing.take();
+        // Nothing of a share in the replaced call carries over.
+        if replaced_active.is_some() || replaced_outgoing.is_some() {
+            shared_call_gone(qt);
+        }
         // Answered as muted as the call it replaces (Teams keeps your mute),
         // this invitation only.
         slot.replacement_muted = carried_mute(
@@ -14191,6 +14240,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
         let mut slot = call_slot().lock().await;
         slot.active = None;
         slot.outgoing = None;
+        shared_call_gone(qt);
         // A call answered over another: back to the held one, the code
         // said in the status line.
         if call_waiting::restore(qt, &mut slot) {
@@ -14229,6 +14279,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                 let mut slot = call_slot().lock().await;
                 slot.active = None;
                 slot.outgoing = None;
+                shared_call_gone(qt);
                 // A consult transfer replaced the consult call: it is over.
                 slot.consult_state = Default::default();
                 slot.consult_tag = None;

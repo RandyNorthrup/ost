@@ -89,7 +89,12 @@ enum Commands {
     Whoami,
 
     /// Connect to Trouter WebSocket push service
-    Trouter,
+    Trouter {
+        /// Answer incoming calls automatically, with the microphone (an
+        /// echo test); off unless given
+        #[arg(long)]
+        auto_answer: bool,
+    },
 
     /// Get/set presence status
     Presence {
@@ -223,8 +228,8 @@ async fn main() -> Result<()> {
             tracing::info!("Sending message...");
             api::send_message(&to, &message).await?;
         }
-        Commands::Trouter => {
-            trouter::connect_and_run().await?;
+        Commands::Trouter { auto_answer } => {
+            trouter::connect_and_run(auto_answer).await?;
         }
         Commands::CallTest {
             duration,
