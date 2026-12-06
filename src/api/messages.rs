@@ -4338,12 +4338,16 @@ pub fn edit_form(
                 continue;
             }
             let num = |k: &str| attr(pic, k).and_then(|v| v.parse().ok()).unwrap_or(0u32);
-            let url = attr(pic, "src").unwrap_or_default();
             let title = attr(pic, "alt").unwrap_or_default();
-            let (kind, (w, h)) = match media_kind(pic) {
-                Some("gif") => ("gif", fit(num("width"), num("height"), 444, 250)),
-                Some(_) => ("sticker", (180, 180)),
-                None => ("image", fit(num("width"), num("height"), 240, 180)),
+            // A GIF or sticker keeps its address as QML may load it.
+            let (kind, (w, h), url) = match media_kind(pic) {
+                Some(("gif", u)) => ("gif", fit(num("width"), num("height"), 444, 250), u),
+                Some((_, u)) => ("sticker", (180, 180), u),
+                None => (
+                    "image",
+                    fit(num("width"), num("height"), 240, 180),
+                    attr(pic, "src").unwrap_or_default(),
+                ),
             };
             let id = if kind == "image" {
                 attr(pic, "itemid").unwrap_or_default()
@@ -4722,21 +4726,22 @@ fn without_empty_paragraphs(html: &str) -> String {
     out.trim().to_string()
 }
 
-/// Whether an `<img>` tag is a GIF or sticker from the fun picker, and which.
-fn media_kind(tag: &str) -> Option<&'static str> {
+/// Whether an `<img>` tag is a GIF or sticker from the fun picker, which,
+/// and its address as QML may load it (`qt_picture_url`: Teams' sticker
+/// CDN or Giphy's media hosts only, however Qt reads it).
+fn media_kind(tag: &str) -> Option<(&'static str, String)> {
     let src = attr(tag, "src")?;
-    let u = url::Url::parse(&src).ok()?;
-    if u.scheme() != "https" {
-        return None;
-    }
-    let host = u.host_str()?;
     let sticker = attr(tag, "itemtype").is_some_and(|t| t.ends_with("schema.skype.com/Sticker"));
-    if sticker && host == "teams.public.onecdn.static.microsoft" {
-        Some("sticker")
-    } else if host.starts_with("media") && host.ends_with(".giphy.com") {
-        Some("gif")
+    if sticker
+        && let Some(u) =
+            super::qt_picture_url(&src, |h| h == "teams.public.onecdn.static.microsoft")
+    {
+        Some(("sticker", u))
     } else {
-        None
+        super::qt_picture_url(&src, |h| {
+            h.starts_with("media") && h.ends_with(".giphy.com")
+        })
+        .map(|u| ("gif", u))
     }
 }
 
@@ -4748,7 +4753,7 @@ fn message_media(html: &str) -> Vec<MessageMedia> {
         let end = rest[i..].find('>').map(|e| i + e).unwrap_or(rest.len());
         let tag = &rest[i..end];
         rest = &rest[end..];
-        let Some(kind) = media_kind(tag) else {
+        let Some((kind, src)) = media_kind(tag) else {
             continue;
         };
         let num = |k: &str| attr(tag, k).and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -4760,7 +4765,7 @@ fn message_media(html: &str) -> Vec<MessageMedia> {
             url: if kind == "gif" && !crate::policy::current().connected_experiences_allowed() {
                 String::new()
             } else {
-                attr(tag, "src").unwrap_or_default()
+                src
             },
             width: num("width"),
             height: num("height"),
@@ -8755,6 +8760,34 @@ mod tests {
                 .is_empty()
         );
         assert!(message_media(r#"<img src="https://evil.example/giphy.gif">"#).is_empty());
+        // QML loads the address through Qt, which reads the host after a
+        // `\@`, user info or a port differently from this check: none of
+        // those is media, and an address that is goes as parsed.
+        for src in [
+            r"https://teams.public.onecdn.static.microsoft\@evil.example/x.gif",
+            r"https://media0.giphy.com\@127.0.0.1:8443/x.gif",
+            "https://u@media0.giphy.com/x.gif",
+            "https://media0.giphy.com:8443/x.gif",
+            "https://media0.giphy.com/x\t.gif",
+        ] {
+            let tag = format!(r#"<img src="{src}" itemtype="http://schema.skype.com/Sticker">"#);
+            assert!(message_media(&tag).is_empty(), "{src}");
+        }
+        let sticker_at = |src: &str| {
+            message_media(&format!(
+                r#"<img src="{src}" itemtype="http://schema.skype.com/Sticker">"#
+            ))
+            .first()
+            .map(|m| m.url.clone())
+        };
+        assert_eq!(
+            sticker_at("https://teams.public.onecdn.static.microsoft/a b.gif"),
+            None
+        );
+        assert_eq!(
+            sticker_at("https://TEAMS.public.onecdn.static.microsoft/x/hi.gif?v=5").as_deref(),
+            Some("https://teams.public.onecdn.static.microsoft/x/hi.gif?v=5")
+        );
         // An emoticon on its own is a message (its character).
         let emoji = r#"<p><span title="Surprised" type="(surprised)" class="animated-emoticon-20-surprised" itemscope=""><img itemscope="" itemtype="http://schema.skype.com/Emoji" itemid="surprised" src="https://statics.teams.cdn.office.net/x/20_f.png" title="Surprised" alt="😮" style="width:20px; height:20px"></span></p>"#;
         assert_eq!(

@@ -157,6 +157,30 @@ pub fn path_segment(s: &str) -> String {
     out
 }
 
+/// A remote https picture address QML may load as it is: on a host
+/// `host_ok` accepts, with no user info, port, backslash, whitespace or
+/// control character, and written out again as parsed. The check here
+/// parses as browsers do (WHATWG), but QML's Image and text documents load
+/// through Qt's QUrl, which reads some addresses differently: in
+/// `https://allowed\@other/x.gif` this check sees `allowed` and Qt fetches
+/// `other`. Without those characters both read one host.
+pub fn qt_picture_url(url: &str, host_ok: impl Fn(&str) -> bool) -> Option<String> {
+    let raw = url.trim();
+    if raw
+        .chars()
+        .any(|c| c == '\\' || c.is_whitespace() || c.is_control())
+    {
+        return None;
+    }
+    let u = url::Url::parse(raw).ok()?;
+    (u.scheme() == "https"
+        && u.username().is_empty()
+        && u.password().is_none()
+        && u.port().is_none()
+        && u.host_str().is_some_and(host_ok))
+    .then(|| u.to_string())
+}
+
 /// List recent chats (native Teams API)
 pub async fn list_chats(limit: usize) -> Result<()> {
     chat::list_chats(limit).await

@@ -29,16 +29,15 @@ fn s(v: &serde_json::Value, p: &str) -> String {
 }
 
 /// Icons only from Microsoft's CDN over https (they're shown as images).
+/// (`qt_picture_url`: QML loads it, so the host it checks is the one Qt
+/// fetches.)
 fn safe_icon(url: &str) -> String {
-    let ok = reqwest::Url::parse(url).is_ok_and(|u| {
-        u.scheme() == "https"
-            && u.host_str().is_some_and(|h| {
-                h.ends_with(".cdn.office.net")
-                    || h.ends_with(".office.net")
-                    || h.ends_with(".microsoft.com")
-            })
-    });
-    if ok { url.to_string() } else { String::new() }
+    super::qt_picture_url(url, |h| {
+        h.ends_with(".cdn.office.net")
+            || h.ends_with(".office.net")
+            || h.ends_with(".microsoft.com")
+    })
+    .unwrap_or_default()
 }
 
 /// The first sentence of a (markdown) description, for a card's line.
@@ -119,6 +118,11 @@ mod tests {
         assert!(safe_icon("https://evil.example/x.png").is_empty());
         assert!(safe_icon("https://office.net.evil.example/x.png").is_empty());
         assert!(safe_icon("").is_empty());
+        // Qt reads the host after `\@` (or user info, or a port): refused.
+        assert!(safe_icon("https://res.cdn.office.net\\@evil.example/x.png").is_empty());
+        assert!(safe_icon("https://res.cdn.office.net@evil.example/x.png").is_empty());
+        assert!(safe_icon("https://u@res.cdn.office.net/x.png").is_empty());
+        assert!(safe_icon("https://res.cdn.office.net:8443/x.png").is_empty());
     }
 }
 
