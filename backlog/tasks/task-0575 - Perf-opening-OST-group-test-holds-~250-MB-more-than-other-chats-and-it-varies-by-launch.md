@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude-task0575'
 created_date: '2026-12-06T04:50:00Z'
-updated_date: '2026-12-06T22:24:00Z'
+updated_date: '2026-12-06T22:44:00Z'
 labels:
   - perf
 dependencies: []
@@ -65,6 +65,10 @@ Repro: a release + test-harness build, `--perf-test --perf-stay --perf-suite=cha
 - Codex (#275, P2): with more GIF data on screen than the budget, eviction could delete a shown GIF's file and every landed download would re-fetch it (a loop); QMovie also reopens the file by path each time a GIF starts over. Now each shown GIF pins its address (backend.pinFunImage from the delegate, released on destruction); make_room never deletes pinned files, and when the pinned files alone leave no room the download is refused (and backs off) instead. Tests: make_room keeps pinned files and reports no room; pins count places.
 
 - Codex (#275, P2): the general cache sweeper could still delete a shown GIF's file after an hour. fun-media is out of disk_cache::SWEPT (it keeps to its own 200 MiB cap, which honours pins); the never-swept test lists it.
+
+- Codex (#275, two P2s): (1) a GIF refused for lack of room never retried once pins were released: the refusal is now FunMediaNoRoom, which clears the fetch state (FetchMap::forget, no back-off) and flags a wait; releasing a pin then bumps emoticonsVersion so the pictures are asked for again. (2) Two account processes shared fun-media but knew only their own pins: each profile now has its own folder (fun-media, fun-media-<OST_PROFILE>). Tests: a_forgotten_fetch_starts_again_at_once, each_profile_has_its_own_gif_folder.
+
+- Head with these fixes (release + test-harness, linuxlt, load 0.05, spatest): PerfTest gifs: 5 of 5 load from fun-media-spatest (14 MB), all loop, kept 0.4 MB.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

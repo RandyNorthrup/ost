@@ -523,7 +523,8 @@ pub async fn remote_image_file(
 pub async fn fun_media_file(url: &str, cache_dir: &Path) -> Result<PathBuf> {
     static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(FUN_MEDIA_PARALLEL);
     anyhow::ensure!(fun_media_host(url), "Not a GIF or sticker address");
-    let base = picture_base(cache_dir, FUN_MEDIA_DIR, url);
+    let folder = fun_media_folder();
+    let base = picture_base(cache_dir, &folder, url);
     if let Some(p) = kept_picture(&base, false) {
         return Ok(p);
     }
@@ -536,18 +537,18 @@ pub async fn fun_media_file(url: &str, cache_dir: &Path) -> Result<PathBuf> {
     let keep: std::collections::HashSet<std::ffi::OsString> = pinned_fun_media()
         .iter()
         .filter_map(|u| {
-            picture_base(cache_dir, FUN_MEDIA_DIR, u)
+            picture_base(cache_dir, &folder, u)
                 .file_name()
                 .map(|n| n.to_owned())
         })
         .collect();
-    anyhow::ensure!(
-        make_room(&cache_dir.join(FUN_MEDIA_DIR), FUN_MEDIA_ROOM_BUDGET, &keep),
-        "No room for another GIF: the ones on screen fill the GIF cache"
-    );
+    if !make_room(&cache_dir.join(&folder), FUN_MEDIA_ROOM_BUDGET, &keep) {
+        FUN_WAITING.store(true, std::sync::atomic::Ordering::Release);
+        return Err(anyhow::Error::new(FunMediaNoRoom));
+    }
     picture_file(
         url,
-        FUN_MEDIA_DIR,
+        &folder,
         cache_dir,
         None,
         false,
@@ -557,8 +558,41 @@ pub async fn fun_media_file(url: &str, cache_dir: &Path) -> Result<PathBuf> {
     .await
 }
 
-/// The cache folder a message's GIFs and stickers are kept in.
+/// The cache folder a message's GIFs and stickers are kept in: one per
+/// account profile (`fun-media`, `fun-media-<OST_PROFILE>`), since each
+/// account's process knows only its own GIFs on screen (Codex on #275).
+pub fn fun_media_folder() -> String {
+    match crate::config::profile() {
+        Some(p) => format!("{FUN_MEDIA_DIR}-{p}"),
+        None => FUN_MEDIA_DIR.to_string(),
+    }
+}
+
+/// The first account's GIF folder (another profile's adds `-<profile>`).
 pub const FUN_MEDIA_DIR: &str = "fun-media";
+
+/// A GIF or sticker wasn't downloaded because the ones on screen fill the
+/// GIF folder. Nothing failed: it is asked for again once one goes
+/// ([`take_fun_media_waiting`]).
+#[derive(Debug)]
+pub struct FunMediaNoRoom;
+
+impl std::fmt::Display for FunMediaNoRoom {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("No room for another GIF: the ones on screen fill the GIF cache")
+    }
+}
+
+impl std::error::Error for FunMediaNoRoom {}
+
+/// A GIF or sticker is waiting for room (see [`FunMediaNoRoom`]).
+static FUN_WAITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether a GIF or sticker was waiting for room (and no longer counts as
+/// waiting): the caller asks for the pictures again.
+pub fn take_fun_media_waiting() -> bool {
+    FUN_WAITING.swap(false, std::sync::atomic::Ordering::AcqRel)
+}
 
 /// GIFs and stickers on screen, by address, with how many places show
 /// each: their files are never deleted to make room.
@@ -971,6 +1005,18 @@ mod tests {
         // More releases than pins change nothing.
         pin_fun_media(u, false);
         assert!(!pinned_fun_media().iter().any(|p| p == u));
+    }
+
+    /// Each account profile keeps its GIFs in a folder of its own.
+    #[test]
+    fn each_profile_has_its_own_gif_folder() {
+        // (Tests run without OST_PROFILE, or with a valid one.)
+        let f = fun_media_folder();
+        match crate::config::profile() {
+            Some(p) => assert_eq!(f, format!("fun-media-{p}")),
+            None => assert_eq!(f, "fun-media"),
+        }
+        assert!(FunMediaNoRoom.to_string().contains("No room"));
     }
 
     /// Anything else is refused before any request.
