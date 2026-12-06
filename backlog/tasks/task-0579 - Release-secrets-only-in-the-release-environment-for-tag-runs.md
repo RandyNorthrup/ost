@@ -1,11 +1,11 @@
 ---
 id: TASK-0579
 title: Release secrets only in the release environment, for tag runs
-status: In Progress
+status: Done
 assignee:
   - '@claude-q25'
 created_date: '2026-12-06T16:02:00Z'
-updated_date: '2026-12-06T16:03:00Z'
+updated_date: '2026-12-06T16:49:00Z'
 labels:
   - security
 dependencies: []
@@ -34,3 +34,13 @@ From the Q25 audit (security #9, round 5 #4; TASK-0568 #2): OST_RELEASE_MLDSA87_
 - backfill-attach (main, dry_run off) uses only the workflow's own token: no environment needed.
 - PR #274, draft until the maintainer has re-entered both secrets in the environment.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Release secrets come only from the protected release environment, on tag runs.
+
+- release.yml's release and aur jobs: the release environment on refs/tags/v*, none on a branch (checked on GitHub: an empty value runs with no environment).
+- Dry runs never need the signing key. There is no AUR key today; a future one goes in the same environment.
+- release-signing.md says where the keys live.
+<!-- SECTION:FINAL_SUMMARY:END -->
