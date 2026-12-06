@@ -176,6 +176,12 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ### Changed
 
+- Less memory in chats with bots' messages (TASK-0575): a bot's picture
+  no longer downloads and keeps the whole app catalog, and pictures asked
+  at the same time share one download. Opening `OST group test` now
+  leaves OST at 649 MB PSS instead of 829–900 MB, and RAM after 20 chats
+  is 647 MB instead of 878 MB. GIFs and stickers play from the disk cache
+  without keeping their decoded frames, and still loop.
 - A smaller AppImage (TASK-0550): 245 MB, down from 277 MB, so it's now
   smaller than Teams desktop's 274 MB installer. It leaves out the Qt parts
   OST never loads: QtTest, the Material, Universal and Imagine control
