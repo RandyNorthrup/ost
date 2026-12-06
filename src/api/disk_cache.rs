@@ -174,6 +174,9 @@ pub const SWEPT: &[&str] = &[
     "images",
     "videos",
     "card-images",
+    // A message's GIFs and stickers (also capped on their own as they
+    // download: emoticons::FUN_MEDIA_DISK_CAP).
+    "fun-media",
     "emoticons",
     "custom-emoji",
     "music",

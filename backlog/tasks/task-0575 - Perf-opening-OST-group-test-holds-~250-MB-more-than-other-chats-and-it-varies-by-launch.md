@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude-task0575'
 created_date: '2026-12-06T04:50:00Z'
-updated_date: '2026-12-06T21:42:00Z'
+updated_date: '2026-12-06T21:53:00Z'
 labels:
   - perf
 dependencies: []
@@ -55,6 +55,8 @@ Repro: a release + test-harness build, `--perf-test --perf-stay --perf-suite=cha
 - Codex (#275, P2): GIFs through cardImage inherited the card-picture limit (10 MiB, 30 s), so a bigger Giphy GIF would show blank. remote_image_file now takes its limits from picture_limits(url): Giphy media hosts and Teams' sticker CDN (https, no user info or port) get 100 MiB and 180 s (Giphy takes GIFs up to 100 MB), anything else the card limits. Unit test gifs_and_stickers_get_the_media_limit.
 
 - Codex security review (#275, P2): picture_limits applied the 100 MiB limit inside remote_image_file, so any card image naming a Giphy host got it too. Now card pictures always keep 10 MiB / 30 s; a separate fun_media_file (Giphy media hosts and Teams' sticker CDN only, no credentials, its own cache file) has 100 MiB / 180 s, reached from QML through a new backend.funImage used only by the message GIF/sticker AnimatedImage. Tests: only_gif_and_sticker_hosts_are_fun_media, fun_media_files_come_only_from_their_hosts.
+
+- Codex security review (#275, second P2): no aggregate limit on fun media. Now GIFs and stickers are kept in their own cache folder, fun-media (also swept), which stays within 200 MiB: the oldest files are deleted to make room before each download. At most 2 download at a time, each up to 40 MiB / 120 s (before this PR, QML loaded them straight from the network, held in memory, with no limit). Test the_fun_media_folder_drops_its_oldest_files_to_make_room.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
@@ -79,5 +81,5 @@ Tests: new app_details net tests (one shared download, first app wins, an error 
 
 Not changed: the full catalog is still kept for the session once the store's More like this, App permissions or the compose bar's apps ask for it.
 
-- src/api/emoticons.rs, backend.funImage (Codex on #275): a message's GIF or sticker may be up to 100 MiB, fetched only from Giphy or Teams' sticker CDN through its own entry point; card pictures keep 10 MiB.
+- src/api/emoticons.rs, backend.funImage (Codex on #275): a message's GIF or sticker is fetched only from Giphy or Teams' sticker CDN through its own entry point, up to 40 MiB, 2 at a time, into a fun-media folder kept within 200 MiB (oldest first); card pictures keep 10 MiB.
 <!-- SECTION:FINAL_SUMMARY:END -->
