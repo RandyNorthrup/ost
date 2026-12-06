@@ -1120,8 +1120,12 @@ impl qobject::Backend {
                 }
                 return;
             };
-            // A replacement is answered as muted as the call it replaced.
-            let muted = std::mem::take(&mut slot.replacement_muted);
+            // A replacement is answered as muted as the call it replaced
+            // (only that invitation: any other call answers as usual).
+            let muted = slot
+                .replacement_muted
+                .take()
+                .is_some_and(|k| k == call_waiting::waiting_key(&call));
             drop(slot);
             // The meeting's roster from the attach (a room invited into a
             // meeting: what is presented there already).
