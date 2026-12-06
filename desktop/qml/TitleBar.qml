@@ -1798,7 +1798,7 @@ Rectangle {
                     noteText.mentionAt = -1; notePicker.close()
                     const words = String(p.name || "").split(/\s+/).filter(w => w)
                     const style = 'style="color:' + theme.brandForeground1 + '; text-decoration:none"'
-                    const html = words.map(w => '<a href="mention:' + p.mri + '" ' + style + '>' + w.replace(/&/g, "&amp;").replace(/</g, "&lt;") + '</a>').join("&nbsp;") + "&#x2060;"
+                    const html = words.map(w => '<a href="' + ('mention:' + p.mri).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;") + '" ' + style + '>' + w.replace(/&/g, "&amp;").replace(/</g, "&lt;") + '</a>').join("&nbsp;") + "&#x2060;"
                     noteText.remove(at, end)
                     noteText.insert(at, html)
                     noteText.cursorPosition = at + words.join(" ").length + 1

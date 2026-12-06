@@ -769,7 +769,8 @@ Item {
             autoCorrected[c.id] = true
             const pos = input.cursorPosition
             input.remove(c.start, c.start + c.length)
-            input.insert(c.start, c.suggestions[0])
+            // (The service's word, as text: the box is rich text.)
+            input.insert(c.start, escapeHtml(String(c.suggestions[0])))
             input.cursorPosition = pos + c.suggestions[0].length - c.length
             return
         }
@@ -781,7 +782,7 @@ Item {
     function closeCardForTest() { editorCard.close() }
     function applySuggestion(c, s) {
         input.remove(c.start, c.start + c.length)
-        input.insert(c.start, s)
+        input.insert(c.start, escapeHtml(String(s)))
         input.cursorPosition = c.start + s.length
         input.forceActiveFocus()
     }
@@ -967,7 +968,7 @@ Item {
             const s = Math.min(1, Math.max(40, input.width - 4) / Math.max(1, m.width))
             w = Math.floor(m.width * s); h = Math.round(m.height * s)
         }
-        input.insert(input.cursorPosition, "<img src=\"" + m.src + "\" width=\"" + w + "\" height=\"" + h + "\">")
+        input.insert(input.cursorPosition, "<img src=\"" + escapeAttr(m.src) + "\" width=\"" + w + "\" height=\"" + h + "\">")
         input.forceActiveFocus()
     }
     // The picked items still in the text.
@@ -3398,7 +3399,7 @@ Item {
             const at0 = mentionAt, end0 = input.cursorPosition
             mentionAt = -1; mentionPicker.close()
             input.remove(at0, end0)
-            input.insert(at0, root.memberCount > 2 ? '<a href="mention-everyone:' + root.everyoneId + '" style="color:' + theme.brandForeground1 + '; text-decoration:none">Everyone</a>' + root.afterPick : "Everyone")
+            input.insert(at0, root.memberCount > 2 ? '<a href="' + escapeAttr('mention-everyone:' + root.everyoneId) + '" style="color:' + theme.brandForeground1 + '; text-decoration:none">Everyone</a>' + root.afterPick : "Everyone")
             input.cursorPosition = at0 + (root.memberCount > 2 ? 9 : 8)
             input.forceActiveFocus()
             return
@@ -3655,7 +3656,7 @@ Item {
             input.remove(at, Math.max(at, Math.min(end, input.length)))
             const style = 'style="color:' + theme.brandForeground1 + '; text-decoration:none"'
             const icon = Qt.resolvedUrl("../assets/icons/contact-card-inline-" + (theme.dark ? "dark" : "light") + ".svg")
-            const html = people.map(p => '<img src="' + icon + '" width="20" height="20"><a href="mention-contact:' + p.mri + '" ' + style + '>' + escapeHtml(p.name) + '</a>&nbsp;').join("")
+            const html = people.map(p => '<img src="' + icon + '" width="20" height="20"><a href="' + escapeAttr('mention-contact:' + p.mri) + '" ' + style + '>' + escapeHtml(p.name) + '</a>&nbsp;').join("")
             input.insert(at, html)
             input.cursorPosition = at + people.reduce((n, p) => n + 1 + p.name.length + 1, 0)
             root.shareAt = -1

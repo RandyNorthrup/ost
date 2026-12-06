@@ -370,14 +370,14 @@ pub fn describe(a: &Value, me: &str, name: &str) -> Option<(String, String)> {
             &[this, who],
         ),
         "version" => {
-            let v = act["version"]["newVersion"].as_str()?;
+            let v = esc(act["version"]["newVersion"].as_str()?);
             fill(
                 if you {
                     "You created {2} of this file"
                 } else {
                     "{1} created {2} of this file"
                 },
-                &[this, who, v],
+                &[this, who, &v],
             )
         }
         "restore" => "This file was restored".into(),
@@ -857,7 +857,7 @@ pub fn describe_in_folder(a: &Value, me: &str, to: Option<&str>) -> Option<(Stri
             ),
         )
     } else if has("version") {
-        let v = act["version"]["newVersion"].as_str().unwrap_or_default();
+        let v = esc(act["version"]["newVersion"].as_str().unwrap_or_default());
         (
             "version",
             fill(
@@ -866,7 +866,7 @@ pub fn describe_in_folder(a: &Value, me: &str, to: Option<&str>) -> Option<(Stri
                 } else {
                     "{1} created {2} of {0}"
                 },
-                &[&it, who, v],
+                &[&it, who, &v],
             ),
         )
     } else {

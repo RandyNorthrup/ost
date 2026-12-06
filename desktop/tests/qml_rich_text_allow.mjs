@@ -63,7 +63,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "ChannelMeetingsPane.qml", id: "4c5a62e345", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // personRow.me ? ("%1 " + qsTr("(You)", "autosuggest:k9m83y7y2")).arg(pa
   { file: "ChannelMeetingsPane.qml", id: "99a836d1de", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // pane.boldPrefix(personRow.modelData.mail || "", who.text)
   // ChannelMenu.qml
-  { file: "ChannelMenu.qml", id: "22ba6b2054", why: "the channel name escaped; the files link URI-encoded" }, // deleteDialog.channel.channel_type === 1 ? qsTr("Are you sure you want 
+  { file: "ChannelMenu.qml", id: "d103013386", why: "the channel name escaped; the files link URI-encoded, the site address with quotes and angle brackets percent-encoded" }, // deleteDialog.channel.channel_type === 1 ? qsTr("Are you sure you want 
   // ChannelNotifyDialog.qml
   { file: "ChannelNotifyDialog.qml", id: "e7d79279f6", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // (dlg.chat ? ((dlg.loaded && dlg.loaded.desktop_off) ? qsTr("Desktop no
   // ChannelPosts.qml
