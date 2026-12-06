@@ -405,7 +405,8 @@ pub const FUN_MEDIA_MAX_BYTES: usize = 40 * 1024 * 1024;
 /// How long fetching one GIF or sticker may take in all.
 pub const FUN_MEDIA_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 /// The most the GIFs and stickers kept on disk (`fun-media`) may take: the
-/// oldest go to make room for a new one, whatever the sweeper does.
+/// oldest not on screen go to make room for a new one. The cache sweeper
+/// leaves this folder alone, since a GIF on screen reopens its file.
 pub const FUN_MEDIA_DISK_CAP: u64 = 200 * 1024 * 1024;
 /// GIFs and stickers downloaded at the same time, at most.
 const FUN_MEDIA_PARALLEL: usize = 2;
