@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@preload-agent'
 created_date: '2026-12-03T12:07:00Z'
-updated_date: '2026-12-05T22:10:00Z'
+updated_date: '2026-12-06T04:50:00Z'
 labels:
   - perf
 dependencies: []
@@ -82,6 +82,9 @@ Built so far: #203. Idle CPU 1.24% to 0.13%, below Teams desktop's 2.2% (AC #3).
 - AC #1 is still open: 522 MB PSS against Teams' trimmed private working set of 62-359 MB. On committed private memory, OST holds 396 MB against Teams' 1143 MB.
 
 - 2026-12-05 release scoreboard (TASK-0560, main 6685bdc4, linuxlt, ost-test1): RAM after the same 20 chats measured 818 MB PSS (799-837, n=5; RSS 905, private 802, committed 633 MB), against 584 MB PSS in the morning's TASK-0549 rerun with #252's build. Not investigated; idle was 565 MB PSS, 382 MB committed (Teams desktop: working set 398 MB, private working set 264 MB, private bytes 1694 MB).
+
+- 2026-12-06 (TASK-0560 follow-up): the RAM-after-20-chats rise (584 MB in the morning of 12-05 -> ~820 MB) is not a code regression: #253's build 2d60c6ff and main f3636a19 alternating (teams,chats20, same ids and profile, n=3 each) gave 807 vs 814 MB median. Nearly all of it is opening "OST group test" (801-826 MB alone vs 566-576 MB for the other chats): ~335 MB in six 39-64 MB glibc arena blocks, live per malloc_stats. What differed from the morning is not known (logs not kept; chat cache unchanged since 11-20). Follow-up: TASK-0575.
+- Committed memory (accountable mappings + touched MAP_NORESERVE pages), main f3636a19, n=5: idle 655 MB, after 20 chats 916 MB, against Teams' private bytes 1694 / 1879 MB.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
