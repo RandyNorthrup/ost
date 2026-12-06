@@ -3813,9 +3813,9 @@ Rectangle {
                             // the network: a file can be read again from its
                             // start, so the GIF loops without keeping its
                             // frames. Cached (AnimatedImage's default), every
-                            // frame played stays decoded twice, AnimatedImage's
-                            // copy and QMovie's: OST group test's 4 GIFs and
-                            // sticker held up to ~350 MB that way (TASK-0575).
+                            // frame played stays decoded: OST group test's 4
+                            // GIFs and sticker kept 155 MB once each had played
+                            // through, 1 MB now (PerfTest gifs, TASK-0575).
                             AnimatedImage {
                                 id: funImage
                                 visible: pic.fun
