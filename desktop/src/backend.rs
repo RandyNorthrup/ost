@@ -87,8 +87,9 @@ pub fn instance_socket_for(profile: &str) -> Option<std::path::PathBuf> {
 }
 
 /// [`instance_socket_for`] in runtime folder `runtime`: only when that is
-/// a real folder of this user's that no one else can write to, so nobody
-/// else can put a socket of theirs where another launch hands its links.
+/// a real folder of this user's that no one else can enter (0700, as XDG
+/// requires), so nobody else can put a socket of theirs where another
+/// launch hands its links, or reach this one.
 fn instance_socket_in(
     runtime: &std::path::Path,
     flatpak_id: Option<std::ffi::OsString>,
@@ -136,7 +137,7 @@ mod instance_socket_tests {
             instance_socket_in(&run, Some("io.github.ost".into()), "test2"),
             Some(run.join("app/io.github.ost/ost-desktop-test2.sock"))
         );
-        for mode in [0o777, 0o775, 0o757, 0o1777] {
+        for mode in [0o777, 0o775, 0o757, 0o1777, 0o755, 0o750, 0o710, 0o701] {
             std::fs::set_permissions(&run, std::fs::Permissions::from_mode(mode)).unwrap();
             assert_eq!(instance_socket_in(&run, None, ""), None, "{mode:o}");
         }
@@ -15101,7 +15102,7 @@ async fn localize_file_previews(client: &TeamsClient, m: &mut api::messages::Mes
         && let [f] = m.files.as_mut_slice()
         && f.preview_url.is_empty()
         && api::personal_files::is_video(&f.name)
-        && f.share_url.starts_with("https://")
+        && api::personal_files::onedrive_share_link(&f.share_url)
     {
         match cached_video_poster(client, &f.share_url).await {
             Ok(path) => f.preview_local = format!("file://{}", path.display()),

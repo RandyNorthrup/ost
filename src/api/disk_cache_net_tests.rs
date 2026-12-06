@@ -39,6 +39,13 @@ async fn a_private_copy_is_owner_only_and_whole() {
         use std::os::unix::fs::PermissionsExt;
         let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
+        // The folder it made for it is owner-only too.
+        let mode = std::fs::metadata(dir.join("sub"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o700);
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -799,6 +799,18 @@ pub fn access_from(v: &Value) -> Value {
     json!({ "personas": personas, "groups": groups, "scope": scope })
 }
 
+/// The SharePoint origin (the token's audience) and permissions address
+/// for a file at `web` in `drive`: the site must be a SharePoint Online
+/// address as [`crate::auth::token_hosts::ensure_sharepoint`] reads it, and
+/// both ids plain ([`plain_id`]), so neither can change the path.
+fn permissions_url(web: &str, drive: &str, id: &str) -> Result<(String, String)> {
+    let origin =
+        crate::auth::token_hosts::ensure_sharepoint(web).context("The component's site")?;
+    anyhow::ensure!(plain_id(drive) && plain_id(id), "The component's file");
+    let url = format!("{origin}/_api/v2.1/drives/{drive}/items/{id}/permissions");
+    Ok((origin, url))
+}
+
 pub async fn access(client: &TeamsClient, component_url: &str) -> Result<Value> {
     let link = component_url.split('?').next().unwrap_or(component_url);
     let item: Value = client
@@ -816,19 +828,10 @@ pub async fn access(client: &TeamsClient, component_url: &str) -> Result<Value> 
             .to_string()
     };
     let (drive, id, web) = (s("/parentReference/driveId"), s("/id"), s("/webUrl"));
-    let host = url::Url::parse(&web)
-        .ok()
-        .and_then(|u| u.host_str().map(str::to_string))
-        .context("The component's site")?;
-    anyhow::ensure!(
-        host.ends_with(".sharepoint.com") && !drive.is_empty() && !id.is_empty(),
-        "The component's file"
-    );
-    let token = crate::auth::oauth::access_token_for(&format!("https://{host}/.default")).await?;
+    let (origin, url) = permissions_url(&web, &drive, &id)?;
+    let token = crate::auth::oauth::access_token_for(&format!("{origin}/.default")).await?;
     let v: Value = crate::auth::token_hosts::http_client()
-        .get(format!(
-            "https://{host}/_api/v2.1/drives/{drive}/items/{id}/permissions"
-        ))
+        .get(url)
         .bearer_auth(token)
         .send()
         .await?
@@ -1016,6 +1019,33 @@ pub fn add_to_workspace_url(component_url: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The permissions request goes only to the file's SharePoint site,
+    /// with ids that stay in their segments.
+    #[test]
+    fn permissions_stay_on_the_files_sharepoint_site() {
+        assert_eq!(
+            permissions_url("https://contoso.sharepoint.com/p.loop", "b!d1-_x", "01ITEM").unwrap(),
+            (
+                "https://contoso.sharepoint.com".to_string(),
+                "https://contoso.sharepoint.com/_api/v2.1/drives/b!d1-_x/items/01ITEM/permissions"
+                    .to_string()
+            )
+        );
+        for web in [
+            "https://u:p@contoso.sharepoint.com/p.loop",
+            "https://evil.example\\@contoso.sharepoint.com/p.loop",
+            "https://contoso.sharepoint.com.evil.example/p.loop",
+            "http://contoso.sharepoint.com/p.loop",
+            "https://sharepoint.com/p.loop",
+        ] {
+            assert!(permissions_url(web, "b!d1", "01ITEM").is_err(), "{web}");
+        }
+        let web = "https://contoso.sharepoint.com/p.loop";
+        for (drive, id) in [("b!d1", "../x"), ("a/b", "01"), ("b!d1", "1?x"), ("", "1")] {
+            assert!(permissions_url(web, drive, id).is_err(), "{drive} {id}");
+        }
+    }
 
     /// A kept Loop token's lifetime is bounded, whatever came with it.
     #[test]

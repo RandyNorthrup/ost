@@ -471,6 +471,20 @@ fn confine() {
     limit(libc::RLIMIT_FSIZE, 0, 0);
     limit(libc::RLIMIT_CPU, 330, 340);
     limit(libc::RLIMIT_DATA, 1536 << 20, 1536 << 20);
+    // Load the time zone now, while a file can still be opened (below, only
+    // stdin, stdout and stderr stay, and RLIMIT_NOFILE leaves no room for
+    // /etc/localtime): Date's local time reads it once, and the filter
+    // forbids opening files later.
+    // SAFETY: tzset and time take no pointers we own beyond a null; tm is
+    // plain data (all-zero is a valid value) that localtime_r fills from
+    // the live `now`. glibc takes its time-zone lock in tzset and
+    // localtime_r, so another thread racing them is not a data race.
+    unsafe {
+        tzset();
+        let now = libc::time(std::ptr::null_mut());
+        let mut tm: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&now, &mut tm);
+    }
     // Nothing but stdin, stdout and stderr stays open.
     // SAFETY: close_range takes three integers and touches no memory. The
     // descriptors it closes belong to nothing in this process: the child
@@ -483,18 +497,6 @@ fn confine() {
         }
     }
     limit(libc::RLIMIT_NOFILE, 3, 3);
-    // Load the time zone now: Date's local time reads it once, and the
-    // filter forbids opening files later.
-    // SAFETY: tzset and time take no pointers we own beyond a null; tm is
-    // plain data (all-zero is a valid value) that localtime_r fills from
-    // the live `now`. glibc takes its time-zone lock in tzset and
-    // localtime_r, so another thread racing them is not a data race.
-    unsafe {
-        tzset();
-        let now = libc::time(std::ptr::null_mut());
-        let mut tm: libc::tm = std::mem::zeroed();
-        libc::localtime_r(&now, &mut tm);
-    }
 }
 
 /// The seccomp program: an allow list; anything else kills the process.

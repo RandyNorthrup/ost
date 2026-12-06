@@ -111,3 +111,11 @@ fn raw_frames_expose_their_planes() {
     assert_eq!(raw.u(), &data[32..40]);
     assert_eq!(raw.v(), &data[40..48]);
 }
+
+#[test]
+fn frame_sizes_are_worked_out_without_wrapping() {
+    assert_eq!(i420_len(64, 48), Some(64 * 48 * 3 / 2));
+    // 65536 x 65536 wraps to 0 in u32; in usize it is the real size.
+    assert_eq!(i420_len(65536, 65536), Some(65536 * 65536 * 3 / 2));
+    assert_eq!(i420_len(0, 48), Some(0));
+}

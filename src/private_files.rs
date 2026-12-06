@@ -58,8 +58,9 @@ pub fn private_dir(dir: &Path) -> io::Result<PathBuf> {
 }
 
 /// Whether `dir` is a real folder (not a link) of this user's that no one
-/// else can write to (no group or other write bit): a place where nobody
-/// else can put or replace a socket or file.
+/// else can enter (no group or other bits, the 0700 the XDG base directory
+/// spec requires of `$XDG_RUNTIME_DIR`): a place where nobody else can
+/// put, replace or reach a socket or file.
 #[cfg(unix)]
 pub fn users_own_dir(dir: &Path) -> bool {
     let Ok(m) = fs::symlink_metadata(dir) else {
@@ -67,7 +68,7 @@ pub fn users_own_dir(dir: &Path) -> bool {
     };
     // SAFETY: geteuid has no preconditions and can't fail.
     let me = unsafe { libc::geteuid() };
-    m.is_dir() && m.uid() == me && m.permissions().mode() & 0o022 == 0
+    m.is_dir() && m.uid() == me && m.permissions().mode() & 0o077 == 0
 }
 
 /// A new file `name` in `dir` (one of ours from an earlier run is replaced),

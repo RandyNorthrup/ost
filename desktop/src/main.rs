@@ -179,6 +179,8 @@ fn prepare_private_folders() {
         teams_cli::private_fs::state_dir(),
         Some(xdg("XDG_CONFIG_HOME", ".config")),
         Some(xdg("XDG_CACHE_HOME", ".cache")),
+        // Saved background pictures (video_effects, vfxpicture.cpp).
+        Some(xdg("XDG_DATA_HOME", ".local/share")),
     ];
     for d in dirs.into_iter().flatten() {
         if let Err(e) = teams_cli::private_fs::create_private_dir(&d) {
@@ -230,6 +232,13 @@ fn hand_over_to_running_instance(link: Option<&str>) -> bool {
     let Ok(listener) = UnixListener::bind(&path) else {
         return false;
     };
+    // Only this user may connect, whatever the umask made of the socket.
+    if let Err(e) = owner_only_socket(&path) {
+        tracing::warn!("the single-instance socket couldn't be made owner-only: {e}");
+        drop(listener);
+        let _ = std::fs::remove_file(&path);
+        return false;
+    }
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             let _ = stream.set_read_timeout(Some(INSTANCE_READ_TIMEOUT));
@@ -260,6 +269,12 @@ fn hand_over_to_running_instance(link: Option<&str>) -> bool {
         }
     });
     false
+}
+
+/// Make the socket at `path` reachable by its owner only (0600).
+fn owner_only_socket(path: &std::path::Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
 }
 
 /// What `ost-desktop --help` prints.
@@ -808,6 +823,23 @@ mod tests {
         assert!(video_filter_in_use(&m(
             serde_json::json!({ "videoFilter": "frame-1" })
         )));
+    }
+
+    /// The single-instance socket is its owner's alone, whatever mode the
+    /// umask gave it.
+    #[test]
+    fn the_instance_socket_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("ost-sock-mode-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("ost-desktop.sock");
+        let _listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o777)).unwrap();
+        owner_only_socket(&path).unwrap();
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     fn args(a: &[&str]) -> Vec<String> {

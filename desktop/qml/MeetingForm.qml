@@ -4524,7 +4524,9 @@ Item {
         editor.forceActiveFocus()
         let w = 100, h = 100
         if (!r.sticker) { const k = Math.min(1, 729 / Math.max(1, r.width)); w = Math.round(r.width * k); h = Math.round(r.height * k) }
-        editor.insert(editor.cursorPosition, "<img src=\"" + local + "\" width=\"" + w + "\" height=\"" + h + "\" />")
+        // (The address escaped for its attribute; bodyHtml finds it again
+        // by the same escaped form.)
+        editor.insert(editor.cursorPosition, "<img src=\"" + escapeHtml(local) + "\" width=\"" + w + "\" height=\"" + h + "\" />")
         markDirty()
     }
     function insertEmoji(e) {
@@ -4568,7 +4570,7 @@ Item {
         id: pictureDialog
         title: qsTr("Insert pictures inline")
         nameFilters: [qsTr("Images (*.png *.jpg *.jpeg *.gif *.bmp)")]
-        onAccepted: { editor.insert(editor.cursorPosition, "<img src=\"" + selectedFile + "\" />"); root.markDirty() }
+        onAccepted: { editor.insert(editor.cursorPosition, "<img src=\"" + root.escapeHtml(String(selectedFile)) + "\" />"); root.markDirty() }
     }
     function localPath(url) { return decodeURIComponent(String(url).replace(/^file:\/\//, "")) }
     // Attach ▸ Browse this computer: the file goes to the event at once

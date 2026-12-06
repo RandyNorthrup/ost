@@ -622,10 +622,11 @@ async fn build_index(client: &TeamsClient, file: Option<&std::path::Path>) -> Re
     let catalog = super::app_details::catalog(client).await?;
     let apps = index_from(&catalog);
     if let Some(f) = file {
+        // (Owner-only: the cache folder 0700, the index 0600.)
         if let Some(dir) = f.parent() {
-            let _ = std::fs::create_dir_all(dir);
+            let _ = crate::private_fs::create_private_dir(dir);
         }
-        let _ = std::fs::write(f, serde_json::to_vec(&apps)?);
+        let _ = crate::private_fs::write_private(f, &serde_json::to_vec(&apps)?);
     }
     tracing::info!("app link index: {} apps", apps.len());
     *INDEX.write().unwrap_or_else(|e| e.into_inner()) = Some(std::sync::Arc::new(apps));

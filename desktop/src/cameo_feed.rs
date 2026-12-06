@@ -137,7 +137,8 @@ fn compose(f: &teams_cli::calling::frames::Frame, w: u32, h: u32) -> Vec<u8> {
     let (fw, fh) = (f.width as usize, f.height as usize);
     // (A camera's planes are converted here, off the GUI thread.)
     let rgba = f.rgba();
-    if w == 0 || h == 0 || fw == 0 || fh == 0 || rgba.len() < fw * fh * 4 {
+    let need = fw.checked_mul(fh).and_then(|n| n.checked_mul(4));
+    if w == 0 || h == 0 || fw == 0 || fh == 0 || need.is_none_or(|n| rgba.len() < n) {
         return vec![0u8; 8];
     }
     let mut out = Vec::with_capacity(8 + w as usize * h as usize * 4);
@@ -193,6 +194,9 @@ mod tests {
         assert_eq!(compose(&f, 2, 2), vec![0u8; 8]);
         let empty = teams_cli::calling::frames::Frame::from_rgba(0, 0, Vec::new());
         assert_eq!(compose(&empty, 2, 2), vec![0u8; 8]);
+        // A size whose pixel count doesn't fit is blank too.
+        let huge = teams_cli::calling::frames::Frame::from_rgba(u32::MAX, u32::MAX, vec![0; 8]);
+        assert_eq!(compose(&huge, 2, 2), vec![0u8; 8]);
     }
 }
 

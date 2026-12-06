@@ -1279,7 +1279,7 @@ pub async fn preview(client: &TeamsClient, item: &DriveItem) -> Result<Preview> 
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
         .context("No cache folder")?
         .join("ost/preview");
-    std::fs::create_dir_all(&dir)?;
+    crate::private_fs::create_private_dir(&dir)?;
     let ext = if kind == "pdf" {
         "pdf".to_string()
     } else {
@@ -1680,7 +1680,7 @@ pub async fn local_copy_if(
         .context("No cache folder")?
         .join("ost/open")
         .join(check_id(&item.id)?);
-    std::fs::create_dir_all(&dir)?;
+    crate::private_fs::create_private_dir(&dir)?;
     let mut resp = client
         .graph_get(&format!("{}/content", item_path(&item.drive_id, &item.id)?))
         .await?;

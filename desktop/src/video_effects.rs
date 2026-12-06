@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use anyhow::Context as _;
 use ost_vfx::{Animated, Background, Blur, Picture, Settings};
 use teams_cli::calling::webrtc_video::{SEND_H, SEND_W};
 
@@ -18,6 +19,11 @@ use teams_cli::calling::webrtc_video::{SEND_H, SEND_W};
 pub const CATALOG_URL: &str =
     "https://statics.teams.cdn.office.net/evergreen-assets/backgroundimages/animated.json?v=7";
 const CDN: &str = "https://statics.teams.cdn.office.net";
+/// The most the catalog (about 22 KB) and one background (the animated
+/// ones are 0.3 to 1.4 MB) may be: a bigger answer is given up as it
+/// streams.
+const CATALOG_MAX_BYTES: usize = 2 * 1024 * 1024;
+const BACKGROUND_MAX_BYTES: usize = 32 * 1024 * 1024;
 
 /// One of Teams' backgrounds.
 #[derive(Clone, Debug, PartialEq)]
@@ -39,11 +45,15 @@ impl Entry {
 /// The catalog's entries from its JSON ({"videoBackgroundImages": [...]}).
 pub fn parse_catalog(text: &str) -> Vec<Entry> {
     let v: serde_json::Value = serde_json::from_str(text).unwrap_or_default();
+    // An entry's addresses: https, or a path on Teams' CDN; anything
+    // else (plain http) isn't fetched.
     let abs = |p: &str| {
-        if p.starts_with("http") {
-            p.to_string()
+        if p.starts_with("https://") {
+            Some(p.to_string())
+        } else if p.starts_with('/') {
+            Some(format!("{CDN}{p}"))
         } else {
-            format!("{CDN}{p}")
+            None
         }
     };
     v.get("videoBackgroundImages")
@@ -64,8 +74,8 @@ pub fn parse_catalog(text: &str) -> Vec<Entry> {
                     Some(Entry {
                         name: s("name"),
                         animated: s("filetype") == "mp4",
-                        thumb: abs(&s("thumb_src")),
-                        src: abs(&src),
+                        thumb: abs(&s("thumb_src")).unwrap_or_default(),
+                        src: abs(&src)?,
                         id,
                     })
                 })
@@ -93,8 +103,13 @@ fn dir() -> PathBuf {
 pub async fn load_catalog() -> Vec<Entry> {
     let cached = dir().join("animated.json");
     let fresh = async {
-        let r = reqwest::get(CATALOG_URL).await?.error_for_status()?;
-        anyhow::Ok(r.text().await?)
+        let r = teams_cli::auth::token_hosts::https_plain_client()
+            .get(CATALOG_URL)
+            .send()
+            .await?
+            .error_for_status()?;
+        let bytes = teams_cli::net::read_capped(r, CATALOG_MAX_BYTES).await?;
+        anyhow::Ok(String::from_utf8(bytes)?)
     }
     .await;
     let text = match fresh {
@@ -203,6 +218,11 @@ unsafe extern "C" {
 
 /// Add the picture at `src` as one of your backgrounds; its id.
 pub fn add_upload(src: &Path) -> Result<String, AddError> {
+    add_upload_in(src, &uploads_dir())
+}
+
+/// [`add_upload`] into the folder `dir`.
+fn add_upload_in(src: &Path, dir: &Path) -> Result<String, AddError> {
     // Teams' file picker offers these; anything else isn't an image to it.
     let ext = src
         .extension()
@@ -211,8 +231,9 @@ pub fn add_upload(src: &Path) -> Result<String, AddError> {
     if !["png", "jpeg", "jpg", "bmp"].contains(&ext.as_str()) {
         return Err(AddError::InvalidType);
     }
-    let dir = uploads_dir();
-    std::fs::create_dir_all(&dir).map_err(|_| AddError::Failed)?;
+    // Your own pictures: the folders owner-only (0700), the files 0600
+    // (vfxpicture.cpp writes them so).
+    teams_cli::private_fs::create_private_dir(dir).map_err(|_| AddError::Failed)?;
     let id = uuid::Uuid::new_v4().to_string();
     let c = |p: &Path| {
         std::ffi::CString::new(p.to_string_lossy().as_bytes()).map_err(|_| AddError::Failed)
@@ -229,7 +250,8 @@ pub fn add_upload(src: &Path) -> Result<String, AddError> {
         1 => Err(AddError::InvalidType),
         2 => Err(AddError::InvalidSize),
         _ => {
-            remove_upload(&id);
+            let _ = std::fs::remove_file(dir.join(format!("{id}.jpeg")));
+            let _ = std::fs::remove_file(dir.join(format!("{id}_thumb.jpeg")));
             Err(AddError::Failed)
         }
     }
@@ -246,30 +268,39 @@ pub fn remove_upload(id: &str) -> bool {
     gone
 }
 
-/// Where a background is kept once downloaded.
-fn local_path(e: &Entry) -> PathBuf {
+/// Where a background is kept once downloaded: its address's file name,
+/// in the backgrounds folder (None for a name that isn't one: empty, `.`
+/// or `..`).
+fn local_path(e: &Entry) -> Option<PathBuf> {
     let name = e
         .src
-        .split('?')
+        .split(['?', '#'])
         .next()
         .unwrap_or_default()
         .rsplit('/')
         .next()
-        .unwrap_or("background")
-        .to_string();
-    dir().join(name)
+        .unwrap_or_default();
+    if name.is_empty() || name == "." || name == ".." || name.contains('\\') {
+        return None;
+    }
+    Some(dir().join(name))
 }
 
 async fn download(e: &Entry) -> anyhow::Result<PathBuf> {
-    let path = local_path(e);
+    let path = local_path(e).context("Not a background's address")?;
     if path.exists() {
         return Ok(path);
     }
-    let bytes = reqwest::get(&e.src)
+    anyhow::ensure!(
+        e.src.starts_with("https://"),
+        "Backgrounds load over https only"
+    );
+    let r = teams_cli::auth::token_hosts::https_plain_client()
+        .get(&e.src)
+        .send()
         .await?
-        .error_for_status()?
-        .bytes()
-        .await?;
+        .error_for_status()?;
+    let bytes = teams_cli::net::read_capped(r, BACKGROUND_MAX_BYTES).await?;
     std::fs::create_dir_all(dir())?;
     let tmp = path.with_extension("part");
     std::fs::write(&tmp, &bytes)?;
@@ -667,9 +698,36 @@ mod tests {
             "https://statics.teams.cdn.office.net/evergreen-assets/backgroundimages/goldShimmerHoliday.jpg?v=0.1"
         );
         assert_eq!(
-            local_path(&list[1]).file_name().unwrap(),
+            local_path(&list[1]).unwrap().file_name().unwrap(),
             "goldShimmerHoliday.jpg"
         );
+        // Plain http entries aren't taken; a plain http thumbnail isn't
+        // shown.
+        let list = parse_catalog(
+            r#"{"videoBackgroundImages":[
+            {"id":"a","src":"http://x.example/a.jpg","thumb_src":"/t.png"},
+            {"id":"b","src":"x.example/b.jpg"},
+            {"id":"c","src":"https://statics.teams.cdn.office.net/c.jpg","thumb_src":"http://x.example/t.png"}]}"#,
+        );
+        assert_eq!(list.len(), 1);
+        assert_eq!((list[0].id.as_str(), list[0].thumb.as_str()), ("c", ""));
+        // A name that isn't a file's isn't kept.
+        for src in [
+            "https://statics.teams.cdn.office.net/a/..",
+            "https://statics.teams.cdn.office.net/a/.",
+            "https://statics.teams.cdn.office.net/a/",
+            "https://statics.teams.cdn.office.net/..?v=1",
+            "https://statics.teams.cdn.office.net/a/..#x",
+        ] {
+            let e = Entry {
+                id: "x".into(),
+                name: String::new(),
+                animated: false,
+                src: src.into(),
+                thumb: String::new(),
+            };
+            assert!(local_path(&e).is_none(), "{src}");
+        }
     }
 
     #[test]
@@ -702,6 +760,38 @@ mod tests {
             add_upload(Path::new("/tmp/a.gif")),
             Err(AddError::InvalidType)
         );
+    }
+
+    /// Your own background and its thumbnail are owner-only, in folders
+    /// only you can enter.
+    #[test]
+    fn added_backgrounds_are_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = std::env::temp_dir().join(format!("ost-uploads-private-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        // A 400 x 400 24-bit BMP.
+        let (w, h) = (400u32, 400u32);
+        let size = w * h * 3;
+        let mut bmp = b"BM".to_vec();
+        for v in [54 + size, 0, 54, 40, w, h] {
+            bmp.extend_from_slice(&v.to_le_bytes());
+        }
+        bmp.extend_from_slice(&1u16.to_le_bytes());
+        bmp.extend_from_slice(&24u16.to_le_bytes());
+        for v in [0, size, 2835, 2835, 0, 0] {
+            bmp.extend_from_slice(&v.to_le_bytes());
+        }
+        bmp.resize(bmp.len() + size as usize, 0x80);
+        let src = base.join("pic.bmp");
+        std::fs::write(&src, &bmp).unwrap();
+        let dir = base.join("ost/backgrounds/uploads");
+        let id = add_upload_in(&src, &dir).unwrap();
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&dir), 0o700);
+        assert_eq!(mode(&dir.join(format!("{id}.jpeg"))), 0o600);
+        assert_eq!(mode(&dir.join(format!("{id}_thumb.jpeg"))), 0o600);
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]

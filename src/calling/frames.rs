@@ -66,7 +66,10 @@ impl Yuv {
     pub fn planes(&self, width: u32, height: u32) -> Option<YuvPlanes<'_>> {
         let (w, h) = (width as usize, height as usize);
         let s = self.stride;
-        if w == 0 || h == 0 || s < Self::stride_for(w) || self.data.len() < s * self.rows(height) {
+        // (The buffer's size worked out with checks: a size from the wire
+        // can't wrap it.)
+        let total = s.checked_mul(self.rows(height))?;
+        if w == 0 || h == 0 || s < Self::stride_for(w) || self.data.len() < total {
             return None;
         }
         let chroma = &self.data[s * h..];
@@ -440,6 +443,13 @@ mod tests {
         assert_eq!((&p.u[..2], &p.v[..2]), (&[8u8, 9][..], &[10u8, 11][..]));
         assert_eq!(&p.alpha.unwrap()[..4], &[0, 255, 255, 0]);
         assert_eq!(yuv.rows(2), 2 + 1 + 2);
+        // A size whose buffer length doesn't fit a usize: no planes.
+        let huge = Yuv {
+            stride: usize::MAX / 8 * 8,
+            alpha: false,
+            data: Arc::new(vec![0; 64]),
+        };
+        assert!(huge.planes(8, u32::MAX).is_none());
     }
 
     #[test]

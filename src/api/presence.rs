@@ -637,10 +637,13 @@ pub fn note_html(editor_html: &str) -> String {
                 _ => break,
             }
         }
-        let props = format!(
-            "{{&quot;mri&quot;:&quot;{}&quot;,&quot;mentionType&quot;:&quot;person&quot;}}",
-            mentions[i].mri
-        );
+        // The name was decoded from the editor's HTML and the MRI comes
+        // from its link: both are escaped again here (the MRI as a JSON
+        // string inside an HTML attribute).
+        let mri = serde_json::Value::from(mentions[i].mri.as_str()).to_string();
+        let props =
+            super::chat::html_escape(&format!("{{\"mri\":{mri},\"mentionType\":\"person\"}}"));
+        let name = super::chat::html_escape(&name);
         out.push_str(&format!(
             "<span itemtype=\"http://schema.skype.com/Mention\" itemscope itemid=\"{next}\" data-itemprops=\"{props}\">{name}</span>"
         ));
@@ -936,6 +939,13 @@ p, li { white-space: pre-wrap; }
         assert_eq!(
             note_html(&two),
             r#"<p>OST status mention <span itemtype="http://schema.skype.com/Mention" itemscope itemid="0" data-itemprops="{&quot;mri&quot;:&quot;8:orgid:4287e791-1b98-4963-8b94-281c50472683&quot;,&quot;mentionType&quot;:&quot;person&quot;}">OST Test 1</span>&nbsp;and <span itemtype="http://schema.skype.com/Mention" itemscope itemid="1" data-itemprops="{&quot;mri&quot;:&quot;8:orgid:b&quot;,&quot;mentionType&quot;:&quot;person&quot;}">Ann Lee</span></p>"#
+        );
+        // A name or MRI with markup stays text in the note.
+        let odd =
+            r#"<p><a href="mention:8:orgid:x<i'">&lt;img src=x&gt; &amp; &quot;Ann&quot;</a></p>"#;
+        assert_eq!(
+            note_html(odd),
+            r#"<p><span itemtype="http://schema.skype.com/Mention" itemscope itemid="0" data-itemprops="{&quot;mri&quot;:&quot;8:orgid:x&lt;i&#39;&quot;,&quot;mentionType&quot;:&quot;person&quot;}">&lt;img src=x&gt; &amp; &quot;Ann&quot;</span></p>"#
         );
         // What the profile flyout shows: one mention.
         assert_eq!(
