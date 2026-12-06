@@ -174,9 +174,6 @@ pub const SWEPT: &[&str] = &[
     "images",
     "videos",
     "card-images",
-    // A message's GIFs and stickers (also capped on their own as they
-    // download: emoticons::FUN_MEDIA_DISK_CAP).
-    "fun-media",
     "emoticons",
     "custom-emoji",
     "music",
@@ -560,7 +557,17 @@ mod tests {
     fn profile_pictures_and_opened_files_are_never_swept() {
         // Pictures kept by name in memory, and files you may have edited
         // in a desktop app.
-        for kept in ["photos", "open", "models", "recordings", "backgrounds"] {
+        for kept in [
+            "photos",
+            "open",
+            "models",
+            "recordings",
+            "backgrounds",
+            // GIFs on screen reopen their files; the folder keeps to its
+            // own cap (emoticons::FUN_MEDIA_DISK_CAP) and never deletes
+            // those (Codex on #275).
+            "fun-media",
+        ] {
             assert!(!SWEPT.contains(&kept), "{kept}");
         }
     }

@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude-task0575'
 created_date: '2026-12-06T04:50:00Z'
-updated_date: '2026-12-06T22:20:00Z'
+updated_date: '2026-12-06T22:24:00Z'
 labels:
   - perf
 dependencies: []
@@ -63,6 +63,8 @@ Repro: a release + test-harness build, `--perf-test --perf-stay --perf-suite=cha
 - Codex (#275, P2): two downloads could both reserve the same free space. make_room now trims fun-media to FUN_MEDIA_ROOM_BUDGET = cap - 2 x 40 MiB (room for every download that may run at once), so the folder stays within 200 MiB; a compile-time assert keeps the budget valid.
 
 - Codex (#275, P2): with more GIF data on screen than the budget, eviction could delete a shown GIF's file and every landed download would re-fetch it (a loop); QMovie also reopens the file by path each time a GIF starts over. Now each shown GIF pins its address (backend.pinFunImage from the delegate, released on destruction); make_room never deletes pinned files, and when the pinned files alone leave no room the download is refused (and backs off) instead. Tests: make_room keeps pinned files and reports no room; pins count places.
+
+- Codex (#275, P2): the general cache sweeper could still delete a shown GIF's file after an hour. fun-media is out of disk_cache::SWEPT (it keeps to its own 200 MiB cap, which honours pins); the never-swept test lists it.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
