@@ -1101,8 +1101,11 @@ mod tests {
             port: server.local_addr().unwrap().port(),
             transport: TurnTransport::Udp,
         };
-        let key = compute_long_term_key("user", "realm", "pass");
-        let wrong = compute_long_term_key("user", "realm", "other");
+        // (Passwords made at run time: tests keep no fixed keys.)
+        let pass = uuid::Uuid::new_v4().simple().to_string();
+        let other = uuid::Uuid::new_v4().simple().to_string();
+        let key = compute_long_term_key("user", "realm", &pass);
+        let wrong = compute_long_term_key("user", "realm", &other);
         let relay = |n: u8| -> SocketAddr { format!("192.0.2.{n}:50000").parse().unwrap() };
         let allocated = |txn: &[u8; 12], at: SocketAddr| {
             let mut b = build_stun_header(ALLOCATE_RESPONSE, txn);
@@ -1113,7 +1116,7 @@ mod tests {
             );
             b
         };
-        let mut client = TurnClient::new(&ts, "user", "pass").await.unwrap();
+        let mut client = TurnClient::new(&ts, "user", &pass).await.unwrap();
         let srv = tokio::spawn(async move {
             let mut buf = [0u8; 2048];
             // The first Allocate: 401 with realm and nonce.
@@ -1161,7 +1164,7 @@ mod tests {
 
         // A server that allocates without asking for credentials isn't
         // used.
-        let mut client = TurnClient::new(&ts, "user", "pass").await.unwrap();
+        let mut client = TurnClient::new(&ts, "user", &pass).await.unwrap();
         let srv = tokio::spawn(async move {
             let mut buf = [0u8; 2048];
             let (_, from) = server.recv_from(&mut buf).await.unwrap();

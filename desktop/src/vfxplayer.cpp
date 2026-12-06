@@ -136,9 +136,9 @@ namespace {
 // pixels in memory) or chroma subsampled past 4:1:0.
 bool croppable(const AVPixFmtDescriptor *d)
 {
-    return d && !(d->flags & (AV_PIX_FMT_FLAG_BITSTREAM | AV_PIX_FMT_FLAG_HWACCEL)) &&
-           !(!(d->flags & AV_PIX_FMT_FLAG_PLANAR) && d->log2_chroma_w > 1) && d->log2_chroma_w <= 2 &&
-           d->log2_chroma_h <= 2;
+    return d && !(d->flags & (AV_PIX_FMT_FLAG_BITSTREAM | AV_PIX_FMT_FLAG_HWACCEL))
+            && !(!(d->flags & AV_PIX_FMT_FLAG_PLANAR) && d->log2_chroma_w > 1) && d->log2_chroma_w <= 2
+            && d->log2_chroma_h <= 2;
 }
 
 } // namespace
