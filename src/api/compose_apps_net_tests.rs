@@ -414,7 +414,7 @@ async fn suggested_offers_store_apps_with_compose_commands_you_dont_have() {
     let server = MockServer::start();
     let mut cfg = crate::test_support::signed_in_config();
     let mut gtms = cfg.get_region_gtms().unwrap();
-    gtms["appsSuggestionService"] = json!("https://suggestions.example.test/api");
+    gtms["appsSuggestionService"] = json!("https://suggestions.teams.microsoft.com/api");
     cfg.set_region_gtms(gtms);
     let client = server.sign_in_with(cfg);
     server.mint_tokens();
@@ -459,7 +459,7 @@ async fn suggested_offers_store_apps_with_compose_commands_you_dont_have() {
     );
     server.json(
         "GET",
-        "https://suggestions.example.test/api/v2/apps/ratings",
+        "https://suggestions.teams.microsoft.com/api/v2/apps/ratings",
         200,
         json!([{"id": "SUG-A", "count": 1200, "average": 4.0}]),
     );
