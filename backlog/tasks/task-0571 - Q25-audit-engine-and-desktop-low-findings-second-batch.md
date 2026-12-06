@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude-q25-engine2'
 created_date: '2026-12-06T02:25:00Z'
-updated_date: '2026-12-06T03:46:00Z'
+updated_date: '2026-12-06T03:52:00Z'
 labels:
   - security
 dependencies: []
@@ -88,6 +88,14 @@ Tests: clippy clean (workspace and desktop, Actions run 47602521818). cargo test
 Correction to the line above: the timing test's failure on testpc2 wasn't re-run on main; it exercises only http_client's connect logging, which this change doesn't touch, and CI decides.
 
 After rebasing on #262 (TASK-0562): PRIVACY.md's HFP item said other users can list calls with the caller's name; updated to say the name goes only to PipeWire's gateway (the earlier note that main had no such text predates that merge).
+
+Round 3 (main 2976d6c3), added as AC #11-#16:
+- #11 event_highlights::download: CONFIRMED (no check for "", ".", "..", control characters; File::create replaced an existing file). Names are cleaned (separators, Windows-refused and control characters) and refused when nothing usable is left, before any request; the file is saved with save_unique_stream (" (n)" when taken, recorded in Downloads). Test: highlights download net test.
+- #12 Share teardown: CONFIRMED (park and transfer dropped slot.active without ending the grant or the injector). shared_call_gone: set_control_granted(false) (stops the injector at once), clear_control_role, call_sharing off (the presenter state follows); called at park, transfer, a transfer taken (take_transfer) and a replacement; end_call_ui also ends the grant. Not tested headless (needs the Qt object); presenting's grant/injector test covers set_control_granted.
+- #13 teams-cli trouter: CONFIRMED. ListenOptions::CLI no longer auto-answers; `teams-cli trouter --auto-answer` opts in. Test: main_tests parse.
+- #14 upload_tree: CONFIRMED. upload_entries takes entries by their own file type (symbolic links skipped), and the walk stops past MAX_UPLOAD_DEPTH (32) with an error. Test: folder_uploads_skip_links.
+- #15 SCTP reassembly: REJECTED as unbounded: sctp-proto 0.11.0 (the locked version) refuses a message past max_receive_message_size (64 KiB, ErrInboundPacketTooLarge in its reassembly queue) and drops DATA past the receive buffer (1 MiB). Hardened anyway: OST sets both limits itself (transport()) rather than relying on the library's defaults.
+- #16 Better Together / room remote: (a) CONFIRMED: urls[registration_id] was set from any command before pairing was checked; now only for phones already paired (and at a successful pair). (b) CONFIRMED: UPDATE_ENDPOINT took any previousEndpointId; now the sender must be the old or new endpoint, the new one must be heard nearby (check_proximity, as autopair), and it can't take another paired phone's id. Test: only_the_phone_moves_its_pairing. (c) CONFIRMED: a session's link took commands from any sender; now only from its controller (an unknown link still falls back to the sender's own session). Test: commands_find_their_session updated. (d) REJECTED as stated: room_host::decide doesn't treat a missing caller tenant as in-tenant by itself: it needs an 8:orgid caller and the meeting's tenant equal to the room's, and auto-accept still needs a valid proximity salt (room_mode::decide). The missing-tenant case is a real one (meeting invitations); refusing it would make in-tenant invitations ring. Left for TASK-0568 if a service-side tenant source is found.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
