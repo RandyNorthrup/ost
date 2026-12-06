@@ -3677,6 +3677,8 @@ fn sanitize_core(
     let mut in_link = 0usize;
     // Open spans, and whether each is a mention (others are dropped).
     let mut spans: Vec<bool> = Vec::new();
+    // How many of them are kept (true): counted, not rescanned per tag.
+    let mut open_spans = 0usize;
     // Kept elements open now, tables among them, and the opening tags
     // dropped for nesting too deep (by name: their closing tags go too),
     // as html_safe limits nesting: Qt's rich text has no limit of its own.
@@ -3806,12 +3808,13 @@ fn sanitize_core(
         if name == "span" {
             if closing {
                 if spans.pop() == Some(true) {
+                    open_spans -= 1;
                     out.push_str("</span>");
                 }
             } else if !tag.ends_with('/') {
                 let mention =
                     attr(tag, "itemtype").is_some_and(|t| t.ends_with("schema.skype.com/Mention"));
-                if depth + spans.iter().filter(|s| **s).count() >= crate::html_safe::MAX_DEPTH {
+                if depth + open_spans >= crate::html_safe::MAX_DEPTH {
                     spans.push(false);
                 } else if mention {
                     let me = attr(tag, "itemid").is_some_and(|id| mine.contains(&id));
@@ -3821,10 +3824,12 @@ fn sanitize_core(
                         "<span class=\"mention\">"
                     });
                     spans.push(true);
+                    open_spans += 1;
                 } else if let Some(style) = attr(tag, "style").and_then(|s| text_style(&s)) {
                     // Teams' highlight, font colour and size.
                     out.push_str(&format!("<span style=\"{style}\">"));
                     spans.push(true);
+                    open_spans += 1;
                 } else {
                     spans.push(false);
                 }
@@ -3847,7 +3852,7 @@ fn sanitize_core(
         // A code block keeps its language.
         if name == "pre" && !closing {
             // (Nesting as for the other kept elements below.)
-            if depth + spans.iter().filter(|s| **s).count() >= crate::html_safe::MAX_DEPTH {
+            if depth + open_spans >= crate::html_safe::MAX_DEPTH {
                 *too_deep.entry(name.clone()).or_default() += 1;
                 continue;
             }
@@ -3903,7 +3908,7 @@ fn sanitize_core(
                 if name == "table" {
                     tables = tables.saturating_sub(1);
                 }
-            } else if depth + spans.iter().filter(|s| **s).count() >= crate::html_safe::MAX_DEPTH
+            } else if depth + open_spans >= crate::html_safe::MAX_DEPTH
                 || (name == "table" && tables >= crate::html_safe::MAX_TABLE_DEPTH)
             {
                 *too_deep.entry(name.clone()).or_default() += 1;
@@ -7643,6 +7648,23 @@ mod quote_tests {
         assert_eq!(
             sanitize_html_marking(&flat, &[]).matches("<b>").count(),
             500
+        );
+        // Tags past the limit cost no more than the rest: a message of very
+        // many nested spans is sanitised in linear time (a scan of the
+        // span stack per tag would take minutes).
+        let n = 200_000;
+        let many = format!(
+            "{}x{}",
+            "<span style=\"color:#ff0000\">".repeat(n),
+            "</span>".repeat(n)
+        );
+        let started = std::time::Instant::now();
+        let out = sanitize_html_marking(&many, &[]);
+        assert_eq!(out.matches("<span").count(), MAX_DEPTH);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(20),
+            "{:?}",
+            started.elapsed()
         );
     }
 
