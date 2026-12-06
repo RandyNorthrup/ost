@@ -253,6 +253,17 @@ impl FakeTurn {
                     }
                     _ => None,
                 };
+                // A success to a signed request is signed too, with the
+                // long-term key, as a TURN server signs it.
+                let reply = reply.map(|r| {
+                    let rty = u16::from_be_bytes([r[0], r[1]]);
+                    if has_user && (rty & 0x0110) == 0x0100 {
+                        let key = compute_long_term_key(USER, REALM, pass());
+                        add_message_integrity_and_fingerprint(r, &key)
+                    } else {
+                        r
+                    }
+                });
                 if let Some(r) = reply {
                     let _ = sock.send_to(&r, from);
                 }
@@ -386,11 +397,15 @@ async fn refused_permissions_and_bindings_are_errors_with_the_servers_code() {
     );
 }
 
+/// An allocation granted without asking for credentials can't be told
+/// from one forged on the path: it isn't used.
 #[tokio::test]
-async fn a_server_without_authentication_allocates_at_once() {
+async fn a_server_without_authentication_is_not_used() {
     let turn = FakeTurn::start(Mode::NoAuth);
     let mut client = client_for(&turn).await;
-    assert_eq!(client.allocate().await.unwrap(), relayed());
+    let err = format!("{:#}", client.allocate().await.unwrap_err());
+    assert!(err.contains("without authentication"), "{err}");
+    assert_eq!(client.relay_addr(), None);
     assert_eq!(turn.requests().len(), 1);
 }
 

@@ -152,14 +152,14 @@ async fn the_regions_aggregator_address_is_used_when_given() {
     let server = MockServer::start();
     let mut cfg = test_support::signed_in_config();
     let mut gtms = cfg.get_region_gtms().unwrap();
-    gtms["calling_TeamsCopilotAggregatorUrl"] = json!("https://tca.example.test/api/v1/");
+    gtms["calling_TeamsCopilotAggregatorUrl"] = json!("https://tca.teams.microsoft.com/api/v1/");
     cfg.set_region_gtms(gtms);
     let client = server.sign_in_with(cfg);
     server.mint_tokens();
     offers_the_agent(&server);
     server.json(
         "POST",
-        "https://tca.example.test/api/v1/agents",
+        "https://tca.teams.microsoft.com/api/v1/agents",
         200,
         json!({"agentId": "a"}),
     );
@@ -169,7 +169,7 @@ async fn the_regions_aggregator_address_is_used_when_given() {
             .unwrap()
     );
     assert!(server.requests_to(TCA).is_empty());
-    let sent = server.requests_to("https://tca.example.test/api/v1/agents");
+    let sent = server.requests_to("https://tca.teams.microsoft.com/api/v1/agents");
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].path(), "/api/v1/agents");
 }
