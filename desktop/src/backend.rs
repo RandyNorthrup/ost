@@ -2895,6 +2895,13 @@ pub mod qobject {
         /// then; emoticonsVersion changes when it lands).
         #[qinvokable]
         fn card_image(self: Pin<&mut Backend>, url: &QString) -> QString;
+
+        /// A message's GIF or sticker (from Giphy or Teams' static content
+        /// only) as a local file URL once downloaded, with the media size
+        /// limit rather than a card picture's (empty until then;
+        /// emoticonsVersion changes when it lands; TASK-0575).
+        #[qinvokable]
+        fn fun_image(self: Pin<&mut Backend>, url: &QString) -> QString;
         /// Teams' Noise suppression switch (Mic ▾): on or off, kept.
         #[qinvokable]
         fn set_noise_suppression(self: Pin<&mut Backend>, on: bool);

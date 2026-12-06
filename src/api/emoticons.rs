@@ -404,12 +404,12 @@ pub const FUN_MEDIA_MAX_BYTES: usize = 100 * 1024 * 1024;
 /// How long fetching one GIF or sticker may take in all.
 pub const FUN_MEDIA_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(180);
 
-/// The size and time limits for fetching a remote picture: a GIF from
-/// Giphy's media hosts or a sticker from Teams' static content (the hosts
-/// a message's fun pictures come from) gets the media limits, anything
-/// else a card picture's.
-pub fn picture_limits(url: &str) -> (usize, std::time::Duration) {
-    let fun = url::Url::parse(url).is_ok_and(|u| {
+/// Whether a picture comes from where a message's GIFs and stickers do:
+/// Giphy's media hosts or Teams' static content, over https, with no user
+/// info or port. Only [`fun_media_file`] fetches with the larger limits,
+/// and only from these.
+pub fn fun_media_host(url: &str) -> bool {
+    url::Url::parse(url).is_ok_and(|u| {
         u.scheme() == "https"
             && u.username().is_empty()
             && u.password().is_none()
@@ -417,12 +417,7 @@ pub fn picture_limits(url: &str) -> (usize, std::time::Duration) {
             && matches!(u.host(), Some(url::Host::Domain(h))
                 if (h.starts_with("media") && h.ends_with(".giphy.com"))
                     || h == "teams.public.onecdn.static.microsoft")
-    });
-    if fun {
-        (FUN_MEDIA_MAX_BYTES, FUN_MEDIA_TIMEOUT)
-    } else {
-        (REMOTE_IMAGE_MAX_BYTES, REMOTE_IMAGE_TIMEOUT)
-    }
+    })
 }
 
 /// The raster formats a remote picture may be in, by their magic bytes,
@@ -486,19 +481,61 @@ pub fn raster_data_url(url: &str) -> bool {
 /// refused unless `svg`, for icons from Microsoft's app catalog, or it comes from
 /// Microsoft's static content, see [`microsoft_static`]), and the
 /// download gives up past [`REMOTE_IMAGE_MAX_BYTES`] or
-/// [`REMOTE_IMAGE_TIMEOUT`] (a message's GIF or sticker: past
-/// [`FUN_MEDIA_MAX_BYTES`] or [`FUN_MEDIA_TIMEOUT`], see [`picture_limits`]).
+/// [`REMOTE_IMAGE_TIMEOUT`].
 pub async fn remote_image_file(
     url: &str,
     cache_dir: &Path,
     client: Option<&super::client::TeamsClient>,
     svg: bool,
 ) -> Result<PathBuf> {
+    picture_file(
+        url,
+        url,
+        cache_dir,
+        client,
+        svg,
+        REMOTE_IMAGE_MAX_BYTES,
+        REMOTE_IMAGE_TIMEOUT,
+    )
+    .await
+}
+
+/// A message's GIF or sticker on disk, downloading it the first time, as
+/// [`remote_image_file`] but up to [`FUN_MEDIA_MAX_BYTES`] and
+/// [`FUN_MEDIA_TIMEOUT`]: only from [`fun_media_host`]s, without
+/// credentials, and kept apart from card pictures (Codex on #275: a card
+/// naming a Giphy address keeps the card limits).
+pub async fn fun_media_file(url: &str, cache_dir: &Path) -> Result<PathBuf> {
+    anyhow::ensure!(fun_media_host(url), "Not a GIF or sticker address");
+    let key = format!("fun\u{1f}{url}");
+    picture_file(
+        url,
+        &key,
+        cache_dir,
+        None,
+        false,
+        FUN_MEDIA_MAX_BYTES,
+        FUN_MEDIA_TIMEOUT,
+    )
+    .await
+}
+
+/// A remote picture on disk under `card-images`, named by a hash of
+/// `name_key`, fetched up to `max` bytes within `timeout`.
+async fn picture_file(
+    url: &str,
+    name_key: &str,
+    cache_dir: &Path,
+    client: Option<&super::client::TeamsClient>,
+    svg: bool,
+    max: usize,
+    timeout: std::time::Duration,
+) -> Result<PathBuf> {
     use std::hash::{Hash, Hasher};
     // (A kept SVG was only kept when allowed: see below.)
     let svg_kept = svg || microsoft_static(url);
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    url.hash(&mut h);
+    name_key.hash(&mut h);
     let base = cache_dir
         .join("card-images")
         .join(format!("{:016x}", h.finish()));
@@ -517,7 +554,6 @@ pub async fn remote_image_file(
         url::Url::parse(url).is_ok_and(|u| u.scheme() == "https"),
         "Card pictures load over https only"
     );
-    let (max, timeout) = picture_limits(url);
     let (bytes, landed) = fetch_limited(url, client, max, timeout).await?;
     let svg = svg_allowed(svg, url, landed.as_ref());
     let ext = picture_ext(&bytes, svg).with_context(|| {
@@ -746,19 +782,17 @@ async fn image_file_with(
 mod tests {
     use super::*;
 
-    /// A message's GIFs and stickers may be as large as Giphy allows;
-    /// card pictures, and hosts only made to look like those, keep the
-    /// card limit (Codex on #275).
+    /// Only GIF and sticker hosts may use the media limits; card
+    /// pictures, and hosts only made to look like those, never do (Codex
+    /// on #275).
     #[test]
-    fn gifs_and_stickers_get_the_media_limit() {
-        let media = (FUN_MEDIA_MAX_BYTES, FUN_MEDIA_TIMEOUT);
-        let card = (REMOTE_IMAGE_MAX_BYTES, REMOTE_IMAGE_TIMEOUT);
+    fn only_gif_and_sticker_hosts_are_fun_media() {
         for u in [
             "https://media0.giphy.com/media/v1.x/abc/giphy.gif",
             "https://media.giphy.com/media/abc/giphy.gif",
             "https://teams.public.onecdn.static.microsoft/evergreen-assets/stickerassets/a/b.gif?v=5",
         ] {
-            assert_eq!(picture_limits(u), media, "{u}");
+            assert!(fun_media_host(u), "{u}");
         }
         for u in [
             "https://example.com/a.gif",
@@ -770,8 +804,22 @@ mod tests {
             "https://us-prod.asyncgw.teams.microsoft.com/urlp/v1/url/content?url=x",
             "not a url",
         ] {
-            assert_eq!(picture_limits(u), card, "{u}");
+            assert!(!fun_media_host(u), "{u}");
         }
+    }
+
+    /// Anything else is refused before any request.
+    #[tokio::test]
+    async fn fun_media_files_come_only_from_their_hosts() {
+        let dir = std::env::temp_dir().join(format!("ost-fun-{}", std::process::id()));
+        let e = fun_media_file("https://example.com/a.gif", &dir)
+            .await
+            .unwrap_err();
+        assert!(
+            e.to_string().contains("Not a GIF or sticker address"),
+            "{e}"
+        );
+        assert!(!dir.exists());
     }
 
     fn catalog() -> Catalog {
