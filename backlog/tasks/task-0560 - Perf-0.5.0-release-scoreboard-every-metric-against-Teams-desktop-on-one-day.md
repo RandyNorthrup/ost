@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@scoreboard'
 created_date: '2026-12-05T18:04:00Z'
-updated_date: '2026-12-05T23:30:00Z'
+updated_date: '2026-12-06T01:40:00Z'
 labels:
   - perf
 dependencies: []
@@ -49,6 +49,8 @@ Randy's 0.5.0 gate: every metric in docs/perf/benchmarks.md's Scoreboard measure
 - Cleanup: 18 pings deleted as OST Test 2; send_delivered test messages deleted by the harness; the meetings, the OST perf 300 folder and the virtual mic are removed at the end (see final summary).
 
 - Codex (#261): Anonymous + Swap is touched memory, not committed; Windows' private bytes include committed pages never touched. ost_bench.py now records committed as the size of accountable mappings (VmFlags ac) and anonymous separately; README and mem_breakdown.py corrected. Memory batch on main 42cf9547, 22:20-23:29 UTC, load 0.00-0.25, n=5 each: idle committed 624 MB (380 touched) vs Teams 1694 MB; after 20 chats 884 MB vs 1879 MB; PSS matches the first batch (564/826 vs 565/818). The first batch's field was renamed from committed to anon in its raw files.
+
+- Codex (#261, second finding): MAP_NORESERVE mappings aren't accountable, so their touched pages were missing from the accountable size. ost_bench.py's committed is now accountable mappings + touched pages of non-accountable private mappings, with accountable recorded separately. The memory batch (taken before) recorded accountable only, renamed in its raw files; the doc gives committed as bounds: idle 624-1004 MB, after 20 chats 884-1526 MB, both under Teams' 1694 / 1879 MB at the upper bound.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
@@ -58,7 +60,7 @@ The 0.5.0 release scoreboard: every metric measured again on 2026-12-05, OST (ma
 
 Result:
 - OST wins every speed metric. open_thread was the only loss (527 vs 398 ms); #260 (TASK-0561) fixed it and main 42cf9547 measures 221 ms.
-- RAM, in every unit: at idle OST loses on working set (652 MB resident / 549 MB private against Teams' trimmed 398 / 264 MB) and wins on committed memory (624 vs 1694 MB, measured as accountable mappings after Codex's finding); after 20 chats it wins in every unit.
+- RAM, in every unit: at idle OST loses on working set (652 MB resident / 549 MB private against Teams' trimmed 398 / 264 MB) and wins on committed memory (624-1004 vs 1694 MB: accountable mappings, plus at most all touched anonymous memory, after Codex's findings); after 20 chats it wins in every unit.
 - Sizes: .deb 46 MB download / 179 MB installed, AppImage 245 MB, against Teams' 274 MB installer and 372 MB installed.
 
 Changes:

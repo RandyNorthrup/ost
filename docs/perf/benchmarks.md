@@ -89,7 +89,7 @@ Every metric of the scoreboard below, measured again on one day for the 0.5.0 re
 
 **Memory, Randy's rule:** reported in every unit, and it doesn't block the release.
 - Idle: OST loses on working set. Its resident memory is 651 MB, against Teams' working set of 398 MB, and its private resident memory is 548 MB, against Teams' private working set of 264 MB.
-- Idle: OST wins on committed memory, 624 MB against 1694 MB. Only 380 MB of OST's is touched.
+- Idle: OST wins on committed memory, 624–1004 MB against 1694 MB (see the bounds below). Only 380 MB of OST's is touched.
 - After 20 chats: OST wins in every unit.
 
 **Table:** the scoreboard's rows as measured, `open_thread` with its loss and, under it, main with the fix (details in the section after the notes).
@@ -154,7 +154,10 @@ How to read it:
 - OST's tree is ost-desktop plus any QtWebEngine helpers, read from `/proc/<pid>/smaps_rollup`:
   - "working set" is RSS (shared pages included);
   - "private resident" is Private_Clean + Private_Dirty;
-  - "committed" is the size of every mapping the kernel charges to the commit limit (VmFlags `ac`: private writable memory, touched or not). That is what Windows' private bytes count.
+  - "accountable mappings" is the size of every mapping the kernel charges to the commit limit (VmFlags `ac`: private writable memory, touched or not).
+  - "committed", the counterpart of Windows' private bytes, is the accountable mappings plus the touched pages of private mappings the kernel doesn't charge (`MAP_NORESERVE`).
+    - `ost_bench.py` records it since Codex's second finding on #261. This batch was taken before that, so its "committed" column is empty.
+    - The true value lies between the accountable mappings and the accountable mappings plus all anonymous memory: 624–1004 MB at idle and 884–1526 MB after 20 chats. Both are under Teams' 1694 and 1879 MB even at the upper bound.
   - "anonymous" is Anonymous + Swap: the part of that memory OST has touched.
 - Teams' tree is `ms-teams` plus its WebView2 processes:
   - working set is `WorkingSet64`;
@@ -166,21 +169,21 @@ How to read it:
   - Its PSS matches the first batch's (idle 564 against 565 MB; after 20 chats 826 against 818 MB).
   - The earlier reruns below give "committed" as anonymous + swap. Read those as touched memory, an undercount against Teams' private bytes.
 
-| RAM metric, MB (2^20 bytes), median (min–max) | OST working set (RSS) | OST private resident (USS) | OST committed (accountable mappings) | OST anonymous, touched (+ swap) | OST PSS | Teams working set | Teams private working set | Teams committed (private bytes) |
-|---|---|---|---|---|---|---|---|---|
-| `idle_ram_mb` | 651 (650–652) n=5 | 548 (547–550) n=5 | 624 (622–625) n=5 | 380 (380–381) n=5 | 564 (563–565) n=5 | 398 (376–426) n=5 | 264 (248–289) n=5 | 1694 (1694–1696) n=5 |
-| `ram_20chats_mb` | 913 (881–917) n=5 | 810 (778–814) n=5 | 884 (853–888) n=5 | 642 (609–646) n=5 | 826 (794–830) n=5 | 2168 (2157–2219) n=5 | 1600 (1440–1718) n=5 | 1879 (1829–1931) n=5 |
+| RAM metric, MB (2^20 bytes), median (min–max) | OST working set (RSS) | OST private resident (USS) | OST committed | OST accountable mappings | OST anonymous, touched (+ swap) | OST PSS | Teams working set | Teams private working set | Teams committed (private bytes) |
+|---|---|---|---|---|---|---|---|---|---|
+| `idle_ram_mb` | 651 (650–652) n=5 | 548 (547–550) n=5 | – (624–1004) | 624 (622–625) n=5 | 380 (380–381) n=5 | 564 (563–565) n=5 | 398 (376–426) n=5 | 264 (248–289) n=5 | 1694 (1694–1696) n=5 |
+| `ram_20chats_mb` | 913 (881–917) n=5 | 810 (778–814) n=5 | – (884–1526) | 884 (853–888) n=5 | 642 (609–646) n=5 | 826 (794–830) n=5 | 2168 (2157–2219) n=5 | 1600 (1440–1718) n=5 | 1879 (1829–1931) n=5 |
 
 What the memory rows say:
 - **Idle** (after ten idle minutes: OST from its launch, Teams in its running session, then five 60 s samples):
   - Teams' working set is the smaller: its private working set is 264 MB, against OST's 548 MB of private resident memory.
-  - Teams has committed 1694 MB of private memory, though, and Windows has trimmed most of it out of its working set. OST has committed 624 MB, of which it has touched 380 MB and keeps it resident.
+  - Teams has committed 1694 MB of private memory, though, and Windows has trimmed most of it out of its working set. OST has committed 624–1004 MB, of which it has touched 380 MB and keeps that resident.
   - Linux doesn't trim a running app's resident set, so OST's resident numbers are what it uses.
   - TASK-0492 has the breakdown of OST's idle memory: QML objects and their bindings, the compiled QML, decoded pictures, the binary's pages.
 - **After the same 20 chats:** OST is below Teams in every unit:
   - working set 913 MB against 2168 MB;
   - private resident 810 MB against Teams' private working set of 1600 MB;
-  - committed 884 MB against 1879 MB.
+  - committed 884–1526 MB against 1879 MB.
 - **OST's RAM after 20 chats is higher than in this morning's rerun:** 818 MB PSS today, against 584 MB with #252's build then.
   - Why isn't established. It wasn't investigated here, because memory doesn't block the release; it's noted on TASK-0492.
 
@@ -252,7 +255,7 @@ What is in each file, and what's left out of the table:
   - `ost-idle.jsonl`: 5 launches of `idle`.
   - `ost-receive.jsonl`: 3 sessions.
   - `ost-main-42cf9547.jsonl`: the rerun on main after #260.
-  - `ost-mem-send20.jsonl`, `ost-mem-idle.jsonl`: the memory batch on main `42cf9547`, with committed memory measured as accountable mappings. In the first batch's files (`ost-send20.jsonl`, `ost-idle.jsonl`), `mem.anon` is Anonymous + Swap; it was first recorded as `committed` and renamed.
+  - `ost-mem-send20.jsonl`, `ost-mem-idle.jsonl`: the memory batch on main `42cf9547`. Its `mem.accountable` is the accountable mappings; it was first recorded as `committed` and renamed (Codex's second finding). In the first batch's files (`ost-send20.jsonl`, `ost-idle.jsonl`), `mem.anon` is Anonymous + Swap; it was first recorded as `committed` and renamed.
   - `ab-thread-*.jsonl`: the A/B runs.
 - **Teams:** `teams.jsonl`, every Teams desktop run, including the 5 `join_meeting` attempts on Friday's past meeting, which found no Join button and have no time. `teams-calendar-saturday-trial.jsonl` is the trial that found Saturday outside the work week.
 - **Sizes:**
@@ -679,8 +682,8 @@ On the release scoreboard of 2026-12-05, OST (linuxlt) against Teams desktop 263
 - **Memory after the same 20 chats, in every unit:**
   - working set 913 MB against 2168 MB;
   - private resident 810 MB against a private working set of 1600 MB;
-  - committed 884 MB against 1879 MB.
-- **Committed memory at idle:** 624 MB against 1694 MB.
+  - committed 884–1526 MB against 1879 MB.
+- **Committed memory at idle:** 624–1004 MB against 1694 MB.
 - **Download and install size:**
   - The `.deb` is 46 MB to download and 179 MB installed, without the distribution's Qt.
   - The self-contained AppImage is 245 MB to download, and it runs in place.
@@ -693,7 +696,7 @@ On the release scoreboard of 2026-12-05, OST (linuxlt) against Teams desktop 263
 
 **Memory at idle, on working-set units (doesn't block the release):**
 - OST holds 651 MB resident (548 MB private) after ten minutes idle. Windows had trimmed Teams to a 398 MB working set (264 MB private).
-- Teams has committed 1694 MB to OST's 624 MB, so on committed memory OST wins.
+- Teams has committed 1694 MB to OST's 624–1004 MB, so on committed memory OST wins.
 - Linux doesn't trim a running app's resident set, so OST's resident number is what it uses. Section 2 below and TASK-0492 have where it goes.
 
 The sections below are the baseline's losses (2026-12-03) and what was done about each. Each has the evidence behind it and a backlog task ("Perf: beat Teams on …", TASK-0491 to TASK-0499). Request timings come from `RUST_LOG=…,ost_net=debug`. `tools/perf/explain.py <run log>` lists each measurement's requests, slowest first.
@@ -712,7 +715,7 @@ The sections below are the baseline's losses (2026-12-03) and what was done abou
 ### 2. Memory: 2.5 GB at idle, against 0.73 GB (Teams desktop) and 1.6 GB (Teams web) (TASK-0492)
 
 **On the release scoreboard (2026-12-05):**
-- At idle: 564 MB PSS, 651 MB resident (548 MB private) and 624 MB committed (380 MB of it touched), against Teams desktop's working set of 398 MB (264 MB private) and 1694 MB committed.
+- At idle: 564 MB PSS, 651 MB resident (548 MB private) and 624–1004 MB committed (380 MB of it touched), against Teams desktop's working set of 398 MB (264 MB private) and 1694 MB committed.
 - After the same 20 chats: 818 MB PSS, against Teams' private working set of 1600 MB.
 
 Earlier: 522 MB PSS at idle and 1081 MB after 20 chats; see the reruns above, including how Teams desktop's own number moves with Windows' working-set trimming. The baseline's analysis follows.

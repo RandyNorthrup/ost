@@ -70,26 +70,37 @@ def mem_mb(pid):
     - rss: resident, shared pages included (Windows' working set);
     - private: Private_Clean + Private_Dirty, resident (the private
       working set);
-    - committed: the size of every mapping the kernel charges to the commit
-      limit (VmFlags `ac`: private writable memory, touched or not), as
-      Windows' private bytes count committed private memory;
+    - committed: Windows' private bytes count committed private memory,
+      touched or not. Here: the size of every mapping the kernel charges to
+      the commit limit (VmFlags `ac`: private writable memory, touched or
+      not), plus the touched pages (Anonymous + Swap) of private mappings
+      it doesn't charge (MAP_NORESERVE), which are committed by use;
+    - accountable: the first part alone (runs before 2026-12-06 recorded
+      it as `committed`);
     - anon: Anonymous + Swap, the private memory actually touched;
     - pss."""
     keys = {"Rss": "rss", "Pss": "pss", "Private_Clean": "private", "Private_Dirty": "private",
             "Anonymous": "anon", "Swap": "anon"}
-    tot = dict.fromkeys(("rss", "pss", "private", "committed", "anon"), 0)
+    tot = dict.fromkeys(("rss", "pss", "private", "committed", "accountable", "anon"), 0)
     for p in tree(pid):
         try:
-            size = 0
+            size = touched = 0
             with open(f"/proc/{p}/smaps") as f:
                 for line in f:
                     k, _, rest = line.partition(":")
                     if k in keys:
-                        tot[keys[k]] += int(rest.split()[0])
+                        n = int(rest.split()[0])
+                        tot[keys[k]] += n
+                        if keys[k] == "anon":
+                            touched += n
                     elif k == "Size":
-                        size = int(rest.split()[0])
-                    elif k == "VmFlags" and "ac" in rest.split():
-                        tot["committed"] += size
+                        size, touched = int(rest.split()[0]), 0
+                    elif k == "VmFlags":  # a mapping's last line
+                        if "ac" in rest.split():
+                            tot["committed"] += size
+                            tot["accountable"] += size
+                        else:
+                            tot["committed"] += touched
         except (OSError, ValueError, IndexError):
             pass
     return {k: round(v / 1024, 1) for k, v in tot.items()}
