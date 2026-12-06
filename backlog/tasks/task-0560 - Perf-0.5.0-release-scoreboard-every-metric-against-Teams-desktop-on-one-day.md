@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@scoreboard'
 created_date: '2026-12-05T18:04:00Z'
-updated_date: '2026-12-06T01:40:00Z'
+updated_date: '2026-12-06T04:30:00Z'
 labels:
   - perf
 dependencies: []
@@ -51,6 +51,8 @@ Randy's 0.5.0 gate: every metric in docs/perf/benchmarks.md's Scoreboard measure
 - Codex (#261): Anonymous + Swap is touched memory, not committed; Windows' private bytes include committed pages never touched. ost_bench.py now records committed as the size of accountable mappings (VmFlags ac) and anonymous separately; README and mem_breakdown.py corrected. Memory batch on main 42cf9547, 22:20-23:29 UTC, load 0.00-0.25, n=5 each: idle committed 624 MB (380 touched) vs Teams 1694 MB; after 20 chats 884 MB vs 1879 MB; PSS matches the first batch (564/826 vs 565/818). The first batch's field was renamed from committed to anon in its raw files.
 
 - Codex (#261, second finding): MAP_NORESERVE mappings aren't accountable, so their touched pages were missing from the accountable size. ost_bench.py's committed is now accountable mappings + touched pages of non-accountable private mappings, with accountable recorded separately. The memory batch (taken before) recorded accountable only, renamed in its raw files; the doc gives committed as bounds: idle 624-1004 MB, after 20 chats 884-1526 MB, both under Teams' 1694 / 1879 MB at the upper bound.
+
+- Follow-up (2026-12-06, coordinator): committed memory as point figures. ost_bench.py's final count on main f3636a19, 02:35-04:03 UTC, linuxlt load 0.00-0.36, n=5 each: idle committed 655 MB (654-661; accountable 624, touched MAP_NORESERVE ~31 MB), after 20 chats 916 MB (896-943). Teams' figures unchanged (1694 / 1879 MB private bytes). Raw: ost-mem2-*.jsonl.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
