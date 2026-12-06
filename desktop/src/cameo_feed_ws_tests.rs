@@ -56,7 +56,12 @@ async fn the_page_gets_the_picture_it_asks_for() {
     let mut ws = crate::loopback_ws::connect_as(&socket(), PAGE_ORIGIN)
         .await
         .unwrap();
-    // One connection at a time (Q25).
+    // One connection at a time (Q25); refused connections don't free it.
+    assert_eq!(
+        crate::loopback_ws::refused_with(&socket(), PAGE_ORIGIN).await,
+        409
+    );
+    crate::loopback_ws::assert_other_origins_refused(&socket()).await;
     assert_eq!(
         crate::loopback_ws::refused_with(&socket(), PAGE_ORIGIN).await,
         409
