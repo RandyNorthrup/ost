@@ -121,6 +121,7 @@ Every metric of the scoreboard below, measured again on one day for the 0.5.0 re
 | `idle_ram_mb` | 565 MB (p90 567 MB; 563 MB–567 MB) n=5; load 0.00–0.21 | 264 MB (p90 289 MB; 248 MB–289 MB) n=5; CPU 2.7–2.7% | Teams desktop | +301 MB (+114%) |
 | `idle_cpu_pct` | 0.1% (p90 0.1%; 0.1%–0.1%) n=5; load 0.00–0.21 | 2.8% (p90 2.9%; 2.4%–2.9%) n=5; CPU 2.7–2.7% | OST | −2.7% (−97%) |
 | `ram_20chats_mb` | 818 MB (p90 837 MB; 799 MB–837 MB) n=5; load 0.13–0.38 | 1600 MB (p90 1718 MB; 1440 MB–1718 MB) n=5; CPU 3.0–3.0% | OST | −782 MB (−49%) |
+| `ram_20chats_mb` after TASK-0575 (2026-12-06, 06:40–06:54 UTC, alternating with main `c5d9b390`, which measured 878 MB) | **647 MB** (p90 651 MB; 642 MB–651 MB) n=5; load 0.10–0.20 | 1600 MB (as above) | OST | −953 MB (−60%) |
 | `call_cpu_pct` | 4.7% (p90 5.1%; 4.3%–5.1%) n=5; load 0.00–0.30 | 26.2% (p90 36.6%; 21.4%–36.6%) n=5; CPU 2.0–3.3% | OST | −21.5% (−82%) |
 | `install_mb (.deb)` | 179 MB (p90 179 MB; 179 MB–179 MB) n=1 | 372 MB (p90 372 MB; 372 MB–372 MB) n=1 | OST | −193 MB (−52%) |
 | `install_mb (AppImage)` | 245 MB (p90 245 MB; 245 MB–245 MB) n=1 | 372 MB (p90 372 MB; 372 MB–372 MB) n=1 | OST | −128 MB (−34%) |
@@ -173,6 +174,8 @@ How to read it:
 |---|---|---|---|---|---|---|---|---|---|
 | `idle_ram_mb` | 652 (651–653) n=5 | 549 (548–550) n=5 | **655** (654–661) n=5 | 624 (622–630) n=5 | 381 (380–383) n=5 | 565 (564–566) n=5 | 398 (376–426) n=5 | 264 (248–289) n=5 | 1694 (1694–1696) n=5 |
 | `ram_20chats_mb` | 912 (892–944) n=5 | 810 (790–841) n=5 | **916** (896–943) n=5 | 883 (864–910) n=5 | 641 (621–672) n=5 | 825 (805–857) n=5 | 2168 (2157–2219) n=5 | 1600 (1440–1718) n=5 | 1879 (1829–1931) n=5 |
+| `ram_20chats_mb`, main `c5d9b390` (TASK-0575's before) | 907 (884–924) n=5 | 863 (840–880) n=5 | **907** (884–924) n=5 | 877 (854–894) n=5 | 634 (612–651) n=5 | 878 (856–896) n=5 | 2168 (as above) | 1600 | 1879 |
+| `ram_20chats_mb` after TASK-0575 | 676 (670–680) n=5 | 632 (626–636) n=5 | **680** (678–684) n=5 | 648 (648–653) n=5 | 403 (398–408) n=5 | 647 (642–651) n=5 | 2168 (as above) | 1600 | 1879 |
 
 What the memory rows say:
 - **Idle** (after ten idle minutes: OST from its launch, Teams in its running session, then five 60 s samples):
@@ -184,6 +187,7 @@ What the memory rows say:
   - working set 912 MB against 2168 MB;
   - private resident 810 MB against Teams' private working set of 1600 MB;
   - committed 916 MB against 1879 MB.
+  - After TASK-0575 (the last two rows, alternating launches on linuxlt, load 0.04–0.27): working set 676 MB, private resident 632 MB, committed 680 MB, PSS 647 MB, down from 907, 863, 907 and 878 MB on main.
 
 **RAM after 20 chats: 584 MB on the morning of 2026-12-05, about 820 MB since. Not a code regression.**
 - **#253's own build measures the same as main now.** On 2026-12-06 (02:49–02:59 UTC, linuxlt load 0.03–0.27), main `2d60c6ff` (#253 merged) and main `f3636a19` alternated launch by launch with the morning's suite (`teams,chats20`), the same 20 chat ids and the same profile (`spatest`).
@@ -197,12 +201,24 @@ What the memory rows say:
   - Opening only the 18 `OST perf chat` chats leaves it at 566 MB, the same as idle.
   - After `OST group test`, six blocks of 39–64 MB hold about 335 MB, against one 48 MB block after the 1:1. These are glibc malloc arenas, not mapped pictures.
   - glibc's own counters (`malloc_stats` through gdb) show them live, not free space: a worker thread's arena holds 152 MB in use of 176 MB, and the main arena 306 of 340 MB. 40 s later, after OST's idle trim, PSS was 751 MB.
-- **What differed from the morning isn't known.**
-  - The morning run's logs weren't kept.
-  - The chat's content, as OST keeps it on disk, is unchanged since 2026-11-20: 100 messages, including 18 cards, 4 Giphy GIFs and a sticker, 3 pictures, 2 link previews and 5 file cards.
-  - Since that morning, the chat gained only the receive pings, which were deleted.
-  - The morning's 584 MB isn't reproducible now with the same build. Something in how `OST group test` loads or draws varies, and it isn't the code: the same chat alone measured 733–1001 MB across launches with the QML loaded from a folder.
-  - TASK-0575 is filed to find which allocation sites hold that memory, and why it varies.
+- **What held it (TASK-0575): the app catalog, downloaded for bots' pictures.**
+  - The chat has messages from two bots. Each bot's picture asks `app_for_bot` for the bot's app, and that searched the middle tier's whole app catalog (`definitionsv2`: 4229 definitions in this tenant, many pages).
+  - The catalog was kept for the session as JSON values, and every picture asked while it downloaded started a download and a copy of its own.
+  - heaptrack, attached just before the chat opened, with OST killed (SIGKILL) 20 s later: 168 MB still live from the open, 151 MB of it under `app_details::catalog` ← `app_for_bot` ← `photo_for` (the pages' JSON values and their copies). The next site was 2 MB of the timeline's compiled QML.
+- **Why it varied by launch:** when the downloads ran, against when the sample was taken.
+  - PSS every 2 s after the open (main `c5d9b390`, 3 launches): it rose by 220–260 MB within 4–6 s in two launches, and by 330 MB only between 6 and 12 s in the third. A sample 6 s after the open caught anywhere from part of it to all of it.
+  - The plateau differed too (865–905 MB): the copies were built on different worker threads' arenas, and freed copies left free memory that only the idle trim returned. With one arena (`OST_MALLOC_DEFAULTS=1 MALLOC_ARENA_MAX=1`, a diagnostic only) the plateau was 828–829 MB.
+  - After the idle trim (about 30 s after the open) every launch settled at 809–818 MB: the kept catalog.
+  - The morning's 584 MB fits a launch where the catalog hadn't downloaded yet when RAM was sampled.
+- **The fix (TASK-0575):**
+  - Bots' apps come from a bot-to-app map, read straight from the catalog's pages into the four fields it needs (about 0.8 MB for 2127 bots). One download serves every caller at once, and the map is kept for the session.
+  - The full catalog (the store's More like this, App permissions, the compose bar's apps) is still kept once asked for, but callers at the same time share one download. The link-app index is built page by page and doesn't keep it.
+  - GIFs and stickers play from OST's disk cache with AnimatedImage's frame cache off. They still animate and loop; once played, the 5 in this chat used to keep 155 MB of decoded frames, and now keep 1 MB (PerfTest `gifs`).
+- **After the fix** (alternating launches, linuxlt load 0.04–0.30, n=5 each; fix build `b75cd660` on main `c5d9b390`; the same code is `ec259c2b` after the rebase):
+  - `OST group test` alone, 6 s after it shows: 649 MB PSS (647–655), against 882 MB (829–900) on main. The 1:1 alone measures 633–636 MB on both builds, so this chat now holds about 15 MB more than it.
+  - RAM after the 20 chats: 647 MB PSS (642–651), against 878 MB (856–896) on main. The spread fell from 40 MB to 10 MB.
+  - heaptrack, as above: 11 MB live from the open, 0.8 MB of it the bot map.
+  - Raw runs: `docs/perf/results/2026-12-06-task0575/`.
 
 **`receive_latency`, ping by ping** (one sender, 18 pings, 21:40–21:52 UTC; OST's time is on the sender's own machine):
 
@@ -276,6 +292,7 @@ What is in each file, and what's left out of the table:
   - `ost-mem2-teams20-main.jsonl`, `ab-ram20-pr253.jsonl`, `ab-ram20-main.jsonl`: the RAM-after-20-chats comparison with #253's build (below the RAM table).
   - `ost-mem-send20.jsonl`, `ost-mem-idle.jsonl`: the memory batch on main `42cf9547`. Its `mem.accountable` is the accountable mappings; it was first recorded as `committed` and renamed (Codex's second finding). In the first batch's files (`ost-send20.jsonl`, `ost-idle.jsonl`), `mem.anon` is Anonymous + Swap; it was first recorded as `committed` and renamed.
   - `ab-thread-*.jsonl`: the A/B runs.
+  - TASK-0575's before/after runs are in `../2026-12-06-task0575/`: `chats20-main-c5d9b390.jsonl` and `chats20-fix-b75cd660.jsonl` (`chats20`, cold), `single-chat.jsonl` (one chat alone, 6 s after it shows), `pss-curves.txt` (PSS every 2 s after the open) and `gifs-check.txt` (PerfTest `gifs`).
 - **Teams:** `teams.jsonl`, every Teams desktop run, including the 5 `join_meeting` attempts on Friday's past meeting, which found no Join button and have no time. `teams-calendar-saturday-trial.jsonl` is the trial that found Saturday outside the work week.
 - **Sizes:**
   - `sizes.jsonl` holds OST's packages from the reproducible-build run `47551407301` of main `6685bdc4`:

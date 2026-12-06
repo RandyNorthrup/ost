@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@preload-agent'
 created_date: '2026-12-03T12:07:00Z'
-updated_date: '2026-12-06T04:50:00Z'
+updated_date: '2026-12-06T16:03:00Z'
 labels:
   - perf
 dependencies: []
@@ -85,6 +85,8 @@ Built so far: #203. Idle CPU 1.24% to 0.13%, below Teams desktop's 2.2% (AC #3).
 
 - 2026-12-06 (TASK-0560 follow-up): the RAM-after-20-chats rise (584 MB in the morning of 12-05 -> ~820 MB) is not a code regression: #253's build 2d60c6ff and main f3636a19 alternating (teams,chats20, same ids and profile, n=3 each) gave 807 vs 814 MB median. Nearly all of it is opening "OST group test" (801-826 MB alone vs 566-576 MB for the other chats): ~335 MB in six 39-64 MB glibc arena blocks, live per malloc_stats. What differed from the morning is not known (logs not kept; chat cache unchanged since 11-20). Follow-up: TASK-0575.
 - Committed memory (accountable mappings + touched MAP_NORESERVE pages), main f3636a19, n=5: idle 655 MB, after 20 chats 916 MB, against Teams' private bytes 1694 / 1879 MB.
+
+- 2026-12-06 (TASK-0575): the extra RAM after 20 chats was the app catalog that bots' pictures downloaded (one copy per picture asked at once, the whole catalog kept as JSON values). Fixed: bot-to-app map from a lean read, one shared download. Alternating launches on linuxlt, n=5, main c5d9b390 against the fix: RAM after 20 chats 878 -> 647 MB PSS (committed 907 -> 680 MB); OST group test alone 882 -> 649 MB. GIFs now play from the disk cache without keeping frames (155 -> 1 MB once played).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
