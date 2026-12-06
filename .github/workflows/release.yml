@@ -753,8 +753,8 @@ jobs:
     needs: [version, release]
     runs-on: ubuntu-latest
     if: needs.version.outputs.prerelease == 'false' && needs.version.outputs.dry_run != 'true'
-    # AUR_SSH_KEY lives in the "release" environment (v* tags only); this
-    # job runs only for a real release, which is always a tag.
+    # An AUR_SSH_KEY goes in the "release" environment (v* tags only; none
+    # is set today); this job runs only for a real release, always a tag.
     environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
     container: archlinux:latest
     permissions:
