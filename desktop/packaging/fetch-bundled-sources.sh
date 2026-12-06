@@ -8,11 +8,13 @@
 # For each source package and source version BUNDLED-LIBRARIES.md lists
 # (bundled-libraries.sh), Ubuntu's source package at exactly that version:
 # its .dsc and every file the .dsc names (the original tarballs and their
-# signatures, Debian's changes). It comes from apt's deb-src entries
-# (apt-get source --download-only; the archive's signed indexes vouch for
-# it) or, for a version the archive no longer carries, from Launchpad's
-# publishing history of the Ubuntu archive; either way every file is checked
-# against the SHA-256 its .dsc lists. Writes
+# signatures, Debian's changes). It always comes through apt (apt-get
+# source --download-only), so the Ubuntu archive's signed indexes vouch for
+# every file: from apt's own deb-src entries or, for a version the archive
+# no longer carries, from the archive as it was when that version was
+# published, at snapshot.ubuntu.com (Launchpad's publishing history only
+# says when; Q25, TASK-0572: its files were once taken unchecked); then
+# every file is checked against the SHA-256 its .dsc lists. Writes
 # <out dir>/ost-<version>-bundled-libraries-source.tar with a README.md
 # (what is in it, where each package came from, how to unpack one) and a
 # copy of BUNDLED-LIBRARIES.md; over GitHub's 2 GiB limit for a release
@@ -27,8 +29,9 @@
 # build compiles in, in appimage-type2-runtime_<release>/, each checked
 # against its pinned SHA-256.
 #
-# Needs curl, jq, tar, split and sha256sum, and apt-get with deb-src
-# entries for the first way (without them, everything comes from Launchpad).
+# Needs curl, jq, tar, split and sha256sum, apt-get and Ubuntu's archive
+# keyring (ubuntu-keyring), with deb-src entries for the first way (without
+# them, everything comes from the snapshots).
 set -eu
 LIST=$(readlink -f "$1")
 V=$2
@@ -57,22 +60,53 @@ check() {
   rm -f "$1/.sums"
 }
 
-# launchpad <src> <version> <dir>: the source package's files as the Ubuntu
-# archive published them.
-launchpad() {
-  q="$LP?ws.op=getPublishedSources&exact_match=true&source_name=$(jq -rn --arg s "$1" '$s|@uri')&version=$(jq -rn --arg s "$2" '$s|@uri')"
-  pub=$(curl -fsSL --retry 3 "$q" | jq -r '.entries[0].self_link // empty')
-  [ -n "$pub" ] || { echo "error: Launchpad has no $1 $2 in the Ubuntu archive" >&2; return 1; }
-  curl -fsSL --retry 3 "$pub?ws.op=sourceFileUrls" | jq -r '.[]' > "$3/.urls"
-  [ -s "$3/.urls" ] || { echo "error: Launchpad lists no files for $1 $2" >&2; return 1; }
-  while read -r u; do
-    curl -fsSL --retry 3 -o "$3/$(basename "$u")" "$u" || { echo "error: couldn't download $u" >&2; return 1; }
-  done < "$3/.urls"
-  rm -f "$3/.urls"
+# The Ubuntu release these packages are from (the container's own).
+SERIES=$(sed -n 's/^VERSION_CODENAME=//p' /etc/os-release | tr -d '"' | head -n 1)
+KEYRING=/usr/share/keyrings/ubuntu-archive-keyring.gpg
+SNAP=https://snapshot.ubuntu.com/ubuntu
+# How long after a version was published to look for it: the archive's
+# publisher runs every hour or so, and snapshot.ubuntu.com serves the
+# archive as it was at a moment (the last snapshot before it).
+SNAP_AFTER="2 6 24 72"
+
+# snapshot <src> <version> <dir>: the source package through apt from the
+# Ubuntu archive as it was a few hours after Launchpad says the version was
+# published there. Launchpad only gives the time: the files and their sums
+# come from the snapshot's Sources index, which apt checks against the
+# archive's signed InRelease (Ubuntu's archive keyring), and apt checks each
+# file against it.
+snapshot() {
+  s_src=$1 s_ver=$2 s_dir=$3
+  [ -n "$SERIES" ] || { echo "error: no Ubuntu series in /etc/os-release" >&2; return 1; }
+  [ -s "$KEYRING" ] || { echo "error: no Ubuntu archive keyring ($KEYRING)" >&2; return 1; }
+  q="$LP?ws.op=getPublishedSources&exact_match=true&source_name=$(jq -rn --arg s "$s_src" '$s|@uri')&version=$(jq -rn --arg s "$s_ver" '$s|@uri')"
+  when=$(curl -fsSL --retry 3 "$q" | jq -r '[.entries[].date_published // empty] | sort | .[0] // empty')
+  [ -n "$when" ] || { echo "error: Launchpad has no $s_src $s_ver published in the Ubuntu archive" >&2; return 1; }
+  t0=$(date -u -d "$when" +%s) || { echo "error: Launchpad's publication time for $s_src $s_ver isn't a time: $when" >&2; return 1; }
+  for h in $SNAP_AFTER; do
+    ts=$(date -u -d "@$((t0 + h * 3600))" +%Y%m%dT%H%M%SZ)
+    a=$(mktemp -d)
+    mkdir -p "$a/sources" "$a/lists/partial" "$a/cache/archives/partial"
+    printf 'Types: deb-src\nURIs: %s/%s\nSuites: %s %s-updates %s-security\nComponents: main restricted universe multiverse\nSigned-By: %s\n' \
+      "$SNAP" "$ts" "$SERIES" "$SERIES" "$SERIES" "$KEYRING" > "$a/sources/snapshot.sources"
+    set -- -o Dir::Etc::SourceList=/dev/null -o Dir::Etc::SourceParts="$a/sources" \
+      -o Dir::State::Lists="$a/lists" -o Dir::Cache="$a/cache" -o Acquire::Retries=3
+    if apt-get "$@" update -q > "$a/update.log" 2>&1 &&
+       (cd "$s_dir" && apt-get "$@" source --download-only -q "$s_src=$s_ver" > "$a/source.log" 2>&1); then
+      echo "$s_src $s_ver: from the archive as of $ts"
+      rm -rf "$a"
+      return 0
+    fi
+    echo "$s_src $s_ver: not in the archive as of $ts ($(tail -n 1 "$a/source.log" "$a/update.log" 2>/dev/null | grep -v '^==>' | grep . | tail -n 1))"
+    rm -rf "$a"
+    find "$s_dir" -mindepth 1 -delete
+  done
+  echo "error: no snapshot of the Ubuntu archive has $s_src $s_ver" >&2
+  return 1
 }
 
 total=0
-via_lp=0
+via_snap=0
 failed=""
 printf '%s\n' "$pairs" > "$S/.pairs"
 while read -r src ver; do
@@ -84,11 +118,11 @@ while read -r src ver; do
   mkdir -p "$d"
   via=apt
   if ! (cd "$d" && apt-get source --download-only -q "$src=$ver" > .apt.log 2>&1) || [ ! -f "$d/$dsc" ]; then
-    via=launchpad
-    echo "$src $ver: not from apt ($(tail -n 1 "$d/.apt.log" 2>/dev/null)); trying Launchpad"
+    via=snapshot
+    echo "$src $ver: not from apt ($(tail -n 1 "$d/.apt.log" 2>/dev/null)); trying the archive's snapshots"
     find "$d" -mindepth 1 -delete
-    if ! launchpad "$src" "$ver" "$d"; then failed="$failed $src=$ver"; continue; fi
-    via_lp=$((via_lp + 1))
+    if ! snapshot "$src" "$ver" "$d"; then failed="$failed $src=$ver"; continue; fi
+    via_snap=$((via_snap + 1))
   fi
   rm -f "$d/.apt.log"
   if [ ! -f "$d/$dsc" ] || ! check "$d" "$dsc"; then
@@ -149,8 +183,9 @@ cp "$LIST" "$S/BUNDLED-LIBRARIES.md"
   echo "    dpkg-source -x <package>_<version>/<package>_<version>.dsc"
   echo
   echo "From: apt = the Ubuntu archive's deb-src indexes (apt-get source);"
-  echo "launchpad = the archive's publishing history on Launchpad, for"
-  echo "versions the archive has since replaced."
+  echo "snapshot = the same, from the archive as it was when the version was"
+  echo "published (snapshot.ubuntu.com), for versions it has since replaced."
+  echo "Either way apt checked the files against the archive's signed indexes."
   echo
   echo "| Source package | Version | From | Files |"
   echo "|---|---|---|---|"
@@ -190,5 +225,5 @@ if [ "$size" -ge "$LIMIT" ]; then
   split -b "$PIECE" -d -a 2 "$OUT/$N.tar" "$OUT/$N.tar.part"
   rm "$OUT/$N.tar"
 fi
-echo "$total source packages ($via_lp from Launchpad), $size bytes:"
+echo "$total source packages ($via_snap from the archive's snapshots), $size bytes:"
 ls -l "$OUT/$N.tar"*
