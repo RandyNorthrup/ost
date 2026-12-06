@@ -1846,9 +1846,10 @@ pub mod qobject {
         #[qinvokable]
         fn set_video_filter_active(self: Pin<&mut Backend>, on: bool);
         /// Where the filter app's page gets camera frames (a localhost
-        /// WebSocket with a secret path).
+        /// WebSocket with a secret path), for its page of `origin` (the
+        /// only one the server takes).
         #[qinvokable]
-        fn video_filter_socket(self: Pin<&mut Backend>) -> QString;
+        fn video_filter_socket(self: Pin<&mut Backend>, origin: &QString) -> QString;
         /// Microsoft's Avatars app (Teams' avatarAppId) from its definition:
         /// {appId, url (videoAppContentUrl), studio (the Avatar builder
         /// tab's address), name}, empty until loaded (avatars_app_ready
@@ -3304,9 +3305,17 @@ pub mod qobject {
         fn media_gate_script(self: &Backend) -> QString;
         /// The script a view whose app has its Media permission on adds
         /// for its own frames: it opens the media gate for video, with
-        /// this run's key, which the page never sees (review L-03).
+        /// this run's key, which the page never sees (review L-03), in
+        /// frames on the app's own pages only (Q25): the origins OST's
+        /// permission handler would let have the camera, none while the
+        /// app's definition is being read.
         #[qinvokable]
-        fn media_allow_script(self: &Backend) -> QString;
+        fn media_allow_script(self: Pin<&mut Backend>, app_id: &QString) -> QString;
+        /// Whether the app's definition has been read (or its read
+        /// failed); starts reading it if not, and app_facts_version is
+        /// bumped when that ends.
+        #[qinvokable]
+        fn app_facts_ready(self: Pin<&mut Backend>, app_id: &QString) -> bool;
         /// A meeting board's address in the Whiteboard tab: the stored
         /// address with Teams' parameters (`params` JSON: tabStart,
         /// correlation, initiator, meetingId, user, tenant).
@@ -8004,12 +8013,35 @@ fn media_gate_source(key: &str) -> String {
     )
 }
 
-/// A view's script that opens the media gate for video in its frames.
-fn media_allow_source(key: &str) -> String {
+/// A view's script that opens the media gate for video in its frames
+/// whose origin `rules` allows (media_gate.js `onAppPage`).
+fn media_allow_source(key: &str, rules: &serde_json::Value) -> String {
     format!(
-        "typeof window.__ostMediaAllow === \"function\" && window.__ostMediaAllow({});",
-        serde_json::to_string(key).unwrap_or_default()
+        "typeof window.__ostMediaAllow === \"function\" && window.__ostMediaAllow({}, {});",
+        serde_json::to_string(key).unwrap_or_default(),
+        serde_json::to_string(rules).unwrap_or_else(|_| "null".into())
     )
+}
+
+/// Where an app's pages may open the media gate: the origins
+/// [`teams_cli::api::app_host::device_origin_allowed`] lets have the
+/// camera, as media_gate.js checks them: the app's valid domains and, for
+/// Microsoft's own apps, Microsoft's service domains (with their
+/// subdomains), exact hosts and the `.microsoft` top-level domain.
+fn media_origin_rules(f: &teams_cli::api::app_host::AppFacts) -> serde_json::Value {
+    let mut rules = json!({ "domains": f.valid_domains });
+    if f.microsoft_owned {
+        let (domains, hosts) = teams_cli::auth::token_hosts::microsoft_service_hosts();
+        rules["microsoft"] = json!({ "domains": domains, "hosts": hosts, "tld": "microsoft" });
+    }
+    rules
+}
+
+/// An app's facts as [`qobject::Backend::app_facts_lookup`] has them.
+pub(crate) enum FactsLookup {
+    Known(teams_cli::api::app_host::AppFacts),
+    Pending,
+    Failed,
 }
 
 #[cfg(test)]
@@ -8091,7 +8123,10 @@ mod media_gate_key_tests {
             "the placeholder is filled"
         );
         assert!(gate.contains(&format!("const KEY = \"{key}\";")));
-        assert!(media_allow_source(key).contains(&format!("__ostMediaAllow(\"{key}\")")));
+        assert!(
+            media_allow_source(key, &json!({ "domains": [] }))
+                .contains(&format!("__ostMediaAllow(\"{key}\", {{\"domains\":[]}})"))
+        );
         // The gate the page could read back (a function's text) holds the
         // key's name only.
         assert_eq!(gate.matches(key).count(), 1);

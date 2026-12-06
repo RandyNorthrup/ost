@@ -376,6 +376,21 @@ pub fn parse_filters(def: &serde_json::Value) -> (String, Vec<Filter>) {
 // sequence, little endian — then NV12) and comes back processed the same
 // way, one at a time.
 
+/// The filters app's origin, the only one whose page may connect
+/// (crate::loopback_ws): set as the page is given the address.
+static FILTER_ORIGIN: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+/// The page's one connection (crate::loopback_ws).
+static FILTER_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The page's address for the frames, for a page of `origin`
+/// ([`filter_socket`]).
+pub fn filter_socket_for(origin: &str) -> String {
+    if let Ok(mut o) = FILTER_ORIGIN.lock() {
+        *o = origin.to_string();
+    }
+    filter_socket()
+}
+
 /// The page's address for the frames (`ws://127.0.0.1:<port>/<secret>`),
 /// starting the server on first use.
 pub fn filter_socket() -> String {
@@ -441,23 +456,15 @@ pub fn decode_frame(b: &[u8]) -> Option<ost_vfx::filter::Frame> {
 
 async fn serve_filter_page(stream: tokio::net::TcpStream, path: &str) -> anyhow::Result<()> {
     use futures::{SinkExt, StreamExt};
-    use tokio_tungstenite::tungstenite::{
-        Message,
-        handshake::server::{ErrorResponse, Request, Response},
+    use tokio_tungstenite::tungstenite::Message;
+    // Only the filters app's page that was given the secret path, one
+    // connection at a time.
+    let origin_ok = |o: &str| {
+        FILTER_ORIGIN
+            .lock()
+            .is_ok_and(|e| crate::loopback_ws::origin_is(o, &e))
     };
-    // Only the page that was given the secret path.
-    #[allow(
-        clippy::result_large_err,
-        reason = "tungstenite's handshake callback returns its own ErrorResponse"
-    )]
-    let check = |req: &Request, resp: Response| -> Result<Response, ErrorResponse> {
-        if req.uri().path() == path {
-            Ok(resp)
-        } else {
-            Err(Response::builder().status(404).body(None).unwrap())
-        }
-    };
-    let mut ws = tokio_tungstenite::accept_hdr_async(stream, check).await?;
+    let (mut ws, _busy) = crate::loopback_ws::accept(stream, path, origin_ok, &FILTER_BUSY).await?;
     let mut after = 0u64;
     loop {
         let frame = tokio::task::spawn_blocking(move || {

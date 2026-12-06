@@ -276,12 +276,35 @@ test("a dialog's page must be on the app's domains (M-02.2a)", async () => {
         assert.deepEqual(r.map(p => p.data.args), [[{ errorCode: 4000, message: "Url is invalid" }, null]], url);
     }
     assert.equal(started().length, 0);
-    // The app's own pages and valid domains open; a card dialog (no url)
-    // goes on as before.
-    for (const info of [{ url: APP + "/dialog" }, { url: VALID + "/sites/x/dialog" }, { card: {} }]) {
+    // Q25: the tab's own origin doesn't count when it isn't one of the
+    // app's valid domains (Teams: "The URL's domain must be in the app's
+    // validDomains array").
+    const own = await h.ask("tasks.startTask", APP, { args: [{ url: APP + "/dialog" }] });
+    assert.deepEqual(own.map(p => p.data.args), [[{ errorCode: 4000, message: "Url is invalid" }, null]]);
+    // Valid domains open; a card dialog (no url) goes on as before.
+    for (const info of [{ url: VALID + "/sites/x/dialog" }, { card: {} }]) {
         assert.deepEqual(await h.ask("tasks.startTask", APP, { args: [info] }), [], "answered when the dialog closes");
     }
-    assert.deepEqual(started().map(e => e.data.taskInfo.url), [APP + "/dialog", VALID + "/sites/x/dialog", undefined]);
+    assert.deepEqual(started().map(e => e.data.taskInfo.url), [VALID + "/sites/x/dialog", undefined]);
+});
+
+test("a dialog's own page loads only from the app's valid domains or its launch's (Q25)", async () => {
+    // A bot's or message extension's task module: framed only on a valid
+    // domain.
+    const bad = await host({ cfg: { frameContext: "task", url: FOREIGN + "/task" } });
+    assert.equal(bad.frame.src, "");
+    assert.deepEqual(bad.events.map(e => e.name), ["failure"]);
+    assert.ok(bad.logs.some(l => l.startsWith("dialog refused")));
+    assert.deepEqual(await bad.ask("getContext", FOREIGN), [], "its page is never answered");
+    const good = await host({ cfg: { frameContext: "task", url: VALID + "/sites/x/task" } });
+    assert.equal(good.frame.src, VALID + "/sites/x/task");
+    assert.equal((await good.ask("getContext", VALID)).length, 1);
+    // A Microsoft-owned launch's own domains count (Workflows).
+    const launched = await host({ cfg: { frameContext: "task", url: "https://flow.example/x", launchMicrosoftOwned: true, launchDomains: ["flow.example"] } });
+    assert.equal(launched.frame.src, "https://flow.example/x");
+    // A tab still frames its own address as before.
+    const tab = await host({ cfg: { url: FOREIGN + "/tab" } });
+    assert.equal(tab.frame.src, FOREIGN + "/tab");
 });
 
 test("a content page saves only an address on the app's domains (M-02.2c)", async () => {

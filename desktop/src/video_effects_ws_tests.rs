@@ -6,6 +6,9 @@ use futures::{SinkExt, StreamExt};
 use std::time::Duration;
 use tokio_tungstenite::tungstenite::{Error, Message};
 
+/// The filters app's origin in these tests.
+const APP: &str = "https://filters.example";
+
 #[tokio::test]
 async fn only_the_secret_path_is_served() {
     let url = filter_socket();
@@ -16,6 +19,9 @@ async fn only_the_secret_path_is_served() {
         other => panic!("{:?}", other.map(|_| ())),
     }
     assert_eq!(filter_socket(), url);
+    // Q25: only the filters app's origin.
+    assert_eq!(filter_socket_for(APP), url);
+    crate::loopback_ws::assert_other_origins_refused(&url).await;
 }
 
 /// A camera frame (I420) reaches the page as NV12 with its size and
@@ -26,9 +32,14 @@ async fn frames_go_to_the_page_and_come_back_processed() {
     let (w, h) = (6u32, 4u32);
     let n = ost_vfx::yuv420_len(w, h).unwrap();
     ost_vfx::filter::set_active(true);
-    let (mut ws, _) = tokio_tungstenite::connect_async(filter_socket())
+    let mut ws = crate::loopback_ws::connect_as(&filter_socket_for(APP), APP)
         .await
         .unwrap();
+    // One connection at a time (Q25).
+    assert_eq!(
+        crate::loopback_ws::refused_with(&filter_socket(), APP).await,
+        409
+    );
 
     // Y 24 bytes of 50, U 6 of 60, V 6 of 70.
     let camera = |y: u8, u: u8, v: u8| {

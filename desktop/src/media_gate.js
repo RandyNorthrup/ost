@@ -21,13 +21,23 @@
 //   __ostMediaAllow with the key OST bakes into both scripts for this run.
 //   The decision lives in this script's closure: nothing the page can set
 //   or read turns it on (a page-writable global did before, review L-03).
+//   The view's script runs in every frame of the view, so it names the
+//   app's pages (the origins OST's permission handler would let have the
+//   camera, app_host.rs device_origin_allowed) and the gate opens only in a
+//   frame on one of them (Q25, TASK-0572): a frame from another site in an
+//   app with the Media permission stays closed.
 //   OST's permission handler still decides every request that gets through
 //   (WebApp.qml decidePermission).
 // Microphone-only requests don't touch cameras and go through as they are.
 // Each window (realm) has its own MediaDevices: the page's, and those of
-// frames a page makes and reaches into before any script of ours runs there
-// (an about:blank frame it lists devices in), gated as the page reaches them;
-// such a frame goes by its maker's decision.
+// frames and windows a page makes and reaches into before any script of
+// ours runs there (an about:blank frame it lists devices in, a window it
+// opens with window.open("")), gated as the page reaches them: through the
+// frame element (contentWindow, contentDocument), through window[n] or
+// frames[n] (each frame is gated as the call that added it returns: the DOM
+// methods that insert nodes or markup; a frame's load event and a mutation
+// observer catch the rarer ways in), or as window.open returns it (Q25,
+// TASK-0572). Such a frame or window goes by its maker's decision.
 // Every built-in the gate decides with is taken as this script starts,
 // before any of the page's (Q25, TASK-0566): the permissions query and the
 // state it reads, Promise's then, Reflect.apply for calling the originals
@@ -39,6 +49,51 @@
     const { defineProperty, getOwnPropertyDescriptor } = Object;
     const P = Promise;
     const then = Promise.prototype.then;
+    const { isArray } = Array;
+    const U = URL;
+    const R = RegExp;
+    const { exec } = RegExp.prototype;
+    const { toLowerCase, replace, split, endsWith, indexOf } = String.prototype;
+    const { join } = Array.prototype;
+    const lower = s => apply(toLowerCase, String(s), []);
+    const test = (re, s) => apply(exec, re, [s]) !== null;
+    const IPV4 = /^[0-9]+(\.[0-9]+){3}$/;
+    // Whether a page at `origin` is one of the app's, as app_host.rs
+    // device_origin_allowed decides: https, on one of `rules.domains`
+    // (Teams' isValidOriginForApp: `^https://<domain>((/|\?).*)?$` against
+    // the origin's address, `*` standing for one label, without case) or,
+    // for Microsoft's own apps, on `rules.microsoft`: a service domain or
+    // one of its subdomains, an exact host, or the `.microsoft` top-level
+    // domain (token_hosts.rs redirect_allowed).
+    const onAppPage = (origin, rules) => {
+        try {
+            if (!rules || typeof rules !== "object") return false;
+            const u = new U(String(origin));
+            if (u.protocol !== "https:" || u.username || u.password) return false;
+            const href = lower(u.href);
+            const domains = isArray(rules.domains) ? rules.domains : [];
+            for (let i = 0; i < domains.length; i++) {
+                const d = lower(domains[i] || "");
+                if (!d || apply(indexOf, d, ["/"]) >= 0 || apply(endsWith, d, ["*"])) continue;
+                const parts = apply(split, d, ["*"]);
+                const esc = [];
+                for (let j = 0; j < parts.length; j++) esc[j] = apply(replace, parts[j], [/[.+?^${}()|[\]\\]/g, "\\$&"]);
+                if (test(new R("^https://" + apply(join, esc, ["[^/^.]+"]) + "((/|\\?).*)?$"), href)) return true;
+            }
+            const ms = rules.microsoft;
+            if (!ms || typeof ms !== "object") return false;
+            const host = lower(u.hostname);
+            if (!host || apply(endsWith, host, ["."]) || host[0] === "[" || test(IPV4, host)) return false;
+            const under = d => typeof d === "string" && (host === d || apply(endsWith, host, ["." + d]));
+            const msDomains = isArray(ms.domains) ? ms.domains : [], msHosts = isArray(ms.hosts) ? ms.hosts : [];
+            for (let i = 0; i < msDomains.length; i++) if (under(msDomains[i])) return true;
+            for (let i = 0; i < msHosts.length; i++) if (host === msHosts[i]) return true;
+            const labels = apply(split, host, ["."]);
+            return typeof ms.tld === "string" && labels.length > 1 && labels[labels.length - 1] === ms.tld;
+        } catch (e) {
+            return false;
+        }
+    };
     // A request's audio and video, each read once: the object Chromium
     // gets, and whether it asks for a camera (as Chromium reads it: any
     // object, document.all too, or a truthy value).
@@ -53,6 +108,23 @@
     // key opens the gate.
     const KEY = "__OST_MEDIA_KEY__";
     const KEYED = KEY !== "__OST_" + "MEDIA_KEY__" && KEY.length >= 32;
+    // The gated windows of this page (a list of {closedOf, settle, next}), and
+    // settling them all: windows that have closed (a frame removed) leave
+    // the list.
+    let realms = null;
+    const settleAll = args => {
+        let prev = null;
+        for (let r = realms; r; r = r.next) {
+            let closed = true;
+            try { closed = r.closedOf() === true } catch (e) {}
+            if (closed) {
+                if (prev) prev.next = r.next; else realms = r.next;
+                continue;
+            }
+            try { r.settle(args) } catch (e) {}
+            prev = r;
+        }
+    };
     const install = (win, how, inherited, inheritedState) => {
         let md;
         // The app's Media permission is on for this window.
@@ -60,7 +132,15 @@
         try {
             if (win.__ostMediaGate) return;
             defineProperty(win, "__ostMediaGate", { value: true });
-            defineProperty(win, "__ostMediaAllow", { value: k => { if (KEYED && k === KEY) allowed = true; } });
+            // The view's script calls this in the window's own document,
+            // before any of the page's scripts, with the run's key and the
+            // app's pages. A window made by script goes by its maker's
+            // decision (the view's script may run there only after the
+            // page has).
+            const allow = inherited ? () => {} : (k, rules) => {
+                if (KEYED && k === KEY && onAppPage(win.location.origin, rules)) allowed = true;
+            };
+            defineProperty(win, "__ostMediaAllow", { value: allow });
             if (!win.MediaDevices || !win.navigator.mediaDevices) return;
             md = win.navigator.mediaDevices;
         } catch (e) {
@@ -205,8 +285,10 @@
         }
         // Frames this window makes: gated when the page first reaches their
         // window or document.
+        const child = w => { try { if (w) install(w, "child", appAllows, state); } catch (e) {} };
         const hooks = [["HTMLIFrameElement", "contentWindow", w => w], ["HTMLIFrameElement", "contentDocument", d => d && d.defaultView],
-                       ["HTMLFrameElement", "contentWindow", w => w], ["HTMLObjectElement", "contentWindow", w => w]];
+                       ["HTMLFrameElement", "contentWindow", w => w], ["HTMLObjectElement", "contentWindow", w => w],
+                       ["HTMLObjectElement", "contentDocument", d => d && d.defaultView]];
         for (const [type, prop, toWin] of hooks) {
             const T = win[type];
             const d = T && getOwnPropertyDescriptor(T.prototype, prop);
@@ -215,11 +297,133 @@
                 configurable: true, enumerable: d.enumerable,
                 get() {
                     const v = apply(d.get, this, []);
-                    try { const w = toWin(v); if (w) install(w, "child", appAllows, state); } catch (e) {}
+                    try { child(toWin(v)); } catch (e) {}
                     return v;
                 }
             });
         }
+        // ...and through window[n] / frames[n] (Q25, TASK-0572): the
+        // window's frames are gated as a call that may have added one
+        // returns. A frame is reached by index only once it is in the
+        // document, so the DOM's ways of putting nodes or markup there are
+        // watched; a frame's load event and a mutation observer catch the
+        // rest. The window's frame count is read with its own getter, taken
+        // now (a page may shadow `length`).
+        const reader = name => {
+            const d = getOwnPropertyDescriptor(win, name);
+            return d && d.get ? () => apply(d.get, win, []) : () => win[name];
+        };
+        const lengthOf = reader("length"), closedOf = reader("closed");
+        let counted = -1;
+        const adopt = () => {
+            let n = 0;
+            try { n = lengthOf() } catch (e) { return }
+            counted = n;
+            for (let i = 0; i < n; i++) {
+                let w = null;
+                try { w = win[i] } catch (e) {}
+                child(w);
+            }
+        };
+        // querySelector by node type: element, document, fragment.
+        const qs = {};
+        for (const [type, T] of [[1, win.Element], [9, win.Document], [11, win.DocumentFragment]]) {
+            const f = T && T.prototype && T.prototype.querySelector;
+            if (typeof f === "function") qs[type] = f;
+        }
+        const FRAME_TAG = /^(i?frame|object|embed)$/i, FRAME_MARKUP = /<(i?frame|object|embed)[\s/>]/i;
+        // Whether a call's arguments can hold a frame (a frame element, a
+        // node with one inside, or markup naming one).
+        const holdsFrame = args => {
+            for (let i = 0; i < args.length; i++) {
+                const a = args[i];
+                if (typeof a === "string") { if (test(FRAME_MARKUP, a)) return true; continue; }
+                if (!a || typeof a !== "object") continue;
+                try {
+                    if (typeof a.nodeName === "string" && test(FRAME_TAG, a.nodeName)) return true;
+                    const f = qs[a.nodeType];
+                    if (f && apply(f, a, ["iframe,frame,object,embed"])) return true;
+                } catch (e) {}
+            }
+            return false;
+        };
+        // After the call: the frames gated when it may have added one or
+        // the frame count changed.
+        const settle = args => {
+            let n = counted;
+            try { n = lengthOf() } catch (e) {}
+            if (n !== counted || (n > 0 && holdsFrame(args))) adopt();
+        };
+        // A method borrowed from another of the page's windows can insert
+        // into this one, so every gated window settles after any watched
+        // call.
+        realms = { closedOf, settle, next: realms };
+        const watch = (T, name) => {
+            const p = T && T.prototype;
+            const d = p && getOwnPropertyDescriptor(p, name);
+            if (!d) return;
+            const settle = settleAll;
+            if (typeof d.value === "function") {
+                const f = d.value;
+                const g = function () { try { return apply(f, this, arguments) } finally { settle(arguments) } };
+                defineProperty(g, "name", { value: name });
+                defineProperty(g, "length", { value: f.length });
+                defineProperty(p, name, { value: g, writable: d.writable, enumerable: d.enumerable, configurable: true });
+            } else if (d.set) {
+                defineProperty(p, name, {
+                    configurable: true, enumerable: d.enumerable, get: d.get,
+                    set: function (v) { try { apply(d.set, this, [v]) } finally { settle([v]) } }
+                });
+            }
+        };
+        const PARENT = ["append", "prepend", "replaceChildren", "moveBefore"], CHILD = ["after", "before", "replaceWith"];
+        for (const [type, names] of [
+            ["Node", ["appendChild", "insertBefore", "replaceChild"]],
+            ["Element", PARENT.concat(CHILD, ["insertAdjacentElement", "insertAdjacentHTML", "setHTMLUnsafe", "innerHTML", "outerHTML"])],
+            ["Document", PARENT.concat(["write", "writeln", "execCommand", "body"])],
+            ["DocumentFragment", PARENT],
+            ["ShadowRoot", ["innerHTML", "setHTMLUnsafe"]],
+            ["CharacterData", CHILD],
+            ["DocumentType", CHILD],
+            ["Range", ["insertNode", "surroundContents"]],
+            ["HTMLTableElement", ["caption", "tHead", "tFoot"]],
+            ["HTMLSelectElement", ["add"]],
+            ["HTMLOptionsCollection", ["add"]]
+        ]) for (const name of names) watch(win[type], name);
+        // Windows it opens (window.open, document.open with a window's
+        // arguments): as they're returned.
+        const isWindow = v => { try { return v !== null && typeof v === "object" && v.window === v } catch (e) { return false } };
+        const openOf = (target, name) => {
+            const d = target && getOwnPropertyDescriptor(target, name);
+            if (!d || typeof d.value !== "function") return;
+            const f = d.value;
+            const g = function () {
+                const w = apply(f, this, arguments);
+                if (isWindow(w)) child(w);
+                settle(arguments);
+                return w;
+            };
+            defineProperty(g, "name", { value: name });
+            defineProperty(g, "length", { value: f.length });
+            defineProperty(target, name, { value: g, writable: d.writable, enumerable: d.enumerable, configurable: true });
+        };
+        openOf(getOwnPropertyDescriptor(win, "open") ? win : win.Window && win.Window.prototype, "open");
+        openOf(win.Document && win.Document.prototype, "open");
+        // A frame's first document loads as it is inserted (by the parser
+        // too): its load event, seen first here, and every change to the
+        // document, a moment later.
+        try { apply(et.addEventListener, win, ["load", e => { try { if (e && e.target && e.target !== win.document) settle([e.target]) } catch (x) {} }, true]) } catch (e) {}
+        try {
+            new win.MutationObserver(records => {
+                const added = [];
+                for (let i = 0; i < records.length; i++) {
+                    const nodes = records[i].addedNodes;
+                    for (let j = 0; j < nodes.length; j++) added[added.length] = nodes[j];
+                }
+                settle(added);
+            }).observe(win.document, { childList: true, subtree: true });
+        } catch (e) {}
+        adopt();
     };
     install(window, "page");
 })();
