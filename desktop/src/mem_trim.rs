@@ -72,6 +72,15 @@ fn heap_mb() -> (f64, f64, f64) {
     }
 }
 
+/// The allocator's memory in use, MB: its arenas' chunks plus the blocks
+/// mapped on their own (decoded pictures and other large buffers), or 0
+/// where glibc's allocator isn't the one. The GIF harness check
+/// (PerfTest.qml `gifs`, TASK-0575) measures what playing a GIF keeps.
+pub fn heap_in_use_mb() -> f64 {
+    let (used, _, mapped) = heap_mb();
+    used + mapped
+}
+
 /// Hand the allocator's free pages back to the system, in the background.
 /// `why` names the occasion in the debug line.
 pub fn trim(why: &str) {

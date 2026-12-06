@@ -3,9 +3,11 @@ id: TASK-0575
 title: >-
   Perf: opening OST group test holds ~250 MB more than other chats, and it
   varies by launch
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude-task0575'
 created_date: '2026-12-06T04:50:00Z'
+updated_date: '2026-12-06T05:35:00Z'
 labels:
   - perf
 dependencies: []

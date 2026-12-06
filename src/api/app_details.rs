@@ -1759,13 +1759,116 @@ mod evergreen_tests {
 /// appId of its invokes.
 pub async fn app_for_bot(client: &TeamsClient, bot: &str) -> Option<(String, String, String)> {
     let id = bot.strip_prefix("28:").unwrap_or(bot).to_ascii_lowercase();
-    let defs = catalog(client).await.ok()?;
-    let def = defs.iter().find(|d| bot_of(d).contains(&id))?;
-    Some((
-        str_at(def, "id").to_string(),
-        str_at(def, "name").to_string(),
-        super::tabs::https_only(str_at(def, "largeImageUrl")),
-    ))
+    bot_apps(client).await.ok()?.get(&id).cloned()
+}
+
+/// Bots' apps by bot id (lowercase, without `28:`): (app id, name, icon).
+type BotApps = std::sync::Arc<HashMap<String, (String, String, String)>>;
+
+/// The fields of a catalog definition that find a bot's app. A page is
+/// read straight into these, so the rest of each definition, nearly all
+/// of the catalog, is never built.
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct BotDef {
+    id: serde_json::Value,
+    name: serde_json::Value,
+    large_image_url: serde_json::Value,
+    bots: serde_json::Value,
+}
+
+/// Which app each of the catalog's bots belongs to (the first definition
+/// that lists it, as a search of the catalog finds), kept for the session.
+///
+/// A chat with bots' messages asks this for each bot's picture as it
+/// opens. It used to keep the whole catalog for it: thousands of
+/// definitions as JSON values, well over 100 MB, and each picture asked
+/// at the same time downloaded and built a copy of its own (TASK-0575).
+/// Now one download serves every caller, and only this map is kept.
+async fn bot_apps(client: &TeamsClient) -> Result<BotApps> {
+    static CACHE: SessionCache<BotApps> = SessionCache::new();
+    static FETCHING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    if let Some(c) = CACHE.get() {
+        return Ok(c);
+    }
+    let _one = FETCHING.lock().await;
+    if let Some(c) = CACHE.get() {
+        return Ok(c);
+    }
+    let started = std::time::Instant::now();
+    let (mut apps, mut seen) = (HashMap::new(), 0usize);
+    catalog_pages::<BotDef>(client, |defs| {
+        seen += defs.len();
+        for d in defs {
+            let bots = bot_of(&serde_json::json!({ "bots": d.bots }));
+            if bots.is_empty() {
+                continue;
+            }
+            let app = (
+                d.id.as_str().unwrap_or_default().to_string(),
+                d.name.as_str().unwrap_or_default().to_string(),
+                super::tabs::https_only(d.large_image_url.as_str().unwrap_or_default()),
+            );
+            for b in bots {
+                apps.entry(b).or_insert_with(|| app.clone());
+            }
+        }
+    })
+    .await?;
+    tracing::debug!(
+        definitions = seen,
+        bots = apps.len(),
+        ms = started.elapsed().as_millis() as u64,
+        "bots' apps read from the catalog"
+    );
+    let apps = std::sync::Arc::new(apps);
+    CACHE.set(apps.clone());
+    Ok(apps)
+}
+
+/// The middle tier's catalog of apps (Teams' definitionsv2), page by page:
+/// `each` gets each page's definitions, read as `T`.
+pub(crate) async fn catalog_pages<T: serde::de::DeserializeOwned>(
+    client: &TeamsClient,
+    mut each: impl FnMut(Vec<T>),
+) -> Result<()> {
+    #[derive(Deserialize)]
+    struct Page<T> {
+        #[serde(default = "Option::default")]
+        value: Option<PageValue<T>>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct PageValue<T> {
+        #[serde(default = "Option::default")]
+        app_definitions: Option<Vec<T>>,
+        #[serde(default)]
+        continuation_token: Option<String>,
+    }
+    let base = client
+        .middle_tier_url()
+        .context("No Teams middle-tier endpoint")?;
+    let token = super::directory::middle_tier_token().await?;
+    let mut cont: Option<String> = None;
+    for _ in 0..50 {
+        let mut rq = client
+            .http()
+            .get(format!("{base}/beta/users/apps/definitionsv2"))
+            .bearer_auth(&token);
+        if let Some(c) = &cont {
+            rq = rq.header("x-ms-continuation", c);
+        }
+        let page: Page<T> = rq.send().await?.error_for_status()?.json().await?;
+        let Some(v) = page.value else {
+            break;
+        };
+        each(v.app_definitions.unwrap_or_default());
+        cont = v.continuation_token.filter(|c| !c.is_empty());
+        if cont.is_none() {
+            break;
+        }
+    }
+    Ok(())
 }
 
 /// A definition's bot ids, lowercase.
@@ -1784,42 +1887,26 @@ fn bot_of(def: &serde_json::Value) -> Vec<String> {
 }
 
 /// The middle tier's catalog of apps (Teams' definitionsv2), kept for the
-/// session.
+/// session once the store's More like this or App permissions has asked
+/// for it. Callers at the same time share one download.
 pub async fn catalog(client: &TeamsClient) -> Result<std::sync::Arc<Vec<serde_json::Value>>> {
     static CACHE: SessionCache<std::sync::Arc<Vec<serde_json::Value>>> = SessionCache::new();
+    static FETCHING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     if let Some(c) = CACHE.get() {
         return Ok(c);
     }
-    let base = client
-        .middle_tier_url()
-        .context("No Teams middle-tier endpoint")?;
-    let token = super::directory::middle_tier_token().await?;
-    let mut all = Vec::new();
-    let mut cont: Option<String> = None;
-    for _ in 0..50 {
-        let mut rq = client
-            .http()
-            .get(format!("{base}/beta/users/apps/definitionsv2"))
-            .bearer_auth(&token);
-        if let Some(c) = &cont {
-            rq = rq.header("x-ms-continuation", c);
-        }
-        let v: serde_json::Value = rq.send().await?.error_for_status()?.json().await?;
-        all.extend(
-            v.pointer("/value/appDefinitions")
-                .and_then(|a| a.as_array())
-                .cloned()
-                .unwrap_or_default(),
-        );
-        cont = v
-            .pointer("/value/continuationToken")
-            .and_then(|c| c.as_str())
-            .filter(|c| !c.is_empty())
-            .map(str::to_string);
-        if cont.is_none() {
-            break;
-        }
+    let _one = FETCHING.lock().await;
+    if let Some(c) = CACHE.get() {
+        return Ok(c);
     }
+    let mut all = Vec::new();
+    let started = std::time::Instant::now();
+    catalog_pages::<serde_json::Value>(client, |defs| all.extend(defs)).await?;
+    tracing::debug!(
+        definitions = all.len(),
+        ms = started.elapsed().as_millis() as u64,
+        "app catalog read"
+    );
     let all = std::sync::Arc::new(all);
     CACHE.set(all.clone());
     Ok(all)

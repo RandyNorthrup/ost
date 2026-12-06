@@ -405,6 +405,13 @@ async fn a_catalog_error_is_not_kept() {
     assert_eq!(app_for_bot(&client, "28:bot-a").await, None);
     catalog_pages(&server);
     assert_eq!(catalog(&client).await.unwrap().len(), 3);
+    assert_eq!(
+        app_for_bot(&client, "28:bot-a")
+            .await
+            .map(|a| a.0)
+            .as_deref(),
+        Some("cat-a")
+    );
 }
 
 #[tokio::test]
@@ -426,6 +433,57 @@ async fn a_bot_belongs_to_its_catalog_app() {
         Some(("cat-b".into(), "Beta".into(), String::new()))
     );
     assert_eq!(app_for_bot(&client, "28:nobody").await, None);
+}
+
+/// A chat's bots' pictures are asked for at once as it opens: one
+/// download of the catalog serves them all, and later ones send nothing
+/// (TASK-0575: each used to download and keep a copy of its own).
+#[tokio::test]
+async fn bots_asked_at_once_share_one_catalog_download() {
+    let server = MockServer::start();
+    let client = sign_in(&server);
+    catalog_pages(&server);
+    let url = format!("{MT}/beta/users/apps/definitionsv2");
+    let (a, b, c) = tokio::join!(
+        app_for_bot(&client, "28:bot-a"),
+        app_for_bot(&client, "28:bot-b"),
+        app_for_bot(&client, "28:nobody"),
+    );
+    assert_eq!(a.map(|a| a.0).as_deref(), Some("cat-a"));
+    assert_eq!(b.map(|b| b.1).as_deref(), Some("Beta"));
+    assert_eq!(c, None);
+    assert_eq!(server.requests_to(&url).len(), 2, "two pages, once");
+    assert_eq!(
+        app_for_bot(&client, "bot-a").await.map(|a| a.0).as_deref(),
+        Some("cat-a")
+    );
+    assert_eq!(server.requests_to(&url).len(), 2);
+    // The store's callers at once share one download too.
+    let (x, y) = tokio::join!(catalog(&client), catalog(&client));
+    assert_eq!((x.unwrap().len(), y.unwrap().len()), (3, 3));
+    assert_eq!(server.requests_to(&url).len(), 4);
+}
+
+/// The first definition that lists a bot is its app, as a search of the
+/// catalog finds it.
+#[tokio::test]
+async fn a_bot_listed_twice_belongs_to_the_first_app() {
+    let server = MockServer::start();
+    let client = sign_in(&server);
+    server.json(
+        "GET",
+        &format!("{MT}/beta/users/apps/definitionsv2"),
+        200,
+        json!({"value": {"appDefinitions": [
+            {"id": "no-bots", "name": "Tab only"},
+            {"id": "first", "name": "First", "bots": [{"id": "28:twice"}], "largeImageUrl": 7},
+            {"id": "second", "name": "Second", "bots": [{"botId": "TWICE"}]},
+        ]}}),
+    );
+    assert_eq!(
+        app_for_bot(&client, "28:twice").await,
+        Some(("first".into(), "First".into(), String::new()))
+    );
 }
 
 #[tokio::test]
