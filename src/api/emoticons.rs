@@ -397,6 +397,33 @@ pub async fn load_catalog(cache_dir: &Path, locale: &str) -> Result<Catalog> {
 pub const REMOTE_IMAGE_MAX_BYTES: usize = 10 * 1024 * 1024;
 /// How long fetching one remote picture may take in all.
 pub const REMOTE_IMAGE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+/// The most a message's GIF or sticker may weigh (Giphy takes GIFs up to
+/// 100 MB). These play from the disk cache too (TASK-0575), where they
+/// used to load straight from the network with no limit.
+pub const FUN_MEDIA_MAX_BYTES: usize = 100 * 1024 * 1024;
+/// How long fetching one GIF or sticker may take in all.
+pub const FUN_MEDIA_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(180);
+
+/// The size and time limits for fetching a remote picture: a GIF from
+/// Giphy's media hosts or a sticker from Teams' static content (the hosts
+/// a message's fun pictures come from) gets the media limits, anything
+/// else a card picture's.
+pub fn picture_limits(url: &str) -> (usize, std::time::Duration) {
+    let fun = url::Url::parse(url).is_ok_and(|u| {
+        u.scheme() == "https"
+            && u.username().is_empty()
+            && u.password().is_none()
+            && u.port().is_none()
+            && matches!(u.host(), Some(url::Host::Domain(h))
+                if (h.starts_with("media") && h.ends_with(".giphy.com"))
+                    || h == "teams.public.onecdn.static.microsoft")
+    });
+    if fun {
+        (FUN_MEDIA_MAX_BYTES, FUN_MEDIA_TIMEOUT)
+    } else {
+        (REMOTE_IMAGE_MAX_BYTES, REMOTE_IMAGE_TIMEOUT)
+    }
+}
 
 /// The raster formats a remote picture may be in, by their magic bytes,
 /// with the extension the cached file gets (Qt picks its decoder by it).
@@ -459,7 +486,8 @@ pub fn raster_data_url(url: &str) -> bool {
 /// refused unless `svg`, for icons from Microsoft's app catalog, or it comes from
 /// Microsoft's static content, see [`microsoft_static`]), and the
 /// download gives up past [`REMOTE_IMAGE_MAX_BYTES`] or
-/// [`REMOTE_IMAGE_TIMEOUT`].
+/// [`REMOTE_IMAGE_TIMEOUT`] (a message's GIF or sticker: past
+/// [`FUN_MEDIA_MAX_BYTES`] or [`FUN_MEDIA_TIMEOUT`], see [`picture_limits`]).
 pub async fn remote_image_file(
     url: &str,
     cache_dir: &Path,
@@ -489,8 +517,8 @@ pub async fn remote_image_file(
         url::Url::parse(url).is_ok_and(|u| u.scheme() == "https"),
         "Card pictures load over https only"
     );
-    let (bytes, landed) =
-        fetch_limited(url, client, REMOTE_IMAGE_MAX_BYTES, REMOTE_IMAGE_TIMEOUT).await?;
+    let (max, timeout) = picture_limits(url);
+    let (bytes, landed) = fetch_limited(url, client, max, timeout).await?;
     let svg = svg_allowed(svg, url, landed.as_ref());
     let ext = picture_ext(&bytes, svg).with_context(|| {
         format!(
@@ -717,6 +745,35 @@ async fn image_file_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A message's GIFs and stickers may be as large as Giphy allows;
+    /// card pictures, and hosts only made to look like those, keep the
+    /// card limit (Codex on #275).
+    #[test]
+    fn gifs_and_stickers_get_the_media_limit() {
+        let media = (FUN_MEDIA_MAX_BYTES, FUN_MEDIA_TIMEOUT);
+        let card = (REMOTE_IMAGE_MAX_BYTES, REMOTE_IMAGE_TIMEOUT);
+        for u in [
+            "https://media0.giphy.com/media/v1.x/abc/giphy.gif",
+            "https://media.giphy.com/media/abc/giphy.gif",
+            "https://teams.public.onecdn.static.microsoft/evergreen-assets/stickerassets/a/b.gif?v=5",
+        ] {
+            assert_eq!(picture_limits(u), media, "{u}");
+        }
+        for u in [
+            "https://example.com/a.gif",
+            "https://media0.giphy.com.example.com/a.gif",
+            "https://giphy.com/a.gif",
+            "http://media0.giphy.com/a.gif",
+            "https://media0.giphy.com:8443/a.gif",
+            "https://user@media0.giphy.com/a.gif",
+            "https://us-prod.asyncgw.teams.microsoft.com/urlp/v1/url/content?url=x",
+            "not a url",
+        ] {
+            assert_eq!(picture_limits(u), card, "{u}");
+        }
+        assert!(FUN_MEDIA_MAX_BYTES > REMOTE_IMAGE_MAX_BYTES);
+    }
 
     fn catalog() -> Catalog {
         Catalog::from_json(

@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude-task0575'
 created_date: '2026-12-06T04:50:00Z'
-updated_date: '2026-12-06T16:14:00Z'
+updated_date: '2026-12-06T17:22:00Z'
 labels:
   - perf
 dependencies: []
@@ -51,6 +51,8 @@ Repro: a release + test-harness build, `--perf-test --perf-stay --perf-suite=cha
 - Before/after (06:40-06:54 UTC 2026-12-06, bench.lock held only for the batch, linuxlt load 0.04-0.30, alternating launches, n=5; main c5d9b390 vs fix b75cd660, ec259c2b after rebase): OST group test alone 882 (829-900) -> 649 (647-655) MB PSS; chats20 878 (856-896) -> 647 (642-651) MB PSS, committed 907 -> 680, RSS 907 -> 676, private 863 -> 632. The 1:1 alone: 633-636 MB on both. heaptrack 20 s after the open: 168 -> 11 MB live.
 
 - CI qmllint: PostBody.qml change added 2 unqualified backend reads; reverted it (a channel post shows its GIFs still, playing: false, so only one frame is ever decoded there).
+
+- Codex (#275, P2): GIFs through cardImage inherited the card-picture limit (10 MiB, 30 s), so a bigger Giphy GIF would show blank. remote_image_file now takes its limits from picture_limits(url): Giphy media hosts and Teams' sticker CDN (https, no user info or port) get 100 MiB and 180 s (Giphy takes GIFs up to 100 MB), anything else the card limits. Unit test gifs_and_stickers_get_the_media_limit.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
@@ -74,4 +76,6 @@ Before/after, linuxlt, alternating launches, n=5, load 0.04-0.30, main c5d9b390 
 Tests: new app_details net tests (one shared download, first app wins, an error isn't kept), a mem_trim test; app_details/link_unfurl/compose_apps/store_content tests and mem_trim tests pass.
 
 Not changed: the full catalog is still kept for the session once the store's More like this, App permissions or the compose bar's apps ask for it.
+
+- src/api/emoticons.rs (Codex on #275): a message's GIF or sticker may be up to 100 MiB from the disk cache (picture_limits); card pictures keep 10 MiB.
 <!-- SECTION:FINAL_SUMMARY:END -->
