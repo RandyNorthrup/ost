@@ -4,7 +4,7 @@ title: 'Q25 audit: low findings left for later'
 status: To Do
 assignee: []
 created_date: '2026-12-05T22:47:00Z'
-updated_date: '2026-12-05T23:11:00Z'
+updated_date: '2026-12-06T00:14:00Z'
 labels:
   - security
 dependencies: []
@@ -34,4 +34,15 @@ Low-severity findings from the Q25 pre-0.5.0 security re-audit that weren't fixe
 - [ ] #13 Off-path DTLS datagrams from addresses other than the ICE peer are dropped (overall #11.1)
 - [ ] #14 Trouter's session client uses the shared TLS 1.2 minimum (overall #35) and the ODSP console nonce comes from a CSPRNG (overall #17.2)
 - [ ] #15 The remaining static caches (picture_cookie, ecs, chat_sync, link_unfurl entitlements) are keyed by or cleared with the sign-in (overall #3)
+- [ ] #16 Tab, task-module and stage-view addresses outside an app's valid domains get no TeamsJS answers or NAA tokens beyond what Teams gives them (round-2 preview #1)
+- [ ] #17 A call's media starts muted or held when asked, instead of being muted just after its send loop starts (preview #4)
+- [ ] #18 The knowledge agent's files.read and the HLS proxy's playlists are read with a byte cap and a depth limit (preview #17, overall #10)
+- [ ] #19 Pre-authorized downloads (plain_client) refuse a redirect to http (preview #20)
+- [ ] #20 Wi-Fi names and BSSIDs aren't written to the log file at the default level (preview #23)
+- [ ] #21 teams-cli logout removes the timelines and web storage the desktop's sign-out removes, and biometric exports are written owner-only (preview #24)
+- [ ] #22 A page's own window.print() in a hosted app goes through the same gate as ostPrint (preview #19)
+- [ ] #23 OST's local-path checks resolve paths before comparing them, and save_video_frame is test-harness only (preview #27)
+- [ ] #24 Message HTML and Adaptive Card nesting and zip/gzip/MSZIP inflation have limits (preview #29)
+- [ ] #25 The aur job's attestation check names the source ref and signer workflow, and fluid-loader.js has a recorded provenance (preview #30)
+- [ ] #26 loop_page clamps a service's expires_in (preview #13)
 <!-- AC:END -->
