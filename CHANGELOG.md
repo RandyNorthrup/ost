@@ -22,6 +22,10 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ### Security
 
+- Pictures and permissions (TASK-0580): a Loop component's icon is fetched
+  by OST like a card's picture; inline message pictures are size capped
+  and shown only as raster pictures; every web permission request is asked
+  again, so turning an app's permission off takes effect.
 - Chat (TASK-0577): a GIF, sticker or store icon loads only from the host
   OST checked, as it read it; an address written to mean another host to
   the picture loader isn't loaded.

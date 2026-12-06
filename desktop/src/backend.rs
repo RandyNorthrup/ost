@@ -17653,9 +17653,11 @@ async fn exclude_from_capture(title: &str) -> anyhow::Result<()> {
 
 async fn exclude_from_capture_once(title: &str) -> anyhow::Result<()> {
     let pid = std::process::id();
-    let esc = title.replace('\\', "\\\\").replace('"', "\\\"");
+    // The title as a JSON string, a valid JavaScript string literal for
+    // any text (quotes, backslashes, newlines, U+2028/U+2029 escaped).
+    let esc = api::app_host::script_json(&serde_json::Value::String(title.to_string()));
     let script = format!(
-        "for (const w of workspace.windowList()) {{ if (w.pid === {pid} && w.caption === \"{esc}\") {{ w.excludeFromCapture = true; }} }}"
+        "for (const w of workspace.windowList()) {{ if (w.pid === {pid} && w.caption === {esc}) {{ w.excludeFromCapture = true; }} }}"
     );
     // In OST's own runtime folder (0700), created new: never a shared /tmp
     // file someone else could have put there first for KWin to run.

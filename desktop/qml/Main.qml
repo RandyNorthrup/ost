@@ -63,6 +63,11 @@ Window {
             // renewal uses), session cookies only for this run.
             persistentCookiesPolicy: WebEngineProfile.AllowPersistentCookies
             httpCacheType: WebEngineProfile.DiskHttpCache
+            // Every permission request reaches OST's own check (the app,
+            // its pages, its App permissions), so turning a permission off
+            // takes effect: Qt would otherwise remember a site's location
+            // and notification grants on disk and stop asking.
+            persistentPermissionsPolicy: WebEngineProfile.PersistentPermissionsPolicy.AskEveryTime
         }
     }
     QtObject {

@@ -184,11 +184,23 @@ async fn images_come_only_from_teams_media_store() {
     let server = MockServer::start();
     let client = server.sign_in();
     let url = "https://us-api.asm.skype.com/v1/objects/0-wus-d1-abc/views/imgo";
-    server.on("GET", url, |_| {
-        Reply::bytes(200, "image/png", vec![1, 2, 3])
+    let png = b"\x89PNG\r\n\x1a\n-a-picture".to_vec();
+    let body = png.clone();
+    server.on("GET", url, move |_| {
+        Reply::bytes(200, "image/png", body.clone())
+    });
+    let svg_url = "https://us-api.asm.skype.com/v1/objects/0-wus-d1-svg/views/imgo";
+    server.on("GET", svg_url, |_| {
+        Reply::bytes(
+            200,
+            "image/png",
+            b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>".to_vec(),
+        )
     });
 
-    assert_eq!(fetch_image(&client, url).await.unwrap(), [1, 2, 3]);
+    assert_eq!(fetch_image(&client, url).await.unwrap(), png);
+    // Whatever the sender stored, only a raster picture reaches QML.
+    assert!(fetch_image(&client, svg_url).await.is_err());
     assert_eq!(
         server.requests()[0].header("authorization"),
         Some("skype_token test-skype")
@@ -200,7 +212,7 @@ async fn images_come_only_from_teams_media_store() {
     // Not over https (the scheme built, not written as a plain address).
     let plain = format!("{}://us-api.asm.skype.com/v1/objects/x", "http");
     assert!(fetch_image(&client, &plain).await.is_err());
-    assert_eq!(server.requests().len(), 1);
+    assert_eq!(server.requests().len(), 2);
 }
 
 #[tokio::test]

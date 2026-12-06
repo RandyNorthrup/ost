@@ -1205,7 +1205,17 @@ fn board_query(client: &TeamsClient, thread: &str, message: &str, organizer_oid:
 /// session's address comes from whoever started it; any other address
 /// isn't framed.
 pub fn stage_frame_allowed(kind: &str, url: &str) -> bool {
-    let Ok(u) = url::Url::parse(url.trim()) else {
+    // QML hands the address on as a QUrl, which reads a backslash, spaces
+    // or control characters differently from this parser: refused, so both
+    // see the same host.
+    let url = url.trim();
+    if url
+        .chars()
+        .any(|c| c == '\\' || c.is_whitespace() || c.is_control())
+    {
+        return false;
+    }
+    let Ok(u) = url::Url::parse(url) else {
         return false;
     };
     if u.scheme() != "https"
@@ -1517,6 +1527,13 @@ mod tests {
                 "extensible_app",
                 "https://evil.example/?x=.officeapps.live.com",
             ),
+            // Qt's QUrl reads the host after `\@` (and keeps tabs and
+            // newlines this parser drops): refused.
+            (
+                "extensible_app",
+                r"https://x.officeapps.live.com\@evil.example/p",
+            ),
+            ("whiteboard", "https://app.whiteboard.microsoft.com/a\tb"),
             (
                 "extensible_app",
                 "https://app.whiteboard.microsoft.com/meeting",
