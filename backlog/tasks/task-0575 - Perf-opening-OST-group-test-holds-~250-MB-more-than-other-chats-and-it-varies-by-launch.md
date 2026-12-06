@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude-task0575'
 created_date: '2026-12-06T04:50:00Z'
-updated_date: '2026-12-06T16:03:00Z'
+updated_date: '2026-12-06T16:14:00Z'
 labels:
   - perf
 dependencies: []
@@ -49,6 +49,8 @@ Repro: a release + test-harness build, `--perf-test --perf-stay --perf-suite=cha
 - GIFs (PerfTest gifs, new): played through, the 5 kept 155 MB of 175 MB decoded frames (AnimatedImage cache=true over a sequential network reply); from the disk cache with cache off: 1.2 MB, all 5 still loop.
 - Fix: bot_apps() reads pages straight into 4 fields and keeps a bot->app map (0.8 MB, 2127 bots); one download for all callers (tokio Mutex single-flight); catalog() single-flight and no page clone; link-app index built page by page; GIFs/stickers via backend.cardImage (disk cache) with cache: false. Tests: app_details net tests (shared download, first app wins, error not kept), mem_trim heap_in_use test; 104 teams-cli tests and 3 mem_trim tests pass on testpc2.
 - Before/after (06:40-06:54 UTC 2026-12-06, bench.lock held only for the batch, linuxlt load 0.04-0.30, alternating launches, n=5; main c5d9b390 vs fix b75cd660, ec259c2b after rebase): OST group test alone 882 (829-900) -> 649 (647-655) MB PSS; chats20 878 (856-896) -> 647 (642-651) MB PSS, committed 907 -> 680, RSS 907 -> 676, private 863 -> 632. The 1:1 alone: 633-636 MB on both. heaptrack 20 s after the open: 168 -> 11 MB live.
+
+- CI qmllint: PostBody.qml change added 2 unqualified backend reads; reverted it (a channel post shows its GIFs still, playing: false, so only one frame is ever decoded there).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
@@ -61,7 +63,7 @@ Cause (heaptrack attached just before the open, OST killed with SIGKILL after): 
 Changes:
 - src/api/app_details.rs: bots' apps come from a bot-to-app map read straight from the catalog pages into the four fields it needs (0.8 MB), one download for all callers, kept for the session; catalog() shares one download between callers at once and no longer clones each page; catalog_pages() pages the catalog for both.
 - src/api/link_unfurl.rs: the link-app index is built page by page (the full catalog isn't kept for it), one build for links unfurled at once.
-- Conversation.qml / PostBody.qml: GIFs and stickers play from the disk cache (backend.cardImage) with AnimatedImage's frame cache off; they still animate and loop. Played through, the chat's 5 kept 155 MB of decoded frames before and 1 MB now.
+- Conversation.qml: GIFs and stickers play from the disk cache (backend.cardImage) with AnimatedImage's frame cache off; they still animate and loop (a channel post's GIFs, PostBody.qml, never play, so they were left as they were). Played through, the chat's 5 kept 155 MB of decoded frames before and 1 MB now.
 - PerfTest.qml: a gifs step (gif_each, gif_kept_mb, looped); backend.heapInUseMb() (test-harness) and mem_trim::heap_in_use_mb().
 - docs/perf/benchmarks.md (RAM rows and the TASK-0575 findings), tools/perf/README.md, raw runs in docs/perf/results/2026-12-06-task0575/.
 

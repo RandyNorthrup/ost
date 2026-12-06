@@ -138,15 +138,12 @@ Column {
                     fillMode: Image.PreserveAspectFit
                     asynchronous: true
                 }
-                // From the disk cache, its frames not kept (as in
-                // Conversation.qml, TASK-0575).
                 AnimatedImage {
                     visible: !!picBox.p.kind
                     anchors.fill: parent
-                    source: { backend.emoticonsVersion; return picBox.p.kind ? backend.cardImage(picBox.p.url || "") : "" }
+                    source: picBox.p.kind ? picBox.p.url : ""
                     fillMode: Image.PreserveAspectFit
                     asynchronous: true
-                    cache: false
                     playing: false
                 }
                 RoundedCorners { anchors.fill: parent; radius: 6; background: theme.surface }
