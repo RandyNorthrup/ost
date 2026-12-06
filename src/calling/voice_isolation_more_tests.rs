@@ -132,7 +132,7 @@ fn exports_without_a_recording_or_broken_zips_are_refused() {
     // Exactly the cap is fine.
     let z = zip(&[("a.wav", 8, &zeros[..max])]);
     assert_eq!(zip_entries_within(&z, max).unwrap()[0].1.len(), max);
-    assert!(MAX_ZIP_OUTPUT >= 16 * 1024 * 1024);
+    const { assert!(MAX_ZIP_OUTPUT >= 16 * 1024 * 1024) };
 }
 
 #[tokio::test]

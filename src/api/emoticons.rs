@@ -614,7 +614,8 @@ async fn fetch_anonymous_at(url: &str, max: usize) -> Result<(Vec<u8>, url::Url)
     fetch_capped_at(&anonymous_client()?, url, max).await
 }
 
-/// `url`'s body through `http`, up to `max`.
+/// `url`'s body through `http`, up to `max` (tests drive it directly).
+#[cfg(test)]
 async fn fetch_capped(http: &reqwest::Client, url: &str, max: usize) -> Result<Vec<u8>> {
     Ok(fetch_capped_at(http, url, max).await?.0)
 }
