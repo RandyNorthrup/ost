@@ -252,7 +252,8 @@ test("frames reached by index or opened by script go by the page's decision", as
         assert.equal(await videoIn(p, "w"), "NotAllowedError", reach + ": closed with the page");
         // The view's script reaching the frame later doesn't open it on
         // its own: the page's decision does.
-        p.run(`w.eval(${JSON.stringify(ALLOW(KEY))})`);
+        p.global.allowArgs = [KEY, APP];
+        p.run("w.__ostMediaAllow(allowArgs[0], allowArgs[1])");
         assert.equal(await videoIn(p, "w"), "NotAllowedError", reach + ": its own allow call does nothing");
         p.run(ALLOW(KEY));
         assert.equal(await videoIn(p, "w"), "granted", reach + ": open with the page");
