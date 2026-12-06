@@ -365,6 +365,19 @@ impl OutgoingCall {
         self.media.as_ref().is_some_and(|m| m.is_muted())
     }
 
+    /// A call that takes over another (a transfer's new call): the
+    /// microphone as the old call had it, set at once, and, when muted,
+    /// the conversation told (Teams keeps your mute across a transfer, and
+    /// the others see it). The returned request is the telling.
+    pub fn take_over_mute(&self, muted: bool) -> Request<()> {
+        self.set_muted(muted);
+        if muted {
+            self.publish_mute_request(true)
+        } else {
+            Box::pin(std::future::ready(Ok(())))
+        }
+    }
+
     /// Joined hidden by the pre-join window (Teams' preheat), not yet for
     /// real.
     pub fn is_preheated(&self) -> bool {
