@@ -1,0 +1,12 @@
+before gif_each frames 151 shown 151 size 480x270 decoded_mb 74.7 kept_mb 70.2 looped 1
+before gif_each frames 150 shown 150 size 250x250 decoded_mb 35.8 kept_mb 28.6 looped 1
+before gif_each frames 64 shown 64 size 480x270 decoded_mb 31.6 kept_mb 25.9 looped 1
+before gif_each frames 21 shown 21 size 480x316 decoded_mb 12.2 kept_mb 11.2 looped 1
+before gif_each frames 63 shown 63 size 253x343 decoded_mb 20.9 kept_mb 19.0 looped 1
+before gif_kept_mb 154.9 gifs 5 decoded_mb 175.1 looped 5
+after gif_each frames 151 shown 151 size 480x270 decoded_mb 74.7 kept_mb 0.0 looped 1
+after gif_each frames 150 shown 150 size 250x250 decoded_mb 35.8 kept_mb 0.3 looped 1
+after gif_each frames 64 shown 64 size 480x270 decoded_mb 31.6 kept_mb 0.6 looped 1
+after gif_each frames 21 shown 21 size 480x316 decoded_mb 12.2 kept_mb -0.3 looped 1
+after gif_each frames 63 shown 63 size 253x343 decoded_mb 20.9 kept_mb 0.4 looped 1
+after gif_kept_mb 1.2 gifs 5 decoded_mb 175.1 looped 5

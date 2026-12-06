@@ -1,0 +1,25 @@
+{"client": "ost", "host": "randy-lt", "metric": "qml_ready", "run": 0, "ms": 2002.0, "mode": "cold", "load": 0.11, "ts": "2026-12-06T06:42:01+00:00"}
+{"client": "ost", "host": "randy-lt", "metric": "first_frame", "run": 0, "ms": 2300.0, "mode": "cold", "load": 0.11, "ts": "2026-12-06T06:42:01+00:00"}
+{"client": "ost", "host": "randy-lt", "metric": "startup_cold_chatlist", "run": 0, "ms": 2419.0, "mode": "cold", "load": 0.11, "ts": "2026-12-06T06:42:01+00:00", "detail": {"chats": "404"}}
+{"client": "ost", "host": "randy-lt", "metric": "startup_cold_interactive", "run": 0, "ms": 2487.0, "mode": "cold", "load": 0.11, "ts": "2026-12-06T06:42:01+00:00"}
+{"client": "ost", "host": "randy-lt", "metric": "ram_20chats_mb", "run": 0, "mb": 649.9, "mode": "cold", "load": 0.11, "ts": "2026-12-06T06:42:01+00:00", "mem": {"rss": 678.5, "pss": 649.9, "private": 634.6, "committed": 678.4, "accountable": 648.3, "anon": 405.2}}
+{"client": "ost", "host": "randy-lt", "metric": "qml_ready", "run": 0, "ms": 1983.0, "mode": "cold", "load": 0.1, "ts": "2026-12-06T06:44:03+00:00"}
+{"client": "ost", "host": "randy-lt", "metric": "first_frame", "run": 0, "ms": 2286.0, "mode": "cold", "load": 0.1, "ts": "2026-12-06T06:44:03+00:00"}
+{"client": "ost", "host": "randy-lt", "metric": "startup_cold_chatlist", "run": 0, "ms": 2406.0, "mode": "cold", "load": 0.1, "ts": "2026-12-06T06:44:03+00:00", "detail": {"chats": "404"}}
+{"client": "ost", "host": "randy-lt", "metric": "startup_cold_interactive", "run": 0, "ms": 2473.0, "mode": "cold", "load": 0.1, "ts": "2026-12-06T06:44:03+00:00"}
+{"client": "ost", "host": "randy-lt", "metric": "ram_20chats_mb", "run": 0, "mb": 647.4, "mode": "cold", "load": 0.1, "ts": "2026-12-06T06:44:03+00:00", "mem": {"rss": 675.9, "pss": 647.4, "private": 632.1, "committed": 684.3, "accountable": 652.5, "anon": 403.3}}
+{"client": "ost", "host": "randy-lt", "metric": "qml_ready", "run": 0, "ms": 1980.0, "mode": "cold", "load": 0.19, "ts": "2026-12-06T06:47:53+00:00"}
+{"client": "ost", "host": "randy-lt", "metric": "first_frame", "run": 0, "ms": 2276.0, "mode": "cold", "load": 0.19, "ts": "2026-12-06T06:47:53+00:00"}
+{"client": "ost", "host": "randy-lt", "metric": "startup_cold_chatlist", "run": 0, "ms": 2390.0, "mode": "cold", "load": 0.19, "ts": "2026-12-06T06:47:53+00:00", "detail": {"chats": "404"}}
+{"client": "ost", "host": "randy-lt", "metric": "startup_cold_interactive", "run": 0, "ms": 2457.0, "mode": "cold", "load": 0.19, "ts": "2026-12-06T06:47:53+00:00"}
+{"client": "ost", "host": "randy-lt", "metric": "ram_20chats_mb", "run": 0, "mb": 651.4, "mode": "cold", "load": 0.19, "ts": "2026-12-06T06:47:53+00:00", "mem": {"rss": 680.0, "pss": 651.4, "private": 636.0, "committed": 680.0, "accountable": 647.7, "anon": 408.0}}
+{"client": "ost", "host": "randy-lt", "metric": "qml_ready", "run": 0, "ms": 1998.0, "mode": "cold", "load": 0.13, "ts": "2026-12-06T06:49:48+00:00"}
+{"client": "ost", "host": "randy-lt", "metric": "first_frame", "run": 0, "ms": 2313.0, "mode": "cold", "load": 0.13, "ts": "2026-12-06T06:49:48+00:00"}
+{"client": "ost", "host": "randy-lt", "metric": "startup_cold_chatlist", "run": 0, "ms": 2449.0, "mode": "cold", "load": 0.13, "ts": "2026-12-06T06:49:48+00:00", "detail": {"chats": "404"}}
+{"client": "ost", "host": "randy-lt", "metric": "startup_cold_interactive", "run": 0, "ms": 2515.0, "mode": "cold", "load": 0.13, "ts": "2026-12-06T06:49:48+00:00"}
+{"client": "ost", "host": "randy-lt", "metric": "ram_20chats_mb", "run": 0, "mb": 641.5, "mode": "cold", "load": 0.13, "ts": "2026-12-06T06:49:48+00:00", "mem": {"rss": 670.0, "pss": 641.5, "private": 626.2, "committed": 681.4, "accountable": 651.9, "anon": 398.1}}
+{"client": "ost", "host": "randy-lt", "metric": "qml_ready", "run": 0, "ms": 1994.0, "mode": "cold", "load": 0.2, "ts": "2026-12-06T06:53:52+00:00"}
+{"client": "ost", "host": "randy-lt", "metric": "first_frame", "run": 0, "ms": 2298.0, "mode": "cold", "load": 0.2, "ts": "2026-12-06T06:53:52+00:00"}
+{"client": "ost", "host": "randy-lt", "metric": "startup_cold_chatlist", "run": 0, "ms": 2406.0, "mode": "cold", "load": 0.2, "ts": "2026-12-06T06:53:52+00:00", "detail": {"chats": "404"}}
+{"client": "ost", "host": "randy-lt", "metric": "startup_cold_interactive", "run": 0, "ms": 2489.0, "mode": "cold", "load": 0.2, "ts": "2026-12-06T06:53:52+00:00"}
+{"client": "ost", "host": "randy-lt", "metric": "ram_20chats_mb", "run": 0, "mb": 646.1, "mode": "cold", "load": 0.2, "ts": "2026-12-06T06:53:52+00:00", "mem": {"rss": 674.6, "pss": 646.1, "private": 630.7, "committed": 678.7, "accountable": 648.4, "anon": 402.4}}
