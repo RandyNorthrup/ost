@@ -261,10 +261,10 @@ hand against `main` (294dd1b9, 2026-12-03): **5.8 / 10**.
 | Check | Before | What was done | Expected |
 |---|---|---|---|
 | Binary-Artifacts | 10 | — | 10 |
-| Branch-Protection | 3 | Needs repository settings: [below](#repository-settings-for-the-maintainer) | up to 8–10 |
+| Branch-Protection | 3 | Needs required approvals and code-owner review on `main` ([below](#repository-settings-for-the-maintainer)). The maintainer decided on 2026-12-06 to keep merging on automated review (CI, CodeQL, Codex) without a required human approval, so these settings stay off | stays 3 |
 | CI-Tests | 10 | The published run (2026-12-03) scored 3: "1 out of 3 merged PRs checked by a CI test". Scorecard looks for a successful GitHub Actions check suite on each merged PR's final head commit, and prune-runs.yml deleted every run of a merged PR, which deletes its check suite. It now keeps each merged PR's newest passing run per workflow at that commit (TASK-0516) | 10 as new PRs merge |
 | CII-Best-Practices | 0 | Registered as project 17461 with the passing badge (2026-12-03) | 5 (passing badge) |
-| Code-Review | 0 | Needs approving reviews on merged pull requests ([below](#repository-settings-for-the-maintainer)) | rises as reviewed PRs merge |
+| Code-Review | 0 | Needs approving human reviews on merged pull requests. Pull requests are reviewed by CI, CodeQL and Codex, which Scorecard doesn't count; by the same 2026-12-06 decision there is no required human approval | stays 0 |
 | Contributors | 6 | Not something the repository can change | 6 |
 | Dangerous-Workflow | 10 | Checked: no `pull_request_target`, untrusted input only through environment variables | 10 |
 | Dependency-Update-Tool | 10 | `.github/dependabot.yml` added (cargo, Actions, npm, pip) | 10 |
