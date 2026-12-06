@@ -7750,8 +7750,10 @@ async fn take_transfer(
         Ok(call) => {
             tracing::info!(muted, "transferred call connected");
             // First, before anything else waits: the new call's mic as
-            // the old one's.
-            call.set_muted(muted);
+            // the old one's (and the conversation told when muted).
+            if let Err(e) = call.take_over_mute(muted).await {
+                tracing::warn!("transferred call's mute state: {}", short_error(&e));
+            }
             if let Some(link) = &request.acceptance_link
                 && let Err(e) =
                     teams_cli::calling::incoming::answer_transfer_request(&auth, link, None).await

@@ -38,21 +38,21 @@ pub(super) fn devices() -> (
 
 /// The test's ends of a session's microphone and speaker.
 #[cfg(feature = "audio")]
-struct Devices {
-    mic: std_mpsc::Sender<Vec<i16>>,
-    speaker: std_mpsc::Receiver<Vec<[i16; 2]>>,
+pub(in crate::calling) struct Devices {
+    pub(in crate::calling) mic: std_mpsc::Sender<Vec<i16>>,
+    pub(in crate::calling) speaker: std_mpsc::Receiver<Vec<[i16; 2]>>,
 }
 
 /// Queues channels for the next session started on this thread.
 #[cfg(feature = "audio")]
-fn give_devices() -> Devices {
+pub(in crate::calling) fn give_devices() -> Devices {
     let (mic, mic_rx) = std_mpsc::channel();
     let (spk_tx, speaker) = std_mpsc::sync_channel(512);
     DEVICES.with(|d| d.borrow_mut().push_back((mic_rx, spk_tx)));
     Devices { mic, speaker }
 }
 
-async fn local(n: u32, receive_video: bool) -> LocalAudio {
+pub(in crate::calling) async fn local(n: u32, receive_video: bool) -> LocalAudio {
     let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let port = socket.local_addr().unwrap().port();
     LocalAudio {
@@ -85,7 +85,7 @@ async fn local(n: u32, receive_video: bool) -> LocalAudio {
 
 /// A 20 ms frame of a 440 Hz tone at the call rate.
 #[cfg(feature = "audio")]
-fn tone(n: usize) -> Vec<i16> {
+pub(in crate::calling) fn tone(n: usize) -> Vec<i16> {
     (0..super::super::audio_codec::FRAME)
         .map(|i| {
             let t = (n * super::super::audio_codec::FRAME + i) as f64 / 48_000.0;
@@ -95,7 +95,7 @@ fn tone(n: usize) -> Vec<i16> {
 }
 
 #[cfg(feature = "audio")]
-fn rms(frame: &[[i16; 2]]) -> f64 {
+pub(in crate::calling) fn rms(frame: &[[i16; 2]]) -> f64 {
     if frame.is_empty() {
         return 0.0;
     }
@@ -109,7 +109,7 @@ fn rms(frame: &[[i16; 2]]) -> f64 {
 /// Feeds `mic` a tone for up to five seconds until `speaker` plays one
 /// louder than `level`.
 #[cfg(feature = "audio")]
-async fn hear_tone(
+pub(in crate::calling) async fn hear_tone(
     mic: &std_mpsc::Sender<Vec<i16>>,
     speaker: &std_mpsc::Receiver<Vec<[i16; 2]>>,
 ) -> f64 {
@@ -127,7 +127,7 @@ async fn hear_tone(
 }
 
 /// Two sessions in a call: A offered, B answered.
-async fn call(
+pub(in crate::calling) async fn call(
     la: LocalAudio,
     lb: LocalAudio,
     offer_sdp: &str,

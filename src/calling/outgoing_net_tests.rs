@@ -253,6 +253,52 @@ async fn muting_posts_the_endpoint_state_with_a_rising_sequence_number() {
     assert!(server.requests_to(&l("unmute")).is_empty());
 }
 
+/// A transfer's new call taking over a muted call (TASK-0570): its media
+/// sends silence from the start of the take-over, and the conversation is
+/// told it's muted. Taking over an unmuted call leaves the mic live and
+/// tells nobody.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_call_taking_over_a_muted_call_sends_silence_and_says_so() {
+    use super::super::webrtc_audio::session_tests as media;
+    let server = server();
+    let (da, db) = (media::give_devices(), media::give_devices());
+    let (la, lb) = (media::local(1, false).await, media::local(2, false).await);
+    let offer_sdp = la.offer_sdp();
+    let answer_sdp = lb.answer_sdp(&WebRtcOffer::parse(&offer_sdp).unwrap());
+    let (a, b) = media::call(la, lb, &offer_sdp, &answer_sdp).await;
+    // The new call carries A's side; B is the transfer target.
+    let mut c = call();
+    c.media = Some(a);
+    // Live before the take-over (as a fresh session starts).
+    assert!(media::hear_tone(&da.mic, &db.speaker).await > 1000.0);
+
+    c.take_over_mute(true).await.unwrap();
+    assert!(c.is_muted());
+    let state = only(&server, &l("updateEndpointState"));
+    assert_eq!(state.json(), endpoint_state_body(&me(), true, 1));
+    // What the mic hears now plays quiet at B (after what was in flight).
+    for n in 0..15 {
+        da.mic.send(media::tone(n)).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    while db.speaker.try_recv().is_ok() {}
+    for n in 0..10 {
+        da.mic.send(media::tone(n)).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let levels: Vec<f64> = db.speaker.try_iter().map(|f| media::rms(&f)).collect();
+    assert!(!levels.is_empty());
+    assert!(levels.iter().all(|&l| l < 500.0), "{levels:?}");
+
+    // Taking over an unmuted call: the mic stays live, nothing is sent.
+    c.take_over_mute(false).await.unwrap();
+    assert!(!c.is_muted());
+    assert_eq!(server.requests_to(&l("updateEndpointState")).len(), 1);
+    assert!(media::hear_tone(&da.mic, &db.speaker).await > 1000.0);
+    drop(b);
+}
+
 #[tokio::test]
 async fn unmuting_after_the_meeting_muted_us_asks_the_meeting() {
     let server = server();
