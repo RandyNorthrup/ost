@@ -3947,7 +3947,7 @@ Item {
         property alias text: infoText.text
         x: 8; height: 20; spacing: 8
         FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "info-16-regular"; size: 16; color: theme.textStrong }
-        Text { id: infoText; anchors.verticalCenter: parent.verticalCenter; width: 420 - 24; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; color: theme.text }
+        Text { id: infoText; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; width: 420 - 24; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; color: theme.text }
     }
 
     // Cancel meeting (Outlook's dialog on Teams' event page, measured on

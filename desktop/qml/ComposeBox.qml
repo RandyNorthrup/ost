@@ -883,6 +883,8 @@ Item {
         refreshRichState()
     }
     function escapeHtml(t) { return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>") }
+    // A value inside a double-quoted attribute of markup built here.
+    function escapeAttr(t) { return String(t).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
     function setPlain(t) { input.clear(); if (t) input.insert(0, escapeHtml(t)) }
     function setHtml(h) { input.clear(); if (h) input.insert(0, h); input.cursorPosition = input.length }
     function clear() { input.clear(); media = []; urlPreview = null; appCard = null; previewUrl = ""; loop = null }
@@ -3381,7 +3383,7 @@ Item {
             mentionAt = -1; mentionPicker.close()
             const pick = Date.now().toString(36) + "-" + (++root.mentionPicks)
             const parts = String(person.name || "").split(/\s+/).filter(w => w)
-            const link = 'href="mention-' + person.kind + ':' + person.mri + '#' + pick + '" style="color:' + theme.brandForeground1 + '; text-decoration:none"'
+            const link = 'href="' + escapeAttr('mention-' + person.kind + ':' + person.mri + '#' + pick) + '" style="color:' + theme.brandForeground1 + '; text-decoration:none"'
             input.remove(at1, end1)
             input.insert(at1, parts.map(w => '<a ' + link + '>' + escapeHtml(w) + '</a>').join("&nbsp;") + root.afterPick)
             input.cursorPosition = at1 + parts.join(" ").length + 1
@@ -3414,7 +3416,7 @@ Item {
             : "mention:" + person.mri + (isBot || person.whole ? "" : "#" + Date.now().toString(36) + "-" + (++root.mentionPicks))
         // A bot picked from the list opens its command menu (TASK-0427).
         const bot = person.kind === "bot"
-        const html = words.map(w => '<a href="' + target + '" ' + style + '>' + escapeHtml(w) + '</a>').join("&nbsp;") + root.afterPick
+        const html = words.map(w => '<a href="' + escapeAttr(target) + '" ' + style + '>' + escapeHtml(w) + '</a>').join("&nbsp;") + root.afterPick
         const at = mentionAt, end = input.cursorPosition
         mentionAt = -1
         mentionPicker.close()

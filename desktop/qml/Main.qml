@@ -5920,7 +5920,7 @@ Window {
                     if (action.kind === "imBack") {
                         const esc = s => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
                         const target = m.sender_app ? "mention-bot:" + m.sender_mri + "|" + m.sender_app : "mention:" + m.sender_mri
-                        backend.sendThreadReply(channel, root, '<p><a href="' + target + '">' + esc(m.sender) + '</a>&nbsp;' + esc(action.text) + '</p>', "[]", "", false)
+                        backend.sendThreadReply(channel, root, '<p><a href="' + esc(target).replace(/"/g, "&quot;") + '">' + esc(m.sender) + '</a>&nbsp;' + esc(action.text) + '</p>', "[]", "", false)
                         return
                     }
                     if (action.kind === "botMention") Object.assign(action, { mentions: [{ mri: m.sender_mri, name: m.sender, appId: m.sender_app || "" }], quote: m })
@@ -6290,7 +6290,7 @@ Window {
             if (action.kind === "imBack") {
                 const esc = s => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
                 const target = m.sender_app ? "mention-bot:" + m.sender_mri + "|" + m.sender_app : "mention:" + m.sender_mri
-                const html = '<p><a href="' + target + '">' + esc(m.sender) + '</a>&nbsp;' + esc(action.text) + '</p>'
+                const html = '<p><a href="' + esc(target).replace(/"/g, "&quot;") + '">' + esc(m.sender) + '</a>&nbsp;' + esc(action.text) + '</p>'
                 if (conversation.isChannel) backend.sendThreadReply(backend.currentChatId, m.root_id || m.id, html, "[]", "", false)
                 else backend.sendRich(html)
                 return

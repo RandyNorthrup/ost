@@ -336,6 +336,10 @@ export function lintDir(dir, allow = RICH_ALLOW) {
   const findings = [];
   const usedAllow = new Set();
   for (const p of parsed) {
+    // Text-like objects whose text a wrapper forwards (`property alias
+    // text: inner.text`): what goes in comes from the wrapper's users, so
+    // the inner object needs a textFormat like any binding (Q25, round 3).
+    const aliased = new Set([...p.m.matchAll(/\bproperty\s+alias\s+\w+\s*:\s*(\w+)\.text\b/g)].map((x) => x[1]));
     const local = new Map();
     for (const o of p.objs)
       if (o.component && (BASE_TYPES.has(o.type) || fileTypes.has(o.type)))
@@ -358,9 +362,20 @@ export function lintDir(dir, allow = RICH_ALLOW) {
         }
       }
       if (!textLike) continue;
+      const fmt = o.props.find((x) => x.name === "textFormat");
+      const id = o.props.find((x) => x.name === "id");
+      if (id && aliased.has(id.value.trim()) && !fmt && !inherited && !EDIT_TYPES.has(t)) {
+        findings.push({
+          file: p.f,
+          line: lineOf(p.src, id.at),
+          offset: id.at,
+          kind: "no-format",
+          text: `alias of ${id.value.trim()}.text`,
+        });
+        continue;
+      }
       const text = o.props.find((x) => x.name === "text");
       if (!text || isLiteral(text.value)) continue;
-      const fmt = o.props.find((x) => x.name === "textFormat");
       const line = lineOf(p.src, text.at);
       if (!fmt) {
         if (!inherited && !EDIT_TYPES.has(t))

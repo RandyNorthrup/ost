@@ -945,7 +945,7 @@ Item {
     component Cell: Item {
         property alias text: t.text
         height: 52
-        Text { id: t; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 4; elide: Text.ElideRight; font.family: theme.font; font.pixelSize: 12; color: theme.text }
+        Text { id: t; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; width: parent.width - 4; elide: Text.ElideRight; font.family: theme.font; font.pixelSize: 12; color: theme.text }
     }
     component DialogButton: Rectangle {
         id: db

@@ -494,6 +494,7 @@ Rectangle {
         border.color: theme.stroke; border.width: 0.67
         Text {
             id: bannerText
+            textFormat: Text.PlainText
             x: 12; y: 8; width: parent.width - 24
             wrapMode: Text.Wrap
             font.family: theme.font; font.pixelSize: 12

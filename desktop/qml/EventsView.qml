@@ -655,7 +655,7 @@ Rectangle {
         height: 24; radius: 12; width: ct.implicitWidth + 16
         color: theme.pick("#F5F5F5", "#292929", "#000000")
         border.width: theme.highContrast ? 1 : 0; border.color: theme.stroke
-        Text { id: ct; anchors.centerIn: parent; font.family: theme.font; font.pixelSize: 12; color: theme.text }
+        Text { id: ct; anchors.centerIn: parent; textFormat: Text.PlainText; font.family: theme.font; font.pixelSize: 12; color: theme.text }
     }
     // A template card (the tab pages' and Create's).
     component TemplateCard: Item {

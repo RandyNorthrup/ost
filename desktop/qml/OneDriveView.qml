@@ -2498,6 +2498,7 @@ Item {
         height: 49
         Text {
             id: rt
+            textFormat: Text.PlainText
             x: 12; y: parent.ty; width: parent.width - 20
             elide: Text.ElideRight
             font.family: theme.font; font.pixelSize: 14; color: root.ink
@@ -2559,6 +2560,7 @@ Item {
         height: 48
         Text {
             id: t
+            textFormat: Text.PlainText
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width - 12; elide: Text.ElideRight
             font.family: theme.font; font.pixelSize: theme.base
