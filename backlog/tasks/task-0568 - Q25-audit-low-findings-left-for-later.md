@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude-q25'
 created_date: '2026-12-05T22:47:00Z'
-updated_date: '2026-12-06T05:42:00Z'
+updated_date: '2026-12-06T19:26:00Z'
 labels:
   - security
 dependencies: []
@@ -53,6 +53,9 @@ Low-severity findings from the Q25 pre-0.5.0 security re-audit that weren't fixe
 - [x] #31 sized_lines reads font sizes only from formatting and clamps the line height (round 2 #21)
 - [x] #32 App catalog icons that aren't https aren't handed to QML (round 2 #9)
 - [x] #33 Redaction covers HLS decryption keys, code_verifier and device_code; DTLS 1.2 minimum; TURN responses checked for MESSAGE-INTEGRITY and source (round 2 #23, #24)
+- [ ] #34 HTML pasted into OST's rich editors goes through the message sanitizer (no remote pictures), and Copy join info puts sanitized HTML on the clipboard (round 5 #9, round 6 M-03)
+- [ ] #35 Message marker rewriting (ost-emoticon:, ost-custom-emoji:) matches only inside the img tags OST wrote (round 6 M-04)
+- [ ] #36 resource_matches_origin and origin_valid_for_app refuse user info in what they compare (round 6 M-02)
 <!-- AC:END -->
 
 ## Implementation Notes
