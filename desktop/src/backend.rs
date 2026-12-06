@@ -7785,6 +7785,11 @@ async fn take_transfer(
                 slot.left_tags.push(old.call_tag().to_string());
             }
             slot.outgoing = Some(call);
+            // The window shows it, queued while the slot is still ours: a
+            // mute change made from here on (toggle_mute works on the slot,
+            // then queues its own update) comes after this one, never
+            // under it.
+            let _ = qt.queue(move |mut this| this.as_mut().set_call_muted(muted));
             drop(slot);
             if let Err(e) = tell.await {
                 tracing::warn!("transferred call's mute state: {}", short_error(&e));
@@ -7797,7 +7802,6 @@ async fn take_transfer(
             let mri = request.target_mri.clone();
             let _ = qt.queue(move |mut this| {
                 this.as_mut().set_call_continues(true);
-                this.as_mut().set_call_muted(muted);
                 this.as_mut().set_call_held(false);
                 this.as_mut().set_call_held_by_peer(false);
                 this.as_mut().set_call_e2ee(e2ee);
