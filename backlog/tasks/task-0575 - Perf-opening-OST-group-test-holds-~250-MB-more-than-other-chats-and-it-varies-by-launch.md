@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude-task0575'
 created_date: '2026-12-06T04:50:00Z'
-updated_date: '2026-12-06T22:10:00Z'
+updated_date: '2026-12-06T22:14:00Z'
 labels:
   - perf
 dependencies: []
@@ -59,6 +59,8 @@ Repro: a release + test-harness build, `--perf-test --perf-stay --perf-suite=cha
 - Codex security review (#275, second P2): no aggregate limit on fun media. Now GIFs and stickers are kept in their own cache folder, fun-media (also swept), which stays within 200 MiB: the oldest files are deleted to make room before each download. At most 2 download at a time, each up to 40 MiB / 120 s (before this PR, QML loaded them straight from the network, held in memory, with no limit). Test the_fun_media_folder_drops_its_oldest_files_to_make_room.
 
 - Final head 71df77f4 (release + test-harness, linuxlt, load 0.10-0.17): PerfTest gifs: the 5 GIFs and sticker load through funImage into fun-media (14 MB on disk), all loop, kept -0.1 MB; OST group test alone 645, 645 MB PSS 6 s after it shows (spot check, n=2).
+
+- Codex (#275, P2): two downloads could both reserve the same free space. make_room now trims fun-media to FUN_MEDIA_ROOM_BUDGET = cap - 2 x 40 MiB (room for every download that may run at once), so the folder stays within 200 MiB; a compile-time assert keeps the budget valid.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
