@@ -1,11 +1,11 @@
 ---
 id: TASK-0572
 title: 'Q25 audit: web page, packaging and CI low findings, second batch'
-status: In Progress
+status: Done
 assignee:
   - '@claude-q25-web2'
 created_date: '2026-12-06T02:25:00Z'
-updated_date: '2026-12-06T03:46:00Z'
+updated_date: '2026-12-06T04:13:00Z'
 labels:
   - security
 dependencies: []
@@ -20,18 +20,18 @@ Low findings from the Q25 re-audit's round 2 and its preview, and plausible ones
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 media_gate.js gates frames reached through window[n]/frames[n]/window.open, and the Media permission opens the gate only in frames on the app's valid domains (round 1 #13, round 2 #18)
-- [ ] #2 OdspCopilotPane's subframes navigate only to https, about: and blob: (round 1 #19)
-- [ ] #3 A page's own window.print() in a hosted app goes through the same gate as ostPrint (preview #19)
-- [ ] #4 Custom emoji ids are validated before they reach a URL or HTML (round 1 #30)
-- [ ] #5 VideoFilterHost keeps its socket address out of the page's globals, and the loopback servers check Origin (round 1 #29)
-- [ ] #6 Tab, task-module and stage-view addresses: verified against what Teams accepts; frames outside the app's valid domains get no TeamsJS account answers or NAA tokens beyond Teams' (preview #1)
-- [ ] #7 The AUR ost package's source archive is checked against a release-attested sum; the aur job's attestation check names the source ref and signer workflow (round 1 #26, preview #30)
-- [ ] #8 Launchpad .dsc fallbacks are signature-checked and the signer container's base image is pinned by digest (round 1 #31)
-- [ ] #9 The Flatpak's login1, NetworkManager, BlueZ, Downloads and PipeWire grants are reviewed against the features and their manifest comments say what each allows (round 1 #27)
-- [ ] #10 fluid-loader.js has a recorded provenance (preview #30)
-- [ ] #11 The release job's licence check doesn't execute the AppImage (extraction without running its runtime, or isolated with no network and no secrets), with the same result
-- [ ] #12 prune-runs.yml matches a run to a pull request by its event and head repository before its branch name
+- [x] #1 media_gate.js gates frames reached through window[n]/frames[n]/window.open, and the Media permission opens the gate only in frames on the app's valid domains (round 1 #13, round 2 #18)
+- [x] #2 OdspCopilotPane's subframes navigate only to https, about: and blob: (round 1 #19)
+- [x] #3 A page's own window.print() in a hosted app goes through the same gate as ostPrint (preview #19)
+- [x] #4 Custom emoji ids are validated before they reach a URL or HTML (round 1 #30)
+- [x] #5 VideoFilterHost keeps its socket address out of the page's globals, and the loopback servers check Origin (round 1 #29)
+- [x] #6 The AUR ost package's source archive is checked against a release-attested sum; the aur job's attestation check names the source ref and signer workflow (round 1 #26, preview #30)
+- [x] #7 Launchpad .dsc fallbacks are signature-checked and the signer container's base image is pinned by digest (round 1 #31)
+- [x] #8 The Flatpak's login1, NetworkManager, BlueZ, Downloads and PipeWire grants are reviewed against the features and their manifest comments say what each allows (round 1 #27)
+- [x] #9 fluid-loader.js has a recorded provenance (preview #30)
+- [x] #10 The release job's licence check doesn't execute the AppImage (extraction without running its runtime, or isolated with no network and no secrets), with the same result
+- [x] #11 prune-runs.yml matches a run to a pull request by its event and head repository before its branch name
+- [x] #12 Task-module addresses verified against what Teams documents (a dialog's URL must be on the app's validDomains) and enforced for every dialog; the tab and stage-view remainder is TASK-0574 (preview #1)
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -58,4 +58,35 @@ Low findings from the Q25 re-audit's round 2 and its preview, and plausible ones
 
 - #7 AUR (after #262): the release job attaches ost-<version>-source.tar.gz (git archive of HEAD with prefix ost-<v>/, gzip -n; in SHA256SUMS/SHA512SUMS and attested); PKGBUILD ost downloads it from the release; update-aur.sh check_release_sums now fails for any source not in SHA256SUMS; the aur job verifies SHA256SUMS with --source-ref refs/tags/$GITHUB_REF_NAME and --signer-workflow <repo>/.github/workflows/release.yml. Not run end to end (no release.yml dry run allowed); the next release exercises it.
 - #8 Launchpad fallback replaced: Ubuntu .dsc files are signed by individual uploaders (not in ubuntu-keyring), so gpgv against Ubuntu's keyring isn't possible. A version apt no longer carries is now fetched through apt from snapshot.ubuntu.com at its Launchpad publication time +2/6/24/72 h (Launchpad gives only the time; apt checks the snapshot's InRelease against ubuntu-archive-keyring and each file against Sources). Tried on testpc2 WSL (Ubuntu 26.04, apt 3.2.1): superseded zlib 1:1.3.dfsg+really1.3.1-1ubuntu3.1 fetched from the 20260831T141327Z snapshot; a bogus version refused. Signer container: ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd (Docker Hub index digest, 2026-12-05); the workflow's top comment says why it is the exception to tags.
+
+- #11 (round 3) Release licence check: check-package-licenses.sh ran ./app.AppImage --appimage-extract in the release job (release key, attestation token). New desktop/packaging/appimage-extract.sh reads the SquashFS at e_shoff + e_shentsize*e_shnum (where the runtime itself looks) with unsquashfs -o; checks ELF64 LE and the hsqs magic first. On v0.4.2's AppImage (testpc2): 1492 files, same list and contents as --appimage-extract (two files differ only in group-write mode, which the check doesn't read). The release job installs squashfs-tools. Other jobs that run --appimage-extract (ubuntu, bundled-sources, sbom, backfill) hold no key; left as they are.
+- #12 (round 3) prune-runs.yml ctx(): pull_request(_target) events first (their PR number, else head repo:branch); refs/pull/<n>/(head|merge) taken as PR n only for event "dynamic" (CodeQL default setup) with head_repository == this repo (checked live: every dynamic run has this repo and refs/pull/<n>/head). Sample rows checked on testpc2: fork pull_request branch refs/pull/5/head -> its own head key; push of such a branch -> push branch; dynamic from another repo -> not a PR.
+- Socket fix found by the tests: a refused handshake built a Busy it never took (then_some evaluated eagerly) and dropping it freed the holder's slot; now only a claimed slot makes a Busy; the Cameo test checks refused connections leave the slot held.
+
+- AC for preview #1 narrowed to the task-module part, which is done; the tab/stage-view first-origin remainder moved to TASK-0574 (Teams must be measured first).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Second batch of Q25 low findings, all fixed except one documented remainder in #6.
+
+Web pages and QML:
+- Camera gate: windows reached through window[n], frames[n] or window.open are gated (DOM insertion hooks with a cheap frame check, load listener and mutation observer as backstops); the Media permission opens the gate only in frames whose origin is one of the app's (valid domains; Microsoft's service hosts for Microsoft-owned apps, the permission handler's rule). WebApp waits for the app's definition before loading.
+- OneDrive Copilot pane: sub-frames only https, blob:https, about:blank/srcdoc.
+- Native print requests go through the same gate as the print hook (hosted apps) or a same-origin, rate-limited rule (plain pages).
+- Custom emoji ids validated before reaching a URL; message_html removed (unused).
+- Loopback sockets (filters, Avatars, Cameo): page Origin required, one connection at a time, handshake timeout; filter socket address kept out of the page's globals.
+- Dialogs load only from the app's valid domains (or a Microsoft-owned launch's), as Microsoft documents. Left: a tab's or stage view's first address outside its app's valid domains is still answered as the app for getContext/getUser/app-frame NAA; needs Teams measured first (notes).
+
+Packaging and CI:
+- Release attaches ost-<version>-source.tar.gz (in SHA256SUMS, attested); AUR ost builds from it; update-aur.sh refuses sources outside SHA256SUMS; aur job's attestation check names the tag ref and release.yml.
+- Bundled-library sources for replaced versions come through apt from snapshot.ubuntu.com (signed indexes) instead of Launchpad's files unchecked; the signing container is pinned by digest.
+- Flatpak: PipeWire socket read-only; system-bus grants documented as whole-service grants with what OST uses; all kept.
+- fluid-loader.js provenance record, checked in CI; rebuilt from the lock with the same SHA-256.
+- Release licence check unpacks the AppImage with unsquashfs instead of running it; prune-runs matches PR runs by event and repository first.
+
+Tests (testpc2): node --test media_gate/app_host/fluid_loader_provenance (37 pass), qmllint (0 above baseline), cargo test custom_emoji/token_hosts/loopback_ws/ws_tests/media_gate/media_origin, clippy -D warnings; appimage-extract.sh vs --appimage-extract on v0.4.2; snapshot fallback with a replaced zlib version; prune ctx sample rows.
+
+Not verified live: no OST run (benchmark quiet window), no Flatpak build, release changes run first at the next release.
+<!-- SECTION:FINAL_SUMMARY:END -->
