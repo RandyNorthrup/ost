@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude-q25-web2'
 created_date: '2026-12-06T02:25:00Z'
-updated_date: '2026-12-06T02:50:00Z'
+updated_date: '2026-12-06T03:46:00Z'
 labels:
   - security
 dependencies: []
@@ -30,6 +30,8 @@ Low findings from the Q25 re-audit's round 2 and its preview, and plausible ones
 - [ ] #8 Launchpad .dsc fallbacks are signature-checked and the signer container's base image is pinned by digest (round 1 #31)
 - [ ] #9 The Flatpak's login1, NetworkManager, BlueZ, Downloads and PipeWire grants are reviewed against the features and their manifest comments say what each allows (round 1 #27)
 - [ ] #10 fluid-loader.js has a recorded provenance (preview #30)
+- [ ] #11 The release job's licence check doesn't execute the AppImage (extraction without running its runtime, or isolated with no network and no secrets), with the same result
+- [ ] #12 prune-runs.yml matches a run to a pull request by its event and head repository before its branch name
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -53,4 +55,7 @@ Low findings from the Q25 re-audit's round 2 and its preview, and plausible ones
 - #6 Task modules: Teams documents "The URL's domain must be in the app's validDomains array" (learn.microsoft.com invoking-task-modules). app_host.js: startTask URLs must be on valid domains (the tab's own origin no longer counts); a dialog's own frame (frameContext task: bot/ME fetchTask, tab dialogs) loads only from valid domains or a Microsoft-owned launch's domains. Share to Outlook passes its page's host as its launch domain (Teams' own launch). LEFT (not changed, too risky without a live check): a tab's or stage view's first address outside the app's valid domains is still treated as the app's origin for getContext, authentication.getUser and non-nested NAA (backend SSO/joinedTeams/chatMembers already check valid domains). Office file tabs (staticviewer apps) and Calendar stage views may depend on it; needs Teams desktop measured with a tab whose contentUrl is off its app's validDomains (e.g. one created through Graph).
 - #9 Flatpak: pipewire-0 shared :ro (connect() on a socket under a read-only bind mount verified with unshare); login1/NM/BlueZ comments rewritten (Flatpak grants a whole bus name; what OST calls: lock_watch GetSession + LockedHint/Lock/Unlock/PrepareForSleep; work_location reads only; room_ble discovery filter/start/stop + room beacon advertisement); all three kept (no portal). Downloads kept. threat-model/PRIVACY updated.
 - #10 fluid-loader: PROVENANCE.md (sha256, packages, esbuild 0.28.2, build command, reproductions) and desktop/tests/fluid_loader_provenance.test.mjs (CI JavaScript tests). Rebuilt on testpc2 (Windows, Node 26.13) from the lock: sha256 97fc266e...7478 = committed.
+
+- #7 AUR (after #262): the release job attaches ost-<version>-source.tar.gz (git archive of HEAD with prefix ost-<v>/, gzip -n; in SHA256SUMS/SHA512SUMS and attested); PKGBUILD ost downloads it from the release; update-aur.sh check_release_sums now fails for any source not in SHA256SUMS; the aur job verifies SHA256SUMS with --source-ref refs/tags/$GITHUB_REF_NAME and --signer-workflow <repo>/.github/workflows/release.yml. Not run end to end (no release.yml dry run allowed); the next release exercises it.
+- #8 Launchpad fallback replaced: Ubuntu .dsc files are signed by individual uploaders (not in ubuntu-keyring), so gpgv against Ubuntu's keyring isn't possible. A version apt no longer carries is now fetched through apt from snapshot.ubuntu.com at its Launchpad publication time +2/6/24/72 h (Launchpad gives only the time; apt checks the snapshot's InRelease against ubuntu-archive-keyring and each file against Sources). Tried on testpc2 WSL (Ubuntu 26.04, apt 3.2.1): superseded zlib 1:1.3.dfsg+really1.3.1-1ubuntu3.1 fetched from the 20260831T141327Z snapshot; a bogus version refused. Signer container: ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd (Docker Hub index digest, 2026-12-05); the workflow's top comment says why it is the exception to tags.
 <!-- SECTION:NOTES:END -->

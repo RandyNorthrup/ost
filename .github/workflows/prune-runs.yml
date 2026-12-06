@@ -63,13 +63,18 @@ jobs:
           rows = sorted(csv.reader(open("runs.tsv"), delimiter="\t", quoting=csv.QUOTE_NONE), key=lambda r: r[5], reverse=True)
           def ctx(r):
               """What a run belongs to: one open PR, main of this repo, or something else.
-              CodeQL's default setup names runs "PR #n" and reports the branch as refs/pull/n/head."""
+              The event and head repository decide first: a pull request event's run is that PR's.
+              CodeQL's default setup names its runs "PR #n" and reports them as event "dynamic" in
+              this repository with the branch refs/pull/n/head; only such a run is taken as PR n by
+              its branch name. A branch merely named refs/pull/n/head (a fork's, or one pushed here)
+              is that branch, never another PR (Q25, TASK-0572)."""
               _, _, branch, _, _, _, _, head_repo, event, nums = r[:10]
-              m = branch.startswith("refs/pull/") and branch.split("/")[2]
-              if m:
-                  return ("pr", m)
               if event in ("pull_request", "pull_request_target"):
                   return ("pr", nums.split(",")[0] if nums else f"{head_repo}:{branch}")
+              parts = branch.split("/")
+              if (event == "dynamic" and head_repo == repo and len(parts) == 4 and parts[:2] == ["refs", "pull"]
+                      and parts[2].isdigit() and parts[3] in ("head", "merge")):
+                  return ("pr", parts[2])
               return (event if event in ("push", "schedule", "workflow_dispatch", "dynamic") else "other", f"{head_repo}:{branch}")
           def live(c):
               kind, key = c
