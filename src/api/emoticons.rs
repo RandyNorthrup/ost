@@ -409,6 +409,12 @@ pub const FUN_MEDIA_TIMEOUT: std::time::Duration = std::time::Duration::from_sec
 pub const FUN_MEDIA_DISK_CAP: u64 = 200 * 1024 * 1024;
 /// GIFs and stickers downloaded at the same time, at most.
 const FUN_MEDIA_PARALLEL: usize = 2;
+/// What `fun-media` is trimmed to before a download: room for every
+/// download that may run at the same time, so the folder stays within
+/// [`FUN_MEDIA_DISK_CAP`] while they all finish (Codex on #275).
+const FUN_MEDIA_ROOM_BUDGET: u64 =
+    FUN_MEDIA_DISK_CAP - (FUN_MEDIA_PARALLEL * FUN_MEDIA_MAX_BYTES) as u64;
+const _: () = assert!(FUN_MEDIA_DISK_CAP >= (FUN_MEDIA_PARALLEL * FUN_MEDIA_MAX_BYTES) as u64);
 
 /// Whether a picture comes from where a message's GIFs and stickers do:
 /// Giphy's media hosts or Teams' static content, over https, with no user
@@ -524,10 +530,7 @@ pub async fn fun_media_file(url: &str, cache_dir: &Path) -> Result<PathBuf> {
     if let Some(p) = kept_picture(&base, false) {
         return Ok(p);
     }
-    make_room(
-        &cache_dir.join(FUN_MEDIA_DIR),
-        FUN_MEDIA_DISK_CAP.saturating_sub(FUN_MEDIA_MAX_BYTES as u64),
-    );
+    make_room(&cache_dir.join(FUN_MEDIA_DIR), FUN_MEDIA_ROOM_BUDGET);
     picture_file(
         url,
         FUN_MEDIA_DIR,
