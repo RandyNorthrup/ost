@@ -556,7 +556,12 @@ pub async fn app_for(client: &TeamsClient, url: &str) -> Result<Option<LinkApp>>
     let apps = match index() {
         Some(a) => a,
         None => {
-            build_index(client, INDEX_FILE.get().map(|p| p.as_path())).await?;
+            // Links unfurled at the same time share one build.
+            static BUILDING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+            let _one = BUILDING.lock().await;
+            if index().is_none() {
+                build_index(client, INDEX_FILE.get().map(|p| p.as_path())).await?;
+            }
             index().unwrap_or_default()
         }
     };
@@ -619,8 +624,10 @@ pub fn index_from(catalog: &[Value]) -> Vec<Value> {
 }
 
 async fn build_index(client: &TeamsClient, file: Option<&std::path::Path>) -> Result<()> {
-    let catalog = super::app_details::catalog(client).await?;
-    let apps = index_from(&catalog);
+    // Page by page: the whole catalog isn't kept for this (TASK-0575).
+    let mut apps = Vec::new();
+    super::app_details::catalog_pages::<Value>(client, |defs| apps.extend(index_from(&defs)))
+        .await?;
     if let Some(f) = file {
         // (Owner-only: the cache folder 0700, the index 0600.)
         if let Some(dir) = f.parent() {
