@@ -1,11 +1,11 @@
 ---
 id: TASK-0571
 title: 'Q25 audit: engine and desktop low findings, second batch'
-status: In Progress
+status: Done
 assignee:
   - '@claude-q25-engine2'
 created_date: '2026-12-06T02:25:00Z'
-updated_date: '2026-12-06T03:52:00Z'
+updated_date: '2026-12-06T04:16:00Z'
 labels:
   - security
 dependencies: []
@@ -30,12 +30,12 @@ Low findings from the Q25 re-audit's round 2 and its preview, and plausible ones
 - [x] #8 Redaction covers HLS decryption keys, code_verifier and device_code (round 2 #24)
 - [x] #9 The remaining static caches (picture_cookie, ecs, chat_sync, link_unfurl) are keyed by or cleared with the sign-in (overall #3)
 - [x] #10 Each plausible engine/desktop item in TASK-0568 is verified: fixed if confirmed, or recorded as rejected with the reason (token headers on redirects, caller name over GetManagedObjects, calling-link ensure, media starting muted/held, KA files.read cap, HLS recursion, plain_client http, SSID logging, teams-cli logout cleanup, path containment, decompression caps, loop expires_in, trouter TLS minimum, shutdown RTL)
-- [ ] #11 Highlights downloads refuse empty, dot and control-character names and never replace an existing file (round 3)
-- [ ] #12 A parked or ended shared call ends screen-control grants and the remote-desktop injector (round 3)
-- [ ] #13 teams-cli trouter answers calls automatically only when asked (opt-in flag, off by default) (round 3)
-- [ ] #14 upload_tree skips symbolic links and has a depth cap (round 3)
-- [ ] #15 SCTP data-channel message reassembly has a size cap (round 3)
-- [ ] #16 Better Together and room remote: pairing state, endpoint updates, session controller and tenant checks verified; confirmed ones fixed (round 3)
+- [x] #11 Highlights downloads refuse empty, dot and control-character names and never replace an existing file (round 3)
+- [x] #12 A parked or ended shared call ends screen-control grants and the remote-desktop injector (round 3)
+- [x] #13 teams-cli trouter answers calls automatically only when asked (opt-in flag, off by default) (round 3)
+- [x] #14 upload_tree skips symbolic links and has a depth cap (round 3)
+- [x] #15 SCTP data-channel message reassembly has a size cap (round 3)
+- [x] #16 Better Together and room remote: pairing state, endpoint updates, session controller and tenant checks verified; confirmed ones fixed (round 3)
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -117,4 +117,6 @@ Confirmed:
 Plausible, fixed: token headers stay where the token may go across redirects; caller name hidden from InterfacesAdded broadcasts; region endpoints, recorder and OneDrive zip addresses checked; calls start muted/held from the first frame; KA read cap; HLS sniff bounded; plain client never downgrades to http; Wi-Fi names out of the log; teams-cli logout removes the desktop's account files; biometric exports 0600; QML paths resolved before use and save_video_frame harness-only; zip/MSZIP caps; Loop token lifetime clamped; Trouter session client TLS 1.2; RTL sweeps stop at quit.
 
 Tests: unit and net tests per item (see notes); clippy clean; teams-cli + ost-desktop tests pass on testpc2 except one WSL-specific timing test unrelated to the change. Not verified live: PipeWire caller id with the HFP setup; real-call DTLS/TURN behaviour (covered by the session tests).
+
+Round 3 additions (AC #11-#16): highlights downloads refuse unusable names and never replace a file; a parked, transferred or replaced shared call ends screen-control grants and the remote-desktop injector; teams-cli trouter auto-answers only with --auto-answer; folder uploads skip symbolic links and stop past 32 levels; SCTP message and reassembly limits set explicitly (the library already capped them); Better Together keeps phone addresses only for paired phones and moves a pairing only for the phone itself, a room session's link takes only its controller's commands. Rejected with reasons in the notes: unbounded SCTP reassembly (capped by sctp-proto 0.11), room_host's missing-tenant case (needs a work caller, the room's meeting tenant and a valid proximity salt).
 <!-- SECTION:FINAL_SUMMARY:END -->

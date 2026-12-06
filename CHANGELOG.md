@@ -61,7 +61,11 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   refuses formats it can't crop exactly; logs hide HLS keys, PKCE
   verifiers, device codes and Wi-Fi names; and caches of the account
   (picture cookie, licence, chat sync, app entitlements) are cleared with
-  the sign-in.
+  the sign-in. Also: event highlights downloads never replace a file you
+  have; a parked or transferred call ends any control of your screen;
+  `teams-cli trouter` answers calls only with `--auto-answer`; folder
+  uploads don't follow symbolic links; and Better Together and the room
+  remote take a phone's or controller's commands only from that device.
 - Reproducible builds (TASK-0527): the Ubuntu .debs, the AppImage and the
   tarball build bit-for-bit the same from the same source, wherever and
   whenever they're built (`SOURCE_DATE_EPOCH` from the tagged commit, no
