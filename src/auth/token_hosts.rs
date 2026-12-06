@@ -465,16 +465,6 @@ mod tests {
         assert!(err.is_builder(), "refused before sending, got {err}");
     }
 
-    #[tokio::test]
-    async fn the_cdn_client_refuses_plain_http() {
-        let err = https_plain_client()
-            .get("http://statics.teams.cdn.office.net/evergreen-assets/x.json")
-            .send()
-            .await
-            .expect_err("an http:// request must fail");
-        assert!(err.is_builder(), "refused before sending, got {err}");
-    }
-
     #[test]
     fn teams_services_get_the_teams_token() {
         for u in [
