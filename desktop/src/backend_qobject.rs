@@ -14980,6 +14980,34 @@ impl qobject::Backend {
         )
     }
 
+    pub fn fun_image(self: Pin<&mut Self>, url: &QString) -> QString {
+        let url = url.to_string();
+        if !api::emoticons::fun_media_host(&url) {
+            return QString::default();
+        }
+        // (Its own key: the same address as a card picture is another file.)
+        let key = format!("fun\u{1f}{url}");
+        match emoticon_files().begin(&key) {
+            api::disk_cache::Fetch::Ready(f) => return QString::from(f.as_str()),
+            api::disk_cache::Fetch::Wait => return QString::default(),
+            api::disk_cache::Fetch::Start => {}
+        }
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            match api::emoticons::fun_media_file(&url, &cache_base()).await {
+                Ok(path) => {
+                    emoticon_files().done(&key, format!("file://{}", path.display()));
+                    emoticon_landed(&qt);
+                }
+                Err(e) => {
+                    emoticon_files().failed(&key);
+                    tracing::warn!("GIF or sticker failed: {}", short_error(&e))
+                }
+            }
+        });
+        QString::default()
+    }
+
     pub fn card_image(self: Pin<&mut Self>, url: &QString) -> QString {
         let url = url.to_string();
         // An inline picture only as a base64 raster image: an SVG (Qt's

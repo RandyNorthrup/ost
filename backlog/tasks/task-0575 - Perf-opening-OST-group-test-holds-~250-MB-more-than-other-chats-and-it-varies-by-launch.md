@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude-task0575'
 created_date: '2026-12-06T04:50:00Z'
-updated_date: '2026-12-06T17:22:00Z'
+updated_date: '2026-12-06T21:42:00Z'
 labels:
   - perf
 dependencies: []
@@ -53,6 +53,8 @@ Repro: a release + test-harness build, `--perf-test --perf-stay --perf-suite=cha
 - CI qmllint: PostBody.qml change added 2 unqualified backend reads; reverted it (a channel post shows its GIFs still, playing: false, so only one frame is ever decoded there).
 
 - Codex (#275, P2): GIFs through cardImage inherited the card-picture limit (10 MiB, 30 s), so a bigger Giphy GIF would show blank. remote_image_file now takes its limits from picture_limits(url): Giphy media hosts and Teams' sticker CDN (https, no user info or port) get 100 MiB and 180 s (Giphy takes GIFs up to 100 MB), anything else the card limits. Unit test gifs_and_stickers_get_the_media_limit.
+
+- Codex security review (#275, P2): picture_limits applied the 100 MiB limit inside remote_image_file, so any card image naming a Giphy host got it too. Now card pictures always keep 10 MiB / 30 s; a separate fun_media_file (Giphy media hosts and Teams' sticker CDN only, no credentials, its own cache file) has 100 MiB / 180 s, reached from QML through a new backend.funImage used only by the message GIF/sticker AnimatedImage. Tests: only_gif_and_sticker_hosts_are_fun_media, fun_media_files_come_only_from_their_hosts.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
@@ -65,7 +67,7 @@ Cause (heaptrack attached just before the open, OST killed with SIGKILL after): 
 Changes:
 - src/api/app_details.rs: bots' apps come from a bot-to-app map read straight from the catalog pages into the four fields it needs (0.8 MB), one download for all callers, kept for the session; catalog() shares one download between callers at once and no longer clones each page; catalog_pages() pages the catalog for both.
 - src/api/link_unfurl.rs: the link-app index is built page by page (the full catalog isn't kept for it), one build for links unfurled at once.
-- Conversation.qml: GIFs and stickers play from the disk cache (backend.cardImage) with AnimatedImage's frame cache off; they still animate and loop (a channel post's GIFs, PostBody.qml, never play, so they were left as they were). Played through, the chat's 5 kept 155 MB of decoded frames before and 1 MB now.
+- Conversation.qml: GIFs and stickers play from the disk cache (backend.funImage) with AnimatedImage's frame cache off; they still animate and loop (a channel post's GIFs, PostBody.qml, never play, so they were left as they were). Played through, the chat's 5 kept 155 MB of decoded frames before and 1 MB now.
 - PerfTest.qml: a gifs step (gif_each, gif_kept_mb, looped); backend.heapInUseMb() (test-harness) and mem_trim::heap_in_use_mb().
 - docs/perf/benchmarks.md (RAM rows and the TASK-0575 findings), tools/perf/README.md, raw runs in docs/perf/results/2026-12-06-task0575/.
 
@@ -77,5 +79,5 @@ Tests: new app_details net tests (one shared download, first app wins, an error 
 
 Not changed: the full catalog is still kept for the session once the store's More like this, App permissions or the compose bar's apps ask for it.
 
-- src/api/emoticons.rs (Codex on #275): a message's GIF or sticker may be up to 100 MiB from the disk cache (picture_limits); card pictures keep 10 MiB.
+- src/api/emoticons.rs, backend.funImage (Codex on #275): a message's GIF or sticker may be up to 100 MiB, fetched only from Giphy or Teams' sticker CDN through its own entry point; card pictures keep 10 MiB.
 <!-- SECTION:FINAL_SUMMARY:END -->

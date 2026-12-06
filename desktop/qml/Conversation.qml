@@ -3809,7 +3809,7 @@ Rectangle {
                                 // widest bubble, 900), not at full size.
                                 sourceSize.width: Math.ceil(Math.min(pic.w0, 900) * Screen.devicePixelRatio)
                             }
-                            // Read from OST's disk cache (cardImage), not from
+                            // Read from OST's disk cache (backend.funImage), not from
                             // the network: a file can be read again from its
                             // start, so the GIF loops without keeping its
                             // frames. Cached (AnimatedImage's default), every
@@ -3820,7 +3820,7 @@ Rectangle {
                                 id: funImage
                                 visible: pic.fun
                                 anchors.fill: parent
-                                source: { backend.emoticonsVersion; return pic.fun ? backend.cardImage(pic.modelData.url || "") : "" }
+                                source: { backend.emoticonsVersion; return pic.fun ? backend.funImage(pic.modelData.url || "") : "" }
                                 fillMode: Image.PreserveAspectFit
                                 asynchronous: true
                                 cache: false
