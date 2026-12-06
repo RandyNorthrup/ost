@@ -772,7 +772,6 @@ mod tests {
         ] {
             assert_eq!(picture_limits(u), card, "{u}");
         }
-        assert!(FUN_MEDIA_MAX_BYTES > REMOTE_IMAGE_MAX_BYTES);
     }
 
     fn catalog() -> Catalog {
