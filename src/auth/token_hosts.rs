@@ -197,6 +197,22 @@ pub fn redirect_allowed(url: &str) -> bool {
         || MICROSOFT_DOMAINS.iter().any(|d| under(&host, d))
 }
 
+/// The hosts [`redirect_allowed`] accepts, for checks made elsewhere (the
+/// media gate's, in a page): domains taken with their subdomains, and
+/// exact hosts; any host under the `.microsoft` top-level domain passes
+/// too.
+pub fn microsoft_service_hosts() -> (Vec<&'static str>, Vec<&'static str>) {
+    let mut domains: Vec<&'static str> = TEAMS_DOMAINS.to_vec();
+    for d in MICROSOFT_DOMAINS {
+        if !domains.contains(d) {
+            domains.push(d);
+        }
+    }
+    let mut hosts: Vec<&'static str> = TEAMS_HOSTS.to_vec();
+    hosts.extend_from_slice(GRAPH_HOSTS);
+    (domains, hosts)
+}
+
 /// Loop's own sites, the only origins in a Loop component's view that get
 /// the clipboard (LoopPage.qml): the host page (teams.cloud.microsoft, as
 /// Teams hosts Loop), Loop itself and the Fluid CDN its code comes from.
@@ -643,6 +659,36 @@ mod tests {
         assert!(!redirect_allowed("https://microsoft.evil.example/x"));
         assert!(!redirect_allowed("https://evilmicrosoft.com/x"));
         assert!(!redirect_allowed("https://10.0.0.1/x"));
+    }
+
+    /// The lists given to the media gate (microsoft_service_hosts) accept
+    /// exactly what redirect_allowed does.
+    #[test]
+    fn the_service_host_lists_match_redirect_allowed() {
+        let (domains, hosts) = microsoft_service_hosts();
+        let by_lists = |host: &str| {
+            domains.iter().any(|d| under(host, d)) || hosts.contains(&host) || microsoft_tld(host)
+        };
+        let mut samples: Vec<String> = Vec::new();
+        for d in TEAMS_DOMAINS
+            .iter()
+            .chain(MICROSOFT_DOMAINS)
+            .chain(TEAMS_HOSTS)
+            .chain(GRAPH_HOSTS)
+        {
+            samples.push(d.to_string());
+            samples.push(format!("x.{d}"));
+            samples.push(format!("x{d}"));
+            samples.push(format!("{d}.evil.example"));
+        }
+        samples.extend(["loop.cloud.microsoft", "microsoft", "evil.example"].map(String::from));
+        for h in samples {
+            assert_eq!(
+                by_lists(&h),
+                redirect_allowed(&format!("https://{h}/")),
+                "{h}"
+            );
+        }
     }
 
     #[test]

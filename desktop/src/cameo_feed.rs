@@ -13,6 +13,10 @@
 
 use std::time::Duration;
 
+/// The origin of the page that connects: PowerPoint Live's host page
+/// (PptLiveStage.qml loads it on Teams' origin).
+pub const PAGE_ORIGIN: &str = "https://teams.microsoft.com";
+
 /// The page's address (`ws://127.0.0.1:<port>/<secret>`), starting the
 /// server on first use.
 pub fn socket() -> String {
@@ -65,22 +69,12 @@ const INTERVAL: Duration = Duration::from_millis(66);
 
 async fn serve(stream: tokio::net::TcpStream, path: &str) -> anyhow::Result<()> {
     use futures::{SinkExt, StreamExt};
-    use tokio_tungstenite::tungstenite::{
-        Message,
-        handshake::server::{ErrorResponse, Request, Response},
-    };
-    #[allow(
-        clippy::result_large_err,
-        reason = "tungstenite's handshake callback returns its own ErrorResponse"
-    )]
-    let check = |req: &Request, resp: Response| -> Result<Response, ErrorResponse> {
-        if req.uri().path() == path {
-            Ok(resp)
-        } else {
-            Err(Response::builder().status(404).body(None).unwrap())
-        }
-    };
-    let mut ws = tokio_tungstenite::accept_hdr_async(stream, check).await?;
+    use tokio_tungstenite::tungstenite::Message;
+    // Only the slide-show host page (ppt_host.js) that was given the
+    // secret path, one connection at a time.
+    static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let origin_ok = |o: &str| crate::loopback_ws::origin_is(o, PAGE_ORIGIN);
+    let (mut ws, _busy) = crate::loopback_ws::accept(stream, path, origin_ok, &BUSY).await?;
     let mut want = Want::default();
     let mut last_seq = 0u64;
     let mut blank_sent = false;

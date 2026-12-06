@@ -41,6 +41,8 @@ async fn another_path_is_refused() {
     }
     // The same address each time.
     assert_eq!(socket(), url);
+    // Q25: only the slide-show page's origin.
+    crate::loopback_ws::assert_other_origins_refused(&url).await;
 }
 
 /// The page asks for a stream at its slide view's size: it gets the newest
@@ -51,7 +53,19 @@ async fn the_page_gets_the_picture_it_asks_for() {
     let key = format!("cameo-ws-test-{}", std::process::id());
     // 2 × 2, opaque red (RGBA).
     teams_cli::calling::frames::publish(&key, 2, 2, [255, 0, 0, 255].repeat(4));
-    let (mut ws, _) = tokio_tungstenite::connect_async(socket()).await.unwrap();
+    let mut ws = crate::loopback_ws::connect_as(&socket(), PAGE_ORIGIN)
+        .await
+        .unwrap();
+    // One connection at a time (Q25); refused connections don't free it.
+    assert_eq!(
+        crate::loopback_ws::refused_with(&socket(), PAGE_ORIGIN).await,
+        409
+    );
+    crate::loopback_ws::assert_other_origins_refused(&socket()).await;
+    assert_eq!(
+        crate::loopback_ws::refused_with(&socket(), PAGE_ORIGIN).await,
+        409
+    );
 
     ask(&mut ws, &key, 4, 2).await;
     let f = next_binary(&mut ws).await;
@@ -70,4 +84,13 @@ async fn the_page_gets_the_picture_it_asks_for() {
     assert_eq!(next_binary(&mut ws).await, vec![0u8; 8]);
 
     ws.close(None).await.unwrap();
+    // Once it closed, the page may connect again.
+    let end = std::time::Instant::now() + Duration::from_secs(10);
+    while crate::loopback_ws::connect_as(&socket(), PAGE_ORIGIN)
+        .await
+        .is_err()
+    {
+        assert!(std::time::Instant::now() < end, "the slot is never freed");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }

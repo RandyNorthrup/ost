@@ -10,8 +10,11 @@
 # (the first push creates the package). SHA256SUMS is the release's own
 # (the workflow checks its build-provenance attestation first): a release
 # file a PKGBUILD downloads (ost-bin's AppImage) must have the sum it lists,
-# so what goes to the AUR is what was built and attested. (ost builds from
-# GitHub's archive of the tag, which no release file covers.)
+# so what goes to the AUR is what was built and attested: ost-bin's AppImage,
+# and the release's source archive of the tag (ost-<version>-source.tar.gz)
+# that ost builds from. A source that isn't a release file fails the update
+# (Q25, TASK-0572; ost used to build from GitHub's archive of the tag, which
+# no release file covered, and was skipped here).
 set -eu
 V=$1
 SRC=$(cd "$(dirname "$0")/../.." && pwd)
@@ -57,14 +60,14 @@ Host aur.archlinux.org
 EOF
 chown -R builder "$H/.ssh"
 
-# Every release file a .SRCINFO downloads (source = <name>::<url>) has the
-# sha256sum SHA256SUMS lists for it.
+# Every file a .SRCINFO downloads (source = <name>::<url>) is a release file
+# with the sha256sum SHA256SUMS lists for it; anything else fails.
 check_release_sums() {
   awk '$1 ~ /^source(_[a-z0-9_]+)?$/ { n[$1]++; split($3, a, "::"); src[$1, n[$1]] = a[1] }
        $1 ~ /^sha256sums(_[a-z0-9_]+)?$/ { k = $1; sub(/^sha256sums/, "source", k); m[k]++; print src[k, m[k]], $3 }' "$1" |
   while read -r name sum; do
     want=$(awk -v f="$name" '$2 == f || $2 == "*" f { print $1 }' "$SUMS")
-    if [ -z "$want" ]; then echo "$name: not a release file (not in SHA256SUMS)"; continue; fi
+    if [ -z "$want" ]; then echo "$name: not a release file (not in SHA256SUMS)" >&2; return 1; fi
     [ "$sum" = "$want" ] || { echo "$name: sha256 $sum, but the release's SHA256SUMS has $want" >&2; return 1; }
     echo "$name: matches the release's SHA256SUMS"
   done

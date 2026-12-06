@@ -49,19 +49,25 @@ finish-args:
   # as Flatpak has no permission narrower than --device=all for HID. They
   # work in the .deb, .rpm and AppImage.
   - --device=dri
-  # Audio: microphones and speakers by PipeWire node, and the screen-share
-  # streams the ScreenCast portal hands over (xdg-run/pipewire-0); ringtones,
-  # notification sounds and video clips through Qt Multimedia's PulseAudio
-  # output (PipeWire's pulse server). Flatpak also shows the sandbox the
-  # sound card nodes (/dev/snd) with --socket=pulseaudio; OST doesn't open
-  # them (cpal plays and records through PipeWire).
-  - --filesystem=xdg-run/pipewire-0
+  # Audio: microphones and speakers by PipeWire node (cpal's PipeWire host
+  # connects to the xdg-run/pipewire-0 socket; screen shares come as the
+  # PipeWire connection the ScreenCast portal hands over, which needs no
+  # grant); ringtones, notification sounds and video clips through Qt
+  # Multimedia's PulseAudio output (PipeWire's pulse server). The socket is
+  # shared read-only (Q25): connecting to a socket needs no write access to
+  # its folder, and the sandbox can't remove or replace it. What the
+  # connection may see and do in the graph is PipeWire's to decide (its
+  # access module marks Flatpak clients; cameras only through the Camera
+  # portal). Flatpak also shows the sandbox the sound card nodes (/dev/snd)
+  # with --socket=pulseaudio; OST doesn't open them (cpal plays and records
+  # through PipeWire).
+  - --filesystem=xdg-run/pipewire-0:ro
   - --socket=pulseaudio
   # Downloads: files go to the Downloads folder without a dialog, as in
-  # Teams (a file, a picture, a clip, an attendance list). Only that
-  # folder: nothing else of the home folder is visible. The FileChooser
-  # portal can't replace it: it grants one file per dialog, so every
-  # download would ask first.
+  # Teams (a file, a picture, a clip, an attendance list, a printed page's
+  # PDF). Only that folder, to read and write: nothing else of the home
+  # folder is visible. The FileChooser portal can't replace it: it grants
+  # one file per dialog, so every download would ask first.
   - --filesystem=xdg-download
   # Notifications (the desktop's notification server, which notify_bus.rs
   # talks to).
@@ -80,11 +86,26 @@ finish-args:
   # outside the sandbox. Inside the Flatpak OST doesn't keep its annotation
   # window out of screen shares on KDE Plasma (the .deb, .rpm and AppImage
   # do).
-  # Away when the screen locks (logind's LockedHint, read only); work
-  # location from the Wi-Fi network's name (NetworkManager, read only);
-  # nearby Teams Rooms from their Bluetooth beacons (BlueZ: an LE scan while
-  # the pre-join screen's Room audio looks for rooms; nothing is paired or
-  # changed).
+  # System services. Flatpak grants a whole bus name: it can't narrow a
+  # grant to some methods or to reading, so each of these lets the sandbox
+  # call every method the service has, and the service (with polkit)
+  # decides what the user may do. What OST itself does with each (reviewed
+  # against the code, Q25):
+  # - logind (lock_watch.rs): reads the session's LockedHint and listens
+  #   for Lock, Unlock and PrepareForSleep (away when the screen locks;
+  #   Teams' "turn off my camera and mic when my screen locks"); its only
+  #   call is GetSession, to find its own session.
+  # - NetworkManager (work_location.rs): reads the primary connection and
+  #   the Wi-Fi network's name for work location; it calls no method that
+  #   changes anything.
+  # - BlueZ (room_ble.rs): reads the adapters and devices; while the
+  #   pre-join screen's Room audio looks for rooms, or a Better Together or
+  #   room remote proximity check runs, it sets an LE discovery filter and
+  #   starts and stops discovery; in room mode it registers and unregisters
+  #   the room's beacon advertisement. Nothing is paired, connected or
+  #   powered on or off.
+  # Each is kept: no portal offers the lock state, the Wi-Fi network's name
+  # or Bluetooth LE scanning.
   - --system-talk-name=org.freedesktop.login1
   - --system-talk-name=org.freedesktop.NetworkManager
   - --system-talk-name=org.bluez

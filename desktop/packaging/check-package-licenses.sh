@@ -10,7 +10,9 @@
 # AppImage's bundled libraries' source, ost-<version>-bundled-libraries-
 # source.tar (or its .partNN pieces), which must hold the .dsc of every
 # source package the AppImage's BUNDLED-LIBRARIES.md names. Needs
-# dpkg-deb, rpm2cpio and cpio. Fails if any package misses a file.
+# dpkg-deb, rpm2cpio, cpio and unsquashfs. Fails if any package misses a
+# file. Nothing in the packages is run: the AppImage is unpacked with
+# appimage-extract.sh (unsquashfs), not by running it (Q25, TASK-0572).
 set -eu
 DIR=$(cd "$1" && pwd)
 T=$(mktemp -d)
@@ -64,11 +66,9 @@ for f in "$DIR"/*; do
       echo "== $b"
       need "$b" "$r" usr/share/licenses/teams-cli/LICENSE usr/share/licenses/teams-cli/THIRD-PARTY-NOTICES-teams-cli.md ;;
     *.AppImage)
-      # A copy with its execute bit: downloaded artifacts lose it
-      # (actions/download-artifact), and the released file stays as it is.
-      cp "$f" "$r/app.AppImage"
-      chmod 755 "$r/app.AppImage"
-      (cd "$r" && ./app.AppImage --appimage-extract >/dev/null && rm app.AppImage)
+      # Its files, read from its SquashFS image without running the
+      # AppImage runtime in front of it.
+      sh "$(dirname "$0")/appimage-extract.sh" "$f" "$r/squashfs-root"
       r="$r/squashfs-root"
       echo "== $b"
       need "$b" "$r" usr/share/doc/ost/LICENSE usr/share/doc/ost/THIRD-PARTY-NOTICES.md \

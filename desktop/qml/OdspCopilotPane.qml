@@ -322,10 +322,21 @@ FluentSurface {
                 }
                 // Only the host page loads in the view (on your OneDrive's own
                 // host, review H-08.c); the chat's links open in the browser, as
-                // Teams opens them.
+                // Teams opens them. Its frames (the chat page on your OneDrive,
+                // sign-in, the knowledge agent's tools on Microsoft's CDN) load
+                // https pages, blank or srcdoc documents and blob: addresses
+                // only (Q25, TASK-0572): no javascript:, data:, file: or other
+                // schemes.
                 onNavigationRequested: req => {
                     const u = req.url.toString()
-                    if (!req.isMainFrame || /^(about:|data:)/.test(u) || (pane.mySite && u.toLowerCase() === pane.hostPageUrl().toLowerCase())) return
+                    if (!req.isMainFrame) {
+                        if (!/^(https:\/\/|blob:https:\/\/|about:(blank|srcdoc)([?#]|$))/i.test(u)) {
+                            console.warn("ODSPCHAT frame navigation refused (" + u.split(":")[0].slice(0, 16) + ")")
+                            req.reject()
+                        }
+                        return
+                    }
+                    if (/^(about:|data:)/.test(u) || (pane.mySite && u.toLowerCase() === pane.hostPageUrl().toLowerCase())) return
                     req.reject()
                 }
                 onNewWindowRequested: req => backend.openExternal(String(req.requestedUrl))

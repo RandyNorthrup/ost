@@ -699,8 +699,39 @@ fn media_gate_scripts_carry_the_key() {
     assert!(!gate.contains("\"__OST_MEDIA_KEY__\""));
     assert!(gate.contains(r#""k\"1""#));
     assert_eq!(
-        media_allow_source("abc"),
-        r#"typeof window.__ostMediaAllow === "function" && window.__ostMediaAllow("abc");"#
+        media_allow_source("abc", &json!({ "domains": ["a.example"] })),
+        r#"typeof window.__ostMediaAllow === "function" && window.__ostMediaAllow("abc", {"domains":["a.example"]});"#
+    );
+}
+
+/// The media gate opens only on the pages the permission handler would
+/// let have the camera: the app's valid domains, and Microsoft's services
+/// for Microsoft's own apps only.
+#[test]
+fn media_origin_rules_follow_the_apps_facts() {
+    let mut f = teams_cli::api::app_host::AppFacts {
+        valid_domains: vec!["app.contoso.com".into(), "*.contoso.net".into()],
+        ..Default::default()
+    };
+    assert_eq!(
+        media_origin_rules(&f),
+        json!({ "domains": ["app.contoso.com", "*.contoso.net"] })
+    );
+    f.microsoft_owned = true;
+    let r = media_origin_rules(&f);
+    let ms = &r["microsoft"];
+    assert_eq!(ms["tld"], "microsoft");
+    assert!(
+        ms["domains"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("sharepoint.com"))
+    );
+    assert!(
+        ms["hosts"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("graph.microsoft.com"))
     );
 }
 

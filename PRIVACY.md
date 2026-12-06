@@ -228,12 +228,16 @@ its manifest (`desktop/packaging/flatpak/io.github.RandyNorthrup.ost.yml`):
   and KDE's KWin (keeping OST's own windows out of screen shares). Not the
   keyring: the sign-in is sealed with a secret from the Secret portal
   (see [Where the sign-in lives](#where-the-sign-in-lives)).
-- **System bus names**, to read: logind (away when the screen locks),
-  NetworkManager (work location from the Wi-Fi network's name), BlueZ (a
-  Bluetooth scan for nearby Teams Rooms while the pre-join screen looks for
-  them; nothing is paired or changed). In room mode (OST running as a Teams
-  Rooms device, which you turn on), OST also advertises a Bluetooth beacon
-  through BlueZ so that nearby Teams clients can find the room.
+- **System bus names**: logind (OST reads the lock state: away when the
+  screen locks), NetworkManager (OST reads the Wi-Fi network's name for
+  work location), BlueZ (a Bluetooth LE scan for nearby Teams Rooms while
+  the pre-join screen looks for them, and during proximity checks; nothing
+  is paired or changed). In room mode (OST running as a Teams Rooms device,
+  which you turn on), OST also advertises a Bluetooth beacon through BlueZ
+  so that nearby Teams clients can find the room. Flatpak grants each of
+  these services whole: it can't limit a grant to reading or to some
+  methods, so the services' own rules (polkit) decide what the sandbox may
+  ask of them.
 
 The KDE runtime adds read access to KDE's global settings (`kdeglobals`:
 theme, fonts) and the bus names KDE apps use to follow settings changes and
