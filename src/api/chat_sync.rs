@@ -217,6 +217,13 @@ fn communities_list(s: &SyncState) -> Vec<Community> {
 }
 
 static STATE: std::sync::Mutex<Option<SyncState>> = std::sync::Mutex::new(None);
+
+/// Forget what the syncs kept (signing out or in: the chats, their
+/// members and the delta token are the account's).
+pub(crate) fn forget() {
+    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
 /// One sync at a time: list reads that overlap wait for the one in flight.
 static IN_FLIGHT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 

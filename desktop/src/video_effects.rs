@@ -788,6 +788,58 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    unsafe extern "C" {
+        fn ost_vfx_player_plays_format(name: *const core::ffi::c_char) -> bool;
+    }
+
+    /// Packed formats with no whole number of bytes a pixel (UYYVYY411:
+    /// four pixels in six bytes) aren't cropped (the crop would read past
+    /// the row); planar 4:1:1 and packed 4:2:2 are.
+    #[test]
+    fn background_player_refuses_formats_it_cant_crop() {
+        let plays = |name: &str| {
+            let c = std::ffi::CString::new(name).unwrap();
+            // SAFETY: a NUL-terminated name, only read.
+            unsafe { ost_vfx_player_plays_format(c.as_ptr()) }
+        };
+        for ok in [
+            "yuv420p", "yuvj420p", "nv12", "yuyv422", "uyvy422", "yuv411p", "yuv410p", "rgb24",
+            "gray", "pal8",
+        ] {
+            assert!(plays(ok), "{ok}");
+        }
+        for refused in ["uyyvyy411", "monob", "monow", "vaapi", "no-such-format"] {
+            assert!(!plays(refused), "{refused}");
+        }
+        // SAFETY: a null name is refused, not read.
+        assert!(!unsafe { ost_vfx_player_plays_format(std::ptr::null()) });
+    }
+
+    /// A planar 4:1:1 video whose centred crop doesn't start on a whole
+    /// chroma sample by itself: the crop is moved onto one, and every
+    /// frame plays.
+    #[test]
+    fn background_player_crops_on_whole_chroma_samples() {
+        let dir = std::env::temp_dir().join(format!("ost-vfxplayer-411-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("bg.y4m");
+        let (w, h) = (28usize, 10usize);
+        let mut b = format!("YUV4MPEG2 W{w} H{h} F30:1 Ip A1:1 C411\n").into_bytes();
+        for n in 0..3u8 {
+            b.extend_from_slice(b"FRAME\n");
+            b.extend(std::iter::repeat_n(0x40 + n, w * h));
+            b.extend(std::iter::repeat_n(0x80, 2 * (w / 4) * h));
+        }
+        std::fs::write(&path, b).unwrap();
+        let mut p = Player::open(&path).expect("a 4:1:1 Y4M opens");
+        for _ in 0..3 {
+            let pic = p.next().expect("a 4:1:1 frame is played");
+            assert_eq!(pic.data.len(), (SEND_W * SEND_H * 3 / 2) as usize);
+        }
+        drop(p);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn colours_read_and_write_as_teams_hex() {
         assert_eq!(parse_hex("#00B294"), Some([0, 0xB2, 0x94]));

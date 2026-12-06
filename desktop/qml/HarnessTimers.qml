@@ -2972,7 +2972,7 @@ QtObject {
                     // A request comes in: accept it.
                     if (Qt.application.arguments.indexOf("--join-present-accept") >= 0 && st.request && !window.presentAccepted) {
                         window.presentAccepted = step; log("request from " + st.request); shot("request")
-                        needCallWindow().screenControl("accept", "")
+                        needCallWindow().screenControl("accept", st.request)
                     }
                     // Give control to the first viewer who can take it.
                     if (Qt.application.arguments.indexOf("--join-present-give") >= 0 && !window.presentGiven && (st.controllable || []).length > 0) {

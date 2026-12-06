@@ -65,9 +65,9 @@ folder is made 0700 by whichever write gets there first.
 | File | Personal data | Mode | Retention |
 |---|---|---|---|
 | `ost-desktop[-<profile>].log` | Sign-in and call states, services called and errors, with credentials and personal data masked (below) | 0600 (`desktop/src/main.rs:299-319`) | Truncated at each start. With **Extended diagnostics data**, appended across starts. Only at start is a log over 64 MB moved to `.previous.log` (one generation); while OST runs the log has no size limit (`desktop/src/main.rs:100-105,309-316`) |
-| `drafts.json` | Unsent drafts (HTML) per chat | 0600 (`desktop/src/backend.rs` `save_drafts`) | Until sent or cleared; kept after sign-out |
-| `outbox.json` | Queued messages: conversation id, HTML, display name, sender id (`src/api/outbox.rs:29-46`) | 0600, atomic, saves in order (`src/api/outbox.rs` `save_and_notify`); an unreadable file is kept as `outbox.json.bad` | Delivered entries are dropped 10 minutes later, when the outbox next opens; failed ones are kept (`src/api/outbox.rs:211,888-890`) |
-| `chat-requests.json` | Chat ids and the user's answers to chat requests | 0600 (`desktop/src/backend.rs` `remember_request_answer`) | Kept |
+| `drafts.json` | Unsent drafts (HTML) per chat | 0600 (`desktop/src/backend.rs` `save_drafts`) | Until sent or cleared; deleted at sign-out (`desktop/src/backend.rs` `forget_signed_out_account_state`) |
+| `outbox.json` | Queued messages: conversation id, HTML, display name, sender id (`src/api/outbox.rs:29-46`) | 0600, atomic, saves in order (`src/api/outbox.rs` `save_and_notify`); an unreadable file is kept as `outbox.json.bad` | Delivered entries are dropped 10 minutes later, when the outbox next opens; failed ones are kept until sign-out, which empties it in memory and deletes the file (`src/api/outbox.rs` `clear`) |
+| `chat-requests.json` | Chat ids and the user's answers to chat requests | 0600 (`desktop/src/backend.rs` `remember_request_answer`) | Until sign-out |
 | `downloads.json` | Names and paths of files downloaded with OST | 0600 (`src/api/downloads.rs`) | The last 200 (`src/api/downloads.rs:29,62`) |
 
 The folder is made 0700 at start-up, before anything is written to it
@@ -182,13 +182,16 @@ model (TB1).
   - the tokens;
   - the account's `accounts.json` entry;
   - the account's web profile, before WebEngine next starts
-    (`desktop/src/backend.rs:13353-13413`, `9003-9022`).
+    (`desktop/src/backend.rs:13353-13413`, `9003-9022`);
+  - the account's `drafts.json`, `outbox.json` and `chat-requests.json`,
+    and its kept timelines, also with `teams-cli logout`
+    (`desktop/src/backend.rs` `forget_signed_out_account_state`,
+    `src/auth/oauth.rs` `remove_desktop_account_files`).
 - **Removing an added account** also deletes its profile folder, web
   storage and its own state files (`desktop/src/backend.rs:9028-9056`).
 - **Sign-out leaves:**
-  - `~/.cache/ost`;
-  - `drafts.json`, `outbox.json`, `chat-requests.json` and
-    `downloads.json`;
+  - the rest of `~/.cache/ost`;
+  - `downloads.json`;
   - `hub.json`, `topn-people.json` and `calling-endpoint-id`;
   - the log;
   - support bundles on the Desktop;

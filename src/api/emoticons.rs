@@ -460,7 +460,8 @@ pub async fn remote_image_file(
     svg: bool,
 ) -> Result<PathBuf> {
     use std::hash::{Hash, Hasher};
-    let svg = svg || microsoft_static(url);
+    // (A kept SVG was only kept when allowed: see below.)
+    let svg_kept = svg || microsoft_static(url);
     let mut h = std::collections::hash_map::DefaultHasher::new();
     url.hash(&mut h);
     let base = cache_dir
@@ -468,7 +469,7 @@ pub async fn remote_image_file(
         .join(format!("{:016x}", h.finish()));
     for ext in CACHED_EXTS {
         let p = base.with_extension(ext);
-        if (svg || *ext != "svg") && p.exists() {
+        if (svg_kept || *ext != "svg") && p.exists() {
             return Ok(p);
         }
     }
@@ -481,7 +482,9 @@ pub async fn remote_image_file(
         url::Url::parse(url).is_ok_and(|u| u.scheme() == "https"),
         "Card pictures load over https only"
     );
-    let bytes = fetch_limited(url, client, REMOTE_IMAGE_MAX_BYTES, REMOTE_IMAGE_TIMEOUT).await?;
+    let (bytes, landed) =
+        fetch_limited(url, client, REMOTE_IMAGE_MAX_BYTES, REMOTE_IMAGE_TIMEOUT).await?;
+    let svg = svg_allowed(svg, url, landed.as_ref());
     let ext = picture_ext(&bytes, svg).with_context(|| {
         format!(
             "from {}",
@@ -497,6 +500,15 @@ pub async fn remote_image_file(
     std::fs::write(&tmp, &bytes)?;
     std::fs::rename(&tmp, &path)?;
     Ok(path)
+}
+
+/// Whether a fetched picture may be an SVG: when the caller allows one
+/// (Microsoft's app catalog), or when it came from Microsoft's static
+/// content, judged on both the address asked for and the one the
+/// download ended at after redirects (`landed`; None when unknown, which
+/// allows none): a static host redirecting elsewhere gives no SVG.
+fn svg_allowed(asked: bool, url: &str, landed: Option<&url::Url>) -> bool {
+    asked || (microsoft_static(url) && landed.is_some_and(|u| microsoft_static(u.as_str())))
 }
 
 /// The extension a fetched picture is kept under: its raster format, or
@@ -554,31 +566,34 @@ fn looks_like_svg(bytes: &[u8]) -> bool {
 }
 
 /// A picture's bytes: with the Skype token from Teams' own services, with
-/// no credentials from anywhere else; up to `max` bytes and `timeout` in all.
+/// no credentials from anywhere else; up to `max` bytes and `timeout` in
+/// all. With the address a third-party download ended at after redirects
+/// (None from Teams' own services, which are never static content).
 async fn fetch_limited(
     url: &str,
     client: Option<&super::client::TeamsClient>,
     max: usize,
     timeout: std::time::Duration,
-) -> Result<Vec<u8>> {
+) -> Result<(Vec<u8>, Option<url::Url>)> {
     let fetch = async {
         if crate::auth::token_hosts::allowed(url, crate::auth::token_hosts::Audience::Teams) {
             match client {
-                Some(c) => c.ams_get_capped(url, max).await,
+                Some(c) => Ok((c.ams_get_capped(url, max).await?, None)),
                 None => anyhow::bail!("Not signed in"),
             }
         } else {
-            fetch_anonymous(url, max).await
+            let (bytes, landed) = fetch_anonymous_at(url, max).await?;
+            Ok((bytes, Some(landed)))
         }
     };
     picture_within(timeout, fetch).await
 }
 
 /// `fetch`, given up after `timeout`.
-async fn picture_within(
+async fn picture_within<T>(
     timeout: std::time::Duration,
-    fetch: impl std::future::Future<Output = Result<Vec<u8>>>,
-) -> Result<Vec<u8>> {
+    fetch: impl std::future::Future<Output = Result<T>>,
+) -> Result<T> {
     tokio::time::timeout(timeout, fetch)
         .await
         .map_err(|_| anyhow::anyhow!("The picture took too long"))?
@@ -587,22 +602,38 @@ async fn picture_within(
 /// A third-party picture's bytes, with no credentials, up to `max`: only
 /// from a public https address.
 async fn fetch_anonymous(url: &str, max: usize) -> Result<Vec<u8>> {
+    Ok(fetch_anonymous_at(url, max).await?.0)
+}
+
+/// `fetch_anonymous`, with the address the download ended at.
+async fn fetch_anonymous_at(url: &str, max: usize) -> Result<(Vec<u8>, url::Url)> {
     anyhow::ensure!(
         url::Url::parse(url).is_ok_and(|u| crate::net::public_https_url(&u)),
         "Not a public https address"
     );
-    fetch_capped(&anonymous_client()?, url, max).await
+    fetch_capped_at(&anonymous_client()?, url, max).await
 }
 
 /// `url`'s body through `http`, up to `max`.
 async fn fetch_capped(http: &reqwest::Client, url: &str, max: usize) -> Result<Vec<u8>> {
+    Ok(fetch_capped_at(http, url, max).await?.0)
+}
+
+/// `fetch_capped`, with the address the answer came from (after
+/// redirects).
+async fn fetch_capped_at(
+    http: &reqwest::Client,
+    url: &str,
+    max: usize,
+) -> Result<(Vec<u8>, url::Url)> {
     let resp = http
         .get(url)
         .header(reqwest::header::USER_AGENT, "Mozilla/5.0")
         .send()
         .await?
         .error_for_status()?;
-    crate::net::read_capped(resp, max).await
+    let landed = resp.url().clone();
+    Ok((crate::net::read_capped(resp, max).await?, landed))
 }
 
 /// A client for third-party pictures: no cookies or credentials, TLS 1.2
@@ -755,6 +786,29 @@ mod tests {
             assert!(!microsoft_static(u), "{u}");
         }
         assert!(picture_ext(b"", false).is_err());
+        // An SVG is judged on where the download ended too: a static host
+        // redirecting elsewhere gives none.
+        let at = |u: &str| url::Url::parse(u).unwrap();
+        let cdn = "https://res.cdn.office.net/x.svg";
+        assert!(svg_allowed(false, cdn, Some(&at(cdn))));
+        assert!(svg_allowed(
+            false,
+            cdn,
+            Some(&at("https://statics.teams.cdn.office.net/y.svg"))
+        ));
+        assert!(!svg_allowed(
+            false,
+            cdn,
+            Some(&at("https://evil.example/x.svg"))
+        ));
+        assert!(!svg_allowed(false, cdn, None));
+        assert!(!svg_allowed(
+            false,
+            "https://evil.example/x.svg",
+            Some(&at(cdn))
+        ));
+        // The app catalog's icons (the caller allows SVG) stay allowed.
+        assert!(svg_allowed(true, "https://evil.example/x.svg", None));
     }
 
     /// Card pictures stop at the byte cap and the time limit, against a

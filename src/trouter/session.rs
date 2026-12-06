@@ -161,14 +161,14 @@ pub async fn negotiate_at(
     Ok((session, epid))
 }
 
-/// The client the socket.io session request goes through: https only and,
-/// as Squads does, following no redirect.
+/// The client the socket.io session request goes through: the shared
+/// clients' settings (TLS 1.2 at least, the connect timeout), https only
+/// and, as Squads does, following no redirect.
 fn no_redirect_client() -> Result<reqwest::Client> {
     let builder = || {
-        reqwest::Client::builder()
+        crate::auth::token_hosts::shared_builder()
             .https_only(true)
             .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(crate::auth::token_hosts::CONNECT_TIMEOUT)
             .read_timeout(crate::auth::token_hosts::READ_TIMEOUT)
     };
     // A test's requests go to its local server ([`crate::test_support`]).

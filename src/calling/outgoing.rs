@@ -5987,6 +5987,9 @@ async fn start_tagged(
     } else {
         WebRtcOffer::parse(&acceptance.sdp)
     };
+    // Preheated or joined without audio: held from the first frame (as
+    // set_held below).
+    local.start_held = preheat || without_audio;
     let media = async {
         match parsed {
             None if acceptance.streaming => None,

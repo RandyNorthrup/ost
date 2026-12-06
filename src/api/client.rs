@@ -476,18 +476,21 @@ impl TeamsClient {
             .get_region_gtms()?
             .get("middleTier")?
             .as_str()
-            .filter(|u| u.starts_with("https://"))
+            .filter(|u| token_hosts::allowed(u, Audience::Teams))
             .map(|u| u.trim_end_matches('/').to_string())
     }
 
-    /// Any https endpoint from region_gtms by its key (such as
-    /// "appsSuggestionService").
+    /// Any endpoint from region_gtms by its key (such as
+    /// "appsSuggestionService"). These and the ones above carry Teams'
+    /// tokens, so each must be on Teams' services
+    /// ([`token_hosts::allowed`]), where every regional endpoint authsvc
+    /// hands out is; anything else is as good as none.
     pub fn region_endpoint(&self, key: &str) -> Option<String> {
         self.config
             .get_region_gtms()?
             .get(key)?
             .as_str()
-            .filter(|u| u.starts_with("https://"))
+            .filter(|u| token_hosts::allowed(u, Audience::Teams))
             .map(|u| u.trim_end_matches('/').to_string())
     }
 
@@ -497,7 +500,7 @@ impl TeamsClient {
             .get_region_gtms()?
             .get("ams")?
             .as_str()
-            .filter(|u| u.starts_with("https://"))
+            .filter(|u| token_hosts::allowed(u, Audience::Teams))
             .map(|u| u.trim_end_matches('/').to_string())
     }
 
@@ -508,7 +511,7 @@ impl TeamsClient {
             .get_region_gtms()?
             .get("amsV2")?
             .as_str()
-            .filter(|u| u.starts_with("https://"))
+            .filter(|u| token_hosts::allowed(u, Audience::Teams))
             .map(|u| u.trim_end_matches('/').to_string())
     }
 

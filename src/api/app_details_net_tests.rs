@@ -674,9 +674,17 @@ fn suggestions_base_drops_the_api_suffix() {
     let client = sign_in(&server);
     assert_eq!(suggestions_base(&client).unwrap(), SUGGESTIONS);
     let mut c = signed_in_config();
+    c.set_region_gtms(json!({"appsSuggestionService": "https://teams.microsoft.com/svc/"}));
+    let client = server.sign_in_with(c);
+    assert_eq!(
+        suggestions_base(&client).unwrap(),
+        "https://teams.microsoft.com/svc"
+    );
+    // An endpoint off Teams' services isn't one (it would get the token).
+    let mut c = signed_in_config();
     c.set_region_gtms(json!({"appsSuggestionService": "https://x.example/svc/"}));
     let client = server.sign_in_with(c);
-    assert_eq!(suggestions_base(&client).unwrap(), "https://x.example/svc");
+    assert!(suggestions_base(&client).is_err());
     let mut c = signed_in_config();
     c.set_region_gtms(json!({"appsSuggestionService": "file:///x/api"}));
     let client = server.sign_in_with(c);

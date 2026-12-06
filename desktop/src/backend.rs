@@ -11528,8 +11528,11 @@ pub fn wipe_web_storage_if_signed_out() {
         return;
     };
     // A sign-out made elsewhere (`teams-cli logout`) leaves the kept
-    // timelines too: they go here, before anything can show them.
+    // timelines and the account's state files too: they go here, before
+    // anything can show or send them (a draft saved as the window closed
+    // after signing out goes too).
     crate::timeline_cache::clear();
+    remove_profile_state_files();
     wipe_marked_web_storage(&marker, &web_storage_dirs());
 }
 
@@ -11556,14 +11559,41 @@ pub fn remove_profile_if_requested() {
             Err(e) => tracing::warn!("couldn't remove {}: {e}", dir.display()),
         }
     }
-    // Its state files, by their exact names (another profile's name may
-    // end in "-<this profile>").
+    remove_profile_state_files();
+    crate::timeline_cache::clear();
+}
+
+/// This profile's state files (outbox, drafts, answered chat requests),
+/// by their exact names (another profile's name may end in
+/// "-<this profile>").
+fn remove_profile_state_files() {
+    if let Some(dir) = teams_cli::private_fs::state_dir() {
+        remove_state_files_in(&dir, teams_cli::config::profile().as_deref());
+    }
+}
+
+/// `remove_profile_state_files` in the state folder `dir`.
+fn remove_state_files_in(dir: &std::path::Path, profile: Option<&str>) {
     for stem in PROFILE_STATE_STEMS {
-        if let Some(f) = state_file(stem) {
-            let _ = std::fs::remove_file(f);
+        let f = profile_state_path(dir, stem, profile);
+        match std::fs::remove_file(&f) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => tracing::warn!("couldn't remove {}: {e}", f.display()),
         }
     }
-    crate::timeline_cache::clear();
+}
+
+/// Signing out of this profile's account (the first account's too, whose
+/// profile stays): the messages queued to send, the drafts and the
+/// answered chat requests go, in memory and on disk, so a later sign-in
+/// here neither shows nor sends them under another account.
+pub(crate) fn forget_signed_out_account_state() {
+    outbox().clear();
+    if let Ok(mut m) = answered_requests().lock() {
+        m.clear();
+    }
+    remove_profile_state_files();
 }
 
 fn quit_application() {
@@ -15188,6 +15218,19 @@ async fn localize_custom_emoji(client: &TeamsClient, m: &mut api::messages::Mess
     }
 }
 
+/// An app catalog icon's address as QML may load it: an https one, else
+/// none. The catalog is the tenant's; any other scheme (a `file://` or
+/// `http://` icon) isn't handed to QML's image loader as it is.
+fn https_icon(u: &str) -> String {
+    if u.get(..8)
+        .is_some_and(|p| p.eq_ignore_ascii_case("https://"))
+    {
+        u.to_string()
+    } else {
+        String::new()
+    }
+}
+
 /// A public picture (an app icon on Teams' CDN) kept in the private image
 /// cache, named by its URL's hash.
 async fn public_image_file(client: &TeamsClient, url: &str) -> anyhow::Result<std::path::PathBuf> {
@@ -16394,6 +16437,21 @@ const ACTIVITY_LIMIT: usize = 200;
 /// How long a downloaded picture (or "has none") is trusted before it is
 /// fetched again.
 const PHOTO_TTL: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
+
+/// A file (a path or `file://` address from QML) inside `dir`, as the file
+/// system resolves it: links and `..` followed, so neither leads out. Its
+/// real path, or None.
+fn file_inside(path_or_url: &str, dir: Option<std::path::PathBuf>) -> Option<std::path::PathBuf> {
+    crate::link_gate::local_path(path_or_url, &[dir?]).filter(|p| p.is_file())
+}
+
+/// The recorder's own folder: ~/.cache/ost/recordings.
+fn recordings_dir() -> Option<std::path::PathBuf> {
+    std::env::var_os("XDG_CACHE_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache")))
+        .map(|b| b.join("ost").join("recordings"))
+}
 
 /// Where Recognition's photos wait while they are checked:
 /// ~/.cache/ost/capture (owner-only).

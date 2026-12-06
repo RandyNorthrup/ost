@@ -68,6 +68,8 @@ pub(in crate::calling) async fn local(n: u32, receive_video: bool) -> LocalAudio
         meeting: false,
         twcc_id: super::super::twcc::EXTENSION_ID,
         answered_pts: None,
+        start_muted: false,
+        start_held: false,
         candidates: vec![ice::IceCandidate {
             foundation: "1".into(),
             component: 1,
@@ -230,6 +232,57 @@ async fn an_audio_call_connects_and_carries_opus_both_ways() {
     let before = b.stats().await.packets_received;
     tokio::time::sleep(Duration::from_millis(400)).await;
     assert!(b.stats().await.packets_received > before + 10);
+}
+
+/// A call asked to start muted sends silence from its very first frame
+/// (the caller's own set_muted comes only once the session is up), and one
+/// asked to start held plays nothing from the start.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_call_started_muted_or_held_is_so_from_the_first_frame() {
+    // Started muted: from the first frame B hears only silence from A,
+    // even of a tone waiting in A's microphone before the call connected.
+    let (da, db) = (give_devices(), give_devices());
+    let (mut la, lb) = (local(11, false).await, local(12, false).await);
+    la.start_muted = true;
+    let offer_sdp = la.offer_sdp();
+    let answer_sdp = lb.answer_sdp(&WebRtcOffer::parse(&offer_sdp).unwrap());
+    for n in 0..5 {
+        da.mic.send(tone(n)).unwrap();
+    }
+    let (a, _b) = call(la, lb, &offer_sdp, &answer_sdp).await;
+    assert!(a.is_muted() && !a.is_held());
+    for n in 0..25 {
+        da.mic.send(tone(n)).unwrap();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let levels: Vec<f64> = db.speaker.try_iter().map(|f| rms(&f)).collect();
+    assert!(levels.iter().all(|&l| l < 500.0), "{levels:?}");
+    // Unmuted: A's tone plays at B.
+    a.set_muted(false);
+    hear_tone(&da.mic, &db.speaker).await;
+    drop(a);
+
+    // Started held: C sends nothing from the start, so D never hears C's
+    // tone, until C is taken off hold.
+    let (dc, dd) = (give_devices(), give_devices());
+    let (mut lc, ld) = (local(13, false).await, local(14, false).await);
+    lc.start_held = true;
+    let offer_sdp = lc.offer_sdp();
+    let answer_sdp = ld.answer_sdp(&WebRtcOffer::parse(&offer_sdp).unwrap());
+    for n in 0..5 {
+        dc.mic.send(tone(n)).unwrap();
+    }
+    let (c, _d) = call(lc, ld, &offer_sdp, &answer_sdp).await;
+    assert!(c.is_held() && !c.is_muted());
+    for n in 0..25 {
+        dc.mic.send(tone(n)).unwrap();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let levels: Vec<f64> = dd.speaker.try_iter().map(|f| rms(&f)).collect();
+    assert!(levels.iter().all(|&l| l < 500.0), "{levels:?}");
+    c.set_held(false);
+    hear_tone(&dc.mic, &dd.speaker).await;
 }
 
 #[tokio::test]
@@ -652,10 +705,26 @@ async fn the_receive_loop_demultiplexes_stun_dtls_rtcp_and_rtp() {
         .unwrap();
     assert_eq!(path, Some(other.local_addr().unwrap()));
 
-    // DTLS records go to the handshake.
+    // DTLS from an address ICE never checked is dropped...
+    let stranger = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    stranger
+        .send_to(&[21, 254, 253, 9, 9], rx.to)
+        .await
+        .unwrap();
+    // ...while DTLS records on a checked path go to the handshake (the
+    // peer's own address, and the other path that answered).
     rx.send(&[22, 254, 253, 0, 1]).await;
     let rec = poll(&rx.dtls_rx).await;
     assert_eq!(rec, vec![22, 254, 253, 0, 1]);
+    other.send_to(&[22, 254, 253, 0, 2], rx.to).await.unwrap();
+    let rec = poll(&rx.dtls_rx).await;
+    assert_eq!(rec, vec![22, 254, 253, 0, 2]);
+    stranger
+        .send_to(&[21, 254, 253, 9, 9], rx.to)
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(rx.dtls_rx.try_recv().is_err(), "off-path DTLS was dropped");
 
     // A receiver report on our audio: the loss and jitter the peer saw.
     let rr = receiver_report(PEER_SSRC, OUR_AUDIO, 64, 3, 80);

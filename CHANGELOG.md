@@ -45,6 +45,23 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   it), release builds restore no CI caches, and the AUR key is only in the
   step that pushes. `install-hfp-calls.sh` writes its system D-Bus policy
   straight into a root-owned file.
+- Q25 low findings, second batch (TASK-0571): signing out of the first
+  account removes its queued messages, drafts and answered chat requests
+  (`teams-cli logout` removes them and the kept timelines too); Allow on
+  a screen control request grants control only to the person the alert
+  named; a call asked to start muted or held is so from its first frame;
+  DTLS is taken only from addresses ICE checked, at version 1.2 or later,
+  and TURN answers only from the relay's address and signed with your
+  credentials; tokens stay on the services they're for across redirects,
+  service addresses from the account and the OneDrive zip service are
+  checked, and pre-authorised downloads never fall back to plain http;
+  message HTML nests to a bounded depth and line heights follow only
+  formatting; card pictures decide on SVG at the address they came from;
+  app icons reach the window only from https; the video background player
+  refuses formats it can't crop exactly; logs hide HLS keys, PKCE
+  verifiers, device codes and Wi-Fi names; and caches of the account
+  (picture cookie, licence, chat sync, app entitlements) are cleared with
+  the sign-in.
 - Reproducible builds (TASK-0527): the Ubuntu .debs, the AppImage and the
   tarball build bit-for-bit the same from the same source, wherever and
   whenever they're built (`SOURCE_DATE_EPOCH` from the tagged commit, no

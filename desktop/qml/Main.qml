@@ -2194,8 +2194,8 @@ Window {
         else if (cmd === "stopshare") { if (backend.callSharing) backend.toggleShare() }
         else if (cmd === "request") callWindow.screenControl("request", "")
         else if (cmd === "release") callWindow.screenControl("release", "")
-        else if (cmd === "acceptcontrol") callWindow.screenControl("accept", "")
-        else if (cmd === "deny") callWindow.screenControl("deny", "")
+        else if (cmd === "acceptcontrol") callWindow.screenControl("accept", callWindow.controlAlert && callWindow.controlAlert.mri || "")
+        else if (cmd === "deny") callWindow.screenControl("deny", callWindow.controlAlert && callWindow.controlAlert.mri || "")
         else if (cmd === "give") callWindow.screenControl("give", arg)
         else if (cmd === "takeback") callWindow.screenControl("takeBack", "")
         else if (cmd === "shot") callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + arg + ".png")))

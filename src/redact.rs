@@ -71,12 +71,24 @@ const SECRET_KEYS: &[&str] = &[
     "otc",
     "credential",
     "credentials",
+    // OAuth's device flow: the device code polls for the tokens, the
+    // user code signs the device in.
+    "devicecode",
+    "usercode",
+    // An HLS key as OST names it (live_stream::Stream).
+    "decryptionkeyvalue",
 ];
+
+/// Keys whose whole value goes, however short its strings: an HLS stream's
+/// `decryptionKey` (`{"id", "value"}`, the key is 24 characters).
+const SECRET_OBJECT_KEYS: &[&str] = &["decryptionkey"];
 
 fn is_secret_key(n: &str) -> bool {
     n.ends_with("token")
         || n.ends_with("secret")
         || n.ends_with("password")
+        // PKCE's code_verifier.
+        || n.ends_with("verifier")
         || SECRET_KEYS.contains(&n)
 }
 
@@ -117,7 +129,9 @@ fn redact_value(v: &mut Value, level: Level) -> bool {
             let mut changed = false;
             for (k, val) in map.iter_mut() {
                 let n = norm(k);
-                if is_secret_key(&n) {
+                if SECRET_OBJECT_KEYS.contains(&n.as_str()) {
+                    changed |= strings_to(val, REDACTED);
+                } else if is_secret_key(&n) {
                     changed |= redact_secret(val, level);
                 } else if n == "code" {
                     // An OAuth code, not an error code ("Forbidden",
@@ -275,7 +289,7 @@ fn secret_patterns() -> &'static [(Regex, &'static str)] {
         // `proofToken`, `code_verifier`) and the OAuth device and user codes.
         const PARAMS: &str = "[a-z0-9_]*token|[a-z0-9_]*secret|[a-z0-9_]*verifier|device_?code|user_?code|code|client_?assertion|assertion|password|passwd|pwd|passcode|sig|signature|tempauth|key|api_?key|auth_?key|otc";
         // JSON keys that carry one (any `…token`, `…secret`, `…password`).
-        const KEYS: &str = "[a-z0-9_.-]*token|[a-z0-9_.-]*secret|[a-z0-9_.-]*password|passwd|pwd|passcode|meeting_?passcode|authorization|proxy-authorization|cookie|set-cookie|assertion|client_?assertion|sig|signature|tempauth|api_?key|auth_?key|access_?key|otc|credentials?";
+        const KEYS: &str = "[a-z0-9_.-]*token|[a-z0-9_.-]*secret|[a-z0-9_.-]*password|[a-z0-9_.-]*verifier|device_?code|user_?code|passwd|pwd|passcode|meeting_?passcode|authorization|proxy-authorization|cookie|set-cookie|assertion|client_?assertion|sig|signature|tempauth|api_?key|auth_?key|access_?key|otc|credentials?";
         compile(vec![
             // Headers and their values, to the end of the value: a quoted
             // value to its closing quote (escaped quotes inside it, anything stuck
@@ -307,6 +321,19 @@ fn secret_patterns() -> &'static [(Regex, &'static str)] {
             (
                 format!(r#"(?i)\\"({KEYS})\\"(\s*:\s*)\\"(?:[^"\\]|\\[^"])*\\""#),
                 r#"\"$1\"$2\"<redacted>\""#,
+            ),
+            // An HLS stream's key, in a body cut short (`"decryptionKey":
+            // {"id": …, "value": "…"}`), and the parsed stream's Debug
+            // form (`decryption_key_value: "…"`).
+            (
+                r#"(?i)("decryption_?key"\s*:\s*\{[^{}]*?"value"\s*:\s*)"(?:[^"\\]|\\.)*"?"#.into(),
+                "$1\"<redacted>\"",
+            ),
+            // Rust Debug fields that hold a credential the patterns above
+            // don't name.
+            (
+                r#"(?i)\b(decryption_key_value|code_verifier|device_code|user_code)(\s*:\s*)"(?:[^"\\]|\\.)*""#.into(),
+                "$1$2\"<redacted>\"",
             ),
             // An OAuth code; an error code ("Forbidden") stays.
             (
@@ -539,6 +566,40 @@ mod tests {
                 && out.contains("\"tokenType\":\"Bearer\"")
         );
         assert!(out.starts_with("INFO reply {"));
+    }
+
+    /// An HLS stream's decryption key, PKCE's code_verifier and the device
+    /// flow's codes go in JSON (whole or cut short), form bodies and Debug
+    /// output; the key's neighbours stay.
+    #[test]
+    fn hls_keys_verifiers_and_device_codes_go() {
+        for line in [
+            r#"INFO stream {"url":"https://x.example/a.m3u8","decryptionKey":{"id":"k1","value":"SECRETshortKEY+24chars=="}}"#,
+            r#"INFO cut {"url":"https://x.example/a.m3u8","decryptionKey":{"id":"k1","value":"SECRETshortKEY"#,
+            r#"INFO cut {"decryptionKey": {"id": "k1", "value": "SECRETa"}, "more": "#,
+            r#"DEBUG Stream { url: "https://x.example/a.m3u8", decryption_key_id: "k1", decryption_key_value: "SECRETa" }"#,
+            r#"INFO {"decryption_key_value":"SECRETa"}"#,
+            r#"INFO body {"code_verifier":"SECRETa","codeVerifier":"SECRETb","device_code":"SECRETc","deviceCode":"SECRETd","user_code":"SECRETe"}"#,
+            r#"INFO cut {"code_verifier":"SECRETa","device_code":"SECRETc","x":"#,
+            "POST body grant_type=urn:ietf:params:oauth:grant-type:device_code&device_code=SECRETa&client_id=abc",
+            "POST body code=abc&code_verifier=SECRETa&redirect_uri=https://x.example/",
+            r#"DEBUG Pkce { code_verifier: "SECRETa", device_code: "SECRETb", user_code: "SECRETc" }"#,
+        ] {
+            let out = gone(line, Level::Secrets, &["SECRET"]);
+            assert!(out.contains("<redacted>"), "{out}");
+        }
+        let out = gone(
+            r#"INFO stream {"url":"https://x.example/a.m3u8","decryptionKey":{"id":"k1","value":"SECRETa"}}"#,
+            Level::Secrets,
+            &["SECRET"],
+        );
+        assert!(out.contains("https://x.example/a.m3u8"), "{out}");
+        let out = gone(
+            "POST body code=abc&code_verifier=SECRETa&client_id=abc",
+            Level::Secrets,
+            &["SECRET"],
+        );
+        assert!(out.contains("client_id=abc"), "{out}");
     }
 
     /// Quoted header values go whole (review H13.1: the value used to end

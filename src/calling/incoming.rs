@@ -595,12 +595,18 @@ fn apply_reanswer(
         Ok(s) => s,
         Err(e) => return Applied::Done(Err(e)),
     };
-    let Some((local, parsed, map)) = moved else {
+    let Some((mut local, parsed, map)) = moved else {
         if let (Some(s), Some(t)) = (session.as_ref(), &offered_type) {
             s.set_offer_content_type(t);
         }
         return Applied::Done(Ok(session.as_ref().is_some_and(|s| s.is_held_by_peer())));
     };
+    // The new session starts as the old one is (muted, held): no frame of
+    // the microphone goes out before it takes over (and is set again then).
+    if let Some(s) = session.as_ref() {
+        local.start_muted = s.is_muted();
+        local.start_held = s.is_held();
+    }
     Applied::Then(Op::new(
         async move {
             webrtc_audio::WebRtcAudioSession::start(local, parsed)
@@ -2536,6 +2542,8 @@ async fn answer_webrtc(
     // ICE and DTLS run while we accept: the caller starts its checks once
     // the call is accepted.
     // Aborted (its ICE and DTLS with it) if the accept below fails.
+    // Answered muted: muted from the first frame.
+    local.start_muted = !microphone_on;
     let media = AbortOnDrop::spawn(webrtc_audio::WebRtcAudioSession::start(local, offer));
     let (leg, keep_alive) = accept_with_keep_alive(
         http,
@@ -2651,6 +2659,8 @@ async fn answer_meeting_offer(
     }
     .context("Media answer failed")?;
     let camera_on = local.camera_on;
+    // Answered muted: muted from the first frame.
+    local.start_muted = !microphone_on;
     let media = AbortOnDrop::spawn(webrtc_audio::WebRtcAudioSession::start(local, parsed));
     let (leg, keep_alive) = accept_with_keep_alive(
         http,

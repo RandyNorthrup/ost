@@ -559,6 +559,18 @@ async fn fetch(
     upstream: &str,
     prefix: &str,
 ) -> anyhow::Result<(String, Vec<u8>)> {
+    fetch_as(state, upstream, prefix, true).await
+}
+
+/// [`fetch`]; with `playlists` false, a playlist's bytes come back as they
+/// are (a segment's first bytes, sniffed for its type): one level of
+/// fetching inside another at most, whatever the playlist names.
+async fn fetch_as(
+    state: &ProxyState,
+    upstream: &str,
+    prefix: &str,
+    playlists: bool,
+) -> anyhow::Result<(String, Vec<u8>)> {
     anyhow::ensure!(
         url::Url::parse(upstream).is_ok_and(|u| upstream_allowed(&u)),
         "Not a public https address"
@@ -590,12 +602,13 @@ async fn fetch(
         .unwrap_or("application/octet-stream")
         .to_string();
     let body = crate::net::read_capped(r, MAX_UPSTREAM_BYTES).await?;
-    let is_playlist = ctype.contains("mpegurl")
-        || upstream
-            .split('?')
-            .next()
-            .is_some_and(|p| p.ends_with(".m3u8"))
-        || body.starts_with(b"#EXTM3U");
+    let is_playlist = playlists
+        && (ctype.contains("mpegurl")
+            || upstream
+                .split('?')
+                .next()
+                .is_some_and(|p| p.ends_with(".m3u8"))
+            || body.starts_with(b"#EXTM3U"));
     if is_playlist {
         let base = url::Url::parse(upstream)?;
         let mut text = String::from_utf8_lossy(&body).to_string();
@@ -667,7 +680,7 @@ async fn fetch(
             && let Ok(abs) = base.join(first)
             && !MEDIA_EXTENSIONS.contains(&extension_of(abs.as_str()))
         {
-            let head = Box::pin(fetch(state, abs.as_str(), prefix))
+            let head = Box::pin(fetch_as(state, abs.as_str(), prefix, false))
                 .await
                 .map(|(_, b)| b)
                 .unwrap_or_default();

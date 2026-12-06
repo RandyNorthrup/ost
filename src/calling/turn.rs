@@ -359,7 +359,7 @@ impl TurnClient {
             .await
             .context("TURN allocate send")?;
 
-        let resp1 = self.recv_turn_response(&txn1).await;
+        let resp1 = self.recv_turn_response(&txn1, None).await;
         match resp1 {
             Ok(TurnResponse::Error {
                 code: 401,
@@ -372,16 +372,11 @@ impl TurnClient {
                 self.nonce = nonce;
                 tracing::debug!("TURN 401 received, realm={:?}", self.realm);
             }
-            Ok(TurnResponse::AllocateSuccess {
-                relay_addr,
-                lifetime,
-                ..
-            }) => {
-                // Server accepted without auth (unlikely but handle it)
-                self.relay_addr = Some(relay_addr);
-                self.lifetime = lifetime;
-                tracing::info!("TURN allocated (no auth): {}", relay_addr);
-                return Ok(relay_addr);
+            Ok(TurnResponse::AllocateSuccess { .. }) => {
+                // Teams' relays always ask for credentials first; an
+                // allocation nobody signed could come from anyone on the
+                // path, so it isn't used.
+                bail!("TURN allocate answered without authentication: not used");
             }
             Ok(TurnResponse::Error { code, reason, .. }) => {
                 bail!("TURN allocate rejected: {} {}", code, reason);
@@ -408,7 +403,7 @@ impl TurnClient {
             .await
             .context("TURN allocate send (auth)")?;
 
-        match self.recv_turn_response(&txn2).await? {
+        match self.recv_turn_response(&txn2, Some(&key[..])).await? {
             TurnResponse::AllocateSuccess {
                 relay_addr,
                 mapped_addr,
@@ -457,7 +452,7 @@ impl TurnClient {
 
         self.socket.send_to(&buf, self.server_addr).await?;
 
-        match self.recv_turn_response(&txn).await? {
+        match self.recv_turn_response(&txn, Some(&key[..])).await? {
             TurnResponse::Success => {
                 tracing::debug!("TURN permission created for {}", peer_addr);
                 Ok(())
@@ -519,7 +514,7 @@ impl TurnClient {
 
         self.socket.send_to(&buf, self.server_addr).await?;
 
-        match self.recv_turn_response(&txn).await? {
+        match self.recv_turn_response(&txn, Some(&key[..])).await? {
             TurnResponse::Success => {
                 tracing::debug!("TURN channel {} bound to {}", channel, peer_addr);
                 Ok(())
@@ -538,7 +533,12 @@ impl TurnClient {
     pub async fn recv_data(&self, timeout: Duration) -> Result<Option<(SocketAddr, Vec<u8>)>> {
         let mut buf = [0u8; 4096];
         match tokio::time::timeout(timeout, self.socket.recv_from(&mut buf)).await {
-            Ok(Ok((len, _from))) => {
+            Ok(Ok((len, from))) => {
+                // Only the server relays (anyone else's datagram is not
+                // the peer's).
+                if from != self.server_addr {
+                    return Ok(None);
+                }
                 let data = &buf[..len];
 
                 // Check for ChannelData (first two bits are not 00)
@@ -580,8 +580,16 @@ impl TurnClient {
         ))
     }
 
-    /// Receive a TURN response matching the given transaction ID.
-    async fn recv_turn_response(&self, expected_txn: &[u8; 12]) -> Result<TurnResponse> {
+    /// Receive a TURN response matching the given transaction ID, from
+    /// the server's address. With `key` (an authenticated request), a
+    /// success counts only with a MESSAGE-INTEGRITY made with it; others
+    /// are ignored as if they never came. (An error answer only fails the
+    /// request, and the 401 and 438 that ask for credentials carry none.)
+    async fn recv_turn_response(
+        &self,
+        expected_txn: &[u8; 12],
+        key: Option<&[u8]>,
+    ) -> Result<TurnResponse> {
         let mut buf = [0u8; 2048];
         let deadline = tokio::time::Instant::now() + ALLOCATE_TIMEOUT;
 
@@ -611,6 +619,10 @@ impl TurnClient {
                     }
 
                     let msg_type = u16::from_be_bytes([data[0], data[1]]);
+                    if !response_signed(data, msg_type, key) {
+                        tracing::debug!("TURN: a response not signed with our key: ignored");
+                        continue;
+                    }
                     return parse_turn_response(data, msg_type);
                 }
                 Ok(Err(e)) => {
@@ -621,6 +633,18 @@ impl TurnClient {
                 }
             }
         }
+    }
+}
+
+/// Whether a response to a request made with `key` may be used: an error
+/// always (it only fails the request), a success only when its
+/// MESSAGE-INTEGRITY was made with `key`. Without a key (the first,
+/// unauthenticated Allocate) nothing can be checked.
+fn response_signed(data: &[u8], msg_type: u16, key: Option<&[u8]>) -> bool {
+    let error = (msg_type & 0x0110) == 0x0110;
+    match key {
+        Some(key) if !error => ice::verify_message_integrity(data, key),
+        _ => true,
     }
 }
 
@@ -1055,6 +1079,104 @@ mod tests {
         let v4: SocketAddr = "192.0.2.1:3478".parse().unwrap();
         assert_eq!(unspecified_for(v6), "[::]:0".parse().unwrap());
         assert_eq!(unspecified_for(v4), "0.0.0.0:0".parse().unwrap());
+    }
+
+    /// A STUN message from `buf` with its length set (unsigned).
+    fn sealed(mut buf: Vec<u8>) -> Vec<u8> {
+        let len = (buf.len() - STUN_HEADER_SIZE) as u16;
+        buf[2..4].copy_from_slice(&len.to_be_bytes());
+        buf
+    }
+
+    /// An Allocate is taken only from the server's address and, once
+    /// credentials are used, only when signed with them; an allocation
+    /// granted without credentials isn't used, and relayed data from
+    /// another address isn't the peer's.
+    #[tokio::test]
+    async fn turn_answers_count_only_from_the_server_and_signed() {
+        let server = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let stranger = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let ts = TurnServer {
+            host: "127.0.0.1".into(),
+            port: server.local_addr().unwrap().port(),
+            transport: TurnTransport::Udp,
+        };
+        let key = compute_long_term_key("user", "realm", "pass");
+        let wrong = compute_long_term_key("user", "realm", "other");
+        let relay = |n: u8| -> SocketAddr { format!("192.0.2.{n}:50000").parse().unwrap() };
+        let allocated = |txn: &[u8; 12], at: SocketAddr| {
+            let mut b = build_stun_header(ALLOCATE_RESPONSE, txn);
+            append_attr(
+                &mut b,
+                ATTR_XOR_RELAYED_ADDRESS,
+                &encode_xor_address(at, txn),
+            );
+            b
+        };
+        let mut client = TurnClient::new(&ts, "user", "pass").await.unwrap();
+        let srv = tokio::spawn(async move {
+            let mut buf = [0u8; 2048];
+            // The first Allocate: 401 with realm and nonce.
+            let (_, from) = server.recv_from(&mut buf).await.unwrap();
+            let txn: [u8; 12] = buf[8..20].try_into().unwrap();
+            let mut e = build_stun_header(ALLOCATE_ERROR_RESPONSE, &txn);
+            append_attr(&mut e, ATTR_ERROR_CODE, &[0, 0, 4, 1]);
+            append_attr(&mut e, ATTR_REALM, b"realm");
+            append_attr(&mut e, ATTR_NONCE, b"nonce");
+            server.send_to(&sealed(e), from).await.unwrap();
+            // The signed one.
+            let (n, from) = server.recv_from(&mut buf).await.unwrap();
+            assert!(ice::verify_message_integrity(&buf[..n], &key));
+            let txn: [u8; 12] = buf[8..20].try_into().unwrap();
+            // Signed, from elsewhere: ignored.
+            let signed = add_message_integrity_and_fingerprint(allocated(&txn, relay(1)), &key);
+            stranger.send_to(&signed, from).await.unwrap();
+            // From the server, unsigned or signed with another key: ignored.
+            server
+                .send_to(&sealed(allocated(&txn, relay(2))), from)
+                .await
+                .unwrap();
+            let forged = add_message_integrity_and_fingerprint(allocated(&txn, relay(3)), &wrong);
+            server.send_to(&forged, from).await.unwrap();
+            // From the server, signed: taken.
+            let good = add_message_integrity_and_fingerprint(allocated(&txn, relay(4)), &key);
+            server.send_to(&good, from).await.unwrap();
+            // Relayed data: only the server's counts.
+            let mut data = vec![0x40, 0x00, 0x00, 0x03, 1, 2, 3, 0];
+            stranger.send_to(&data, from).await.unwrap();
+            data[4] = 9;
+            server.send_to(&data, from).await.unwrap();
+            (server, stranger)
+        });
+        assert_eq!(client.allocate().await.unwrap(), relay(4));
+        let mut got = Vec::new();
+        for _ in 0..4 {
+            if let Some(d) = client.recv_data(Duration::from_millis(500)).await.unwrap() {
+                got.push(d.1);
+                break;
+            }
+        }
+        assert_eq!(got, vec![vec![9, 2, 3]]);
+        let (server, _stranger) = srv.await.unwrap();
+
+        // A server that allocates without asking for credentials isn't
+        // used.
+        let mut client = TurnClient::new(&ts, "user", "pass").await.unwrap();
+        let srv = tokio::spawn(async move {
+            let mut buf = [0u8; 2048];
+            let (_, from) = server.recv_from(&mut buf).await.unwrap();
+            let txn: [u8; 12] = buf[8..20].try_into().unwrap();
+            server
+                .send_to(&sealed(allocated(&txn, relay(5))), from)
+                .await
+                .unwrap();
+        });
+        let err = client.allocate().await.unwrap_err();
+        assert!(
+            format!("{err:#}").contains("without authentication"),
+            "{err:#}"
+        );
+        srv.await.unwrap();
     }
 
     #[tokio::test]

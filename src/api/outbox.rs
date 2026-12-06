@@ -999,6 +999,15 @@ impl Outbox {
         self.save_and_notify();
     }
 
+    /// Signing out: every message goes, queued, failed or sent, from
+    /// memory and from the file, so nothing of this account is shown or
+    /// sent again under the next one. A run already posting finds its
+    /// message gone and stops (the account's tokens went first).
+    pub fn clear(&self) {
+        self.entries.lock().unwrap().clear();
+        self.save_and_notify();
+    }
+
     /// The server copies of these messages are in the timeline: drop them.
     pub fn arrived(&self, cmids: &[String]) {
         if cmids.is_empty() {
@@ -1721,6 +1730,29 @@ mod tests {
             std::fs::read(&aside).unwrap(),
             b"[{\"conversation_id\":\"19:a"
         );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Signing out empties the queue in memory and on disk: a replay
+    /// then has nothing to send, and the file reopens empty.
+    #[test]
+    fn clear_forgets_every_message() {
+        let dir = scratch("clear");
+        let path = dir.join("outbox.json");
+        let ob = Outbox::open(Some(path.clone()));
+        ob.entries.lock().unwrap().push(queued("19:a", "1"));
+        let mut failed = queued("19:b", "2");
+        failed.state = SendState::Error;
+        failed.queued = false;
+        ob.entries.lock().unwrap().push(failed);
+        ob.save_and_notify();
+        let reopened = Outbox::open(Some(path.clone()));
+        assert_eq!(reopened.entries.lock().unwrap().len(), 2);
+        ob.clear();
+        assert!(ob.for_conversation("19:a").is_empty());
+        assert!(ob.for_conversation("19:b").is_empty());
+        let reopened = Outbox::open(Some(path.clone()));
+        assert!(reopened.entries.lock().unwrap().is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

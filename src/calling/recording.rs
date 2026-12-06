@@ -195,6 +195,9 @@ async fn start_transcription_at(
     recorder_base: &str,
 ) -> Result<()> {
     let url = format!("{}/v2/oncommand/{}", recorder_base, params.conversation_id);
+    // (It carries the recorder token and our Skype token: Teams' services
+    // only, as defence in depth; the base is fixed above.)
+    crate::auth::token_hosts::ensure(&url, crate::auth::token_hosts::Audience::Teams)?;
 
     let payload = serde_json::json!({
         "timestamp": crate::clock::now_iso_ms(),
@@ -241,6 +244,9 @@ async fn start_recording_at(
     recorder_base: &str,
 ) -> Result<()> {
     let url = format!("{}/v2/oncommand/{}", recorder_base, params.conversation_id);
+    // (It carries the recorder token and our Skype token: Teams' services
+    // only, as defence in depth; the base is fixed above.)
+    crate::auth::token_hosts::ensure(&url, crate::auth::token_hosts::Audience::Teams)?;
 
     let correlation_id = uuid::Uuid::new_v4().to_string();
     let now = jiff::Timestamp::now();
@@ -476,6 +482,9 @@ pub async fn stop_call_recording(http: &reqwest::Client, session: &RecordingSess
         "{}/v2/oncommand/{}",
         session.recorder_base, session.conversation_id
     );
+    // (It carries the recorder token and our Skype token: Teams' services
+    // only, as defence in depth; the base is fixed above.)
+    crate::auth::token_hosts::ensure(&url, crate::auth::token_hosts::Audience::Teams)?;
 
     // Stop recording first
     let payload = serde_json::json!({
