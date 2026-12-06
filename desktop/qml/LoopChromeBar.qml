@@ -120,7 +120,10 @@ Item {
                 Image {
                     anchors.fill: parent; fillMode: Image.PreserveAspectFit; sourceSize: Qt.size(40, 40)
                     visible: appIcon.shown === "url"
-                    source: root.iconUrl
+                    // Fetched by the engine (https, public hosts, size
+                    // capped, SVG only from Microsoft's static content),
+                    // never loaded from the component's address directly.
+                    source: { backend.emoticonsVersion; return root.iconUrl ? backend.cardImage(root.iconUrl) : "" }
                     onStatusChanged: if (status === Image.Error && root.iconUrl) { console.info("LOOPCHROME icon didn't load"); appIcon.loadFailed = true }
                 }
                 Image {

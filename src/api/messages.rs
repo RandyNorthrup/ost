@@ -4892,9 +4892,19 @@ pub fn is_ams_url(url: &str) -> bool {
 }
 
 /// Download an inline image (AMS object view).
+/// The most an inline picture may weigh (a full-size photo is well under).
+pub const INLINE_IMAGE_MAX_BYTES: usize = 64 * 1024 * 1024;
+
+/// (Up to [`INLINE_IMAGE_MAX_BYTES`], and only a raster picture: the
+/// sender chose the object, and QML shows the file with Qt's loaders.)
 pub async fn fetch_image(client: &TeamsClient, url: &str) -> Result<Vec<u8>> {
     anyhow::ensure!(is_ams_url(url), "Not a Teams media URL");
-    client.ams_get(url).await
+    let bytes = client.ams_get_capped(url, INLINE_IMAGE_MAX_BYTES).await?;
+    anyhow::ensure!(
+        super::emoticons::is_raster(&bytes),
+        "Not a picture OST shows inline"
+    );
+    Ok(bytes)
 }
 
 fn safe_url(u: &str) -> bool {

@@ -416,6 +416,13 @@ fn raster_kind(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
+/// Whether bytes are a picture in one of the raster formats OST shows
+/// (PNG, JPEG, GIF, WebP, BMP): never an SVG or another document Qt's
+/// loaders would parse.
+pub fn is_raster(bytes: &[u8]) -> bool {
+    raster_kind(bytes).is_some()
+}
+
 /// Every extension [`raster_kind`] gives, plus `svg` for icons that may be.
 const CACHED_EXTS: &[&str] = &["png", "jpg", "gif", "webp", "bmp", "svg"];
 
