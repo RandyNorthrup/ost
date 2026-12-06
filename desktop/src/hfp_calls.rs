@@ -386,14 +386,17 @@ impl Call {
         self.direction
     }
     /// The caller's name, for the gateway only (other local users can read
-    /// properties under ModemManager's name on the system bus).
+    /// properties under ModemManager's name on the system bus). Read with
+    /// no message (zbus announcing a new call to everyone in
+    /// InterfacesAdded, from the ObjectManager's path), it is empty: the
+    /// gateway reads it with GetAll after CallAdded.
     #[zbus(property)]
     async fn number(
         &self,
         #[zbus(connection)] conn: &zbus::Connection,
         #[zbus(header)] hdr: Option<Header<'_>>,
     ) -> String {
-        if hdr.is_some() && !from_gateway(conn, hdr.as_ref()).await {
+        if !from_gateway(conn, hdr.as_ref()).await {
             return String::new();
         }
         self.number.clone()

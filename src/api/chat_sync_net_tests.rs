@@ -53,6 +53,22 @@ fn community(id: &str, name: &str, last: &str) -> serde_json::Value {
            "picture": "https://www.yammer.com/mugshot/images/48x48/x.png"})
 }
 
+/// Signing out or in forgets the sync state (its chats, members and delta
+/// token are the account's).
+#[tokio::test]
+async fn the_sync_state_goes_with_the_sign_in() {
+    let _turn = turn().await;
+    with_state(|s| {
+        s.token = Some("t".into());
+        s.members
+            .insert("19:a@thread.v2".into(), vec!["8:orgid:x".into()]);
+    });
+    forget();
+    assert!(STATE.lock().unwrap_or_else(|e| e.into_inner()).is_none());
+    assert_eq!(with_state(|s| s.token.clone()), None);
+    assert!(with_state(|s| s.members.is_empty()));
+}
+
 #[tokio::test]
 async fn a_clean_sync_then_a_delta_with_its_token() {
     let _turn = turn().await;

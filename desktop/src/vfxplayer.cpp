@@ -125,6 +125,33 @@ extern "C" double ost_vfx_player_fps(void *player) noexcept
     }
 }
 
+namespace {
+
+// Whether the crop below can move each plane's pointer to the crop's
+// corner exactly. Bitstream formats (a 1-bit PNG's monochrome pixels) pack
+// eight pixels to a byte, and packed formats whose chroma covers more than
+// two pixels (UYYVYY411: four pixels in six bytes) have no whole number of
+// bytes per pixel: the crop steps whole bytes per pixel and would read
+// past the row, so they're not played. Neither are hardware frames (no
+// pixels in memory) or chroma subsampled past 4:1:0.
+bool croppable(const AVPixFmtDescriptor *d)
+{
+    return d && !(d->flags & (AV_PIX_FMT_FLAG_BITSTREAM | AV_PIX_FMT_FLAG_HWACCEL)) &&
+           !(!(d->flags & AV_PIX_FMT_FLAG_PLANAR) && d->log2_chroma_w > 1) && d->log2_chroma_w <= 2 &&
+           d->log2_chroma_h <= 2;
+}
+
+} // namespace
+
+// Tests: whether frames of the FFmpeg pixel format `name` would be played.
+extern "C" bool ost_vfx_player_plays_format(const char *name) noexcept
+{
+    if (!name)
+        return false;
+    AVPixelFormat fmt = av_get_pix_fmt(name);
+    return fmt != AV_PIX_FMT_NONE && croppable(av_pix_fmt_desc_get(fmt));
+}
+
 // The next frame, scaled to cover the size and written to `out` as I420
 // (width x height x 3/2 bytes). Returns false when nothing could be read.
 extern "C" bool ost_vfx_player_next(void *player, unsigned char *out) noexcept
@@ -133,23 +160,28 @@ extern "C" bool ost_vfx_player_next(void *player, unsigned char *out) noexcept
     if (!p || !out || !decode(p))
         return false;
     AVFrame *f = p->frame;
-    // Bitstream formats (a 1-bit PNG's monochrome pixels) pack eight
-    // pixels to a byte: the crop below steps whole bytes per pixel and
-    // would read past the picture, so they're not played.
     const AVPixFmtDescriptor *d = av_pix_fmt_desc_get((AVPixelFormat)f->format);
-    if (!d || (d->flags & AV_PIX_FMT_FLAG_BITSTREAM) || f->width < 2 || f->height < 2) {
+    if (!croppable(d) || f->width < 2 || f->height < 2) {
         av_frame_unref(f);
         return false;
     }
-    // The part of the picture with the frame's shape, centred.
+    // The part of the picture with the frame's shape, centred, on whole
+    // chroma samples (and even, for the I420 it becomes): each plane's
+    // corner below is then exact.
+    const int ax = ~((1 << (d->log2_chroma_w > 1 ? d->log2_chroma_w : 1)) - 1);
+    const int ay = ~((1 << (d->log2_chroma_h > 1 ? d->log2_chroma_h : 1)) - 1);
     int cw = f->width, ch = f->height;
     if ((long long)cw * p->h > (long long)ch * p->w)
         cw = (int)((long long)ch * p->w / p->h);
     else
         ch = (int)((long long)cw * p->h / p->w);
-    cw &= ~1;
-    ch &= ~1;
-    int cx = ((f->width - cw) / 2) & ~1, cy = ((f->height - ch) / 2) & ~1;
+    cw &= ax;
+    ch &= ay;
+    if (cw <= 0 || ch <= 0) {
+        av_frame_unref(f);
+        return false;
+    }
+    int cx = ((f->width - cw) / 2) & ax, cy = ((f->height - ch) / 2) & ay;
     if (!p->sws || p->sw != cw || p->sh != ch || p->sfmt != f->format) {
         sws_freeContext(p->sws);
         p->sws = sws_getContext(cw, ch, (AVPixelFormat)f->format, p->w, p->h, AV_PIX_FMT_YUV420P, SWS_BICUBIC, nullptr,
@@ -157,8 +189,10 @@ extern "C" bool ost_vfx_player_next(void *player, unsigned char *out) noexcept
         p->sw = cw;
         p->sh = ch;
         p->sfmt = f->format;
-        if (!p->sws)
+        if (!p->sws) {
+            av_frame_unref(f);
             return false;
+        }
     }
     // The crop: each plane's pointer moved to the crop's corner.
     const uint8_t *src[4] = {nullptr, nullptr, nullptr, nullptr};

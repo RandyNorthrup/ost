@@ -1018,6 +1018,110 @@ fn state_files_are_per_profile() {
     );
 }
 
+/// A file QML names is taken from OST's own folder only as the file
+/// system resolves it: `..` and links out of the folder don't pass.
+#[cfg(unix)]
+#[test]
+fn files_inside_a_folder_are_resolved_not_read_as_text() {
+    let root = std::env::temp_dir().join(format!("ost-file-inside-{}", std::process::id()));
+    let (dir, outside) = (root.join("ost/recordings"), root.join("secret.txt"));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(&outside, b"s").unwrap();
+    std::fs::write(dir.join("clip.mp4"), b"v").unwrap();
+    std::os::unix::fs::symlink(&outside, dir.join("link.mp4")).unwrap();
+    let inside = |p: &std::path::Path| file_inside(&p.display().to_string(), Some(dir.clone()));
+    let real = std::fs::canonicalize(dir.join("clip.mp4")).unwrap();
+    assert_eq!(inside(&dir.join("clip.mp4")), Some(real.clone()));
+    assert_eq!(
+        file_inside(
+            &format!("file://{}", dir.join("clip.mp4").display()),
+            Some(dir.clone())
+        ),
+        Some(real)
+    );
+    // Out by `..` (lexically still "under" the folder), or by a link.
+    assert_eq!(inside(&dir.join("../../secret.txt")), None);
+    assert_eq!(inside(&dir.join("link.mp4")), None);
+    // Another folder that happens to end in ost/recordings.
+    let other = root.join("x/ost/recordings");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("clip.mp4"), b"v").unwrap();
+    assert_eq!(inside(&other.join("clip.mp4")), None);
+    // The folder itself, a missing file, relative paths, no folder.
+    assert_eq!(inside(&dir), None);
+    assert_eq!(inside(&dir.join("none.mp4")), None);
+    assert_eq!(file_inside("clip.mp4", Some(dir.clone())), None);
+    assert_eq!(
+        file_inside(&dir.join("clip.mp4").display().to_string(), None),
+        None
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// App catalog icons reach QML only as https addresses.
+#[test]
+fn catalog_icons_are_https_or_none() {
+    let cdn = "https://statics.teams.cdn.office.net/app/icon.png";
+    assert_eq!(https_icon(cdn), cdn);
+    assert_eq!(
+        https_icon("HTTPS://x.example/i.png"),
+        "HTTPS://x.example/i.png"
+    );
+    for bad in [
+        "file:///home/user/.ssh/id_rsa",
+        "http://x.example/i.png",
+        "qrc:/icons/app.svg",
+        "data:image/svg+xml,<svg/>",
+        "image://provider/x",
+        "https:",
+        "",
+    ] {
+        assert_eq!(https_icon(bad), "", "{bad}");
+    }
+}
+
+/// Signing out removes the first account's state files (outbox, drafts,
+/// answered requests) as removing an added profile does, and only its
+/// own: another profile's stay.
+#[test]
+fn sign_out_removes_only_this_profiles_state_files() {
+    let dir = std::env::temp_dir().join(format!("ost-state-files-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let names = [
+        "outbox.json",
+        "drafts.json",
+        "chat-requests.json",
+        "outbox-test2.json",
+        "drafts-test2.json",
+        "chat-requests-test2.json",
+        "desktop.json",
+    ];
+    for n in names {
+        std::fs::write(dir.join(n), b"[]").unwrap();
+    }
+    remove_state_files_in(&dir, None);
+    let mut left: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    left.sort();
+    assert_eq!(
+        left,
+        [
+            "chat-requests-test2.json",
+            "desktop.json",
+            "drafts-test2.json",
+            "outbox-test2.json"
+        ]
+    );
+    // Missing files are fine (a second sign-out, or nothing kept yet).
+    remove_state_files_in(&dir, None);
+    remove_state_files_in(&dir, Some("test2"));
+    let left = std::fs::read_dir(&dir).unwrap().count();
+    assert_eq!(left, 1);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// Embedded apps' permissions: with no policy, every app keeps its saved
 /// setting; Teams' core apps are told apart once their definitions said.
 #[test]

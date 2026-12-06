@@ -216,20 +216,40 @@ pub fn loop_clipboard_allowed(origin: &str) -> bool {
         && url::Url::parse(origin.trim()).is_ok_and(|u| u.port().is_none())
 }
 
-/// The redirect policy for HTTP clients whose requests carry tokens.
-/// reqwest drops `Authorization` and `Cookie` on a redirect to another
-/// host, but not Teams' own headers (`X-Skypetoken`, `Authentication`), so
-/// a redirect off Microsoft's services, or to plain http, is not followed.
+/// Whether a token client follows a redirect to `to` from `from`, in a
+/// chain that started at `first`. reqwest drops `Authorization` and
+/// `Cookie` on a redirect to another host, but not Teams' own headers
+/// (`X-Skypetoken`, `Authentication`), which only requests to Teams'
+/// services carry: a chain that started there moves to another host only
+/// when that host may have the Skype token too, or is SharePoint Online
+/// (file downloads); any other chain stays on Microsoft's services
+/// ([`redirect_allowed`]). Never to plain http.
+pub fn redirect_followed(first: &str, from: &str, to: &str) -> bool {
+    if !redirect_allowed(to) {
+        return false;
+    }
+    let same_host = https_host(from).is_some_and(|h| Some(h) == https_host(to));
+    same_host
+        || !allowed(first, Audience::Teams)
+        || allowed(to, Audience::Teams)
+        || sharepoint_origin(to).is_some()
+}
+
+/// The redirect policy for HTTP clients whose requests carry tokens:
+/// [`redirect_followed`].
 pub fn redirect_policy() -> reqwest::redirect::Policy {
     reqwest::redirect::Policy::custom(|attempt| {
+        let first = attempt.previous().first().map(url::Url::as_str);
+        let from = attempt.previous().last().map(url::Url::as_str);
+        let to = attempt.url().as_str();
         if attempt.previous().len() >= 10 {
             attempt.error("too many redirects")
-        } else if redirect_allowed(attempt.url().as_str()) {
+        } else if redirect_followed(first.unwrap_or(to), from.unwrap_or(to), to) {
             attempt.follow()
         } else {
             tracing::warn!(
                 host = attempt.url().host_str().unwrap_or_default(),
-                "not following a redirect off Microsoft's services"
+                "not following a redirect where the request's token may not go"
             );
             attempt.stop()
         }
@@ -319,18 +339,37 @@ pub fn transfer_client() -> reqwest::Client {
 /// the connect and read timeouts, with reqwest's usual redirects.
 pub fn plain_client() -> reqwest::Client {
     #[cfg(test)]
-    if let Some(c) = test_route::client(shared_builder().read_timeout(READ_TIMEOUT)) {
+    if let Some(c) = test_route::client(plain_builder()) {
         return c;
     }
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT
-        .get_or_init(|| {
-            shared_builder()
-                .read_timeout(READ_TIMEOUT)
-                .build()
-                .expect("the plain HTTP client")
-        })
+        .get_or_init(|| plain_builder().build().expect("the plain HTTP client"))
         .clone()
+}
+
+/// [`plain_client`]'s settings: up to ten redirects, never from https to
+/// plain http (a pre-authorised download address is its own credential).
+fn plain_builder() -> reqwest::ClientBuilder {
+    shared_builder()
+        .read_timeout(READ_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            let was_https = attempt.previous().iter().any(|u| u.scheme() == "https");
+            if attempt.previous().len() >= 10 {
+                attempt.error("too many redirects")
+            } else if !redirect_keeps_https(was_https, attempt.url().scheme()) {
+                tracing::warn!("not following a redirect from https to plain http");
+                attempt.stop()
+            } else {
+                attempt.follow()
+            }
+        }))
+}
+
+/// Whether a redirect to a `scheme` address may be followed: a chain that
+/// was https stays https.
+fn redirect_keeps_https(was_https: bool, scheme: &str) -> bool {
+    !was_https || scheme == "https"
 }
 
 /// Where a test sends this thread's requests ([`crate::test_support`]):
@@ -604,6 +643,68 @@ mod tests {
         assert!(!redirect_allowed("https://microsoft.evil.example/x"));
         assert!(!redirect_allowed("https://evilmicrosoft.com/x"));
         assert!(!redirect_allowed("https://10.0.0.1/x"));
+    }
+
+    #[test]
+    fn plain_downloads_never_fall_back_to_http() {
+        assert!(redirect_keeps_https(true, "https"));
+        assert!(!redirect_keeps_https(true, "http"));
+        assert!(redirect_keeps_https(false, "http"));
+        assert!(redirect_keeps_https(false, "https"));
+    }
+
+    /// A chain that started at Teams' services (whose requests may carry
+    /// the Skype token in headers reqwest keeps) leaves them only for
+    /// another Teams service or SharePoint's downloads; others keep to
+    /// Microsoft's services as before.
+    #[test]
+    fn teams_token_chains_stay_where_the_token_may_go() {
+        let teams = "https://teams.microsoft.com/api/mt/x";
+        let ams = "https://us-api.asm.skype.com/v1/objects/x";
+        // Same host, another Teams service, SharePoint: followed.
+        assert!(redirect_followed(
+            teams,
+            teams,
+            "https://teams.microsoft.com/api/mt/y"
+        ));
+        assert!(redirect_followed(teams, teams, ams));
+        assert!(redirect_followed(
+            ams,
+            ams,
+            "https://contoso-my.sharepoint.com/_layouts/15/download.aspx"
+        ));
+        // Other Microsoft hosts: not from a Teams chain.
+        for to in [
+            "https://login.microsoftonline.com/x",
+            "https://www.microsoft.com/x",
+            "https://outlook.office.com/x",
+            "https://onedrive.live.com/x",
+        ] {
+            assert!(!redirect_followed(teams, teams, to), "{to}");
+            assert!(!redirect_followed(teams, ams, to), "{to}");
+        }
+        // A chain that started at Graph (its bearer is dropped by reqwest
+        // on a host change) keeps to Microsoft's services as before.
+        let graph = "https://graph.microsoft.com/v1.0/me/drive/items/x/content";
+        assert!(redirect_followed(
+            graph,
+            graph,
+            "https://contoso-my.sharepoint.com/_layouts/15/download.aspx"
+        ));
+        assert!(redirect_followed(
+            graph,
+            graph,
+            "https://login.microsoftonline.com/x"
+        ));
+        // Never off Microsoft's services or to http, whoever started it.
+        for first in [teams, graph] {
+            assert!(!redirect_followed(first, first, "https://evil.example/x"));
+            assert!(!redirect_followed(
+                first,
+                first,
+                "http://teams.microsoft.com/x"
+            ));
+        }
     }
 
     #[test]

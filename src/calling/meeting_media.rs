@@ -232,7 +232,9 @@ pub enum ControlCommand {
     Viewing(Option<u32>),
     Request,
     CancelRequest,
-    Accept,
+    /// Accept the request of this data source (the one the alert showed):
+    /// nothing is granted if another's request is pending instead.
+    Accept(u32),
     Deny,
     Give(u32),
     /// Sharer: Take back. Viewer: Stop control.
@@ -856,7 +858,7 @@ async fn run(
                         }
                         ControlCommand::Request => control.request(now),
                         ControlCommand::CancelRequest => control.cancel_request(),
-                        ControlCommand::Accept => control.accept(now),
+                        ControlCommand::Accept(from) => control.accept(from, now),
                         ControlCommand::Deny => control.deny(),
                         ControlCommand::Give(to) => control.give(to, now),
                         ControlCommand::Terminate => control.terminate(now),
@@ -1361,7 +1363,7 @@ m=x-data 3478 RTP/SAVP 127 126\r\na=x-source-streamid:639\r\na=mid:12\r\n";
             control(e).is_some_and(|b| b["type"] == "request" && b["source"] == VIEWER)
         })
         .await;
-        sharer.screen_control(ControlCommand::Accept);
+        sharer.screen_control(ControlCommand::Accept(VIEWER));
         until(
             &links,
             &mut hub,

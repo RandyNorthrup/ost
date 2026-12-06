@@ -163,6 +163,16 @@ struct Cached {
 
 static TOKENS: Mutex<Option<HashMap<String, Cached>>> = Mutex::new(None);
 const RENEW_BEFORE: Duration = Duration::from_secs(300);
+/// The longest a token is kept, whatever lifetime came with it (Entra's
+/// last about an hour): a larger or nonsense `expires_in` neither keeps
+/// one for days nor overflows the clock.
+const MAX_KEEP: Duration = Duration::from_secs(24 * 3600);
+
+/// Until when a token given `now` with `expires_in` seconds (an hour when
+/// none is said) is kept.
+fn keep_until(now: Instant, expires_in: Option<u64>) -> Instant {
+    now + Duration::from_secs(expires_in.unwrap_or(3600)).min(MAX_KEEP)
+}
 
 /// A scope's key in [`TOKENS`]. Tests sign in on many threads at once,
 /// each against its own server, so each test thread keeps its own.
@@ -197,7 +207,7 @@ pub async fn token(scopes: &[String], force_refresh: bool) -> Result<(String, bo
             token_key(&scope),
             Cached {
                 token: t.clone(),
-                until: Instant::now() + Duration::from_secs(expires.unwrap_or(3600)),
+                until: keep_until(Instant::now(), expires),
             },
         );
     }
@@ -1006,6 +1016,16 @@ pub fn add_to_workspace_url(component_url: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A kept Loop token's lifetime is bounded, whatever came with it.
+    #[test]
+    fn loop_tokens_are_kept_a_day_at_most() {
+        let now = Instant::now();
+        assert_eq!(keep_until(now, Some(3599)), now + Duration::from_secs(3599));
+        assert_eq!(keep_until(now, None), now + Duration::from_secs(3600));
+        assert_eq!(keep_until(now, Some(u64::MAX)), now + MAX_KEEP);
+        assert_eq!(keep_until(now, Some(10 * 24 * 3600)), now + MAX_KEEP);
+    }
 
     #[test]
     fn link_description_names_the_widest_link() {

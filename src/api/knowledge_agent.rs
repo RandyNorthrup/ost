@@ -1297,11 +1297,11 @@ async fn read_meta(client: &TeamsClient, scope: &Scope, meta: &Value, shown: &st
             .graph_get(&format!("/me/drive/items/{id}/content"))
             .await
         {
-            Ok(r) => match r.bytes().await {
-                Ok(b) if b.len() as u64 <= MAX_READ_BYTES => {
-                    read_entry(&name, &path, &String::from_utf8_lossy(&b), "text")
-                }
-                _ => read_failure(&name, &path, "The file could not be downloaded."),
+            // (Read up to the cap: a size the listing understated stops
+            // there instead of filling memory.)
+            Ok(r) => match crate::net::read_capped(r, MAX_READ_BYTES as usize).await {
+                Ok(b) => read_entry(&name, &path, &String::from_utf8_lossy(&b), "text"),
+                Err(_) => read_failure(&name, &path, "The file could not be downloaded."),
             },
             Err(e) => read_failure(&name, &path, &graph_error(&e).message),
         };

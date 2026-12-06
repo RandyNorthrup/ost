@@ -37,6 +37,10 @@ pub struct Control {
     pub state: String,
     pub controller: String,
     pub request: String,
+    /// The data source of the request shown (`request`): Allow grants
+    /// control to it alone.
+    #[serde(skip)]
+    pub request_source: Option<u32>,
     pub controllable: Vec<String>,
     /// A 1:1 call's other side's data source (its data line's SSRC): the
     /// call's roster names no data sources there (TASK-0503).
@@ -496,8 +500,9 @@ impl qobject::Backend {
     }
 
     /// Give / take control from the call window: "request", "cancel",
-    /// "release" (viewer); "accept", "deny", "give" (`arg`: their MRI),
-    /// "takeBack" (sharer).
+    /// "release" (viewer); "accept", "deny" (`arg`: the MRI of the
+    /// requester the alert showed), "give" (`arg`: their MRI), "takeBack"
+    /// (sharer).
     pub fn screen_control(mut self: Pin<&mut Self>, action: &QString, arg: &QString) {
         let c = match action.to_string().as_str() {
             "request" => {
@@ -514,14 +519,36 @@ impl qobject::Backend {
                 ControlCommand::Terminate
             }
             "accept" => {
+                // Only the request the alert showed (`arg`: its MRI): if it
+                // was withdrawn and another came in, that one is shown
+                // again instead of being granted.
+                let control = &self.rust().presenting.control;
+                let Some(from) = control
+                    .request_source
+                    .filter(|_| control.request == arg.to_string())
+                else {
+                    tracing::info!("allow control: the request shown is no longer pending");
+                    self.as_mut().show_control_request();
+                    return;
+                };
                 if let Some(kind) = self.rust().presenting.kind {
                     start_injector(kind);
                 }
-                self.as_mut().rust_mut().presenting.control.request.clear();
-                ControlCommand::Accept
+                let control = &mut self.as_mut().rust_mut().presenting.control;
+                control.request.clear();
+                control.request_source = None;
+                ControlCommand::Accept(from)
             }
             "deny" => {
-                self.as_mut().rust_mut().presenting.control.request.clear();
+                // As Allow: only the request the alert showed.
+                if self.rust().presenting.control.request != arg.to_string() {
+                    tracing::info!("deny control: the request shown is no longer pending");
+                    self.as_mut().show_control_request();
+                    return;
+                }
+                let control = &mut self.as_mut().rust_mut().presenting.control;
+                control.request.clear();
+                control.request_source = None;
                 ControlCommand::Deny
             }
             "give" => {
@@ -663,10 +690,9 @@ impl qobject::Backend {
             self.rust().presenting.control.peer_source,
             &self.rust().call_peer_id.to_string(),
         );
-        let peer_name = self.rust().call_peer.to_string();
         let sources = Sources {
             roster: &roster,
-            peer: peer.clone(),
+            peer,
         };
         let who = |s: Option<u32>| {
             s.map(|s| sources.mris(&[s]).into_iter().next().unwrap_or_default())
@@ -696,13 +722,16 @@ impl qobject::Backend {
                     c.controllable = sources.mris(&list);
                 }
                 "request" => {
-                    c.request = who(src(&body["source"]));
+                    c.request_source = src(&body["source"]);
+                    c.request = who(c.request_source);
                     notice = Some(("request".into(), c.request.clone()));
                 }
                 "withdrawn" => {
-                    let w = who(src(&body["source"]));
-                    if c.request == w {
+                    let s = src(&body["source"]);
+                    let w = who(s);
+                    if c.request_source == s {
                         c.request.clear();
+                        c.request_source = None;
                     }
                     notice = Some(("withdrawn".into(), w));
                 }
@@ -770,23 +799,44 @@ impl qobject::Backend {
         }
         self.as_mut().show_presenting();
         if let Some((kind, mri)) = notice {
-            let name = roster
-                .iter()
-                .find(|p| p.id == mri)
-                .map(|p| p.name.clone())
-                .or_else(|| {
-                    // A 1:1 call's other side (no roster here).
-                    peer.as_ref()
-                        .filter(|(_, m)| *m == mri)
-                        .map(|_| peer_name.clone())
-                })
-                .unwrap_or_default();
-            self.as_mut().screen_control_notice(
-                QString::from(kind.as_str()),
-                QString::from(mri.as_str()),
-                QString::from(name.as_str()),
-            );
+            self.as_mut().control_notice(&kind, &mri);
         }
+    }
+
+    /// A control alert for QML, with the person's name.
+    fn control_notice(mut self: Pin<&mut Self>, kind: &str, mri: &str) {
+        let roster = self.control_roster();
+        let peer = one_to_one_peer(
+            self.rust().call_meeting,
+            self.rust().presenting.control.peer_source,
+            &self.rust().call_peer_id.to_string(),
+        );
+        let name = roster
+            .iter()
+            .find(|p| p.id == mri)
+            .map(|p| p.name.clone())
+            .or_else(|| {
+                // A 1:1 call's other side (no roster here).
+                peer.as_ref()
+                    .filter(|(_, m)| *m == mri)
+                    .map(|_| self.rust().call_peer.to_string())
+            })
+            .unwrap_or_default();
+        self.as_mut().screen_control_notice(
+            QString::from(kind),
+            QString::from(mri),
+            QString::from(name.as_str()),
+        );
+    }
+
+    /// The pending request's alert again (Allow was clicked on an older
+    /// one).
+    fn show_control_request(mut self: Pin<&mut Self>) {
+        if self.rust().presenting.control.request_source.is_none() {
+            return;
+        }
+        let mri = self.rust().presenting.control.request.clone();
+        self.as_mut().control_notice("request", &mri);
     }
 
     /// The roster changed: who we watch (the presenter's data source),

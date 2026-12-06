@@ -118,12 +118,14 @@ IndexedDB, cache, service workers) and nothing of your other accounts'.
 When it was your only account, OST restarts and deletes it before the web
 profile opens again; when other accounts stay signed in, the account's
 window closes and its web profile is deleted as it quits (an added
-account's whole profile folder goes with it). It leaves the caches, the
-drafts, unsent messages, chat request answers, the list of downloads, the
-account switcher's recent chats, Teams' "top people" list, the log,
-support and feedback folders, and the temporary files listed below; delete
-them to remove them. Signing out with `teams-cli logout` (the terminal
-client) deletes the tokens but not yet the web profile.
+account's whole profile folder goes with it). The account's drafts,
+unsent messages, chat request answers and kept timelines go too. It
+leaves the other caches, the list of downloads, the account switcher's
+recent chats, Teams' "top people" list, the log, support and feedback
+folders, and the temporary files listed below; delete them to remove
+them. Signing out with `teams-cli logout` (the terminal client) deletes
+the tokens, the drafts, unsent messages, chat request answers and kept
+timelines at once, and the web profile when the desktop app next starts.
 
 ## What OST stores on your computer
 

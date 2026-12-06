@@ -375,6 +375,13 @@ async fn phase_two_joins_with_the_offer_and_reads_the_cluster() {
         err.to_string().contains("Phase 2 join failed (500"),
         "{err:#}"
     );
+    // A controller off Teams' services gets no request (nor our token).
+    let n = server.requests().len();
+    let err = join_conversation_with_sdp(&http(), "https://evil.example/conv", &params(), "v=0")
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("not a Teams service link"));
+    assert_eq!(server.requests().len(), n);
 }
 
 #[tokio::test]

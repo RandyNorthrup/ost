@@ -6750,8 +6750,8 @@ Window {
         x: stage.x + (stage.width - width) / 2
         y: win.belowBar + 10.7
         z: 6
-        onGive: { win.screenControl("accept", ""); win.controlAlert = null }
-        onDeny: { win.screenControl("deny", ""); win.controlAlert = null }
+        onGive: { win.screenControl("accept", win.controlAlert && win.controlAlert.mri || ""); win.controlAlert = null }
+        onDeny: { win.screenControl("deny", win.controlAlert && win.controlAlert.mri || ""); win.controlAlert = null }
         onTakeBack: { win.screenControl("takeBack", ""); win.controlAlert = null }
         onDismissed: win.controlAlert = null
     }

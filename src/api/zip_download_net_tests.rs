@@ -173,6 +173,19 @@ async fn a_zip_needs_one_library_and_its_services() {
             .await
             .is_err()
     );
+    // A media service off Microsoft's services doesn't get the token.
+    schema(&server, "https://media.example", "access_token=DRIVE");
+    let e = download(&[lib_item("01A", "a.txt", false)], &dir, None)
+        .await
+        .unwrap_err();
+    assert!(format!("{e:#}").contains("didn't answer"), "{e:#}");
+    assert!(
+        server
+            .requests()
+            .iter()
+            .all(|r| !r.url.contains("media.example")),
+        "nothing went to it"
+    );
     // SharePoint refused.
     server.on("POST", &list_data_url(), |_| {
         Reply::text(403, "Access denied")

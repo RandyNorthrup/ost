@@ -340,8 +340,18 @@ pub fn profile_recording_from_export(zip: &[u8]) -> anyhow::Result<Vec<u8>> {
         .ok_or_else(|| anyhow::anyhow!("The voice export has no recording"))
 }
 
-/// The files of a zip (stored or deflated), by its central directory.
+/// The most a zip's files may unpack to, all together: a voice export is a
+/// recording of a few MB.
+pub const MAX_ZIP_OUTPUT: usize = 64 * 1024 * 1024;
+
+/// The files of a zip (stored or deflated), by its central directory, up
+/// to [`MAX_ZIP_OUTPUT`] unpacked.
 pub fn zip_entries(zip: &[u8]) -> anyhow::Result<Vec<(String, Vec<u8>)>> {
+    zip_entries_within(zip, MAX_ZIP_OUTPUT)
+}
+
+/// [`zip_entries`], up to `max` bytes unpacked.
+fn zip_entries_within(zip: &[u8], max: usize) -> anyhow::Result<Vec<(String, Vec<u8>)>> {
     use std::io::Read;
     let u16_at = |o: usize| {
         zip.get(o..o + 2)
@@ -359,6 +369,7 @@ pub fn zip_entries(zip: &[u8]) -> anyhow::Result<Vec<(String, Vec<u8>)>> {
     let count = u16_at(eocd + 10).unwrap_or(0);
     let mut at = u32_at(eocd + 16).unwrap_or(0);
     let mut out = Vec::new();
+    let mut left = max;
     for _ in 0..count {
         if !zip.get(at..).is_some_and(|b| b.starts_with(b"PK\x01\x02")) {
             break;
@@ -383,11 +394,16 @@ pub fn zip_entries(zip: &[u8]) -> anyhow::Result<Vec<(String, Vec<u8>)>> {
             0 => body.to_vec(),
             8 => {
                 let mut v = Vec::new();
-                flate2::read::DeflateDecoder::new(body).read_to_end(&mut v)?;
+                flate2::read::DeflateDecoder::new(body)
+                    .take(left as u64 + 1)
+                    .read_to_end(&mut v)?;
                 v
             }
             m => anyhow::bail!("Zip method {m} isn't supported"),
         };
+        left = left
+            .checked_sub(data.len())
+            .ok_or_else(|| anyhow::anyhow!("The zip unpacks to more than {max} bytes"))?;
         out.push((name, data));
     }
     Ok(out)

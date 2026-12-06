@@ -73,7 +73,8 @@ async fn list_tokens(item: &DriveItem) -> Result<(String, String, String)> {
         s(".callerStack"),
         s(".driveAccessToken"),
     );
-    if !media.starts_with("https://") || !token.starts_with("access_token=") {
+    // (The drive token goes to it: Microsoft's services only.)
+    if !crate::auth::token_hosts::redirect_allowed(&media) || !token.starts_with("access_token=") {
         bail!("OneDrive's download service didn't answer");
     }
     Ok((media, stack, token))

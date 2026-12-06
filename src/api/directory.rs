@@ -429,14 +429,25 @@ pub async fn photo(
     Ok((!bytes.is_empty()).then(|| bytes.to_vec()))
 }
 
+/// The picture cookie kept by [`picture_cookie`], with when it came.
+static PICTURE_COOKIE: std::sync::Mutex<Option<(String, std::time::Instant)>> =
+    std::sync::Mutex::new(None);
+
+/// Forget the picture cookie (signing out or in: it is the account's).
+pub(crate) fn forget_picture_cookie() {
+    *PICTURE_COOKIE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
 /// The cookie Teams free's middle tier wants on picture requests, from
 /// `POST {mt}/beta/imageauth/cookie` (bearer plus Skype token, empty body,
-/// as Teams free's web client asks for it); kept for half an hour.
+/// as Teams free's web client asks for it); kept for half an hour, until
+/// the sign-in changes.
 async fn picture_cookie(client: &TeamsClient, base: &str, token: &str) -> Result<String> {
-    use std::sync::Mutex;
     use std::time::{Duration, Instant};
-    static CACHE: Mutex<Option<(String, Instant)>> = Mutex::new(None);
-    if let Some((c, at)) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
+    if let Some((c, at)) = PICTURE_COOKIE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
         && at.elapsed() < Duration::from_secs(30 * 60)
     {
         return Ok(c.clone());
@@ -460,7 +471,8 @@ async fn picture_cookie(client: &TeamsClient, base: &str, token: &str) -> Result
             .filter_map(|v| v.to_str().ok()),
     );
     anyhow::ensure!(!cookie.is_empty(), "No picture cookie");
-    *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some((cookie.clone(), Instant::now()));
+    *PICTURE_COOKIE.lock().unwrap_or_else(|e| e.into_inner()) =
+        Some((cookie.clone(), Instant::now()));
     Ok(cookie)
 }
 

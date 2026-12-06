@@ -1056,7 +1056,10 @@ fn mszip_inflate(data: &[u8], fill: u8) -> anyhow::Result<Vec<u8>> {
         stream.extend_from_slice(&hist);
         stream.extend_from_slice(&body[2..]);
         let mut all = Vec::with_capacity(HIST + ucb);
-        flate2::read::DeflateDecoder::new(&stream[..]).read_to_end(&mut all)?;
+        // (No more than the block says it holds, plus one byte to tell.)
+        flate2::read::DeflateDecoder::new(&stream[..])
+            .take((HIST + ucb + 1) as u64)
+            .read_to_end(&mut all)?;
         let chunk = &all[HIST..];
         anyhow::ensure!(chunk.len() == ucb, "bad MSZIP block");
         out.extend_from_slice(chunk);

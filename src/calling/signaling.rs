@@ -299,6 +299,9 @@ pub async fn join_conversation_with_sdp(
     params: &ConversationCallParams<'_>,
     sdp_offer: &str,
 ) -> Result<ConversationJoined> {
+    // The controller comes from the conversation service's answer, and the
+    // request carries our calling token.
+    ensure_service_link(conversation_controller, "Conversation controller")?;
     let tc = |path: &str| trouter_callback(params.trouter_surl, params.endpoint_id, path);
     let cause_id = &params.message_id[..8.min(params.message_id.len())];
 

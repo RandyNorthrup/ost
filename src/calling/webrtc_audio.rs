@@ -1231,6 +1231,11 @@ pub struct LocalAudio {
     /// it then sends others' video and the presenter's screen with (slots,
     /// sharing). Otherwise it sends with our offer's types.
     pub answered_pts: Option<(u8, u8)>,
+    /// The call starts muted, or held: set before its send loop starts, so
+    /// not one microphone frame goes out before the caller's own
+    /// `set_muted` / `set_held`.
+    pub start_muted: bool,
+    pub start_held: bool,
 }
 
 impl LocalAudio {
@@ -1270,6 +1275,8 @@ impl LocalAudio {
             meeting: false,
             twcc_id: super::twcc::EXTENSION_ID,
             answered_pts: None,
+            start_muted: false,
+            start_held: false,
         })
     }
 
@@ -2992,7 +2999,7 @@ impl WebRtcAudioSession {
         let spk_tx: Option<std::sync::mpsc::SyncSender<Vec<[i16; 2]>>> = None;
 
         let mut tasks = super::task_guard::TaskSet::new();
-        let held = Arc::new(AtomicBool::new(false));
+        let held = Arc::new(AtomicBool::new(local.start_held));
         // Each speaker's own audio (x-much2), when the meeting took it.
         let much_pt = Arc::new(std::sync::atomic::AtomicU8::new(
             offer.much_pt.filter(|_| local.meeting).unwrap_or(0),
@@ -3378,7 +3385,7 @@ impl WebRtcAudioSession {
             }
         };
 
-        let muted = Arc::new(AtomicBool::new(false));
+        let muted = Arc::new(AtomicBool::new(local.start_muted));
         let (dtmf_tx, dtmf_rx) = mpsc::unbounded_channel::<u8>();
         let dtmf_tx = offer.dtmf_for_codec().map(|_| dtmf_tx);
         let codec = offer.codec();
@@ -3619,6 +3626,10 @@ fn in_range(range: &std::sync::atomic::AtomicU64, ssrc: u32) -> bool {
     ((r >> 32) as u32..=r as u32).contains(&ssrc)
 }
 
+/// At most this many ICE-checked addresses are kept for DTLS (a peer has
+/// a handful of candidates; the bound keeps a flood of checks small).
+const MAX_ICE_PATHS: usize = 32;
+
 struct RecvCtx {
     socket: Arc<UdpSocket>,
     local_pwd: String,
@@ -3680,6 +3691,11 @@ async fn recv_loop(ctx: RecvCtx) {
     let mut rr_logged = std::time::Instant::now() - Duration::from_secs(10);
     let mut bwe_logged = std::time::Instant::now() - Duration::from_secs(10);
     let mut announced = std::collections::HashSet::<SocketAddr>::new();
+    // Addresses ICE checked (a check signed with our password from the
+    // peer's ufrag, or the answer to ours signed with theirs): only they
+    // may speak DTLS. Whichever of them the peer nominates works.
+    let mut ice_paths = std::collections::HashSet::<SocketAddr>::new();
+    let mut off_path_dtls = 0u8;
     let mut dtls_seen = false;
     let mut unsigned_logged = 0u8;
     // Video streams seen, and streams nothing took, noted once each
@@ -3718,15 +3734,25 @@ async fn recv_loop(ctx: RecvCtx) {
                     unsigned_logged += 1;
                     tracing::info!(%from, len, "ICE: a check we didn't answer (not signed with our password)");
                 }
-                if (theirs || ctx.pending.answered(data, &ctx.remote_pwd))
-                    && announced.len() < 8
-                    && announced.insert(from)
-                {
+                let checked = theirs || ctx.pending.answered(data, &ctx.remote_pwd);
+                if checked && ice_paths.len() < MAX_ICE_PATHS {
+                    ice_paths.insert(from);
+                }
+                if checked && announced.len() < 8 && announced.insert(from) {
                     tracing::info!(%from, their_check = theirs, "ICE: a path answered");
                     let _ = ctx.peer_tx.try_send(from);
                 }
             }
             20..=63 => {
+                // DTLS only on a path ICE checked (as ICE requires): another
+                // address's datagrams could disturb the handshake.
+                if !ice_paths.contains(&from) {
+                    if off_path_dtls < 3 {
+                        off_path_dtls += 1;
+                        tracing::info!(%from, len, "DTLS from an address ICE didn't check: dropped");
+                    }
+                    continue;
+                }
                 if !dtls_seen {
                     dtls_seen = true;
                     tracing::info!(%from, len, "first DTLS datagram from the peer");
@@ -4391,6 +4417,8 @@ fn dtls_handshake(
     client: bool,
 ) -> Result<(MediaKeys, openssl::ssl::SslStream<DtlsIo>)> {
     let mut ctx = SslContext::builder(SslMethod::dtls())?;
+    // DTLS 1.2 at least, as WebRTC requires (RFC 8827).
+    ctx.set_min_proto_version(Some(openssl::ssl::SslVersion::DTLS1_2))?;
     ctx.set_certificate(&identity.cert)?;
     ctx.set_private_key(&identity.key)?;
     // Test-harness builds: OST_DTLS_SRTP_PROFILES and OST_DTLS_GROUPS
@@ -5431,6 +5459,8 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
                 meeting: false,
                 twcc_id: super::super::twcc::EXTENSION_ID,
                 answered_pts: None,
+                start_muted: false,
+                start_held: false,
                 candidates: vec![ice::IceCandidate {
                     foundation: "1".into(),
                     component: 1,

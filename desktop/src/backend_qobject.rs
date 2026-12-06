@@ -793,6 +793,9 @@ impl qobject::Backend {
         forget_kept_listings_everywhere();
         // So do the timelines kept on disk (TASK-0493).
         crate::timeline_cache::clear();
+        // And the queued sends, drafts and answered chat requests, of the
+        // first account too (its profile stays for the next sign-in).
+        forget_signed_out_account_state();
         // (The kept chat list and group chats' names went with the sign-in:
         // teams_cli::auth::sign_out.)
         // Other accounts stay signed in, as Teams: this account's window
@@ -2184,17 +2187,19 @@ impl qobject::Backend {
     }
 
     pub fn remove_recorder_file(self: Pin<&mut Self>, path: &QString) {
-        let path = path.to_string();
-        let path = crate::link_gate::file_url_to_path(&path);
-        // Only the recorder's own files.
-        if path.parent().is_some_and(|d| d.ends_with("ost/recordings")) {
+        // Only the recorder's own files (as the file system resolves the
+        // path: no `..` or link out of its folder).
+        if let Some(path) = file_inside(&path.to_string(), recordings_dir()) {
             let _ = std::fs::remove_file(path);
         }
     }
 
     pub fn save_recording(self: Pin<&mut Self>, path: &QString) {
-        let path = path.to_string();
-        let src = crate::link_gate::file_url_to_path(&path);
+        // Only a recording of the recorder's own.
+        let Some(src) = file_inside(&path.to_string(), recordings_dir()) else {
+            tracing::warn!("save recording: not one of the recorder's files");
+            return;
+        };
         let Some(dir) = download_dir() else { return };
         // Opened here, read and written on a worker (review H-4: tens of
         // MB on the GUI thread): the recorder may remove its file right
@@ -2497,6 +2502,10 @@ impl qobject::Backend {
     }
 
     pub fn save_video_frame(&self, key: &QString, path: &QString) -> bool {
+        // A test harness helper (it writes where it is told).
+        if !cfg!(feature = "test-harness") {
+            return false;
+        }
         let Some(f) = teams_cli::calling::frames::latest(&key.to_string()) else {
             return false;
         };
@@ -2719,21 +2728,17 @@ impl qobject::Backend {
     }
 
     pub fn image_download(mut self: Pin<&mut Self>, local_path: &QString, name: &QString) {
-        let path = local_path.to_string();
-        let path = crate::link_gate::file_url_to_path(&path);
-        // Only OST's own picture cache.
-        let Some(cache) = std::env::var_os("XDG_CACHE_HOME")
+        // Only OST's own picture cache (as the file system resolves the
+        // path: no `..` or link out of it).
+        let cache = std::env::var_os("XDG_CACHE_HOME")
             .map(std::path::PathBuf::from)
             .or_else(|| {
                 std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache"))
             })
-            .map(|b| b.join("ost").join("images"))
-        else {
+            .map(|b| b.join("ost").join("images"));
+        let Some(path) = file_inside(&local_path.to_string(), cache) else {
             return;
         };
-        if !path.starts_with(&cache) || !path.is_file() {
-            return;
-        }
         let Some(dir) = download_dir() else { return };
         let ext = path
             .extension()
@@ -16737,7 +16742,7 @@ impl qobject::Backend {
                             .into_iter()
                             .map(|a| {
                                 let pre = api::app_details::device_permissions_preapproved(&a.id);
-                                json!({ "id": a.id, "name": a.name, "icon": a.icon, "preapproved": pre, "permissions": a.permissions })
+                                json!({ "id": a.id, "name": a.name, "icon": https_icon(&a.icon), "preapproved": pre, "permissions": a.permissions })
                             })
                             .collect();
                         json!({ "loading": false, "apps": apps })
@@ -16772,7 +16777,7 @@ impl qobject::Backend {
                         json!({
                             "app": app,
                             "name": def.get("name").and_then(|n| n.as_str()).unwrap_or_default(),
-                            "icon": def.get("largeImageUrl").and_then(|n| n.as_str()).unwrap_or_default(),
+                            "icon": https_icon(def.get("largeImageUrl").and_then(|n| n.as_str()).unwrap_or_default()),
                             "preapproved": pre,
                             "items": items,
                         })
@@ -16977,11 +16982,13 @@ impl qobject::Backend {
                             let (icon, outline) = (apps[i].icon.clone(), apps[i].outline.clone());
                             let c = &c;
                             async move {
+                                // Only an https icon, from the cache: any other
+                                // (or one that won't load) shows none.
                                 let f = |u: String| async move {
-                                    if !u.starts_with("https://") {
-                                        return u;
+                                    if https_icon(&u).is_empty() {
+                                        return String::new();
                                     }
-                                    public_image_file(c, &u).await.map(|p| format!("file://{}", p.display())).unwrap_or(u)
+                                    public_image_file(c, &u).await.map(|p| format!("file://{}", p.display())).unwrap_or_default()
                                 };
                                 (f(icon).await, f(outline).await)
                             }
@@ -18856,7 +18863,10 @@ impl qobject::Backend {
                             .collect();
                         let mut bots = Vec::new();
                         for mut a in api::store_content::channel_agents(apps.unwrap_or_default()) {
-                            if a.icon.starts_with("https://")
+                            // An https icon (from the cache when it loads);
+                            // any other shows none.
+                            a.icon = https_icon(&a.icon);
+                            if !a.icon.is_empty()
                                 && let Ok(path) = public_image_file(&client, &a.icon).await
                             {
                                 a.icon = format!("file://{}", path.display());
@@ -18915,8 +18925,12 @@ impl qobject::Backend {
                         // The app CDN sends icons as application/octet-stream,
                         // which Qt's network image loader won't decode: keep
                         // them in the private image cache and show the files.
-                        for a in apps.iter_mut().filter(|a| a.icon.starts_with("https://")) {
-                            if let Ok(path) = public_image_file(&client, &a.icon).await {
+                        // (Https icons only; any other shows none.)
+                        for a in apps.iter_mut() {
+                            a.icon = https_icon(&a.icon);
+                            if !a.icon.is_empty()
+                                && let Ok(path) = public_image_file(&client, &a.icon).await
+                            {
                                 a.icon = format!("file://{}", path.display());
                             }
                         }
@@ -19060,9 +19074,12 @@ impl qobject::Backend {
                         let mut apps = Vec::new();
                         for (id, state) in ents.iter().filter(|(_, st)| installed.contains(&st.as_str())) {
                             let Some(d) = defs.iter().find(|d| d["id"].as_str().is_some_and(|x| x.eq_ignore_ascii_case(id))) else { continue };
-                            let mut icon = [d["largeImageUrl"].as_str(), d["smallImageUrl"].as_str()].into_iter().flatten().find(|u| !u.is_empty()).unwrap_or_default().to_string();
-                            if icon.starts_with("https://")
-                                && let Ok(path) = public_image_file(&client, &icon).await
+                            let found = [d["largeImageUrl"].as_str(), d["smallImageUrl"].as_str()].into_iter().flatten().find(|u| !u.is_empty()).unwrap_or_default();
+                            // Only an https icon, from the cache; any other
+                            // shows none.
+                            let mut icon = String::new();
+                            if !https_icon(found).is_empty()
+                                && let Ok(path) = public_image_file(&client, found).await
                             {
                                 icon = format!("file://{}", path.display());
                             }
@@ -19311,8 +19328,12 @@ impl qobject::Backend {
                     // cache (the CDN's content types don't suit Qt's loader).
                     "team-templates" => {
                         let mut list = api::team_create::templates(&client, "en-us").await?;
-                        for t in list.iter_mut().filter(|t| t.icon.starts_with("https://")) {
-                            if let Ok(path) = public_image_file(&client, &t.icon).await {
+                        // (Https icons only; any other shows none.)
+                        for t in list.iter_mut() {
+                            t.icon = https_icon(&t.icon);
+                            if !t.icon.is_empty()
+                                && let Ok(path) = public_image_file(&client, &t.icon).await
+                            {
                                 t.icon = format!("file://{}", path.display());
                             }
                         }
@@ -19322,7 +19343,12 @@ impl qobject::Backend {
                         let a: serde_json::Value = serde_json::from_str(&arg).unwrap_or_default();
                         let mut d = api::team_create::template_details(&client, a["path"].as_str().unwrap_or_default(), "en-US").await?;
                         for app in d.apps.iter_mut() {
-                            if let Some(url) = app["icon"].as_str().filter(|u| u.starts_with("https://")).map(str::to_string)
+                            // (Https icons only; any other shows none.)
+                            let url = https_icon(app["icon"].as_str().unwrap_or_default());
+                            if app.get("icon").is_some() {
+                                app["icon"] = json!(url);
+                            }
+                            if !url.is_empty()
                                 && let Ok(path) = public_image_file(&client, &url).await
                             {
                                 app["icon"] = json!(format!("file://{}", path.display()));
@@ -20265,7 +20291,9 @@ impl qobject::Backend {
                             copilot_agents.iter().any(|c| c.eq_ignore_ascii_case(&b.app_id) || c.eq_ignore_ascii_case(&b.bot_id))
                         };
                         for mut b in bots.into_iter().filter(|b| policy.app_allowed(&b.app_id, false) && (policy.copilot_allowed() || !is_copilot(b))) {
-                            if b.icon.starts_with("https://")
+                            // (As the channel's agents: https only.)
+                            b.icon = https_icon(&b.icon);
+                            if !b.icon.is_empty()
                                 && let Ok(path) = public_image_file(&client, &b.icon).await
                             {
                                 b.icon = format!("file://{}", path.display());
@@ -25078,7 +25106,9 @@ impl qobject::Backend {
                     .export(&kind)
                     .await?;
                 let path = dir.join(format!("{kind}_profile.zip"));
-                std::fs::write(&path, zip)?;
+                // Your voice or face profile: readable by you alone (0600,
+                // written whole; never through a link left at its name).
+                teams_cli::private_fs::write_private(&path, &zip)?;
                 api::downloads::record(&path);
                 anyhow::Ok(path)
             }
@@ -25099,7 +25129,18 @@ impl qobject::Backend {
     }
 
     pub fn face_capture_submit(self: Pin<&mut Self>, path: &QString, pose: &QString) {
-        let path = crate::link_gate::file_url_to_path_string(&path.to_string());
+        // The camera's own photos only (the test harness hands its own).
+        let path = if cfg!(feature = "test-harness") {
+            crate::link_gate::file_url_to_path_string(&path.to_string())
+        } else {
+            match file_inside(&path.to_string(), capture_dir()) {
+                Some(p) => p.display().to_string(),
+                None => {
+                    tracing::warn!("face capture: not one of the camera's photos");
+                    return;
+                }
+            }
+        };
         let pose = match pose.to_string().as_str() {
             "Left" => api::biometric::HeadPose::Left,
             "Right" => api::biometric::HeadPose::Right,
@@ -25110,7 +25151,7 @@ impl qobject::Backend {
             let result = async {
                 let jpeg = std::fs::read(&path)?;
                 // The camera's photos are ours to delete once read.
-                if capture_dir().is_some_and(|d| std::path::Path::new(&path).starts_with(d)) {
+                if file_inside(&path, capture_dir()).is_some() {
                     let _ = std::fs::remove_file(&path);
                 }
                 let client = TeamsClient::new().await?;
@@ -25444,7 +25485,7 @@ impl qobject::Backend {
                         .filter_map(|id| defs.iter().find(|d| d["id"].as_str().map(str::to_lowercase).as_deref() == Some(id.as_str())))
                         .filter_map(|d| {
                             let (rows, toast) = an::app_rows(d, &custom);
-                            (!rows.is_empty()).then(|| json!({ "id": d["id"], "name": d["name"], "icon": d["largeImageUrl"], "toastDefault": toast, "rows": rows }))
+                            (!rows.is_empty()).then(|| json!({ "id": d["id"], "name": d["name"], "icon": https_icon(d["largeImageUrl"].as_str().unwrap_or_default()), "toastDefault": toast, "rows": rows }))
                         })
                         .collect();
                     mt["appNotifications"] = json!(apps);

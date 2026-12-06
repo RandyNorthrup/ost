@@ -83,11 +83,38 @@ pub fn forget_minted() {
 }
 
 /// Forget everything kept from the stored sign-in: minted tokens, the
-/// broker's embedded-app tokens and Loop's.
+/// broker's embedded-app tokens and Loop's, and what the API kept of the
+/// account in memory (Teams free's picture cookie, the licence details,
+/// the chat syncs' state, your apps for link previews).
 fn forget_session_tokens() {
     super::broker::clear();
     forget_minted();
     crate::api::loop_page::clear();
+    forget_account_caches();
+}
+
+/// What the API kept of the account in memory, process-wide: Teams free's
+/// picture cookie, the licence details, the chat syncs' state and your
+/// apps for link previews (they'd be another account's after a sign-in).
+pub(crate) fn forget_account_caches() {
+    // Tests sign in and out on many threads at once, and these caches
+    // aren't per thread: only a test that asks for it clears them.
+    #[cfg(test)]
+    if !CLEAR_ACCOUNT_CACHES.with(std::cell::Cell::get) {
+        return;
+    }
+    crate::api::directory::forget_picture_cookie();
+    crate::api::ecs::forget_fetched_license();
+    crate::api::chat_sync::forget();
+    crate::api::link_unfurl::forget_entitlements();
+}
+
+#[cfg(test)]
+thread_local! {
+    /// This test thread's sign-ins and sign-outs clear the account caches
+    /// ([`forget_account_caches`]).
+    pub(crate) static CLEAR_ACCOUNT_CACHES: std::cell::Cell<bool> =
+        const { std::cell::Cell::new(false) };
 }
 
 /// Who a minted token is for: the profile, how it signed in (the client
@@ -1229,9 +1256,91 @@ pub async fn logout() -> Result<()> {
     if let Err(e) = crate::config::request_web_storage_wipe() {
         tracing::warn!("couldn't leave the web storage wipe marker: {e}");
     }
+    // And what the desktop keeps of the account on disk goes now, as its
+    // own sign-out removes it: the kept timelines, the queued sends, the
+    // drafts and the answered chat requests.
+    if let (Some(cache), Some(state)) = (
+        crate::api::disk_cache::base(),
+        crate::private_fs::state_dir(),
+    ) {
+        remove_desktop_account_files(&cache, &state, crate::config::profile().as_deref());
+    }
     signed_out?;
     println!("Logged out.");
     Ok(())
+}
+
+/// The desktop app's per-account files (its `timeline_cache` folder and
+/// its `state_file`s), named as the desktop names them: under the cache
+/// folder `cache` (`…/ost`) and the state folder `state`, for `profile`
+/// (None: the first account). Another profile's stay.
+fn remove_desktop_account_files(
+    cache: &std::path::Path,
+    state: &std::path::Path,
+    profile: Option<&str>,
+) {
+    let suffix = profile.map(|p| format!("-{p}")).unwrap_or_default();
+    let timelines = cache.join(format!("timelines{suffix}"));
+    match std::fs::remove_dir_all(&timelines) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => tracing::warn!("couldn't remove {}: {e}", timelines.display()),
+    }
+    for stem in ["outbox", "drafts", "chat-requests"] {
+        let f = state.join(format!("{stem}{suffix}.json"));
+        match std::fs::remove_file(&f) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => tracing::warn!("couldn't remove {}: {e}", f.display()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod logout_tests {
+    use super::*;
+
+    /// `teams-cli logout` removes the desktop's files of this account
+    /// only: its timelines and state files, not another profile's.
+    #[test]
+    fn logout_removes_this_accounts_desktop_files() {
+        let root = std::env::temp_dir().join(format!(
+            "ost-logout-files-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let (cache, state) = (root.join("cache/ost"), root.join("state/ost"));
+        for d in ["timelines", "timelines-test2"] {
+            std::fs::create_dir_all(cache.join(d)).unwrap();
+            std::fs::write(cache.join(d).join("x"), b"t").unwrap();
+        }
+        std::fs::create_dir_all(&state).unwrap();
+        for f in [
+            "outbox.json",
+            "drafts.json",
+            "chat-requests.json",
+            "outbox-test2.json",
+            "drafts-test2.json",
+            "ddv.json",
+        ] {
+            std::fs::write(state.join(f), b"[]").unwrap();
+        }
+        remove_desktop_account_files(&cache, &state, None);
+        assert!(!cache.join("timelines").exists());
+        assert!(cache.join("timelines-test2/x").exists());
+        let mut left: Vec<String> = std::fs::read_dir(&state)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["ddv.json", "drafts-test2.json", "outbox-test2.json"]);
+        // A profile's own go the same way; nothing left is fine.
+        remove_desktop_account_files(&cache, &state, Some("test2"));
+        remove_desktop_account_files(&cache, &state, Some("test2"));
+        assert!(!cache.join("timelines-test2").exists());
+        assert!(!state.join("outbox-test2.json").exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 }
 
 /// Display current auth status

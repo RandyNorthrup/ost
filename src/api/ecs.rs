@@ -219,12 +219,20 @@ pub async fn license(client: &TeamsClient) -> Option<serde_json::Value> {
     Some(l)
 }
 
+/// The licence details fetched by [`license_as_issued`] this session.
+static FETCHED: std::sync::Mutex<Option<serde_json::Value>> = std::sync::Mutex::new(None);
+
+/// Forget the licence details fetched this session (signing out or in:
+/// they are the account's).
+pub(crate) fn forget_fetched_license() {
+    *FETCHED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
 /// [`license`] as Microsoft issued it.
 async fn license_as_issued(client: &TeamsClient) -> Option<serde_json::Value> {
     if let Some(l) = client.license_details() {
         return Some(l);
     }
-    static FETCHED: std::sync::Mutex<Option<serde_json::Value>> = std::sync::Mutex::new(None);
     if let Some(l) = FETCHED.lock().ok()?.clone() {
         return Some(l);
     }

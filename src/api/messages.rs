@@ -3677,6 +3677,12 @@ fn sanitize_core(
     let mut in_link = 0usize;
     // Open spans, and whether each is a mention (others are dropped).
     let mut spans: Vec<bool> = Vec::new();
+    // Kept elements open now, tables among them, and the opening tags
+    // dropped for nesting too deep (by name: their closing tags go too),
+    // as html_safe limits nesting: Qt's rich text has no limit of its own.
+    let mut depth = 0usize;
+    let mut tables = 0usize;
+    let mut too_deep: std::collections::HashMap<String, usize> = Default::default();
     while let Some(start) = rest.find('<') {
         out.push_str(&linkify(&rest[..start], !link_bare || in_link > 0));
         let Some(end) = rest[start..].find('>') else {
@@ -3805,7 +3811,9 @@ fn sanitize_core(
             } else if !tag.ends_with('/') {
                 let mention =
                     attr(tag, "itemtype").is_some_and(|t| t.ends_with("schema.skype.com/Mention"));
-                if mention {
+                if depth + spans.iter().filter(|s| **s).count() >= crate::html_safe::MAX_DEPTH {
+                    spans.push(false);
+                } else if mention {
                     let me = attr(tag, "itemid").is_some_and(|id| mine.contains(&id));
                     out.push_str(if me {
                         "<span class=\"mention-me\">"
@@ -3838,6 +3846,12 @@ fn sanitize_core(
         }
         // A code block keeps its language.
         if name == "pre" && !closing {
+            // (Nesting as for the other kept elements below.)
+            if depth + spans.iter().filter(|s| **s).count() >= crate::html_safe::MAX_DEPTH {
+                *too_deep.entry(name.clone()).or_default() += 1;
+                continue;
+            }
+            depth += 1;
             match attr(tag, "class")
                 .and_then(|c| c.strip_prefix("language-").map(str::to_string))
                 .filter(|l| {
@@ -3876,6 +3890,30 @@ fn sanitize_core(
                 None => rest = "",
             }
             continue;
+        }
+        // Nesting past html_safe's limits: the tag is dropped (its text
+        // stays), and so is its closing tag.
+        if name != "br" && name != "hr" {
+            if closing {
+                if let Some(n) = too_deep.get_mut(&name).filter(|n| **n > 0) {
+                    *n -= 1;
+                    continue;
+                }
+                depth = depth.saturating_sub(1);
+                if name == "table" {
+                    tables = tables.saturating_sub(1);
+                }
+            } else if depth + spans.iter().filter(|s| **s).count() >= crate::html_safe::MAX_DEPTH
+                || (name == "table" && tables >= crate::html_safe::MAX_TABLE_DEPTH)
+            {
+                *too_deep.entry(name.clone()).or_default() += 1;
+                continue;
+            } else {
+                depth += 1;
+                if name == "table" {
+                    tables += 1;
+                }
+            }
         }
         if name == "a" {
             if closing {
@@ -3960,6 +3998,7 @@ fn text_style(style: &str) -> Option<String> {
                     _ => v
                         .strip_suffix("px")
                         .and_then(|n| n.trim().parse::<f32>().ok())
+                        .filter(|n| n.is_finite())
                         .map(|n| n.clamp(8.0, 48.0).round() as i32),
                 };
                 if let Some(px) = px {
@@ -3972,6 +4011,35 @@ fn text_style(style: &str) -> Option<String> {
     (!out.is_empty()).then(|| out.join("; "))
 }
 
+/// The largest font size a line's line height follows (px): above
+/// `text_style`'s own limit, so only a bug could reach it.
+const MAX_LINE_FONT_PX: f32 = 96.0;
+
+/// The font sizes (px) set by the formatting in sanitised HTML: the
+/// `font-size` in its tags' style attributes, never text between tags
+/// (the sanitiser leaves no `<` in text, so every `<` starts a tag).
+fn styled_font_sizes(html: &str) -> impl Iterator<Item = f32> + '_ {
+    html.split('<')
+        .skip(1)
+        .filter_map(|t| t.split_once('>').map(|(tag, _)| tag))
+        .filter(|tag| !tag.starts_with('/'))
+        .filter_map(|tag| attr(tag, "style"))
+        .flat_map(|style| {
+            style
+                .split(';')
+                .filter_map(|decl| {
+                    let (k, v) = decl.split_once(':')?;
+                    if !k.trim().eq_ignore_ascii_case("font-size") {
+                        return None;
+                    }
+                    v.trim().strip_suffix("px")?.trim().parse::<f32>().ok()
+                })
+                .collect::<Vec<_>>()
+        })
+        .filter(|n| n.is_finite() && *n > 0.0)
+        .map(|n| n.min(MAX_LINE_FONT_PX))
+}
+
 /// Paragraphs holding Teams' bigger text get their taller line (Teams'
 /// lines are 1.4286 × the size: 20 for 14, 34.3 for 24).
 fn sized_lines(html: &str) -> String {
@@ -3981,11 +4049,7 @@ fn sized_lines(html: &str) -> String {
         out.push_str(&rest[..i]);
         let body = &rest[i + 3..];
         let end = body.find("</p>").unwrap_or(body.len());
-        let biggest = body[..end]
-            .split("font-size:")
-            .skip(1)
-            .filter_map(|s| s.split("px").next()?.trim().parse::<f32>().ok())
-            .fold(0.0f32, f32::max);
+        let biggest = styled_font_sizes(&body[..end]).fold(0.0f32, f32::max);
         if biggest > 14.0 {
             out.push_str(&format!(
                 "<p style=\"line-height:{}px\">",
@@ -7514,6 +7578,72 @@ mod quote_tests {
             Some("font-size:24px".into())
         );
         assert_eq!(text_style("background-color:inherit; color:inherit"), None);
+        assert_eq!(text_style("font-size:NaNpx"), None);
+        assert_eq!(text_style("font-size:infpx"), None);
+    }
+
+    /// A line's height follows only the formatting's font size, never
+    /// text that reads like one, and is bounded.
+    #[test]
+    fn line_height_follows_only_formatting() {
+        let m = |c: &str| serde_json::json!({"id": "1", "messagetype": "RichText/Html", "content": c, "from": "https://x/contacts/8:orgid:them", "imdisplayname": "Them"});
+        for text in [
+            "<p>font-size: 99999999px</p>",
+            "<p>font-size:99999999px and font-size:NaNpx</p>",
+            "<p>style=\"font-size:500px\"</p>",
+        ] {
+            let v = view_of(&m(text), "8:orgid:me", "Me").unwrap();
+            let all = format!("{}{:?}", v.html, v.flow);
+            assert!(!all.contains("line-height"), "{text:?} -> {all}");
+        }
+        // Formatting is clamped by the sanitiser (48 px at most).
+        let big = "<p><span style=\"font-size:99999999px\">big</span></p>";
+        let v = view_of(&m(big), "8:orgid:me", "Me").unwrap();
+        let all = format!("{}{:?}", v.html, v.flow);
+        assert!(all.contains("line-height:69px"), "{all}");
+        // And the line itself is bounded whatever reaches it.
+        assert_eq!(
+            sized_lines("<p><span style=\"font-size:100000px\">x</span></p>"),
+            "<p style=\"line-height:137px\"><span style=\"font-size:100000px\">x</span></p>"
+        );
+        assert_eq!(
+            sized_lines("<p><span style=\"font-size:infpx\">x</span>font-size:90px</p>"),
+            "<p><span style=\"font-size:infpx\">x</span>font-size:90px</p>"
+        );
+    }
+
+    /// Message HTML nests no deeper than html_safe allows; the text inside
+    /// stays.
+    #[test]
+    fn message_html_nesting_is_bounded() {
+        use crate::html_safe::{MAX_DEPTH, MAX_TABLE_DEPTH};
+        let deep = format!("{}deep{}", "<b>".repeat(500), "</b>".repeat(500));
+        let out = sanitize_html_marking(&deep, &[]);
+        assert_eq!(out.matches("<b>").count(), MAX_DEPTH);
+        assert_eq!(out.matches("</b>").count(), MAX_DEPTH);
+        assert!(out.contains("deep"));
+        let tables = format!(
+            "{}x{}",
+            "<table><tr><td>".repeat(30),
+            "</td></tr></table>".repeat(30)
+        );
+        let out = sanitize_html_marking(&tables, &[]);
+        assert_eq!(out.matches("<table").count(), MAX_TABLE_DEPTH);
+        assert_eq!(out.matches("</table>").count(), MAX_TABLE_DEPTH);
+        let spans = format!(
+            "{}x{}",
+            "<span style=\"color:#ff0000\">".repeat(200),
+            "</span>".repeat(200)
+        );
+        let out = sanitize_html_marking(&spans, &[]);
+        assert_eq!(out.matches("<span").count(), MAX_DEPTH);
+        assert_eq!(out.matches("</span>").count(), MAX_DEPTH);
+        // Siblings aren't nesting: a long flat message keeps every tag.
+        let flat = "<p><b>x</b></p>".repeat(500);
+        assert_eq!(
+            sanitize_html_marking(&flat, &[]).matches("<b>").count(),
+            500
+        );
     }
 
     #[test]

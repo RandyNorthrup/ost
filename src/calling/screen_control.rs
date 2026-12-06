@@ -610,9 +610,20 @@ impl Session {
         out
     }
 
-    /// Sharer: accept the pending request.
-    pub fn accept(&mut self, now: Instant) -> Vec<Out> {
-        let Some((from, cause)) = self.request.take().filter(|_| self.role == Role::Sharer) else {
+    /// Sharer: accept the pending request, when it is still `from`'s (the
+    /// requester the alert showed). If that request was withdrawn and
+    /// another is pending now, nothing is granted: the other is shown
+    /// again (`IncomingRequest`) to be answered on its own.
+    pub fn accept(&mut self, from: u32, now: Instant) -> Vec<Out> {
+        if self.role != Role::Sharer {
+            return Vec::new();
+        }
+        match self.request {
+            Some((pending, _)) if pending == from => {}
+            Some((pending, _)) => return vec![Out::IncomingRequest { from: pending }],
+            None => return Vec::new(),
+        }
+        let Some((from, cause)) = self.request.take() else {
             return Vec::new();
         };
         let mut out = Vec::new();
@@ -1394,7 +1405,7 @@ mod tests {
         let req = viewer.request(now);
         let at_sharer = deliver(&req, 20, 10, &mut sharer, now);
         assert_eq!(at_sharer, vec![Out::IncomingRequest { from: 20 }]);
-        let acc = sharer.accept(now);
+        let acc = sharer.accept(20, now);
         assert_eq!(sharer.state(), State::WaitingForControlAck);
         let at_viewer = deliver(&acc, 10, 20, &mut viewer, now);
         assert_eq!(viewer.controlled_sharer(), Some(10));
@@ -1738,7 +1749,7 @@ mod tests {
         let req = viewer.request(now);
         deliver(&req, 20, 10, &mut sharer, now);
         assert!(!sharer.takes_input_from(20), "asked, not given");
-        let acc = sharer.accept(now);
+        let acc = sharer.accept(20, now);
         assert!(!sharer.takes_input_from(20), "accepted, not acked");
         let ack = deliver(&acc, 10, 20, &mut viewer, now);
         deliver(&ack, 20, 10, &mut sharer, now);
@@ -1746,6 +1757,47 @@ mod tests {
         assert!(!sharer.takes_input_from(21), "another participant");
         sharer.terminate(now);
         assert!(!sharer.takes_input_from(20), "after take back");
+    }
+
+    /// Allow grants control only to the requester the alert showed: when
+    /// that request was withdrawn and another participant's is pending,
+    /// nothing is granted and the other request is shown again.
+    #[test]
+    fn accept_grants_only_the_request_shown() {
+        let now = Instant::now();
+        let mut sharer = Session::new();
+        sharer.start_sharing(true);
+        let ask = Message::new(action::CONTROL_REQUEST, reason::NONE);
+        let cancel = Message::new(action::CANCEL_CONTROL_REQUEST, reason::NONE);
+        // 20 asks (the alert shows 20), then withdraws; 30 asks.
+        assert_eq!(
+            sharer.receive(20, &ask, now),
+            vec![Out::IncomingRequest { from: 20 }]
+        );
+        assert_eq!(
+            sharer.receive(20, &cancel, now),
+            vec![Out::RequestWithdrawn { from: 20 }]
+        );
+        assert_eq!(
+            sharer.receive(30, &ask, now),
+            vec![Out::IncomingRequest { from: 30 }]
+        );
+        // Allow on 20's alert: 30 gets nothing, and is shown again.
+        let out = sharer.accept(20, now);
+        assert_eq!(out, vec![Out::IncomingRequest { from: 30 }]);
+        assert!(sends(&out).is_empty());
+        assert_eq!(sharer.state(), State::None);
+        assert!(!sharer.takes_input_from(30) && !sharer.takes_input_from(20));
+        // 30's own alert grants 30.
+        let out = sharer.accept(30, now);
+        assert_eq!(sends(&out), vec![(30, action::ACCEPT_REQUEST, 0)]);
+        assert_eq!(sharer.state(), State::WaitingForControlAck);
+        // Nothing pending: nothing to grant.
+        let mut idle = Session::new();
+        idle.start_sharing(true);
+        assert!(idle.accept(20, now).is_empty());
+        // Not sharing: nothing either.
+        assert!(Session::new().accept(20, now).is_empty());
     }
 
     /// Only the sharer we watch can give us control or end it; another

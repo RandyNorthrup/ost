@@ -114,6 +114,25 @@ fn exports_without_a_recording_or_broken_zips_are_refused() {
     z[30 + 5 + 3] = 0xFF;
     z[30 + 5 + 4] = 0xFF;
     assert!(zip_entries(&z).is_err());
+    // A small zip that unpacks past the cap (zeros deflate tightly) is
+    // refused, not unpacked whole; over several entries too.
+    let max = 256 * 1024;
+    let zeros = vec![0u8; max + 1];
+    let z = zip(&[("a.wav", 8, &zeros)]);
+    assert!(z.len() < 4096, "{}", z.len());
+    assert!(
+        zip_entries_within(&z, max)
+            .unwrap_err()
+            .to_string()
+            .contains("unpacks to more than")
+    );
+    let half = vec![0u8; max / 2 + 1];
+    let z = zip(&[("a.wav", 8, &half), ("b.wav", 8, &half)]);
+    assert!(zip_entries_within(&z, max).is_err());
+    // Exactly the cap is fine.
+    let z = zip(&[("a.wav", 8, &zeros[..max])]);
+    assert_eq!(zip_entries_within(&z, max).unwrap()[0].1.len(), max);
+    assert!(MAX_ZIP_OUTPUT >= 16 * 1024 * 1024);
 }
 
 #[tokio::test]

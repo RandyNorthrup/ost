@@ -49,8 +49,8 @@ Window {
         alert: bar.call ? bar.call.controlAlert : null
         x: (bar.width - width) / 2
         y: (bar.expanded ? 56 : 36) + 4
-        onGive: { bar.call.screenControl("accept", ""); bar.call.controlAlert = null }
-        onDeny: { bar.call.screenControl("deny", ""); bar.call.controlAlert = null }
+        onGive: { bar.call.screenControl("accept", bar.call.controlAlert && bar.call.controlAlert.mri || ""); bar.call.controlAlert = null }
+        onDeny: { bar.call.screenControl("deny", bar.call.controlAlert && bar.call.controlAlert.mri || ""); bar.call.controlAlert = null }
         onTakeBack: { bar.call.screenControl("takeBack", ""); bar.call.controlAlert = null }
     }
     // Where you dragged it (from the centre, 8 from the top otherwise).

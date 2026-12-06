@@ -82,6 +82,18 @@ pub enum Network {
     Offline,
 }
 
+impl Network {
+    /// What kind of network it is, for the log (never a Wi-Fi's name or
+    /// access point).
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Network::Wifi(..) => "Wi-Fi",
+            Network::Wired => "wired",
+            Network::Offline => "offline",
+        }
+    }
+}
+
 /// NetworkManager's primary connection, through `nm` (its cached
 /// properties) and its connection for the rest.
 async fn current_network(nm: &NetworkManagerProxy<'_>) -> Network {
@@ -337,8 +349,11 @@ async fn process(
     let list = allow.as_ref().map(|(_, l)| l.clone()).unwrap_or_default();
     let with_ssid = places_flag("useSSIDForIC3LSNetworkApiRequest", true);
     match action_for(network, &list) {
+        // (The network's kind only: a Wi-Fi's name and access point say
+        // where you are, and the log is kept.)
         Action::Skip => Ok(format!(
-            "nothing to do ({network:?}, {} office networks)",
+            "nothing to do ({}, {} office networks)",
+            network.kind(),
             list.len()
         )),
         // Never set (Teams' collect step: not consented, not acknowledged,

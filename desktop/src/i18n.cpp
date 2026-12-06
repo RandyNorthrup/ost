@@ -19,6 +19,7 @@
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QLocale>
+#include <QtCore/QPointer>
 #include <QtCore/QTimer>
 #include <QtCore/QTranslator>
 #include <QtCore/QUrl>
@@ -77,7 +78,9 @@ public:
 // `ostAutoDirection` (it follows its content). Pictures are mirrored back
 // with Image.mirror, unless the item sets `ostMirrorsItself` (FluentIcon:
 // it leaves Teams' flipInRtl icons mirrored). Items are found by sweeping
-// the windows a few times a second; each is handled once.
+// the windows a few times a second; each is handled once. The sweeps stop
+// when the application is about to quit: the QML engine and its windows
+// go before the application does, and nothing may touch them then.
 class RtlLayout : public QObject
 {
 public:
@@ -86,6 +89,10 @@ public:
     {
         m_timer.setInterval(150);
         connect(&m_timer, &QTimer::timeout, this, &RtlLayout::sweep);
+        connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this, [this] {
+            m_timer.stop();
+            m_quitting = true;
+        });
         m_timer.start();
     }
 
@@ -94,6 +101,8 @@ private:
 
     void sweep()
     {
+        if (m_quitting || QCoreApplication::closingDown())
+            return;
         for (QWindow *w : QGuiApplication::topLevelWindows()) {
             auto *qw = qobject_cast<QQuickWindow *>(w);
             if (!qw || !qw->isVisible())
@@ -167,7 +176,9 @@ private:
     {
         if (!m_scale || m_scale->engine() != engine) {
             delete m_scale;
-            m_scale = new QQmlComponent(engine, this);
+            // Owned by its engine: it goes with it (the pointer then reads
+            // null), never after it.
+            m_scale = new QQmlComponent(engine, engine);
             m_scale->setData(
                     "import QtQuick\n"
                     "Scale { property Item t; property Item w; xScale: -1\n"
@@ -211,7 +222,8 @@ private:
     }
 
     QTimer m_timer;
-    QQmlComponent *m_scale = nullptr;
+    QPointer<QQmlComponent> m_scale;
+    bool m_quitting = false;
 };
 
 } // namespace
