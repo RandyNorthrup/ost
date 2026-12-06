@@ -50,7 +50,9 @@ conflicts=('ost-bin' 'teams-cli')
 # makepkg's LTO turns the C++ objects (cxx-qt, the Qt and WebRTC bridges)
 # into GCC bitcode that the Rust link can't read.
 options=('!lto')
-source=("$pkgname-$pkgver.tar.gz::https://github.com/RandyNorthrup/ost/archive/refs/tags/v$pkgver.tar.gz")
+# The release's own source archive of the tag (in its attested SHA256SUMS,
+# which update-aur.sh holds this sum to), not GitHub's archive of the tag.
+source=("$pkgname-$pkgver-source.tar.gz::https://github.com/RandyNorthrup/ost/releases/download/v$pkgver/ost-$pkgver-source.tar.gz")
 sha256sums=('SKIP')
 
 prepare() {

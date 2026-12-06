@@ -56,6 +56,15 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   manifest says what each system service grant allows (Flatpak grants a
   whole service) and what OST uses it for. `fluid-loader.js` has a
   provenance record (sources, toolchain, SHA-256) that CI checks.
+- Release (TASK-0572): each release attaches its tagged source as
+  `ost-<version>-source.tar.gz`, listed in SHA256SUMS and attested, and the
+  AUR `ost` package builds from it; the AUR update refuses any source that
+  isn't a release file and checks that SHA256SUMS was attested by
+  release.yml for that tag. The bundled libraries' source for a version
+  the Ubuntu archive has replaced now comes through apt from
+  snapshot.ubuntu.com, checked against the archive's signed indexes,
+  instead of unchecked from Launchpad. The release key's signing container
+  is pinned by digest.
 - App host hardening (TASK-0563): the meeting stage frames shared
   whiteboards, annotations and Excel Live only from those services' own
   hosts; the teams you're in and a chat's members go only to an app's own
