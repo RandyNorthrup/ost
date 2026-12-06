@@ -428,15 +428,19 @@ async fn on_message(json: String) {
 }
 
 /// The session a command belongs to: the link it came to, else the one
-/// with its sender.
+/// with its sender. A session's link takes its own controller's commands
+/// only: another sender's are refused there.
 fn session_of(link: Option<String>, m: &Message) -> Option<String> {
     let r = room();
-    link.filter(|id| r.sessions.contains_key(id)).or_else(|| {
-        r.sessions
-            .iter()
-            .find(|(_, s)| s.controller == m.registration_id)
-            .map(|(id, _)| id.clone())
-    })
+    if let Some(s) = link.as_ref().and_then(|id| r.sessions.get(id)) {
+        return (s.controller == m.registration_id)
+            .then(|| link.clone())
+            .flatten();
+    }
+    r.sessions
+        .iter()
+        .find(|(_, s)| s.controller == m.registration_id)
+        .map(|(id, _)| id.clone())
 }
 
 async fn room_command(link: Option<String>, m: Message) {

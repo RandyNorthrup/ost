@@ -1,11 +1,11 @@
 ---
 id: TASK-0571
 title: 'Q25 audit: engine and desktop low findings, second batch'
-status: Done
+status: In Progress
 assignee:
   - '@claude-q25-engine2'
 created_date: '2026-12-06T02:25:00Z'
-updated_date: '2026-12-06T03:44:00Z'
+updated_date: '2026-12-06T03:46:00Z'
 labels:
   - security
 dependencies: []
@@ -30,6 +30,12 @@ Low findings from the Q25 re-audit's round 2 and its preview, and plausible ones
 - [x] #8 Redaction covers HLS decryption keys, code_verifier and device_code (round 2 #24)
 - [x] #9 The remaining static caches (picture_cookie, ecs, chat_sync, link_unfurl) are keyed by or cleared with the sign-in (overall #3)
 - [x] #10 Each plausible engine/desktop item in TASK-0568 is verified: fixed if confirmed, or recorded as rejected with the reason (token headers on redirects, caller name over GetManagedObjects, calling-link ensure, media starting muted/held, KA files.read cap, HLS recursion, plain_client http, SSID logging, teams-cli logout cleanup, path containment, decompression caps, loop expires_in, trouter TLS minimum, shutdown RTL)
+- [ ] #11 Highlights downloads refuse empty, dot and control-character names and never replace an existing file (round 3)
+- [ ] #12 A parked or ended shared call ends screen-control grants and the remote-desktop injector (round 3)
+- [ ] #13 teams-cli trouter answers calls automatically only when asked (opt-in flag, off by default) (round 3)
+- [ ] #14 upload_tree skips symbolic links and has a depth cap (round 3)
+- [ ] #15 SCTP data-channel message reassembly has a size cap (round 3)
+- [ ] #16 Better Together and room remote: pairing state, endpoint updates, session controller and tenant checks verified; confirmed ones fixed (round 3)
 <!-- AC:END -->
 
 ## Implementation Plan

@@ -29,10 +29,12 @@ pub struct ListenOptions {
 }
 
 impl ListenOptions {
-    /// The CLI: print everything, auto-answer calls.
+    /// The CLI: print everything; calls ring unanswered unless
+    /// `teams-cli trouter --auto-answer` asks (it answers with the
+    /// microphone).
     pub const CLI: Self = Self {
         console: true,
-        auto_answer: true,
+        auto_answer: false,
         better_together: false,
     };
     /// A library host: quiet, events only via [`crate::event_hub`].
@@ -196,8 +198,12 @@ enum DisconnectReason {
 /// On transient errors or server-initiated disconnects, reconnects with
 /// exponential backoff (1s, 2s, 4s, ... capped at 64s). On clean shutdown
 /// (Ctrl+C), exits immediately.
-pub async fn connect_and_run() -> Result<()> {
-    listen(ListenOptions::CLI, || async {
+pub async fn connect_and_run(auto_answer: bool) -> Result<()> {
+    let opts = ListenOptions {
+        auto_answer,
+        ..ListenOptions::CLI
+    };
+    listen(opts, || async {
         let _ = tokio::signal::ctrl_c().await;
     })
     .await

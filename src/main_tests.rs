@@ -51,7 +51,15 @@ fn plain_subcommands() {
     assert!(matches!(parse(&["status"]).command, Commands::Status));
     assert!(matches!(parse(&["teams"]).command, Commands::Teams));
     assert!(matches!(parse(&["whoami"]).command, Commands::Whoami));
-    assert!(matches!(parse(&["trouter"]).command, Commands::Trouter));
+    // Calls are answered automatically only when asked.
+    assert!(matches!(
+        parse(&["trouter"]).command,
+        Commands::Trouter { auto_answer: false }
+    ));
+    assert!(matches!(
+        parse(&["trouter", "--auto-answer"]).command,
+        Commands::Trouter { auto_answer: true }
+    ));
     assert!(matches!(parse(&["tui"]).command, Commands::Tui));
     assert!(parse(&["--verbose", "status"]).verbose);
 }

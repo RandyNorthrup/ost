@@ -122,8 +122,9 @@ fn layouts_follow_sharing() {
     assert_eq!(shown, layout::GALLERY);
 }
 
-/// A command belongs to the session whose link it came to, else to its
-/// sender's session; none otherwise.
+/// A command belongs to the session whose link it came to (from that
+/// session's controller only), else to its sender's session; none
+/// otherwise.
 #[test]
 fn commands_find_their_session() {
     let (a, b) = ("rr-test-session-a", "rr-test-session-b");
@@ -149,9 +150,12 @@ fn commands_find_their_session() {
         ..Default::default()
     };
     assert_eq!(
-        session_of(Some(a.into()), &from("ep-b")).as_deref(),
+        session_of(Some(a.into()), &from("ep-a")).as_deref(),
         Some(a)
     );
+    // Another controller's link: refused, not taken as theirs.
+    assert_eq!(session_of(Some(a.into()), &from("ep-b")), None);
+    assert_eq!(session_of(Some(a.into()), &from("ep-zzz")), None);
     assert_eq!(session_of(None, &from("ep-b")).as_deref(), Some(b));
     assert_eq!(
         session_of(Some("unknown".into()), &from("ep-a")).as_deref(),

@@ -135,6 +135,7 @@ pub async fn download(
     name: &str,
     dir: &std::path::Path,
 ) -> Result<std::path::PathBuf> {
+    let clean = download_name(name).context("Not a file name")?;
     let origin =
         crate::auth::token_hosts::sharepoint_origin(location).context("Not a file address")?;
     let token = crate::auth::oauth::access_token_for(&format!("{origin}/.default")).await?;
@@ -153,14 +154,21 @@ pub async fn download(
         .await
         .context("The file")?;
     anyhow::ensure!(r.status().is_success(), "The file answered {}", r.status());
+    // (Streamed to the file: a recording can be gigabytes. A file of that
+    // name already there stays: " (n)" is added, as other downloads do.)
+    super::files::save_unique_stream(&mut r, dir, &clean).await
+}
+
+/// A download's file name from the one shown: without path separators,
+/// characters Windows refuses and control characters; None when nothing
+/// usable is left ("", ".", "..").
+fn download_name(name: &str) -> Option<String> {
     let clean: String = name
         .chars()
-        .filter(|c| !"/\\:*?\"<>|".contains(*c))
+        .filter(|c| !"/\\:*?\"<>|".contains(*c) && !c.is_control())
         .collect();
-    let path = dir.join(clean);
-    // (Streamed to the file: a recording can be gigabytes.)
-    super::disk_cache::stream_to_path(&mut r, &path).await?;
-    Ok(path)
+    let clean = clean.trim().to_string();
+    (!clean.is_empty() && clean != "." && clean != "..").then_some(clean)
 }
 
 /// The meeting's own artifacts as Teams' meetingArtifactsV3 reads them (the
