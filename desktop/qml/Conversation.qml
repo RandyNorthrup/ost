@@ -3799,6 +3799,20 @@ Rectangle {
                             // GIFs and stickers play when the message was new
                             // (Teams' shouldAutoPlayGifs); clicking plays or stops.
                             property bool playing: msg.modelData.autoplay === true
+                            // While it shows, its file stays on disk (the GIF
+                            // cache makes room by deleting others): QMovie
+                            // opens the file again each time it starts over.
+                            readonly property string funUrl: pic.fun ? (pic.modelData.url || "") : ""
+                            property string pinnedUrl: ""
+                            function pinFun() {
+                                if (pic.pinnedUrl === pic.funUrl) return
+                                if (pic.pinnedUrl) backend.pinFunImage(pic.pinnedUrl, false)
+                                pic.pinnedUrl = pic.funUrl
+                                if (pic.pinnedUrl) backend.pinFunImage(pic.pinnedUrl, true)
+                            }
+                            onFunUrlChanged: pic.pinFun()
+                            Component.onCompleted: pic.pinFun()
+                            Component.onDestruction: if (pic.pinnedUrl) backend.pinFunImage(pic.pinnedUrl, false)
                             Image {
                                 visible: !pic.fun
                                 anchors.fill: parent

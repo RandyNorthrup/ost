@@ -14980,6 +14980,13 @@ impl qobject::Backend {
         )
     }
 
+    pub fn pin_fun_image(&self, url: &QString, on: bool) {
+        let url = url.to_string();
+        if api::emoticons::fun_media_host(&url) {
+            api::emoticons::pin_fun_media(&url, on);
+        }
+    }
+
     pub fn fun_image(self: Pin<&mut Self>, url: &QString) -> QString {
         let url = url.to_string();
         if !api::emoticons::fun_media_host(&url) {

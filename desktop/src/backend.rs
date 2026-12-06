@@ -2902,6 +2902,11 @@ pub mod qobject {
         /// emoticonsVersion changes when it lands; TASK-0575).
         #[qinvokable]
         fn fun_image(self: Pin<&mut Backend>, url: &QString) -> QString;
+
+        /// A message's GIF or sticker starts (`on`) or stops showing in a
+        /// place: its file isn't deleted to make room while it shows.
+        #[qinvokable]
+        fn pin_fun_image(self: &Backend, url: &QString, on: bool);
         /// Teams' Noise suppression switch (Mic ▾): on or off, kept.
         #[qinvokable]
         fn set_noise_suppression(self: Pin<&mut Backend>, on: bool);

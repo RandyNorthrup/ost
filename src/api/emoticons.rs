@@ -530,7 +530,20 @@ pub async fn fun_media_file(url: &str, cache_dir: &Path) -> Result<PathBuf> {
     if let Some(p) = kept_picture(&base, false) {
         return Ok(p);
     }
-    make_room(&cache_dir.join(FUN_MEDIA_DIR), FUN_MEDIA_ROOM_BUDGET);
+    // GIFs on screen keep their files: QMovie opens the file again each
+    // time a GIF starts over (Codex on #275).
+    let keep: std::collections::HashSet<std::ffi::OsString> = pinned_fun_media()
+        .iter()
+        .filter_map(|u| {
+            picture_base(cache_dir, FUN_MEDIA_DIR, u)
+                .file_name()
+                .map(|n| n.to_owned())
+        })
+        .collect();
+    anyhow::ensure!(
+        make_room(&cache_dir.join(FUN_MEDIA_DIR), FUN_MEDIA_ROOM_BUDGET, &keep),
+        "No room for another GIF: the ones on screen fill the GIF cache"
+    );
     picture_file(
         url,
         FUN_MEDIA_DIR,
@@ -546,11 +559,42 @@ pub async fn fun_media_file(url: &str, cache_dir: &Path) -> Result<PathBuf> {
 /// The cache folder a message's GIFs and stickers are kept in.
 pub const FUN_MEDIA_DIR: &str = "fun-media";
 
-/// Delete the oldest files in `dir` (by modification time) until what is
-/// left takes at most `budget` bytes.
-fn make_room(dir: &Path, budget: u64) {
+/// GIFs and stickers on screen, by address, with how many places show
+/// each: their files are never deleted to make room.
+static FUN_PINNED: std::sync::Mutex<Option<HashMap<String, usize>>> = std::sync::Mutex::new(None);
+
+/// A message's GIF or sticker starts (`on`) or stops showing somewhere.
+pub fn pin_fun_media(url: &str, on: bool) {
+    let mut g = FUN_PINNED.lock().unwrap_or_else(|e| e.into_inner());
+    let m = g.get_or_insert_with(HashMap::new);
+    if on {
+        *m.entry(url.to_string()).or_insert(0) += 1;
+    } else if let Some(n) = m.get_mut(url) {
+        *n = n.saturating_sub(1);
+        if *n == 0 {
+            m.remove(url);
+        }
+    }
+}
+
+/// The addresses of the GIFs and stickers on screen.
+fn pinned_fun_media() -> Vec<String> {
+    let g = FUN_PINNED.lock().unwrap_or_else(|e| e.into_inner());
+    g.as_ref()
+        .map(|m| m.keys().cloned().collect())
+        .unwrap_or_default()
+}
+
+/// Delete the oldest files in `dir` (by modification time), except those
+/// whose stem is in `keep`, until what is left takes at most `budget`
+/// bytes. False when the kept files alone don't leave that much.
+fn make_room(
+    dir: &Path,
+    budget: u64,
+    keep: &std::collections::HashSet<std::ffi::OsString>,
+) -> bool {
     let Ok(rd) = std::fs::read_dir(dir) else {
-        return;
+        return true;
     };
     let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = rd
         .flatten()
@@ -565,10 +609,14 @@ fn make_room(dir: &Path, budget: u64) {
         if total <= budget {
             break;
         }
+        if path.file_stem().is_some_and(|s| keep.contains(s)) {
+            continue;
+        }
         if std::fs::remove_file(&path).is_ok() {
             total = total.saturating_sub(len);
         }
     }
+    total <= budget
 }
 
 /// Where a remote picture is kept: `folder` in the cache, named by a hash
@@ -883,19 +931,45 @@ mod tests {
             f.set_modified(now - std::time::Duration::from_secs(100 - i as u64 * 10))
                 .unwrap();
         }
-        make_room(&dir, 250);
-        let mut left: Vec<String> = std::fs::read_dir(&dir)
-            .unwrap()
-            .flatten()
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .collect();
-        left.sort();
-        assert_eq!(left, ["c", "d"]);
-        make_room(&dir, 1000);
-        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+        let none = std::collections::HashSet::new();
+        assert!(make_room(&dir, 250, &none));
+        let left = |dir: &Path| {
+            let mut v: Vec<String> = std::fs::read_dir(dir)
+                .unwrap()
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect();
+            v.sort();
+            v
+        };
+        assert_eq!(left(&dir), ["c", "d"]);
+        assert!(make_room(&dir, 1000, &none));
+        assert_eq!(left(&dir), ["c", "d"]);
+        // A file on screen stays, though it is the oldest; when the kept
+        // files alone are over the budget, there is no room.
+        let keep: std::collections::HashSet<std::ffi::OsString> = ["c".into()].into();
+        assert!(make_room(&dir, 100, &keep));
+        assert_eq!(left(&dir), ["c"]);
+        assert!(!make_room(&dir, 50, &keep));
+        assert_eq!(left(&dir), ["c"]);
         std::fs::remove_dir_all(&dir).unwrap();
         // A missing folder is nothing to do.
-        make_room(&dir, 0);
+        assert!(make_room(&dir, 0, &none));
+    }
+
+    /// Places showing a GIF pin it; it is unpinned when the last one goes.
+    #[test]
+    fn gifs_on_screen_are_pinned_until_the_last_place_goes() {
+        let u = "https://media0.giphy.com/media/pin-test/giphy.gif";
+        pin_fun_media(u, true);
+        pin_fun_media(u, true);
+        pin_fun_media(u, false);
+        assert!(pinned_fun_media().iter().any(|p| p == u));
+        pin_fun_media(u, false);
+        assert!(!pinned_fun_media().iter().any(|p| p == u));
+        // More releases than pins change nothing.
+        pin_fun_media(u, false);
+        assert!(!pinned_fun_media().iter().any(|p| p == u));
     }
 
     /// Anything else is refused before any request.
