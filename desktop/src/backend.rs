@@ -4855,9 +4855,10 @@ struct CallSlot {
     /// A consult transfer replaced the answered call with this person
     /// (the transferor): its ends, which name them, aren't ours.
     replaced_peer: Option<String>,
-    /// The call a replacement replaced was muted: the replacement is
-    /// answered muted too (taken when it's answered).
-    replacement_muted: bool,
+    /// A replacement whose replaced call was muted, by its key
+    /// (`call_waiting::waiting_key`): answered muted too. Taken whenever a
+    /// call is answered, so it counts only for that very invitation.
+    replacement_muted: Option<(Option<String>, Option<String>)>,
     /// Each remote person's merge leg from roster events, by lowercase MRI,
     /// whatever call was in the slot then: an answered call's first roster
     /// arrives with its acceptance, before the call is stored, and the
@@ -7734,26 +7735,24 @@ async fn take_transfer(
         personal_attendant: false,
     };
     let tag = outgoing::new_call_tag();
-    // The call we're transferred from: its mute goes with us (Teams keeps
-    // it; the window keeps showing it).
-    let muted = {
-        let slot = call_slot().lock().await;
-        carried_mute(
-            slot.active.as_ref().map(|c| c.is_muted()),
-            slot.outgoing.as_ref().map(|c| c.is_muted()),
-        )
-    };
     let (_cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
     let result =
         outgoing::place_transfer_call(&chat, &request.target_mri, &extras, &tag, cancel_rx).await;
     match result {
         Ok(call) => {
+            // The call we're transferred from: its mute goes with us (Teams
+            // keeps it; the window keeps showing it). First, before
+            // anything else waits, as it is now; again at the hand-over
+            // below, where a change made meanwhile counts.
+            let muted = {
+                let slot = call_slot().lock().await;
+                carried_mute(
+                    slot.active.as_ref().map(|c| c.is_muted()),
+                    slot.outgoing.as_ref().map(|c| c.is_muted()),
+                )
+            };
+            call.set_muted(muted);
             tracing::info!(muted, "transferred call connected");
-            // First, before anything else waits: the new call's mic as
-            // the old one's (and the conversation told when muted).
-            if let Err(e) = call.take_over_mute(muted).await {
-                tracing::warn!("transferred call's mute state: {}", short_error(&e));
-            }
             if let Some(link) = &request.acceptance_link
                 && let Err(e) =
                     teams_cli::calling::incoming::answer_transfer_request(&auth, link, None).await
@@ -7771,6 +7770,13 @@ async fn take_transfer(
             let e2ee_numbers = call.e2ee_numbers().join(" ");
             let answered_by = call.answered_by().map(str::to_string);
             let mut slot = call_slot().lock().await;
+            // The mute at the hand-over (the old call's, which the window
+            // controlled until now), and the conversation told when muted.
+            let muted = carried_mute(
+                slot.active.as_ref().map(|c| c.is_muted()),
+                slot.outgoing.as_ref().map(|c| c.is_muted()),
+            );
+            let tell = call.take_over_mute(muted);
             // The call we leave ends on its own; its events aren't ours.
             if slot.active.take().is_some() {
                 slot.superseded_untagged = true;
@@ -7780,6 +7786,9 @@ async fn take_transfer(
             }
             slot.outgoing = Some(call);
             drop(slot);
+            if let Err(e) = tell.await {
+                tracing::warn!("transferred call's mute state: {}", short_error(&e));
+            }
             // Teams' request may not name the target: then who answered.
             let name = Some(request.target_name.clone())
                 .filter(|n| !n.trim().is_empty())
@@ -13936,11 +13945,13 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
         // until we leave it (measured live).
         let replaced_active = slot.active.take();
         let replaced_outgoing = slot.outgoing.take();
-        // Answered as muted as the call it replaces (Teams keeps your mute).
+        // Answered as muted as the call it replaces (Teams keeps your mute),
+        // this invitation only.
         slot.replacement_muted = carried_mute(
             replaced_active.as_ref().map(|c| c.is_muted()),
             replaced_outgoing.as_ref().map(|c| c.is_muted()),
-        );
+        )
+        .then(|| call_waiting::waiting_key(&call));
         if let Some(old) = &replaced_outgoing {
             slot.left_tags.push(old.call_tag().to_string());
         }
