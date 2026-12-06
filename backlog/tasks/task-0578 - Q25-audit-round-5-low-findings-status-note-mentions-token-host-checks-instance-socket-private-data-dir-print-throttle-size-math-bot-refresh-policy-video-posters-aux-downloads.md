@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-06T06:58:00Z'
-updated_date: '2026-12-06T18:17:00Z'
+updated_date: '2026-12-06T20:27:00Z'
 labels:
   - security
 dependencies: []
@@ -55,6 +55,8 @@ Round 5 of the Q25 pre-0.5.0 security re-audit confirmed several low-severity fi
 
 - CodeQL flagged the new https_plain_client test's http:// literal (rust/non-https-url); the test was dropped rather than asking for a dismissal (the existing http_client test covers the same builder setting).
 - PR #276; Codex clean at 5aac6f6.
+
+- Rebased onto fc9c3076 (#269, TASK-0572), which already fixed two of these on main: custom emoji ids are restricted to their own characters (from_id), and WebApp.qml's native print goes through app_host.js's gate (hosted apps) or a same-origin 3 s gate (plain pages). This PR's versions of those two were dropped (no delete_url, no appPageOrigin); AC #2's emoji part and AC #5 are met by main.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
@@ -64,14 +66,14 @@ Hardening for the low findings confirmed in round 5 of the Q25 re-audit (PR #276
 
 Changes:
 - #20: status-note mention names and MRIs escaped (presence::note_html).
-- #13: app review next links compared by parsed origin, token sent only after token_hosts::ensure; custom emoji delete id parts as path segments; Loop permissions and podcast captions via ensure_sharepoint (Loop ids plain).
+- #13: app review next links compared by parsed origin, token sent only after token_hosts::ensure; Loop permissions and podcast captions via ensure_sharepoint (Loop ids plain). Custom emoji ids: fixed on main by TASK-0572.
 - #17: instance socket 0600 after bind; runtime folder must be owned by the user with mode 0700.
 - #23: XDG_DATA_HOME/ost made private at start; backgrounds written 0600 in 0700 folders; CLI ECS/link-app caches and private downloads via private_fs.
-- #24: WebApp.qml native print gated on the app's origin/valid domains with a 3 s cooldown (Backend.appPageOrigin).
+- #24: fixed on main by TASK-0572 (print gate in WebApp.qml); nothing more here.
 - #26: checked usize size math (codec, frames, cameo_feed), MeetingForm img src escaped, ka_sandbox tzset before RLIMIT_NOFILE.
 - #14 part 2: under a policy that limits apps, unknown bot app ids are resolved from the catalog; still unknown => no automatic refresh.
 - #11: video posters only via OneDrive/SharePoint links, thumbnail capped at 10 MB.
 - #25: https-only shared client (token_hosts::https_plain_client) with capped reads for video backgrounds and clip music; http catalog entries and dot file names refused.
 
-Tests: new unit tests per item; testpc2 runs of the touched teams-cli (237) and ost-desktop (23) tests; clippy workspace and desktop test-harness clean; QML lints clean; CI on the PR.
+Tests: new unit tests per item; testpc2 runs of the touched teams-cli and ost-desktop tests; clippy workspace and desktop test-harness clean; QML lints clean; CI on the PR.
 <!-- SECTION:FINAL_SUMMARY:END -->

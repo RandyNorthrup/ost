@@ -234,22 +234,10 @@ pub async fn add(
     }
 }
 
-/// `DELETE …/metadata/{id}`'s address: the `;` between shortcut and
-/// document id as Teams sends it, each part one encoded path segment (so
-/// an id can't add a path, query or fragment of its own).
-fn delete_url(id: &str) -> Option<String> {
-    let e = CustomEmoji::from_id(id)?;
-    Some(format!(
-        "{CSA}/{};{}",
-        super::path_segment(&e.shortcut),
-        super::path_segment(&e.document_id)
-    ))
-}
-
-/// Delete one for the org (`DELETE …/metadata/{id}`).
+/// Delete one for the org (`DELETE …/metadata/{id}`, the id unencoded).
 pub async fn delete(client: &TeamsClient, id: &str) -> Result<()> {
-    let url = delete_url(id).context("Not a custom emoji id")?;
-    let resp = headers(client.http().delete(url))
+    anyhow::ensure!(CustomEmoji::from_id(id).is_some(), "Not a custom emoji id");
+    let resp = headers(client.http().delete(format!("{CSA}/{id}")))
         .bearer_auth(token().await?)
         .send()
         .await
@@ -365,12 +353,6 @@ mod tests {
             assert!(CustomEmoji::from_id(bad).is_none(), "{bad}");
         }
         assert!(CustomEmoji::from_id("Old_Name-2;0-wus-D1-9f").is_some());
-        // The delete address keeps Teams' form.
-        assert_eq!(
-            delete_url("ost-test;0-wus-d1-abc").unwrap(),
-            format!("{CSA}/ost-test;0-wus-d1-abc")
-        );
-        assert!(delete_url("laugh").is_none() && delete_url("x;0-a/b").is_none());
         assert!(
             valid_name("ost-test") && !valid_name("OST") && !valid_name("a b") && !valid_name("")
         );

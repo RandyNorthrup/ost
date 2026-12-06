@@ -34,17 +34,15 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   AUR deploy key will be); dry runs from a branch use no environment and
   never get it.
 - Hardening, third batch of low findings (TASK-0578): a status note's
-  mentions are escaped; app review pages, custom emoji deletes, Loop
-  component permissions and audio recap transcripts check their address
-  before a token goes with it; the single-instance socket is owner-only
-  in an owner-only runtime folder; saved backgrounds and the command
-  line's caches are owner-only; a web app's print comes only from the
-  app's own pages, a few seconds apart; frame sizes are worked out
-  without wrapping; an app card that doesn't name its app isn't
-  refreshed by itself while a policy limits apps; personal-chat video
-  posters come only through OneDrive or SharePoint links and are size
-  capped; video backgrounds and clip music download over https only with
-  size caps.
+  mentions are escaped; app review pages, Loop component permissions and
+  audio recap transcripts check their address before a token goes with
+  it; the single-instance socket is owner-only in an owner-only runtime
+  folder; saved backgrounds and the command line's caches are
+  owner-only; frame sizes are worked out without wrapping; an app card
+  that doesn't name its app isn't refreshed by itself while a policy
+  limits apps; personal-chat video posters come only through OneDrive or
+  SharePoint links and are size capped; video backgrounds and clip music
+  download over https only with size caps.
 - Meetings (TASK-0576): a presenter's background picture in presenter
   mode loads only from Teams' own static content, over https. An agent's
   meeting text, a file's version in Details, and words and links the
