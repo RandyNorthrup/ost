@@ -14,8 +14,8 @@ The like-for-like numbers against Windows' counters for Teams:
   Windows process's private working set;
 - "anon" + "swap" (anonymous memory, resident or swapped) is the private
   memory it has touched. Windows' private bytes also count committed pages
-  never touched: their counterpart is the size of the accountable mappings
-  (VmFlags `ac`), which tools/perf/ost_bench.py records as `committed`.
+  never touched: tools/perf/ost_bench.py's `committed` counts them (the
+  accountable mappings, VmFlags `ac`, plus touched MAP_NORESERVE pages).
 """
 import json
 import os
