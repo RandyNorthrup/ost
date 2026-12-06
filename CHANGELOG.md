@@ -25,9 +25,10 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 - Chat (TASK-0577): a GIF, sticker or store icon loads only from the host
   OST checked, as it read it; an address written to mean another host to
   the picture loader isn't loaded.
-- Releases (TASK-0579): the release signing key and the AUR deploy key
-  are kept in a protected `release` environment that only `v*` tag runs
-  may use; dry runs from a branch use no environment and never get them.
+- Releases (TASK-0579): the release signing key is kept in a protected
+  `release` environment that only `v*` tag runs may use (as any future
+  AUR deploy key will be); dry runs from a branch use no environment and
+  never get it.
 - Meetings (TASK-0576): a presenter's background picture in presenter
   mode loads only from Teams' own static content, over https. An agent's
   meeting text, a file's version in Details, and words and links the

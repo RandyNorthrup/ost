@@ -39,7 +39,10 @@ update packages using the new algorithms" (PP-26-4956, section 4).
     repository's `release` environment, and in the maintainer's offline
     backup. Only runs on a `v*` tag may use that environment; release.yml's
     `release` job asks for it only on a tag, and a dry run never gets the
-    key. The AUR deploy key (`AUR_SSH_KEY`) is kept the same way.
+    key. There is no AUR deploy key today (without one, the `aur` job
+    notes that the AUR packages were not updated); when one is added as
+    `AUR_SSH_KEY`, it goes in the same environment, which the `aur` job
+    also asks for only on a tag.
   - It was created on 2026-12-03 with OpenSSL 3.6
     (`openssl genpkey -algorithm ML-DSA-87`).
   - It never appears in the repository, a log or an artifact.
