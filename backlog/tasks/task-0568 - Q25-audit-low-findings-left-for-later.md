@@ -4,7 +4,7 @@ title: 'Q25 audit: low findings left for later'
 status: To Do
 assignee: []
 created_date: '2026-12-05T22:47:00Z'
-updated_date: '2026-12-06T00:14:00Z'
+updated_date: '2026-12-06T02:17:00Z'
 labels:
   - security
 dependencies: []
@@ -45,4 +45,11 @@ Low-severity findings from the Q25 pre-0.5.0 security re-audit that weren't fixe
 - [ ] #24 Message HTML and Adaptive Card nesting and zip/gzip/MSZIP inflation have limits (preview #29)
 - [ ] #25 The aur job's attestation check names the source ref and signer workflow, and fluid-loader.js has a recorded provenance (preview #30)
 - [ ] #26 loop_page clamps a service's expires_in (preview #13)
+- [ ] #27 Signing out of the default profile removes its outbox, drafts and chat requests as an added profile's removal does (round 2 #5)
+- [ ] #28 vfxplayer refuses or crops packed subsampled formats (UYYVYY411) by their real bytes per pixel (round 2 #7)
+- [ ] #29 Accepting screen control grants it only to the requester the alert showed (round 2 #12)
+- [ ] #30 join_conversation_with_sdp checks its link with ensure_service_link (round 2 #17)
+- [ ] #31 sized_lines reads font sizes only from formatting and clamps the line height (round 2 #21)
+- [ ] #32 App catalog icons that aren't https aren't handed to QML (round 2 #9)
+- [ ] #33 Redaction covers HLS decryption keys, code_verifier and device_code; DTLS 1.2 minimum; TURN responses checked for MESSAGE-INTEGRITY and source (round 2 #23, #24)
 <!-- AC:END -->
