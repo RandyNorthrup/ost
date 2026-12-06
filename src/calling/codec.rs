@@ -102,7 +102,8 @@ impl H264Encoder {
     pub fn set_bitrate(&mut self, kbps: u32) {
         let mut info = openh264_sys2::SBitrateInfo {
             iLayer: openh264_sys2::SPATIAL_LAYER_ALL,
-            iBitrate: (kbps * 1000) as std::os::raw::c_int,
+            iBitrate: std::os::raw::c_int::try_from(u64::from(kbps) * 1000)
+                .unwrap_or(std::os::raw::c_int::MAX),
         };
         // SAFETY: the encoder is initialised (it was made by `new` or
         // `new_realtime`), and SetOption(ENCODER_OPTION_BITRATE) takes a
@@ -127,7 +128,8 @@ impl H264Encoder {
     ///
     /// Returns a Vec of NAL unit byte vectors (without start codes).
     pub fn encode(&mut self, yuv_data: &[u8]) -> Result<Vec<Vec<u8>>> {
-        let expected_size = (self.width * self.height * 3 / 2) as usize;
+        let expected_size =
+            i420_len(self.width, self.height).context("The frame's size is too large to encode")?;
         if yuv_data.len() < expected_size {
             anyhow::bail!(
                 "YUV frame too small: {} bytes, expected {}",
@@ -250,6 +252,15 @@ fn strip_start_code(data: &[u8]) -> &[u8] {
     } else {
         data
     }
+}
+
+/// The bytes in a `width` x `height` I420 frame (Y, then U and V at a
+/// quarter each), worked out in `usize` so a large size can't wrap.
+fn i420_len(width: u32, height: u32) -> Option<usize> {
+    (width as usize)
+        .checked_mul(height as usize)?
+        .checked_mul(3)
+        .map(|n| n / 2)
 }
 
 #[cfg(test)]

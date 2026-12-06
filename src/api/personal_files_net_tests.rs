@@ -691,10 +691,24 @@ async fn a_shared_videos_poster_is_onedrives_large_thumbnail() {
     let client = personal(&server, "fd1a0000000f");
     let video = "https://1drv.ms/v/c/77ac/clip";
     let poster = "https://my.microsoftpersonalcontent.com/thumb/large.jpg";
-    assert_eq!(
-        video_thumbnail(&client, "x").await.unwrap_err().to_string(),
-        "No link"
-    );
+    // Only a OneDrive or SharePoint link is redeemed.
+    for link in [
+        "x",
+        "https://evil.example/v/clip",
+        "https://1drv.ms.evil.example/v/clip",
+        "https://u@1drv.ms/v/clip",
+        "http://1drv.ms/v/clip",
+    ] {
+        assert_eq!(
+            video_thumbnail(&client, link)
+                .await
+                .unwrap_err()
+                .to_string(),
+            "No link",
+            "{link}"
+        );
+    }
+    assert!(server.requests_to(&format!("{GRAPH}/shares/")).is_empty());
     server.json(
         "GET",
         &format!("{GRAPH}/shares/"),
@@ -734,6 +748,17 @@ async fn a_shared_videos_poster_is_onedrives_large_thumbnail() {
             .to_string(),
         "No thumbnail yet"
     );
+    // A poster past its cap isn't read.
+    server.json(
+        "GET",
+        &format!("{GRAPH}/shares/"),
+        200,
+        json!({ "value": [{ "large": { "url": poster } }] }),
+    );
+    server.on("GET", poster, |_| {
+        Reply::bytes(200, "image/jpeg", vec![0; VIDEO_POSTER_MAX_BYTES + 1])
+    });
+    assert!(video_thumbnail(&client, video).await.is_err());
 }
 
 #[tokio::test]

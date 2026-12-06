@@ -178,19 +178,29 @@ pub struct Music {
 /// Microsoft's public CDN): a track's file, fetched once.
 pub const MUSIC_BASE: &str = "https://res.public.onecdn.static.microsoft/files/odsp-web-prod_2026-10-30.005/streamcameraembed/";
 
-/// Fetch a track of the music library (only from it).
+/// The most a music track may be (the library's are a few MB).
+pub const MUSIC_MAX_BYTES: usize = 32 * 1024 * 1024;
+
+/// Fetch a track of the music library (only from it), over https with the
+/// shared client's TLS floor and timeouts, up to [`MUSIC_MAX_BYTES`].
 pub async fn fetch_music(url: &str) -> Result<Vec<u8>> {
     anyhow::ensure!(
         url.starts_with(MUSIC_BASE) && !url.contains(".."),
         "Not a music library address"
     );
-    let resp = reqwest::get(url).await.context("Music download failed")?;
+    let resp = crate::auth::token_hosts::https_plain_client()
+        .get(url)
+        .send()
+        .await
+        .context("Music download failed")?;
     anyhow::ensure!(
         resp.status().is_success(),
         "Music download failed ({})",
         resp.status()
     );
-    Ok(resp.bytes().await.context("Music download")?.to_vec())
+    crate::net::read_capped(resp, MUSIC_MAX_BYTES)
+        .await
+        .context("Music download")
 }
 
 /// A path as a filter's option value inside a filter graph (FFmpeg's two

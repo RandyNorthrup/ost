@@ -1080,11 +1080,37 @@ pub fn cache_name(share_url: &str, suffix: &str) -> String {
     format!("{hex}{suffix}")
 }
 
+/// The most a video's poster may be (OneDrive's large thumbnail is a few
+/// hundred KB).
+pub const VIDEO_POSTER_MAX_BYTES: usize = 10 * 1024 * 1024;
+
+/// Whether `url` is a OneDrive or SharePoint sharing link: https, no user
+/// name or password, on `1drv.ms`, `onedrive.live.com` (or a subdomain)
+/// or a SharePoint Online site (the hosts link previews treat as
+/// OneDrive's, url_preview.rs). Only such a link is redeemed for a poster.
+pub fn onedrive_share_link(url: &str) -> bool {
+    if crate::auth::token_hosts::sharepoint_origin(url).is_some() {
+        return true;
+    }
+    let Ok(u) = url::Url::parse(url.trim()) else {
+        return false;
+    };
+    if u.scheme() != "https" || !u.username().is_empty() || u.password().is_some() {
+        return false;
+    }
+    let Some(url::Host::Domain(host)) = u.host() else {
+        return false;
+    };
+    let host = host.to_ascii_lowercase();
+    host == "1drv.ms" || host == "onedrive.live.com" || host.ends_with(".onedrive.live.com")
+}
+
 /// A shared video's poster: OneDrive's large thumbnail of the item, through
-/// its link (redeemed as Download does), fetched from its pre-authorised
-/// address.
+/// its link (redeemed as Download does; a OneDrive or SharePoint link
+/// only), fetched from its pre-authorised address and read up to
+/// [`VIDEO_POSTER_MAX_BYTES`].
 pub async fn video_thumbnail(client: &TeamsClient, share_url: &str) -> Result<Vec<u8>> {
-    if !share_url.starts_with("https://") {
+    if !onedrive_share_link(share_url) {
         bail!("No link");
     }
     let v: Value = client
@@ -1112,7 +1138,9 @@ pub async fn video_thumbnail(client: &TeamsClient, share_url: &str) -> Result<Ve
     if !resp.status().is_success() {
         bail!("Thumbnail failed: HTTP {}", resp.status().as_u16());
     }
-    Ok(resp.bytes().await.context("Thumbnail")?.to_vec())
+    crate::net::read_capped(resp, VIDEO_POSTER_MAX_BYTES)
+        .await
+        .context("Thumbnail")
 }
 
 /// A Graph continuation link as a path for `graph_get` (only Graph's own
@@ -1443,6 +1471,24 @@ mod tests {
         assert!(!is_video("a.png"));
         assert!(!is_video("a.txt"));
         assert!(!is_video("mp4"));
+        // Posters come only through OneDrive's and SharePoint's links.
+        for ok in [
+            "https://1drv.ms/v/c/77ac/clip",
+            "https://onedrive.live.com/?cid=1&id=2",
+            "https://contoso-my.sharepoint.com/:v:/g/personal/x",
+        ] {
+            assert!(onedrive_share_link(ok), "{ok}");
+        }
+        for bad in [
+            "https://evil.example/v",
+            "https://evilonedrive.live.com/v",
+            "https://1drv.ms@evil.example/v",
+            "https://sharepoint.com/v",
+            "http://1drv.ms/v",
+            "",
+        ] {
+            assert!(!onedrive_share_link(bad), "{bad}");
+        }
         let a = cache_name("https://1drv.ms/v/c/1/a", ".mp4");
         assert_eq!(a.len(), 32 + 4);
         assert!(a.ends_with(".mp4") && a[..32].chars().all(|c| c.is_ascii_hexdigit()));

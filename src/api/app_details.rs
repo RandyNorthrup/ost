@@ -1513,11 +1513,27 @@ pub(crate) fn client_info() -> String {
     )
 }
 
+/// Whether `link` (a page link the service handed back) is on `base`'s
+/// own origin: the same scheme, host and port as parsed, with no user name
+/// or password, so a link can't carry the service's token anywhere else.
+fn same_origin(link: &str, base: &str) -> bool {
+    match (url::Url::parse(link), url::Url::parse(base)) {
+        (Ok(l), Ok(b)) => {
+            l.origin().is_tuple()
+                && l.origin() == b.origin()
+                && l.username().is_empty()
+                && l.password().is_none()
+        }
+        _ => false,
+    }
+}
+
 async fn suggestions_get(
     client: &TeamsClient,
     url: &str,
     page: Option<usize>,
 ) -> Result<Option<serde_json::Value>> {
+    crate::auth::token_hosts::ensure(url, crate::auth::token_hosts::Audience::Teams)?;
     let token = suggestions_token().await?;
     let mut rq = client
         .http()
@@ -1654,7 +1670,7 @@ pub async fn reviews(
 ) -> Result<ReviewPage> {
     let base = suggestions_base(client)?;
     let url = match next {
-        Some(n) if n.starts_with(&base) => n.to_string(),
+        Some(n) if same_origin(n, &base) => n.to_string(),
         Some(_) => anyhow::bail!("Unexpected reviews link"),
         None => {
             let enc =
@@ -1751,6 +1767,25 @@ mod evergreen_tests {
             super::evergreen_asset_url("https://x.example/a.png"),
             "https://x.example/a.png"
         );
+    }
+
+    #[test]
+    fn review_pages_stay_on_the_service() {
+        let base = "https://prod.appsuggestions.teams.cloud.microsoft";
+        assert!(super::same_origin(
+            "https://prod.appsuggestions.teams.cloud.microsoft/odata/v1/apps/x/reviews?$skiptoken=1",
+            base
+        ));
+        for link in [
+            "https://prod.appsuggestions.teams.cloud.microsoft.evil.example/odata",
+            "https://prod.appsuggestions.teams.cloud.microsoft@evil.example/odata",
+            "https://u:p@prod.appsuggestions.teams.cloud.microsoft/odata",
+            "https://prod.appsuggestions.teams.cloud.microsoft:8443/odata",
+            "http://prod.appsuggestions.teams.cloud.microsoft/odata",
+            "not a link",
+        ] {
+            assert!(!super::same_origin(link, base), "{link}");
+        }
     }
 }
 

@@ -220,6 +220,16 @@ pub fn is_invoke_submit(data: &Value) -> bool {
     data.pointer("/msteams/type").and_then(|v| v.as_str()) == Some("invoke")
 }
 
+/// Whether an invoke to the bot of app `app_id` ("" when unknown) may go
+/// under `policy`: the app must be allowed; an unknown app's card isn't
+/// refreshed by itself (`automatic`) while the policy limits apps.
+fn invoke_allowed(policy: &crate::policy::Policy, app_id: &str, automatic: bool) -> bool {
+    if app_id.is_empty() {
+        return !(automatic && policy.restricts_apps());
+    }
+    policy.app_allowed(app_id, false)
+}
+
 /// Send an invoke; the bot's reply (Null when empty).
 pub async fn invoke(
     client: &TeamsClient,
@@ -230,8 +240,17 @@ pub async fn invoke(
     automatic: bool,
 ) -> Result<Value> {
     // A card from an app the organization's policy blocks: its bot gets
-    // nothing (no refresh, no action, no token).
-    if !t.app_id.is_empty() && !crate::policy::current().app_allowed(&t.app_id, false) {
+    // nothing (no refresh, no action, no token). A card that doesn't name
+    // its app is the bot's app in the catalog when the policy limits apps.
+    let policy = crate::policy::current();
+    let mut app_id = t.app_id.clone();
+    if app_id.is_empty() && policy.restricts_apps() {
+        app_id = super::app_details::app_for_bot(client, &t.bot_mri)
+            .await
+            .map(|(id, _, _)| id)
+            .unwrap_or_default();
+    }
+    if !invoke_allowed(policy, &app_id, automatic) {
         anyhow::bail!("This app is blocked by your organization");
     }
     let token = crate::auth::oauth::access_token_for("https://api.spaces.skype.com/.default")
@@ -317,6 +336,46 @@ pub fn outcome(reply: &Value) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A card that doesn't name its app isn't refreshed by itself while
+    /// the policy limits apps; without such a policy nothing changes.
+    #[test]
+    fn unknown_apps_are_not_refreshed_under_an_app_policy() {
+        use crate::policy::Policy;
+        let open = Policy::default();
+        assert!(invoke_allowed(&open, "", true) && invoke_allowed(&open, "", false));
+        assert!(invoke_allowed(&open, "a1", true));
+        let blocked = Policy {
+            blocked_apps: Some(vec!["a1".into()]),
+            ..Policy::default()
+        };
+        let only = Policy {
+            allowed_apps: Some(vec!["a2".into()]),
+            ..Policy::default()
+        };
+        let no_copilot = Policy {
+            copilot: Some(false),
+            ..Policy::default()
+        };
+        for p in [&blocked, &only, &no_copilot] {
+            assert!(!invoke_allowed(p, "", true), "{p:?}");
+            // (A click on the card still goes; a named app is checked.)
+            assert!(invoke_allowed(p, "", false), "{p:?}");
+        }
+        assert!(!invoke_allowed(&blocked, "a1", false));
+        assert!(invoke_allowed(&only, "a2", true) && !invoke_allowed(&only, "a3", true));
+        assert!(!invoke_allowed(
+            &no_copilot,
+            crate::policy::COPILOT_APP_IDS[0],
+            true
+        ));
+        // An empty block list limits nothing.
+        let none_blocked = Policy {
+            blocked_apps: Some(Vec::new()),
+            ..Policy::default()
+        };
+        assert!(invoke_allowed(&none_blocked, "", true));
+    }
 
     #[test]
     fn polls_vote_is_teams_body() {

@@ -780,6 +780,11 @@ async fn access_reads_the_files_permissions_from_sharepoint() {
         &server,
         json!({"id": "01ITEM", "webUrl": "https://example.com/p", "parentReference": {"driveId": "b!d1"}}),
     );
+    assert!(err_text(access(&client, &link).await).contains("The component's site"));
+    shares(
+        &server,
+        json!({"id": "01ITEM", "webUrl": format!("https://{host}/p.loop"), "parentReference": {"driveId": "b!d1/../x"}}),
+    );
     assert!(err_text(access(&client, &link).await).contains("The component's file"));
     shares(&server, json!({"id": "01ITEM"}));
     assert!(err_text(access(&client, &link).await).contains("The component's site"));

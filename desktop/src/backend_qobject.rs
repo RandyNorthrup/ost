@@ -20221,10 +20221,10 @@ impl qobject::Backend {
                     // An audio recap's transcript: its caption file read with
                     // the file's own site token (Teams' useTranscriptData).
                     "podcastCaptions" => {
-                        let u = reqwest::Url::parse(&s("url"))?;
-                        let host = u.host_str().unwrap_or_default().to_string();
-                        anyhow::ensure!(u.scheme() == "https" && host.ends_with(".sharepoint.com"), "Not a file address");
-                        let token = teams_cli::auth::oauth::access_token_for(&format!("https://{host}/.default")).await?;
+                        let url = s("url");
+                        let origin = teams_cli::auth::token_hosts::ensure_sharepoint(&url).context("Not a file address")?;
+                        let u = reqwest::Url::parse(url.trim())?;
+                        let token = teams_cli::auth::oauth::access_token_for(&format!("{origin}/.default")).await?;
                         let r = teams_cli::auth::token_hosts::http_client().get(u).bearer_auth(token).send().await?;
                         anyhow::ensure!(r.status().is_success(), "The transcript answered {}", r.status());
                         Ok(json!({ "text": r.text().await? }))

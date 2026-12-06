@@ -46,6 +46,12 @@ async fn settings_load_from_the_cache_then_ecs_with_its_etag() {
     assert_eq!(about_ring(), None);
     let kept: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     assert_eq!(kept["TeamsNorthstar"]["ostTestOnly"]["flag"], 7);
+    // Kept owner-only: the reply 0600 in a 0700 folder.
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!((mode(&file), mode(&dir)), (0o600, 0o700));
+    }
 
     let sent = server.requests_to(ENDPOINT);
     assert_eq!(sent.len(), 1);

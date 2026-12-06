@@ -152,6 +152,17 @@ async fn upload_creates_the_object_and_puts_its_parts() {
 async fn music_only_from_the_library() {
     assert!(fetch_music("https://example.com/x.aac").await.is_err());
     assert!(fetch_music(&format!("{MUSIC_BASE}../x")).await.is_err());
+    // A track is read up to its cap.
+    let server = MockServer::start();
+    let track = format!("{MUSIC_BASE}t.aac");
+    server.on("GET", &track, |_| {
+        Reply::bytes(200, "audio/aac", b"aac".to_vec())
+    });
+    assert_eq!(fetch_music(&track).await.unwrap(), b"aac");
+    server.on("GET", &track, |_| {
+        Reply::bytes(200, "audio/aac", vec![0; MUSIC_MAX_BYTES + 1])
+    });
+    assert!(fetch_music(&track).await.is_err());
 }
 
 #[test]

@@ -78,8 +78,13 @@ pub async fn stream_to_private<S: ChunkSource>(src: &mut S, path: &Path) -> Resu
 }
 
 async fn stream_to<S: ChunkSource>(src: &mut S, path: &Path, private: bool) -> Result<u64> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
+    if let Some(dir) = path.parent().filter(|d| !d.exists()) {
+        // (A private copy's missing folders are owner-only, 0700.)
+        if private {
+            crate::private_fs::create_private_dir(dir)?;
+        } else {
+            std::fs::create_dir_all(dir)?;
+        }
     }
     // A short name of its own beside it (the file's own name may already
     // be as long as names can be).

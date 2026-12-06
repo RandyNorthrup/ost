@@ -3,8 +3,19 @@
 // four times as wide as it is tall. It is kept as a JPEG, with a 280 px
 // wide JPEG thumbnail for its tile (Teams' <uuid>.jpeg and
 // <uuid>_thumb.jpeg). src/video_effects.rs names and lists them.
+#include <QtCore/QFile>
 #include <QtGui/QImage>
 #include <QtGui/QImageReader>
+
+// A saved background is the user's own picture: written owner-only (0600;
+// its folder is 0700, video_effects.rs).
+static bool save_private_jpeg(const QImage &img, const char *path, int quality)
+{
+    QFile f(QString::fromUtf8(path));
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate, QFileDevice::ReadOwner | QFileDevice::WriteOwner))
+        return false;
+    return img.save(&f, "JPEG", quality);
+}
 
 // 0 added; 1 not an image; 2 the wrong size; 3 couldn't be written.
 extern "C" int ost_vfx_import_picture(const char *src, const char *dst, const char *thumb) noexcept
@@ -32,10 +43,10 @@ extern "C" int ost_vfx_import_picture(const char *src, const char *dst, const ch
         }
         img = flat;
     }
-    if (!img.save(QString::fromUtf8(dst), "JPEG", 90))
+    if (!save_private_jpeg(img, dst, 90))
         return 3;
     QImage small = img.scaledToWidth(280, Qt::SmoothTransformation);
-    if (!small.save(QString::fromUtf8(thumb), "JPEG", 90))
+    if (!save_private_jpeg(small, thumb, 90))
         return 3;
     return 0;
 }

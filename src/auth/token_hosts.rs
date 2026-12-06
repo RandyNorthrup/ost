@@ -382,6 +382,26 @@ fn plain_builder() -> reqwest::ClientBuilder {
         }))
 }
 
+/// [`plain_client`], https only (every request and redirect): for the
+/// public content OST downloads from Microsoft's CDNs without a token
+/// (video effects' backgrounds, the clip recorder's music), each body read
+/// with [`crate::net::read_capped`].
+pub fn https_plain_client() -> reqwest::Client {
+    #[cfg(test)]
+    if let Some(c) = test_route::client(plain_builder().https_only(true)) {
+        return c;
+    }
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            plain_builder()
+                .https_only(true)
+                .build()
+                .expect("the https-only plain HTTP client")
+        })
+        .clone()
+}
+
 /// Whether a redirect to a `scheme` address may be followed: a chain that
 /// was https stays https.
 fn redirect_keeps_https(was_https: bool, scheme: &str) -> bool {
@@ -439,6 +459,16 @@ mod tests {
         // Refused by the client itself: nothing is resolved or sent.
         let err = http_client()
             .get("http://teams.microsoft.com/api/mt/part/amer-03/beta/me")
+            .send()
+            .await
+            .expect_err("an http:// request must fail");
+        assert!(err.is_builder(), "refused before sending, got {err}");
+    }
+
+    #[tokio::test]
+    async fn the_cdn_client_refuses_plain_http() {
+        let err = https_plain_client()
+            .get("http://statics.teams.cdn.office.net/evergreen-assets/x.json")
             .send()
             .await
             .expect_err("an http:// request must fail");

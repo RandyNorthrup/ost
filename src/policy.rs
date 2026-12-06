@@ -343,6 +343,15 @@ impl Policy {
         self.feedback != Some(false)
     }
 
+    /// Whether the policy limits which apps may run (an allow or block
+    /// list, or Copilot's app turned off): an app OST can't name is then
+    /// not taken to be allowed.
+    pub fn restricts_apps(&self) -> bool {
+        self.allowed_apps.is_some()
+            || self.blocked_apps.as_ref().is_some_and(|b| !b.is_empty())
+            || !self.copilot_allowed()
+    }
+
     /// Whether the app `id` may run. Teams' own core apps (Chat, Teams,
     /// Calendar, Calling, Files…) aren't governed by the app lists, as
     /// Teams' app permission policies don't govern them; Copilot's app goes
