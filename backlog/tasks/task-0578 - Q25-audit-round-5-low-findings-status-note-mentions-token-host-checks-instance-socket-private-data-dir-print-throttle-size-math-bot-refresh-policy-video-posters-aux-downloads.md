@@ -1,11 +1,11 @@
 ---
 id: TASK-0578
 title: 'Q25 audit round 5: low findings, third batch'
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-06T06:58:00Z'
-updated_date: '2026-12-06T17:06:00Z'
+updated_date: '2026-12-06T18:17:00Z'
 labels:
   - security
 dependencies: []
@@ -52,4 +52,26 @@ Round 5 of the Q25 pre-0.5.0 security re-audit confirmed several low-severity fi
 - #23: vfxpicture.cpp writes the JPEGs through QFile opened 0600; uploads folder via create_private_dir.
 - #26 ka_sandbox: tzset/localtime_r moved before close_range and RLIMIT_NOFILE=3 (no unit test: the child is sandboxed).
 - Tests on testpc2: teams-cli lib filters (237 passed), ost-desktop bins filters (23 passed); clippy workspace and desktop --features test-harness clean; qml_text_format and qmllint clean locally.
+
+- CodeQL flagged the new https_plain_client test's http:// literal (rust/non-https-url); the test was dropped rather than asking for a dismissal (the existing http_client test covers the same builder setting).
+- PR #276; Codex clean at 5aac6f6.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Hardening for the low findings confirmed in round 5 of the Q25 re-audit (PR #276).
+
+Changes:
+- #20: status-note mention names and MRIs escaped (presence::note_html).
+- #13: app review next links compared by parsed origin, token sent only after token_hosts::ensure; custom emoji delete id parts as path segments; Loop permissions and podcast captions via ensure_sharepoint (Loop ids plain).
+- #17: instance socket 0600 after bind; runtime folder must be owned by the user with mode 0700.
+- #23: XDG_DATA_HOME/ost made private at start; backgrounds written 0600 in 0700 folders; CLI ECS/link-app caches and private downloads via private_fs.
+- #24: WebApp.qml native print gated on the app's origin/valid domains with a 3 s cooldown (Backend.appPageOrigin).
+- #26: checked usize size math (codec, frames, cameo_feed), MeetingForm img src escaped, ka_sandbox tzset before RLIMIT_NOFILE.
+- #14 part 2: under a policy that limits apps, unknown bot app ids are resolved from the catalog; still unknown => no automatic refresh.
+- #11: video posters only via OneDrive/SharePoint links, thumbnail capped at 10 MB.
+- #25: https-only shared client (token_hosts::https_plain_client) with capped reads for video backgrounds and clip music; http catalog entries and dot file names refused.
+
+Tests: new unit tests per item; testpc2 runs of the touched teams-cli (237) and ost-desktop (23) tests; clippy workspace and desktop test-harness clean; QML lints clean; CI on the PR.
+<!-- SECTION:FINAL_SUMMARY:END -->
