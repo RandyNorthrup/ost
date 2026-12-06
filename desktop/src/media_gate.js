@@ -316,7 +316,7 @@
         const lengthOf = reader("length"), closedOf = reader("closed");
         let counted = -1;
         const adopt = () => {
-            let n = 0;
+            let n;
             try { n = lengthOf() } catch (e) { return }
             counted = n;
             for (let i = 0; i < n; i++) {
