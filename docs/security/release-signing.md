@@ -35,8 +35,14 @@ update packages using the new algorithms" (PP-26-4956, section 4).
   To compute it yourself:
   `openssl pkey -pubin -in ost-release-mldsa87.pub.pem -outform DER | sha256sum`
 - **Private key:**
-  - It lives only in the repository's Actions secret
-    `OST_RELEASE_MLDSA87_KEY` and in the maintainer's offline backup.
+  - It lives only in the Actions secret `OST_RELEASE_MLDSA87_KEY` of the
+    repository's `release` environment, and in the maintainer's offline
+    backup. Only runs on a `v*` tag may use that environment; release.yml's
+    `release` job asks for it only on a tag, and a dry run never gets the
+    key. There is no AUR deploy key today (without one, the `aur` job
+    notes that the AUR packages were not updated); when one is added as
+    `AUR_SSH_KEY`, it goes in the same environment, which the `aur` job
+    also asks for only on a tag.
   - It was created on 2026-12-03 with OpenSSL 3.6
     (`openssl genpkey -algorithm ML-DSA-87`).
   - It never appears in the repository, a log or an artifact.
