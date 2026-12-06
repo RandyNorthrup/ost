@@ -607,7 +607,10 @@ jobs:
       - name: Licence files in every package
         run: |
           sudo apt-get update -q
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends rpm2cpio cpio
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends rpm2cpio cpio squashfs-tools
+          # Nothing from the packages runs in this job, which holds the
+          # release key and the attestation token: the AppImage is unpacked
+          # with unsquashfs, not by running it.
           sh desktop/packaging/check-package-licenses.sh dist
       # The source AUR's ost package builds from: the tagged commit's tree,
       # made here so it is listed in SHA256SUMS and attested like every

@@ -54,7 +54,7 @@ pub async fn accept<F>(
     slot: &'static AtomicBool,
 ) -> anyhow::Result<(WebSocketStream<tokio::net::TcpStream>, Busy)>
 where
-    F: FnOnce(&str) -> bool + Send,
+    F: FnOnce(&str) -> bool + Send + Unpin,
 {
     let claimed = Arc::new(AtomicBool::new(false));
     let mine = claimed.clone();
@@ -91,7 +91,12 @@ where
     .await;
     // Taken in the handshake: released when this guard drops, whatever
     // became of the handshake.
-    let busy = claimed.load(Ordering::Acquire).then_some(Busy(slot));
+    // (Only when it was taken here: a Busy dropped frees the slot.)
+    let busy = if claimed.load(Ordering::Acquire) {
+        Some(Busy(slot))
+    } else {
+        None
+    };
     let ws = r.map_err(|_| anyhow::anyhow!("handshake timed out"))??;
     let busy = busy.ok_or_else(|| anyhow::anyhow!("no slot"))?;
     Ok((ws, busy))

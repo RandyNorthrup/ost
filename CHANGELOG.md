@@ -64,7 +64,10 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   the Ubuntu archive has replaced now comes through apt from
   snapshot.ubuntu.com, checked against the archive's signed indexes,
   instead of unchecked from Launchpad. The release key's signing container
-  is pinned by digest.
+  is pinned by digest. The release job's licence check unpacks the
+  AppImage with unsquashfs instead of running it, and the hourly run
+  pruning tells a pull request's runs by their event and repository before
+  their branch name.
 - App host hardening (TASK-0563): the meeting stage frames shared
   whiteboards, annotations and Excel Live only from those services' own
   hosts; the teams you're in and a chat's members go only to an app's own
