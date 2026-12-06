@@ -80,6 +80,8 @@ Plausible items (AC #10), each checked:
 Tests: clippy clean (workspace and desktop, Actions run 47602521818). cargo test teams-cli + ost-desktop (audio, video, screencast, test-harness) on testpc2: all pass but net::timing_tests::a_failed_request_is_logged_as_failed, which fails the same way before this change on WSL (port 9 isn't refused there); CI is the reference. Existing TURN tests updated: the fake server signs successes to signed requests; an unauthenticated allocation is now refused. Region endpoint tests use Teams hosts.
 
 Correction to the line above: the timing test's failure on testpc2 wasn't re-run on main; it exercises only http_client's connect logging, which this change doesn't touch, and CI decides.
+
+After rebasing on #262 (TASK-0562): PRIVACY.md's HFP item said other users can list calls with the caller's name; updated to say the name goes only to PipeWire's gateway (the earlier note that main had no such text predates that merge).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

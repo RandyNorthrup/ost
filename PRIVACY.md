@@ -259,8 +259,8 @@ lists every change and asks; `--dry-run` only lists them:
    PipeWire. While ModemManager is off, any program you run could take
    that name, and system services that read modems there (NetworkManager,
    GeoClue) would see what it offers. Other users gain no rights, but they
-   can list the calls OST offers there (state and caller's name), as they
-   can a real modem's calls.
+   can list the calls OST offers there (their state, as they can a real
+   modem's calls); the caller's name goes only to your PipeWire's gateway.
 3. ModemManager, only if it runs without a modem and only with your
    separate yes (or `--disable-modemmanager`): it's stopped and disabled,
    so OST can take its name. A modem plugged in later isn't detected until
