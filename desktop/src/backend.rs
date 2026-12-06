@@ -2397,6 +2397,11 @@ pub mod qobject {
         /// own pages only).
         #[qinvokable]
         fn content_stage_frame_allowed(self: &Backend, kind: &QString, url: &QString) -> bool;
+        /// Where a presenter's background picture (their presenter mode
+        /// state's `background.url`) may load from, or "" when it may not
+        /// (calling::roster::presenter_background_url).
+        #[qinvokable]
+        fn presenter_background_url(self: &Backend, url: &QString) -> QString;
         /// The call's id (Teams' callId, which the apps hosted in the call
         /// are given: Q&A's side pane), or "" outside a call.
         #[qinvokable]

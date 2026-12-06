@@ -5789,7 +5789,9 @@ Window {
         const t = teams.find(t => (t.channels || []).some(ch => ch.id === chatId))
         const ch = t ? t.channels.find(ch => ch.id === chatId) : null
         const channel = ch ? { teamId: t.id, teamName: t.name, channelId: ch.id, channelName: ch.name } : null
-        if (op === "edit") { rail.current = "calendar"; needCalendar().newAgentMeeting(channel, c.subject, c.start, c.duration, c.body); return }
+        // The agent's body is text: into the form's rich editor escaped, as
+        // the Schedule path below sends it.
+        if (op === "edit") { rail.current = "calendar"; needCalendar().newAgentMeeting(channel, c.subject, c.start, c.duration, c.body ? "<p>" + String(c.body).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") + "</p>" : ""); return }
         const s = new Date(c.start), end = new Date(s.getTime() + (c.duration || 30) * 60000)
         const iso = d => { const z = -d.getTimezoneOffset(), p = n => (n < 10 ? "0" : "") + n; return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "T" + p(d.getHours()) + ":" + p(d.getMinutes()) + ":00" + (z >= 0 ? "+" : "-") + p(Math.floor(Math.abs(z) / 60)) + ":" + p(Math.abs(z) % 60) }
         window.agentMeetingPending = { m: m, e: e }

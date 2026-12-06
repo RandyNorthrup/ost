@@ -900,8 +900,66 @@ pub fn joined(create_response: &str) -> Vec<Participant> {
     roster_delta(&event.to_string()).unwrap_or_default()
 }
 
+/// Teams' static content CDN, where presenter mode backgrounds live.
+const PRESENTER_BACKGROUND_HOST: &str = "statics.teams.cdn.office.net";
+
+/// The address to load a presenter's background picture from (their
+/// `weatherPerson` state's `background.url`, which the presenter writes
+/// and every attendee shows): a path on Teams' static CDN, or an https
+/// address on that host. Anything else (another host or scheme, user
+/// info, a port, `//`, `..`, odd characters) gets `None` and isn't loaded.
+pub fn presenter_background_url(url: &str) -> Option<String> {
+    let url = url.trim();
+    let address = if url.starts_with('/') && !url.starts_with("//") {
+        format!("https://{PRESENTER_BACKGROUND_HOST}{url}")
+    } else {
+        url.to_string()
+    };
+    let u = url::Url::parse(&address).ok()?;
+    let path_ok = u.path().split('/').all(|seg| seg != ".." && seg != ".")
+        && !address.contains("..")
+        && address
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "/:.-_%?=&~+".contains(c));
+    (u.scheme() == "https"
+        && u.host_str() == Some(PRESENTER_BACKGROUND_HOST)
+        && u.username().is_empty()
+        && u.password().is_none()
+        && u.port().is_none()
+        && path_ok)
+        .then(|| u.to_string())
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_presenter_background_loads_only_from_teams_static_cdn() {
+        use super::presenter_background_url as bg;
+        assert_eq!(
+            bg("/evergreen-assets/backgroundimages/presenter/1.jpg").as_deref(),
+            Some(
+                "https://statics.teams.cdn.office.net/evergreen-assets/backgroundimages/presenter/1.jpg"
+            )
+        );
+        assert!(bg("https://statics.teams.cdn.office.net/x/2.png").is_some());
+        for bad in [
+            "@evil.example/x.jpg",
+            ".evil.example/x.jpg",
+            "//evil.example/x.jpg",
+            "http://statics.teams.cdn.office.net/x.jpg",
+            "https://evil.example/x.jpg",
+            "http://127.0.0.1:8080/admin",
+            "file:///etc/passwd",
+            "https://statics.teams.cdn.office.net:444/x.jpg",
+            "https://u@statics.teams.cdn.office.net/x.jpg",
+            "/../../x.jpg",
+            "/x.jpg\" onload=\"y",
+            "",
+        ] {
+            assert_eq!(bg(bad), None, "{bad}");
+        }
+    }
+
     #[test]
     fn someone_in_the_lobby_is_not_in_the_meeting() {
         // As OST Test 2 waited (rosterUpdate, 2026-11-11).

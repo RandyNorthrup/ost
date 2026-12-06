@@ -332,6 +332,14 @@ impl qobject::Backend {
         api::app_host::stage_frame_allowed(&kind.to_string(), &url.to_string())
     }
 
+    pub fn presenter_background_url(&self, url: &QString) -> QString {
+        QString::from(
+            teams_cli::calling::roster::presenter_background_url(&url.to_string())
+                .unwrap_or_default()
+                .as_str(),
+        )
+    }
+
     /// A shared board's frame address (Teams' whiteboard renderer): the
     /// session's address with Teams' parameters.
     pub fn content_board_frame_url(

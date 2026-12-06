@@ -22,6 +22,10 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ### Security
 
+- Meetings (TASK-0576): a presenter's background picture in presenter
+  mode loads only from Teams' own static content, over https. An agent's
+  meeting text, a file's version in Details, and words and links the
+  compose box inserts are escaped.
 - Plain text where it belongs (TASK-0573): calendar event details,
   OneDrive, channel files and People rows, and other wrapped labels show
   what others wrote as plain text, so markup in an event's place or preview

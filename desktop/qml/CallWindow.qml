@@ -3491,7 +3491,8 @@ Window {
                     anchors.fill: parent
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
-                    source: visible ? (contentTile.wp.background.url.startsWith("http") ? "" : "https://statics.teams.cdn.office.net") + contentTile.wp.background.url : ""
+                    // The presenter writes this address: Teams' static CDN only.
+                    source: visible ? backend.presenterBackgroundUrl(String(contentTile.wp.background.url)) : ""
                 }
                 // Someone annotates the screen they share: their board, see-
                 // through, over the picture (Teams' AnnotationOverlay).
