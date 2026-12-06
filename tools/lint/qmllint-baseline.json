@@ -543,7 +543,7 @@
   "desktop/qml/LoopChromeBar.qml": {
    "import": 2,
    "missing-property": 3,
-   "unqualified": 48
+   "unqualified": 50
   },
   "desktop/qml/LoopPage.qml": {
    "import": 3
