@@ -24,6 +24,7 @@ mod key_typer;
 mod launcher_badge;
 mod link_gate;
 mod lock_watch;
+mod loopback_ws;
 mod mem_trim;
 mod notify_bus;
 mod open_timing;

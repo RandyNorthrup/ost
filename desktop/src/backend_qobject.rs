@@ -2568,8 +2568,8 @@ impl qobject::Backend {
         )
     }
 
-    pub fn video_filter_socket(self: Pin<&mut Self>) -> QString {
-        QString::from(crate::video_effects::filter_socket().as_str())
+    pub fn video_filter_socket(self: Pin<&mut Self>, origin: &QString) -> QString {
+        QString::from(crate::video_effects::filter_socket_for(&origin.to_string()).as_str())
     }
 
     pub fn video_uploads(self: Pin<&mut Self>) -> QString {
@@ -16826,57 +16826,13 @@ impl qobject::Backend {
         {
             return QString::from("deny");
         }
-        let decide = |facts: &api::app_host::AppFacts| {
-            api::app_host::device_origin_allowed(&origin.to_string(), facts)
-        };
-        let origin_ok = match api::app_host::cached_facts(&app) {
-            Some(f) => decide(&f),
-            None => {
-                // Each app's definition is read once: while that runs its
-                // requests wait ("pending"); once it failed, they're refused.
-                static LOOKUPS: std::sync::Mutex<Vec<(String, bool)>> =
-                    std::sync::Mutex::new(Vec::new());
-                let state = {
-                    let mut l = LOOKUPS.lock().unwrap_or_else(|e| e.into_inner());
-                    let state = l.iter().find(|(a, _)| *a == app).map(|(_, failed)| *failed);
-                    if state.is_none() {
-                        l.push((app.clone(), false));
-                    }
-                    state
-                };
-                match state {
-                    Some(true) => {
-                        tracing::info!(app = %app, "device permission refused: the app's definition is unknown");
-                        return QString::from("deny");
-                    }
-                    Some(false) => return QString::from("pending"),
-                    None => {}
-                }
-                let qt = self.qt_thread();
-                runtime().spawn(async move {
-                    let r = async { api::app_host::facts(&TeamsClient::new().await?, &app).await }
-                        .await;
-                    let failed = r.is_err();
-                    if let Err(e) = r {
-                        tracing::warn!(
-                            "app definition for device permissions: {}",
-                            short_error(&e)
-                        );
-                    }
-                    {
-                        let mut l = LOOKUPS.lock().unwrap_or_else(|e| e.into_inner());
-                        l.retain(|(a, _)| *a != app);
-                        if failed {
-                            l.push((app, true));
-                        }
-                    }
-                    let _ = qt.queue(|mut this| {
-                        let v = this.rust().app_facts_version + 1;
-                        this.as_mut().set_app_facts_version(v);
-                    });
-                });
-                return QString::from("pending");
+        let origin_ok = match self.as_mut().app_facts_lookup(&app) {
+            FactsLookup::Known(f) => api::app_host::device_origin_allowed(&origin.to_string(), &f),
+            FactsLookup::Failed => {
+                tracing::info!(app = %app, "device permission refused: the app's definition is unknown");
+                return QString::from("deny");
             }
+            FactsLookup::Pending => return QString::from("pending"),
         };
         if !origin_ok {
             tracing::info!(app = %app_id, kind = %k, "device permission refused: the page isn't one of the app's");
@@ -16884,6 +16840,58 @@ impl qobject::Backend {
         }
         let ok = self.as_mut().app_permission(app_id, kind);
         QString::from(if ok { "grant" } else { "deny" })
+    }
+
+    /// An app's facts (its definition) if read this run. Otherwise its
+    /// definition is read, once: "pending" while that runs (the caller
+    /// asks again when app_facts_version is bumped), "failed" once it
+    /// failed.
+    pub(super) fn app_facts_lookup(self: Pin<&mut Self>, app: &str) -> FactsLookup {
+        if let Some(f) = api::app_host::cached_facts(app) {
+            return FactsLookup::Known(f);
+        }
+        static LOOKUPS: std::sync::Mutex<Vec<(String, bool)>> = std::sync::Mutex::new(Vec::new());
+        let state = {
+            let mut l = LOOKUPS.lock().unwrap_or_else(|e| e.into_inner());
+            let state = l.iter().find(|(a, _)| a == app).map(|(_, failed)| *failed);
+            if state.is_none() {
+                l.push((app.to_string(), false));
+            }
+            state
+        };
+        match state {
+            Some(true) => return FactsLookup::Failed,
+            Some(false) => return FactsLookup::Pending,
+            None => {}
+        }
+        let qt = self.qt_thread();
+        let app = app.to_string();
+        runtime().spawn(async move {
+            let r = async { api::app_host::facts(&TeamsClient::new().await?, &app).await }.await;
+            let failed = r.is_err();
+            if let Err(e) = r {
+                tracing::warn!("app definition for device permissions: {}", short_error(&e));
+            }
+            {
+                let mut l = LOOKUPS.lock().unwrap_or_else(|e| e.into_inner());
+                l.retain(|(a, _)| *a != app);
+                if failed {
+                    l.push((app, true));
+                }
+            }
+            let _ = qt.queue(|mut this| {
+                let v = this.rust().app_facts_version + 1;
+                this.as_mut().set_app_facts_version(v);
+            });
+        });
+        FactsLookup::Pending
+    }
+
+    pub fn app_facts_ready(self: Pin<&mut Self>, app_id: &QString) -> bool {
+        !matches!(
+            self.app_facts_lookup(&app_id.to_string()),
+            FactsLookup::Pending
+        )
     }
 
     pub fn script_json(&self, json: &QString) -> QString {
@@ -17165,8 +17173,15 @@ impl qobject::Backend {
         QString::from(media_gate_source(media_gate_key()).as_str())
     }
 
-    pub fn media_allow_script(&self) -> QString {
-        QString::from(media_allow_source(media_gate_key()).as_str())
+    pub fn media_allow_script(self: Pin<&mut Self>, app_id: &QString) -> QString {
+        // The pages OST's permission handler would let have the camera
+        // (app_host::device_origin_allowed): none until the app's
+        // definition has been read.
+        let rules = match self.app_facts_lookup(&app_id.to_string()) {
+            FactsLookup::Known(f) => media_origin_rules(&f),
+            FactsLookup::Pending | FactsLookup::Failed => json!({ "domains": [] }),
+        };
+        QString::from(media_allow_source(media_gate_key(), &rules).as_str())
     }
 
     pub fn meeting_tab_moves(

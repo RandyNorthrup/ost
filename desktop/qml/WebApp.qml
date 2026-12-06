@@ -87,23 +87,43 @@ Item {
     /// visible and drawn, and its next frame showed again).
     function refreshFrame() { web.runJavaScript("document.body.style.opacity = '0.999'; setTimeout(() => document.body.style.opacity = '', 200)") }
     /// Reload the page (Teams' Reload tab): a hosted app is framed again.
-    function reload() { markMedia(); if (root.teamsHost) root.startHost(); else web.reload() }
+    function reload() { markMedia(); if (root.teamsHost) root.startHost(); else whenMediaReady(() => web.reload()) }
     // The app's Media permission is on: its pages may ask for a camera
     // (src/media_gate.js refuses video requests otherwise, before Chromium
     // opens any camera device). This view's own script opens the gate in its
     // frames, with a key the page never sees (no global the page could set
     // itself). Read again whenever the page loads anew, so a permission
-    // turned on in App permissions holds from the next load.
+    // turned on in App permissions holds from the next load. The script
+    // runs in every frame of the view and opens the gate only in those on
+    // the app's own pages (its valid domains; Q25), so the app's definition
+    // is read before the view's page loads (whenMediaReady).
     function markMedia() {
         for (const old of web.userScripts.find("ost-media-app")) web.userScripts.remove(old)
         if (!root.appId || !backend.appPermission(root.appId, "media")) return
         const media = WebEngine.script()
         media.name = "ost-media-app"
-        media.sourceCode = backend.mediaAllowScript()
+        media.sourceCode = backend.mediaAllowScript(root.appId)
         media.injectionPoint = WebEngineScript.DocumentCreation
         media.worldId = WebEngineScript.MainWorld
         media.runsOnSubFrames = true
         web.userScripts.insert(media)
+    }
+    /// Run `load` once the view's media script can name the app's pages:
+    /// at once, or when the app's definition has been read (or failed).
+    property var mediaWaiting: null
+    function whenMediaReady(load) {
+        if (root.appId && backend.appPermission(root.appId, "media") && !backend.appFactsReady(root.appId)) {
+            root.mediaWaiting = load
+            return
+        }
+        root.mediaWaiting = null
+        markMedia()
+        load()
+    }
+    Connections {
+        target: backend
+        enabled: root.mediaWaiting !== null
+        function onAppFactsVersionChanged() { if (root.mediaWaiting) root.whenMediaReady(root.mediaWaiting) }
     }
 
     // ---- Teams' app host (TeamsJS), docs/spec/app-host.md --------------
@@ -250,7 +270,7 @@ Item {
                                              video: root.videoApp, extensibleAppContext: root.extensibleAppContext, cart: root.marketplaceCart, tabSettings: root.hostTabSettings,
                                              launchDomains: root.launchDomains, launchMicrosoftOwned: root.launchMicrosoftOwned })
         root.hostLoading = true
-        web.loadHtml(backend.appHostPage(root.appName), "https://teams.cloud.microsoft/")
+        whenMediaReady(() => web.loadHtml(backend.appHostPage(root.appName), "https://teams.cloud.microsoft/"))
     }
     /// The TeamsJS context the frame was given (its keys and the values
     /// that name no one), for comparing with Teams'.
@@ -642,8 +662,10 @@ Item {
     // Catches window.print in every frame and in the child frames they make
     // (a same-origin iframe they fill and print), and hands the document to
     // the host page, which passes it to OST (printHtml).
+    // A frame's document, sent to the host page's print gate (app_host.js).
+    readonly property string printSendSource: "doc => { try { window.top.postMessage({ ostPrint: '<!DOCTYPE html>' + doc.documentElement.outerHTML, base: doc.baseURI && doc.baseURI !== 'about:blank' ? doc.baseURI : location.href }, '*') } catch (e) {} }"
     readonly property string printHookScript: "(() => { if (window.__ostPrintHook) return; window.__ostPrintHook = true;"
-        + " const send = doc => { try { window.top.postMessage({ ostPrint: '<!DOCTYPE html>' + doc.documentElement.outerHTML, base: doc.baseURI && doc.baseURI !== 'about:blank' ? doc.baseURI : location.href }, '*') } catch (e) {} };"
+        + " const send = " + printSendSource + ";"
         + " window.print = () => send(document);"
         + " const d = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'contentWindow');"
         + " if (d && d.get) Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', { configurable: true, enumerable: d.enumerable, get() { const w = d.get.call(this);"
@@ -679,11 +701,11 @@ Item {
             }
             x.open("GET", "qrc:///qtwebchannel/qwebchannel.js")
             x.send()
-        } else web.url = root.home
+        } else whenMediaReady(() => web.url = root.home)
         ready = true
     }
     // Another page for the same view (a different channel's Page).
-    onHomeChanged: if (ready) { if (root.teamsHost) { if (root.channelJs && !root.homeTemplate) root.startHost() } else web.url = root.home }
+    onHomeChanged: if (ready) { if (root.teamsHost) { if (root.channelJs && !root.homeTemplate) root.startHost() } else whenMediaReady(() => web.url = root.home) }
     onHomeTemplateChanged: if (ready && root.teamsHost && root.channelJs) root.startHost()
 
     // A channel's Page, as Teams heads it: the Loop page's icon and name
@@ -788,8 +810,33 @@ Item {
             printPath = dir + "/" + (root.appName || "Page").replace(/[^A-Za-z0-9 _-]/g, "") + " " + Qt.formatDateTime(new Date(), "yyyy-MM-dd hhmmss") + ".pdf"
             return printPath
         }
-        onPrintRequested: printToPdf(printTo())
-        onPrintRequestedByFrame: frame => frame.printToPdf(printTo())
+        // A print the page asks Chromium for itself (past OST's print hook:
+        // document.execCommand("print"), a frame's own print) goes through
+        // the same gate as the hook's (Q25, TASK-0572): in a hosted app the
+        // frame sends its document to app_host.js, which prints only the
+        // app's own pages (valid domains), a few seconds apart and up to a
+        // size; the host page itself never prints. A plain page prints
+        // itself, or a frame on its own origin, over https, a few seconds
+        // apart.
+        property real lastPrint: -1e15
+        function printAllowed(frame) {
+            const origin = u => { const m = /^https:\/\/[^/?#]+/i.exec(String(u)); return m ? m[0].toLowerCase() : "" }
+            const page = origin(web.url)
+            if (!page || (frame && origin(frame.url) !== page)) return false
+            const t = Date.now()
+            if (t - lastPrint < 3000) return false
+            lastPrint = t
+            return true
+        }
+        onPrintRequested: {
+            if (!root.teamsHost && printAllowed(null)) printToPdf(printTo())
+            else console.info("WEBAPP print refused", root.appName)
+        }
+        onPrintRequestedByFrame: frame => {
+            if (root.teamsHost && !frame.isMainFrame) frame.runJavaScript("(" + root.printSendSource + ")(document)", WebEngineScript.ApplicationWorld)
+            else if (!root.teamsHost && printAllowed(frame)) frame.printToPdf(printTo())
+            else console.info("WEBAPP print refused", root.appName)
+        }
         onPdfPrintingFinished: (filePath, success) => root.printed(filePath, success)
         onNewWindowRequested: req => {
             const w = popup.createObject(null, {})

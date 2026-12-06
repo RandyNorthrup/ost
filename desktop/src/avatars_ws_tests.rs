@@ -15,6 +15,8 @@ async fn only_the_secret_path_is_served() {
         other => panic!("{:?}", other.map(|_| ())),
     }
     assert_eq!(socket(), url);
+    // Q25: only the host page's origin.
+    crate::loopback_ws::assert_other_origins_refused(&url).await;
 }
 
 /// The camera asks for a frame at its size; the page gets the request,
@@ -25,7 +27,14 @@ async fn requests_reach_the_page_and_drawn_frames_reach_the_camera() {
     let (w, h) = (6u32, 4u32);
     ost_vfx::avatar::set_active(true);
     assert!(ost_vfx::avatar::tick(w, h).is_none(), "nothing drawn yet");
-    let (mut ws, _) = tokio_tungstenite::connect_async(socket()).await.unwrap();
+    let mut ws = crate::loopback_ws::connect_as(&socket(), PAGE_ORIGIN)
+        .await
+        .unwrap();
+    // One connection at a time (Q25).
+    assert_eq!(
+        crate::loopback_ws::refused_with(&socket(), PAGE_ORIGIN).await,
+        409
+    );
     let req = loop {
         let m = tokio::time::timeout(Duration::from_secs(10), ws.next())
             .await

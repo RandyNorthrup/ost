@@ -50,8 +50,11 @@ Item {
         hostOrigin = appOrigin
         const script = WebEngine.script()
         script.name = "ost-teamsjs-host"
-        script.sourceCode = "if (location.origin === " + JSON.stringify(appOrigin) + ") {\nwindow.ostSocket = "
-            + JSON.stringify(backend.videoFilterSocket()) + ";\n" + host.shim + "\n}"
+        // The socket's address (with its secret) stays in the shim's
+        // closure, never in a global of the page's (Q25, TASK-0572); OST's
+        // server takes only this origin's page, one connection at a time.
+        script.sourceCode = "if (location.origin === " + JSON.stringify(appOrigin) + ") {\n" + host.shim
+            + "(" + JSON.stringify(backend.videoFilterSocket(appOrigin)) + ")\n}"
         script.injectionPoint = WebEngineScript.DocumentCreation
         script.worldId = WebEngineScript.MainWorld
         script.runsOnSubFrames = false
@@ -76,7 +79,8 @@ Item {
 
     // The TeamsJS host, before the app's scripts run.
     // (A string: compiled QML keeps no function source to send.)
-    readonly property string shim: `(function () {
+    // (Called with the frame socket's address.)
+    readonly property string shim: `(function (socket) {
         if (window.nativeInterface) return
         const log = (...a) => console.log("OSTVFX", ...a)
         const runtime = { apiVersion: 4, hostVersionsInfo: { adaptiveCardSchemaVersion: { majorVersion: 1, minorVersion: 5 } },
@@ -123,7 +127,7 @@ Item {
         // Camera frames in, processed frames out, one at a time, over OST's
         // localhost socket.
         function pump() {
-            const ws = new WebSocket(window.ostSocket)
+            const ws = new WebSocket(socket)
             ws.binaryType = "arraybuffer"
             ws.onmessage = ev => {
                 const buf = ev.data
@@ -151,7 +155,7 @@ Item {
             }
             ws.onclose = () => setTimeout(pump, 500)
         }
-    })()`
+    })`
 
     Loader {
         id: viewLoader
