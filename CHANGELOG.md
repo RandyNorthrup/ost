@@ -22,6 +22,9 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ### Security
 
+- Releases (TASK-0578): the release signing key and the AUR deploy key
+  are kept in a protected `release` environment that only `v*` tag runs
+  may use; dry runs from a branch use no environment and never get them.
 - Meetings (TASK-0576): a presenter's background picture in presenter
   mode loads only from Teams' own static content, over https. An agent's
   meeting text, a file's version in Details, and words and links the
