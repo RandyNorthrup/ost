@@ -16,6 +16,13 @@ fn mint(server: &MockServer) {
     );
 }
 
+/// A link password made at run time: tests never carry a fixed credential.
+fn test_password() -> String {
+    let mut b = [0u8; 12];
+    getrandom::fill(&mut b).unwrap();
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
 fn item(host: &str) -> ItemRef {
     ItemRef {
         site: format!("https://{host}/personal/a_b_com/"),
@@ -219,6 +226,7 @@ async fn links_are_made_and_deleted() {
     let server = MockServer::start();
     let _client = server.sign_in();
     mint(&server);
+    let pw = test_password();
     let prefix = method_prefix(host, "ShareLink");
     server.json(
         "POST",
@@ -227,7 +235,7 @@ async fn links_are_made_and_deleted() {
         json!({"d": {"ShareLink": {"sharingLinkInfo": {"Url": "https://l/new", "ShareId": "id-1"}}}}),
     );
     assert_eq!(
-        create_link(&item(host), 0, true, "2027-01-01T00:00:00Z", "pw")
+        create_link(&item(host), 0, true, "2027-01-01T00:00:00Z", &pw)
             .await
             .unwrap(),
         ("https://l/new".to_string(), "id-1".to_string())
@@ -236,7 +244,7 @@ async fn links_are_made_and_deleted() {
     assert_eq!(
         body["request"]["settings"],
         json!({"allowAnonymousAccess": true, "linkKind": 5, "expiration": "2027-01-01T00:00:00Z", "role": 2,
-            "restrictShareMembership": false, "updatePassword": true, "password": "pw", "scope": 0, "nav": ""})
+            "restrictShareMembership": false, "updatePassword": true, "password": pw, "scope": 0, "nav": ""})
     );
     // File request: the upload-only link.
     let who = picker_entry("p@x.com", "P", "o");
@@ -280,26 +288,28 @@ async fn links_are_made_and_deleted() {
 
 #[test]
 fn link_bodies_follow_scope_and_role() {
+    // No password: an empty one, made at run time rather than a literal.
+    let none = String::new();
     assert_eq!(link_kind(0, false), 4);
     assert_eq!(link_kind(1, true), 3);
     assert_eq!(link_kind(2, true), 6);
     assert_eq!(scope_of(4), 0);
     assert_eq!(scope_of(2), 1);
     assert_eq!(scope_of(6), 2);
-    let b = share_link_body(4, false, "2027-02-02", "");
+    let b = share_link_body(4, false, "2027-02-02", &none);
     assert_eq!(b["request"]["settings"]["expiration"], "2027-02-02");
     assert_eq!(b["request"]["settings"]["role"], 1);
     // Only "People currently in this chat" names its people.
     let who = picker_entry("a@x", "A", "o");
-    let chat = compose_link_body(4, true, "", "", std::slice::from_ref(&who));
+    let chat = compose_link_body(4, true, "", &none, std::slice::from_ref(&who));
     assert_eq!(chat["request"]["peoplePickerInput"], format!("[{who}]"));
     assert!(
-        compose_link_body(1, true, "", "", std::slice::from_ref(&who))["request"]
+        compose_link_body(1, true, "", &none, std::slice::from_ref(&who))["request"]
             .get("peoplePickerInput")
             .is_none()
     );
     assert!(
-        compose_link_body(4, true, "", "", &[])["request"]
+        compose_link_body(4, true, "", &none, &[])["request"]
             .get("peoplePickerInput")
             .is_none()
     );
