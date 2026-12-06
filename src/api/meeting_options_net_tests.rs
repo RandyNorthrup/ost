@@ -124,7 +124,14 @@ async fn apply_failures() {
         .await
         .unwrap_err();
     assert!(format!("{e:#}").contains("no option Nope"));
-    assert!(server.requests().iter().all(|r| r.method != "POST"));
+    // (The middle-tier token is this test's own, minted with a POST to
+    // the sign-in service: only the options are looked at.)
+    assert!(
+        server
+            .requests_to(&options_url())
+            .iter()
+            .all(|r| r.method != "POST")
+    );
 
     server.on("POST", &options_url(), |_| Reply::text(400, "bad option"));
     let e = set(&client, TENANT, ME_OID, THREAD, "0", &[])
