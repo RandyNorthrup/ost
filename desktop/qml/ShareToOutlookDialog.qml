@@ -46,7 +46,12 @@ Item {
                 appId: "40517485-2262-4135-b174-401da4aa6f0f", appName: "Outlook", subtitleHeader: true,
                 appIcon: "https://statics.teams.cdn.office.net/evergreen-assets/apps/outlook_largeimage.png",
                 hostThread: root.threadId,
-                taskInfo: { url: r.url, title: qsTr("Share conversation over email"), width: 800, height: 600 }
+                taskInfo: { url: r.url, title: qsTr("Share conversation over email"), width: 800, height: 600 },
+                // Teams' own launch of Outlook's page (the address its
+                // share service returned): Microsoft-owned, on that page's
+                // host, which a dialog's page must be on (Q25).
+                microsoftOwned: true,
+                validDomains: (/^https:\/\/([^/?#@:]+)\//i.exec(String(r.url)) || [null, ""]).slice(1).filter(h => h.length > 0)
             })
             root.dialog.finished.connect(() => {
                 // Closed without sending: Teams discards the draft

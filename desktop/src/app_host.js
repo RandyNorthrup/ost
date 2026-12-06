@@ -92,7 +92,7 @@
         return null;
     };
 
-    new QWebChannel(qt.webChannelTransport, channel => {
+    new QWebChannel(qt.webChannelTransport, async channel => {
         const ost = channel.objects.ost;
         const cfg = JSON.parse(ost.config);
         const ctx = Object.assign({}, cfg.context);
@@ -537,12 +537,14 @@
                 // A dialog (dialog.url.open / tasks.startTask): Teams shows
                 // it and answers when it closes.
                 const info = args[0] && typeof args[0] === "object" ? args[0] : {};
-                // A page dialog's address must be one of the app's own, as
-                // Teams requires (its valid domains): the dialog's page is
-                // answered as the app.
+                // A page dialog's address must be on the app's valid
+                // domains, as Teams requires ("The URL's domain must be in
+                // the app's validDomains array"; the tab's own origin
+                // doesn't count, Q25): the dialog's page is answered as the
+                // app.
                 if (info.url !== undefined && info.url !== null && info.url !== "") {
                     await domainsReady;
-                    if (!appAddress(fill(info.url), firstOrigin, domains)) {
+                    if (!appAddress(fill(info.url), "", domains)) {
                         ost.log("startTask refused: the dialog's address is not one of the app's");
                         respond(source, from, d, [{ errorCode: 4000, message: "Url is invalid" }, null]);
                         return;
@@ -766,6 +768,18 @@
         if (!first) { ost.event("failure", JSON.stringify({ reason: "address" })); return; }
         firstOrigin = origin(first);
         current = firstOrigin;
+        // A dialog's page (a bot's or a message extension's task module, or
+        // one a tab opened) loads only from the app's valid domains, or a
+        // Microsoft-owned launch's own, as Teams requires (Q25, TASK-0572).
+        if (cfg.frameContext === "task") {
+            await domainsReady;
+            if (!appAddress(first, "", domains)) {
+                ost.log("dialog refused: its address is not on the app's valid domains");
+                firstOrigin = current = "";
+                ost.event("failure", JSON.stringify({ reason: "address" }));
+                return;
+            }
+        }
         if (!cfg.ssr) {
             frame.src = first;
             document.body.appendChild(frame);

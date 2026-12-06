@@ -1,9 +1,11 @@
 ---
 id: TASK-0572
 title: 'Q25 audit: web page, packaging and CI low findings, second batch'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude-q25-web2'
 created_date: '2026-12-06T02:25:00Z'
+updated_date: '2026-12-06T02:50:00Z'
 labels:
   - security
 dependencies: []
@@ -29,3 +31,26 @@ Low findings from the Q25 re-audit's round 2 and its preview, and plausible ones
 - [ ] #9 The Flatpak's login1, NetworkManager, BlueZ, Downloads and PipeWire grants are reviewed against the features and their manifest comments say what each allows (round 1 #27)
 - [ ] #10 fluid-loader.js has a recorded provenance (preview #30)
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Check out q25-lows-web; read each finding in the audit report.
+2. Web/QML: media_gate.js realms + origin-gated allow script (WebApp.qml); OdspCopilotPane sub-frame schemes; onPrintRequested gate; custom emoji id validation + message_html; VideoFilterHost socket closure + loopback Origin/single connection; task-module URLs vs validDomains and foreign firstOrigin (verify Teams first).
+3. Packaging/CI after #262 merges and a rebase: AUR source archive in sums + attestation flags; Launchpad .dsc gpgv or drop; signer image digest; Flatpak grant review; fluid-loader provenance record + CI check.
+4. Tests for each (media_gate.test.mjs, Rust unit tests, QML/JS tests), fmt here, builds/tests on testpc2 or ghbuild.
+5. One PR (two if packaging waits for #262), CI/CodeQL/Codex clean, DRY merge gate.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- #1 media_gate.js: windows reached through window[n]/frames[n] are gated as the DOM call that may have added them returns (Node/Element/Document/DocumentFragment/ShadowRoot/CharacterData/DocumentType/Range/table/select insertion methods and markup setters, with a frame-count and argument check so ordinary DOM work stays cheap), every gated window settles after any such call (methods borrowed across windows), and a capture-phase load listener plus a MutationObserver catch other ways in; window.open/document.open results are gated as returned. A window made by script ignores the view script's own allow call and goes by its maker's decision. __ostMediaAllow(key, rules) opens the gate only when location.origin passes the rules (app_host.rs device_origin_allowed in JS: valid domains with Teams' regex; Microsoft's apps: token_hosts' service domains/hosts/.microsoft). Backend media_allow_script(appId) bakes the rules from the cached facts; app_facts_lookup factored out of app_permission_for; WebApp whenMediaReady waits for the facts before loading (host page and plain pages). Tests: media_gate.test.mjs (origins incl. wildcard/port/http/look-alikes/MS, frames by index, frames[n], open(""), foreign page), token_hosts lists == redirect_allowed, media_origin_rules.
+- #2 OdspCopilotPane: sub-frames only https, blob:https, about:blank/srcdoc (refusals log the scheme only). Main-frame rule unchanged.
+- #3 Print: onPrintRequested/ByFrame now gated: hosted app frames send their document to app_host.js's ostPrint gate (app frame/nested, valid domains, 3 s gap, 32 MiB cap) from an isolated world; the host page never prints; plain pages print themselves or a same-origin frame over https, 3 s apart.
+- #4 Custom emoji: from_id validates shortcut ([A-Za-z0-9_-], 1-100) and document id ([A-Za-z0-9-], 1-200); list entries' documentId/shortcut kept only when valid; picture() uses the same check; message_html removed (no callers).
+- #5 Loopback sockets: new loopback_ws.rs (path 404, Origin must be the page's own 403, one connection at a time 409, 5 s handshake); filter (origin set by VideoFilterHost via videoFilterSocket(appOrigin)), Avatars (https://teams.cloud.microsoft), Cameo (https://teams.microsoft.com). VideoFilterHost passes the address into the shim's closure (no window.ostSocket). Clients already reconnect on close. ws tests send Origin and check 403/409.
+- #6 Task modules: Teams documents "The URL's domain must be in the app's validDomains array" (learn.microsoft.com invoking-task-modules). app_host.js: startTask URLs must be on valid domains (the tab's own origin no longer counts); a dialog's own frame (frameContext task: bot/ME fetchTask, tab dialogs) loads only from valid domains or a Microsoft-owned launch's domains. Share to Outlook passes its page's host as its launch domain (Teams' own launch). LEFT (not changed, too risky without a live check): a tab's or stage view's first address outside the app's valid domains is still treated as the app's origin for getContext, authentication.getUser and non-nested NAA (backend SSO/joinedTeams/chatMembers already check valid domains). Office file tabs (staticviewer apps) and Calendar stage views may depend on it; needs Teams desktop measured with a tab whose contentUrl is off its app's validDomains (e.g. one created through Graph).
+- #9 Flatpak: pipewire-0 shared :ro (connect() on a socket under a read-only bind mount verified with unshare); login1/NM/BlueZ comments rewritten (Flatpak grants a whole bus name; what OST calls: lock_watch GetSession + LockedHint/Lock/Unlock/PrepareForSleep; work_location reads only; room_ble discovery filter/start/stop + room beacon advertisement); all three kept (no portal). Downloads kept. threat-model/PRIVACY updated.
+- #10 fluid-loader: PROVENANCE.md (sha256, packages, esbuild 0.28.2, build command, reproductions) and desktop/tests/fluid_loader_provenance.test.mjs (CI JavaScript tests). Rebuilt on testpc2 (Windows, Node 26.13) from the lock: sha256 97fc266e...7478 = committed.
+<!-- SECTION:NOTES:END -->

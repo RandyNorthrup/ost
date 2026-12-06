@@ -26,16 +26,35 @@ pub struct CustomEmoji {
 }
 
 impl CustomEmoji {
-    /// One from its id alone (what messages and reactions carry).
+    /// One from its id alone (what messages and reactions carry): a
+    /// shortcut and a document id of the characters they're made of
+    /// ([`valid_shortcut`], [`valid_document_id`]), so an id can't add a
+    /// path, query or markup where it is used (`DELETE {CSA}/{id}`, AMS
+    /// addresses; Q25, TASK-0572).
     pub fn from_id(id: &str) -> Option<Self> {
         let (shortcut, doc) = id.split_once(';')?;
-        (!shortcut.is_empty() && !doc.is_empty() && !doc.contains(';')).then(|| CustomEmoji {
+        (valid_shortcut(shortcut) && valid_document_id(doc)).then(|| CustomEmoji {
             id: id.to_string(),
             shortcut: shortcut.to_string(),
             document_id: doc.to_string(),
             ..Default::default()
         })
     }
+}
+
+/// A custom emoji's shortcut as ids carry it: ASCII letters, digits, `-`
+/// and `_` (Teams' names are lowercase, [`valid_name`]; ids read from the
+/// service are taken in either case), at most 100.
+pub fn valid_shortcut(s: &str) -> bool {
+    (1..=100).contains(&s.len())
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// An AMS document id (`0-wus-d1-…`): ASCII letters, digits and `-`, at
+/// most 200.
+pub fn valid_document_id(s: &str) -> bool {
+    (1..=200).contains(&s.len()) && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
 /// Teams' rule for a custom emoji's name (280767 `qz`).
@@ -78,10 +97,18 @@ fn parse(v: &serde_json::Value) -> Option<CustomEmoji> {
     };
     let id = s("id");
     let mut e = CustomEmoji::from_id(&id)?;
-    if let Some(doc) = v.get("documentId").and_then(|d| d.as_str()) {
+    if let Some(doc) = v
+        .get("documentId")
+        .and_then(|d| d.as_str())
+        .filter(|d| valid_document_id(d))
+    {
         e.document_id = doc.to_string();
     }
-    if let Some(sc) = v.pointer("/shortcuts/0").and_then(|d| d.as_str()) {
+    if let Some(sc) = v
+        .pointer("/shortcuts/0")
+        .and_then(|d| d.as_str())
+        .filter(|d| valid_shortcut(d))
+    {
         e.shortcut = sc.to_string();
     }
     e.creator = s("creator");
@@ -237,24 +264,9 @@ pub fn picture_url(ams_v2: &str, document_id: &str, animated: bool) -> String {
 
 /// Its picture, fetched with the skype token (Teams' blob mode).
 pub async fn picture(client: &TeamsClient, document_id: &str) -> Result<Vec<u8>> {
-    anyhow::ensure!(
-        document_id
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-'),
-        "Bad document id"
-    );
+    anyhow::ensure!(valid_document_id(document_id), "Bad document id");
     let base = client.ams_v2_url().context("No media gateway address")?;
     client.ams_get(&picture_url(&base, document_id, true)).await
-}
-
-/// Teams' HTML for one in a message (CustomEmojiSerializer).
-pub fn message_html(ams_v2: &str, e: &CustomEmoji) -> String {
-    format!(
-        "<span contenteditable=\"false\"><img alt=\"{n}\" itemid=\"{id}\" itemtype=\"http://schema.skype.com/CustomEmoji\" src=\"{src}\" style=\"width:20px;height:20px;\"></span>",
-        n = e.shortcut,
-        id = e.id,
-        src = picture_url(ams_v2, &e.document_id, true)
-    )
 }
 
 /// Your effective Teams policies for `namespaces` (such as
@@ -324,6 +336,23 @@ mod tests {
         );
         assert!(CustomEmoji::from_id("laugh").is_none());
         assert!(CustomEmoji::from_id("a;b;c").is_none());
+        // Q25: only the characters ids are made of reach a URL.
+        for bad in [
+            ";0-a",
+            "x;",
+            "x;../../metadata",
+            "x;0-a?y=1",
+            "x;0-a#f",
+            "x;0-a/b",
+            "x;0-a%2Fb",
+            "x y;0-a",
+            "x\"><img;0-a",
+            "x/..;0-a",
+            "x;0-a\n",
+        ] {
+            assert!(CustomEmoji::from_id(bad).is_none(), "{bad}");
+        }
+        assert!(CustomEmoji::from_id("Old_Name-2;0-wus-D1-9f").is_some());
         assert!(
             valid_name("ost-test") && !valid_name("OST") && !valid_name("a b") && !valid_name("")
         );
@@ -342,9 +371,15 @@ mod tests {
             got.iter().map(|e| e.shortcut.as_str()).collect::<Vec<_>>(),
             ["new", "old"]
         );
+        // A list entry's own documentId or shortcut is kept only when
+        // well formed.
+        let odd = serde_json::json!({"categories": [{"emoticons": [
+            {"id": "ok;0-a", "documentId": "../x", "shortcuts": ["<b>"]}
+        ]}]});
+        let got = parse_list(&odd);
         assert_eq!(
-            message_html("https://gw", &got[0]),
-            r#"<span contenteditable="false"><img alt="new" itemid="new;0-b" itemtype="http://schema.skype.com/CustomEmoji" src="https://gw/v1/objects/0-b/views/imgt2_anim" style="width:20px;height:20px;"></span>"#
+            (got[0].shortcut.as_str(), got[0].document_id.as_str()),
+            ("ok", "0-a")
         );
     }
 }

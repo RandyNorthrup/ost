@@ -90,6 +90,10 @@ pub fn decode(b: &[u8]) -> Option<FromPage> {
     }
 }
 
+/// The origin of the page that connects: OST's TeamsJS host page
+/// (WebApp.qml loadHostPage), whose app_host.js passes the frames on.
+pub const PAGE_ORIGIN: &str = "https://teams.cloud.microsoft";
+
 /// The page's address for frames (`ws://127.0.0.1:<port>/<secret>`),
 /// starting the server on first use.
 pub fn socket() -> String {
@@ -126,22 +130,12 @@ pub fn socket() -> String {
 
 async fn serve(stream: tokio::net::TcpStream, path: &str) -> anyhow::Result<()> {
     use futures::{SinkExt, StreamExt};
-    use tokio_tungstenite::tungstenite::{
-        Message,
-        handshake::server::{ErrorResponse, Request, Response},
-    };
-    #[allow(
-        clippy::result_large_err,
-        reason = "tungstenite's handshake callback returns its own ErrorResponse"
-    )]
-    let check = |req: &Request, resp: Response| -> Result<Response, ErrorResponse> {
-        if req.uri().path() == path {
-            Ok(resp)
-        } else {
-            Err(Response::builder().status(404).body(None).unwrap())
-        }
-    };
-    let ws = tokio_tungstenite::accept_hdr_async(stream, check).await?;
+    use tokio_tungstenite::tungstenite::Message;
+    // Only the host page (app_host.js, on Teams' origin) that was given
+    // the secret path, one connection at a time.
+    static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let origin_ok = |o: &str| crate::loopback_ws::origin_is(o, PAGE_ORIGIN);
+    let (ws, _busy) = crate::loopback_ws::accept(stream, path, origin_ok, &BUSY).await?;
     let (mut tx, mut rx) = ws.split();
     tracing::info!("Avatars app connected for frames");
     // Requests out as the camera ticks; drawn frames in as they come (the

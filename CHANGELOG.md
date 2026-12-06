@@ -31,6 +31,20 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   what others wrote as plain text, so markup in an event's place or preview
   can't load pictures; the QML text-format lint now covers wrapped labels.
   Mention links a bot's compose action or a quick reply builds are escaped.
+- Web page hardening (TASK-0572): hosted apps' frames reached through
+  `window[n]`, `frames[n]` or `window.open` are camera-gated like the
+  others, and an app's Media permission opens the camera only in frames on
+  the app's own domains; a page's own print request follows the same rules
+  as OST's print hook; dialogs (task modules) load only from the app's
+  valid domains, as Teams requires; the OneDrive Copilot pane's frames load
+  only https, blank or blob: pages; custom emoji ids are checked before
+  they reach an address; the video filter, Avatars and Cameo sockets take
+  one connection, from OST's own page only, and the filter page keeps the
+  socket's address out of its globals.
+- Flatpak (TASK-0572): the PipeWire socket is shared read-only, and the
+  manifest says what each system service grant allows (Flatpak grants a
+  whole service) and what OST uses it for. `fluid-loader.js` has a
+  provenance record (sources, toolchain, SHA-256) that CI checks.
 - App host hardening (TASK-0563): the meeting stage frames shared
   whiteboards, annotations and Excel Live only from those services' own
   hosts; the teams you're in and a chat's members go only to an app's own
