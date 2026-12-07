@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-i284'
 created_date: '2026-12-07T20:46:00Z'
-updated_date: '2026-12-07T21:31:00Z'
+updated_date: '2026-12-07T21:58:00Z'
 labels:
   - audio
   - calling
@@ -53,4 +53,11 @@ Built so far: nothing (no jitter buffer, playout stats or drift compensation in 
 - Second cause found: lost packets (Wi-Fi loss bursts of 4-7 %/s) were simply dropped from the time line (no Opus FEC/PLC), so speech skipped 20 ms per lost packet in both builds; late (reordered) packets were played out of order.
 - Fix: src/calling/playout.rs (adaptive playout buffer) and loss concealment in the receive loop (Opus in-band FEC for the last lost packet, PLC for the others, up to 5; late packets dropped) for plain Opus and x-much2.
 - RT priority for the cpal output thread not changed: no xruns seen under load, and it would add dependencies (audio_thread_priority/dbus).
+
+- A/B on linuxlt, both receivers in the same meeting at once (base = main as test3, fix = this branch as spatest), sender test2 with the tone; ref = sender's source (always clean):
+  - idle 3 min (ab3): glitches 5.45 -> 1.02 /min, exact-zero underruns 5.45 -> 0.34 /min, -2.3 rad skips 7 -> 0, latency (sender mic to OST output) median 297 -> 286 ms
+  - 8 busy loops 3 min (ab4): underruns 2.38 -> 0.68 /min, glitches 4.09 -> 2.72 /min, latency 426 -> 300 ms (main's ring sat near its 200 ms cap)
+  - content skips and dropouts at identical times in both receivers (upstream of playout: network loss beyond 5 packets or the loaded sender on the same box) are not changed by a receiver fix.
+- Release micro-benchmark of the playout path: 76 us per audio-second (old ring 105 us), with 10 % of samples speed-corrected; no added CPU.
+- Allowance decay slowed to 0.5 ms/s after a run where 110-150 ms Wi-Fi stalls every 1-2 min outlasted it; packet-loss line added to the log.
 <!-- SECTION:NOTES:END -->
