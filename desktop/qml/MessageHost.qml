@@ -103,6 +103,39 @@ Item {
         if (box === root.defaultBox || box.acceptsMedia === true) box.insertMedia(m)
         else if (m.kind === "emoji") box.insertText(String(m.unicode).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"))
     }
+    // A GIF goes into the box as the preview the picker cached (rich text
+    // fetches nothing from Giphy itself; TASK-0583). One picked before its
+    // preview landed waits for it, up to gifWait; then it goes in with its
+    // address (it sends the same; the box just can't show it).
+    property var pendingGif: null
+    function gifMedia(g, src) { return { src: src, kind: "gif", url: g.url, width: g.width, height: g.height, title: g.title } }
+    function pickGif(g) {
+        const local = backend.funImage(g.preview || "")
+        if (local) { root.pendingGif = null; root.insertPicked(root.gifMedia(g, local)); return }
+        root.pendingGif = g
+        gifWait.restart()
+    }
+    Connections {
+        target: backend
+        enabled: root.pendingGif !== null
+        function onEmoticonsVersionChanged() {
+            const g = root.pendingGif
+            const local = g ? backend.funImage(g.preview || "") : ""
+            if (!local) return
+            root.pendingGif = null
+            gifWait.stop()
+            root.insertPicked(root.gifMedia(g, local))
+        }
+    }
+    Timer {
+        id: gifWait
+        interval: 15000
+        onTriggered: {
+            const g = root.pendingGif
+            root.pendingGif = null
+            if (g) root.insertPicked(root.gifMedia(g, g.preview))
+        }
+    }
     // Teams' per-user reaction limit (217146, enableMultipleReactionsPerUser).
     readonly property int reactionLimit: 20
     readonly property string limitText: qsTr("You’ve reached the %1-reaction limit. Remove one to add another.").arg(reactionLimit)
@@ -698,9 +731,7 @@ Item {
                     kind: "emoji", id: id, title: backend.emoticonName(id), unicode: backend.emoticonUnicode(id) })
             }
             onAddCustomEmoji: customEmojiAddNow().start()
-            // (The box shows the preview the picker already cached: rich
-            // text fetches nothing from Giphy itself; TASK-0583.)
-            onPickedGif: g => root.insertPicked({ src: backend.funImage(g.preview || "") || g.preview, kind: "gif", url: g.url, width: g.width, height: g.height, title: g.title })
+            onPickedGif: g => root.pickGif(g)
             onPickedSticker: st => root.insertPicked({ src: st.preview, kind: "sticker", url: st.url, title: st.title })
             onPickedCaptioned: m => root.insertPicked(m)
             onCustomize: customizeReactionsNow().open()
