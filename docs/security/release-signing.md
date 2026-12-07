@@ -1,6 +1,6 @@
 # Release signing (post-quantum)
 
-Every OST release from 0.4.3 on carries a post-quantum signature next to
+Every OST release from 0.5.0 on carries a post-quantum signature next to
 its GitHub build-provenance attestations (SECURITY.md, "Verifying a
 download"):
 

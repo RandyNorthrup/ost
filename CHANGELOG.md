@@ -7,6 +7,8 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-07
+
 ### Added
 
 - Admin policy: administrators can lock settings and turn features off for
@@ -27,6 +29,36 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 - Chat: a picked bot's command menu ends with Settings for a bot that has
   a configuration, as in Teams; picking it opens the bot's configuration
   page (TASK-0436).
+- Calls: call waiting, as in Teams. A second call rings with Teams' call
+  toast while you're in a call. Accept puts the first call on hold and
+  turns the window to the second; Decline ends only the second call. When
+  the second call ends, the window goes back to the first, still on hold
+  (TASK-0502).
+- Calls: Give control and Request control in 1:1 calls with Teams desktop,
+  both ways, as in meetings. A share after a hold reaches the other side,
+  and a hold ends your share, as Teams desktop's hold ends its own
+  (TASK-0503, TASK-0504, TASK-0538). Remote control was checked live
+  against Teams desktop on Windows 11, with OST controlling and being
+  controlled; docs/qa/remote-control-certification.md has the results
+  (TASK-0469).
+- Meetings: Teams' recording notice ("Started by …") and its explicit
+  recording consent. When a meeting's policy asks everyone to agree, your
+  microphone, camera and Share wait for your Yes, and starting a recording
+  first asks "First we'll need everyone to agree", as in Teams (TASK-0513).
+- Releases attach the complete source of the libraries the AppImage, the
+  tarball and AUR `ost-bin` bundle, as
+  `ost-<version>-bundled-libraries-source.tar`: Ubuntu's source packages
+  at the exact versions in BUNDLED-LIBRARIES.md. It replaces the written
+  offer (TASK-0453).
+- A benchmark suite against Teams desktop and Teams web
+  (docs/perf/benchmarks.md, tools/perf), with a CI guard against large
+  start-up regressions (TASK-0476). The 0.5.0 scoreboard is under
+  Changed.
+- Quality: OST has the OpenSSF Best Practices passing badge (TASK-0517).
+  CI lints every language (QML, C++, JavaScript, shell and Python as well
+  as Rust; TASK-0526), and the unit tests cover 87.92% of the Rust lines
+  that can run in CI, with a local HTTPS test server for network code
+  (TASK-0529 to TASK-0537).
 
 ### Security
 
@@ -100,7 +132,7 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   the Ubuntu archive has replaced now comes through apt from
   snapshot.ubuntu.com, checked against the archive's signed indexes,
   instead of unchecked from Launchpad. The release key's signing container
-  is pinned by digest. The release job's licence check unpacks the
+  is pinned by digest. The release job's license check unpacks the
   AppImage with unsquashfs instead of running it, and the hourly run
   pruning tells a pull request's runs by their event and repository before
   their branch name.
@@ -122,6 +154,21 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   it), release builds restore no CI caches, and the AUR key is only in the
   step that pushes. `install-hfp-calls.sh` writes its system D-Bus policy
   straight into a root-owned file.
+- Web pages and QML (TASK-0566): Copilot's meeting notes and recap
+  previews never show a picture or raw HTML from the service's Markdown;
+  the camera gate in web pages decides with browser built-ins it keeps
+  before the page runs, so a page can't replace them; the video app's
+  frames and PowerPoint Cameo's messages are taken only from their own
+  origin; and the OneDrive Copilot pane parses its tool addresses as URLs.
+- Rust and desktop hardening (TASK-0565): picture cache ids are checked
+  before they name a file; the Trouter session's credential stays out of
+  debug logs; an unmute you asked for waits while a meeting needs your
+  recording consent; third-party card pictures need TLS 1.2 and a public
+  address; Loop token scopes and IC3 token links are checked as URLs;
+  event template descriptions and Copilot's streamed answers are
+  sanitized; OneDrive previews and Open in app copies are owner-only; the
+  single-instance socket is used only in an owner-only runtime folder;
+  and a Teams Room stops pairing after too many wrong codes for a meeting.
 - Q25 low findings, second batch (TASK-0571): signing out of the first
   account removes its queued messages, drafts and answered chat requests
   (`teams-cli logout` removes them and the kept timelines too); Allow on
@@ -131,13 +178,13 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   and TURN answers only from the relay's address and signed with your
   credentials; tokens stay on the services they're for across redirects,
   service addresses from the account and the OneDrive zip service are
-  checked, and pre-authorised downloads never fall back to plain http;
+  checked, and pre-authorized downloads never fall back to plain http;
   message HTML nests to a bounded depth and line heights follow only
   formatting; card pictures decide on SVG at the address they came from;
   app icons reach the window only from https; the video background player
   refuses formats it can't crop exactly; logs hide HLS keys, PKCE
   verifiers, device codes and Wi-Fi names; and caches of the account
-  (picture cookie, licence, chat sync, app entitlements) are cleared with
+  (picture cookie, license, chat sync, app entitlements) are cleared with
   the sign-in. Also: event highlights downloads never replace a file you
   have; a parked or transferred call ends any control of your screen;
   `teams-cli trouter` answers calls only with `--auto-answer`; folder
@@ -150,15 +197,17 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   weekly workflow rebuilds them twice and compares.
   docs/security/reproducible-builds.md says how to check a release
   against your own build.
-- Hardening from private reports by `Serph91P` (TASK-0525):
-  `OST_NO_KEYRING` keeps tokens in a file only when set to `1`, `true`,
-  `yes` or `on` (`OST_NO_KEYRING=0` or an empty value no longer leaves the
-  keyring); a previous desktop log left by an older version is made
-  owner-only too; after a sign-out, web storage that couldn't be deleted is
-  retried at the next start instead of being forgotten; a release attaches
-  nothing unless CI passes on the tag's exact commit and never replaces a
-  published release's files; and the pinned AUR host key has a written
-  rotation procedure.
+- Thanks to `Serph91P` for seven private security reports. Two led to
+  0.4.0's fixes for card links and the TeamsJS app host (issues #34 and
+  #35); the other five led to this hardening (TASK-0525): `OST_NO_KEYRING`
+  keeps tokens in a file only when set to `1`, `true`, `yes` or `on`
+  (`OST_NO_KEYRING=0` or an empty value no longer leaves the keyring); a
+  previous desktop log left by an older version is made owner-only too;
+  after a sign-out, web storage that couldn't be deleted is retried at the
+  next start instead of being forgotten; a release attaches nothing unless
+  CI passes on the tag's exact commit and never replaces a published
+  release's files; and the pinned AUR host key has a written rotation
+  procedure.
 - Post-quantum readiness (NSA advisory PP-26-4956, December 2026;
   TASK-0519 to TASK-0522):
   - A cryptography inventory (docs/security/cryptography.md), and a
@@ -199,9 +248,91 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   daily on `main`.
 - The Loop host's lock file moves `ws` to 8.23.0 (GHSA-37g9-w4hg-h9qr). It
   was never part of the bundled `fluid-loader.js`, which is unchanged.
+- Fixes from an independent security, performance and code-quality
+  review of 0.4.2, each checked by hand first:
+  - Message text shows as plain text everywhere (about 1,850 labels), so
+    markup someone types can't load pictures; rich text is escaped where
+    OST builds it (TASK-0459). One HTML sanitizer, built on the HTML
+    standard's tokenizer, cleans every remote HTML field outside chat
+    messages: calendar and event bodies, meeting info, Copilot answers,
+    status notes, app link and connector cards (TASK-0508).
+  - Calls: a compressed SDP offer that is empty, truncated or huge can't
+    hang or exhaust OST; SRTP has a replay window and handles sequence
+    rollover; bandwidth feedback counts only authenticated packets
+    (TASK-0454). Recording, transcription and Copilot commands go only to
+    the meeting's own recorder, call links get a token only on Microsoft's
+    call services, and remote control input is applied only while you've
+    granted control (TASK-0460).
+  - Network input: no panics on multi-byte text at slice edges in
+    messages, percent-decoding, Retry-After or logs (TASK-0456).
+  - Apps: nested app sign-in mints tokens only for trusted origins; the
+    print hook, Immersive Reader and the OneDrive Copilot pane check where
+    their content goes (TASK-0462). App sign-in windows match domains with
+    a URL parser; session cookies are no longer written to disk; and
+    release builds ignore Qt WebEngine's remote debugging and Chromium
+    flag variables, except a few GPU workarounds (TASK-0483).
+  - Teams Rooms remote sessions end with their meeting and limit wrong
+    pairing codes; Better Together and `msteams:` links are checked
+    (TASK-0464).
+  - Sign-in: a refresh that finishes after Sign Out no longer signs you
+    back in, and a personal account's rotated refresh token is kept
+    (TASK-0471). SharePoint token audiences are checked with one URL
+    parser; downloads that carry tokens use one shared client with size
+    caps; logs redact more (TASK-0458, TASK-0500).
+  - State files OST writes (outbox, settings, accounts, caches) are
+    owner-only and written under a lock, so two saves can't tear a file
+    (TASK-0479).
+  - Native code: every `unsafe` block is documented and audited
+    (docs/security/unsafe-audit.md); C++ exceptions can't unwind into
+    Rust; FFmpeg and video frame sizes are checked; a weekly job runs the
+    tests under ASan, UBSan and Miri (TASK-0472, TASK-0509).
+  - 18 fuzz targets cover every parser of network and peer input (SDP,
+    SRTP, STUN, RTP and RTCP, Trouter, HTML, cards and more), with a
+    weekly fuzzing workflow (TASK-0466).
+  - Release builds no longer contain the test harness's timers
+    (TASK-0482).
+  - docs/security has a STRIDE threat model, the personal data flows and
+    a hardening guide for organizations (TASK-0465).
 
 ### Changed
 
+- Faster than Teams desktop on every speed metric of the 0.5.0 scoreboard
+  (docs/perf/benchmarks.md, measured 2026-12-05: OST on a 4-core laptop,
+  Teams desktop on a 6-core Windows 11 PC, medians of 5 runs):
+  - start to the chat list: 2.22 s against 6.16 s cold, 1.43 s against
+    5.84 s warm;
+  - opening a 1:1 chat 73 ms against 582 ms, a group chat 111 ms against
+    589 ms, a channel 224 ms against 422 ms, a post's thread 221 ms
+    against 398 ms;
+  - a sent message delivered in 250 ms against 794 ms; people search 48 ms
+    against 477 ms, message search 468 ms against 732 ms;
+  - joining a meeting 483 ms against 1.24 s; a call connected in 2.21 s
+    against 2.68 s; OneDrive in 148 ms against 445 ms;
+  - CPU at idle 0.1% against 2.8%, and in a call 4.7% against 26.2%;
+  - memory: Teams desktop's working set is smaller at idle (see Known
+    limits); after 20 chats OST uses less in every measure.
+- What made it faster:
+  - Start-up: views, menus and pickers are made when first needed; the
+    chat list and names are kept from the last run; the chat list no
+    longer waits for the sign-in renewal; nothing polls at idle
+    (TASK-0455, TASK-0484, TASK-0491, TASK-0505).
+  - Conversations: one round of requests, kept messages shown first and a
+    keyed message list; a message row is made in 2.1 ms instead of 5.8 ms;
+    a pushed message is shown from the push without fetching the chat
+    again; a thread makes hover bars and Loop components when they're
+    needed (TASK-0457, TASK-0493 to TASK-0496, TASK-0515, TASK-0546,
+    TASK-0561).
+  - Network: one pooled HTTP client with timeouts, a kept configuration
+    and kept tokens; failed answers aren't cached and downloads stream
+    (TASK-0458, TASK-0468).
+  - OneDrive and SharePoint: listings are kept across runs, thumbnails
+    update one tile at a time, lookups are batched, uploads stream, and
+    Copy link takes one request (TASK-0470, TASK-0499, TASK-0511).
+  - Calls: a call connects when Teams says it was accepted; video is drawn
+    on the GPU from YUV frames; the window never waits on a call's
+    network request (TASK-0489, TASK-0490, TASK-0497, TASK-0498,
+    TASK-0506, TASK-0512). Your voice no longer runs up to a second late
+    after a call starts (TASK-0461).
 - Less memory in chats with bots' messages (TASK-0575): a bot's picture
   no longer downloads and keeps the whole app catalog, and pictures asked
   at the same time share one download. Opening `OST group test` now
@@ -222,6 +353,52 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   it. Its helper processes start with the first web page you open.
   Illustrations and pictures in views you haven't opened are no longer
   decoded.
+- Icons are Fluent UI System Icons, pinned to a Fluent release and checked
+  one by one; the icons that were copied from Teams are replaced by
+  Fluent's (TASK-0452).
+- The app bar as in Teams desktop: pinned apps that don't fit a short
+  window move to View more apps; an app opened from View more apps leaves
+  the bar when you pick another; View more apps' search is full height
+  with a clear button and "No results found"; Shifts has its colored
+  tile, and Events and Shifts have filled icons when selected (TASK-0554,
+  TASK-0555, TASK-0556, TASK-0558, TASK-0559).
+
+### Fixed
+
+- Calls with Teams desktop: a 1:1 call answered after its first 20 s
+  connected without audio or Share, and Leave failed; it now connects when
+  the other side accepts (TASK-0478). Sharing after a hold no longer ends
+  the call (TASK-0480). With Teams desktop 26334 and later, both sides'
+  shares work in 1:1 calls either side places, and Give control is offered
+  (TASK-0523, TASK-0524).
+- A second call that rang out while you were in a meeting replaced the
+  meeting window with "Call ended" (TASK-0481).
+- Calls: a failed resume no longer leaves a call stuck on hold, and a
+  screen share's portal session closes when the share ends (TASK-0473).
+- Loop (More apps > Loop) no longer stays blank (TASK-0551).
+- Quitting OST, and the background preload of Calendar and the call
+  window, no longer crash (TASK-0510, TASK-0518).
+- Calendar: editing a whole series from an occurrence on the other side of
+  a daylight saving change no longer moves the series by an hour; a week
+  or month with more than 250 events shows them all (TASK-0463,
+  TASK-0488).
+- Search with a quoted phrase finds results again; a forward without a
+  note of its own keeps its reactions and cards; a resent message shows
+  once; team settings containing commas save correctly (TASK-0487).
+- After a network blip, older chats no longer stay hidden, and emoji and
+  card pictures no longer stay blank for the session; folders with more
+  than 200 items list them all (TASK-0468).
+- When the first push registration failed, no messages or calls arrived
+  for up to an hour (TASK-0467).
+- Two saves at once could empty the queue of messages waiting to send
+  (TASK-0479).
+- Reopening a chat after Mark as unread marks it read again, as in Teams
+  (TASK-0485).
+- The hover bar of a short message, post or reply stays inside the
+  message list instead of being cut off at its edge (TASK-0475).
+- The app store's checkout works again; two profile cards opened at once
+  each show their own person; a late answer for a chat or folder you've
+  left no longer replaces what the open one shows (TASK-0477).
 
 ### Known limits
 
@@ -260,6 +437,15 @@ its task.
   from Teams' own native media format. Microsoft's media servers don't
   forward that format from OST. OST already sends the same picture as
   Teams' camera does.
+
+One measured loss remains, and it's OST's own to fix:
+
+- **Memory at idle** (TASK-0492). After ten idle minutes, OST keeps
+  652 MB resident (549 MB private), against Teams desktop's working set
+  of 398 MB (264 MB private). Teams has committed more, 1694 MB against
+  OST's 655 MB, but Windows trims most of it out of its working set,
+  while Linux leaves a running app's memory resident. After 20 chats OST
+  is below Teams in every measure (docs/perf/benchmarks.md).
 
 ## [0.4.2] - 2026-12-02
 

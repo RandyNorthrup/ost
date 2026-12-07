@@ -434,7 +434,7 @@
       "type": "cryptographic-asset",
       "bom-ref": "alg-ecdsa-p256",
       "name": "ECDSA P-256 with SHA-256",
-      "description": "Sigstore (Fulcio) signing certificates and DSSE signatures for the release attestations; OST's DTLS certificate before 0.4.3 (OST_DTLS_CERT_CURVE=P-256 in test-harness builds).",
+      "description": "Sigstore (Fulcio) signing certificates and DSSE signatures for the release attestations; OST's DTLS certificate before 0.5.0 (OST_DTLS_CERT_CURVE=P-256 in test-harness builds).",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
