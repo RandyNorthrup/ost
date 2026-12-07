@@ -248,6 +248,10 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   daily on `main`.
 - The Loop host's lock file moves `ws` to 8.23.0 (GHSA-37g9-w4hg-h9qr). It
   was never part of the bundled `fluid-loader.js`, which is unchanged.
+- `serde_json` moves to 1.0.157, which fixes RUSTSEC-2026-0649 (a
+  `RawValue` read from a map skipped JSON validation) and
+  RUSTSEC-2026-0650 (parsing a value from untrusted input could overflow
+  the stack).
 - Fixes from an independent security, performance and code-quality
   review of 0.4.2, each checked by hand first:
   - Message text shows as plain text everywhere (about 1,850 labels), so
