@@ -3,9 +3,11 @@ id: TASK-0583
 title: >-
   Rich text can't fetch: remote pictures only through the engine, and a network
   allowlist at the QML engine
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-07T01:16:00Z'
+updated_date: '2026-12-07T17:49:00Z'
 labels:
   - security
 dependencies: []
@@ -24,3 +26,13 @@ From the Q25 audit (GHSA-j48f, GHSA-j6mx and the Meeting info body all let marku
 - [ ] #2 The QML engine's network access manager refuses any http(s) request outside the allowlist, so markup in rich text can't fetch from elsewhere (tested with a Text showing an <img> and a background-image)
 - [ ] #3 Rich text's file: pictures are limited to OST's own cache and assets
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Inventory every Image/AnimatedImage/BorderImage source and trace what it shows today (local cache file, bundled asset, or remote http(s) with host).
+2. PR (b): route every remote source through the engine's checked fetch (cardImage/funImage, plus a passthrough helper for wrappers that also take local assets and a catalog variant that keeps app-icon SVGs); keep caching as the card path does, add a synchronous disk hit and coalesced version bumps so nothing blocks or churns; add the qml_remote_image lint (node test in CI) with a reviewed allowlist for local-only dynamic sources.
+3. PR (a), landing after (b): QQmlNetworkAccessManagerFactory on the QML engine whose manager refuses http(s) outside a short Microsoft static-host allowlist and any loopback/private/link-local/IP-literal host; a QTextDocument default resource provider that limits rich text's file: pictures to OST's cache and bundled assets. Offscreen test: a Text with an <img> and a CSS background-image.
+4. Live checks on a test PC against Teams desktop: chat, activity, apps/store, calendar, call window, Copilot, devices.
+5. PR hygiene: Codex findings fixed and resolved, DRY merge gate.
+<!-- SECTION:PLAN:END -->

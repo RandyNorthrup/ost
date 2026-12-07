@@ -28,7 +28,8 @@ Popup {
         Item {
             width: parent.width; height: 31.3
             Rectangle { width: 28; height: 28; radius: 4; color: "transparent"
-                Image { anchors.fill: parent; source: root.info && root.info.icon ? root.info.icon : ""; sourceSize: Qt.size(56, 56); fillMode: Image.PreserveAspectFit; asynchronous: true } }
+                Image { anchors.fill: parent; source: { backend.emoticonsVersion; return backend.appPicture(root.info && root.info.icon ? root.info.icon : "") }
+                    sourceSize: Qt.size(56, 56); fillMode: Image.PreserveAspectFit; asynchronous: true } }
             Text { x: 44; y: 3; height: 22; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.info && root.info.name ? root.info.name : ""; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
             Rectangle {
                 id: hcFill1

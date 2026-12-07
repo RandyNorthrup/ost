@@ -74,6 +74,7 @@ fn main() {
         "qml/PeopleTagPicker.qml",
         "qml/AddPeopleDialog.qml",
         "qml/EmojiPanel.qml",
+        "qml/FunAnimation.qml",
         "qml/FunPicker.qml",
         "qml/CustomEmojiAdd.qml",
         "qml/ForwardCard.qml",

@@ -4235,8 +4235,8 @@ Rectangle {
                                 FluentSurface { z: -1; anchors.fill: parent; depth: 2; radius: 4 }
                                 Image {
                                     x: 11.2; y: 7.1; width: 38; height: 38
-                                    source: fc.linked ? fc.linked.icon : ""
-                                    sourceSize: Qt.size(76, 76)
+                                    source: { backend.emoticonsVersion; return backend.appPicture(fc.linked ? fc.linked.icon : "") }
+                                    asynchronous: true; sourceSize: Qt.size(76, 76)
                                     RoundedCorners { anchors.fill: parent; radius: 4; background: theme.surface }
                                 }
                                 // A website tab's card ends with the Open glyph (it
@@ -4646,7 +4646,7 @@ Rectangle {
                         : wf.recommendedToolName === "create_planner_task" ? qsTr("Would you like to create a Planner task?") : qsTr("Would you like a reminder to follow up?"))
                     : modelData.value
                 icon: modelData.kind === "file_sharing" ? "document-20" : modelData.kind === "meeting" ? "calendar-add-20" : ""
-                iconSource: wf ? backend.cardImage("https://res.cdn.office.net/teamsappdata/app-assets/ring0/c3a1996d-db0f-4857-a6ea-7aabf0266b00/c3a1996d-db0f-4857-a6ea-7aabf0266b00_largeImage.png?v=2.1.5") : ""
+                iconSource: { backend.emoticonsVersion; return wf ? backend.cardImage("https://res.cdn.office.net/teamsappdata/app-assets/ring0/c3a1996d-db0f-4857-a6ea-7aabf0266b00/c3a1996d-db0f-4857-a6ea-7aabf0266b00_largeImage.png?v=2.1.5") : "" }
                 tip: wf ? ((wf.prefilledInputs || {}).title || (wf.prefilledInputs || {}).message || "") : ""
                 onClicked: root.smartSuggestionClicked(modelData, special)
             }

@@ -84,7 +84,8 @@ Popup {
         Rectangle {
             x: 16; y: 17; width: 32; height: 32; radius: 16
             color: theme.pick("#FAFAFA", "#292929", "#000000")
-            Image { anchors.centerIn: parent; width: 24; height: 24; sourceSize: Qt.size(48, 48); source: root.app.icon || ""; asynchronous: true; fillMode: Image.PreserveAspectFit }
+            Image { anchors.centerIn: parent; width: 24; height: 24; sourceSize: Qt.size(48, 48); source: { backend.emoticonsVersion; return backend.appPicture(root.app.icon || "") }
+                asynchronous: true; fillMode: Image.PreserveAspectFit }
         }
         Text {
             x: 60; y: 23; width: parent.width - 76
@@ -166,7 +167,8 @@ Popup {
                             id: resImg
                             visible: !!resRow.modelData.image
                             x: 8; y: 8; width: 40; height: 40; sourceSize: Qt.size(80, 80)
-                            source: resRow.modelData.image; asynchronous: true; fillMode: Image.PreserveAspectCrop
+                            source: { backend.emoticonsVersion; return backend.picture(resRow.modelData.image) }
+                            asynchronous: true; fillMode: Image.PreserveAspectCrop
                         }
                         Column {
                             id: resCol

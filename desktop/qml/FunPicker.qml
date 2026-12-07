@@ -217,7 +217,7 @@ Popup {
         color: stHover.hovered ? theme.pick("#EBEBEB", "#333333", "#1AEBFF") : theme.pick("#F5F5F5", "#292929", "#000000")
         Image {
             x: 4.7; y: 4.7; width: st.size - 9.4; height: st.size - 9.4
-            source: st.sticker ? root.stickerPreview(st.sticker) : ""
+            source: { backend.emoticonsVersion; return backend.picture(st.sticker ? root.stickerPreview(st.sticker) : "") }
             fillMode: Image.PreserveAspectFit; asynchronous: true; smooth: true
         }
         Rectangle {
@@ -244,10 +244,10 @@ Popup {
         id: gt
         property var gif
         clip: true
-        AnimatedImage {
+        FunAnimation {
             anchors.fill: parent; anchors.margins: 0.7
-            source: gt.gif ? gt.gif.preview : ""
-            fillMode: Image.PreserveAspectCrop; asynchronous: true; cache: true
+            url: gt.gif ? gt.gif.preview || "" : ""
+            fillMode: Image.PreserveAspectCrop; cache: true
             playing: root.opened
         }
         RoundedCorners { anchors.fill: parent; radius: 6; background: theme.surface }
@@ -342,10 +342,10 @@ Popup {
                     id: cat
                     required property var modelData
                     width: 139.5; height: 76
-                    AnimatedImage {
+                    FunAnimation {
                         x: 0.7; y: 0.7; width: 138.2; height: 74.7
-                        source: "https://teams.public.onecdn.static.microsoft/evergreen-assets/funstuff/giphy/assets/categories_bg/" + cat.modelData[2] + ".gif"
-                        fillMode: Image.PreserveAspectCrop; asynchronous: true; cache: true
+                        url: "https://teams.public.onecdn.static.microsoft/evergreen-assets/funstuff/giphy/assets/categories_bg/" + cat.modelData[2] + ".gif"
+                        fillMode: Image.PreserveAspectCrop; cache: true
                         playing: root.opened && root.tab === "gifs"
                     }
                     Rectangle { x: 0.7; y: 0.7; width: 138.2; height: 74.7; color: theme.hc("#4D000000", "#000000") }
@@ -431,7 +431,8 @@ Popup {
                         width: 138; height: 46; radius: 6
                         color: packHover.hovered ? theme.pick("#EBEBEB", "#333333", "#1AEBFF") : theme.pick("#F5F5F5", "#292929", "#000000")
                         Text { x: 10; y: 13; width: 88; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: pack.modelData.title; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(pack, theme.text) }
-                        Image { x: 102; y: 10; width: 26; height: 26; source: root.packIcon(pack.modelData); fillMode: Image.PreserveAspectFit; asynchronous: true }
+                        Image { x: 102; y: 10; width: 26; height: 26; source: { backend.emoticonsVersion; return backend.picture(root.packIcon(pack.modelData)) }
+                            fillMode: Image.PreserveAspectFit; asynchronous: true }
                         FluentIcon { visible: pack.modelData.customizable; x: 116; y: 24; name: "edit-20-filled"; size: 12; color: theme.onFill(pack, theme.textStrong) }
                         HoverHandler { id: packHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.openPack = pack.modelData.id }
@@ -490,7 +491,8 @@ Popup {
             x: (root.width - 195.3) / 2; y: 130
             width: editor.nativeW; height: editor.nativeH
             scale: 195.3 / editor.nativeW; transformOrigin: Item.TopLeft
-            Image { id: tpl; source: editor.sticker ? root.templateUrl(editor.sticker) : ""; asynchronous: true; cache: true }
+            Image { id: tpl; source: { backend.emoticonsVersion; return backend.picture(editor.sticker ? root.templateUrl(editor.sticker) : "") }
+                asynchronous: true; cache: true }
             component Caption: Text {
                 property var region
                 x: region.startX; y: region.startY; width: region.endX - region.startX; height: region.endY - region.startY

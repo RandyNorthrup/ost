@@ -219,7 +219,8 @@ Popup {
         Rectangle {
             id: iconBox
             y: 3.6; width: 36; height: 36; radius: 18; color: theme.quoteFill; clip: true
-            Image { anchors.fill: parent; source: root.app && root.app.icon ? root.app.icon : ""; sourceSize: Qt.size(72, 72); fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true }
+            Image { anchors.fill: parent; source: { backend.emoticonsVersion; return backend.appPicture(root.app && root.app.icon ? root.app.icon : "") }
+                sourceSize: Qt.size(72, 72); fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true }
             RoundedCorners { anchors.fill: parent; radius: 18; background: theme.surface }
         }
         Text { x: 48; y: 11.6; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.app ? root.app.name : ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }

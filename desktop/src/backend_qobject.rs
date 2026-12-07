@@ -15128,24 +15128,62 @@ impl qobject::Backend {
         if !url.starts_with("https://") {
             return QString::default();
         }
-        match emoticon_files().begin(&url) {
+        self.remote_picture(url, false)
+    }
+
+    pub fn picture(self: Pin<&mut Self>, url: &QString) -> QString {
+        match picture_source(&url.to_string()) {
+            PictureSource::Remote(u) => self.remote_picture(u, false),
+            PictureSource::Refused => QString::default(),
+            PictureSource::Local => url.clone(),
+        }
+    }
+
+    pub fn app_picture(self: Pin<&mut Self>, url: &QString) -> QString {
+        match picture_source(&url.to_string()) {
+            // Microsoft's app catalog icons may be SVG (as a bot's icon).
+            PictureSource::Remote(u) => self.remote_picture(u, true),
+            PictureSource::Refused => QString::default(),
+            PictureSource::Local => url.clone(),
+        }
+    }
+
+    /// An https picture through the engine's checked fetch (no credentials
+    /// but for Teams' own picture services, public addresses only, a size
+    /// and time cap, raster formats or an SVG where `svg` or Microsoft's
+    /// static content allows one), kept in the disk cache: its file URL,
+    /// or "" until it lands (emoticonsVersion then changes). A copy kept
+    /// by an earlier run is found at once, without waiting a turn.
+    fn remote_picture(self: Pin<&mut Self>, url: String, svg: bool) -> QString {
+        // (Its own key with `svg`: the same address may be kept as an SVG
+        // for an app icon and refused as one for a card.)
+        let key = if svg {
+            format!("app\u{1f}{url}")
+        } else {
+            url.clone()
+        };
+        match emoticon_files().begin(&key) {
             api::disk_cache::Fetch::Ready(f) => return QString::from(f.as_str()),
             api::disk_cache::Fetch::Wait => return QString::default(),
             api::disk_cache::Fetch::Start => {}
         }
+        if let Some(path) = api::emoticons::kept_remote_image(&url, &cache_base(), svg) {
+            let file = format!("file://{}", path.display());
+            emoticon_files().done(&key, file.clone());
+            return QString::from(file.as_str());
+        }
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let client = TeamsClient::new().await.ok();
-            match api::emoticons::remote_image_file(&url, &cache_base(), client.as_ref(), false)
-                .await
+            match api::emoticons::remote_image_file(&url, &cache_base(), client.as_ref(), svg).await
             {
                 Ok(path) => {
-                    emoticon_files().done(&url, format!("file://{}", path.display()));
+                    emoticon_files().done(&key, format!("file://{}", path.display()));
                     emoticon_landed(&qt);
                 }
                 Err(e) => {
-                    emoticon_files().failed(&url);
-                    tracing::warn!("card image failed: {}", short_error(&e))
+                    emoticon_files().failed(&key);
+                    tracing::warn!("picture failed: {}", short_error(&e))
                 }
             }
         });

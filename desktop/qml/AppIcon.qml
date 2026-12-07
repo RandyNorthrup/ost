@@ -13,7 +13,7 @@ Rectangle {
     Image {
         id: src
         visible: false
-        source: root.source
+        source: { backend.emoticonsVersion; return backend.appPicture(String(root.source)) }
         asynchronous: true
         sourceSize.width: Math.ceil(root.width * 2 * Math.max(1, Screen.devicePixelRatio))
         sourceSize.height: Math.ceil(root.height * 2 * Math.max(1, Screen.devicePixelRatio))

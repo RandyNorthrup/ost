@@ -110,7 +110,8 @@ Item {
         width: 72; height: 48; radius: 8
         color: "#656668"
         clip: true
-        Image { anchors.fill: parent; visible: !!tile.img; source: tile.img; fillMode: Image.Stretch; asynchronous: true; smooth: true; opacity: status === Image.Ready ? 1 : 0.3 }
+        Image { anchors.fill: parent; visible: !!tile.img; source: { backend.emoticonsVersion; return backend.picture(tile.img) }
+            fillMode: Image.Stretch; asynchronous: true; smooth: true; opacity: status === Image.Ready ? 1 : 0.3 }
         FluentIcon { visible: tile.clearTile; anchors.centerIn: parent; name: "prohibited-20"; size: 28; color: "#242424" }
         Rectangle { anchors.fill: parent; radius: 8; color: "transparent"; border.width: tile.selected ? 2.67 : 0; border.color: theme.hc("#242424", "#1AEBFF") }
         HoverHandler { id: tHover; cursorShape: Qt.PointingHandCursor }
@@ -240,7 +241,7 @@ Item {
                         width: modelData.w + 8.67; height: 79.9
                         Image {
                             x: 4.33; y: 3.3; width: parent.width - 8.67; height: 70
-                            source: parent.modelData.it.thumb
+                            source: { backend.emoticonsVersion; return backend.picture(parent.modelData.it.thumb) }
                             fillMode: Image.PreserveAspectCrop; asynchronous: true
                             opacity: status === Image.Ready ? 1 : 0.3
                         }
@@ -271,7 +272,7 @@ Item {
                 Image {
                     id: stImg
                     x: 5.8; y: 3.4; width: 50; height: 50
-                    source: parent.modelData.thumb
+                    source: { backend.emoticonsVersion; return backend.picture(parent.modelData.thumb) }
                     sourceSize: Qt.size(100, 100)
                     fillMode: Image.PreserveAspectFit; asynchronous: true
                     scale: sth.hovered ? 1.03 : 1

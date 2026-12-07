@@ -527,7 +527,8 @@ Popup {
                 visible: !root.expanded
                 x: (parent.width - 96) / 2 - 1; y: 56; width: 96; height: 96
                 Rectangle { anchors.fill: parent; radius: 48; color: theme.quoteFill }
-                Image { anchors.fill: parent; source: root.app ? (root.app.icon || (root.d ? root.d.icon : "")) : ""; sourceSize: Qt.size(192, 192); fillMode: Image.PreserveAspectFit; asynchronous: true; smooth: true }
+                Image { anchors.fill: parent; source: { backend.emoticonsVersion; return backend.appPicture(root.app ? (root.app.icon || (root.d ? root.d.icon : "")) : "") }
+                    sourceSize: Qt.size(192, 192); fillMode: Image.PreserveAspectFit; asynchronous: true; smooth: true }
                 // (Its corners take the band's shade: the accent at 20% of
                 // the way down the band, the veil's fifth at the edges.)
                 RoundedCorners {
@@ -647,7 +648,8 @@ Popup {
         Item {
             visible: !root.expanded
             x: 16; y: 20; width: 48; height: 48
-            Image { anchors.fill: parent; source: root.app ? (root.app.icon || "") : ""; sourceSize: Qt.size(96, 96); fillMode: Image.PreserveAspectFit; asynchronous: true; smooth: true }
+            Image { anchors.fill: parent; source: { backend.emoticonsVersion; return backend.appPicture(root.app ? (root.app.icon || "") : "") }
+                sourceSize: Qt.size(96, 96); fillMode: Image.PreserveAspectFit; asynchronous: true; smooth: true }
             RoundedCorners { anchors.fill: parent; radius: 6; background: theme.surface }
         }
         Text {

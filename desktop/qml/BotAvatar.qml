@@ -56,7 +56,7 @@ Item {
     Image {
         id: src
         visible: false
-        source: root.source
+        source: { backend.emoticonsVersion; return backend.picture(String(root.source)) }
         asynchronous: true
         sourceSize.width: Math.ceil(root.width * Math.max(1, Screen.devicePixelRatio))
         sourceSize.height: Math.ceil(root.height * Math.max(1, Screen.devicePixelRatio))

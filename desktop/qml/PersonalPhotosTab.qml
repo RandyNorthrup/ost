@@ -198,7 +198,7 @@ Item {
         Image {
             anchors.horizontalCenter: parent.horizontalCenter
             width: 256; height: 256
-            source: "https://tflteams.public.onecdn.static.microsoft/evergreen-assets/illustrations/v2/photos-" + (theme.dark || theme.highContrast ? "d" : "l") + "-standard.svg"
+            source: { backend.emoticonsVersion; return backend.picture("https://tflteams.public.onecdn.static.microsoft/evergreen-assets/illustrations/v2/photos-" + (theme.dark || theme.highContrast ? "d" : "l") + "-standard.svg") }
             sourceSize: Qt.size(256, 256)
             asynchronous: true
         }

@@ -131,7 +131,7 @@ export function mask(src, keepStrings = false) {
 const OPEN = { "{": "}", "(": ")", "[": "]" };
 
 // Index just past the bracket that closes the one at `at` (masked text).
-function closeOf(m, at) {
+export function closeOf(m, at) {
   const stack = [];
   for (let i = at; i < m.length; i++) {
     const c = m[i];
@@ -174,7 +174,7 @@ function valueEnd(m, at) {
   return i;
 }
 
-function lineOf(src, idx) {
+export function lineOf(src, idx) {
   let n = 1;
   for (let i = 0; i < idx; i++) if (src[i] === "\n") n++;
   return n;
@@ -205,7 +205,7 @@ export function isLiteral(expr) {
   return litExpr(e.trim());
 }
 
-function topLevel(e, ch, from = 0) {
+export function topLevel(e, ch, from = 0) {
   let d = 0;
   for (let i = from; i < e.length; i++) {
     const c = e[i];
@@ -256,7 +256,7 @@ function closeOfPlain(e, at) {
 const OBJ_RE = /(^|[\s{};:])((?:component\s+([A-Z]\w*)\s*:\s*)?)([A-Z]\w*(?:\.[A-Z]\w*)*)\s*\{/g;
 
 // Direct child properties of the object whose body is m[open+1 .. close-1].
-function childProps(src, m, open, close) {
+export function childProps(src, m, open, close) {
   const props = [];
   let i = open + 1;
   let stmtStart = true;
@@ -287,7 +287,7 @@ function childProps(src, m, open, close) {
   return props;
 }
 
-function objects(src, m) {
+export function objects(src, m) {
   const objs = [];
   OBJ_RE.lastIndex = 0;
   let r;
@@ -300,7 +300,7 @@ function objects(src, m) {
   return objs;
 }
 
-function collapse(s) {
+export function collapse(s) {
   return s.replace(/\s+/g, " ").trim();
 }
 

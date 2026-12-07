@@ -3502,7 +3502,7 @@ Window {
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
                     // The presenter writes this address: Teams' static CDN only.
-                    source: visible ? backend.presenterBackgroundUrl(String(contentTile.wp.background.url)) : ""
+                    source: { backend.emoticonsVersion; return backend.picture(visible ? backend.presenterBackgroundUrl(String(contentTile.wp.background.url)) : "") }
                 }
                 // Someone annotates the screen they share: their board, see-
                 // through, over the picture (Teams' AnnotationOverlay).

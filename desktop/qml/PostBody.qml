@@ -138,12 +138,11 @@ Column {
                     fillMode: Image.PreserveAspectFit
                     asynchronous: true
                 }
-                AnimatedImage {
+                FunAnimation {
                     visible: !!picBox.p.kind
                     anchors.fill: parent
-                    source: picBox.p.kind ? picBox.p.url : ""
+                    url: picBox.p.kind ? picBox.p.url || "" : ""
                     fillMode: Image.PreserveAspectFit
-                    asynchronous: true
                     playing: false
                 }
                 RoundedCorners { anchors.fill: parent; radius: 6; background: theme.surface }
