@@ -3,6 +3,7 @@ import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import com.ost.desktop
 import "local_date.mjs" as LocalDate
+import "html_attr.mjs" as HtmlAttr
 
 // Teams' own scheduling form ("calv2": New meeting, a channel meeting, the
 // organizer's meeting details) and the attendee's event page, measured in
@@ -378,7 +379,8 @@ Item {
         let html = detail.body_html || ""
         if (outlookEdit) {
             const m = /<a\b[^>]*data-loopstyle="embedded"[^>]*>[\s\S]*?<\/a>/i.exec(html)
-            const href = m ? /href="([^"]+)"/i.exec(m[0]) : null
+            const hrefValue = m ? HtmlAttr.tagAttr((/^<a\b[^>]*>/i.exec(m[0]) || [""])[0], "href") : null
+            const href = hrefValue ? [null, hrefValue] : null
             if (href) {
                 bodyLoop = { key: "evloop" + Date.now().toString(36), url: href[1].replace(/&amp;/g, "&"), title: m[0].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim(), description: "", linking: false, existing: true }
                 html = html.replace(m[0], "")
@@ -453,38 +455,12 @@ Item {
     }
     Component.onDestruction: backend.editorClose(bodyDoc)
     function keepBodyParts(html) {
-        const links = {}, pics = {}
-        // (As Outlook saves it, the delimiters carry the text's font and
-        // the link sits in two spans: Teams on winpc, 2026-11-24.)
-        html = html.replace(/<span class="entityDelimiterBefore"[^>]*>[^<]*<\/span>\s*<span class="_Entity[^"]*"[^>]*>\s*(?:<span>\s*)+(<a\b[^>]*data-loopstyle="linkonly"[^>]*>[\s\S]*?<\/a>)\s*(?:<\/span>\s*)+<span class="entityDelimiterAfter"[^>]*>[^<]*<\/span>/g, (all, a) => {
-            const href = /\bhref="([^"]*)"/.exec(a)
-            if (!href) return all
-            links[unescapeHtml(href[1])] = all.replace(/\s+data-imagetype="[^"]*"/g, "")
-            return "\u200B" + fileLinkShown(a) + "\u200B"
-        })
-        // A link with an id (the Teams meeting block's) would come back
-        // from Qt split after its first letter, the rest no longer a link:
-        // the editor gets it without the id, which goes back on save.
-        const ids = {}
-        html = html.replace(/<a\b([^>]*)>/gi, (all, attrs) => {
-            const h = /\bhref="([^"]*)"/i.exec(attrs), id = /\b(?:id|name)="([^"]*)"/i.exec(attrs)
-            if (!h || !id) return all
-            ids[unescapeHtml(h[1])] = id[1]
-            return "<a" + attrs.replace(/\s+(?:id|name)="[^"]*"/gi, "") + ">"
-        })
-        bodyLinkIds = ids
-        html = html.replace(/<img\b[^>]*>/gi, tag => {
-            const src = /\bsrc="(data:image\/[^"]+)"/i.exec(tag)
-            if (!src) return tag
-            pics[src[1]] = tag.replace(/\s+data-imagetype="[^"]*"/g, "")
-            if (/\bwidth="\d/i.test(tag)) return tag
-            const size = dataImageSize(src[1])
-            if (!size) return tag
-            const k = Math.min(1, 729 / size[0])
-            return tag.replace(/^<img\b/i, "<img width=\"" + Math.round(size[0] * k) + "\" height=\"" + Math.round(size[1] * k) + "\"")
-        })
-        bodyLinks = links; bodyPictures = pics
-        return html
+        // (html_attr.mjs: attributes read by their whole name, so a
+        // data-src or data-href marker never stands in for src or href.)
+        const r = HtmlAttr.keepBodyParts(String(html || ""), linkChip, dataImageSize)
+        bodyLinkIds = r.ids
+        bodyLinks = r.links; bodyPictures = r.pictures
+        return r.html
     }
     function unescapeHtml(s) { return String(s).replace(/&quot;/g, "\"").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&") }
     function escapeHtml(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;") }
@@ -498,12 +474,7 @@ Item {
     /// sizes a middle picture by the x-height of its own font, so a large
     /// one keeps it inside the line).
     readonly property string linkChip: theme.pick("#FAFAFA", "#292929", "#000000")
-    function fileLinkShown(a) {
-        const href = (/\bhref="([^"]*)"/i.exec(a) || [])[1] || ""
-        const icon = (/<img\b[^>]*\bsrc="([^"]*)"/i.exec(a) || [])[1] || ""
-        const name = a.replace(/^<a\b[^>]*>/i, "").replace(/<\/a>\s*$/i, "").replace(/<img\b[^>]*>/gi, "")
-        return "<a href=\"" + href + "\" style=\"background-color:" + linkChip + "\">" + (icon ? "<img src=\"" + icon + "\" width=\"16\" height=\"16\" style=\"vertical-align: middle; font-size: 40px\" />" : "") + name + "</a>"
-    }
+    function fileLinkShown(a) { return HtmlAttr.fileLinkShown(a, linkChip) }
     /// A data: picture's size from its PNG, GIF or JPEG header.
     function dataImageSize(u) {
         const m = /^data:image\/(png|jpe?g|gif);base64,([A-Za-z0-9+/=]+)/i.exec(u)
@@ -792,7 +763,7 @@ Item {
         for (const href in bodyLinkIds)
             html = html.replace(new RegExp("<a href=\"" + regexEscape(escapeHtml(href)) + "\""), m => m + " id=\"" + bodyLinkIds[href] + "\"")
         for (const src in bodyPictures) {
-            const re = new RegExp("<img\\b[^>]*\\bsrc=\"" + regexEscape(escapeHtml(src)) + "\"[^>]*>", "g")
+            const re = new RegExp("<img\\b[^>]*\\ssrc=\"" + regexEscape(escapeHtml(src)) + "\"[^>]*>", "g")
             html = html.replace(re, bodyPictures[src].replace(/\$/g, "$$$$"))
         }
         // The body's Loop component: Outlook's embedded Loop link.

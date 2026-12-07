@@ -3,6 +3,7 @@ import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import "hover_bar.js" as HoverPlace
 import "request_ids.mjs" as RequestIds
+import "html_attr.mjs" as HtmlAttr
 
 // The open chat: header with tabs and actions, message list, compose box.
 Rectangle {
@@ -5103,8 +5104,8 @@ Rectangle {
         // again on every update; TASK-0484.)
         readonly property var files: !visible ? [] : root.messages.reduce((a, m) => a.concat((m.files || []).map(f => Object.assign({ from: m.sender, time: m.time }, f))), []).reverse()
         readonly property var links: !visible ? [] : root.messages.reduce((a, m) => {
-            const found = (m.html || "").match(/href="(https?:[^"]+)"/g) || []
-            return a.concat(found.map(h => ({ url: h.slice(6, -1).replace(/&amp;/g, "&"), from: m.sender, time: m.time })))
+            // (Each link's own href: html_attr.mjs, never a data-href.)
+            return a.concat(HtmlAttr.linkHrefs(m.html).map(u => ({ url: u, from: m.sender, time: m.time })))
         }, []).reverse()
         Flickable {
             anchors.fill: parent

@@ -386,8 +386,7 @@ pub async fn load_catalog(cache_dir: &Path, locale: &str) -> Result<Catalog> {
     .map_err(|_| anyhow::anyhow!("emoticon metadata took too long"))?
     .context("emoticon metadata")?;
     let catalog = Catalog::from_json(&bytes)?;
-    std::fs::create_dir_all(cache_dir)?;
-    std::fs::write(&file, &bytes)?;
+    crate::private_fs::write_private(&file, &bytes)?;
     Ok(catalog)
 }
 
@@ -710,10 +709,12 @@ async fn picture_file(
         )
     })?;
     let path = base.with_extension(ext);
-    std::fs::create_dir_all(path.parent().unwrap_or(cache_dir))?;
-    let tmp = base.with_extension("part");
-    std::fs::write(&tmp, &bytes)?;
-    std::fs::rename(&tmp, &path)?;
+    // Readable by its owner only (0600 in 0700 folders), like OST's other
+    // private data, written whole through a fresh file of its own.
+    if let Some(dir) = path.parent() {
+        crate::private_fs::create_private_dir(dir)?;
+    }
+    crate::private_fs::write_private(&path, &bytes)?;
     Ok(path)
 }
 
@@ -915,10 +916,10 @@ async fn image_file_with(
     let bytes = tokio::time::timeout(REMOTE_IMAGE_TIMEOUT, fetch)
         .await
         .map_err(|_| anyhow::anyhow!("The emoticon took too long"))??;
-    std::fs::create_dir_all(path.parent().unwrap_or(cache_dir))?;
-    let tmp = path.with_extension("part");
-    std::fs::write(&tmp, &bytes)?;
-    std::fs::rename(&tmp, &path)?;
+    if let Some(dir) = path.parent() {
+        crate::private_fs::create_private_dir(dir)?;
+    }
+    crate::private_fs::write_private(&path, &bytes)?;
     Ok(path)
 }
 

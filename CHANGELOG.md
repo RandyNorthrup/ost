@@ -22,6 +22,11 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ### Security
 
+- Meetings (TASK-0581): a file link in an event's body shows only its
+  own icon, and only a picture kept inside the body; OST reads every
+  HTML attribute by its whole name, so a `data-` marker never stands in
+  for a link or picture address. Cached pictures and GIFs are readable by
+  you only. The release job refuses a package file outside its own tree.
 - Pictures and permissions (TASK-0580): a Loop component's icon is fetched
   by OST like a card's picture; inline message pictures are size capped
   and shown only as raster pictures; every web permission request is asked
