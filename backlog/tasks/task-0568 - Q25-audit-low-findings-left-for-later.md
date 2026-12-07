@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude-q25'
 created_date: '2026-12-05T22:47:00Z'
-updated_date: '2026-12-06T19:26:00Z'
+updated_date: '2026-12-07T02:43:00Z'
 labels:
   - security
 dependencies: []
@@ -56,6 +56,12 @@ Low-severity findings from the Q25 pre-0.5.0 security re-audit that weren't fixe
 - [ ] #34 HTML pasted into OST's rich editors goes through the message sanitizer (no remote pictures), and Copy join info puts sanitized HTML on the clipboard (round 5 #9, round 6 M-03)
 - [ ] #35 Message marker rewriting (ost-emoticon:, ost-custom-emoji:) matches only inside the img tags OST wrote (round 6 M-04)
 - [ ] #36 resource_matches_origin and origin_valid_for_app refuse user info in what they compare (round 6 M-02)
+- [ ] #37 The release job refuses any symbolic link in an RPM, so no member can be written through one (release candidate 3 M-3; #278's prefix check misses ./ and spaces)
+- [ ] #38 The message cleaner keeps a tag stack, so unmatched closing tags can't lower its nesting depth, and ost-custom-emoji/ost-emoticon markers are read only from <img> src (release candidate 3 M-5)
+- [ ] #39 without_giphy restores GIFs with swap_img_src and qt_picture_url (release candidate 3 M-13)
+- [ ] #40 data: pictures are checked by their decoded bytes, not only the declared type, before Qt loads them (release candidate 1 #4, release candidate 3 H-5)
+- [ ] #41 The GIF cache doesn't evict another download's temporary file, and a profile's fun-media folder goes with its sign-out (release candidate 2 M-2/M-3)
+- [ ] #42 The remaining QML string edits of HTML (PersonalEventPage details, Theme.messageHtml and markTerms, visitor badges) work on text or parsed tags (release candidate 3 L-5)
 <!-- AC:END -->
 
 ## Implementation Notes
