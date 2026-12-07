@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude-q25'
 created_date: '2026-12-05T22:47:00Z'
-updated_date: '2026-12-07T08:14:00Z'
+updated_date: '2026-12-07T08:47:00Z'
 labels:
   - security
 dependencies: []
@@ -27,7 +27,7 @@ Low-severity findings from the Q25 pre-0.5.0 security re-audit that weren't fixe
 - [x] #5 Card pictures decide SVG on the final address after redirects, and app and activity icons load through remote_image_file (security #16)
 - [x] #6 Calling, recording, middle-tier, AMS and zip-download token requests pass token_hosts::ensure as defence in depth (security #17)
 - [ ] #7 OdspCopilotPane's subframes navigate only to https, about: and blob: (security #19)
-- [ ] #8 The AUR ost package's source archive is checked against a release-attested sum (security #26)
+- [x] #8 The AUR ost package's source archive is checked against a release-attested sum (security #26)
 - [ ] #9 The Flatpak's login1, NetworkManager, BlueZ, Downloads and PipeWire grants are reviewed and their manifest comments say what each allows (security #27)
 - [ ] #10 VideoFilterHost keeps its socket address out of the page's globals and the loopback servers check Origin (security #29)
 - [ ] #11 Custom emoji ids are validated before they reach a URL or HTML (security #30)
@@ -74,4 +74,6 @@ Low-severity findings from the Q25 pre-0.5.0 security re-audit that weren't fixe
 - Fixed by TASK-0571 (PR #267, merged): ACs #1, #3, #5, #6, #13, #15, #17-#21, #23, #26-#33. Partly: #14 (Trouter TLS minimum done; the ODSP console nonce isnt, #24 (message HTML nesting and zip/MSZIP caps done; Adaptive Card nesting not yet).\n- Being fixed by TASK-0572 (PR #269): #4, #7-#12, #22, #25, and #16 for task modules (the tab and stage-view remainder is TASK-0574).\n- #2 is a repository setting for the maintainer (a protected environment for the release and AUR secrets).')
 
 - AC #37 (release candidate 3 M-3): done by #281 (TASK-0584), which refuses any member that isn't a plain file or folder.
+
+- AC #8: done by #269 (TASK-0572); the release makes, lists and attests ost-<version>-source.tar.gz, which the AUR ost PKGBUILD builds from (SECURITY.md updated with the report, Codex on #280).
 <!-- SECTION:NOTES:END -->
