@@ -22,6 +22,8 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ### Security
 
+- Releases (TASK-0584): the release job unpacks a package only when its
+  files are all plain files and folders inside its own tree.
 - Meetings (TASK-0582): Meeting info, the meeting form and Events' email
   templates show what the sanitizer leaves after OST's own adjustments,
   never text turned into markup; quotes in text are kept as text, and a
