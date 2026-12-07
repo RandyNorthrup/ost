@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-07T01:16:00Z'
-updated_date: '2026-12-07T17:49:00Z'
+updated_date: '2026-12-07T18:33:00Z'
 labels:
   - security
 dependencies: []
@@ -36,3 +36,13 @@ From the Q25 audit (GHSA-j48f, GHSA-j6mx and the Meeting info body all let marku
 4. Live checks on a test PC against Teams desktop: chat, activity, apps/store, calendar, call window, Copilot, devices.
 5. PR hygiene: Codex findings fixed and resolved, DRY merge gate.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built so far (part 1, branch task-0583-picture-fetch):
+- Traced every Image/AnimatedImage/BorderImage source (about 275; 81 loaded remote addresses: Teams/OneCDN artwork, app catalog and bot icons, device pictures, Hubble stock pictures, Stream effect art, GIFs, Copilot and Plans art).
+- backend.picture / backend.appPicture route https through the existing card picture fetch (public addresses, caps, raster or Microsoft-static SVG; app icons may be SVG) and keep it in the disk cache; a kept copy is found synchronously and landings are coalesced into one emoticonsVersion bump. GIFs and stickers go through FunAnimation (backend.funImage, pinned while shown).
+- desktop/tests/qml_remote_image.mjs lint (JavaScript tests job) with a reviewed allowlist of local-only sources (qml_remote_image_allow.mjs).
+- Part 2 (engine network allowlist, rich-text file guard) is stacked on this branch.
+<!-- SECTION:NOTES:END -->
