@@ -1177,6 +1177,7 @@ Window {
         return ((s.mt || {}).callingPolicy || {}).pstn === true
     }
     onCanInviteChanged: if (canInvite && dialNumbers) backend.prepareDialPad()
+    onDialNumbersChanged: if (canInvite && dialNumbers) backend.prepareDialPad()
     // Teams' New meeting controls (Settings ▸ General ▸ Meeting, a Teams
     // Labs feature kept on this device): its InlineCentered layout. Read
     // again whenever the window is activated, so turning it on or off in

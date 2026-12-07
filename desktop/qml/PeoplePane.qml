@@ -337,7 +337,9 @@ Rectangle {
         /// is +167883782), with Teams' External badge; picking it rings the
         /// number into the call.
         readonly property var numberRow: {
-            if (!root.canInvite || !root.dialNumbers || root.query.length === 0) return null
+            // (Only once your dial plan is read, so the number is the one
+            // Teams makes of it; the row comes up as soon as it is.)
+            if (!root.canInvite || !root.dialNumbers || root.query.length === 0 || !backend.dialPlanReady) return null
             let n = null
             try { n = JSON.parse(backend.pickerPhoneNumber(root.query)) } catch (e) {}
             return n && n.mri ? { kind: "phone", mri: n.mri, name: n.display || "" } : null
