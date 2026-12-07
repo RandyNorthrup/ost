@@ -42,22 +42,25 @@ list() {
                      \( -type f -o -type l \) | sed 's|^\./|  |' | sort)
 }
 
-# rpm_unpack <rpm> <dir>: an RPM's files, unpacked into <dir> only. Its
-# member list is checked first (this job holds the release key): a path
-# that is absolute or has a ".." part, or that lies under one of the
-# package's own symbolic links, is refused, so nothing is written outside
-# <dir>; cpio also keeps any absolute name inside <dir>.
+# rpm_unpack <rpm> <dir>: an RPM's files, unpacked into <dir> only. This
+# job holds the release key, so the payload is checked first and refused
+# whole when any member is something other than a regular file or a
+# directory (a symbolic link, a hard link to another member, a device or a
+# pipe; OST's packages have none), or has a path that is absolute or has a
+# ".." part. The type and link count come from cpio's own listing, so no
+# spelling of a name ("./dir/file", spaces) gets past it. cpio also keeps
+# any absolute name inside <dir>.
 rpm_unpack() {
+  listing=$(rpm2cpio "$1" | cpio -itv --quiet) || { echo "::error::$(basename "$1"): can't list its files"; return 1; }
   names=$(rpm2cpio "$1" | cpio -it --quiet) || { echo "::error::$(basename "$1"): can't list its files"; return 1; }
-  bad=$(printf '%s\n' "$names" | grep -E '^/|(^|/)\.\.(/|$)' || true)
+  # Type: the mode's first letter ("-" a file, "d" a folder). Links: a
+  # file's second column (a hard-linked file counts more than one).
+  bad=$(printf '%s\n' "$listing" | awk 'NF && !(/^-/ && $2 == 1) && !/^d/ { print; exit }')
   if [ -z "$bad" ]; then
-    links=$(rpm2cpio "$1" | cpio -itv --quiet | awk '/^l/ { sub(/ -> .*/, ""); print $NF }')
-    if [ -n "$links" ]; then
-      bad=$(printf '%s\n' "$names" | awk -v L="$links" 'BEGIN { n = split(L, a, "\n") } { for (i = 1; i <= n; i++) if (index($0, a[i] "/") == 1) { print; exit } }')
-    fi
+    bad=$(printf '%s\n' "$names" | grep -E '^/|(^|/)\.\.(/|$)' | head -n 1 || true)
   fi
   if [ -n "$bad" ]; then
-    echo "::error::$(basename "$1") has a file outside its own tree: $(printf '%s\n' "$bad" | head -n 1)"
+    echo "::error::$(basename "$1") has a member that isn't a plain file or folder in its own tree: $bad"
     return 1
   fi
   (cd "$2" && rpm2cpio "$1" | cpio -idm --quiet --no-absolute-filenames)
