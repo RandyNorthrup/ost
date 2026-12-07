@@ -281,6 +281,9 @@ pub mod qobject {
         #[qproperty(QString, call_state)]
         #[qproperty(QString, call_peer)]
         #[qproperty(QString, call_peer_id)]
+        /// Your dial plan was read (or couldn't be): a call's People
+        /// picker shows its number row from then on (TASK-0347).
+        #[qproperty(bool, dial_plan_ready)]
         #[qproperty(bool, call_video_offered)]
         /// The Planner view last loaded: {view, plan, tasks, plans, error}.
         #[qproperty(QString, store_json)]
@@ -4403,6 +4406,7 @@ pub struct BackendRust {
     call_state: QString,
     call_peer: QString,
     call_peer_id: QString,
+    dial_plan_ready: bool,
     call_video_offered: bool,
     call_meeting: bool,
     drive_json: QString,
@@ -8476,6 +8480,14 @@ fn spawn_call_stats_logger(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
             }
         }
     });
+}
+
+/// A bot as the @ picker reads it (the `mentionBots` answer): its ids,
+/// name, description, picture, state, commands and configuration (Teams'
+/// Settings item, TASK-0436).
+fn mention_bot_json(b: &api::store_content::MentionBot) -> serde_json::Value {
+    json!({ "appId": b.app_id, "botId": b.bot_id, "name": b.name, "description": b.description, "icon": b.icon,
+            "state": b.state, "commands": b.commands, "configuration": b.configuration })
 }
 
 /// Whether a call invitee is a phone number (`4:` and something): the

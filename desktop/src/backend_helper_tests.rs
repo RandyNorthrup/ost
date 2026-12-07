@@ -133,6 +133,30 @@ fn a_number_invited_into_a_call_is_a_chat_target_as_teams() {
     assert!(!is_e164("5646.363"));
 }
 
+/// The @ picker gets each bot's configuration, so a configurable bot's
+/// menu offers Teams' Settings (TASK-0436).
+#[test]
+fn the_mention_picker_gets_a_bots_configuration() {
+    let b = api::store_content::MentionBot {
+        app_id: "a".into(),
+        bot_id: "b".into(),
+        name: "Standup".into(),
+        description: String::new(),
+        icon: String::new(),
+        state: "Installed".into(),
+        commands: vec![],
+        configuration: Some(json!({ "fetchTask": true })),
+    };
+    let v = mention_bot_json(&b);
+    assert_eq!(v["configuration"], json!({ "fetchTask": true }));
+    assert_eq!(v["botId"], "b");
+    let none = api::store_content::MentionBot {
+        configuration: None,
+        ..b
+    };
+    assert!(mention_bot_json(&none)["configuration"].is_null());
+}
+
 /// A 1:1 call placed from its chat has no peer id: the invitation's chat
 /// is found with the chat's other person.
 #[test]

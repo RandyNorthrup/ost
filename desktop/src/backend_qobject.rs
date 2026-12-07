@@ -1449,7 +1449,12 @@ impl qobject::Backend {
     }
 
     pub fn prepare_dial_pad(self: Pin<&mut Self>) {
-        runtime().spawn(load_dial_plan());
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            load_dial_plan().await;
+            // (Read or not: without one, numbers go as typed, as in Teams.)
+            let _ = qt.queue(|this| this.set_dial_plan_ready(true));
+        });
     }
 
     pub fn picker_phone_number(&self, text: &QString) -> QString {
@@ -7793,6 +7798,8 @@ impl qobject::Backend {
             // (beta/phone/numbers/{number}/teamsidentity) and rings that
             // user then; otherwise the number itself.
             let qt = self.qt_thread();
+            // The call this is for: switching calls meanwhile drops it.
+            let generation = CALL_GENERATION.load(Ordering::SeqCst);
             runtime().spawn(async move {
                 let user = match mri.strip_prefix("4:").filter(|n| is_e164(n)) {
                     Some(number) => async {
@@ -7807,7 +7814,13 @@ impl qobject::Backend {
                     None => None,
                 };
                 tracing::info!(teams_user = user.is_some(), "inviting a phone number");
-                let _ = qt.queue(move |this| this.invite_checked(user.unwrap_or(mri), name));
+                let _ = qt.queue(move |this| {
+                    if CALL_GENERATION.load(Ordering::SeqCst) == generation {
+                        this.invite_checked(user.unwrap_or(mri), name);
+                    } else {
+                        tracing::info!("the call changed before the number was rung; dropped");
+                    }
+                });
             });
             return;
         }
@@ -20440,7 +20453,7 @@ impl qobject::Backend {
                             {
                                 b.icon = format!("file://{}", path.display());
                             }
-                            out.push(json!({ "appId": b.app_id, "botId": b.bot_id, "name": b.name, "description": b.description, "icon": b.icon, "state": b.state, "commands": b.commands }));
+                            out.push(mention_bot_json(&b));
                         }
                         Ok(json!({ "thread": thread, "bots": out }))
                     }

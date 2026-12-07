@@ -4825,7 +4825,10 @@ Rectangle {
         const b = root.botConfig
         const c = Qt.createComponent("TaskModuleDialog.qml")
         if (!b || c.status !== Component.Ready) { console.warn("bot config", c.errorString()); return }
-        const d = c.createObject(root, { appId: b.appId, appName: b.name, appIcon: b.icon, taskInfo: info, hostThread: root.chatId })
+        // (In a channel the page is told its team too: the thread the bot
+        // was asked about, the team's.)
+        const d = c.createObject(root, { appId: b.appId, appName: b.name, appIcon: b.icon, taskInfo: info, hostThread: root.chatId,
+                                         hostTeamThread: root.isChannel ? b.thread : "" })
         d.finished.connect((callId, error, result) => {
             console.info("BOTCONFIG page closed", error ? String(error) : "submitted")
             if (!error && result !== undefined && result !== null) root.askBotConfig("configSubmit", { data: result })
