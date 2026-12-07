@@ -3597,7 +3597,8 @@ Rectangle {
                 if (v.error) { t = { error: v.error }; return }
                 t = v
                 edSubject.text = v.subject || ""; edSender.text = v.senderName || ""
-                edBody.text = ""; edRich.importHtml(toEditor(v.body || ""), theme.text)
+                // (Sanitized again after the token chips go in: TASK-0582.)
+                edBody.text = ""; edRich.importHtml(backend.safeRichHtml(toEditor(v.body || "")), theme.text)
             })
         }
         function bodyHtml() { return fromEditor(edRich.exportHtml()) }
@@ -3756,7 +3757,7 @@ Rectangle {
                         Text { anchors.centerIn: parent; visible: !emailEditor.th.promoImage; horizontalAlignment: Text.AlignHCenter; text: qsTr("Event Banner Image\n(Appears here in actual email)"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
                     }
                     Image { visible: !!emailEditor.th.logoImage; width: 50; height: 50; fillMode: Image.PreserveAspectFit; source: emailEditor.th.logoImage ? backend.cardImage(emailEditor.th.logoImage) : "" }
-                    Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.RichText; text: emailEditor.sample(emailEditor.t ? emailEditor.t.body : "")
+                    Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.RichText; text: backend.safeRichHtml(emailEditor.sample(emailEditor.t ? emailEditor.t.body : ""))
                            font.family: theme.font; font.pixelSize: 14; color: theme.text }
                     Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.RichText; text: emailEditor.t ? (emailEditor.t.footer || "") : ""; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
                     Row { spacing: 6
