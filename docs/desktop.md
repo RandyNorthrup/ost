@@ -223,7 +223,10 @@ ost-desktop
 
 `PREFIX=/usr/local` installs elsewhere (as root for a system folder), and
 `DESTDIR=<dir>` stages the files under `<dir>` for packaging, as
-`make install` does.
+`make install` does. Outside `/usr` the menu entry starts the installed
+binary by its full path (`Exec="/home/you/.local/bin/ost-desktop" %u`), so
+app launchers list OST even when the desktop session's `PATH` lacks
+`~/.local/bin` or `$PREFIX/bin`.
 
 Releases carry packages built from the same source (README, Install):
 `desktop/packaging/build-deb.sh` (Debian/Ubuntu, `debian/` in
