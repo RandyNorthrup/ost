@@ -400,7 +400,9 @@ Item {
                     id: tile
                     width: 64; height: 64; scale: 0.5
                     anchors.centerIn: parent
-                    readonly property string src: root.tileUrl
+                    // (Through the engine's checked fetch, as an app icon
+                    // Image is: TASK-0583.)
+                    readonly property string src: { backend.emoticonsVersion; return backend.appPicture(root.tileUrl || "") }
                     onSrcChanged: if (src) loadImage(src)
                     onImageLoaded: requestPaint()
                     onPaint: {
