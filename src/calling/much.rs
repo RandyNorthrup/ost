@@ -148,6 +148,55 @@ impl MuchMixer {
             .collect()
     }
 
+    /// Audio in place of `missing` lost packets just before `payload`:
+    /// each speaker in it who was already talking, concealed by their own
+    /// decoder (Opus FEC or loss concealment) and placed as usual.
+    pub fn conceal(
+        &mut self,
+        payload: &[u8],
+        missing: usize,
+        place: &dyn Fn(u32) -> Option<f32>,
+    ) -> Vec<[i16; 2]> {
+        let Some(streams) = parse(payload) else {
+            return Vec::new();
+        };
+        let mut mix: Vec<[i32; 2]> = Vec::new();
+        for s in streams.iter().filter(|s| s.kind == KIND_OPUS) {
+            let Some(sp) = self.speakers.get_mut(&s.source) else {
+                continue;
+            };
+            #[cfg(feature = "audio")]
+            let pcm = super::audio_codec::conceal_opus(&mut sp.decoder, s.frame, missing);
+            #[cfg(not(feature = "audio"))]
+            let pcm: Vec<i16> = {
+                let _ = missing;
+                Vec::new()
+            };
+            let gain = super::ai_interpreter::gain_for(s.source);
+            let pcm: Vec<i16> = if (gain - 1.0).abs() < f32::EPSILON {
+                pcm
+            } else {
+                pcm.iter().map(|&x| (f32::from(x) * gain) as i16).collect()
+            };
+            let placed = sp.place.process(&pcm, place(s.source));
+            if mix.len() < placed.len() {
+                mix.resize(placed.len(), [0, 0]);
+            }
+            for (m, p) in mix.iter_mut().zip(&placed) {
+                m[0] += i32::from(p[0]);
+                m[1] += i32::from(p[1]);
+            }
+        }
+        mix.iter()
+            .map(|m| {
+                [
+                    m[0].clamp(-32768, 32767) as i16,
+                    m[1].clamp(-32768, 32767) as i16,
+                ]
+            })
+            .collect()
+    }
+
     /// The speakers whose decoders are live (their sources).
     pub fn speakers(&self) -> Vec<u32> {
         let mut v: Vec<u32> = self.speakers.keys().copied().collect();
