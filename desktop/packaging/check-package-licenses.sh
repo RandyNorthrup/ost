@@ -42,6 +42,27 @@ list() {
                      \( -type f -o -type l \) | sed 's|^\./|  |' | sort)
 }
 
+# rpm_unpack <rpm> <dir>: an RPM's files, unpacked into <dir> only. Its
+# member list is checked first (this job holds the release key): a path
+# that is absolute or has a ".." part, or that lies under one of the
+# package's own symbolic links, is refused, so nothing is written outside
+# <dir>; cpio also keeps any absolute name inside <dir>.
+rpm_unpack() {
+  names=$(rpm2cpio "$1" | cpio -it --quiet) || { echo "::error::$(basename "$1"): can't list its files"; return 1; }
+  bad=$(printf '%s\n' "$names" | grep -E '^/|(^|/)\.\.(/|$)' || true)
+  if [ -z "$bad" ]; then
+    links=$(rpm2cpio "$1" | cpio -itv --quiet | awk '/^l/ { sub(/ -> .*/, ""); print $NF }')
+    if [ -n "$links" ]; then
+      bad=$(printf '%s\n' "$names" | awk -v L="$links" 'BEGIN { n = split(L, a, "\n") } { for (i = 1; i <= n; i++) if (index($0, a[i] "/") == 1) { print; exit } }')
+    fi
+  fi
+  if [ -n "$bad" ]; then
+    echo "::error::$(basename "$1") has a file outside its own tree: $(printf '%s\n' "$bad" | head -n 1)"
+    return 1
+  fi
+  (cd "$2" && rpm2cpio "$1" | cpio -idm --quiet --no-absolute-filenames)
+}
+
 for f in "$DIR"/*; do
   b=$(basename "$f")
   r="$T/$b.d"
@@ -58,11 +79,11 @@ for f in "$DIR"/*; do
       need "$b" "$r" usr/share/doc/teams-cli/copyright usr/share/doc/teams-cli/LICENSE \
         usr/share/doc/teams-cli/THIRD-PARTY-NOTICES.md ;;
     ost-desktop-*.rpm)
-      (cd "$r" && rpm2cpio "$f" | cpio -idm --quiet)
+      rpm_unpack "$f" "$r" || { fail=1; continue; }
       echo "== $b"
       need "$b" "$r" usr/share/licenses/ost-desktop/LICENSE usr/share/licenses/ost-desktop/THIRD-PARTY-NOTICES.md ;;
     teams-cli-*.rpm)
-      (cd "$r" && rpm2cpio "$f" | cpio -idm --quiet)
+      rpm_unpack "$f" "$r" || { fail=1; continue; }
       echo "== $b"
       need "$b" "$r" usr/share/licenses/teams-cli/LICENSE usr/share/licenses/teams-cli/THIRD-PARTY-NOTICES-teams-cli.md ;;
     *.AppImage)

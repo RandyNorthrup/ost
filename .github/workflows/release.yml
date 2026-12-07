@@ -56,14 +56,15 @@
 # image to its digest, and every tool the jobs download is pinned to an
 # exact version and checked against its SHA-256 before it runs
 # (desktop/packaging/build-appimage.sh, the flatpak job below). The
-# distributions' own images (ubuntu, debian, fedora, opensuse, archlinux)
+# distributions' own images (ubuntu, debian, opensuse, archlinux)
 # stay on their tags: they are Docker Official Images, everything the jobs
 # install in them comes from the distribution's signed repositories, and the
 # rolling ones can't build from an old snapshot. The one exception is the
 # release job's signing container (ost-signer), which holds the release
 # key: its ubuntu:26.04 is pinned by digest, so the image that sees the key
 # is one a reviewed change chose (Dependabot doesn't track it; move it by
-# hand with the tag's current digest).
+# hand with the tag's current digest). Fedora 45's image, whose RPMs the
+# release job unpacks, is pinned too (move it the same way).
 name: Release
 
 on:
@@ -430,8 +431,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Fedora 45, a fixed release, by digest (its packages still come
+          # from Fedora's signed repositories); Tumbleweed rolls, so it
+          # stays on its tag (see Supply chain above).
           - name: fedora
-            image: fedora:45
+            image: fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
           - name: opensuse
             image: opensuse/tumbleweed
     container: ${{ matrix.image }}

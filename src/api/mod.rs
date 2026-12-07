@@ -157,6 +157,68 @@ pub fn path_segment(s: &str) -> String {
     out
 }
 
+/// The value of attribute `name` in one tag (`<img ...>`, `<a ...>`), as
+/// written, or None. Attributes are read in order and matched by their
+/// whole name (without case), so `data-src` never answers for `src`, nor
+/// `alt="x src=y"`'s text; only a `name=value` pair counts.
+pub(crate) fn tag_attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    let b = tag.as_bytes();
+    let mut i = 0;
+    if b.first() == Some(&b'<') {
+        i = 1;
+        while i < b.len() && !b[i].is_ascii_whitespace() && b[i] != b'>' && b[i] != b'/' {
+            i += 1;
+        }
+    }
+    while i < b.len() {
+        while i < b.len() && (b[i].is_ascii_whitespace() || b[i] == b'/') {
+            i += 1;
+        }
+        if i >= b.len() || b[i] == b'>' {
+            return None;
+        }
+        let start = i;
+        while i < b.len() && !b[i].is_ascii_whitespace() && !matches!(b[i], b'=' | b'>' | b'/') {
+            i += 1;
+        }
+        let n = &tag[start..i];
+        while i < b.len() && b[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if b.get(i) != Some(&b'=') {
+            if i == start {
+                i += 1;
+            }
+            continue;
+        }
+        i += 1;
+        while i < b.len() && b[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        let value = match b.get(i) {
+            Some(&q) if q == b'"' || q == b'\'' => {
+                let end = tag[i + 1..]
+                    .find(q as char)
+                    .map_or(tag.len(), |e| i + 1 + e);
+                let v = &tag[i + 1..end];
+                i = (end + 1).min(tag.len());
+                v
+            }
+            _ => {
+                let vs = i;
+                while i < b.len() && !b[i].is_ascii_whitespace() && b[i] != b'>' {
+                    i += 1;
+                }
+                &tag[vs..i]
+            }
+        };
+        if n.eq_ignore_ascii_case(name) {
+            return Some(value);
+        }
+    }
+    None
+}
+
 /// A remote https picture address QML may load as it is: on a host
 /// `host_ok` accepts, with no user info, port, backslash, whitespace or
 /// control character, and written out again as parsed. The check here
@@ -239,3 +301,29 @@ mod path_segment_tests {
 #[cfg(test)]
 #[path = "mod_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+mod tag_attr_tests {
+    use super::tag_attr;
+
+    #[test]
+    fn an_attribute_is_read_by_its_whole_name() {
+        let tag = r#"<img data-src="https://a.example/x" src="data:image/png;base64,AA==" alt="x src=y" data-href='https://b.example'>"#;
+        assert_eq!(tag_attr(tag, "src"), Some("data:image/png;base64,AA=="));
+        assert_eq!(tag_attr(tag, "data-src"), Some("https://a.example/x"));
+        assert_eq!(tag_attr(tag, "alt"), Some("x src=y"));
+        assert_eq!(tag_attr(tag, "href"), None);
+        assert_eq!(tag_attr(r#"<img data-src="x""#, "src"), None);
+        assert_eq!(
+            tag_attr("<a HREF=https://c.example/ title=t>", "href"),
+            Some("https://c.example/")
+        );
+        assert_eq!(tag_attr(r#"<img src = "é.png">"#, "src"), Some("é.png"));
+        assert_eq!(tag_attr("<input disabled src=x>", "disabled"), None);
+        assert_eq!(
+            tag_attr(r#"<img src="unterminated"#, "src"),
+            Some("unterminated")
+        );
+        assert_eq!(tag_attr("", "src"), None);
+    }
+}

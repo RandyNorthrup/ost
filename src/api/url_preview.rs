@@ -104,20 +104,9 @@ pub fn first_link(html: &str) -> Option<String> {
     None
 }
 
+/// (By its whole name: `super::tag_attr`, never a `data-` marker's.)
 fn attr(tag: &str, name: &str) -> Option<String> {
-    let lower = tag.to_ascii_lowercase();
-    let i = lower.find(&format!("{name}="))? + name.len() + 1;
-    let rest = &tag[i..];
-    let q = rest.chars().next()?;
-    if q == '"' || q == '\'' {
-        rest[1..].find(q).map(|e| rest[1..1 + e].to_string())
-    } else {
-        Some(
-            rest.split(|c: char| c.is_whitespace() || c == '>')
-                .next()?
-                .to_string(),
-        )
-    }
+    super::tag_attr(tag, name).map(str::to_string)
 }
 
 /// Teams' normalisation before comparing a link with its preview's.

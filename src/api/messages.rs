@@ -4912,19 +4912,9 @@ fn safe_url(u: &str) -> bool {
     l.starts_with("https://") || l.starts_with("http://") || l.starts_with("mailto:")
 }
 
+/// (By its whole name: `super::tag_attr`, never a `data-` marker's.)
 fn attr(tag: &str, name: &str) -> Option<String> {
-    let lower = tag.to_ascii_lowercase();
-    let i = lower.find(&format!("{name}="))?;
-    let rest = &tag[i + name.len() + 1..];
-    let (quote, rest) = match rest.chars().next()? {
-        q @ ('"' | '\'') => (Some(q), &rest[1..]),
-        _ => (None, rest),
-    };
-    let value = match quote {
-        Some(q) => rest.split(q).next()?,
-        None => rest.split(|c: char| c.is_whitespace() || c == '>').next()?,
-    };
-    Some(super::strip_html(value))
+    super::tag_attr(tag, name).map(super::strip_html)
 }
 
 /// Escape text that is going into HTML. Input text is already entity
@@ -8783,6 +8773,12 @@ mod tests {
             let tag = format!(r#"<img src="{src}" itemtype="http://schema.skype.com/Sticker">"#);
             assert!(message_media(&tag).is_empty(), "{src}");
         }
+        // A data-src (a marker the sanitizer keeps) is not the picture's
+        // address, before or after its src.
+        assert!(
+            message_media(r#"<img data-src="https://teams.public.onecdn.static.microsoft/x.gif" src="https://evil.example/x.gif" itemtype="http://schema.skype.com/Sticker">"#)
+                .is_empty()
+        );
         let sticker_at = |src: &str| {
             message_media(&format!(
                 r#"<img src="{src}" itemtype="http://schema.skype.com/Sticker">"#
