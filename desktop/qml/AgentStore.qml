@@ -108,7 +108,8 @@ Popup {
         property string src
         property color background: theme.surface
         Rectangle { anchors.fill: parent; color: theme.quoteFill }
-        Image { anchors.fill: parent; source: ai.src; sourceSize: Qt.size(ai.width * 2, ai.height * 2); fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true }
+        Image { anchors.fill: parent; source: { backend.emoticonsVersion; return backend.appPicture(ai.src) }
+            sourceSize: Qt.size(ai.width * 2, ai.height * 2); fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true }
         RoundedCorners { anchors.fill: parent; squircle: true; background: ai.background }
     }
 

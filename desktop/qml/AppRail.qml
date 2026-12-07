@@ -400,7 +400,7 @@ Rectangle {
                     anchors.horizontalCenter: parent.horizontalCenter
                     y: root.showNames ? 8 + (24 - height) / 2 : (parent.height - height) / 2
                     width: modelData.imageSize || 24; height: width; sourceSize: Qt.size(48, 48)
-                    source: modelData.image || ""
+                    source: { backend.emoticonsVersion; return backend.appPicture(modelData.image || "") }
                     asynchronous: true; smooth: true
                 }
                 FluentIcon {
@@ -417,7 +417,8 @@ Rectangle {
                     id: appOutline
                     visible: false
                     width: 20; height: 20
-                    source: modelData.iconUrl || ""
+                    source: { backend.emoticonsVersion; return backend.appPicture(modelData.iconUrl || "") }
+                    asynchronous: true
                     sourceSize: Qt.size(48, 48)
                     smooth: true
                     layer.enabled: true
@@ -782,7 +783,7 @@ Rectangle {
             Rectangle { anchors.fill: parent; color: theme.pick("#FAFAFA", "#1F1F1F", "#000000") }
             Image {
                 anchors.fill: parent; sourceSize: Qt.size(48, 48)
-                source: row.entry.tile || ""
+                source: { backend.emoticonsVersion; return backend.appPicture(row.entry.tile || "") }
                 fillMode: Image.Stretch; smooth: true; asynchronous: true
             }
             RoundedCorners {

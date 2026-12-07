@@ -144,7 +144,8 @@ Item {
                 Item {
                     x: 63; y: 13.6; width: 36; height: 36
                     Rectangle { anchors.fill: parent; radius: 18; color: theme.pick("#FAFAFA", "#292929", "#000000") }
-                    Image { anchors.fill: parent; source: entry.modelData.icon || ""; sourceSize: Qt.size(72, 72); fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true }
+                    Image { anchors.fill: parent; source: { backend.emoticonsVersion; return backend.appPicture(entry.modelData.icon || "") }
+                        sourceSize: Qt.size(72, 72); fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true }
                     RoundedCorners { anchors.fill: parent; radius: 18; background: rowHover.hovered ? theme.rowHover : theme.surface }
                 }
                 Text { x: 106; y: 15.6; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: entry.modelData.name; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
@@ -202,7 +203,8 @@ Item {
                             name: place.modelData.name
                             initialsText: place.modelData.name.split(/\s+/).filter(w => w).slice(0, 2).map(w => w[0]).join("").toUpperCase()
                         }
-                        Image { visible: !!place.modelData.personal; x: 90; anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20; source: entry.modelData.icon || ""; sourceSize: Qt.size(40, 40); smooth: true }
+                        Image { visible: !!place.modelData.personal; x: 90; anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20; source: { backend.emoticonsVersion; return backend.appPicture(entry.modelData.icon || "") }
+                            asynchronous: true; sourceSize: Qt.size(40, 40); smooth: true }
                         Text { x: place.modelData.personal ? 118 : 122; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: place.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                         Rectangle {
                             id: rmBtn

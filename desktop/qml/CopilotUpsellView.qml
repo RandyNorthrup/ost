@@ -44,7 +44,8 @@ Rectangle {
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: 8
                     Text { id: heading; text: qsTr("Chat with"); font.family: theme.font; font.pixelSize: 28; font.weight: Font.DemiBold; lineHeight: 36; lineHeightMode: Text.FixedHeight; color: theme.text }
-                    Image { anchors.verticalCenter: parent.verticalCenter; width: 32; height: 32; sourceSize: Qt.size(64, 64); source: root.cdn + "fre/monetization/copilot.png"; asynchronous: true }
+                    Image { anchors.verticalCenter: parent.verticalCenter; width: 32; height: 32; sourceSize: Qt.size(64, 64); source: { backend.emoticonsVersion; return backend.picture(root.cdn + "fre/monetization/copilot.png") }
+                        asynchronous: true }
                     Text { text: qsTr("Copilot in Teams"); font.family: theme.font; font.pixelSize: 28; font.weight: Font.DemiBold; lineHeight: 36; lineHeightMode: Text.FixedHeight; color: theme.text }
                 }
                 Accessible.role: Accessible.Heading
@@ -60,7 +61,8 @@ Rectangle {
                         required property string modelData
                         required property int index
                         anchors.fill: parent
-                        source: modelData; asynchronous: true
+                        source: { backend.emoticonsVersion; return backend.picture(modelData) }
+                        asynchronous: true
                         fillMode: Image.PreserveAspectCrop
                         opacity: root.shown === index ? 1 : 0
                         Behavior on opacity { NumberAnimation { duration: 300 } }

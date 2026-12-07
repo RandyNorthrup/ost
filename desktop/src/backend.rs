@@ -2903,6 +2903,19 @@ pub mod qobject {
         #[qinvokable]
         fn card_image(self: Pin<&mut Backend>, url: &QString) -> QString;
 
+        /// Any picture an Image shows (TASK-0583): an https address through
+        /// the engine's checked fetch, as a local file URL once downloaded
+        /// (empty until then; emoticonsVersion changes when it lands);
+        /// plain http is refused; a bundled asset, cache file, image:// or
+        /// data: source is returned as it is. QML never loads a remote
+        /// picture itself (desktop/tests/qml_remote_image.mjs).
+        #[qinvokable]
+        fn picture(self: Pin<&mut Backend>, url: &QString) -> QString;
+
+        /// As picture, for an app catalog icon, which may be an SVG.
+        #[qinvokable]
+        fn app_picture(self: Pin<&mut Backend>, url: &QString) -> QString;
+
         /// A message's GIF or sticker (from Giphy or Teams' static content
         /// only) as a local file URL once downloaded, with the media size
         /// limit rather than a card picture's (empty until then;
@@ -10438,12 +10451,90 @@ fn emoticon_files() -> &'static api::disk_cache::FetchMap {
     M.get_or_init(Default::default)
 }
 
-/// A picture of `emoticon_files` landed: the views ask again.
+/// A picture of `emoticon_files` landed: the views ask again. Pictures
+/// that land before the GUI thread gets to it share one change, so a
+/// screenful of icons arriving together re-reads the bindings once, not
+/// once per icon.
 fn emoticon_landed(qt: &cxx_qt::CxxQtThread<qobject::Backend>) {
-    let _ = qt.queue(|mut this| {
+    static QUEUED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if QUEUED.swap(true, std::sync::atomic::Ordering::AcqRel) {
+        return;
+    }
+    let queued = qt.queue(|mut this| {
+        QUEUED.store(false, std::sync::atomic::Ordering::Release);
         let v = this.rust().emoticons_version + 1;
         this.as_mut().set_emoticons_version(v);
     });
+    if queued.is_err() {
+        QUEUED.store(false, std::sync::atomic::Ordering::Release);
+    }
+}
+
+/// What an Image's source is to the engine's checked fetch (TASK-0583).
+#[derive(Debug, PartialEq, Eq)]
+enum PictureSource {
+    /// An https address: fetched by the engine, shown from its file.
+    Remote(String),
+    /// A plain-http address (or another network scheme): not shown.
+    Refused,
+    /// Anything the image loader reads without the network (a bundled
+    /// asset, a cache file, `image://`, `data:`): left as it is.
+    Local,
+}
+
+/// Which kind of picture source `url` is. Only http(s) reaches the
+/// network from Qt's image loader; schemes are matched without case and
+/// past leading spaces, as Qt reads them.
+fn picture_source(url: &str) -> PictureSource {
+    let t = url.trim();
+    let scheme = t.split_once(':').map(|(s, _)| s).filter(|s| {
+        !s.is_empty()
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"+-.".contains(&b))
+    });
+    match scheme.map(str::to_ascii_lowercase).as_deref() {
+        Some("https") => PictureSource::Remote(t.to_string()),
+        Some("http" | "ftp" | "ws" | "wss") => PictureSource::Refused,
+        _ if t.starts_with("//") || t.starts_with("\\\\") => PictureSource::Refused,
+        _ => PictureSource::Local,
+    }
+}
+
+#[cfg(test)]
+mod picture_source_tests {
+    use super::{PictureSource, picture_source};
+
+    #[test]
+    fn only_https_goes_to_the_checked_fetch() {
+        let r = |u: &str| PictureSource::Remote(u.to_string());
+        assert_eq!(
+            picture_source("https://a.example/p.png"),
+            r("https://a.example/p.png")
+        );
+        assert_eq!(
+            picture_source("  HTTPS://a.example/p.png"),
+            r("HTTPS://a.example/p.png")
+        );
+        for u in [
+            "http://a.example/p.png",
+            "HTTP://a.example/p",
+            "//a.example/p.png",
+            "ftp://a/p",
+        ] {
+            assert_eq!(picture_source(u), PictureSource::Refused, "{u}");
+        }
+        for u in [
+            "",
+            "../assets/illustrations/a.svg",
+            "qrc:/qt/qml/com/ost/desktop/assets/a.png",
+            "file:///home/u/.cache/ost/card-images/1.png",
+            "image://fluent/chat?c=%23fff",
+            "data:image/png;base64,iVBORw0K",
+            "assets/x:y.png",
+        ] {
+            assert_eq!(picture_source(u), PictureSource::Local, "{u}");
+        }
+    }
 }
 
 /// The state files each account keeps (`state_file` stems): a removed

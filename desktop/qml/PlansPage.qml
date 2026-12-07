@@ -34,7 +34,7 @@ Item {
     Image {
         id: banner
         width: parent.width; height: width * 225 / 962
-        source: root.cdn + "plans/M365Banner.png"
+        source: { backend.emoticonsVersion; return backend.picture(root.cdn + "plans/M365Banner.png") }
         fillMode: Image.PreserveAspectCrop; asynchronous: true
         Rectangle { anchors.fill: parent; visible: parent.status !== Image.Ready; color: theme.pick("#F5EFE6", "#292929", "#000000") }
     }
@@ -52,7 +52,8 @@ Item {
             radius: 12
             // (only the right corners rounded)
             Rectangle { visible: !root.narrow; width: 12; height: parent.height; color: parent.color }
-            Image { x: (parent.width - 48) / 2; y: 16; width: 48; height: 48; sourceSize: Qt.size(96, 96); source: root.cdn + "plans/Teams2Icon_48.svg"; asynchronous: true }
+            Image { x: (parent.width - 48) / 2; y: 16; width: 48; height: 48; sourceSize: Qt.size(96, 96); source: { backend.emoticonsVersion; return backend.picture(root.cdn + "plans/Teams2Icon_48.svg") }
+                asynchronous: true }
             Text { y: 80; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Your free benefits"); font.family: theme.font; font.pixelSize: 16; font.bold: true; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: theme.text }
             Column {
                 x: 60; y: 136
@@ -76,7 +77,8 @@ Item {
             id: planCard
             width: 359; height: 554
             depth: 8; radius: 12; color: theme.surface
-            Image { x: (parent.width - 48) / 2; y: 30; width: 48; height: 48; sourceSize: Qt.size(96, 96); source: root.cdn + "plans/MicrosoftSVG.svg"; asynchronous: true }
+            Image { x: (parent.width - 48) / 2; y: 30; width: 48; height: 48; sourceSize: Qt.size(96, 96); source: { backend.emoticonsVersion; return backend.picture(root.cdn + "plans/MicrosoftSVG.svg") }
+                asynchronous: true }
             Text { y: 94; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Microsoft 365 plan"); font.family: theme.font; font.pixelSize: 16; font.bold: true; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: theme.text }
             Column {
                 x: 29; y: 150
@@ -91,7 +93,8 @@ Item {
                     Row {
                         required property var modelData
                         spacing: 5; height: 20
-                        Image { width: 20; height: 20; sourceSize: Qt.size(40, 40); source: root.cdn + modelData.icon; asynchronous: true }
+                        Image { width: 20; height: 20; sourceSize: Qt.size(40, 40); source: { backend.emoticonsVersion; return backend.picture(root.cdn + modelData.icon) }
+                            asynchronous: true }
                         Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: modelData.text; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
                     }
                 }

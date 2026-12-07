@@ -107,7 +107,7 @@ Popup {
             Image {
                 visible: qrCanvas.visible
                 anchors.centerIn: parent; width: 32; height: 32; sourceSize: Qt.size(64, 64)
-                source: "https://tflteams.public.onecdn.static.microsoft/evergreen-assets/tfl-onboarding/teams_icon.svg"
+                source: { backend.emoticonsVersion; return backend.picture("https://tflteams.public.onecdn.static.microsoft/evergreen-assets/tfl-onboarding/teams_icon.svg") }
                 asynchronous: true
             }
             BusyIndicator { anchors.centerIn: parent; running: root.loading; visible: running }

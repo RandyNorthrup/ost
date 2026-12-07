@@ -512,6 +512,16 @@ pub async fn remote_image_file(
     .await
 }
 
+/// The copy of `url` that [`remote_image_file`] kept already, without
+/// fetching anything: a few file lookups, cheap enough for the GUI thread,
+/// so a picture kept by an earlier run shows at once (TASK-0583).
+pub fn kept_remote_image(url: &str, cache_dir: &Path, svg: bool) -> Option<PathBuf> {
+    kept_picture(
+        &picture_base(cache_dir, "card-images", url),
+        svg || microsoft_static(url),
+    )
+}
+
 /// A message's GIF or sticker on disk, downloading it the first time, as
 /// [`remote_image_file`] but up to [`FUN_MEDIA_MAX_BYTES`] and
 /// [`FUN_MEDIA_TIMEOUT`], kept apart from card pictures (Codex on #275: a
@@ -926,6 +936,35 @@ async fn image_file_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A picture kept by an earlier fetch is found without one, and an SVG
+    /// only where the fetch would have kept it (TASK-0583).
+    #[test]
+    fn kept_remote_images_are_found_without_a_fetch() {
+        let dir = std::env::temp_dir().join(format!("ost-kept-{}", std::process::id()));
+        let app = "https://apps.example.com/icon.svg";
+        let ms = "https://statics.teams.cdn.office.net/a/b.svg";
+        let png = "https://pics.example.com/a.png";
+        assert_eq!(kept_remote_image(png, &dir, false), None);
+        std::fs::create_dir_all(dir.join("card-images")).unwrap();
+        for (u, ext) in [(app, "svg"), (ms, "svg"), (png, "png")] {
+            std::fs::write(
+                picture_base(&dir, "card-images", u).with_extension(ext),
+                b"x",
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            kept_remote_image(png, &dir, false),
+            Some(picture_base(&dir, "card-images", png).with_extension("png"))
+        );
+        // A third party's SVG only for a caller that takes one (app icons).
+        assert_eq!(kept_remote_image(app, &dir, false), None);
+        assert!(kept_remote_image(app, &dir, true).is_some());
+        // Microsoft's static content keeps its SVGs for everyone.
+        assert!(kept_remote_image(ms, &dir, false).is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// Only GIF and sticker hosts may use the media limits; card
     /// pictures, and hosts only made to look like those, never do (Codex

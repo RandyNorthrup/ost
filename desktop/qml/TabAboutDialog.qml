@@ -51,8 +51,8 @@ Popup {
                 spacing: 15
                 Image {
                     width: 36; height: 36
-                    source: aboutDialog.about ? aboutDialog.about.icon : ""
-                    sourceSize: Qt.size(72, 72)
+                    source: { backend.emoticonsVersion; return backend.appPicture(aboutDialog.about ? aboutDialog.about.icon : "") }
+                    asynchronous: true; sourceSize: Qt.size(72, 72)
                     // Teams rounds the logo's corners (4 px).
                     RoundedCorners { anchors.fill: parent; radius: 4; background: theme.menu }
                 }

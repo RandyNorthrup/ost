@@ -2112,7 +2112,8 @@ Rectangle {
                             width: parent.width
                             Item {
                                 width: parent.width; height: 65.3
-                                Image { x: 18.6; anchors.verticalCenter: parent.verticalCenter; width: 18; height: 18; source: appItem.modelData.icon || ""; sourceSize: Qt.size(36, 36) }
+                                Image { x: 18.6; anchors.verticalCenter: parent.verticalCenter; width: 18; height: 18; source: { backend.emoticonsVersion; return backend.appPicture(appItem.modelData.icon || "") }
+                                    asynchronous: true; sourceSize: Qt.size(36, 36) }
                                 Text { x: 54.6; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: appItem.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                                 SettingsParts.Toggle {
                                     anchors.right: parent.right; anchors.rightMargin: 48.6; anchors.verticalCenter: parent.verticalCenter
@@ -3198,7 +3199,7 @@ Rectangle {
                     width: parent.width; y: 20
                     spacing: 0
                     Image { anchors.horizontalCenter: parent.horizontalCenter; width: 256; height: 256; sourceSize: Qt.size(256, 256); asynchronous: true
-                        source: "https://tflteams.public.onecdn.static.microsoft/evergreen-assets/illustrations/webp/256/eye-dev-l-standard-256x256.webp" }
+                        source: { backend.emoticonsVersion; return backend.picture("https://tflteams.public.onecdn.static.microsoft/evergreen-assets/illustrations/webp/256/eye-dev-l-standard-256x256.webp") } }
                     Item { width: 1; height: 14 }
                     Text { anchors.horizontalCenter: parent.horizontalCenter; text: insiderPage.joined ? qsTr("You're a Teams Insider") : qsTr("Get access to updates before everyone else"); font.family: theme.font; font.pixelSize: 18; font.bold: true; lineHeight: 24; lineHeightMode: Text.FixedHeight; color: theme.text }
                     Item { width: 1; height: 13 }
@@ -5495,7 +5496,7 @@ Rectangle {
                                 width: parent.width; height: 65.33
                                 Image {
                                     x: 18.6; y: 16.6; width: 32; height: 32
-                                    source: permAppRow.modelData.icon || ""
+                                    source: { backend.emoticonsVersion; return backend.appPicture(permAppRow.modelData.icon || "") }
                                     sourceSize: Qt.size(64, 64); fillMode: Image.PreserveAspectFit; asynchronous: true
                                     Rectangle { anchors.fill: parent; radius: 6; color: "transparent"; border.width: 0.67; border.color: theme.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
                                 }

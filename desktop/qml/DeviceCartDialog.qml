@@ -74,7 +74,8 @@ Popup {
                     width: parent.width; height: 96.7
                     Rectangle {
                         y: 20; width: 92.5; height: 56.1; radius: 4; color: "#FFFFFF"
-                        Image { anchors.fill: parent; source: row.modelData.image || ""; fillMode: Image.PreserveAspectFit; asynchronous: true; smooth: true; sourceSize: Qt.size(185, 112) }
+                        Image { anchors.fill: parent; source: { backend.emoticonsVersion; return backend.picture(row.modelData.image || "") }
+                            fillMode: Image.PreserveAspectFit; asynchronous: true; smooth: true; sourceSize: Qt.size(185, 112) }
                         Accessible.role: Accessible.Graphic; Accessible.name: (row.modelData.name || "") + "-image"
                     }
                     Text { x: 112.4; width: 190; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: row.modelData.name; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }

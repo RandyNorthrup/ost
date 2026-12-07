@@ -667,7 +667,8 @@ Rectangle {
         Rectangle {
             x: 12; y: 12; width: parent.width - 24; height: tc.imageHeight; radius: 16
             color: theme.pick("#FAFAFA", "#141414", "#000000")
-            Image { anchors.centerIn: parent; width: 88; height: 88; source: root.cdn + tc.modelData.img; asynchronous: true; fillMode: Image.PreserveAspectFit; sourceSize: Qt.size(176, 176) }
+            Image { anchors.centerIn: parent; width: 88; height: 88; source: { backend.emoticonsVersion; return backend.picture(root.cdn + tc.modelData.img) }
+                asynchronous: true; fillMode: Image.PreserveAspectFit; sourceSize: Qt.size(176, 176) }
         }
         Text {
             id: tt
@@ -1272,7 +1273,7 @@ Rectangle {
                 Image {
                     x: (parent.width - 192) / 2; y: 40; width: 192; height: 192; asynchronous: true
                     sourceSize: Qt.size(384, 384); fillMode: Image.PreserveAspectFit
-                    source: "https://teams.public.onecdn.static.microsoft/teams-modular-packages/hashed-assets/7f12bffeb0847f995f97e987b0aa6ee1.png"
+                    source: { backend.emoticonsVersion; return backend.picture("https://teams.public.onecdn.static.microsoft/teams-modular-packages/hashed-assets/7f12bffeb0847f995f97e987b0aa6ee1.png") }
                 }
                 Text { anchors.horizontalCenter: parent.horizontalCenter; y: 248; text: qsTr("You're registered!"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight; color: theme.text }
                 Text { anchors.horizontalCenter: parent.horizontalCenter; y: 292; textFormat: Text.PlainText; text: qsTr("We sent a confirmation email to %1.").arg(registerDialog.me.email || "")
@@ -1405,7 +1406,8 @@ Rectangle {
                 visible: tabPage.empty && (root.tab === "manage" ? !!root.manageData : !!root.discoverData)
                 width: parent.width
                 Item { width: 1; height: root.tab === "discover" ? 24 : 0 }
-                Image { anchors.horizontalCenter: parent.horizontalCenter; width: 128; height: 128; source: root.cdn + "v2/calendar-add-l-standard.svg"; sourceSize: Qt.size(256, 256); asynchronous: true }
+                Image { anchors.horizontalCenter: parent.horizontalCenter; width: 128; height: 128; source: { backend.emoticonsVersion; return backend.picture(root.cdn + "v2/calendar-add-l-standard.svg") }
+                    sourceSize: Qt.size(256, 256); asynchronous: true }
                 Item { width: 1; height: 16 }
                 Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("No events have been scheduled yet"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; color: theme.text }
                 Item { width: 1; height: 16 }
@@ -1494,7 +1496,7 @@ Rectangle {
                     y: 24; width: parent.width; height: 176; radius: 24
                     color: theme.pick("#F5F5F5", "#292929", "#000000"); border.color: theme.stroke; border.width: 1
                     Image { x: 24; anchors.verticalCenter: parent.verticalCenter; width: 128; height: 128; asynchronous: true
-                            source: root.cdn + "webp/128/archive-" + (theme.dark || theme.highContrast ? "d" : "l") + "-standard-128x128.webp" }
+                            source: { backend.emoticonsVersion; return backend.picture(root.cdn + "webp/128/archive-" + (theme.dark || theme.highContrast ? "d" : "l") + "-standard-128x128.webp") } }
                     Column { x: 24 + 128 + 30; anchors.verticalCenter: parent.verticalCenter; width: parent.width - x - 24; spacing: 0
                         Text { text: qsTr("Manage immersive collections"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
                         Item { width: 1; height: 4 }
@@ -1617,7 +1619,7 @@ Rectangle {
                 width: parent.width; spacing: 8
                 Item { width: 1; height: 160 }
                 Image { anchors.horizontalCenter: parent.horizontalCenter; width: 128; height: 128; asynchronous: true
-                        source: root.cdn + "webp/128/folder-favorite-" + (theme.dark || theme.highContrast ? "d" : "l") + "-standard-128x128.webp" }
+                        source: { backend.emoticonsVersion; return backend.picture(root.cdn + "webp/128/folder-favorite-" + (theme.dark || theme.highContrast ? "d" : "l") + "-standard-128x128.webp") } }
                 Item { width: 1; height: 8 }
                 Text { anchors.horizontalCenter: parent.horizontalCenter; width: Math.min(600, parent.width); horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
                        text: qsTr("You don’t have any immersive collections"); font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; color: theme.text }
@@ -1671,7 +1673,7 @@ Rectangle {
                     width: parent.width; spacing: 16
                     Item { width: 1; height: 60 }
                     Image { anchors.horizontalCenter: parent.horizontalCenter; width: 128; height: 128; asynchronous: true
-                            source: root.cdn + "webp/128/design-from-scratch-" + (theme.dark || theme.highContrast ? "d" : "l") + "-standard-128x128.webp" }
+                            source: { backend.emoticonsVersion; return backend.picture(root.cdn + "webp/128/design-from-scratch-" + (theme.dark || theme.highContrast ? "d" : "l") + "-standard-128x128.webp") } }
                     Text { anchors.horizontalCenter: parent.horizontalCenter; width: Math.min(600, parent.width); horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
                            text: qsTr("You don't have any immersive templates in this collection yet. You can create a template from any immersive event."); font.family: theme.font; font.pixelSize: 14; color: theme.text }
                 }
@@ -2052,7 +2054,8 @@ Rectangle {
             Column {
                 visible: !!root.savedTemplates && root.savedTemplates.length === 0
                 width: parent.width; spacing: 16
-                Image { anchors.horizontalCenter: parent.horizontalCenter; width: 128; height: 128; source: root.cdn + "v2/document-add-l-standard.svg"; sourceSize: Qt.size(256, 256); asynchronous: true }
+                Image { anchors.horizontalCenter: parent.horizontalCenter; width: 128; height: 128; source: { backend.emoticonsVersion; return backend.picture(root.cdn + "v2/document-add-l-standard.svg") }
+                    sourceSize: Qt.size(256, 256); asynchronous: true }
                 Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("Save an event as a template and it will show up here."); font.family: theme.font; font.pixelSize: 14; color: theme.text }
             }
             Flow {
@@ -2258,7 +2261,8 @@ Rectangle {
                         Item {
                             required property var modelData
                             width: (formCol.width - 50 - 32) / 3; height: 64
-                            Image { width: 64; height: 64; source: root.cdn + modelData[0]; sourceSize: Qt.size(128, 128); asynchronous: true }
+                            Image { width: 64; height: 64; source: { backend.emoticonsVersion; return backend.picture(root.cdn + modelData[0]) }
+                                sourceSize: Qt.size(128, 128); asynchronous: true }
                             Text { x: 80; width: parent.width - 80; textFormat: Text.PlainText; text: modelData[1]; font.family: theme.font; font.pixelSize: 16; color: theme.text }
                             Text { x: 80; y: 30; width: parent.width - 80; textFormat: Text.PlainText; text: modelData[2]; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textStrong }
                         }
@@ -2801,7 +2805,8 @@ Rectangle {
             visible: eventPage.draft
             x: eventPage.x0; y: 16; width: eventPage.w; height: visible ? 119 : 0; radius: 16
             color: theme.pick("#F5F5F5", "#292929", "#000000"); border.color: theme.divider; border.width: 1
-            Image { x: 28; anchors.verticalCenter: parent.verticalCenter; width: 52; height: 52; source: root.cdn + "webp/128/editor-l-standard-128x128.webp"; sourceSize: Qt.size(104, 104) }
+            Image { x: 28; anchors.verticalCenter: parent.verticalCenter; width: 52; height: 52; source: { backend.emoticonsVersion; return backend.picture(root.cdn + "webp/128/editor-l-standard-128x128.webp") }
+                asynchronous: true; sourceSize: Qt.size(104, 104) }
             Text { x: 85; y: 24; width: parent.width - 120; text: qsTr("This event is a draft. Publish when you’re ready to share with attendees."); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text; elide: Text.ElideRight }
             Text { x: 85; y: 50; width: parent.width - 300; wrapMode: Text.Wrap; text: qsTr("Only organizers and presenters you’ve invited can view this event. Organizers have permission to make edits."); font.family: theme.font; font.pixelSize: 16; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: theme.text }
             Btn { anchors.right: parent.right; anchors.rightMargin: 24; anchors.verticalCenter: parent.verticalCenter; height: 40; fontSize: 16
@@ -3007,7 +3012,8 @@ Rectangle {
                                 required property var modelData
                                 required property int index
                                 x: 21; y: 63 + index * 48; width: thApps.width - 42; height: 32
-                                Image { width: 32; height: 32; source: modelData.icon || ""; sourceSize.width: 64; sourceSize.height: 64; fillMode: Image.PreserveAspectFit; smooth: true }
+                                Image { width: 32; height: 32; source: { backend.emoticonsVersion; return backend.appPicture(modelData.icon || "") }
+                                    asynchronous: true; sourceSize.width: 64; sourceSize.height: 64; fillMode: Image.PreserveAspectFit; smooth: true }
                                 Text { x: 44; width: (thApps.anyAdded ? 192 : 228) - 44; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideRight; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                                 Text {
                                     visible: modelData.added; x: 192; width: 80; anchors.verticalCenter: parent.verticalCenter
@@ -3115,7 +3121,8 @@ Rectangle {
                             width: parent.width; spacing: 16
                             Item { width: 1; height: 40 }
                             Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("When attendees RSVP or register, they'll show up here."); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                            Image { anchors.horizontalCenter: parent.horizontalCenter; width: 128; height: 128; source: root.cdn + (theme.dark || theme.highContrast ? "v2/people-d-standard.svg" : "v2/people-l-standard.svg"); sourceSize: Qt.size(256, 256); asynchronous: true }
+                            Image { anchors.horizontalCenter: parent.horizontalCenter; width: 128; height: 128; source: { backend.emoticonsVersion; return backend.picture(root.cdn + (theme.dark || theme.highContrast ? "v2/people-d-standard.svg" : "v2/people-l-standard.svg")) }
+                                sourceSize: Qt.size(256, 256); asynchronous: true }
                             Item { width: 1; height: 40 }
                         }
                     }
@@ -3289,7 +3296,8 @@ Rectangle {
                     visible: !hlTab.has
                     width: parent.width
                     Item { width: 1; height: 32 }
-                    Image { anchors.horizontalCenter: parent.horizontalCenter; width: 157; height: 128; source: root.cdn + "v2/ai-video-record-l-standard.svg"; sourceSize: Qt.size(314, 256); asynchronous: true }
+                    Image { anchors.horizontalCenter: parent.horizontalCenter; width: 157; height: 128; source: { backend.emoticonsVersion; return backend.picture(root.cdn + "v2/ai-video-record-l-standard.svg") }
+                        sourceSize: Qt.size(314, 256); asynchronous: true }
                     Item { width: 1; height: 24 }
                     Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("No AI highlights yet"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; color: theme.text }
                     Item { width: 1; height: 8 }
@@ -3670,7 +3678,8 @@ Rectangle {
                         Rectangle {
                             width: parent.width; height: Math.round(width * 0.25); radius: 4; clip: true
                             color: theme.pick("#F0F0F0", "#1F1F1F", "#000000"); border.color: theme.divider; border.width: 1
-                            Image { anchors.fill: parent; anchors.margins: 1; fillMode: Image.PreserveAspectCrop; source: emailEditor.th.promoImage ? backend.cardImage(emailEditor.th.promoImage) : ""; asynchronous: true; visible: status === Image.Ready }
+                            Image { anchors.fill: parent; anchors.margins: 1; fillMode: Image.PreserveAspectCrop; source: { backend.emoticonsVersion; return emailEditor.th.promoImage ? backend.cardImage(emailEditor.th.promoImage) : "" }
+                                asynchronous: true; visible: status === Image.Ready }
                             Text { anchors.centerIn: parent; visible: !emailEditor.th.promoImage; text: qsTr("No banner image"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
                         } }
                     Column { spacing: 4
@@ -3678,7 +3687,8 @@ Rectangle {
                         Rectangle {
                             width: 50; height: 50; radius: 4; clip: true
                             color: theme.pick("#F0F0F0", "#1F1F1F", "#000000"); border.color: theme.divider; border.width: 1
-                            Image { anchors.fill: parent; anchors.margins: 1; fillMode: Image.PreserveAspectFit; source: emailEditor.th.logoImage ? backend.cardImage(emailEditor.th.logoImage) : ""; asynchronous: true; visible: status === Image.Ready }
+                            Image { anchors.fill: parent; anchors.margins: 1; fillMode: Image.PreserveAspectFit; source: { backend.emoticonsVersion; return emailEditor.th.logoImage ? backend.cardImage(emailEditor.th.logoImage) : "" }
+                                asynchronous: true; visible: status === Image.Ready }
                             Text { anchors.centerIn: parent; visible: !emailEditor.th.logoImage; text: qsTr("No logo"); font.family: theme.font; font.pixelSize: 10; color: theme.textSecondary }
                         } }
                     Column { width: parent.width; spacing: 4
@@ -3753,10 +3763,11 @@ Rectangle {
                     Rectangle {
                         width: parent.width; height: Math.round(width / 3); radius: 4; clip: true
                         color: "transparent"; border.color: emailEditor.th.promoImage ? "transparent" : theme.stroke; border.width: 1
-                        Image { anchors.fill: parent; fillMode: Image.PreserveAspectCrop; source: emailEditor.th.promoImage ? backend.cardImage(emailEditor.th.promoImage) : ""; asynchronous: true }
+                        Image { anchors.fill: parent; fillMode: Image.PreserveAspectCrop; source: { backend.emoticonsVersion; return emailEditor.th.promoImage ? backend.cardImage(emailEditor.th.promoImage) : "" }
+                            asynchronous: true }
                         Text { anchors.centerIn: parent; visible: !emailEditor.th.promoImage; horizontalAlignment: Text.AlignHCenter; text: qsTr("Event Banner Image\n(Appears here in actual email)"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
                     }
-                    Image { visible: !!emailEditor.th.logoImage; width: 50; height: 50; fillMode: Image.PreserveAspectFit; source: emailEditor.th.logoImage ? backend.cardImage(emailEditor.th.logoImage) : "" }
+                    Image { visible: !!emailEditor.th.logoImage; width: 50; height: 50; fillMode: Image.PreserveAspectFit; source: { backend.emoticonsVersion; return emailEditor.th.logoImage ? backend.cardImage(emailEditor.th.logoImage) : "" } }
                     Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.RichText; text: backend.safeRichHtml(emailEditor.sample(emailEditor.t ? emailEditor.t.body : ""))
                            font.family: theme.font; font.pixelSize: 14; color: theme.text }
                     Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.RichText; text: emailEditor.t ? (emailEditor.t.footer || "") : ""; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
@@ -3884,8 +3895,8 @@ Rectangle {
             open()
             root.call("theme", { id: root.current.id }, v => { if (!v.error) { th = v; color = v.primaryColor || "#8C5BD2" } })
         }
-        readonly property string coverSource: coverFile ? coverFile : (th.promoImage ? backend.cardImage(th.promoImage) : "")
-        readonly property string logoSource: logoFile ? logoFile : (th.logoImage ? backend.cardImage(th.logoImage) : "")
+        readonly property string coverSource: { backend.emoticonsVersion; return coverFile ? coverFile : (th.promoImage ? backend.cardImage(th.promoImage) : "") }
+        readonly property string logoSource: { backend.emoticonsVersion; return logoFile ? logoFile : (th.logoImage ? backend.cardImage(th.logoImage) : "") }
         property string pickFor: ""
         function pick(which) { pickFor = which; brandFile.open() }
         function picked(url) {
@@ -4205,7 +4216,8 @@ Rectangle {
                         width: 416; height: 142; radius: 8; color: ih.hovered ? theme.menuHover : theme.surface; border.color: theme.stroke; border.width: 1
                         Row { x: 16; y: 18; spacing: 6
                             Repeater { model: integ.modelData.icons || []
-                                Image { required property var modelData; width: 28; height: 28; source: modelData; sourceSize: Qt.size(56, 56); asynchronous: true } } }
+                                Image { required property var modelData; width: 28; height: 28; source: { backend.emoticonsVersion; return backend.picture(modelData) }
+                                    sourceSize: Qt.size(56, 56); asynchronous: true } } }
                         FluentIcon { x: parent.width - 39; y: 18; name: "open-20"; size: 20; color: theme.text }
                         Text { x: 16; y: 52; width: parent.width - 32; elide: Text.ElideRight; textFormat: Text.PlainText; text: integ.modelData.name; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
                         Text { x: 16; y: 78; width: parent.width - 32; wrapMode: Text.Wrap; maximumLineCount: 3; textFormat: Text.PlainText; text: integ.modelData.description; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }

@@ -2853,7 +2853,8 @@ Item {
                     required property var modelData
                     width: 310; height: 36; radius: 4
                     color: appHover.hovered ? theme.menuHover : "transparent"
-                    Image { x: 8; y: 8; width: 20; height: 20; sourceSize: Qt.size(40, 40); source: appRow.modelData.icon || ""; asynchronous: true; fillMode: Image.PreserveAspectFit }
+                    Image { x: 8; y: 8; width: 20; height: 20; sourceSize: Qt.size(40, 40); source: { backend.emoticonsVersion; return backend.appPicture(appRow.modelData.icon || "") }
+                        asynchronous: true; fillMode: Image.PreserveAspectFit }
                     Text { x: 40; width: parent.width - 48; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: appRow.modelData.name || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(appRow, theme.text) }
                     HoverHandler { id: appHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler {
@@ -2902,7 +2903,8 @@ Item {
                     Rectangle {
                         x: 26; y: 0; width: 36; height: 36; radius: 18; clip: true
                         color: theme.pick("#FAFAFA", "#1F1F1F", "#000000")
-                        Image { anchors.fill: parent; sourceSize: Qt.size(72, 72); source: sug.modelData.icon || ""; asynchronous: true; fillMode: Image.PreserveAspectFit }
+                        Image { anchors.fill: parent; sourceSize: Qt.size(72, 72); source: { backend.emoticonsVersion; return backend.appPicture(sug.modelData.icon || "") }
+                            asynchronous: true; fillMode: Image.PreserveAspectFit }
                     }
                     Row {
                         x: 74; y: 0; spacing: 4
