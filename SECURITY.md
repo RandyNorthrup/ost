@@ -171,7 +171,7 @@ access to GitHub's attestation API can verify against it:
 gh attestation verify OST-0.5.0-x86_64.AppImage -R RandyNorthrup/ost \
   --bundle ost-0.5.0.intoto.jsonl \
   --signer-workflow RandyNorthrup/ost/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.4.3
+  --source-ref refs/tags/v0.5.0
 ```
 
 For an older release, download the attestations once with
@@ -267,7 +267,7 @@ so a scanner can trust which SBOM describes which file:
 gh attestation verify OST-0.5.0-x86_64.AppImage -R RandyNorthrup/ost \
   --predicate-type https://cyclonedx.org/bom \
   --signer-workflow RandyNorthrup/ost/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.4.3
+  --source-ref refs/tags/v0.5.0
 ```
 
 Feed the SBOMs to a scanner such as `grype sbom:ost-desktop-0.5.0.cdx.json`
