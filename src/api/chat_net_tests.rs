@@ -109,11 +109,12 @@ fn person(mri: &str, display: &str) -> ChatPerson {
 fn chats_teams_leaves_out_of_its_list() {
     let none = props(json!({}));
     // An empty one-on-one, not an empty group chat.
-    assert!(unlisted(&none, true, true));
-    assert!(!unlisted(&none, true, false));
-    assert!(!unlisted(&none, false, true));
+    assert!(unlisted(&none, true, true, false));
+    assert!(!unlisted(&none, true, false, false));
+    assert!(!unlisted(&none, false, true, false));
     assert!(unlisted(
         &props(json!({"threadSubType": "LobbyChat"})),
+        false,
         false,
         false
     ));
@@ -121,17 +122,18 @@ fn chats_teams_leaves_out_of_its_list() {
     assert!(unlisted(
         &props(json!({"threadType": "meeting"})),
         false,
+        false,
         false
     ));
     let meeting = json!({"threadType": "meeting", "meetingChatPolicy": "x"});
-    assert!(!unlisted(&props(meeting.clone()), false, false));
+    assert!(!unlisted(&props(meeting.clone()), false, false, false));
     let mut left_meeting = meeting.clone();
     left_meeting["lastleaveat"] = json!("200");
     left_meeting["lastjoinat"] = json!(100);
-    assert!(unlisted(&props(left_meeting), false, false));
+    assert!(unlisted(&props(left_meeting), false, false, false));
     // A group chat you left stays listed.
     let left_group = json!({"threadType": "chat", "lastleaveat": "200"});
-    assert!(!unlisted(&props(left_group), false, false));
+    assert!(!unlisted(&props(left_group), false, false, false));
 }
 
 #[test]
