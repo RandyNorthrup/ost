@@ -4995,10 +4995,16 @@ Rectangle {
     // test" on testpc1, 2026-12-07; GitHub #283): the presence the backend
     // keeps current for the people asked about (asked once per person, then
     // kept up by its minute poll), else the roster's from when it was read.
-    readonly property var senderPresences: {
+    /// The people the backend keeps current (lowercase MRI → availability).
+    readonly property var peoplePresences: {
         if (isChannel) return ({})
         const out = {}
         try { const m = JSON.parse(backend.peoplePresenceJson || "{}"); for (const k in m) out[k.toLowerCase()] = m[k] } catch (e) {}
+        return out
+    }
+    readonly property var senderPresences: {
+        if (isChannel) return ({})
+        const out = Object.assign({}, root.peoplePresences)
         for (const p of chatMembers) {
             const k = String(p.mri || "").toLowerCase()
             if (k && p.presence && !(k in out)) out[k] = p.presence
@@ -5022,7 +5028,9 @@ Rectangle {
         for (const m of root.messages) {
             const k = String(m.sender_mri || "").toLowerCase()
             if (m.mine || k.indexOf("8:orgid:") !== 0 || k === photo || k in want) continue
-            if (k in root.senderPresences || root.presenceAsked[k]) continue
+            // (A roster snapshot doesn't count: only loadPresences puts
+            // someone on the minute poll.)
+            if (k in root.peoplePresences || root.presenceAsked[k]) continue
             want[k] = m.sender_mri
         }
         const ask = Object.keys(want)
