@@ -30,6 +30,9 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ### Security
 
+- Releases (TASK-0585): the release job reads a package's payload only in
+  the format RPM uses, so another archive format can't slip links past
+  its check.
 - Releases (TASK-0584): the release job unpacks a package only when its
   files are all plain files and folders inside its own tree.
 - Meetings (TASK-0582): Meeting info, the meeting form and Events' email
