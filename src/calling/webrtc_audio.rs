@@ -3710,6 +3710,9 @@ async fn recv_loop(ctx: RecvCtx) {
     let video_meta_on = std::env::var_os("OST_VIDEO_META").is_some();
     let mut spatializer = super::spatial::Spatializer::new(super::audio_codec::CALL_RATE);
     let mut much = super::much::MuchMixer::new(super::audio_codec::CALL_RATE);
+    // Each audio stream's next sequence number: a gap is concealed, a
+    // packet behind it (late, already concealed) isn't played.
+    let mut next_seq = std::collections::HashMap::<u32, u16>::new();
     let pt = ctx.much_pt.load(Ordering::Relaxed);
     if pt != 0 {
         tracing::info!(pt, "meeting audio per speaker (x-much2)");
@@ -4011,13 +4014,42 @@ async fn recv_loop(ctx: RecvCtx) {
                     && is_audio
                     && !ctx.held.load(Ordering::Relaxed)
                 {
+                    // Packets lost just before this one (none for the
+                    // first; a packet behind the line has been concealed).
+                    let gap = next_seq
+                        .get(&pkt.ssrc)
+                        .map(|&want| pkt.sequence_number.wrapping_sub(want) as i16);
+                    if gap.is_some_and(|g| (-LATE_WINDOW..0).contains(&g)) {
+                        ctx.stats
+                            .lock()
+                            .await
+                            .audio_loss
+                            .on_packet(pkt.sequence_number);
+                        continue;
+                    }
+                    next_seq.insert(pkt.ssrc, pkt.sequence_number.wrapping_add(1));
+                    let lost = gap
+                        .map(|g| g as usize)
+                        .filter(|g| (1..=super::audio_codec::MAX_CONCEALED).contains(g))
+                        .unwrap_or(0);
                     let stereo = if much_packet {
                         // Each speaker decoded on their own and placed at
                         // their own tile (centred while spatial audio is
                         // off or doesn't apply).
-                        much.decode(&pkt.payload, &super::spatial::azimuth_of)
+                        let mut out = if lost > 0 {
+                            much.conceal(&pkt.payload, lost, &super::spatial::azimuth_of)
+                        } else {
+                            Vec::new()
+                        };
+                        out.extend(much.decode(&pkt.payload, &super::spatial::azimuth_of));
+                        out
                     } else {
-                        let pcm = decoder.decode(pkt.payload_type, &pkt.payload);
+                        let mut pcm = if lost > 0 {
+                            decoder.conceal(pkt.payload_type, &pkt.payload, lost)
+                        } else {
+                            Vec::new()
+                        };
+                        pcm.extend(decoder.decode(pkt.payload_type, &pkt.payload));
                         if pcm.is_empty() {
                             Vec::new()
                         } else {
@@ -4051,6 +4083,10 @@ async fn recv_loop(ctx: RecvCtx) {
         }
     }
 }
+
+/// A packet this far behind its stream's next one is late (its place
+/// was concealed); further behind, the stream started over.
+const LATE_WINDOW: i16 = 100;
 
 struct SendCtx {
     socket: Arc<UdpSocket>,

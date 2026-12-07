@@ -467,6 +467,9 @@ where
 /// (the playback queue and device buffers); the echo canceller refines it.
 const APM_DELAY_MS: i32 = 60;
 
+/// How often a call's playout buffer reports what it did.
+const PLAYOUT_REPORT: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// The call's sample rate when none is given (PCMU's 8 kHz).
 const TARGET_RATE: u32 = 8000;
 
@@ -724,15 +727,17 @@ impl AudioPlayback {
         let started2 = started.clone();
 
         // The call writes frames here; a feeder resamples them into the
-        // ring the current output stream drains (at that device's rate).
-        let ring = std::sync::Arc::new(std::sync::Mutex::new(
-            std::collections::VecDeque::<[i16; 2]>::new(),
-        ));
+        // playout buffer the current output stream drains (at that
+        // device's rate; super::playout).
+        let ring = std::sync::Arc::new(std::sync::Mutex::new(super::playout::Playout::new(
+            call_rate,
+        )));
         let device_rate = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(call_rate));
         {
             let ring = ring.clone();
             let device_rate = device_rate.clone();
             thread::spawn(move || {
+                let mut reported = std::time::Instant::now();
                 while let Ok(frame) = frame_rx.recv() {
                     let mid: Vec<i16> = frame
                         .iter()
@@ -770,12 +775,26 @@ impl AudioPlayback {
                     } else {
                         frame
                     };
-                    let mut r = ring.lock().unwrap();
-                    // Keep at most 200 ms queued (a stalled device drops audio).
-                    let cap = (rate as usize / 1000) * 200;
-                    r.extend(samples.iter());
-                    while r.len() > cap {
-                        r.pop_front();
+                    let stats = {
+                        let mut r = ring.lock().unwrap_or_else(|e| e.into_inner());
+                        r.push(&samples);
+                        (reported.elapsed() >= PLAYOUT_REPORT).then(|| r.take_stats())
+                    };
+                    if let Some(s) = stats {
+                        reported = std::time::Instant::now();
+                        let ms = |n: u64| n * 1000 / u64::from(rate.max(1));
+                        tracing::info!(
+                            underruns = s.underruns,
+                            pauses = s.pauses,
+                            starved_ms = ms(s.starved),
+                            compressed_ms = ms(s.compressed) / 100,
+                            stretched_ms = ms(s.stretched) / 100,
+                            skipped_ms = ms(s.skipped),
+                            dropped_ms = ms(s.dropped),
+                            low_ms = ms(s.low as u64),
+                            allowance_ms = ms(s.allowance as u64),
+                            "call playout"
+                        );
                     }
                 }
             });
@@ -956,7 +975,7 @@ fn open_capture(frame_tx: mpsc::SyncSender<Vec<i16>>, target: u32) -> Option<cpa
 /// draining `ring` (filled at the rate stored in `device_rate`) with the
 /// call's volume applied.
 fn open_playback(
-    ring: std::sync::Arc<std::sync::Mutex<std::collections::VecDeque<[i16; 2]>>>,
+    ring: std::sync::Arc<std::sync::Mutex<super::playout::Playout>>,
     device_rate: std::sync::Arc<std::sync::atomic::AtomicU32>,
     target: u32,
     only: Option<&str>,
@@ -980,17 +999,23 @@ fn open_playback(
         return None;
     };
     device_rate.store(rate, std::sync::atomic::Ordering::Relaxed);
-    ring.lock().unwrap().clear();
+    ring.lock().unwrap_or_else(|e| e.into_inner()).reset(rate);
     let channels = config.channels;
+    // What the playout buffer gives each callback (kept, so the audio
+    // thread doesn't allocate once it has the device's period).
+    let mut next: Vec<[i16; 2]> = Vec::new();
     let stream = match device.build_output_stream(
         config,
         move |data: &mut [i16], _: &cpal::OutputCallbackInfo| {
             let volume = SPEAKER_VOLUME.load(std::sync::atomic::Ordering::Relaxed) as i32;
-            let mut r = ring.lock().unwrap();
+            let frames = data.len() / usize::from(channels.max(1));
+            next.resize(frames, [0, 0]);
+            ring.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .pull(&mut next);
             // Left and right on the first two channels, their mix on a mono
             // speaker's one and on the rest.
-            for frame in data.chunks_mut(usize::from(channels.max(1))) {
-                let [l, rr] = r.pop_front().unwrap_or([0, 0]);
+            for (frame, &[l, rr]) in data.chunks_mut(usize::from(channels.max(1))).zip(&next) {
                 let scale = |v: i32| (v * volume / 100) as i16;
                 let mid = scale((i32::from(l) + i32::from(rr)) / 2);
                 match frame {
