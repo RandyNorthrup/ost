@@ -38,8 +38,10 @@ const MARGIN_MS: usize = 5;
 const MAX_ALLOWANCE_MS: usize = 120;
 /// Added to the allowance over how late a frame was (ms).
 const HEADROOM_MS: usize = 10;
-/// How fast the allowance shrinks while nothing is late (ms per second).
-const ALLOWANCE_DECAY_MS: usize = 1;
+/// How fast the allowance shrinks while nothing is late (µs per second:
+/// from the most to none in four minutes, as late frames on a poor
+/// network come every minute or two).
+const ALLOWANCE_DECAY_US: usize = 500;
 /// Windows in a row the allowance must go unused before it shrinks.
 const UNUSED_WINDOWS: u32 = 10;
 /// Running dry for longer than this is a pause (the speaker stopped, the
@@ -376,7 +378,7 @@ impl Playout {
         if self.unused >= UNUSED_WINDOWS {
             self.allowance = self
                 .allowance
-                .saturating_sub(self.per_ms * ALLOWANCE_DECAY_MS * WINDOW_MS / 1000);
+                .saturating_sub(self.per_ms * ALLOWANCE_DECAY_US * WINDOW_MS / 1_000_000);
         }
         self.win_len = 0;
         self.win_low = usize::MAX;

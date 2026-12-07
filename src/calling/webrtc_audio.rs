@@ -3713,6 +3713,10 @@ async fn recv_loop(ctx: RecvCtx) {
     // Each audio stream's next sequence number: a gap is concealed, a
     // packet behind it (late, already concealed) isn't played.
     let mut next_seq = std::collections::HashMap::<u32, u16>::new();
+    // Lost packets concealed, lost beyond concealment, and late ones, for
+    // a line in the log every 10 s while there are any (diagnostics).
+    let mut losses = (0u64, 0u64, 0u64);
+    let mut losses_logged = std::time::Instant::now();
     let pt = ctx.much_pt.load(Ordering::Relaxed);
     if pt != 0 {
         tracing::info!(pt, "meeting audio per speaker (x-much2)");
@@ -4019,7 +4023,18 @@ async fn recv_loop(ctx: RecvCtx) {
                     let gap = next_seq
                         .get(&pkt.ssrc)
                         .map(|&want| pkt.sequence_number.wrapping_sub(want) as i16);
+                    if losses != (0, 0, 0) && losses_logged.elapsed() >= Duration::from_secs(10) {
+                        tracing::info!(
+                            concealed = losses.0,
+                            unconcealed = losses.1,
+                            late = losses.2,
+                            "call audio packets lost"
+                        );
+                        losses = (0, 0, 0);
+                        losses_logged = std::time::Instant::now();
+                    }
                     if gap.is_some_and(|g| (-LATE_WINDOW..0).contains(&g)) {
+                        losses.2 += 1;
                         ctx.stats
                             .lock()
                             .await
@@ -4028,10 +4043,14 @@ async fn recv_loop(ctx: RecvCtx) {
                         continue;
                     }
                     next_seq.insert(pkt.ssrc, pkt.sequence_number.wrapping_add(1));
-                    let lost = gap
-                        .map(|g| g as usize)
-                        .filter(|g| (1..=super::audio_codec::MAX_CONCEALED).contains(g))
-                        .unwrap_or(0);
+                    let missing = gap.map_or(0, |g| usize::try_from(g).unwrap_or(0));
+                    let lost = if missing <= super::audio_codec::MAX_CONCEALED {
+                        missing
+                    } else {
+                        0
+                    };
+                    losses.0 += lost as u64;
+                    losses.1 += (missing - lost) as u64;
                     let stereo = if much_packet {
                         // Each speaker decoded on their own and placed at
                         // their own tile (centred while spatial audio is
