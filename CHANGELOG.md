@@ -35,6 +35,10 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   its check.
 - Releases (TASK-0584): the release job unpacks a package only when its
   files are all plain files and folders inside its own tree.
+- The pre-0.5.0 security re-audit (TASK-0567): an AI-assisted code review,
+  checked by hand, in docs/security/audit-2026-12-05.md, linked from the
+  assurance case; SECURITY.md, PRIVACY.md and hardening.md corrected where
+  they no longer matched the code.
 - Meetings (TASK-0582): Meeting info, the meeting form and Events' email
   templates show what the sanitizer leaves after OST's own adjustments,
   never text turned into markup; quotes in text are kept as text, and a
