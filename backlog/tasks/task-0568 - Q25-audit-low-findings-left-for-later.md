@@ -56,9 +56,9 @@ Low-severity findings from the Q25 pre-0.5.0 security re-audit that weren't fixe
 - [ ] #34 HTML pasted into OST's rich editors goes through the message sanitizer (no remote pictures), and Copy join info puts sanitized HTML on the clipboard (round 5 #9, round 6 M-03)
 - [ ] #35 Message marker rewriting (ost-emoticon:, ost-custom-emoji:) matches only inside the img tags OST wrote (round 6 M-04)
 - [ ] #36 resource_matches_origin and origin_valid_for_app refuse user info in what they compare (round 6 M-02)
-- [ ] #37 The release job refuses any symbolic link in an RPM, so no member can be written through one (release candidate 3 M-3; #278's prefix check misses ./ and spaces)
+- [x] #37 The release job refuses any symbolic link in an RPM, so no member can be written through one (release candidate 3 M-3; #278's prefix check misses ./ and spaces)
 - [ ] #38 The message cleaner keeps a tag stack, so unmatched closing tags can't lower its nesting depth, and ost-custom-emoji/ost-emoticon markers are read only from <img> src (release candidate 3 M-5)
-- [x] #39 without_giphy restores GIFs with swap_img_src and qt_picture_url (release candidate 3 M-13)
+- [ ] #39 without_giphy restores GIFs with swap_img_src and qt_picture_url (release candidate 3 M-13)
 - [ ] #40 data: pictures are checked by their decoded bytes, not only the declared type, before Qt loads them (release candidate 1 #4, release candidate 3 H-5)
 - [ ] #41 The GIF cache doesn't evict another download's temporary file, and a profile's fun-media folder goes with its sign-out (release candidate 2 M-2/M-3)
 - [ ] #42 The remaining QML string edits of HTML (PersonalEventPage details, Theme.messageHtml and markTerms, visitor badges) work on text or parsed tags (release candidate 3 L-5)
@@ -69,5 +69,5 @@ Low-severity findings from the Q25 pre-0.5.0 security re-audit that weren't fixe
 <!-- SECTION:NOTES:BEGIN -->
 - Fixed by TASK-0571 (PR #267, merged): ACs #1, #3, #5, #6, #13, #15, #17-#21, #23, #26-#33. Partly: #14 (Trouter TLS minimum done; the ODSP console nonce isnt, #24 (message HTML nesting and zip/MSZIP caps done; Adaptive Card nesting not yet).\n- Being fixed by TASK-0572 (PR #269): #4, #7-#12, #22, #25, and #16 for task modules (the tab and stage-view remainder is TASK-0574).\n- #2 is a repository setting for the maintainer (a protected environment for the release and AUR secrets).')
 
-- AC #39 (release candidate 3 M-3): done by #281 (TASK-0584), which refuses any member that isn't a plain file or folder.
+- AC #37 (release candidate 3 M-3): done by #281 (TASK-0584), which refuses any member that isn't a plain file or folder.
 <!-- SECTION:NOTES:END -->
