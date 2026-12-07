@@ -83,6 +83,13 @@ test("links, special files and paths outside the tree are refused, and nothing i
             assert.deepEqual(readdirSync(out), [], name + ": wrote into its folder");
             assert.deepEqual(readdirSync(outside).sort(), before, name + ": wrote outside");
         }
+        // A tar payload: cpio would read it too, and list its hard links as
+        // plain files with one link. Only newc, RPM's format, is read.
+        const tarFile = join(w, "tar_payload.cpio");
+        assert.equal(spawnSync("tar", ["-cf", tarFile, "x", "y"], { cwd: src }).status, 0);
+        const r = unpack(w, tarFile, join(w, "out-tar"));
+        assert.notEqual(r.status, 0, "tar payload unpacked\n" + r.stdout);
+        assert.deepEqual(readdirSync(join(w, "out-tar")), [], "tar payload wrote into its folder");
     } finally {
         rmSync(w, { recursive: true, force: true });
     }

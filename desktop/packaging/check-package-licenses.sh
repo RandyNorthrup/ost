@@ -48,11 +48,13 @@ list() {
 # directory (a symbolic link, a hard link to another member, a device or a
 # pipe; OST's packages have none), or has a path that is absolute or has a
 # ".." part. The type and link count come from cpio's own listing, so no
-# spelling of a name ("./dir/file", spaces) gets past it. cpio also keeps
+# spelling of a name ("./dir/file", spaces) gets past it. cpio reads only
+# the newc format RPM payloads use (-H newc): a tar payload, whose hard
+# links cpio would list as plain files, is refused. cpio also keeps
 # any absolute name inside <dir>.
 rpm_unpack() {
-  listing=$(rpm2cpio "$1" | cpio -itv --quiet) || { echo "::error::$(basename "$1"): can't list its files"; return 1; }
-  names=$(rpm2cpio "$1" | cpio -it --quiet) || { echo "::error::$(basename "$1"): can't list its files"; return 1; }
+  listing=$(rpm2cpio "$1" | cpio -itv -H newc --quiet) || { echo "::error::$(basename "$1"): can't list its files"; return 1; }
+  names=$(rpm2cpio "$1" | cpio -it -H newc --quiet) || { echo "::error::$(basename "$1"): can't list its files"; return 1; }
   # Type: the mode's first letter ("-" a file, "d" a folder). Links: a
   # file's second column (a hard-linked file counts more than one).
   bad=$(printf '%s\n' "$listing" | awk 'NF && !(/^-/ && $2 == 1) && !/^d/ { print; exit }')
@@ -63,7 +65,7 @@ rpm_unpack() {
     echo "::error::$(basename "$1") has a member that isn't a plain file or folder in its own tree: $bad"
     return 1
   fi
-  (cd "$2" && rpm2cpio "$1" | cpio -idm --quiet --no-absolute-filenames)
+  (cd "$2" && rpm2cpio "$1" | cpio -idm -H newc --quiet --no-absolute-filenames)
 }
 
 for f in "$DIR"/*; do
