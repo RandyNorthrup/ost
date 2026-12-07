@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import "chat_page.js" as ChatPage
 
 // The Chat pane, laid out as Teams desktop's (measured from its DOM at 1x;
 // spec docs/spec/chat-list-and-header.md):
@@ -134,7 +135,11 @@ Rectangle {
     Keys.onReturnPressed: openFocused()
     Keys.onEnterPressed: openFocused()
     Keys.onSpacePressed: openFocused()
-    onCurrentIdChanged: if (!activeFocus) focusId = ""
+    onCurrentIdChanged: {
+        if (!activeFocus) focusId = ""
+        // (A chat opened from below the Chats page stays listed; see openedBelow.)
+        root.openedBelow = ChatPage.noteOpened(root.others, shownOf("RecentChats"), root.currentId, root.openedBelow)
+    }
     // A click on a row hands the list the keyboard (Up / Down from there).
     onChatSelected: (id, name) => { focusId = id; if (!activeFocus) forceActiveFocus() }
     onActiveFocusChanged: if (!activeFocus) keyboardNav = false
@@ -530,22 +535,25 @@ Rectangle {
         next[kind] = shownOf(kind) + nextPage(kind)
         root.pageShown = next
     }
+    /// Chats opened from below the Chats page (from search, a link, a
+    /// notification), in the order they were opened: Teams keeps each under
+    /// the page after another chat is opened (chat_page.js, GitHub #283).
+    property var openedBelow: []
     // A new filter starts from the first page again (a new query in Teams).
-    function resetPages() { if (Object.keys(root.pageShown).length > 0) root.pageShown = ({}) }
+    function resetPages() {
+        if (Object.keys(root.pageShown).length > 0) root.pageShown = ({})
+        if (root.openedBelow.length > 0) root.openedBelow = []
+    }
     onCategoryChanged: resetPages()
     onUnreadOnChanged: resetPages()
     onNameFilterChanged: resetPages()
-    /// One page of a section's items: the first `shownOf(kind)`, and the
-    /// open one when it's further down (Teams' selectedIdHint keeps it on
-    /// the page). `more`: what See more would add; `count`: the unread,
+    /// One page of a section's items: the first `shownOf(kind)`, then the
+    /// chats opened from further down and the open one (Teams'
+    /// selectedIdHint loads them into the list, where they stay; see
+    /// chat_page.js). `more`: what See more would add; `count`: the unread,
     /// unmuted ones among them (the count beside See more).
     function page(kind, items) {
-        const n = shownOf(kind)
-        const shown = items.slice(0, n)
-        const rest = items.slice(n).filter(c => c.id !== root.currentId)
-        const open = items.slice(n).find(c => c.id === root.currentId)
-        if (open) shown.push(open)
-        return { shown: shown, more: rest.length, count: rest.filter(c => c.unread && !c.muted).length }
+        return ChatPage.page(items, shownOf(kind), root.currentId, kind === "RecentChats" ? root.openedBelow : [])
     }
     /// The unread chats the Chat badge counts (Teams' getChatPillCountIds:
     /// chats in the list's sections that are unread, not muted and not

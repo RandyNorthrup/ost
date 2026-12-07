@@ -265,6 +265,7 @@ QtObject {
         interval: 2500
         property int step: 0
         property Item tipAt: null
+        property var openedBelow: []
         repeat: true
         onTriggered: {
             // (Grabs finish after the step: what they show stays until the next.)
@@ -308,6 +309,31 @@ QtObject {
                     log("see-more-keys", { focus: at, rows: rowsOf("RecentChats").length })
                     chatList.enterToOpen = false; chatList.resetPages()
                 },
+                // GitHub #283: chats opened from below the page (as global
+                // search opens them: backend.selectChat) stay under it, in
+                // the order opened, after a chat on the page is opened.
+                () => {
+                    const n = chatList.firstPage("RecentChats")
+                    const below = chatList.others.slice(n).filter(c => chatList.isMeeting(c)).concat(chatList.others.slice(n)).filter((c, i, a) => a.indexOf(c) === i)
+                    openedBelow = below.slice(0, 2).reverse().map(c => ({ id: c.id, name: c.name }))
+                    if (openedBelow[0]) backend.selectChat(openedBelow[0].id, openedBelow[0].name)
+                },
+                () => { if (openedBelow[1]) backend.selectChat(openedBelow[1].id, openedBelow[1].name) },
+                () => {
+                    // Its senders' presence on their pictures (Teams shows it
+                    // in group and meeting chats too).
+                    const seen = {}
+                    log("sender-presence", { chat: backend.currentChatName, senders: conversation.messages.filter(m => !m.mine && String(m.sender_mri || "").startsWith("8:orgid:") && !seen[m.sender_mri] && (seen[m.sender_mri] = true)).map(m => [m.sender, conversation.senderPresence(m)]) })
+                    const c = chatList.others[0]; if (c) backend.selectChat(c.id, c.name)
+                },
+                () => {
+                    const s = sec("RecentChats"), n = chatList.firstPage("RecentChats")
+                    const names = s ? s.rows.filter(r => r.type === "chat").map(r => r.chat.name) : []
+                    log("opened-below", { opened: openedBelow.map(c => c.name), current: backend.currentChatName, page: n, afterPage: names.slice(n), held: chatList.openedBelow.length })
+                    const last = s && s.rows.length ? s.rows[s.rows.length - 1] : null
+                    if (last && last.type === "seeMore" && names.length) chatList.revealForTest(chatList.rowsForTest[chatList.others.find(c => c.name === names[names.length - 1]).id])
+                },
+                () => grab("opened-below"),
                 // Tooltips: each row brought into view, then hovered (as its
                 // HoverHandler does), then read after Teams' 1250 ms.
                 () => { const c = chatList.others[1] || chatList.others[0]; tipAt = c ? chatList.rowsForTest[c.id] : null; chatList.revealForTest(tipAt) },

@@ -23,6 +23,7 @@ fn main() {
         "qml/CalendarView.qml",
         "qml/calendar_layout.js",
         "qml/hover_bar.js",
+        "qml/chat_page.js",
         "qml/MeetView.qml",
         "qml/MeetingForm.qml",
         "qml/OutlookFormPane.qml",

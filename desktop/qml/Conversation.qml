@@ -3045,8 +3045,9 @@ Rectangle {
                 squareRadius: 4
                 photoBackground: msg.modelData.ai_agent ? theme.pick("#FAFAFA", "#1F1F1F", "#000000") : "transparent"
                 opensProfile: !square && !msg.modelData.ai_agent
-                // Teams shows the sender's presence on message avatars too.
-                presence: msg.modelData.ai_agent ? "Available" : msg.modelData.sender_mri && msg.modelData.sender_mri === root.chatPhotoId ? root.chatPresence : ""
+                // Teams shows the sender's presence on message avatars too,
+                // in group and meeting chats as in a one-on-one.
+                presence: root.senderPresence(msg.modelData)
                 }
             }
             Loader {
@@ -4987,6 +4988,49 @@ Rectangle {
         // (A call end that just came is judged by the time now.)
         attendanceClock = Date.now()
         if (seekId) Qt.callLater(seek)
+        Qt.callLater(root.askSenderPresences)
+    }
+    // Teams puts each sender's presence on their picture in group and
+    // meeting chats too, not only in a one-on-one (ost-test1's "OST group
+    // test" on testpc1, 2026-12-07; GitHub #283): the presence the backend
+    // keeps current for the people asked about (asked once per person, then
+    // kept up by its minute poll), else the roster's from when it was read.
+    readonly property var senderPresences: {
+        if (isChannel) return ({})
+        const out = {}
+        try { const m = JSON.parse(backend.peoplePresenceJson || "{}"); for (const k in m) out[k.toLowerCase()] = m[k] } catch (e) {}
+        for (const p of chatMembers) {
+            const k = String(p.mri || "").toLowerCase()
+            if (k && p.presence && !(k in out)) out[k] = p.presence
+        }
+        return out
+    }
+    function senderPresence(m) {
+        if (m.ai_agent) return "Available"
+        if (m.sender_mri && m.sender_mri === root.chatPhotoId) return root.chatPresence
+        const k = String(m.sender_mri || "").toLowerCase()
+        // (A bot shows as Available: Workflows in "OST group test".)
+        if (k.indexOf("28:") === 0) return "Available"
+        return k.indexOf("8:orgid:") === 0 ? (root.senderPresences[k] || "") : ""
+    }
+    /// The senders whose presence was asked for (lowercase MRIs).
+    property var presenceAsked: ({})
+    function askSenderPresences() {
+        if (isChannel || !chatId) return
+        const photo = String(root.chatPhotoId || "").toLowerCase()
+        const want = {}
+        for (const m of root.messages) {
+            const k = String(m.sender_mri || "").toLowerCase()
+            if (m.mine || k.indexOf("8:orgid:") !== 0 || k === photo || k in want) continue
+            if (k in root.senderPresences || root.presenceAsked[k]) continue
+            want[k] = m.sender_mri
+        }
+        const ask = Object.keys(want)
+        if (!ask.length) return
+        const asked = Object.assign({}, root.presenceAsked)
+        for (const k of ask) asked[k] = true
+        root.presenceAsked = asked
+        backend.loadPresences(JSON.stringify(ask.map(k => want[k])))
     }
     function marked(id, html) { return id && id === findMark.id ? theme.markTerms(html, findMark.terms) : html }
 
