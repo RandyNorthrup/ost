@@ -38,7 +38,7 @@ Links are to `main`; "the form" means the bestpractices.dev questionnaire.
 | `sites_https` | MUST | Yes | Everything is on github.com (repository, releases, wiki, discussions), HTTPS only |
 | `discussion`: searchable, URL-addressable discussion | MUST | Yes | [Issues](https://github.com/RandyNorthrup/ost/issues), [Discussions](https://github.com/RandyNorthrup/ost/discussions) |
 | `english` | SHOULD | Yes | Documentation and issues in English |
-| `maintained` | MUST | Yes | Commits and releases every week (0.4.0–0.4.2 in November–December 2026) |
+| `maintained` | MUST | Yes | Commits and releases every week (0.4.0–0.5.0 in November–December 2026) |
 
 ### Change control
 
@@ -52,7 +52,7 @@ Links are to `main`; "the form" means the bestpractices.dev questionnaire.
 | `version_semver` | SUGGESTED | Yes | [CHANGELOG.md](../../CHANGELOG.md) states Semantic Versioning |
 | `version_tags` | SUGGESTED | Yes | `vX.Y.Z` tags; each release is built from its tag |
 | `release_notes` | MUST | Yes | https://github.com/RandyNorthrup/ost/blob/main/CHANGELOG.md (Keep a Changelog) and each [release page](https://github.com/RandyNorthrup/ost/releases) |
-| `release_notes_vulns`: fixed public vulnerabilities named | MUST | Yes | CHANGELOG's "Security" section per release (0.4.2, 0.4.1); SECURITY.md "Reporting a vulnerability" step 3 (advisory and CVE named in the release notes). No release so far fixed a vulnerability that had a CVE. |
+| `release_notes_vulns`: fixed public vulnerabilities named | MUST | Yes | CHANGELOG's "Security" section per release (0.5.0, 0.4.2, 0.4.1); SECURITY.md "Reporting a vulnerability" step 3 (advisory and CVE named in the release notes). No release so far fixed a vulnerability that had a CVE. |
 
 ### Reporting
 

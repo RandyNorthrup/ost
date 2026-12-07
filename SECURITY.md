@@ -4,8 +4,8 @@
 
 | Version | Supported |
 | --- | --- |
-| 0.4.2 (the newest release) | Yes |
-| 0.4.1 and older | No |
+| 0.5.0 (the newest release) | Yes |
+| 0.4.2 and older | No |
 
 Security fixes go into the newest release only; older releases aren't
 patched. Update to the newest
@@ -132,15 +132,15 @@ runners from the tagged commit, and that it hasn't changed since. Check one
 with the [GitHub CLI](https://cli.github.com/) (2.49 or newer):
 
 ```sh
-gh attestation verify OST-0.4.2-x86_64.AppImage -R RandyNorthrup/ost
+gh attestation verify OST-0.5.0-x86_64.AppImage -R RandyNorthrup/ost
 ```
 
 To also pin the workflow, the tag and the kind of attestation:
 
 ```sh
-gh attestation verify OST-0.4.2-x86_64.AppImage -R RandyNorthrup/ost \
+gh attestation verify OST-0.5.0-x86_64.AppImage -R RandyNorthrup/ost \
   --signer-workflow RandyNorthrup/ost/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.4.2 --deny-self-hosted-runners \
+  --source-ref refs/tags/v0.5.0 --deny-self-hosted-runners \
   --predicate-type https://slsa.dev/provenance/v1
 ```
 
@@ -151,7 +151,7 @@ damaged, so verify `SHA256SUMS` itself with `gh attestation verify` first:
 ```sh
 gh attestation verify SHA256SUMS -R RandyNorthrup/ost \
   --signer-workflow RandyNorthrup/ost/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.4.2 --deny-self-hosted-runners
+  --source-ref refs/tags/v0.5.0 --deny-self-hosted-runners
 sha256sum -c SHA256SUMS --ignore-missing
 ```
 
@@ -162,14 +162,14 @@ trust the runner that made it.
 [docs/security/reproducible-builds.md](docs/security/reproducible-builds.md)
 says how; CI rebuilds them twice and compares every week.
 
-From 0.4.3 on, each release also carries its signed attestations as
+From 0.5.0 on, each release also carries its signed attestations as
 `ost-<version>.intoto.jsonl` (one Sigstore bundle per line: the build
 provenance and the three SBOM attestations), so a machine without network
 access to GitHub's attestation API can verify against it:
 
 ```sh
-gh attestation verify OST-0.4.3-x86_64.AppImage -R RandyNorthrup/ost \
-  --bundle ost-0.4.3.intoto.jsonl \
+gh attestation verify OST-0.5.0-x86_64.AppImage -R RandyNorthrup/ost \
+  --bundle ost-0.5.0.intoto.jsonl \
   --signer-workflow RandyNorthrup/ost/.github/workflows/release.yml \
   --source-ref refs/tags/v0.4.3
 ```
@@ -180,7 +180,7 @@ For an older release, download the attestations once with
 that mirror releases internally should verify each file before publishing
 it (see the [hardening guide](docs/security/hardening.md#updates)).
 
-From 0.4.3 on, `SHA512SUMS` sits beside `SHA256SUMS`, and `SHA512SUMS`
+From 0.5.0 on, `SHA512SUMS` sits beside `SHA256SUMS`, and `SHA512SUMS`
 and the CBOM carry a post-quantum ML-DSA-87 signature
 (`SHA512SUMS.mldsa87.sig`) by OST's release key, whose SHA-256
 fingerprint is
@@ -221,7 +221,7 @@ started the run; `runDetails` names the run (its log is public on the
 Actions tab). To read one:
 
 ```sh
-gh attestation verify OST-0.4.2-x86_64.AppImage -R RandyNorthrup/ost --format json \
+gh attestation verify OST-0.5.0-x86_64.AppImage -R RandyNorthrup/ost --format json \
   | jq '.[0].verificationResult.statement.predicate'
 ```
 
@@ -243,7 +243,7 @@ caches shared between runs. Until then, check `--signer-workflow`,
 
 ## Software bill of materials
 
-Each release (from 0.4.3 on) has three [CycloneDX](https://cyclonedx.org/)
+Each release (from 0.5.0 on) has three [CycloneDX](https://cyclonedx.org/)
 1.6 SBOMs, listed in `SHA256SUMS` and attested like every other file:
 
 - `ost-desktop-<version>.cdx.json`: every crate compiled into the desktop
@@ -264,14 +264,14 @@ Each package also has SBOM attestations (`predicateType`
 so a scanner can trust which SBOM describes which file:
 
 ```sh
-gh attestation verify OST-0.4.3-x86_64.AppImage -R RandyNorthrup/ost \
+gh attestation verify OST-0.5.0-x86_64.AppImage -R RandyNorthrup/ost \
   --predicate-type https://cyclonedx.org/bom \
   --signer-workflow RandyNorthrup/ost/.github/workflows/release.yml \
   --source-ref refs/tags/v0.4.3
 ```
 
-Feed the SBOMs to a scanner such as `grype sbom:ost-desktop-0.4.3.cdx.json`
-or `osv-scanner --sbom ost-desktop-0.4.3.cdx.json` to check a release you
+Feed the SBOMs to a scanner such as `grype sbom:ost-desktop-0.5.0.cdx.json`
+or `osv-scanner --sbom ost-desktop-0.5.0.cdx.json` to check a release you
 run against today's advisories.
 
 ## How the releases are built

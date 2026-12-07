@@ -61,7 +61,7 @@ and apt can install from it, so pin the archive to the time the release was
 built (the time of its release run, shown on the release page).
 
 ```sh
-V=0.4.3                       # the release
+V=0.5.0                       # the release
 SNAPSHOT=20261210T120000Z     # the release run's time, UTC
 git clone https://github.com/RandyNorthrup/ost && cd ost && git checkout "v$V"
 export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
