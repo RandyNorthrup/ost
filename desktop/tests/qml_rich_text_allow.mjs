@@ -111,7 +111,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "EventsView.qml", id: "c90600151c", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("They'll be invited when the event is published. Customize your i
   { file: "EventsView.qml", id: "847bf1e7ca", why: "event description sanitized by the engine (events.rs safe_html -> html_safe::sanitize)" }, // eventPage.ev.description ? theme.linkCss(theme.link) + eventPage.ev.de
   { file: "EventsView.qml", id: "e5a2ab99a4", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // { const b = s => "<b>" + s + "</b> " switch (hlBar.k) { case "generati
-  { file: "EventsView.qml", id: "c010cf575b", why: "email template body sanitized by the engine (events.rs safe_templates); sample() escapes the names it adds" }, // emailEditor.sample(emailEditor.t ? emailEditor.t.body : "")
+  { file: "EventsView.qml", id: "7d02982962", why: "the template sanitized by the engine, its tokens filled with escaped values, then sanitized again (TASK-0582)" }, // backend.safeRichHtml(emailEditor.sample(emailEditor.t ? emailEditor.t.body : ""))
   { file: "EventsView.qml", id: "a926355c1e", why: "email template footer sanitized by the engine (events.rs safe_templates)" }, // emailEditor.t ? (emailEditor.t.footer || "") : ""
   // FeedbackWindow.qml
   { file: "FeedbackWindow.qml", id: "c6200adfe6", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // (win.compliment ? qsTr("What did you like?") : qsTr("What did you disl

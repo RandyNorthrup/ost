@@ -22131,6 +22131,10 @@ impl qobject::Backend {
         QString::from(teams_cli::html_safe::sanitize_card(&html.to_string()).as_str())
     }
 
+    pub fn safe_rich_html(&self, html: &QString) -> QString {
+        QString::from(teams_cli::html_safe::sanitize(&html.to_string()).as_str())
+    }
+
     pub fn open_local_path(&self, path: &QString) -> bool {
         let Some(p) = crate::link_gate::local_path(&path.to_string(), &local_open_roots()) else {
             tracing::warn!("links: refused a local path outside OST's folders");

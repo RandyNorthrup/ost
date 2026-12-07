@@ -3786,6 +3786,13 @@ pub mod qobject {
         #[qinvokable]
         fn safe_card_html(self: &Backend, html: &QString) -> QString;
 
+        /// A rich body (an event's, a template's) as it may go into rich
+        /// text after QML has edited it: html_safe's rich policy run again
+        /// on the result, so no edit made after the engine's own pass can
+        /// add markup (TASK-0582).
+        #[qinvokable]
+        fn safe_rich_html(self: &Backend, html: &QString) -> QString;
+
         /// Whether a link preview's picture is one Teams shows (its URL
         /// proxy and media hosts: url_preview::thumbnail_allowed); any
         /// other gets the link placeholder and isn't fetched.
@@ -15096,16 +15103,48 @@ async fn localize_emoticons(m: &mut api::messages::MessageView) {
 /// Put a cached file where a message's HTML (and its edit form) has a
 /// placeholder src (`from`, a whole src value).
 fn swap_src(m: &mut api::messages::MessageView, from: &str, to: &str) {
-    let (a, b) = (format!("src=\"{from}\""), format!("src=\"{to}\""));
     let flow = m.flow.iter_mut().map(|p| &mut p.html);
     for html in [&mut m.html, &mut m.edit_html].into_iter().chain(flow) {
-        if html.contains(&a) {
-            *html = html.replace(&a, &b);
+        if html.contains(from) {
+            *html = swap_img_src(html, from, to);
         }
     }
     for e in m.edit_media.iter_mut().filter(|e| e.src == from) {
         e.src = to.to_string();
     }
+}
+
+/// `html` with every `<img>` whose own `src` is `from` pointing at `to`.
+/// Only that attribute changes: text, or another attribute, that merely
+/// reads `src="from"` stays as it is (TASK-0582).
+fn swap_img_src(html: &str, from: &str, to: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(i) = rest.find("<img") {
+        let end = rest[i..].find('>').map_or(rest.len(), |e| i + e + 1);
+        out.push_str(&rest[..i]);
+        let tag = &rest[i..end];
+        match api::tag_attr(tag, "src").filter(|v| *v == from) {
+            Some(v) => {
+                let at = v.as_ptr() as usize - tag.as_ptr() as usize;
+                out.push_str(&tag[..at]);
+                for c in to.chars() {
+                    match c {
+                        '&' => out.push_str("&amp;"),
+                        '"' => out.push_str("&quot;"),
+                        '<' => out.push_str("&lt;"),
+                        '>' => out.push_str("&gt;"),
+                        c => out.push(c),
+                    }
+                }
+                out.push_str(&tag[at + v.len()..]);
+            }
+            None => out.push_str(tag),
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// An announcement's banner picture, cached like the message's pictures.

@@ -460,7 +460,9 @@ Item {
         const r = HtmlAttr.keepBodyParts(String(html || ""), linkChip, dataImageSize)
         bodyLinkIds = r.ids
         bodyLinks = r.links; bodyPictures = r.pictures
-        return r.html
+        // The sanitizer runs again on what these edits made: nothing edited
+        // here after the engine's pass can add markup (TASK-0582).
+        return backend.safeRichHtml(r.html)
     }
     function unescapeHtml(s) { return String(s).replace(/&quot;/g, "\"").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&") }
     function escapeHtml(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;") }

@@ -22,6 +22,10 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ### Security
 
+- Meetings (TASK-0582): Meeting info, the meeting form and Events' email
+  templates show what the sanitizer leaves after OST's own adjustments,
+  never text turned into markup; quotes in text are kept as text, and a
+  message's cached pictures replace only the picture's own address.
 - Meetings (TASK-0581): a file link in an event's body shows only its
   own icon, and only a picture kept inside the body; OST reads every
   HTML attribute by its whole name, so a `data-` marker never stands in

@@ -422,6 +422,9 @@ fn escape_text(out: &mut String, t: &str) {
             '&' => out.push_str("&amp;"),
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
+            // (Text can't end an attribute value even if something edits
+            // this output as a string: TASK-0582.)
+            '"' => out.push_str("&quot;"),
             '\0' => {}
             c => out.push(c),
         }
@@ -701,6 +704,46 @@ mod tests {
         sanitize(h)
     }
 
+    /// Text can't close an attribute, however a later step edits the
+    /// output as a string: its quotes are entities (TASK-0582).
+    #[test]
+    fn text_quotes_are_entities() {
+        assert_eq!(
+            clean(r#"<p>a " style="x" b</p>"#),
+            "<p>a &quot; style=&quot;x&quot; b</p>"
+        );
+    }
+
+    /// No style keeps an address to load, however it is written: any
+    /// casing, a CSS escape, a comment inside, an HTML entity, in any
+    /// property (TASK-0582).
+    #[test]
+    fn no_style_keeps_a_url() {
+        for decl in [
+            "background-image:url(https://e.example/a)",
+            "background:URL(https://e.example/a)",
+            "background:Url('https://e.example/a')",
+            r"background:\75 rl(https://e.example/a)",
+            r"background:\000075rl(https://e.example/a)",
+            "background:u/**/rl(https://e.example/a)",
+            "background:url /**/(https://e.example/a)",
+            "background:ur&#108;(https://e.example/a)",
+            "background:&#117;rl(e.example/a)",
+            "font-family:url(e.example/a)",
+            "list-style-type:url(e.example/a)",
+            "border:1px solid red;background:image-set(e.example/a 1x)",
+            "color:red;background:url(e.example/a)",
+            "width:10px;background:url(e.example/a);color:red",
+        ] {
+            let html = format!(r#"<p style="{decl}">x</p><span style="{decl}">y</span>"#);
+            let out = clean(&html);
+            let lower = out.to_ascii_lowercase();
+            for bad in ["url", "e.example", "image-set", "\\"] {
+                assert!(!lower.contains(bad), "{bad} kept from {decl}: {out}");
+            }
+        }
+    }
+
     /// Nothing in the output's tags loads anything or runs anything (text
     /// is escaped, so every `<` in the output starts a tag).
     fn assert_inert(out: &str) {
@@ -942,7 +985,7 @@ mod tests {
         // ConnectorCard's QML cleaner let this through as a live <img>.
         assert_eq!(
             sanitize_card("<p><<x>img src=\"https://e.example/p\"></p>"),
-            "<p>&lt;img src=\"https://e.example/p\"&gt;</p>"
+            "<p>&lt;img src=&quot;https://e.example/p&quot;&gt;</p>"
         );
     }
 

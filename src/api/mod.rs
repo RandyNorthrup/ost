@@ -161,7 +161,7 @@ pub fn path_segment(s: &str) -> String {
 /// written, or None. Attributes are read in order and matched by their
 /// whole name (without case), so `data-src` never answers for `src`, nor
 /// `alt="x src=y"`'s text; only a `name=value` pair counts.
-pub(crate) fn tag_attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+pub fn tag_attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
     let b = tag.as_bytes();
     let mut i = 0;
     if b.first() == Some(&b'<') {

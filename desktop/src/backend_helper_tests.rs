@@ -578,6 +578,26 @@ fn swap_src_changes_every_copy_of_a_picture() {
     assert_eq!(m.edit_media[1].src, "https://a/2");
 }
 
+/// Only an `<img>`'s own src is swapped: a sender's words reading
+/// `src="ost-emoticon:smile"`, or another attribute ending in `src`, keep
+/// what they said (TASK-0582).
+#[test]
+fn swap_src_changes_only_a_pictures_own_src() {
+    let html = concat!(
+        r#"<p>src="ost-emoticon:smile" &lt;img src="ost-emoticon:smile"&gt;</p>"#,
+        r#"<img data-src="ost-emoticon:smile" src="ost-emoticon:wink" alt="src=&quot;ost-emoticon:smile&quot;">"#,
+        r#"<img alt="x" src="ost-emoticon:smile">"#
+    );
+    assert_eq!(
+        swap_img_src(html, "ost-emoticon:smile", "file:///c/s\"1.png"),
+        concat!(
+            r#"<p>src="ost-emoticon:smile" &lt;img src="ost-emoticon:smile"&gt;</p>"#,
+            r#"<img data-src="ost-emoticon:smile" src="ost-emoticon:wink" alt="src=&quot;ost-emoticon:smile&quot;">"#,
+            r#"<img alt="x" src="file:///c/s&quot;1.png">"#
+        )
+    );
+}
+
 /// Only an `<img>`'s src changes (either quote), not the same text in a
 /// link or the words.
 #[test]

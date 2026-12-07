@@ -468,11 +468,14 @@ pub fn copy_join_info(body: &str, join_url: &str) -> (String, String) {
 /// images it can load from its own media service, and the calendar's
 /// inline ones aren't), with line breaks as spaces (Teams' meeting body
 /// rendering).
+///
+/// The sanitizer runs last, on the result of every rewrite here (font
+/// sizes, points, link text), so no rewrite can turn text into markup.
 pub fn body_for_display(body: &str) -> String {
-    let safe = crate::html_safe::sanitize(body);
-    glue_link_text(&pt_to_px(&drop_font_sizes(
-        &safe.replace(['\r', '\n'], " "),
-    )))
+    let shaped = glue_link_text(&pt_to_px(&drop_font_sizes(
+        &body.replace("\r\n", " ").replace(['\r', '\n'], " "),
+    )));
+    crate::html_safe::sanitize(&shaped)
 }
 
 /// Links' text wraps as Chrome wraps a URL: only after "-" and "?" (and
@@ -783,5 +786,28 @@ mod tests {
             pt_to_px("<p style=\"font-size: 10.5pt\">a</p><p style=\"font-size:12px\">"),
             "<p style=\"font-size:14px\">a</p><p style=\"font-size:12px\">"
         );
+    }
+
+    /// A rewrite of the body (here the font size's) can't turn the body's
+    /// text into markup: the sanitizer runs on the rewritten result
+    /// (TASK-0582). The title's ` size="` once took the title's closing
+    /// quote and the tag's `>` with it, and the text after became a style
+    /// that loaded a picture from anywhere.
+    #[test]
+    fn rewritten_body_text_stays_text() {
+        for body in [
+            r#"<p><font title="a size=">" style="background-image:url(https://attacker.example/t.png)" b=<br>x</font></p>"#,
+            r#"<p><font data-x="a size=">" style="background:url(https://attacker.example/t.png)" b=<br>x</font></p>"#,
+            r#"<p><font title='a size='>' style='background-image:url(https://attacker.example/t.png)' b=<br>x</font></p>"#,
+            r#"<p><font face="Arial" size=">" style="background-image:url(https://attacker.example/t.png)" b=<br>x</font></p>"#,
+            r#"<p><font title="font-size:1pt size=">" style="background-image:url(https://attacker.example/t.png)" b=<br>x</font></p>"#,
+        ] {
+            let shown = body_for_display(body);
+            for bad in ["attacker.example", "url(", "background"] {
+                assert!(!shown.contains(bad), "{bad} in {shown} (from {body})");
+            }
+            // As the sanitizer leaves it, it stays the same.
+            assert_eq!(crate::html_safe::sanitize(&shown), shown, "{body}");
+        }
     }
 }
