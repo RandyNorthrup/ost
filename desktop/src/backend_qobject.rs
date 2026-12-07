@@ -1452,6 +1452,15 @@ impl qobject::Backend {
         runtime().spawn(load_dial_plan());
     }
 
+    pub fn picker_phone_number(&self, text: &QString) -> QString {
+        let n = dial_plan().picker_number(&text.to_string());
+        QString::from(
+            json!({ "mri": n.mri, "display": n.display })
+                .to_string()
+                .as_str(),
+        )
+    }
+
     /// Teams' Record a greeting (`startVoicemailCall`): a call to your own
     /// voicemail, titled as Teams titles it (voicemail_call_title).
     pub fn record_voicemail_greeting(self: Pin<&mut Self>) {
@@ -7770,11 +7779,45 @@ impl qobject::Backend {
     /// those people or a new one (getChatConversationWith), and the call
     /// goes on as that chat's group call. A group call invites into its own
     /// chat. Until they answer, they show as "Calling...".
-    pub fn invite_to_call(mut self: Pin<&mut Self>, mri: &QString, name: &QString) {
+    pub fn invite_to_call(self: Pin<&mut Self>, mri: &QString, name: &QString) {
         let (mri, name) = (mri.to_string(), name.to_string());
-        if teams_cli::identity::work_object_id(&mri).is_none()
+        let phone = is_phone_invitee(&mri);
+        if (teams_cli::identity::work_object_id(&mri).is_none() && !phone)
             || self.rust().call_state.to_string() != "connected"
         {
+            return;
+        }
+        if phone {
+            // A number (the picker's number row, TASK-0347): Teams first
+            // asks whether it is a Teams user's
+            // (beta/phone/numbers/{number}/teamsidentity) and rings that
+            // user then; otherwise the number itself.
+            let qt = self.qt_thread();
+            runtime().spawn(async move {
+                let user = match mri.strip_prefix("4:").filter(|n| is_e164(n)) {
+                    Some(number) => async {
+                        let client = TeamsClient::new().await?;
+                        api::directory::phone_teams_identity(&client, number).await
+                    }
+                    .await
+                    .unwrap_or_else(|e| {
+                        tracing::debug!("number's Teams identity: {}", short_error(&e));
+                        None
+                    }),
+                    None => None,
+                };
+                tracing::info!(teams_user = user.is_some(), "inviting a phone number");
+                let _ = qt.queue(move |this| this.invite_checked(user.unwrap_or(mri), name));
+            });
+            return;
+        }
+        self.invite_checked(mri, name);
+    }
+
+    /// [`Self::invite_to_call`] once the invitee is known: a person, or a
+    /// number (`4:`) that isn't a Teams user's.
+    pub(super) fn invite_checked(mut self: Pin<&mut Self>, mri: String, name: String) {
+        if self.rust().call_state.to_string() != "connected" {
             return;
         }
         let mut invites: Vec<serde_json::Value> =
@@ -7806,6 +7849,14 @@ impl qobject::Backend {
         }
         let peer = self.rust().call_peer_id.to_string();
         let thread = self.rust().call_thread_id.to_string();
+        // The placed call's chat (a 1:1 call's is its 1:1 chat).
+        let placed_thread = self
+            .rust()
+            .call_ids
+            .placed
+            .as_ref()
+            .map(|p| p.1.clone())
+            .unwrap_or_default();
         // The chats that can be the call's: unnamed group chats, hidden
         // ones too (Teams' chatsWithUsers without a topic: with OST Test 1,
         // 2 and 3 in both "Release planning" and an unnamed chat they had
@@ -7821,8 +7872,9 @@ impl qobject::Backend {
         // A group chat's call: someone who isn't in the chat is added to
         // it while they're rung, as Teams' CallingAddParticipantService
         // does (at the same time as the invitation, not before it; not in
-        // a channel or a meeting's chat).
-        if !one_to_one && !thread.is_empty() {
+        // a channel or a meeting's chat; never a number: Teams' `g` leaves
+        // a PSTN invitee out of the chat).
+        if !one_to_one && !thread.is_empty() && !is_phone_invitee(&mri) {
             let (qt, thread, mri) = (qt.clone(), thread.clone(), mri.clone());
             runtime().spawn(async move {
                 // A call's start reads its chat a lot, and the chat service
@@ -7853,13 +7905,32 @@ impl qobject::Backend {
         runtime().spawn(async move {
             let result = async {
                 let thread = if one_to_one {
-                    let oid = |m: &str| teams_cli::identity::work_object_id(m).map(str::to_string);
-                    let targets: Vec<serde_json::Value> = [oid(&peer), oid(&mri)]
-                        .into_iter()
-                        .map(|o| o.context("Not a person in the organization"))
-                        .map(|o| o.map(|o| serde_json::json!({ "kind": "person", "oid": o })))
-                        .collect::<anyhow::Result<_>>()?;
                     let client = TeamsClient::new().await?;
+                    // The other person: the call's peer, else (a 1:1 call
+                    // placed from its chat leaves no peer id behind) the
+                    // other person of its 1:1 chat.
+                    let me = client.self_mri().unwrap_or_default();
+                    let peer = one_to_one_peer(
+                        &peer,
+                        &[placed_thread.as_str(), thread.as_str()],
+                        teams_cli::identity::work_object_id(&me).unwrap_or_default(),
+                    );
+                    // (A number goes into the group chat Teams makes for
+                    // the call too: its CallEscalationService asks for the
+                    // chat with the peer, you and the invitee whoever that
+                    // is; Teams desktop's chat for OST Test 2 and a number
+                    // lists the number, 2026-12-06.)
+                    let targets: Vec<serde_json::Value> = [&peer, &mri]
+                        .into_iter()
+                        .map(|m| {
+                            invitee_target(m).with_context(|| {
+                                format!(
+                                    "Not a person in the organization ({})",
+                                    m.split(':').next().unwrap_or_default()
+                                )
+                            })
+                        })
+                        .collect::<anyhow::Result<_>>()?;
                     picked_conversation(&client, &targets, &group_chats).await?
                 } else {
                     thread

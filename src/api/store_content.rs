@@ -1905,6 +1905,11 @@ pub struct MentionBot {
     pub icon: String,
     pub state: String,
     pub commands: Vec<BotCommand>,
+    /// The bot's configuration for the scope (its `configuration.team` or
+    /// `configuration.groupChat`: `{fetchTask, taskInfo}`), when Teams
+    /// offers it: the command menu then ends with Teams' Settings
+    /// (TASK-0436).
+    pub configuration: Option<serde_json::Value>,
 }
 
 /// A command a bot lists (its definition's `commandLists`), as Teams' bot
@@ -1974,7 +1979,25 @@ pub fn mention_bot_from_definition(
             .unwrap_or_default(),
         state: state.to_string(),
         commands,
+        configuration: bot_configuration(bot, scope),
     })
+}
+
+/// The bot's configuration in `scope` ("team" or "groupChat") as Teams'
+/// bot input menu reads it (627711 `r8`, Teams 26304): its
+/// `configuration.team` or `configuration.groupChat`, unless that one's
+/// `fetchTask` is null; none in any other scope (a 1:1 with the bot).
+pub fn bot_configuration(bot: &serde_json::Value, scope: &str) -> Option<serde_json::Value> {
+    let key = if scope.eq_ignore_ascii_case("team") {
+        "team"
+    } else if scope.eq_ignore_ascii_case("groupChat") {
+        "groupChat"
+    } else {
+        return None;
+    };
+    let c = bot.get("configuration")?.get(key)?;
+    (c.is_object() && !c.get("fetchTask").is_some_and(serde_json::Value::is_null))
+        .then(|| c.clone())
 }
 
 /// The bots a team's channel @ offers, as Teams' getChannelMentionResults
@@ -2072,10 +2095,13 @@ pub async fn mention_bots(client: &TeamsClient, team_thread: &str) -> Result<Vec
             if icon.starts_with("https://") {
                 b.icon = icon;
             }
-            if b.commands.is_empty()
-                && let Some(c) = mention_bot_from_definition(&b.app_id, "", &d, "team")
-            {
-                b.commands = c.commands;
+            if let Some(c) = mention_bot_from_definition(&b.app_id, "", &d, "team") {
+                if b.commands.is_empty() {
+                    b.commands = c.commands;
+                }
+                if b.configuration.is_none() {
+                    b.configuration = c.configuration;
+                }
             }
         }
     }
@@ -2378,6 +2404,7 @@ mod tests {
                         ),
                         cmd("Help", "Get quick answers and advanced tips"),
                     ],
+                    configuration: None,
                 },
                 MentionBot {
                     app_id: "talla".into(),
@@ -2387,6 +2414,7 @@ mod tests {
                     icon: "https://x/t.png".into(),
                     state: "NotInstalled".into(),
                     commands: vec![],
+                    configuration: None,
                 },
                 MentionBot {
                     app_id: "survey".into(),
@@ -2396,10 +2424,48 @@ mod tests {
                     icon: String::new(),
                     state: "PreConsented".into(),
                     commands: vec![cmd("help", "Find out what I can do")],
+                    configuration: None,
                 },
             ]
         );
         assert!(mention_bots_from_aggregated(&v, "19:other@thread.tacv2").is_empty());
+    }
+
+    #[test]
+    fn a_bots_configuration_is_offered_per_scope_as_teams_reads_it() {
+        // Teams' 627711 `r8`: configuration.team in a channel,
+        // configuration.groupChat in a group chat, unless its fetchTask is
+        // null; nothing in a 1:1 with the bot.
+        let d = serde_json::json!({ "name": "Standup", "bots": [{ "id": "b", "scopes": ["team", "groupChat", "personal"],
+            "commandLists": [{ "scopes": ["team"], "commands": [{ "title": "help", "description": "Tips" }] }],
+            "configuration": {
+                "team": { "fetchTask": true },
+                "groupChat": { "fetchTask": null, "taskInfo": { "url": "https://x/c" } }
+            } }] });
+        let team = mention_bot_from_definition("a", "Installed", &d, "team").unwrap();
+        assert_eq!(
+            team.configuration,
+            Some(serde_json::json!({ "fetchTask": true }))
+        );
+        assert_eq!(team.commands.len(), 1);
+        let chat = mention_bot_from_definition("a", "Installed", &d, "groupChat").unwrap();
+        assert_eq!(chat.configuration, None);
+        assert_eq!(
+            bot_configuration(&d["bots"][0], "personal"),
+            None,
+            "a 1:1 with the bot has no Settings"
+        );
+        // A page of its own (no fetchTask) counts; a bot without one doesn't.
+        let page = serde_json::json!({ "configuration": { "groupChat": { "taskInfo": { "url": "https://x/c", "width": 400 } } } });
+        assert_eq!(
+            bot_configuration(&page, "groupChat"),
+            Some(serde_json::json!({ "taskInfo": { "url": "https://x/c", "width": 400 } }))
+        );
+        assert_eq!(bot_configuration(&page, "team"), None);
+        assert_eq!(
+            bot_configuration(&serde_json::json!({ "id": "x" }), "team"),
+            None
+        );
     }
 
     #[test]

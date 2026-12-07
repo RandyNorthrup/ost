@@ -2839,10 +2839,25 @@ Window {
             step++
             if (step === 1) { needCallWindow().side = "people"; cap("people") }
             else if (step === 2) { needCallWindow().inviteTypeForTest(window.inviteQuery) }
-            else if (step === 3) { console.warn("INVITE options", JSON.stringify(needCallWindow().inviteOptionsForTest())); cap("picker") }
+            else if (step === 3) {
+                console.warn("INVITE options", JSON.stringify(needCallWindow().inviteOptionsForTest()))
+                console.warn("INVITE rows", JSON.stringify(needCallWindow().inviteRowsForTest()), "placeholder", needCallWindow().invitePlaceholderForTest(), "peer", backend.callPeerId, "thread", backend.callThreadId)
+                cap("picker")
+                // --invite-probe=<a>|<b>|…: the number row each text gives
+                // (TASK-0347), logged and not picked; then <name> again.
+                const probe = Qt.application.arguments.find(a => a.startsWith("--invite-probe="))
+                if (probe) {
+                    for (const t of decodeURIComponent(probe.slice(15)).split("|")) {
+                        needCallWindow().inviteTypeForTest(t)
+                        console.warn("INVITE probe", JSON.stringify(t), JSON.stringify(needCallWindow().inviteRowsForTest()[0] || ""))
+                    }
+                    needCallWindow().inviteTypeForTest(window.inviteQuery)
+                }
+            }
             else if (step === 4) {
-                // --invite-all: everyone suggested, picked at once.
-                const i = needCallWindow().inviteOptionsForTest().indexOf(window.inviteQuery)
+                // --invite-all: everyone suggested, picked at once;
+                // --invite-first: the first suggestion (a number's row).
+                const i = Qt.application.arguments.indexOf("--invite-first") >= 0 ? 0 : needCallWindow().inviteOptionsForTest().indexOf(window.inviteQuery)
                 if (Qt.application.arguments.indexOf("--invite-all") >= 0) needCallWindow().invitePickAllForTest()
                 else if (i >= 0) needCallWindow().invitePickForTest(i)
                 else console.warn("INVITE no exact match")
@@ -2851,6 +2866,28 @@ Window {
             // (--invite-stay: stay until the call ends).
             else if (step <= 16) cap("ring" + (step - 4))
             else { stop(); if (Qt.application.arguments.indexOf("--invite-stay") < 0) backend.hangUp() }
+        }
+    }
+
+    // --call-number=<text>: once signed in, dial <text> as the Calls app's
+    // dial pad does (backend.callPhoneNumber), log the call's states
+    // (DIALNUM lines), hang up 20 s after it connects or 60 s after it was
+    // placed, and quit.
+    readonly property string callNumber: decodeURIComponent((Qt.application.arguments.find(a => a.startsWith("--call-number=")) || "").slice(14))
+    Timer {
+        id: callNumberTimer
+        running: window.callNumber.length > 0 && backend.signedIn
+        interval: 4000
+        repeat: true
+        property int step: 0
+        property int connectedAt: 0
+        onTriggered: {
+            step++
+            if (step === 1) { console.warn("DIALNUM dialing"); backend.callPhoneNumber(window.callNumber); return }
+            console.warn("DIALNUM state", backend.callState, backend.callPeer, backend.callPeerId, backend.statusText, backend.callEndReason)
+            if (backend.callState === "connected" && !connectedAt) connectedAt = step
+            if ((connectedAt && step - connectedAt >= 5) || step >= 16) { stop(); console.warn("DIALNUM hang up"); backend.hangUp(); quitTimer.start() }
+            else if (step > 2 && (backend.callState === "ended" || !backend.callState)) { stop(); console.warn("DIALNUM ended", backend.callEndReason); quitTimer.start() }
         }
     }
 

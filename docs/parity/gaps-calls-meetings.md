@@ -169,7 +169,7 @@ Counts: 37 P1, 109 P2, 61 P3 (207 gaps).
   OST: one section, "In this meeting (n)" or "In this call (n)" (ref: spec §6 L611–627; OST: CallWindow.qml:535–540)
 - [ ] [P1] Sort order — Teams: raised hands by rank, then you, then PSTN, then display name (`localeCompare`) — OST: you first, then roster join order (ref: spec §6 L629–639; OST: CallWindow.qml:44–49)
 - [ ] [P1] Search box (`roster-participants-search-input`, focused on open) — OST: absent (ref: spec §6 L590–592; OST: absent)
-- [ ] [P1] "Invite someone or dial a number" field → `addParticipant1` — Teams: also turns a 1:1 call into a group call — OST: absent. `signaling::invite_user` is used only to ring group-call members at start (ref: spec §6 L593; calls.md §5, §8; meetings.md §8; OST: outgoing.rs:758)
+- [x] [P1] "Invite someone or dial a number" field → `addParticipantAndModality` — Teams: also turns a 1:1 call into a group call — OST: done (people TASK-0345, phone numbers TASK-0347)
 - [ ] [P2] Share invite (Copy meeting link / Share via default email) — OST: absent (ref: spec §6 L594–597; meetings.md §8; OST: absent)
 - [ ] [P2] Header "More actions" menu — Teams: Mute all, Disable/Allow mic for attendees, Disable/Allow camera for attendees, Lower all hands, Download attendance list, Stop all spotlights, Lock/Unlock the meeting, each with its confirm dialog — OST: absent (ref: spec §6 L598–609; OST: absent)
 - [ ] [P2] Row secondary line ("Organizer" / "Moderator" / "Meeting guest" / "External" / room name) and state text ("Calling...", "On hold", "Declined" [Retry], "Muting...", "Action failed") — OST: shows the raw role capitalised (for example "Presenter", "Attendee"; Teams shows no secondary line for these) and no state text (ref: spec §6 L643–654; OST: CallWindow.qml:558–563)

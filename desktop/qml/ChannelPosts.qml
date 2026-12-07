@@ -223,6 +223,7 @@ Item {
             channelMention: ({ id: channel, name: channelTitle })
             canAddAgent: true
             onAddAgentRequested: root.agentStoreRequested(channel)
+            onBotSettingsRequested: (bot, thread) => { if (root.host) root.host.openBotSettings(bot, thread) }
             teamMention: {
                 if (!teamId) return null
                 const t = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).find(t => t.id === teamId)

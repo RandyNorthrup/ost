@@ -29,6 +29,13 @@ Rectangle {
     /// is Teams' people picker, "Invite someone or dial a number", and
     /// picking someone rings them in.
     property bool canInvite: false
+    /// You may call phone numbers (Teams' isPSTNEnabled, the calling
+    /// policy's PSTN calling): the box says "Invite someone or dial a
+    /// number" and its suggestions start with the number what's typed
+    /// reads as (TASK-0347); otherwise Teams' box says "Type a name" and
+    /// lists people only.
+    property bool dialNumbers: false
+    readonly property string invitePlaceholder: dialNumbers ? qsTr("Invite someone or dial a number") : qsTr("Type a name", "calling:k1lrv3fdh")
     signal invite(string mri, string name)
     /// The meeting's link to share; Teams' Share invite shows with it.
     property string inviteUrl: ""
@@ -153,7 +160,10 @@ Rectangle {
         const isAttendee = p => (p.role || "").toLowerCase() === "attendee"
         const attendees = here.filter(isAttendee)
         const presenters = here.filter(p => !isAttendee(p))
-        const anyAttendees = meeting && people.some(isAttendee)
+        // (A group call keeps one list even with an attendee in it: a
+        // phone number rung in joins as one, and Teams still says
+        // "Currently in this call (3)", TASK-0347.)
+        const anyAttendees = meeting && !groupCall && people.some(isAttendee)
         const muteAll = canMuteAll && !display ? qsTr("Mute all") : ""
         if (anyAttendees) {
             if (presenters.length > 0) {
@@ -251,12 +261,13 @@ Rectangle {
             Keys.onReturnPressed: if (picker.shown) picker.choose(picker.options[picker.highlighted])
             Keys.onEscapePressed: field.text = ""
             Accessible.role: Accessible.EditableText
-            Accessible.name: root.canInvite ? qsTr("Invite someone or dial a number") : qsTr("Type a name")
+            Accessible.name: root.canInvite ? root.invitePlaceholder : qsTr("Type a name")
         }
         Text {
             visible: field.text.length === 0
             x: field.x; anchors.verticalCenter: parent.verticalCenter
-            text: root.canInvite ? qsTr("Invite someone or dial a number") : qsTr("Type a name")
+            textFormat: Text.PlainText
+            text: root.canInvite ? root.invitePlaceholder : qsTr("Type a name")
             font.family: theme.font; font.pixelSize: 14
             color: root.wideBox ? theme.textSecondary : theme.textTertiary
         }
@@ -321,9 +332,19 @@ Rectangle {
         property var results: []
         property int highlighted: 0
         readonly property string tag: "callinvite" + Math.floor(Math.random() * 1e9).toString(36)
+        /// The number what's typed reads as (TASK-0347): Teams' picker puts
+        /// it first for any text while you may dial numbers ("OST Test 2"
+        /// is +167883782), with Teams' External badge; picking it rings the
+        /// number into the call.
+        readonly property var numberRow: {
+            if (!root.canInvite || !root.dialNumbers || root.query.length === 0) return null
+            let n = null
+            try { n = JSON.parse(backend.pickerPhoneNumber(root.query)) } catch (e) {}
+            return n && n.mri ? { kind: "phone", mri: n.mri, name: n.display || "" } : null
+        }
         readonly property var options: {
             const taken = root.people.map(p => (p.id || "").toLowerCase()).concat([root.selfKey.toLowerCase()])
-            return results.filter(r => taken.indexOf((r.mri || "").toLowerCase()) < 0)
+            return (numberRow ? [numberRow] : []).concat(results).filter(r => taken.indexOf((r.mri || "").toLowerCase()) < 0)
         }
         /// The test harness types without the window focused.
         property bool forTest: false
@@ -370,23 +391,44 @@ Rectangle {
                 // Fluent's StrokeFocus2 around the highlighted one.
                 border.width: picker.highlighted === index && field.activeFocus ? 2 : 0
                 border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
-                Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: opt.modelData.name || ""; photoId: opt.modelData.mri || "" }
+                readonly property bool phone: opt.modelData.kind === "phone"
+                Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: opt.modelData.name || ""; photoId: opt.phone ? "" : (opt.modelData.mri || ""); phone: opt.phone }
                 Text {
+                    visible: !opt.phone
                     x: 60; y: 6; width: parent.width - 72; elide: Text.ElideRight
                     textFormat: Text.StyledText
                     text: root.boldedPrefix(opt.modelData.name || "", root.query)
                     font.family: theme.font; font.pixelSize: 14; color: theme.textStrong
                 }
                 Text {
+                    visible: !opt.phone
                     x: 60; y: 27; width: parent.width - 72; elide: Text.ElideRight
                     textFormat: Text.StyledText
                     text: root.boldedPrefix(opt.modelData.detail || "", root.query)
                     font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
                 }
+                // The number row (measured in Teams on the web as ost-test1,
+                // 2026-12-06): the phone picture, the number (14, #424242,
+                // 20 tall at 11.5, not in bold) and Teams' External badge
+                // 4 after it (24 tall at 9.5); no second line.
+                Text {
+                    id: numberText
+                    visible: opt.phone
+                    x: 60; y: 11.5; height: 20
+                    width: Math.min(implicitWidth, parent.width - x - 12 - numberBadge.width - 4)
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                    text: opt.modelData.name || ""
+                    font.family: theme.font; font.pixelSize: 14; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
+                }
+                ExternalBadge { id: numberBadge; visible: opt.phone; x: numberText.x + numberText.width + 4; y: 9.5 }
                 HoverHandler { id: optHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: picker.choose(opt.modelData) }
                 Accessible.role: Accessible.ListItem
-                Accessible.name: (opt.modelData.name || "") + ", " + (opt.modelData.detail || "")
+                // (Teams: "+1 805-697-1662 External unfamiliar".)
+                Accessible.name: opt.phone ? (opt.modelData.name || "") + " " + qsTr("External unfamiliar", "people:kgtydtx")
+                                           : (opt.modelData.name || "") + ", " + (opt.modelData.detail || "")
             }
         }
     }
@@ -394,6 +436,9 @@ Rectangle {
     // the suggestions.
     function typeForTest(t) { picker.forTest = true; field.forceActiveFocus(); field.text = t }
     function inviteOptionsForTest() { return picker.options.map(o => o.name) }
+    /// The suggestions with their ids ("phone 4:+18056971662 +1 805-697-1662").
+    function inviteRowsForTest() { return picker.options.map(o => (o.kind || "person") + " " + o.mri + " " + o.name) }
+    function placeholderForTest() { return root.invitePlaceholder }
     function pickForTest(i) { picker.choose(picker.options[i]) }
     function pickAllForTest() { const all = picker.options.slice(); all.forEach(o => root.invite(o.mri, o.name || "")); field.text = "" }
     /// The typed text in bold where the line starts with all of it (Teams:
@@ -528,7 +573,9 @@ Rectangle {
                 x: 32.7; y: 23; width: 10; height: 10; radius: 5
                 color: "transparent"; border.width: 2; border.color: theme.brand
             }
-            Avatar { visible: !p.suspected; x: 21.7 + indent; y: 8; size: 32; name: p.name || ""; photoId: p.id || ""; presence: p.presence || "" }
+            // (A phone number, `4:`, has Teams' phone picture, TASK-0347.)
+            Avatar { visible: !p.suspected; x: 21.7 + indent; y: 8; size: 32; name: p.name || ""; phone: (p.id || "").indexOf("4:") === 0
+                     photoId: phone ? "" : (p.id || ""); presence: p.presence || "" }
             GuestAvatar { visible: !!p.suspected; x: 21.7 + indent; y: 8; personId: p.id || "" }
             Column {
                 x: 65.7 + parent.indent; anchors.verticalCenter: parent.verticalCenter

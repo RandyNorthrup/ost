@@ -421,11 +421,31 @@ pub fn value_for(kind: &str, command: &str, args: &Value) -> Value {
             };
             json!({ "commandId": command, "parameters": parameters, "queryOptions": { "count": 25, "skip": skip } })
         }
+        // A bot's configuration (Teams' botConfig and submitBotConfig
+        // resolvers, Teams 26304): `{context: {theme}}`, then the page's
+        // answer as `data`.
+        "configFetch" => json!({ "context": { "theme": "default" } }),
+        "configSubmit" => {
+            json!({ "data": args.get("data").cloned().unwrap_or(Value::Null), "context": { "theme": "default" } })
+        }
         _ => json!({ "commandContext": "Compose" }),
     }
 }
 
-/// Ask the app's bot (fetchTask, submitAction, query or fetchCommands).
+/// The invoke's name for each kind: a bot's configuration is
+/// `config/fetch` and `config/submit`, a compose action
+/// `composeExtension/{kind}`.
+pub fn invoke_name(kind: &str) -> String {
+    match kind {
+        "configFetch" => "config/fetch".to_string(),
+        "configSubmit" => "config/submit".to_string(),
+        _ => format!("composeExtension/{kind}"),
+    }
+}
+
+/// Ask the app's bot (fetchTask, submitAction, query or fetchCommands), or
+/// for its configuration (configFetch, configSubmit: Teams' bot Settings,
+/// TASK-0436).
 pub async fn invoke(
     client: &TeamsClient,
     bot: &str,
@@ -443,7 +463,12 @@ pub async fn invoke(
     anyhow::ensure!(
         matches!(
             kind,
-            "fetchTask" | "submitAction" | "query" | "fetchCommands"
+            "fetchTask"
+                | "submitAction"
+                | "query"
+                | "fetchCommands"
+                | "configFetch"
+                | "configSubmit"
         ),
         "Not a compose action"
     );
@@ -453,7 +478,7 @@ pub async fn invoke(
     let display = client.display_name().unwrap_or_default();
     let endpoint = format!("{}/v1/agents/28:{}/invoke", client.chat_service_url(), bot);
     let body = invoke_body(
-        &format!("composeExtension/{kind}"),
+        &invoke_name(kind),
         app_id,
         value_for(kind, command, args),
         conversation,
@@ -639,6 +664,22 @@ mod tests {
             "t",
         );
         assert_eq!(b["conversation"]["id"], "19:x@thread.v2");
+    }
+
+    #[test]
+    fn a_bots_settings_ask_as_teams() {
+        // Teams 26304's botConfig / submitBotConfig resolvers (TASK-0436).
+        assert_eq!(invoke_name("configFetch"), "config/fetch");
+        assert_eq!(invoke_name("configSubmit"), "config/submit");
+        assert_eq!(invoke_name("fetchTask"), "composeExtension/fetchTask");
+        assert_eq!(
+            value_for("configFetch", "", &json!({})),
+            json!({"context":{"theme":"default"}})
+        );
+        assert_eq!(
+            value_for("configSubmit", "", &json!({"data": {"channel": "x"}})),
+            json!({"data":{"channel":"x"},"context":{"theme":"default"}})
+        );
     }
 }
 

@@ -30,6 +30,10 @@ Item {
     signal clipRetryRequestedFor(Item box)
     function dropClipFor(box) { clipDropRequestedFor(box) }
     function retryClipFor(box) { clipRetryRequestedFor(box) }
+    /// A reply box's bot menu picked Settings (TASK-0436): the
+    /// conversation opens the bot's configuration.
+    signal botSettingsRequested(var bot, string thread)
+    function openBotSettings(bot, thread) { botSettingsRequested(bot, thread) }
     /// The conversation's id (Share to Outlook), and whether it is your
     /// notes-to-self chat.
     property string chatId: backend.currentChatId

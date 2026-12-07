@@ -221,6 +221,54 @@ pub async fn user_id_by_mail(client: &TeamsClient, address: &str) -> Result<Stri
         .context("No such person in the directory")
 }
 
+/// The Teams user a phone number belongs to, if any (Teams' pstnAssignment
+/// resolver: `GET {mt}/beta/phone/numbers/{E.164}/teamsidentity`, asked
+/// as a number is picked in a call's People picker; Teams then rings that
+/// user, TASK-0347). None when the number is no one's (404 "Phone is not
+/// found", checked with ost-test1 2026-12-06).
+pub async fn phone_teams_identity(client: &TeamsClient, number: &str) -> Result<Option<String>> {
+    anyhow::ensure!(
+        number.strip_prefix('+').is_some_and(|d| !d.is_empty()
+            && d.len() <= 20
+            && d.bytes().all(|b| b.is_ascii_digit())),
+        "Not an E.164 number"
+    );
+    let mt = client.middle_tier_url().context("No middle-tier address")?;
+    let token = middle_tier_token().await?;
+    let resp = client
+        .http()
+        .get(format!("{mt}/beta/phone/numbers/{number}/teamsidentity"))
+        .bearer_auth(token)
+        .send()
+        .await
+        .context("Phone number lookup")?;
+    if resp.status() == reqwest::StatusCode::NOT_FOUND {
+        return Ok(None);
+    }
+    anyhow::ensure!(
+        resp.status().is_success(),
+        "Phone number lookup: HTTP {}",
+        resp.status().as_u16()
+    );
+    let v: serde_json::Value = resp.json().await.context("Phone number lookup")?;
+    Ok(teams_identity_mri(&v))
+}
+
+/// The person a teamsidentity answer names (`{mri, objectId}`): their
+/// MRI, or their object id as a work MRI.
+pub fn teams_identity_mri(v: &serde_json::Value) -> Option<String> {
+    if let Some(mri) = v["mri"]
+        .as_str()
+        .filter(|m| crate::identity::is_person_mri(m))
+    {
+        return Some(mri.to_string());
+    }
+    v["objectId"]
+        .as_str()
+        .filter(|o| !o.is_empty() && o.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'))
+        .map(|o| format!("8:orgid:{o}"))
+}
+
 /// The members a group chat's picture shows (Teams' chat list, measured on
 /// winpc 2026-11-15): the other people (not you, not bots), by display
 /// name, the first three.
@@ -498,6 +546,33 @@ fn cookie_pairs<'a>(set: impl Iterator<Item = &'a str>) -> String {
 #[cfg(test)]
 mod group_picture_tests {
     use super::*;
+
+    #[test]
+    fn a_numbers_teams_identity_is_its_users_mri() {
+        // Teams' pstnAssignment answer {id, objectId, mri} (TASK-0347).
+        assert_eq!(
+            teams_identity_mri(
+                &serde_json::json!({ "mri": "8:orgid:9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5", "objectId": "x" })
+            ),
+            Some("8:orgid:9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5".to_string())
+        );
+        assert_eq!(
+            teams_identity_mri(
+                &serde_json::json!({ "objectId": "9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5" })
+            ),
+            Some("8:orgid:9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5".to_string())
+        );
+        assert_eq!(
+            teams_identity_mri(&serde_json::json!({ "mri": "4:+1", "objectId": "../x" })),
+            None
+        );
+        assert_eq!(
+            teams_identity_mri(
+                &serde_json::json!({ "errorCode": "NotFound", "message": "Phone is not found" })
+            ),
+            None
+        );
+    }
 
     #[test]
     fn origin_of_the_middle_tier() {

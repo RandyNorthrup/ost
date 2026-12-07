@@ -7884,7 +7884,7 @@ QtObject {
                 ]
                 for (const l of "abcdefghijklmnopqrstuvwxyz") {
                     p.push(at("@" + l), () => {}, () => console.warn("MENTION", "@" + l, rows()))
-                    if (l === "a") p.push(() => console.warn("BOTS", JSON.stringify((c().teamBots.bots || []).map(b => [b.name, b.botId, b.state, (b.commands || []).length])),
+                    if (l === "a") p.push(() => console.warn("BOTS", JSON.stringify((c().teamBots.bots || []).map(b => [b.name, b.botId, b.state, (b.commands || []).length, !!b.configuration])),
                                                              "ecs", backend.ecsSetting("calling", "enableMultiModalAiHideBot"), backend.ecsSetting("calling", "multiModalAiBotId"),
                                                              backend.ecsSetting("messaging", "chatAgentCopilotBotIds"), backend.ecsSetting("extensibility", "enablePreconsentedBotAtMention")))
                 }
@@ -7897,6 +7897,17 @@ QtObject {
                     at("@forms"), () => {}, pickRow("bot: Forms"), type("Your"), type("q"), log("CMD", "forms-Yourq"),
                     at("@forms"), () => {}, pickRow("bot: Forms"), type("&nbsp;"), log("CMD", "forms-space"),
                     at("@surv"), () => {}, pickRow("bot: SurveyMonkey"), log("CMD", "surveymonkey"), picked("surveymonkey"),
+                    // TASK-0436: no bot in the test tenant has a
+                    // configuration, so a synthetic one (never asked: its
+                    // configuration has no fetchTask and no page) is added
+                    // to the team's bots; its menu ends with Teams'
+                    // Settings, kept whatever is typed, and picking it puts
+                    // nothing in the box (BOTCONFIG open ... none).
+                    () => { const tb = c().teamBots; c().teamBots = { thread: tb.thread, at: Date.now(), bots: (tb.bots || []).concat([{ appId: "ost-task-0436", botId: "ost-task-0436-bot",
+                            name: "OST Settings test bot", description: "A synthetic bot with a configuration", icon: "", state: "Installed",
+                            commands: [{ title: "help", description: "Tips" }], configuration: { fetchTask: false } }]) } },
+                    at("@ost settings"), () => {}, pickRow("bot: OST Settings test bot"), log("CMD", "configurable"),
+                    type("zz"), log("CMD", "configurable-zz"), pickRow("command: Settings"), picked("configurable-settings"),
                     () => { c().clearForTest(); conversation.posting = false; backend.selectChat("19:ef213c7c46cf4036b11608300e96fee4@thread.v2", "OST group test") },
                     () => {}, () => {}, () => {}
                 )

@@ -19,6 +19,14 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   (personal accounts, tenants). Locked settings show "Managed by your
   organization" with a lock; `ost-desktop --print-policy` shows the policy
   in force. See docs/security/hardening.md, "Admin policy" (TASK-0501).
+- Calls: a call's People pane dials numbers, as Teams does. When you may
+  call phone numbers, "Invite someone or dial a number" lists the number
+  your typing reads as first (letters become their keypad digits and your
+  dial plan applies), with the External badge; picking it rings that
+  number into the call, and a 1:1 call becomes a group call (TASK-0347).
+- Chat: a picked bot's command menu ends with Settings for a bot that has
+  a configuration, as in Teams; picking it opens the bot's configuration
+  page (TASK-0436).
 
 ### Security
 
@@ -218,12 +226,11 @@ its task.
   publishes them once an AUR account exists. The AUR has closed account
   registration, with no date to reopen. On Arch, use the AppImage or the
   tarball until then.
-- **Calls to phone numbers aren't proven** (TASK-0354, TASK-0347). Calls'
-  dial pad reaches Microsoft. The test account's phone number is still
+- **A 1:1 call to a phone number isn't proven** (TASK-0354). Calls' dial
+  pad reaches Microsoft, but the test account's phone number is still
   waiting on Microsoft's identity check, so Microsoft answers "No viable
-  path" and no call to a phone number has connected in testing. Dialing a
-  number into a call from its People pane isn't built yet; it waits on the
-  same number.
+  path" (rechecked 2026-12-06). Ringing a number into a call from its
+  People pane doesn't need that number and connects (TASK-0347).
 - **Recording with a personal account** (TASK-0390). **Record** always
   opens Plans and upgrades, even with a Microsoft 365 subscription. Seeing
   what Teams does for a subscriber needs a subscribed test account.

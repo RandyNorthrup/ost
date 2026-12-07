@@ -473,6 +473,141 @@ pub fn is_possible_number(input: &str) -> bool {
     (4..=14).contains(&national)
 }
 
+/// The number row Teams' call People picker ("Invite someone or dial a
+/// number") puts first for whatever is typed (TASK-0347): the `4:` id
+/// picking it rings and the text it shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PickerNumber {
+    pub mri: String,
+    pub display: String,
+}
+
+impl DialPlan {
+    /// What Teams' people picker makes of typed text as a phone number
+    /// (its PSTN source: the pstnUser resolver with the dial plan's
+    /// normalizer and libphonenumber, read in Teams 26304 and checked
+    /// against Teams on the web and Teams desktop 26334 as ost-test1,
+    /// 2026-12-06): letters become their keypad digits ("OST Test 2" is
+    /// +167883782); the dial plan normalizes the rest ("8056971662" is
+    /// +18056971662); the id is `4:` and that number, kept as typed when
+    /// it isn't one ("john.doe" is `4:5646.363`); the row shows it as
+    /// libphonenumber formats a North American number where a pattern
+    /// fits it ("+1 805-697-1662", "564-6363"), else as it is.
+    /// An extension ("x5", " ext 5", ";ext=5") is kept apart and isn't
+    /// normalized (`4:8056971662;ext=5`, "(805) 697-1662 ext. 5").
+    pub fn picker_number(&self, input: &str) -> PickerNumber {
+        let input = input.trim();
+        if let Some((phone, ext)) = split_extension(input) {
+            let number = remove_format_characters(&keypad_digits(phone));
+            return PickerNumber {
+                mri: format!("4:{number};ext={ext}"),
+                display: format!("{} ext. {ext}", self.picker_display(&number)),
+            };
+        }
+        let number = self.normalize(&keypad_digits(input)).number;
+        PickerNumber {
+            mri: format!("4:{number}"),
+            display: self.picker_display(&number),
+        }
+    }
+
+    /// How the picker shows `number` (libphonenumber's
+    /// formatInOriginalFormat with your dial plan's country as the
+    /// region): a North American number in the international format when
+    /// it has the country code, else nationally, only where a pattern fits
+    /// it; otherwise the number as it is.
+    fn picker_display(&self, number: &str) -> String {
+        if let Some(rest) = number.strip_prefix('+') {
+            if rest.is_empty() || !rest.bytes().all(|b| b.is_ascii_digit()) {
+                return number.to_string();
+            }
+            // (Another country's grouping needs libphonenumber's metadata,
+            // which OST doesn't carry: Teams shows "+44 20 7946 0000",
+            // OST "+442079460000"; the id is the same.)
+            return rest
+                .strip_prefix('1')
+                .and_then(|nanp| nanp_picker(nanp, true))
+                .unwrap_or_else(|| number.to_string());
+        }
+        // A national number: digits with libphonenumber's punctuation.
+        let digits: String = number.chars().filter(char::is_ascii_digit).collect();
+        let punctuation_only = number
+            .chars()
+            .all(|c| c.is_ascii_digit() || ".-~ ()/[]".contains(c));
+        if self.country_prefix == "1"
+            && punctuation_only
+            && number.starts_with(|c: char| c.is_ascii_digit())
+        {
+            return nanp_picker(&digits, false).unwrap_or_else(|| number.to_string());
+        }
+        number.to_string()
+    }
+}
+
+/// A North American number's picker text (libphonenumber's US patterns:
+/// ten digits "805-697-1662", seven "697-1662", each starting 2 to 9; the
+/// seven-digit one has no international form, so "+1 6971662"): with the
+/// country code (`intl`) or nationally ("(805) 697-1662"). None when no
+/// pattern fits.
+fn nanp_picker(national: &str, intl: bool) -> Option<String> {
+    if !national.bytes().all(|b| b.is_ascii_digit())
+        || !national.starts_with(['2', '3', '4', '5', '6', '7', '8', '9'])
+    {
+        return None;
+    }
+    match (national.len(), intl) {
+        (10, true) => Some(format!(
+            "+1 {}-{}-{}",
+            &national[..3],
+            &national[3..6],
+            &national[6..]
+        )),
+        (10, false) => Some(format!(
+            "({}) {}-{}",
+            &national[..3],
+            &national[3..6],
+            &national[6..]
+        )),
+        (7, true) => Some(format!("+1 {national}")),
+        (7, false) => Some(format!("{}-{}", &national[..3], &national[3..])),
+        _ => None,
+    }
+}
+
+/// Letters as their phone keypad digits (libphonenumber's
+/// convertAlphaCharactersInNumber, Teams' picker `getNumberString`):
+/// "OST" is 678; anything else stays.
+pub fn keypad_digits(s: &str) -> String {
+    s.chars()
+        .map(|c| match c.to_ascii_lowercase() {
+            'a' | 'b' | 'c' => '2',
+            'd' | 'e' | 'f' => '3',
+            'g' | 'h' | 'i' => '4',
+            'j' | 'k' | 'l' => '5',
+            'm' | 'n' | 'o' => '6',
+            'p' | 'q' | 'r' | 's' => '7',
+            't' | 'u' | 'v' => '8',
+            'w' | 'x' | 'y' | 'z' => '9',
+            _ => c,
+        })
+        .collect()
+}
+
+/// An extension at the end of typed text (libphonenumber's extension
+/// patterns: ";ext=5", "ext 5", "ext. 5", "extension 5", "x5", "#5"): the
+/// number before it and the extension's digits. None without one (a
+/// trailing "x" with no digits is a letter: "8056971662x" is
+/// +180569716629).
+pub fn split_extension(s: &str) -> Option<(&str, &str)> {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| {
+        regex::Regex::new(r"(?i)^(.*?\d.*?)[\s,]*(?:;ext=|ext(?:ension|n)?\.?|x|#)\s*(\d{1,7})$")
+            .expect("extension pattern")
+    });
+    let c = re.captures(s)?;
+    Some((c.get(1)?.as_str(), c.get(2)?.as_str()))
+}
+
 /// The "Call me" request: our participant (`from`, also the asserted
 /// identity) adding the phone `phone_mri` to the meeting.
 pub fn call_me_back_body(
@@ -728,6 +863,89 @@ mod tests {
         assert_eq!(p.phone_mri("+44 20 7946 0000"), "4:+442079460000");
         // Without a dial plan Teams takes any text.
         assert!(DialPlan::default().can_call("x"));
+    }
+
+    #[test]
+    fn the_people_pickers_number_row_is_teams() {
+        // Teams' call People picker as ost-test1 (Teams on the web and
+        // Teams desktop 26334, 2026-12-06): what was typed, the row's
+        // data-tid id and its text.
+        let p = us_plan();
+        let cases = [
+            ("8056971662", "4:+18056971662", "+1 805-697-1662"),
+            ("(805) 697-1662", "4:+18056971662", "+1 805-697-1662"),
+            ("805 697 1662", "4:+18056971662", "+1 805-697-1662"),
+            ("+1 (805) 697-1662", "4:+18056971662", "+1 805-697-1662"),
+            ("18056971662", "4:+18056971662", "+1 805-697-1662"),
+            ("2125551234", "4:+12125551234", "+1 212-555-1234"),
+            ("167883782", "4:+167883782", "+167883782"),
+            ("OST Test 2", "4:+167883782", "+167883782"),
+            ("ost test", "4:+16788378", "+1 6788378"),
+            ("ost", "4:+1678", "+1678"),
+            ("abc", "4:+1222", "+1222"),
+            ("805-OST-TEST", "4:+18056788378", "+1 805-678-8378"),
+            ("1-800-FLOWERS", "4:+18003569377", "+1 800-356-9377"),
+            ("123abc", "4:+123222", "+123222"),
+            ("6971662", "4:+16971662", "+1 6971662"),
+            ("697-1662", "4:+16971662", "+1 6971662"),
+            ("1234", "4:+1234", "+1234"),
+            ("12", "4:+12", "+12"),
+            ("1", "4:+11", "+11"),
+            ("a", "4:+12", "+12"),
+            ("x", "4:+19", "+19"),
+            ("0", "4:+10", "+10"),
+            ("00", "4:+100", "+100"),
+            ("8056971662x", "4:+180569716629", "+180569716629"),
+            ("+1805697166", "4:+1805697166", "+1805697166"),
+            ("011441234567", "4:+441234567", "+441234567"),
+            ("+999 123", "4:+999123", "+999123"),
+            ("john.doe", "4:5646.363", "564-6363"),
+            ("805.697.1662", "4:805.697.1662", "(805) 697-1662"),
+            ("a@b.com", "4:2@2.266", "2@2.266"),
+            ("*123#", "4:*123#", "*123#"),
+            ("#31#", "4:#31#", "#31#"),
+            ("*67 805 697 1662", "4:*678056971662", "*678056971662"),
+            (
+                "8056971662 ext 5",
+                "4:8056971662;ext=5",
+                "(805) 697-1662 ext. 5",
+            ),
+            (
+                "8056971662;ext=5",
+                "4:8056971662;ext=5",
+                "(805) 697-1662 ext. 5",
+            ),
+            (
+                "8056971662x5",
+                "4:8056971662;ext=5",
+                "(805) 697-1662 ext. 5",
+            ),
+            (".", "4:.", "."),
+            ("@@", "4:@@", "@@"),
+            ("+", "4:+", "+"),
+            ("++1", "4:++1", "++1"),
+            ("-", "4:", ""),
+        ];
+        for (typed, mri, shown) in cases {
+            assert_eq!(
+                p.picker_number(typed),
+                PickerNumber {
+                    mri: mri.into(),
+                    display: shown.into()
+                },
+                "{typed}"
+            );
+        }
+        // Another country's number has Teams' id; Teams groups it ("+44
+        // 20 7946 0000") with libphonenumber's metadata, which OST doesn't
+        // carry.
+        assert_eq!(
+            p.picker_number("011 44 20 7946 0000"),
+            PickerNumber {
+                mri: "4:+442079460000".into(),
+                display: "+442079460000".into()
+            }
+        );
     }
 
     #[test]

@@ -335,14 +335,16 @@ fn delta_on(json: &str, prefix: &str) -> Option<Vec<Participant>> {
                     roster_named: !s("/details/displayName").is_empty(),
                     // The test call's Echo bot is named in its profile
                     // ("Echo"), not always in the roster.
-                    name: Some(s("/details/displayName"))
-                        .filter(|n| !n.is_empty())
-                        .or_else(|| {
-                            mri.eq_ignore_ascii_case(super::signaling::ECHO_BOT_MRI)
-                                .then_some("Echo")
-                        })
-                        .unwrap_or_default()
-                        .to_string(),
+                    name: phone_roster_name(mri, s("/details/displayName")).unwrap_or_else(|| {
+                        Some(s("/details/displayName"))
+                            .filter(|n| !n.is_empty())
+                            .or_else(|| {
+                                mri.eq_ignore_ascii_case(super::signaling::ECHO_BOT_MRI)
+                                    .then_some("Echo")
+                            })
+                            .unwrap_or_default()
+                            .to_string()
+                    }),
                     role: [s("/meetingRole"), s("/advancedMeetingRole")]
                         .into_iter()
                         .find(|r| !r.is_empty())
@@ -930,8 +932,34 @@ pub fn presenter_background_url(url: &str) -> Option<String> {
         .then(|| u.to_string())
 }
 
+/// A phone number's name in the roster (a `4:` participant, such as one
+/// rung in from the People picker, TASK-0347): the number as Teams shows
+/// it ("+1 805-697-1662") when the roster names it by the number or not at
+/// all; None for anyone else, or a number the roster gives a real name.
+pub fn phone_roster_name(mri: &str, shown: &str) -> Option<String> {
+    let number = mri.strip_prefix("4:").filter(|n| !n.is_empty())?;
+    let digits = |s: &str| super::phone_audio::remove_format_characters(s).replace('+', "");
+    (shown.trim().is_empty() || digits(shown) == digits(number))
+        .then(|| super::phone_audio::phone_display(number))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_phone_number_is_named_as_teams_names_it() {
+        use super::phone_roster_name;
+        assert_eq!(
+            phone_roster_name("4:+18056971662", ""),
+            Some("+1 805-697-1662".to_string())
+        );
+        assert_eq!(
+            phone_roster_name("4:+18056971662", "+18056971662"),
+            Some("+1 805-697-1662".to_string())
+        );
+        assert_eq!(phone_roster_name("4:+18056971662", "Front desk"), None);
+        assert_eq!(phone_roster_name("8:orgid:a", ""), None);
+    }
+
     #[test]
     fn a_presenter_background_loads_only_from_teams_static_cdn() {
         use super::presenter_background_url as bg;
