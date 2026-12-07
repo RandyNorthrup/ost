@@ -7,6 +7,18 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ## [Unreleased]
 
+### Fixed
+
+- Calls: incoming call and meeting audio no longer crackles, stalls and
+  then sounds sped up on uneven networks such as Wi-Fi (issue #284). OST
+  now keeps an adaptive playout buffer, as Teams does: it starts with a
+  small cushion that grows when frames come late and shrinks again, fades
+  instead of cutting when audio runs out, and corrects extra delay or clock
+  drift by playing at most 1 % faster or slower (or by skipping silence)
+  instead of dropping 20 ms pieces of speech. Lost packets are concealed
+  with Opus' in-band FEC and loss concealment instead of being left out
+  (TASK-0587).
+
 ## [0.5.0] - 2026-12-07
 
 ### Added
