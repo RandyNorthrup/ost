@@ -201,13 +201,14 @@ or Flatpak repository yet; the attestation and the ML-DSA-87 signature are
 the signatures to check.
 Releases before 0.3.0 have checksums only.
 
-The AUR packages are updated from the same release files: `ost-bin` checks
-the AppImage against the SHA-256 recorded when the release was published,
-and `ost` builds the tagged source. The release workflow checks the
-release's `SHA256SUMS` against its build-provenance attestation, and the
-update script refuses an `ost-bin` checksum that differs from it. The `ost`
-package's source archive (GitHub's archive of the tag) isn't in
-`SHA256SUMS`, so its checksum is the one the update script downloaded.
+The AUR packages are updated from the same release files. `ost-bin` takes
+the AppImage, and `ost` builds from the release's own source archive,
+`ost-<version>-source.tar.gz`: a `git archive` of the tagged commit that
+the release workflow makes, lists in `SHA256SUMS` and attests like every
+other release file. The release workflow checks the release's
+`SHA256SUMS` against its build-provenance attestation, and the update
+script refuses either package when its checksum differs from
+`SHA256SUMS`.
 
 ## Build provenance (SLSA)
 
