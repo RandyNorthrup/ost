@@ -29,7 +29,7 @@ Window {
     width: 521; height: 248
     flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
     title: qsTr("Meeting compact view | %1").arg(call ? call.peer : "") + " | OST"
-    color: theme.hc("#FFFFFF", "#000000")
+    color: theme.surface
     // Where it was dragged: its distance from the work area's right and
     // bottom edges (Teams keeps the last position).
     property real rightGap: 6.67
@@ -65,7 +65,7 @@ Window {
 
     // Title bar (call-monitor-titlebar): drag to move.
     Rectangle {
-        width: parent.width; height: 32; color: theme.hc("#FFFFFF", "#000000")
+        width: parent.width; height: 32; color: cw.color
         // A layer surface moves by its margins: each move brings the point
         // you took it by back under the pointer. The pointer's positions
         // are relative to where the surface is, which changes only once the
@@ -169,7 +169,7 @@ Window {
             id: hcFill3
             x: 382.67; y: 4; width: 32; height: 32; radius: 4
             color: leaveHover.hovered ? theme.rowHover : "transparent"
-            FluentIcon { x: 6; y: 6; size: 20; name: "call-leave-filled"; color: theme.onFill(hcFill3, theme.hc("#B10E1C", "#FFFFFF")) }
+            FluentIcon { x: 6; y: 6; size: 20; name: "call-leave-filled"; color: theme.onFill(hcFill3, theme.nmcLeave) }
             HoverHandler { id: leaveHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: cw.call.leave() }
             Accessible.role: Accessible.Button
@@ -187,6 +187,7 @@ Window {
                 call: cw.call
                 person: modelData
                 compact: true
+                inCallMonitor: true
                 width: 170; height: 170
             }
         }

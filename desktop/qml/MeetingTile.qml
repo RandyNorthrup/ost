@@ -13,8 +13,9 @@ Item {
     readonly property bool self: !!person.self
     /// A bot in the call (Teams' isBot: the id starts with "28:").
     readonly property bool bot: !self && String(person.id || "").indexOf("28:") === 0
-    /// The compact view's tiles: name tags without the name, 4 px in.
+    /// Call Monitor and side gallery: name tags without the name, 4 px in.
     property bool compact: false
+    property bool inCallMonitor: false
     /// Your tile floating over the stage (two people): the name tag
     /// without your name, 8 px in.
     property bool overlay: false
@@ -54,10 +55,13 @@ Item {
         id: surface
         anchors { fill: parent; margins: 2 }
         radius: 6
-        color: theme.hc("#F5F5F5", "#000000")
+        color: {
+            const meetingTheme = theme
+            return mt.inCallMonitor ? meetingTheme.bubble : meetingTheme.hc("#F5F5F5", "#000000")
+        }
         border.width: 0.67; border.color: Qt.rgba(0, 0, 0, 0.1)
-        // Teams' camera-off background (#F5F5F5 under four radial
-        // gradients, each an ellipse to the farthest corner, CSS-style).
+        // Teams' camera-off background: four radial gradients, each an
+        // ellipse to the farthest corner, CSS-style.
         Canvas {
             id: backdrop
             anchors.fill: parent
@@ -203,7 +207,11 @@ Item {
             visible: mt.handAt >= 0
             anchors { left: parent.left; top: parent.top; margins: 10 }
             width: handRow.implicitWidth + 12; height: 28; radius: 14
-            color: theme.hc("white", "#000000"); border.color: theme.dividerSoft
+            color: {
+                const meetingTheme = theme
+                return mt.inCallMonitor ? meetingTheme.surface : meetingTheme.hc("white", "#000000")
+            }
+            border.color: theme.dividerSoft
             Row {
                 id: handRow
                 anchors.centerIn: parent; spacing: 4
