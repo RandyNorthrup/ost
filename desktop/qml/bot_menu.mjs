@@ -17,7 +17,7 @@ export function opens(bot, configEnabled) {
 /// _description: "Settings", "Reconfigure bot settings").
 export function rows(menu, query, configEnabled, texts) {
     if (!menu) return [];
-    const ql = String(query || "").replace(/ /g, " ").toLowerCase();
+    const ql = String(query || "").replace(/\u00a0/g, " ").toLowerCase();
     const out = (menu.commands || [])
         .filter(c => !ql || String(c.title).toLowerCase().startsWith(ql))
         .map(c => ({ kind: "command", name: c.title, mail: c.description || "" }));
