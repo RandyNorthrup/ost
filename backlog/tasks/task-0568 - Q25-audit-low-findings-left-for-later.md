@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude-q25'
 created_date: '2026-12-05T22:47:00Z'
-updated_date: '2026-12-07T02:46:00Z'
+updated_date: '2026-12-07T08:14:00Z'
 labels:
   - security
 dependencies: []
@@ -62,6 +62,10 @@ Low-severity findings from the Q25 pre-0.5.0 security re-audit that weren't fixe
 - [ ] #40 data: pictures are checked by their decoded bytes, not only the declared type, before Qt loads them (release candidate 1 #4, release candidate 3 H-5)
 - [ ] #41 The GIF cache doesn't evict another download's temporary file, and a profile's fun-media folder goes with its sign-out (release candidate 2 M-2/M-3)
 - [ ] #42 The remaining QML string edits of HTML (PersonalEventPage details, Theme.messageHtml and markTerms, visitor badges) work on text or parsed tags (release candidate 3 L-5)
+- [ ] #43 In a call's People picker, a typed name's person (not the number its letters spell) is highlighted first, unless Teams' own picker shows otherwise (diff pass #2)
+- [ ] #44 A dialed number rings only a work account (8:orgid) the lookup returns, never yourself or the 1:1 peer, and the picker or chat shows who it resolved to as Teams does (diff pass #3)
+- [ ] #45 A 4: id is a number's characters only (+, digits, * and #, an optional ;ext=digits, a length cap) wherever one is built or accepted (diff pass #4)
+- [ ] #46 A bot's Settings is offered only for bots installed in the team or chat, as Teams (diff pass #5)
 <!-- AC:END -->
 
 ## Implementation Notes
