@@ -3,6 +3,7 @@ import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import com.ost.desktop
 import "mention_query.mjs" as MentionQuery
+import "bot_menu.mjs" as BotMenu
 
 // Teams' simplified compose (266342), measured on winpc. The same box is the
 // chat's compose and the in-place editor of a message (Teams edits in place
@@ -321,7 +322,7 @@ Item {
                                          && (b.state !== "PreConsented" || !root.teamMention || root.mayInstallApps)
                                          && (root.teamMention || !isCopilot(b) || (!noCopilot && excluded.indexOf(b.appId) < 0)))
             .map(b => ({ kind: "bot", mri: "28:" + b.botId, appId: b.appId, name: b.name, mail: b.description || "", icon: b.icon || "", commands: b.commands || [],
-                         copilot: isCopilot(b) }))
+                         configuration: b.configuration || null, copilot: isCopilot(b) }))
     }
     /// An ECS setting as a list of strings (a string setting is a list of
     /// one), or Teams' own default when ECS has none.
@@ -332,16 +333,22 @@ Item {
     }
     // A picked bot's command menu (Teams' bot input menu, TASK-0427): the
     // bot, where the text after its mention starts and its commands; the
-    // menu lists the commands that start with what is typed there.
+    // menu lists the commands that start with what is typed there, then
+    // Teams' Settings for a bot with a configuration (TASK-0436,
+    // bot_menu.mjs).
     property var botMenu: null
     property string botQuery: ""
+    /// ECS extensibility enableBotConfiguration (on in Teams' defaults).
+    readonly property bool botConfigEnabled: backend.ecsSetting("extensibility", "enableBotConfiguration") !== "false"
     function botCommandRows(q) {
-        const m = root.botMenu
-        if (!m) return []
-        const ql = String(q || "").replace(/\u00a0/g, " ").toLowerCase()
-        return m.commands.filter(c => !ql || String(c.title).toLowerCase().startsWith(ql))
-            .map(c => ({ kind: "command", name: c.title, mail: c.description || "" }))
+        return BotMenu.rows(root.botMenu, q, root.botConfigEnabled,
+                            { title: qsTr("Settings", "extensibility:k4noj3qpk"), description: qsTr("Reconfigure bot settings", "extensibility:k6lhex6n4") })
     }
+    /// Settings was picked in a bot's command menu: Teams opens the bot's
+    /// configuration (launchBotConfig, ReConfig). `bot` is the menu's bot
+    /// ({mri, appId, name, icon, configuration}); `thread` the
+    /// conversation Teams asks the bot about (the team in a channel).
+    signal botSettingsRequested(var bot, string thread)
     Connections {
         target: root.mentionRoster || root.mentionChat ? backend : null
         function onEventsReply(id, json) {
@@ -3343,6 +3350,16 @@ Item {
     /// "…</readonly></p>" for a message ending in a mention).
     readonly property string afterPick: "&#x2060;"
     function insertMention(person) {
+        if (person.kind === "command" && person.settings) {
+            // Teams' Settings (TASK-0436): nothing goes in the box (the
+            // unified menu's TRIGGER_BROWSER_HANDLER); the bot's
+            // configuration opens.
+            const bot = root.botMenu
+            root.botMenu = null
+            mentionPicker.close()
+            if (bot) root.botSettingsRequested(bot, root.botThread)
+            return
+        }
         if (person.kind === "command") {
             // A bot's command: " <title> " at the caret, after what was
             // typed (Teams' bot input menu: `${title} ` with a space before
@@ -3426,8 +3443,9 @@ Item {
         input.cursorPosition = at + words.join(" ").length + 1
         mentionPicker.close()
         input.forceActiveFocus()
-        if (bot && (person.commands || []).length) {
-            root.botMenu = { mri: person.mri, appId: person.appId, at: input.cursorPosition, commands: person.commands,
+        if (bot && BotMenu.opens(person, root.botConfigEnabled)) {
+            root.botMenu = { mri: person.mri, appId: person.appId, at: input.cursorPosition, commands: person.commands || [],
+                             name: person.name || "", icon: person.icon || "", configuration: person.configuration || null,
                              joiners: (input.getText(0, input.cursorPosition).match(/\u2060/g) || []).length }
             root.checkMention()
         }

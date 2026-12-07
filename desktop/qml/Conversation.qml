@@ -4,6 +4,7 @@ import QtQuick.Dialogs
 import "hover_bar.js" as HoverPlace
 import "request_ids.mjs" as RequestIds
 import "html_attr.mjs" as HtmlAttr
+import "bot_menu.mjs" as BotMenu
 
 // The open chat: header with tabs and actions, message list, compose box.
 Rectangle {
@@ -1253,6 +1254,7 @@ Rectangle {
         isGroup: root.isGroup; isChannel: root.isChannel
         teamId: root.teamId; teamName: root.teamName; chatName: root.chatName; isSelfChat: root.isSelf
         defaultBox: compose
+        onBotSettingsRequested: (bot, thread) => root.openBotSettings(bot, thread)
         onQuoteRequested: m => root.replyWithQuote(m)
         onReactRequested: (id, key, on) => root.react(id, key, on)
         onDeleteRequested: id => root.deleteMessage(id)
@@ -4780,7 +4782,58 @@ Rectangle {
         target: backend
         function onComposeAppReply(id, json) {
             if (RequestIds.isAnswerTo(id, root.appReqId)) { root.appReqId = ""; root.appAnswer(json) }
+            else if (RequestIds.isAnswerTo(id, root.botConfigReq)) { root.botConfigReq = ""; root.botConfigAnswer(json) }
         }
+    }
+    // A bot's Settings (TASK-0436), Teams' launchBotConfig with ReConfig
+    // (627711, Teams 26304): a task module with the bot's configuration
+    // page, asked from the bot (`config/fetch` to 28:{bot}, about the team
+    // in a channel or the chat) when its configuration says fetchTask,
+    // else the configuration's own page; what the page submits goes back
+    // as `config/submit`, whose answer may be another page or a message.
+    property var botConfig: null
+    property string botConfigReq: ""
+    property var botConfigDialog: null
+    function openBotSettings(bot, thread) {
+        const how = BotMenu.launch(bot ? bot.configuration : null)
+        console.info("BOTCONFIG open", bot ? bot.name : "", how ? how.kind : "none")
+        if (!how || !thread) return
+        root.botConfig = { bot: String(bot.mri || "").replace(/^28:/, ""), appId: String(bot.appId || ""), name: String(bot.name || ""),
+                           icon: String(bot.icon || ""), thread: thread, chat: root.chatId }
+        if (how.kind === "fetch") root.askBotConfig("configFetch", {})
+        else root.openBotConfigPage(how.taskInfo)
+    }
+    function askBotConfig(kind, args) {
+        const b = root.botConfig
+        if (!b) return
+        root.botConfigReq = root.appReqSeed + "config" + (++root.appReqSeq)
+        backend.composeAppRequest("invoke", root.botConfigReq, JSON.stringify({ bot: b.bot, appId: b.appId, kind: kind, command: "", args: args, conversation: b.thread }))
+    }
+    function botConfigAnswer(json) {
+        let r = {}
+        try { r = JSON.parse(json) } catch (e) {}
+        const b = root.botConfig
+        // (The chat changed meanwhile: dropped.)
+        if (!b || b.chat !== root.chatId) return
+        const a = BotMenu.answer(r)
+        console.info("BOTCONFIG answer", a.kind)
+        if (a.kind === "page") root.openBotConfigPage(a.taskInfo)
+        else if (a.kind === "message") root.toastRequested({ text: a.text })
+        else if (a.kind === "error") root.toastRequested({ text: qsTr("Unable to reach app. Please try again.") })
+    }
+    function openBotConfigPage(info) {
+        const b = root.botConfig
+        const c = Qt.createComponent("TaskModuleDialog.qml")
+        if (!b || c.status !== Component.Ready) { console.warn("bot config", c.errorString()); return }
+        const d = c.createObject(root, { appId: b.appId, appName: b.name, appIcon: b.icon, taskInfo: info, hostThread: root.chatId })
+        d.finished.connect((callId, error, result) => {
+            console.info("BOTCONFIG page closed", error ? String(error) : "submitted")
+            if (!error && result !== undefined && result !== null) root.askBotConfig("configSubmit", { data: result })
+            if (root.botConfigDialog === d) root.botConfigDialog = null
+            Qt.callLater(() => d.destroy())
+        })
+        root.botConfigDialog = d
+        d.open()
     }
     function openAppTask(app, cmd, info) {
         const c = Qt.createComponent("TaskModuleDialog.qml")
@@ -6598,6 +6651,7 @@ Rectangle {
         canShareContact: !root.teamsFreeMember
         externalChat: !root.personal && root.externalChat
         onAddAgentRequested: root.openAgentStore(root.chatId, root.isChannel)
+        onBotSettingsRequested: (bot, thread) => root.openBotSettings(bot, thread)
         // A team is mentioned by its thread id, its General channel's.
         teamMention: {
             const t = atTeam

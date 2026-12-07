@@ -1990,7 +1990,13 @@ fn group_chat_body(members: &[String], topic: &str) -> Result<serde_json::Value>
     let members: Vec<_> = members
         .iter()
         .map(|m| m.trim().to_ascii_lowercase())
-        .filter(|m| crate::identity::is_person_mri(m) && seen.insert(m.clone()))
+        // People, and phone numbers (`4:`): the chat Teams makes when a
+        // number is invited into a 1:1 call has the number in it
+        // (TASK-0347).
+        .filter(|m| {
+            (crate::identity::is_person_mri(m) || (m.len() > 2 && m.starts_with("4:")))
+                && seen.insert(m.clone())
+        })
         .map(|m| serde_json::json!({ "id": m, "role": "Admin" }))
         .collect();
     if members.len() < 2 {
@@ -2058,6 +2064,25 @@ mod group_chat_tests {
         assert_eq!(b["members"][1]["id"], "8:orgid:bbbb");
         assert_eq!(b["properties"]["topic"], "Team");
         assert_eq!(b["properties"]["threadType"], "chat");
+        // A number invited into a 1:1 call is a member of its group chat.
+        let call = group_chat_body(
+            &[
+                me.clone(),
+                "8:orgid:bbbb".into(),
+                "4:+18056971662".into(),
+                "4:".into(),
+            ],
+            "",
+        )
+        .unwrap();
+        assert_eq!(
+            call["members"],
+            serde_json::json!([
+                { "id": "8:orgid:aaaa", "role": "Admin" },
+                { "id": "8:orgid:bbbb", "role": "Admin" },
+                { "id": "4:+18056971662", "role": "Admin" }
+            ])
+        );
     }
 
     #[test]

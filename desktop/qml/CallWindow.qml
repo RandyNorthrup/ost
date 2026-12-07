@@ -1168,6 +1168,15 @@ Window {
     /// Teams' roster people picker: ring someone into a 1:1 or group call.
     signal invitePerson(string mri, string name)
     readonly property bool canInvite: state === "connected" && !testCall && !voicemail && !attendantTest && !roomMode && !pstnCall && (!meeting || groupCall)
+    /// You may call phone numbers (the calling policy's PSTN calling,
+    /// Teams' isPSTNEnabled): the People picker dials numbers too, with
+    /// your dial plan read first (TASK-0347).
+    readonly property bool dialNumbers: {
+        let s = {}
+        try { s = JSON.parse(backend.settingsJson || "{}") } catch (e) {}
+        return ((s.mt || {}).callingPolicy || {}).pstn === true
+    }
+    onCanInviteChanged: if (canInvite && dialNumbers) backend.prepareDialPad()
     // Teams' New meeting controls (Settings ▸ General ▸ Meeting, a Teams
     // Labs feature kept on this device): its InlineCentered layout. Read
     // again whenever the window is activated, so turning it on or off in
@@ -4108,6 +4117,7 @@ Window {
             meeting: win.meeting
             groupCall: win.groupCall
             canInvite: win.canInvite
+            dialNumbers: win.dialNumbers
             onInvite: (mri, name) => win.invitePerson(mri, name)
             managed: !!win.liveEvent.managed
             onClosed: win.side = ""
@@ -6023,6 +6033,8 @@ Window {
     // --invite-test: the People pane's people picker.
     function inviteTypeForTest(t) { side = "people"; peoplePane.typeForTest(t) }
     function inviteOptionsForTest() { return peoplePane.inviteOptionsForTest() }
+    function inviteRowsForTest() { return peoplePane.inviteRowsForTest() }
+    function invitePlaceholderForTest() { return peoplePane.placeholderForTest() }
     function invitePickForTest(i) { peoplePane.pickForTest(i) }
     function invitePickAllForTest() { peoplePane.pickAllForTest() }
     function consultByCallForTest(oid, name) { consultByCall(oid, name) }

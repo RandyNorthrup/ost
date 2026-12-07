@@ -100,7 +100,9 @@ Item {
             // 200 (a whole-stage tile, measured on winpc 2026-11-10).
             size: Math.min(200, Math.round(parent.height * 0.4975))
             name: mt.person.name || ""
-            photoId: mt.self ? "me" : (mt.person.id || "")
+            // A phone number (`4:`): Teams' phone picture (TASK-0347).
+            phone: !mt.self && (mt.person.id || "").indexOf("4:") === 0
+            photoId: mt.self ? "me" : phone ? "" : (mt.person.id || "")
             visible: !video.visible && !mt.bot
         }
         Text {

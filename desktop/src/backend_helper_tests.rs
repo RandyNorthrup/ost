@@ -110,6 +110,47 @@ fn notification_prefs_follow_synced_and_device_settings() {
     assert_eq!(p.seconds, 5);
 }
 
+/// A call's invitee from the People picker (TASK-0347): a person by object
+/// id, a number (`4:`) as itself; Teams asks only an E.164 number's Teams
+/// identity.
+#[test]
+fn a_number_invited_into_a_call_is_a_chat_target_as_teams() {
+    assert_eq!(
+        invitee_target("8:orgid:9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5"),
+        Some(json!({ "kind": "person", "oid": "9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5" }))
+    );
+    assert_eq!(
+        invitee_target("4:+18056971662"),
+        Some(json!({ "kind": "phone", "mri": "4:+18056971662" }))
+    );
+    assert_eq!(invitee_target("4:"), None);
+    assert_eq!(invitee_target("28:bot"), None);
+    assert!(is_phone_invitee("4:8056971662;ext=5"));
+    assert!(!is_phone_invitee("8:orgid:x"));
+    assert!(is_e164("+18056971662"));
+    assert!(!is_e164("8056971662;ext=5"));
+    assert!(!is_e164("+"));
+    assert!(!is_e164("5646.363"));
+}
+
+/// A 1:1 call placed from its chat has no peer id: the invitation's chat
+/// is found with the chat's other person.
+#[test]
+fn a_one_to_one_calls_peer_comes_from_its_chat_when_it_has_no_id() {
+    let me = "4287e791-1b98-4963-8b94-281c50472683";
+    let chat = "19:4287e791-1b98-4963-8b94-281c50472683_9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5@unq.gbl.spaces";
+    assert_eq!(
+        one_to_one_peer("", &["", chat], me),
+        "8:orgid:9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5"
+    );
+    assert_eq!(
+        one_to_one_peer("8:orgid:x", &[chat], me),
+        "8:orgid:x",
+        "a known peer stays"
+    );
+    assert_eq!(one_to_one_peer("", &["", "19:g@thread.v2"], me), "");
+}
+
 /// Only group chats (`@thread.v2`) of the chat list, in order.
 #[test]
 fn group_chat_ids_are_the_thread_v2_chats() {

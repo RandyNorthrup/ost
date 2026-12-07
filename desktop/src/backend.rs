@@ -2561,6 +2561,10 @@ pub mod qobject {
         /// Read your dial plan for the Calls app's dial pad.
         #[qinvokable]
         fn prepare_dial_pad(self: Pin<&mut Backend>);
+        /// The number row a call's People picker shows first for typed text
+        /// (TASK-0347): `{mri, display}` with your dial plan.
+        #[qinvokable]
+        fn picker_phone_number(self: &Backend, text: &QString) -> QString;
 
         /// Send a dial-pad key (0-9, *, #) as a tone in the call.
         #[qinvokable]
@@ -8474,6 +8478,44 @@ fn spawn_call_stats_logger(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
     });
 }
 
+/// Whether a call invitee is a phone number (`4:` and something): the
+/// People picker's number row (TASK-0347).
+fn is_phone_invitee(mri: &str) -> bool {
+    mri.len() > 2 && mri.starts_with("4:")
+}
+
+/// Whether `number` is an E.164 number ("+" and digits), the form Teams
+/// asks the number's Teams identity for.
+fn is_e164(number: &str) -> bool {
+    number
+        .strip_prefix('+')
+        .is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// The other person of a 1:1 call someone is invited into: its peer id,
+/// else the other person of its 1:1 chat (`threads`: the placed call's
+/// chat, then the window's; a 1:1 call placed from a chat leaves no peer
+/// id behind, live 2026-12-06). Empty when neither says.
+fn one_to_one_peer(peer: &str, threads: &[&str], my_oid: &str) -> String {
+    if !peer.is_empty() {
+        return peer.to_string();
+    }
+    threads
+        .iter()
+        .find_map(|t| teams_cli::calling::outgoing::callee_mri_for_chat(t, my_oid))
+        .unwrap_or_default()
+}
+
+/// A call participant as a target for [`picked_conversation`]: a person
+/// in the organization by object id, a phone number as itself; None for
+/// anyone else.
+fn invitee_target(mri: &str) -> Option<serde_json::Value> {
+    if let Some(oid) = teams_cli::identity::work_object_id(mri) {
+        return Some(json!({ "kind": "person", "oid": oid }));
+    }
+    is_phone_invitee(mri).then(|| json!({ "kind": "phone", "mri": mri }))
+}
+
 /// Call health's samples of the call in progress.
 /// The conversation the Forward and Share pickers' choices go to: a picked
 /// chat or channel; one person's 1:1; several people's group chat (an
@@ -8492,13 +8534,20 @@ async fn picked_conversation(
         .filter(|t| t["kind"] == "person")
         .filter_map(|t| t["oid"].as_str().map(str::to_string))
         .collect();
+    // Phone numbers (`4:…`, a call's invitee, TASK-0347) are members as
+    // they are.
+    let phones: Vec<String> = targets
+        .iter()
+        .filter(|t| t["kind"] == "phone")
+        .filter_map(|t| t["mri"].as_str().map(str::to_string))
+        .collect();
     if let Some(c) = chats.first() {
         return Ok(c["id"].as_str().unwrap_or_default().to_string());
     }
-    if people.is_empty() {
+    if people.is_empty() && phones.is_empty() {
         anyhow::bail!("Nobody to send to");
     }
-    if people.len() == 1 {
+    if people.len() == 1 && phones.is_empty() {
         return api::ensure_one_on_one_chat(
             client,
             &me,
@@ -8509,6 +8558,7 @@ async fn picked_conversation(
     let mut want: Vec<String> = people
         .iter()
         .map(|o| teams_cli::identity::user_mri(o))
+        .chain(phones)
         .chain(std::iter::once(me))
         .map(|m| m.to_ascii_lowercase())
         .collect();

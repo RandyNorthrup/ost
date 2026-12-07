@@ -188,7 +188,7 @@ Source: https://support.microsoft.com/en-us/teams/meetings/multitask-during-a-mi
 - [ ] Needs the organizer to have an Audio Conferencing or PSTN licence. Not supported in events, webinars or town halls.
 
 ### Add people to a call
-- [ ] People > **Invite someone or dial a number**: add a Teams user or a phone number, which turns the call into a group call.
+- [x] People > **Invite someone or dial a number**: add a Teams user (TASK-0345) or a phone number (TASK-0347: the number row first, live with a test number 2026-12-06), which turns the call into a group call.
 - [ ] Not possible on E2EE calls.
 
 ### Lock call (delegator)
