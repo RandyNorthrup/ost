@@ -163,7 +163,16 @@ jobs:
         with:
           persist-credentials: false
       - run: node --version
+      # install-user.sh's menu entry is checked with desktop-file-validate
+      # and GIO's app list (desktop/tests/install_user.test.mjs).
+      - name: Install desktop-file-utils and GIO's Python bindings
+        run: |
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+            desktop-file-utils python3-gi gir1.2-glib-2.0
       - run: node --test desktop/tests/*.test.mjs
+        env:
+          OST_REQUIRE_DESKTOP_TOOLS: "1"
       # docs/desktop.md's apt line is what a contributor builds with: it
       # must name every package debian/control's Build-Depends does.
       - name: docs/desktop.md lists debian/control's build dependencies
