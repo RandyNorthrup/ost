@@ -698,7 +698,9 @@ Item {
                     kind: "emoji", id: id, title: backend.emoticonName(id), unicode: backend.emoticonUnicode(id) })
             }
             onAddCustomEmoji: customEmojiAddNow().start()
-            onPickedGif: g => root.insertPicked({ src: g.preview, kind: "gif", url: g.url, width: g.width, height: g.height, title: g.title })
+            // (The box shows the preview the picker already cached: rich
+            // text fetches nothing from Giphy itself; TASK-0583.)
+            onPickedGif: g => root.insertPicked({ src: backend.funImage(g.preview || "") || g.preview, kind: "gif", url: g.url, width: g.width, height: g.height, title: g.title })
             onPickedSticker: st => root.insertPicked({ src: st.preview, kind: "sticker", url: st.url, title: st.title })
             onPickedCaptioned: m => root.insertPicked(m)
             onCustomize: customizeReactionsNow().open()

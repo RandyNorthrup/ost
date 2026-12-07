@@ -545,6 +545,8 @@ fn main() {
         .file("src/clip_mask.rs")
         .file("src/camera_feed.rs")
         .qt_module("Quick")
+        // The QML engine's guarded network access (src/netguard.cpp).
+        .qt_module("Network")
         .qt_module("QuickControls2")
         .qt_module("Multimedia")
         .qrc_resources(resources)
@@ -564,6 +566,7 @@ fn main() {
             }
             cc.file("src/webengine.cpp");
             cc.file("src/native.cpp");
+            cc.file("src/netguard.cpp");
             cc.file("src/i18n.cpp");
             cc.file("src/richtext.cpp");
             cc.file("src/clipframes.cpp");
@@ -579,6 +582,7 @@ fn main() {
     };
     println!("cargo::rerun-if-changed=src/webengine.cpp");
     println!("cargo::rerun-if-changed=src/native.cpp");
+    println!("cargo::rerun-if-changed=src/netguard.cpp");
     println!("cargo::rerun-if-changed=src/i18n.cpp");
     println!("cargo::rerun-if-changed=src/richtext.cpp");
     println!("cargo::rerun-if-changed=src/clipframes.cpp");
