@@ -283,6 +283,12 @@ jobs:
       # software renderer, as headless runners have no GPU.
       - name: Video tiles draw their frames (offscreen)
         run: QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 120 target/debug/ost-desktop --video-item-test="$RUNNER_TEMP/video-item-test"
+      # Rich text naming a local server, a host off the allowlist and files
+      # outside OST's cache (an <img>, a CSS background-image, a table
+      # background, Markdown, XMLHttpRequest): nothing reaches the server
+      # and only the cache's picture shows (desktop/src/netguard.cpp).
+      - name: QML and rich text fetch only what the guards allow (offscreen)
+        run: XDG_CACHE_HOME="$RUNNER_TEMP/net-guard-cache" QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 120 target/debug/ost-desktop --net-guard-test="$RUNNER_TEMP/net-guard-test"
       - name: teams-cli --version names Cargo.toml's version
         run: |
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)

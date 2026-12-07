@@ -26,6 +26,8 @@ mod link_gate;
 mod lock_watch;
 mod loopback_ws;
 mod mem_trim;
+#[cfg(feature = "test-harness")]
+mod net_guard_test;
 mod notify_bus;
 mod open_timing;
 mod presence_watch;
@@ -74,8 +76,101 @@ unsafe extern "C" {
     fn ost_install_crash_trace(engine: *mut core::ffi::c_void);
     /// FluentIcon's pictures, "image://fluent/…" (src/native.cpp).
     fn ost_add_icon_provider(engine: *mut core::ffi::c_void);
+    /// The QML engine's network allowlist and rich text's file guard,
+    /// with OST's own folders (newline-separated; src/netguard.cpp).
+    fn ost_install_net_guard(engine: *mut core::ffi::c_void, roots: *const core::ffi::c_char);
+    /// The network allowlist's verdict on a URL: 1 allowed, 0 refused, -1
+    /// not a network address (src/netguard.cpp; for tests).
+    #[cfg_attr(not(test), allow(dead_code))]
+    fn ost_net_allowed(url: *const core::ffi::c_char) -> core::ffi::c_int;
     /// Qt's and QML's messages to [`ost_qt_message`] (src/native.cpp).
     fn ost_install_qt_message_handler();
+}
+
+/// The folders rich text may show local pictures from: OST's cache (cached
+/// pictures, emoticons, pasted pictures) and its runtime folder (stock
+/// images), and in development the checkout's assets next to OST_QML_DIR.
+fn net_guard_roots() -> std::ffi::CString {
+    let mut roots = vec![backend::cache_base()];
+    roots.extend(teams_cli::private_fs::runtime_dir());
+    #[cfg(feature = "test-harness")]
+    if let Some(dir) = std::env::var_os("OST_QML_DIR").filter(|d| !d.is_empty()) {
+        roots.push(std::path::PathBuf::from(dir).join("..").join("assets"));
+    }
+    let joined = roots
+        .iter()
+        .filter_map(|p| p.to_str())
+        .filter(|p| !p.contains('\n'))
+        .collect::<Vec<_>>()
+        .join("\n");
+    std::ffi::CString::new(joined).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod net_guard_tests {
+    fn verdict(url: &str) -> i32 {
+        let c = std::ffi::CString::new(url).unwrap();
+        // SAFETY: a NUL-terminated string alive for the call; the C++ only
+        // parses it.
+        unsafe { super::ost_net_allowed(c.as_ptr()) }
+    }
+
+    /// The QML engine reaches only Microsoft's static hosts, by exact
+    /// name, over https (TASK-0583).
+    #[test]
+    fn the_engine_reaches_only_the_static_hosts() {
+        for u in [
+            "https://statics.teams.cdn.office.net/evergreen-assets/a.png",
+            "https://teams.public.onecdn.static.microsoft/evergreen-assets/b.svg",
+            "https://TFLTEAMS.public.onecdn.static.microsoft/c.webp",
+            "https://res.public.onecdn.static.microsoft/files/d.png",
+            "https://res.cdn.office.net/teamsappdata/e.png",
+            "https://res-1.cdn.office.net/assets/fluentui-react-icons/2.0.226/Add/Add.json",
+            "https://statics.teams.cdn.office.net:443/f.png",
+        ] {
+            assert_eq!(verdict(u), 1, "{u}");
+        }
+        for u in [
+            // plain http, another port, credentials
+            "http://statics.teams.cdn.office.net/a.png",
+            "https://statics.teams.cdn.office.net:8443/a.png",
+            "https://user:pw@statics.teams.cdn.office.net/a.png",
+            // not on the list, or only made to look like it
+            "https://evil.example/a.png",
+            "https://statics.teams.cdn.office.net.evil.example/a.png",
+            "https://evil.statics.teams.cdn.office.net/a.png",
+            "https://media0.giphy.com/media/a/giphy.gif",
+            "https://teams.microsoft.com/a.png",
+            // loopback, private, link-local and other addresses
+            "https://127.0.0.1/a.png",
+            "https://127.1/a.png",
+            "https://2130706433/a.png",
+            "https://localhost/a.png",
+            "https://a.localhost/a.png",
+            "https://10.0.0.1/a.png",
+            "https://172.16.5.4/a.png",
+            "https://192.168.1.1/a.png",
+            "https://169.254.169.254/latest/meta-data",
+            "https://100.64.0.1/a.png",
+            "https://0.0.0.0/a.png",
+            "https://[::1]/a.png",
+            "https://[fe80::1]/a.png",
+            "https://[fd00::1]/a.png",
+            "https://[::ffff:127.0.0.1]/a.png",
+            "https://13.107.6.171/a.png",
+            "https:///a.png",
+        ] {
+            assert_eq!(verdict(u), 0, "{u}");
+        }
+        for u in [
+            "file:///home/u/.cache/ost/a.png",
+            "qrc:/qt/qml/com/ost/desktop/assets/a.svg",
+            "image://fluent/chat",
+            "data:image/png;base64,iVBORw0K",
+        ] {
+            assert_eq!(verdict(u), -1, "{u}");
+        }
+    }
 }
 
 /// Where Qt's and QML's own messages go (console.log/warn in QML, Qt's
@@ -647,10 +742,9 @@ fn main() {
     backend::install_app_language();
     // The chat list's requests start now, while the window is made (not
     // for a room, or the video tiles' test, which signs nothing in).
-    if !args
-        .iter()
-        .any(|a| a == "--room" || a.starts_with("--video-item-"))
-    {
+    if !args.iter().any(|a| {
+        a == "--room" || a.starts_with("--video-item-") || a.starts_with("--net-guard-test")
+    }) {
         backend::prefetch_overview();
     }
     // OST_QML_DEBUG=1 (development, test-harness builds only): QML
@@ -662,6 +756,8 @@ fn main() {
     }
     #[cfg(feature = "test-harness")]
     let video_test = video_item_test::start(&args);
+    #[cfg(feature = "test-harness")]
+    let guard_test = net_guard_test::start(&args);
     let mut engine = QQmlApplicationEngine::new();
     if let Some(mut engine) = engine.as_mut() {
         // OST_QML_DIR (development, test-harness builds only): QML from a
@@ -685,6 +781,21 @@ fn main() {
                 )
             };
         }
+        // The engine's network access refuses everything but Microsoft's
+        // static hosts, and rich text reads local pictures only from OST's
+        // own folders (TASK-0583); before any QML loads.
+        let roots = net_guard_roots();
+        // SAFETY: the engine as above, on the GUI thread with the
+        // application alive and before anything loads; netguard.cpp keeps
+        // a static factory (never freed) and copies `roots`, NUL-terminated
+        // and alive for the call.
+        unsafe {
+            ost_install_net_guard(
+                engine.as_mut().get_unchecked_mut() as *mut QQmlApplicationEngine
+                    as *mut core::ffi::c_void,
+                roots.as_ptr(),
+            )
+        };
         // SAFETY: the engine as above; it takes ownership of the provider
         // native.cpp makes, and keeps no other pointer.
         unsafe {
@@ -702,9 +813,15 @@ fn main() {
                 as *mut QQmlApplicationEngine
                 as *mut core::ffi::c_void)
         };
+        // --net-guard-test: rich text against the guards above;
         // --video-item-test / --video-item-bench: VideoFrame on its own.
         #[cfg(feature = "test-harness")]
-        if video_test.is_some() {
+        if let Some(run) = &guard_test {
+            engine.load_data(
+                &cxx_qt_lib::QByteArray::from(run.qml.as_str()),
+                &QUrl::from("qrc:/qt/qml/com/ost/desktop/qml/NetGuardTest.qml"),
+            );
+        } else if video_test.is_some() {
             engine.load(&QUrl::from(
                 "qrc:/qt/qml/com/ost/desktop/qml/VideoItemTest.qml",
             ));
@@ -714,8 +831,16 @@ fn main() {
         #[cfg(not(feature = "test-harness"))]
         engine.load(&QUrl::from("qrc:/qt/qml/com/ost/desktop/qml/Main.qml"));
     }
-    if let Some(app) = app.as_mut() {
-        app.exec();
+    // (The harness tests' QML ends with its own status.)
+    let _qml_status = app.as_mut().map(|app| app.exec()).unwrap_or(0);
+    #[cfg(feature = "test-harness")]
+    if let Some(run) = guard_test {
+        let status = net_guard_test::finish(run, _qml_status);
+        drop(engine);
+        drop(app);
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+        // SAFETY: as exit_without_static_teardown, with the run's status.
+        unsafe { libc::_exit(status) };
     }
     #[cfg(feature = "test-harness")]
     if let Some(run) = video_test {

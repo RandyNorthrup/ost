@@ -4543,7 +4543,14 @@ Item {
         id: pictureDialog
         title: qsTr("Insert pictures inline")
         nameFilters: [qsTr("Images (*.png *.jpg *.jpeg *.gif *.bmp)")]
-        onAccepted: { editor.insert(editor.cursorPosition, "<img src=\"" + root.escapeHtml(String(selectedFile)) + "\" />"); root.markDirty() }
+        // Shown from OST's own copy: rich text reads local pictures only
+        // from OST's folders (TASK-0583).
+        onAccepted: {
+            const copied = backend.composePictureCopy(root.localPath(selectedFile))
+            if (!copied) return
+            editor.insert(editor.cursorPosition, "<img src=\"" + root.escapeHtml("file://" + JSON.parse(copied).path) + "\" />")
+            root.markDirty()
+        }
     }
     function localPath(url) { return decodeURIComponent(String(url).replace(/^file:\/\//, "")) }
     // Attach ▸ Browse this computer: the file goes to the event at once
