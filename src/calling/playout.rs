@@ -15,8 +15,9 @@
 //!   frame, one device period, a margin and the jitter allowance, and fades
 //!   in and out instead of cutting, so a gap never clicks.
 //! - Running dry and being refilled soon after (a late frame, not a pause
-//!   in speech) widens the allowance by how late it was; the allowance
-//!   shrinks again slowly while nothing is late.
+//!   in speech) widens the allowance (20 ms at least) by more than how
+//!   late it was; it shrinks again slowly once nothing has been late for a
+//!   while.
 //! - Once a second it compares the lowest level it reached with the
 //!   cushion it wants: extra audio is played out at most 1 % faster
 //!   (skipped outright where it is silent), and too little is stretched
@@ -32,10 +33,14 @@ use std::collections::VecDeque;
 const FRAME_MS: usize = 20;
 /// Kept under the lowest level, besides the allowance (ms).
 const MARGIN_MS: usize = 5;
-/// The most the jitter allowance grows to (ms). With a frame, a device
-/// period and the margin the cushion stays under about 170 ms, about what
-/// Teams' own jitter buffer allows on a poor network.
-const MAX_ALLOWANCE_MS: usize = 120;
+/// The most the jitter allowance grows to (ms): Wi-Fi stalls of 150-180 ms
+/// every minute or two were measured (issue #284). With a frame, a device
+/// period and the margin the cushion stays under about 250 ms, and only
+/// while frames come that late.
+const MAX_ALLOWANCE_MS: usize = 200;
+/// The least jitter allowance (ms): frames a few ms late are common even
+/// on a good network.
+const MIN_ALLOWANCE_MS: usize = 20;
 /// Added to the allowance over how late a frame was (ms).
 const HEADROOM_MS: usize = 10;
 /// How fast the allowance shrinks while nothing is late (µs per second:
@@ -128,7 +133,7 @@ impl Playout {
             per_ms,
             playing: false,
             period: per_ms * FRAME_MS,
-            allowance: 0,
+            allowance: per_ms * MIN_ALLOWANCE_MS,
             unused: 0,
             starving: None,
             since_push: 0,
@@ -378,7 +383,8 @@ impl Playout {
         if self.unused >= UNUSED_WINDOWS {
             self.allowance = self
                 .allowance
-                .saturating_sub(self.per_ms * ALLOWANCE_DECAY_US * WINDOW_MS / 1_000_000);
+                .saturating_sub(self.per_ms * ALLOWANCE_DECAY_US * WINDOW_MS / 1_000_000)
+                .max(self.per_ms * MIN_ALLOWANCE_MS);
         }
         self.win_len = 0;
         self.win_low = usize::MAX;
@@ -493,8 +499,9 @@ mod tests {
         assert_eq!(gaps(&played), 0);
         assert!(max_step(&played) < 1200, "{}", max_step(&played));
         assert_eq!(s.dropped, 0);
-        // A frame, a period and the margin: under 50 ms in hand.
-        assert!(high < 80.0, "{high}");
+        // A frame, a period, the margin and the least allowance: under
+        // 70 ms in hand, a frame more just after one comes.
+        assert!(high < 100.0, "{high}");
     }
 
     #[test]
@@ -540,7 +547,7 @@ mod tests {
             assert_eq!(gaps(&played), 0, "{skew}");
             // Played faster or slower, never cut.
             assert!(max_step(&played) < 1200, "{skew} {}", max_step(&played));
-            assert!(high < 80.0, "{skew} {high}");
+            assert!(high < 100.0, "{skew} {high}");
             // Corrected at 1 %: a tenth of the time at most, plus start-up.
             let corrected = (s.compressed + s.stretched) as f64 / played.len() as f64;
             assert!(corrected < 0.15, "{skew} {corrected}");
@@ -564,7 +571,7 @@ mod tests {
         let s = p.take_stats();
         assert_eq!(s.underruns, 0, "{s:?}");
         assert_eq!(s.pauses, 9, "{s:?}");
-        assert_eq!(s.allowance, 0);
+        assert_eq!(s.allowance, PER_MS * MIN_ALLOWANCE_MS);
     }
 
     #[test]
