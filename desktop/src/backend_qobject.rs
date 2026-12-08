@@ -1457,6 +1457,10 @@ impl qobject::Backend {
         });
     }
 
+    pub fn random_token(&self) -> QString {
+        QString::from(random_token_string().as_str())
+    }
+
     pub fn picker_phone_number(&self, text: &QString) -> QString {
         let n = dial_plan().picker_number(&text.to_string());
         QString::from(
@@ -1568,7 +1572,30 @@ impl qobject::Backend {
                     chat_id,
                     callee,
                     video,
-                } => outgoing::place_call(&chat_id, &callee, video, cancel_rx).await,
+                } => {
+                    // A 1:1 chat with a thread's id names its other person
+                    // only through its members: found here (as place_call
+                    // would), so the call's peer id is known too (the
+                    // People picker leaves them out, as Teams, TASK-0568).
+                    let callee = if callee.is_empty() {
+                        outgoing::thread_callee(&chat_id).await.inspect(|c| {
+                            let c = c.clone();
+                            let _ = qt.queue(move |mut this| {
+                                if this.rust().call_peer_id.is_empty() {
+                                    this.as_mut().set_call_peer_id(QString::from(c.as_str()));
+                                }
+                            });
+                        })
+                    } else {
+                        Ok(callee)
+                    };
+                    match callee {
+                        Ok(callee) => {
+                            outgoing::place_call(&chat_id, &callee, video, cancel_rx).await
+                        }
+                        Err(e) => Err(e),
+                    }
+                }
                 Placement::Unpark(code) => outgoing::unpark_call("", code, cancel_rx).await,
                 Placement::Phone(mri) => outgoing::call_phone(&mri, cancel_rx).await,
                 Placement::Voicemail => outgoing::call_own_voicemail(cancel_rx).await,
@@ -7787,6 +7814,9 @@ impl qobject::Backend {
     pub fn invite_to_call(self: Pin<&mut Self>, mri: &QString, name: &QString) {
         let (mri, name) = (mri.to_string(), name.to_string());
         let phone = is_phone_invitee(&mri);
+        if mri.starts_with("4:") && !phone {
+            tracing::info!("the picked number isn't a phone number; not rung");
+        }
         if (teams_cli::identity::work_object_id(&mri).is_none() && !phone)
             || self.rust().call_state.to_string() != "connected"
         {
@@ -7800,23 +7830,51 @@ impl qobject::Backend {
             let qt = self.qt_thread();
             // The call this is for: switching calls meanwhile drops it.
             let generation = CALL_GENERATION.load(Ordering::SeqCst);
+            let peer = self.rust().call_peer_id.to_string();
+            let thread = self.rust().call_thread_id.to_string();
+            let placed_thread = self
+                .rust()
+                .call_ids
+                .placed
+                .as_ref()
+                .map(|p| p.1.clone())
+                .unwrap_or_default();
+            let one_to_one = !self.rust().call_meeting;
             runtime().spawn(async move {
-                let user = match mri.strip_prefix("4:").filter(|n| is_e164(n)) {
+                let (user, me) = match mri.strip_prefix("4:").filter(|n| is_e164(n)) {
                     Some(number) => async {
                         let client = TeamsClient::new().await?;
-                        api::directory::phone_teams_identity(&client, number).await
+                        let me = client.self_mri().unwrap_or_default();
+                        let user = api::directory::phone_teams_identity(&client, number).await?;
+                        anyhow::Ok((user, me))
                     }
                     .await
                     .unwrap_or_else(|e| {
                         tracing::debug!("number's Teams identity: {}", short_error(&e));
-                        None
+                        (None, String::new())
                     }),
-                    None => None,
+                    None => (None, String::new()),
                 };
-                tracing::info!(teams_user = user.is_some(), "inviting a phone number");
+                let teams_user = user.is_some();
+                // (A 1:1 call placed from its chat may not know its other
+                // person's id yet: its chat names them, as for escalation.)
+                let peer = if one_to_one {
+                    one_to_one_peer(
+                        &peer,
+                        &[placed_thread.as_str(), thread.as_str()],
+                        teams_cli::identity::work_object_id(&me).unwrap_or_default(),
+                    )
+                } else {
+                    String::new()
+                };
+                let Some(invitee) = dialed_number_invitee(&mri, user, &me, &peer) else {
+                    tracing::info!("the number is yours or the other person's; not rung");
+                    return;
+                };
+                tracing::info!(teams_user, "inviting a phone number");
                 let _ = qt.queue(move |this| {
                     if CALL_GENERATION.load(Ordering::SeqCst) == generation {
-                        this.invite_checked(user.unwrap_or(mri), name);
+                        this.invite_checked(invitee, name);
                     } else {
                         tracing::info!("the call changed before the number was rung; dropped");
                     }
@@ -15128,24 +15186,62 @@ impl qobject::Backend {
         if !url.starts_with("https://") {
             return QString::default();
         }
-        match emoticon_files().begin(&url) {
+        self.remote_picture(url, false)
+    }
+
+    pub fn picture(self: Pin<&mut Self>, url: &QString) -> QString {
+        match picture_source(&url.to_string()) {
+            PictureSource::Remote(u) => self.remote_picture(u, false),
+            PictureSource::Refused => QString::default(),
+            PictureSource::Local => url.clone(),
+        }
+    }
+
+    pub fn app_picture(self: Pin<&mut Self>, url: &QString) -> QString {
+        match picture_source(&url.to_string()) {
+            // Microsoft's app catalog icons may be SVG (as a bot's icon).
+            PictureSource::Remote(u) => self.remote_picture(u, true),
+            PictureSource::Refused => QString::default(),
+            PictureSource::Local => url.clone(),
+        }
+    }
+
+    /// An https picture through the engine's checked fetch (no credentials
+    /// but for Teams' own picture services, public addresses only, a size
+    /// and time cap, raster formats or an SVG where `svg` or Microsoft's
+    /// static content allows one), kept in the disk cache: its file URL,
+    /// or "" until it lands (emoticonsVersion then changes). A copy kept
+    /// by an earlier run is found at once, without waiting a turn.
+    fn remote_picture(self: Pin<&mut Self>, url: String, svg: bool) -> QString {
+        // (Its own key with `svg`: the same address may be kept as an SVG
+        // for an app icon and refused as one for a card.)
+        let key = if svg {
+            format!("app\u{1f}{url}")
+        } else {
+            url.clone()
+        };
+        match emoticon_files().begin(&key) {
             api::disk_cache::Fetch::Ready(f) => return QString::from(f.as_str()),
             api::disk_cache::Fetch::Wait => return QString::default(),
             api::disk_cache::Fetch::Start => {}
         }
+        if let Some(path) = api::emoticons::kept_remote_image(&url, &cache_base(), svg) {
+            let file = format!("file://{}", path.display());
+            emoticon_files().done(&key, file.clone());
+            return QString::from(file.as_str());
+        }
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let client = TeamsClient::new().await.ok();
-            match api::emoticons::remote_image_file(&url, &cache_base(), client.as_ref(), false)
-                .await
+            match api::emoticons::remote_image_file(&url, &cache_base(), client.as_ref(), svg).await
             {
                 Ok(path) => {
-                    emoticon_files().done(&url, format!("file://{}", path.display()));
+                    emoticon_files().done(&key, format!("file://{}", path.display()));
                     emoticon_landed(&qt);
                 }
                 Err(e) => {
-                    emoticon_files().failed(&url);
-                    tracing::warn!("card image failed: {}", short_error(&e))
+                    emoticon_files().failed(&key);
+                    tracing::warn!("picture failed: {}", short_error(&e))
                 }
             }
         });
@@ -17283,6 +17379,19 @@ impl qobject::Backend {
         // Off the GUI thread (review H-4): the xdg-user-dir lookup and the
         // log copies (large with extended diagnostics).
         runtime().spawn_blocking(collect_support_files_now);
+    }
+
+    pub fn app_caching_limits(&self) -> QString {
+        // A Microsoft 365 Copilot licence (as the config keeps it; off when
+        // the organization's policy turns Copilot off) changes the limits.
+        let copilot = teams_cli::config::Config::load()
+            .ok()
+            .and_then(|c| c.get_license_details())
+            .and_then(|l| l["isCopilot"].as_bool())
+            .unwrap_or(false)
+            && teams_cli::policy::current().copilot_allowed();
+        let l = api::app_caching::limits(|k| api::ecs::setting("extensibility", k), copilot);
+        QString::from(serde_json::to_string(&l).unwrap_or_default().as_str())
     }
 
     pub fn app_host_page(&self, title: &QString) -> QString {
@@ -20907,6 +21016,18 @@ impl qobject::Backend {
                         let people = api::contacts::search_people(&client, &q).await?;
                         Ok(json!({ "q": q, "people": people, "number": api::contacts::typed_number(&q) }))
                     }
+                    // A call's People picker: the Teams user the typed
+                    // number belongs to, shown in the number's place as
+                    // Teams' pstnLookupHelper does (TASK-0568); none when
+                    // it's no one's.
+                    "pickerNumberPerson" => {
+                        let (q, mri) = (s("q"), s("mri"));
+                        let person = match mri.strip_prefix("4:").filter(|n| is_e164(n)) {
+                            Some(number) => api::directory::phone_person(&client, number).await?,
+                            None => None,
+                        };
+                        Ok(json!({ "q": q, "mri": mri, "person": person }))
+                    }
                     // OneDrive ▸ For you ▸ Summarize: the file as OneDrive's
                     // Copilot pane takes it (updateDataSources), and where
                     // its chat page is (your OneDrive's site).
@@ -23778,9 +23899,8 @@ impl qobject::Backend {
         custom: &QString,
     ) {
         use std::sync::Mutex;
-        // (availability, duration) of the last request, when it was sent, and
-        // whether it is still pending.
-        static LAST: Mutex<Option<(String, String, std::time::Instant, bool)>> = Mutex::new(None);
+        // The last request (cleared when it failed).
+        static LAST: Mutex<Option<StatusRequest>> = Mutex::new(None);
         let status = status.to_string();
         let duration = duration.to_string();
         let custom = custom.to_string();
@@ -23788,19 +23908,17 @@ impl qobject::Backend {
         // minutes twice is two different ends).
         let choice = format!("{duration}|{custom}");
         {
-            let last = LAST.lock().unwrap();
-            if let Some((a, d, at, pending)) = last.as_ref() {
-                let same = *a == status && *d == choice;
-                // Identical while in flight, any request within 10 s of a
-                // pending one, or equal to the current one within 300 s.
-                if (*pending && (same || at.elapsed().as_secs() < 10))
-                    || (same && at.elapsed().as_secs() < 300)
-                {
-                    return;
-                }
+            let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+            if status_request_dropped(last.as_ref(), &status, &choice, std::time::Instant::now()) {
+                return;
             }
+            *last = Some(StatusRequest {
+                status: status.clone(),
+                choice,
+                at: std::time::Instant::now(),
+                pending: true,
+            });
         }
-        *LAST.lock().unwrap() = Some((status.clone(), choice, std::time::Instant::now(), true));
         let forced = (status != "Reset").then(|| status.clone());
         if let (Some(f), Some(me)) = (forced.clone(), self.rust().my_mri.clone()) {
             self.as_mut().rust_mut().presence.insert(me, f);
@@ -23825,16 +23943,25 @@ impl qobject::Backend {
             let sent =
                 teams_cli::api::presence::force_availability_until(&http, forced.as_deref(), until)
                     .await;
-            if let Err(e) = &sent {
-                tracing::warn!("set status failed: {}", short_error(e));
+            {
+                let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+                match &sent {
+                    // Not set: choosing it again sends it again.
+                    Err(e) => {
+                        tracing::warn!("set status failed: {}", short_error(e));
+                        *last = None;
+                    }
+                    Ok(_) => {
+                        if let Some(l) = last.as_mut() {
+                            l.pending = false;
+                        }
+                    }
+                }
             }
-            if let Some(l) = LAST.lock().unwrap().as_mut() {
-                l.3 = false;
-            }
-            // Reset: your status is what your activity says again, so
-            // read it back now rather than at the next refresh.
-            if sent.is_ok()
-                && forced.is_none()
+            // Reset: your status is what your activity says again; failed:
+            // it is what it was, not the one shown at once. Either way read
+            // it back now rather than at the next refresh.
+            if (sent.is_err() || forced.is_none())
                 && let Some(me) = me
                 && let Ok(list) =
                     teams_cli::api::presence::get_presences(&http, std::slice::from_ref(&me)).await

@@ -281,6 +281,13 @@ fn with_language(me: &serde_json::Value, language: &str) -> serde_json::Value {
 }
 
 impl OutgoingCall {
+    /// The Skype token this call's requests go with: the stored one while
+    /// it is valid (a call can outlast the one it started with; a personal
+    /// account's lasts 8 hours), else the one it started with.
+    fn skype_token(&self) -> String {
+        super::incoming::current_skype_token(&self.skype_token)
+    }
+
     /// The call's operation queue (TASK-0490).
     pub fn queue(&self) -> &OpQueue {
         &self.ops
@@ -294,7 +301,7 @@ impl OutgoingCall {
     fn net(&self) -> Net {
         Net {
             http: self.http.clone(),
-            token: self.skype_token.clone(),
+            token: self.skype_token(),
         }
     }
 
@@ -408,7 +415,7 @@ impl OutgoingCall {
         let n = seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
         cc_post(
             &self.http,
-            &self.skype_token,
+            &self.skype_token(),
             link,
             &preheat_join_body(&self.me.0, muted, n),
             "Join (preheated)",
@@ -422,7 +429,7 @@ impl OutgoingCall {
                 "participants": { "from": self.me.0 },
                 "endpointMetadata": { "holographicCapabilities": 3 },
             });
-            let (http, token) = (self.http.clone(), self.skype_token.clone());
+            let (http, token) = (self.http.clone(), self.skype_token());
             tokio::spawn(async move {
                 if let Err(e) = cc_send(
                     &http,
@@ -453,7 +460,7 @@ impl OutgoingCall {
         let link = self.leave_link.clone().context("No leave link")?;
         cc_post(
             &self.http,
-            &self.skype_token,
+            &self.skype_token(),
             &link,
             &leave_body(&self.me.0),
             "Leave",
@@ -610,7 +617,7 @@ impl OutgoingCall {
             .clone()
             .context("No participant list for this call")?;
         let body = serde_json::json!({ "from": self.me.0, "scope": "call", "scenario": 0 });
-        let (http, token) = (self.http.clone(), self.skype_token.clone());
+        let (http, token) = (self.http.clone(), self.skype_token());
         Ok(async move {
             let reply = cc_post(&http, &token, &link, &body, "Participants").await?;
             Ok(Self::participants_from(&reply))
@@ -1527,7 +1534,7 @@ impl OutgoingCall {
     /// the start (its outcome may come before the reply), and no longer if
     /// the request fails.
     pub fn call_me_back_op(&mut self, phone_mri: &str) -> Op<Self, ()> {
-        if !phone_mri.starts_with("4:") || phone_mri.len() < 4 {
+        if !crate::identity::is_phone_mri(phone_mri) {
             return Op::fail(anyhow::anyhow!("Not a phone number"));
         }
         let Some(link) = self.add_modality_link.clone() else {
@@ -2195,7 +2202,7 @@ impl OutgoingCall {
     pub fn live_inking_sender(&self) -> Option<LiveInkingSender> {
         Some(LiveInkingSender {
             http: self.http.clone(),
-            token: self.skype_token.clone(),
+            token: self.skype_token(),
             link: self.message_link.clone()?,
             me: self.me.0.clone(),
         })
@@ -3261,7 +3268,7 @@ impl OutgoingCall {
         });
         super::incoming::answer_renegotiation_op(
             &self.http,
-            &self.skype_token,
+            &self.skype_token(),
             &self.media,
             Some(self.me.clone()),
             Some(controller),
@@ -3327,7 +3334,7 @@ impl OutgoingCall {
         let resp = self
             .http
             .delete(&url)
-            .header("X-Skypetoken", &self.skype_token)
+            .header("X-Skypetoken", &self.skype_token())
             .json(&end_for_all_body(&self.me.0))
             .send()
             .await
@@ -3364,7 +3371,7 @@ impl OutgoingCall {
             let resp = self
                 .http
                 .delete(leg)
-                .header("X-Skypetoken", &self.skype_token)
+                .header("X-Skypetoken", &self.skype_token())
                 .json(&body)
                 .send()
                 .await
@@ -3379,7 +3386,7 @@ impl OutgoingCall {
             let sent = self
                 .http
                 .post(&url)
-                .header("X-Skypetoken", &self.skype_token)
+                .header("X-Skypetoken", &self.skype_token())
                 .json(&serde_json::json!({}))
                 .send()
                 .await;
@@ -4837,7 +4844,7 @@ pub async fn call_phone(
     cancel: tokio::sync::oneshot::Receiver<()>,
 ) -> Result<OutgoingCall> {
     anyhow::ensure!(
-        phone_mri.starts_with("4:") && phone_mri.len() > 2,
+        crate::identity::is_phone_mri(phone_mri),
         "Not a phone number"
     );
     start_tagged(
@@ -5117,6 +5124,13 @@ pub struct KeptConversation {
 }
 
 impl KeptConversation {
+    /// The Skype token the kept conversation's requests go with: the stored one while
+    /// it is valid (it can outlast the one it started with; a personal
+    /// account's lasts 8 hours), else the one it started with.
+    fn skype_token(&self) -> String {
+        super::incoming::current_skype_token(&self.skype_token)
+    }
+
     /// The tag of its callbacks (its events carry it as `callTag`).
     pub fn call_tag(&self) -> &str {
         &self.tag
@@ -5145,7 +5159,7 @@ impl KeptConversation {
         });
         cc_post(
             &self.http,
-            &self.skype_token,
+            &self.skype_token(),
             &link,
             &leave_body(&self.me),
             "Leave the kept conversation",
@@ -5990,9 +6004,11 @@ async fn start_tagged(
     // Preheated or joined without audio: held from the first frame (as
     // set_held below).
     local.start_held = preheat || without_audio;
+    // Ok(None): a stream's watcher, which has no media of its own. An
+    // error: the call's media didn't connect, and the call is ended below.
     let media = async {
         match parsed {
-            None if acceptance.streaming => None,
+            None if acceptance.streaming => Ok(None),
             Some(answer) => match WebRtcAudioSession::start_as_offerer(local, answer.clone()).await
             {
                 Ok(m) => {
@@ -6013,22 +6029,26 @@ async fn start_tagged(
                                 .lines()
                                 .any(|l| l.trim_end() == super::webrtc_audio::E2EE_ATTRIBUTE),
                     );
-                    Some(m)
+                    Ok(Some(m))
                 }
-                Err(e) => {
-                    tracing::warn!("WebRTC audio failed: {:#}", e);
-                    None
-                }
+                Err(e) => Err(e),
             },
-            None => {
-                tracing::warn!("Callee answered without DTLS-SRTP; no audio");
-                None
+            // An acceptance with no media description at all (none came
+            // before it either): kept as it was, without media.
+            None if acceptance.sdp.trim().is_empty() => {
+                tracing::warn!("Callee answered without media; no audio");
+                Ok(None)
             }
+            None => Err(anyhow::anyhow!("The answer has no DTLS-SRTP media")),
         }
     };
     let (media, ()) = tokio::join!(media, acknowledged);
+    let (media, media_failed) = match media {
+        Ok(m) => (m, None),
+        Err(e) => (None, Some(e)),
+    };
 
-    Ok(OutgoingCall {
+    let call = OutgoingCall {
         media_descriptions: acceptance
             .media_descriptions
             .clone()
@@ -6235,7 +6255,17 @@ async fn start_tagged(
             })
             .map(|d| serde_json::json!({ "meetingDetails": d })),
         ops: OpQueue::default(),
-    })
+    };
+    // Media that didn't connect (ICE, DTLS or SRTP setup failed): the call
+    // is left, not kept connected with no sound either way.
+    if let Some(e) = media_failed {
+        tracing::warn!("call media failed, leaving the call: {e:#}");
+        if let Err(h) = call.hang_up().await {
+            tracing::info!("leaving after the media failed: {h:#}");
+        }
+        return Err(e.context("The call's media couldn't connect"));
+    }
+    Ok(call)
 }
 
 #[cfg(test)]

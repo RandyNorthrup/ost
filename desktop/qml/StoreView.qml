@@ -273,7 +273,8 @@ Item {
         Item {
             x: 16; y: 16; width: 52; height: 52
             Rectangle { anchors.fill: parent; color: theme.quoteFill }
-            Image { anchors.fill: parent; source: card.app.icon || ""; sourceSize: Qt.size(104, 104); fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true }
+            Image { anchors.fill: parent; source: { backend.emoticonsVersion; return backend.appPicture(card.app.icon || "") }
+                sourceSize: Qt.size(104, 104); fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true }
             RoundedCorners { anchors.fill: parent; squircle: true; background: cardHover.hovered ? theme.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : theme.surface }
             // You have it: Teams' check in a 24 px white circle on the
             // icon's corner.
@@ -762,7 +763,8 @@ Item {
         Rectangle { anchors.fill: parent; radius: 12; color: tileHover.hovered ? theme.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent" }
         Rectangle {
             x: 16; y: 16; width: 207; height: 160; radius: 4; color: "#FFFFFF"
-            Image { anchors.fill: parent; source: tile.device.image || ""; fillMode: Image.PreserveAspectFit; asynchronous: true; smooth: true; sourceSize: Qt.size(414, 320) }
+            Image { anchors.fill: parent; source: { backend.emoticonsVersion; return backend.picture(tile.device.image || "") }
+                fillMode: Image.PreserveAspectFit; asynchronous: true; smooth: true; sourceSize: Qt.size(414, 320) }
         }
         Text { x: 16; y: 188; width: 207; height: 16; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: tile.device.name; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
         Text { x: 16; y: 208; width: 207; height: 16; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: tile.device.maker; font.family: theme.font; font.pixelSize: 12; color: theme.text }

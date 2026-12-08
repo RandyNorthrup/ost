@@ -2568,6 +2568,11 @@ pub mod qobject {
         /// (TASK-0347): `{mri, display}` with your dial plan.
         #[qinvokable]
         fn picker_phone_number(self: &Backend, text: &QString) -> QString;
+        /// 32 hex characters from the OS's random source, for a secret a
+        /// page must not guess (a console channel's prefix): QML's
+        /// Math.random isn't meant for that.
+        #[qinvokable]
+        fn random_token(self: &Backend) -> QString;
 
         /// Send a dial-pad key (0-9, *, #) as a tone in the call.
         #[qinvokable]
@@ -2902,6 +2907,19 @@ pub mod qobject {
         /// then; emoticonsVersion changes when it lands).
         #[qinvokable]
         fn card_image(self: Pin<&mut Backend>, url: &QString) -> QString;
+
+        /// Any picture an Image shows (TASK-0583): an https address through
+        /// the engine's checked fetch, as a local file URL once downloaded
+        /// (empty until then; emoticonsVersion changes when it lands);
+        /// plain http is refused; a bundled asset, cache file, image:// or
+        /// data: source is returned as it is. QML never loads a remote
+        /// picture itself (desktop/tests/qml_remote_image.mjs).
+        #[qinvokable]
+        fn picture(self: Pin<&mut Backend>, url: &QString) -> QString;
+
+        /// As picture, for an app catalog icon, which may be an SVG.
+        #[qinvokable]
+        fn app_picture(self: Pin<&mut Backend>, url: &QString) -> QString;
 
         /// A message's GIF or sticker (from Giphy or Teams' static content
         /// only) as a local file URL once downloaded, with the media size
@@ -3321,6 +3339,10 @@ pub mod qobject {
         /// Teams' origin; its script runs in an isolated world.
         #[qinvokable]
         fn app_host_page(self: &Backend, title: &QString) -> QString;
+        /// Teams' app caching limits for the main window's hosted apps
+        /// (api::app_caching::Limits as JSON).
+        #[qinvokable]
+        fn app_caching_limits(self: &Backend) -> QString;
         #[qinvokable]
         fn app_host_script(self: &Backend) -> QString;
         /// The script every embedded page gets: no camera device is
@@ -8490,10 +8512,41 @@ fn mention_bot_json(b: &api::store_content::MentionBot) -> serde_json::Value {
             "state": b.state, "commands": b.commands, "configuration": b.configuration })
 }
 
-/// Whether a call invitee is a phone number (`4:` and something): the
-/// People picker's number row (TASK-0347).
+/// [`Backend::random_token`]'s value: a v4 UUID's 122 random bits from
+/// the OS's random source, as 32 hex characters.
+pub(crate) fn random_token_string() -> String {
+    uuid::Uuid::new_v4().simple().to_string()
+}
+
+/// Whether a call invitee is a phone number: the People picker's number
+/// row (TASK-0347), a number's characters only (`identity::is_phone_mri`,
+/// TASK-0568). Teams' row for text that isn't a number (`4:5646.363` for
+/// "john.doe") rings nobody.
 fn is_phone_invitee(mri: &str) -> bool {
-    mri.len() > 2 && mri.starts_with("4:")
+    teams_cli::identity::is_phone_mri(mri)
+}
+
+/// Who a dialed number (`number`, a `4:` id) rings once its Teams user is
+/// known (`user`, from teamsidentity): that work account, as Teams' call
+/// People picker shows and rings them in the number's place (869978
+/// pstnLookupHelper); the number when it is no one's. Nobody when the
+/// account is you (`me`) or the 1:1 call's other person (`peer`): Teams'
+/// picker leaves both out of its results (TASK-0568).
+fn dialed_number_invitee(
+    number: &str,
+    user: Option<String>,
+    me: &str,
+    peer: &str,
+) -> Option<String> {
+    match user.filter(|u| teams_cli::identity::is_work_mri(u)) {
+        Some(u)
+            if u.eq_ignore_ascii_case(me) || (!peer.is_empty() && u.eq_ignore_ascii_case(peer)) =>
+        {
+            None
+        }
+        Some(u) => Some(u),
+        None => Some(number.to_string()),
+    }
 }
 
 /// Whether `number` is an E.164 number ("+" and digits), the form Teams
@@ -9880,6 +9933,33 @@ fn pasted_dir() -> std::path::PathBuf {
         .join("pasted")
 }
 
+/// Set status's last request, for Teams' presence manager's repeat rule.
+pub(crate) struct StatusRequest {
+    pub status: String,
+    /// The duration choice (and a custom end).
+    pub choice: String,
+    pub at: std::time::Instant,
+    /// Still in flight.
+    pub pending: bool,
+}
+
+/// Whether Set status drops this request as a repeat, as Teams' manager
+/// does: identical to one in flight, any request within 10 s of a pending
+/// one, or equal to the current one within 300 s. A request that failed
+/// isn't the current one (the caller forgets it), so choosing the status
+/// again sends it.
+pub(crate) fn status_request_dropped(
+    last: Option<&StatusRequest>,
+    status: &str,
+    choice: &str,
+    now: std::time::Instant,
+) -> bool {
+    let Some(l) = last else { return false };
+    let same = l.status == status && l.choice == choice;
+    let secs = now.saturating_duration_since(l.at).as_secs();
+    (l.pending && (same || secs < 10)) || (same && secs < 300)
+}
+
 /// A short, single-line error for the status bar. Never includes tokens:
 /// engine errors are built from endpoint error codes, not response bodies.
 fn short_error(e: &anyhow::Error) -> String {
@@ -10438,12 +10518,90 @@ fn emoticon_files() -> &'static api::disk_cache::FetchMap {
     M.get_or_init(Default::default)
 }
 
-/// A picture of `emoticon_files` landed: the views ask again.
+/// A picture of `emoticon_files` landed: the views ask again. Pictures
+/// that land before the GUI thread gets to it share one change, so a
+/// screenful of icons arriving together re-reads the bindings once, not
+/// once per icon.
 fn emoticon_landed(qt: &cxx_qt::CxxQtThread<qobject::Backend>) {
-    let _ = qt.queue(|mut this| {
+    static QUEUED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if QUEUED.swap(true, std::sync::atomic::Ordering::AcqRel) {
+        return;
+    }
+    let queued = qt.queue(|mut this| {
+        QUEUED.store(false, std::sync::atomic::Ordering::Release);
         let v = this.rust().emoticons_version + 1;
         this.as_mut().set_emoticons_version(v);
     });
+    if queued.is_err() {
+        QUEUED.store(false, std::sync::atomic::Ordering::Release);
+    }
+}
+
+/// What an Image's source is to the engine's checked fetch (TASK-0583).
+#[derive(Debug, PartialEq, Eq)]
+enum PictureSource {
+    /// An https address: fetched by the engine, shown from its file.
+    Remote(String),
+    /// A plain-http address (or another network scheme): not shown.
+    Refused,
+    /// Anything the image loader reads without the network (a bundled
+    /// asset, a cache file, `image://`, `data:`): left as it is.
+    Local,
+}
+
+/// Which kind of picture source `url` is. Only http(s) reaches the
+/// network from Qt's image loader; schemes are matched without case and
+/// past leading spaces, as Qt reads them.
+fn picture_source(url: &str) -> PictureSource {
+    let t = url.trim();
+    let scheme = t.split_once(':').map(|(s, _)| s).filter(|s| {
+        !s.is_empty()
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"+-.".contains(&b))
+    });
+    match scheme.map(str::to_ascii_lowercase).as_deref() {
+        Some("https") => PictureSource::Remote(t.to_string()),
+        Some("http" | "ftp" | "ws" | "wss") => PictureSource::Refused,
+        _ if t.starts_with("//") || t.starts_with("\\\\") => PictureSource::Refused,
+        _ => PictureSource::Local,
+    }
+}
+
+#[cfg(test)]
+mod picture_source_tests {
+    use super::{PictureSource, picture_source};
+
+    #[test]
+    fn only_https_goes_to_the_checked_fetch() {
+        let r = |u: &str| PictureSource::Remote(u.to_string());
+        assert_eq!(
+            picture_source("https://a.example/p.png"),
+            r("https://a.example/p.png")
+        );
+        assert_eq!(
+            picture_source("  HTTPS://a.example/p.png"),
+            r("HTTPS://a.example/p.png")
+        );
+        for u in [
+            "http://a.example/p.png",
+            "HTTP://a.example/p",
+            "//a.example/p.png",
+            "ftp://a/p",
+        ] {
+            assert_eq!(picture_source(u), PictureSource::Refused, "{u}");
+        }
+        for u in [
+            "",
+            "../assets/illustrations/a.svg",
+            "qrc:/qt/qml/com/ost/desktop/assets/a.png",
+            "file:///home/u/.cache/ost/card-images/1.png",
+            "image://fluent/chat?c=%23fff",
+            "data:image/png;base64,iVBORw0K",
+            "assets/x:y.png",
+        ] {
+            assert_eq!(picture_source(u), PictureSource::Local, "{u}");
+        }
+    }
 }
 
 /// The state files each account keeps (`state_file` stems): a removed
@@ -11723,11 +11881,12 @@ pub fn remove_profile_if_requested() {
 
 /// This profile's state files (outbox, drafts, answered chat requests),
 /// by their exact names (another profile's name may end in
-/// "-<this profile>").
+/// "-<this profile>"), and its cached GIFs and stickers (its own folder).
 fn remove_profile_state_files() {
     if let Some(dir) = teams_cli::private_fs::state_dir() {
         remove_state_files_in(&dir, teams_cli::config::profile().as_deref());
     }
+    api::emoticons::forget_fun_media(&cache_base());
 }
 
 /// `remove_profile_state_files` in the state folder `dir`.
@@ -15957,17 +16116,36 @@ fn web_permission_allowed_by_policy(app: &str, kind: &str) -> bool {
 /// optional connected experiences off; the GIF's `url`, what's sent,
 /// stays.
 fn without_giphy(html: &str, media: &[serde_json::Value]) -> (String, Vec<serde_json::Value>) {
+    gif_stand_ins(
+        html,
+        media,
+        teams_cli::policy::current().connected_experiences_allowed(),
+    )
+}
+
+/// [`without_giphy`] with the policy's answer (`allowed`): GIFs become
+/// stand-ins while they aren't allowed, and come back when they are. Only
+/// an `<img>`'s own `src` changes ([`swap_img_src`]), and a GIF comes back
+/// only from an address a message's GIF may have (Giphy's media hosts, as
+/// Qt reads it: `api::messages::gif_picture_url`).
+fn gif_stand_ins(
+    html: &str,
+    media: &[serde_json::Value],
+    allowed: bool,
+) -> (String, Vec<serde_json::Value>) {
     let (mut html, mut media) = (html.to_string(), media.to_vec());
-    if teams_cli::policy::current().connected_experiences_allowed() {
+    if allowed {
         // A draft saved while they were off keeps the stand-ins: its GIFs
         // come back from their kept `url` once they're allowed again.
         for m in media.iter_mut() {
             let (Some(src), Some(url)) = (m["src"].as_str(), m["url"].as_str()) else {
                 continue;
             };
-            if src.starts_with(api::messages::BLOCKED_GIF_SRC) && url.starts_with("https://") {
-                let (src, url) = (src.to_string(), url.to_string());
-                html = with_img_src(&html, &src, &url.replace('&', "&amp;"));
+            if !src.starts_with(api::messages::BLOCKED_GIF_SRC) {
+                continue;
+            }
+            if let Some(url) = api::messages::gif_picture_url(url) {
+                html = swap_img_src(&html, src, &url);
                 m["src"] = json!(url);
             }
         }
@@ -15981,30 +16159,12 @@ fn without_giphy(html: &str, media: &[serde_json::Value]) -> (String, Vec<serde_
             continue;
         }
         let stand_in = format!("{}{i}", api::messages::BLOCKED_GIF_SRC);
-        html = with_img_src(&html, &src, &stand_in);
-        html = with_img_src(&html, &src.replace('&', "&amp;"), &stand_in);
+        // (The editor's HTML holds the address escaped, `&amp;`.)
+        html = swap_img_src(&html, &src, &stand_in);
+        html = swap_img_src(&html, &src.replace('&', "&amp;"), &stand_in);
         m["src"] = json!(stand_in);
     }
     (html, media)
-}
-
-/// `html` with `from` replaced by `to` only as an `<img>`'s `src` value
-/// (the same text elsewhere, a link or the message's words, stays).
-fn with_img_src(html: &str, from: &str, to: &str) -> String {
-    let mut out = String::with_capacity(html.len());
-    let mut rest = html;
-    while let Some(i) = rest.find("<img") {
-        let end = rest[i..].find('>').map_or(rest.len(), |e| i + e + 1);
-        out.push_str(&rest[..i]);
-        let tag = &rest[i..end];
-        out.push_str(
-            &tag.replace(&format!("src=\"{from}\""), &format!("src=\"{to}\""))
-                .replace(&format!("src='{from}'"), &format!("src='{to}'")),
-        );
-        rest = &rest[end..];
-    }
-    out.push_str(rest);
-    out
 }
 
 /// A conversation's tabs without the app tabs whose app the organization's
@@ -17150,18 +17310,6 @@ mod settings_cache_tests {
         let none = teams_cli::policy::Policy::default();
         assert_eq!(policy_refusal(&none, true, None), None);
         assert_eq!(policy_refusal(&none, false, Some("x")), None);
-    }
-
-    #[test]
-    fn draft_gif_masking_touches_only_image_sources() {
-        let url = "https://media.giphy.com/media/x/giphy.gif?a=1&b=2";
-        let esc = url.replace('&', "&amp;");
-        let html =
-            format!(r#"<p>see {esc} <a href="{esc}">{esc}</a><img src="{esc}" width="10"></p>"#);
-        let masked = with_img_src(&html, &esc, "ost-blocked-gif:0");
-        assert!(masked.contains(r#"<img src="ost-blocked-gif:0" width="10">"#));
-        assert_eq!(masked.matches(esc.as_str()).count(), 3, "{masked}");
-        assert_eq!(with_img_src(&masked, "ost-blocked-gif:0", &esc), html);
     }
 
     #[test]

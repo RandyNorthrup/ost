@@ -1,0 +1,71 @@
+// QML's edits of sanitized HTML, made on its text or on whole tags, never
+// on the markup as one string (Q25 audit, release candidate 3 L-5): a
+// search term, a separator or a name is looked for only in the text, so it
+// can't match inside a tag, an attribute or an entity, and a tag is only
+// ever rewritten whole. Tested by desktop/tests/html_text.test.mjs.
+
+/// The HTML's tokens in order: `{tag}` for a tag ("<...>"), `{entity}` for
+/// a character reference ("&amp;"), `{text}` for the text between them.
+export function tokens(html) {
+    const out = []
+    const re = /(<[^>]*>?)|(&#?[A-Za-z0-9]+;)|([^<&]+|&)/g
+    const s = String(html || "")
+    let m
+    while ((m = re.exec(s)) !== null) {
+        if (m[1] !== undefined) out.push({ tag: m[1] })
+        else if (m[2] !== undefined) out.push({ entity: m[2] })
+        else out.push({ text: m[3] })
+    }
+    return out
+}
+
+/// The HTML with each tag replaced by `rewrite(tag)` (the tag itself when
+/// it gives nothing back); text and entities stay as they are. (One pass;
+/// sanitized text holds no "<", only "&lt;".)
+export function rewriteTags(html, rewrite) {
+    return String(html || "").replace(/<[^>]*>?/g, tag => rewrite(tag) || tag)
+}
+
+/// The HTML with `re` (a global pattern) replaced by `replacement` in its
+/// text runs only: never inside a tag or an entity.
+export function replaceInText(html, re, replacement) {
+    return String(html || "").replace(/(<[^>]*>?)|(&#?[A-Za-z0-9]+;)|([^<&]+|&)/g,
+                                      (m, tag, entity, text) => text !== undefined ? text.replace(re, replacement) : m)
+}
+
+/// Where `needle` first appears in the HTML's text (not in a tag or an
+/// entity), as an index into the HTML; -1 when it doesn't.
+export function indexInText(html, needle) {
+    let at = 0
+    for (const t of tokens(html)) {
+        const part = t.tag !== undefined ? t.tag : t.entity !== undefined ? t.entity : t.text
+        if (t.text !== undefined) {
+            const i = part.indexOf(needle)
+            if (i >= 0) return at + i
+        }
+        at += part.length
+    }
+    return -1
+}
+
+/// Plain `text` as HTML (`escape`), with `markup` (OST's own fixed
+/// markup) after the first place each of `names` appears in the text.
+/// Names are found in the text before it is escaped, so one can never
+/// land inside markup already put in.
+export function afterNames(text, names, escape, markup) {
+    const s = String(text || "")
+    const ends = []
+    for (const n of names || []) {
+        const name = String(n || "")
+        if (!name) continue
+        const i = s.indexOf(name)
+        if (i >= 0 && ends.indexOf(i + name.length) < 0) ends.push(i + name.length)
+    }
+    ends.sort((a, b) => a - b)
+    let out = "", from = 0
+    for (const e of ends) {
+        out += escape(s.slice(from, e)) + markup
+        from = e
+    }
+    return out + escape(s.slice(from))
+}

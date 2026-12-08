@@ -22,7 +22,7 @@ Item {
         x: root.sidePanel ? (root.width - width) / 2 : 0
         y: root.sidePanel ? 60 : 0
         width: 200; height: 179
-        source: visible ? root.pictureUrl : ""
+        source: { backend.emoticonsVersion; return backend.picture(visible ? root.pictureUrl : "") }
         fillMode: Image.PreserveAspectFit
         asynchronous: true
         Accessible.role: Accessible.Graphic

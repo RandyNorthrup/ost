@@ -547,7 +547,7 @@ Popup {
                 Image {
                     anchors.fill: parent
                     visible: rec.backdropOn && fx.backdrop.kind === "image"
-                    source: rec.backdropOn && fx.backdrop.kind === "image" ? fx.backdrop.url : ""
+                    source: { backend.emoticonsVersion; return backend.picture(rec.backdropOn && fx.backdrop.kind === "image" ? fx.backdrop.url : "") }
                     fillMode: fx.backdrop.upload ? Image.PreserveAspectCrop : Image.Stretch
                     sourceSize.width: 1920
                     smooth: !fx.backdrop.upload
@@ -654,7 +654,7 @@ Popup {
         Image {
             anchors.fill: parent
             visible: fx.frame >= 0 && rec.effectsOn
-            source: fx.frame >= 0 ? catalog.url(catalog.frames[fx.frame].url) : ""
+            source: { backend.emoticonsVersion; return backend.picture(fx.frame >= 0 ? catalog.url(catalog.frames[fx.frame].url) : "") }
             smooth: false
             asynchronous: true
         }
@@ -681,10 +681,10 @@ Popup {
         }
     }
     // The effects' pictures (Microsoft's, from Stream's CDN), as textures.
-    Image { id: lutImage; visible: false; smooth: true; source: fxStage.filterDef && fxStage.filterDef.lut ? catalog.url(fxStage.filterDef.lut.url) : "" }
-    Image { id: spriteImage; visible: false; smooth: true; source: fxStage.filterDef && fxStage.filterDef.sprite ? catalog.url(fxStage.filterDef.sprite.url) : "" }
-    Image { id: overlayImage; visible: false; smooth: true; source: fxStage.filterDef && fxStage.filterDef.overlay ? catalog.url(fxStage.filterDef.overlay.url) : "" }
-    Image { id: boardImage; visible: false; smooth: false; source: pictureLayer.boardDef ? catalog.url(pictureLayer.boardDef.url) : "" }
+    Image { id: lutImage; visible: false; smooth: true; asynchronous: true; source: { backend.emoticonsVersion; return backend.picture(fxStage.filterDef && fxStage.filterDef.lut ? catalog.url(fxStage.filterDef.lut.url) : "") } }
+    Image { id: spriteImage; visible: false; smooth: true; asynchronous: true; source: { backend.emoticonsVersion; return backend.picture(fxStage.filterDef && fxStage.filterDef.sprite ? catalog.url(fxStage.filterDef.sprite.url) : "") } }
+    Image { id: overlayImage; visible: false; smooth: true; asynchronous: true; source: { backend.emoticonsVersion; return backend.picture(fxStage.filterDef && fxStage.filterDef.overlay ? catalog.url(fxStage.filterDef.overlay.url) : "") } }
+    Image { id: boardImage; visible: false; smooth: false; asynchronous: true; source: { backend.emoticonsVersion; return backend.picture(pictureLayer.boardDef ? catalog.url(pictureLayer.boardDef.url) : "") } }
     // The animated filters' sprite: one cell further every 1/fps s.
     Timer {
         id: spriteTimer
@@ -1484,7 +1484,8 @@ Popup {
                                     Rectangle {
                                         x: 4; y: 4; width: 46; height: 46; radius: 4
                                         clip: true
-                                        Image { anchors.fill: parent; source: rec.musicBase + catCol.modelData.cover; fillMode: Image.PreserveAspectCrop; asynchronous: true }
+                                        Image { anchors.fill: parent; source: { backend.emoticonsVersion; return backend.picture(rec.musicBase + catCol.modelData.cover) }
+                                            fillMode: Image.PreserveAspectCrop; asynchronous: true }
                                         FluentIcon { anchors.centerIn: parent; name: songPreview.url === song.url && songPreview.playbackState === MediaPlayer.PlayingState ? "pause-20-filled" : "play-20-filled"; size: 20; color: "white" }
                                         TapHandler {
                                             onTapped: {

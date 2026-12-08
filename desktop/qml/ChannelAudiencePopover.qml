@@ -118,7 +118,8 @@ Popup {
                     id: botRow
                     required property var modelData
                     onTapped: { root.close(); root.openBot(modelData.id) }
-                    Image { x: 12; y: 7; width: 32; height: 32; sourceSize: Qt.size(64, 64); source: botRow.modelData.icon || ""; fillMode: Image.PreserveAspectFit }
+                    Image { x: 12; y: 7; width: 32; height: 32; sourceSize: Qt.size(64, 64); source: { backend.emoticonsVersion; return backend.appPicture(botRow.modelData.icon || "") }
+                        asynchronous: true; fillMode: Image.PreserveAspectFit }
                     Text { x: 54; y: 13; width: 176; elide: Text.ElideRight; textFormat: Text.PlainText; text: botRow.modelData.name || ""; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.textStrong }
                     Accessible.role: Accessible.MenuItem
                     Accessible.name: modelData.name || ""

@@ -134,13 +134,11 @@ async fn a_legacy_call_is_answered_accepted_and_hung_up_in_order() {
     let call = IncomingCall::parse(&legacy(Some(&sdes_offer())).to_string()).unwrap();
     let active = auth().answer(call, false, true).await.unwrap();
 
-    // TURN credentials are tried with the Skype token, then as a bearer;
-    // the refusals leave the call without a relay candidate.
+    // No relay candidate: this media never goes through a TURN allocation
+    // (one gathered was dropped at once, its candidate dead).
     let relay =
         server.requests_to("https://api.flightproxy.teams.microsoft.com/api/v2/ep/relay/token");
-    assert_eq!(relay.len(), 2);
-    assert_eq!(relay[0].header("x-skypetoken"), Some("test-skype"));
-    assert_eq!(relay[1].header("authorization"), Some("Bearer test-skype"));
+    assert!(relay.is_empty());
 
     let answer = &server.requests_to(&cc("answer"))[0];
     assert_eq!(answer.header("x-skypetoken"), Some("test-skype"));
@@ -148,6 +146,20 @@ async fn a_legacy_call_is_answered_accepted_and_hung_up_in_order() {
     assert_eq!(body["mediaContent"]["contentType"], "application/sdp");
     let sdp = body["mediaContent"]["blob"].as_str().unwrap();
     assert!(sdp.contains("a=crypto:"), "{sdp}");
+    // The audio line names the port of a socket bound for it (port 0
+    // would refuse the stream), and its host candidate the same port.
+    let port: u16 = sdp
+        .lines()
+        .find_map(|l| l.strip_prefix("m=audio "))
+        .and_then(|l| l.split(' ').next())
+        .and_then(|p| p.parse().ok())
+        .expect("an audio line");
+    assert_ne!(port, 0, "{sdp}");
+    assert!(
+        sdp.lines()
+            .any(|l| l.starts_with("a=candidate:") && l.contains(&format!(" {port} typ host"))),
+        "{sdp}"
+    );
     let accept = &server.requests_to(&cc("accept"))[0];
     assert_eq!(
         accept.json(),
@@ -292,11 +304,100 @@ async fn an_unparsable_offer_is_logged_and_the_call_still_accepted() {
     assert!(!active.has_audio());
     assert!(server.requests_to(&cc("answer")).is_empty());
     assert_eq!(server.requests_to(&cc("accept")).len(), 1);
-    // A refused media answer is only logged.
+    // A refused media answer fails the answer: the call isn't accepted
+    // (it would connect with no media).
     server.json("POST", &cc("answer"), 500, json!({}));
     let call = IncomingCall::parse(&legacy(Some(&sdes_offer())).to_string()).unwrap();
-    assert!(auth().answer(call, false, true).await.is_ok());
+    let e = auth()
+        .answer(call, false, true)
+        .await
+        .err()
+        .expect("the answer fails");
+    assert!(format!("{e:#}").contains("Media answer failed"), "{e:#}");
     assert_eq!(server.requests_to(&cc("answer")).len(), 1);
+    assert_eq!(server.requests_to(&cc("accept")).len(), 1);
+}
+
+#[tokio::test]
+async fn a_call_whose_media_failed_is_hung_up_and_the_answer_fails() {
+    let server = MockServer::start();
+    server.sign_in();
+    server.json("DELETE", &cc("leg"), 200, json!({}));
+    let mut call = active(notification(legacy(None)), Some(me()));
+    call.call_leg = Some(cc("leg"));
+    let http = crate::auth::token_hosts::http_client();
+    let e = end_if_media_failed(
+        call,
+        Some(anyhow::anyhow!(
+            "DTLS: the certificate doesn't match the fingerprint"
+        )),
+        &http,
+        "test-skype",
+    )
+    .await
+    .err()
+    .expect("the answer fails");
+    let text = format!("{e:#}");
+    assert!(
+        text.contains("media couldn't connect") && text.contains("fingerprint"),
+        "{text}"
+    );
+    // The leg is ended for the other side, not left connected.
+    let leg = server.requests_to(&cc("leg"));
+    assert_eq!(leg.len(), 1);
+    assert_eq!(leg[0].method, "DELETE");
+    // Media that connected: the call as it is.
+    let call = active(notification(legacy(None)), Some(me()));
+    assert!(
+        end_if_media_failed(call, None, &http, "test-skype")
+            .await
+            .is_ok()
+    );
+    assert_eq!(server.requests_to(&cc("leg")).len(), 1);
+}
+
+#[tokio::test]
+async fn keep_alives_use_the_stored_token_and_stop_once_the_leg_is_gone() {
+    let server = MockServer::start();
+    // The stored sign-in's Skype token is "test-skype"; the call started
+    // with an older one, which keep-alives no longer send.
+    server.sign_in();
+    server.sequence(
+        "POST",
+        &cc("leg"),
+        vec![
+            crate::test_support::Reply::json(200, json!({})),
+            crate::test_support::Reply::json(404, json!({})),
+        ],
+    );
+    let http = crate::auth::token_hosts::http_client();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        keep_leg_alive(
+            http,
+            "token-at-answer".into(),
+            cc("leg"),
+            std::time::Duration::from_millis(5),
+        ),
+    )
+    .await
+    .expect("the keep-alives stop once the leg is gone");
+    let sent = server.requests_to(&cc("leg"));
+    assert_eq!(sent.len(), 2);
+    assert!(
+        sent.iter()
+            .all(|r| r.header("x-skypetoken") == Some("test-skype"))
+    );
+    // A leg that isn't a Teams service gets nothing.
+    let http = crate::auth::token_hosts::http_client();
+    keep_leg_alive(
+        http,
+        "t".into(),
+        "https://evil.example/leg".into(),
+        std::time::Duration::from_millis(1),
+    )
+    .await;
+    assert!(server.requests_to("https://evil.example/").is_empty());
 }
 
 #[tokio::test]
@@ -1220,7 +1321,7 @@ async fn ringing_calls_are_declined_and_answered_calls_hung_up_on_their_legs() {
 
     let mut call = active(notification(legacy(None)), Some(me()));
     call.call_leg = Some(cc("leg"));
-    call.keep_alive = Some(tokio::spawn(std::future::pending::<()>()));
+    call.keep_alive = Some(AbortOnDrop::spawn(std::future::pending::<()>()));
     a.hang_up(call).await.unwrap();
     let leg = &server.requests_to(&cc("leg"))[0];
     assert_eq!(leg.method, "DELETE");
@@ -1456,4 +1557,55 @@ async fn a_forked_call_answered_without_a_probe_attaches_then() {
     let mut ringing = IncomingCall::parse(&forked().to_string()).unwrap();
     assert!(!auth().probe_video(&mut ringing).await);
     assert!(ringing.attached.is_none());
+}
+
+#[tokio::test]
+async fn a_new_offer_in_a_one_to_one_call_keeps_its_video() {
+    // Teams moving a 1:1 video call to a new offer (not a meeting
+    // processor's): our answer takes the video again, sending while our
+    // camera is on, as the call's first answer did (it used to refuse it,
+    // and the camera couldn't carry on in the new session).
+    let offer = "v=0\r\na=group:BUNDLE 0 1\r\n\
+        m=audio 9 RTP/SAVP 111 0\r\na=ice-ufrag:u\r\na=ice-pwd:pppppppppppppppppppppp\r\n\
+        a=fingerprint:sha-256 AA:BB\r\na=setup:actpass\r\na=mid:0\r\na=sendrecv\r\n\
+        a=rtpmap:111 opus/48000/2\r\na=rtpmap:0 PCMU/8000\r\na=label:main-audio\r\n\
+        m=video 9 RTP/SAVP 108\r\na=mid:1\r\na=sendrecv\r\na=rtpmap:108 H264/90000\r\n\
+        a=fmtp:108 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f\r\n\
+        a=label:main-video\r\n";
+    let server = MockServer::start();
+    server.sign_in();
+    server.json("POST", &cc("reanswer"), 200, json!({}));
+    let reanswer = |camera: bool| Reanswer {
+        offer: offer.to_string(),
+        url: cc("reanswer"),
+        neg: json!({ "callModalities": ["Audio", "Video"] }),
+        new_offer: true,
+        meeting: false,
+        from_mixer: false,
+        reanswer: None,
+        sharing: false,
+        camera,
+        me: None,
+        controller: None,
+    };
+    let http = crate::auth::token_hosts::http_client();
+    let (sdp, moved, _, _) = send_reanswer(&http, "test-skype", reanswer(true))
+        .await
+        .unwrap();
+    let (local, _, map) = moved.expect("the media moves");
+    assert!(map.is_none());
+    let video = cfg!(feature = "video");
+    assert_eq!(local.receive_video, video);
+    assert_eq!(local.camera_on, video);
+    assert_eq!(sdp.contains("a=rtpmap:108 H264/90000"), video, "{sdp}");
+    // Camera off: the video is still received, ours isn't sent.
+    let (_, moved, _, _) = send_reanswer(&http, "test-skype", reanswer(false))
+        .await
+        .unwrap();
+    let (local, _, _) = moved.unwrap();
+    assert_eq!(local.receive_video, video);
+    assert!(!local.camera_on);
+    let posted = server.requests_to(&cc("reanswer"));
+    assert_eq!(posted.len(), 2);
+    assert_eq!(posted[0].json()["mediaAnswer"]["mediaContent"]["blob"], sdp);
 }

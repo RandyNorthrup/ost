@@ -17,6 +17,8 @@ Window {
         classic: window.appTheme.classic
         highContrast: window.appTheme.highContrast
         hoverCard: window.appTheme.hoverCard
+        // (The app's zoom, as this window's title row applies it.)
+        zoom: titleRow.zoom
     }
     property string peer
     property string selfName
@@ -3502,7 +3504,7 @@ Window {
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
                     // The presenter writes this address: Teams' static CDN only.
-                    source: visible ? backend.presenterBackgroundUrl(String(contentTile.wp.background.url)) : ""
+                    source: { backend.emoticonsVersion; return backend.picture(visible ? backend.presenterBackgroundUrl(String(contentTile.wp.background.url)) : "") }
                 }
                 // Someone annotates the screen they share: their board, see-
                 // through, over the picture (Teams' AnnotationOverlay).
@@ -4155,6 +4157,7 @@ Window {
             onMoreAction: k => win.runMoreAction(k)
             handOrder: win.hands
             selfKey: win.selfId
+            peerKey: win.meeting ? "" : backend.callPeerId
         }
     }
 

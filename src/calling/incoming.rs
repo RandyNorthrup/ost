@@ -11,7 +11,7 @@ use anyhow::{Context, Result};
 use super::call_request::{Applied, Op, OpQueue, Request};
 use super::media::{MediaSession, MediaStats, VideoMediaSession};
 use super::task_guard::AbortOnDrop;
-use super::{CallNotification, ice, sdp, signaling, srtp, turn, webrtc_audio};
+use super::{CallNotification, ice, sdp, signaling, srtp, webrtc_audio};
 
 /// A call invitation pushed over Trouter, not yet answered.
 ///
@@ -525,7 +525,13 @@ async fn send_reanswer(
             None => {
                 let parsed = webrtc_audio::WebRtcOffer::parse(&offer)
                     .context("New offer without DTLS-SRTP")?;
-                let sdp = local.answer_sdp_with(&parsed, false);
+                // As a call's first answer: the offered video is taken
+                // (received, and sending when our camera is on), so the
+                // camera carries on in the new session.
+                let video = cfg!(feature = "video") && parsed.video.is_some();
+                local.receive_video = video;
+                local.camera_on = video && camera;
+                let sdp = local.answer_sdp_with(&parsed, video);
                 moved = Some((local, parsed, None));
                 sdp
             }
@@ -635,6 +641,12 @@ fn apply_reanswer(
                 tracing::debug!("camera kept by the old media session: {e:#}");
             }
             fresh.set_local_sdp(&sdp);
+            // End-to-end encryption as the new answer agreed it (as a
+            // first answer's sets it).
+            fresh.set_e2ee(
+                sdp.lines()
+                    .any(|l| l.trim_end() == webrtc_audio::E2EE_ATTRIBUTE),
+            );
             fresh.set_muted(muted);
             fresh.set_held(held);
             // The offer that moved the media may itself hold us (sendonly or
@@ -1241,7 +1253,7 @@ pub struct ActiveCall {
     forked: bool,
     /// Forked calls: the accepted leg, for keep-alives and hang-up.
     call_leg: Option<String>,
-    keep_alive: Option<tokio::task::JoinHandle<()>>,
+    keep_alive: Option<AbortOnDrop<()>>,
     audio: Option<MediaSession>,
     /// Audio with a WebRTC (DTLS-SRTP) caller.
     webrtc: Option<webrtc_audio::WebRtcAudioSession>,
@@ -2336,37 +2348,33 @@ pub async fn answer(
         .await;
     }
 
-    // TURN relay credentials are best-effort: without them we offer only
-    // direct and server-reflexive candidates.
-    let relay_candidate = match turn::acquire_relay_credentials(http, skype_token).await {
-        Ok(config) => {
-            tracing::info!(
-                "Acquired relay credentials: {} servers, ttl={}s",
-                config.servers.len(),
-                config.ttl
-            );
-            turn::gather_relay_candidate(&config).await.map(|(c, _)| c)
-        }
-        Err(e) => {
-            tracing::info!("Relay credentials unavailable (direct/srflx only): {:#}", e);
-            None
-        }
-    };
-
+    // An offer without DTLS-SRTP (SDES keys): answered on sockets bound
+    // first, so the answer names their ports and a host candidate on them
+    // (port 0 would refuse the stream, RFC 3264 section 6). No relay
+    // candidate: this media goes straight from these sockets, never
+    // through a TURN allocation.
     let mut audio_task = None;
     let mut video = None;
+    let mut audio_failed = None;
 
     if let Some(blob) = blob {
         debug_dump("sdp-offer", &blob);
         match sdp::parse_sdp_offer(&blob) {
             Ok(offer) => {
                 let local_ip = sdp::get_local_ip();
-                let local_cands: Vec<ice::IceCandidate> = relay_candidate.into_iter().collect();
-                // Our answer takes the strongest SRTP suite offered (AES-256-
-                // GCM when Teams offers it); their keys are the offer's
-                // line of that suite.
-                let answer =
-                    sdp::generate_sdp_answer_full(&local_ip, 0, 0, &offer, &local_cands, &[]);
+                let audio_socket = tokio::net::UdpSocket::bind("0.0.0.0:0")
+                    .await
+                    .context("Failed to bind the call's audio socket")?;
+                let video_socket = if with_video && offer.video.is_some() {
+                    Some(
+                        tokio::net::UdpSocket::bind("0.0.0.0:0")
+                            .await
+                            .context("Failed to bind the call's video socket")?,
+                    )
+                } else {
+                    None
+                };
+                let answer = sdes_answer(&local_ip, &audio_socket, video_socket.as_ref(), &offer)?;
                 let remote_audio_crypto =
                     srtp::sdes_remote_keys(&offer.crypto_lines, &answer.audio_crypto_line);
                 let remote_video_crypto = offer.video.as_ref().and_then(|v| {
@@ -2385,8 +2393,10 @@ pub async fn answer(
                     "SDES answer: SRTP suite"
                 );
 
-                // Protocol order: media answer before acceptance.
-                let sent = match &me {
+                // Protocol order: media answer before acceptance. A call
+                // whose answer didn't go isn't accepted (it would connect
+                // with no media).
+                match &me {
                     Some(me) => {
                         send_media_answer_v2(
                             http,
@@ -2402,10 +2412,8 @@ pub async fn answer(
                         signaling::send_media_answer(http, skype_token, &notification, &answer.sdp)
                             .await
                     }
-                };
-                if let Err(e) = sent {
-                    tracing::warn!("Failed to send media answer: {:#}", e);
                 }
+                .context("Media answer failed")?;
 
                 match (local_audio_crypto, remote_audio_crypto) {
                     (Some(local), Some(remote)) => {
@@ -2426,8 +2434,8 @@ pub async fn answer(
                             // starts its checks once the call is accepted.
                             // Aborted if the accept below fails first.
                             audio_task = Some(AbortOnDrop::spawn(async move {
-                                MediaSession::start_with_ice(
-                                    0,
+                                MediaSession::start_with_ice_on(
+                                    audio_socket,
                                     &candidates,
                                     &local_creds,
                                     &remote_creds,
@@ -2443,13 +2451,12 @@ pub async fn answer(
                     _ => tracing::warn!("Missing audio SRTP keying material; no audio"),
                 }
 
-                if with_video
-                    && offer.video.is_some()
-                    && let (Some(local), Some(remote)) = (local_video_crypto, remote_video_crypto)
+                if let (Some(socket), Some(local), Some(remote)) =
+                    (video_socket, local_video_crypto, remote_video_crypto)
                 {
                     let cands = ice::parse_candidates_from_sdp_section(&blob, "video");
                     if let Some(addr) = ice::select_remote_candidate(&cands) {
-                        match VideoMediaSession::start(0, addr, &local, &remote).await {
+                        match VideoMediaSession::start_on(socket, addr, &local, &remote).await {
                             Ok(v) => video = Some(v),
                             Err(e) => tracing::warn!("Video session failed: {:#}", e),
                         }
@@ -2477,18 +2484,18 @@ pub async fn answer(
                 Some(session)
             }
             Ok(Err(e)) => {
-                tracing::warn!("Audio session failed: {:#}", e);
+                audio_failed = Some(e);
                 None
             }
             Err(e) => {
-                tracing::warn!("Audio session task failed: {e}");
+                audio_failed = Some(anyhow::anyhow!("Audio session task failed: {e}"));
                 None
             }
         },
         None => None,
     };
 
-    Ok(ActiveCall {
+    let call = ActiveCall {
         notification,
         forked,
         call_leg: leg.url,
@@ -2510,7 +2517,33 @@ pub async fn answer(
         invited: Vec::new(),
         ops: OpQueue::default(),
     }
-    .with_conversation())
+    .with_conversation();
+    end_if_media_failed(call, audio_failed, http, skype_token).await
+}
+
+/// The SDES answer to `offer`, naming the ports of the sockets bound for
+/// it (and a host candidate on the audio one). It takes the strongest SRTP
+/// suite offered (AES-256-GCM when Teams offers it); their keys are the
+/// offer's line of that suite.
+fn sdes_answer(
+    local_ip: &str,
+    audio: &tokio::net::UdpSocket,
+    video: Option<&tokio::net::UdpSocket>,
+    offer: &sdp::SdpOfferInfo,
+) -> Result<sdp::SdpAnswerResult> {
+    let audio_port = audio.local_addr()?.port();
+    let video_port = match video {
+        Some(v) => v.local_addr()?.port(),
+        None => 0,
+    };
+    Ok(sdp::generate_sdp_answer_full(
+        local_ip,
+        audio_port,
+        video_port,
+        offer,
+        &[],
+        &[],
+    ))
 }
 
 /// Answer a DTLS-SRTP (WebRTC) offer: bundled audio (PCMU), plus the
@@ -2554,7 +2587,7 @@ async fn answer_webrtc(
         microphone_on,
     )
     .await?;
-    let webrtc = match media.await {
+    let (webrtc, failed) = match media.await {
         Ok(Ok(session)) => {
             session.set_muted(!microphone_on);
             session.set_local_sdp(&sdp);
@@ -2564,18 +2597,12 @@ async fn answer_webrtc(
                 sdp.lines()
                     .any(|l| l.trim_end() == webrtc_audio::E2EE_ATTRIBUTE),
             );
-            Some(session)
+            (Some(session), None)
         }
-        Ok(Err(e)) => {
-            tracing::warn!("WebRTC audio failed: {:#}", e);
-            None
-        }
-        Err(e) => {
-            tracing::warn!("WebRTC audio task failed: {e}");
-            None
-        }
+        Ok(Err(e)) => (None, Some(e)),
+        Err(e) => (None, Some(anyhow::anyhow!("WebRTC audio task failed: {e}"))),
     };
-    Ok(ActiveCall {
+    let call = ActiveCall {
         notification,
         forked: me.is_some(),
         call_leg: leg.url,
@@ -2597,7 +2624,28 @@ async fn answer_webrtc(
         invited: Vec::new(),
         ops: OpQueue::default(),
     }
-    .with_conversation())
+    .with_conversation();
+    end_if_media_failed(call, failed, http, skype_token).await
+}
+
+/// An answered call whose media didn't connect (ICE, DTLS, a certificate
+/// that doesn't match the offer's fingerprint, or SRTP setup) is hung up
+/// and the answer fails with why, as a call that can't connect ends:
+/// it isn't left connected with no sound either way.
+async fn end_if_media_failed(
+    call: ActiveCall,
+    failed: Option<anyhow::Error>,
+    http: &reqwest::Client,
+    skype_token: &str,
+) -> Result<ActiveCall> {
+    let Some(e) = failed else {
+        return Ok(call);
+    };
+    tracing::warn!("call media failed, hanging up: {e:#}");
+    if let Err(h) = call.hang_up(http, skype_token).await {
+        tracing::info!("hanging up after the media failed: {h:#}");
+    }
+    Err(e.context("The call's media couldn't connect"))
 }
 
 /// Answer a meeting's media processor inviting us into the meeting (its
@@ -2671,23 +2719,20 @@ async fn answer_meeting_offer(
         microphone_on,
     )
     .await?;
-    let webrtc = match media.await {
+    let (webrtc, failed) = match media.await {
         Ok(Ok(session)) => {
             session.set_muted(!microphone_on);
             session.set_local_sdp(&sdp);
             session.set_mid_map(map);
-            Some(session)
+            (Some(session), None)
         }
-        Ok(Err(e)) => {
-            tracing::warn!("meeting media failed: {:#}", e);
-            None
-        }
-        Err(e) => {
-            tracing::warn!("meeting media task failed: {e}");
-            None
-        }
+        Ok(Err(e)) => (None, Some(e)),
+        Err(e) => (
+            None,
+            Some(anyhow::anyhow!("meeting media task failed: {e}")),
+        ),
     };
-    Ok(ActiveCall {
+    let call = ActiveCall {
         notification,
         forked: me.is_some(),
         call_leg: leg.url,
@@ -2709,7 +2754,8 @@ async fn answer_meeting_offer(
         invited: Vec::new(),
         ops: OpQueue::default(),
     }
-    .with_conversation())
+    .with_conversation();
+    end_if_media_failed(call, failed, http, skype_token).await
 }
 
 /// Post a meeting's media descriptions
@@ -2739,7 +2785,7 @@ async fn accept_with_keep_alive(
     me: Option<&LocalParticipant>,
     with_video: bool,
     microphone_on: bool,
-) -> Result<(CallLeg, Option<tokio::task::JoinHandle<()>>)> {
+) -> Result<(CallLeg, Option<AbortOnDrop<()>>)> {
     let leg = match me {
         Some(me) => accept_v2(http, skype_token, notification, me, with_video).await,
         None => {
@@ -2749,33 +2795,91 @@ async fn accept_with_keep_alive(
         }
     }
     .context("Call acceptance failed")?;
-    // The call controller drops legs that stop sending keep-alives.
+    // The call controller drops legs that stop sending keep-alives. The
+    // task is the call's from here: dropped with the answer (cancelled
+    // while the media connects) or the call, it stops.
     let keep_alive = leg.url.clone().map(|url| {
         let secs = leg
             .keep_alive_secs
             .unwrap_or(DEFAULT_KEEP_ALIVE_SECS)
             .clamp(15, 600);
         let (http, token) = (http.clone(), skype_token.to_string());
-        tokio::spawn(async move {
-            loop {
-                tokio::time::sleep(std::time::Duration::from_secs(secs)).await;
-                let body = serde_json::json!({});
-                let sent = cc_request(
-                    &http,
-                    &token,
-                    reqwest::Method::POST,
-                    &url,
-                    &body,
-                    "Call keep-alive",
-                );
-                if let Err(e) = sent.await {
-                    tracing::warn!("{:#}", e);
-                }
-            }
-        })
+        AbortOnDrop::spawn(keep_leg_alive(
+            http,
+            token,
+            url,
+            std::time::Duration::from_secs(secs),
+        ))
     });
 
     Ok((leg, keep_alive))
+}
+
+/// Keep a call leg alive every `every` until the leg is gone (404 or
+/// 410: the call ended without us hearing). Each goes with the Skype token
+/// stored now, renewed when due: a call can outlast the token it was
+/// answered with (a personal account's lasts 8 hours). A refused token
+/// (401) is renewed for the next one.
+async fn keep_leg_alive(
+    http: reqwest::Client,
+    started_with: String,
+    url: String,
+    every: std::time::Duration,
+) {
+    if !is_service_link(&url) {
+        tracing::warn!("Call keep-alive: not a Teams service link");
+        return;
+    }
+    loop {
+        tokio::time::sleep(every).await;
+        let token = live_skype_token(&started_with).await;
+        super::call_request::dev_delay("Call keep-alive").await;
+        let sent = http
+            .post(&url)
+            .header("X-Skypetoken", &token)
+            .json(&serde_json::json!({}))
+            .send()
+            .await;
+        match sent.map(|r| r.status()) {
+            Ok(status) if status.is_success() => {
+                tracing::info!("Call keep-alive: HTTP {status}");
+            }
+            Ok(status) if matches!(status.as_u16(), 404 | 410) => {
+                tracing::info!("Call keep-alive: HTTP {status}, the leg is gone; stopping");
+                return;
+            }
+            Ok(status) if status == reqwest::StatusCode::UNAUTHORIZED => {
+                tracing::warn!("Call keep-alive: HTTP {status}; renewing the token");
+                if let Err(e) = crate::auth::oauth::refresh().await {
+                    tracing::warn!("Call keep-alive: token renewal failed: {e:#}");
+                }
+            }
+            Ok(status) => tracing::warn!("Call keep-alive failed: HTTP {status}"),
+            Err(e) => tracing::warn!("Call keep-alive failed to send: {e}"),
+        }
+    }
+}
+
+/// The Skype token a call's request goes with now: the stored one while
+/// it is valid (renewed first when due, as other requests renew it), else
+/// the one the call started with.
+pub(crate) async fn live_skype_token(started_with: &str) -> String {
+    if let Err(e) = crate::auth::oauth::refresh_expired().await {
+        tracing::debug!("token renewal for a call request: {e:#}");
+    }
+    current_skype_token(started_with)
+}
+
+/// [`live_skype_token`] without renewing: the stored token while it is
+/// valid, else `started_with`. (Reading the stored sign-in is a check of
+/// config.toml's metadata once it is loaded.)
+pub(crate) fn current_skype_token(started_with: &str) -> String {
+    crate::config::Config::shared()
+        .ok()
+        .and_then(|c| c.get_skype_token())
+        .filter(|t| !t.is_expired() && !t.token.is_empty())
+        .map(|t| t.token)
+        .unwrap_or_else(|| started_with.to_string())
 }
 
 fn modalities(video: bool) -> serde_json::Value {

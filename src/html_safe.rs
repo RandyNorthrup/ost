@@ -449,7 +449,9 @@ fn push_attr(out: &mut String, name: &str, value: &str) {
 }
 
 /// A raster `data:` picture's address, tidied; None for anything else
-/// (remote, `file:`, SVG, script).
+/// (remote, `file:`, SVG, script), judged by its declared type and by its
+/// bytes, which Qt's image reader goes by (an SVG declared as PNG is
+/// refused).
 fn data_image(src: &str) -> Option<String> {
     let s = src.trim();
     if s.len() > MAX_DATA_IMAGE {
@@ -465,7 +467,8 @@ fn data_image(src: &str) -> Option<String> {
     (!body.is_empty()
         && body
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '=')))
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '='))
+        && crate::api::emoticons::base64_raster(&body))
     .then(|| format!("data:image/{kind};base64,{body}"))
 }
 
@@ -869,9 +872,9 @@ mod tests {
         }
         assert_eq!(
             clean(
-                "<img src=\"data:image/png;base64,iVBO Rw0K\" alt=\"a\" width=\"20\" onerror=\"x\">"
+                "<img src=\"data:image/png;base64,iVBO Rw0KGgo=\" alt=\"a\" width=\"20\" onerror=\"x\">"
             ),
-            "<img src=\"data:image/png;base64,iVBORw0K\" alt=\"a\" width=\"20\">"
+            "<img src=\"data:image/png;base64,iVBORw0KGgo=\" alt=\"a\" width=\"20\">"
         );
         // Card text keeps no pictures at all.
         assert_eq!(
@@ -992,7 +995,7 @@ mod tests {
     #[test]
     fn idempotent() {
         for h in [
-            "<p>a &amp; b</p><img src=\"data:image/gif;base64,R0lGOD==\" alt=\"x\">",
+            "<p>a &amp; b</p><img src=\"data:image/gif;base64,R0lGODlh\" alt=\"x\">",
             "<b><i>x</b>y</i><a href=\"mailto:a@b\">m</a>",
             "<span style=\"color:#fff;font-size:10px\">s</span>",
         ] {

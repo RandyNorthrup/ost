@@ -83,7 +83,8 @@ Item {
         FluentIcon { visible: !card.image; x: card.iconX; y: card.pad + (card.headerHeight - 20) / 2; name: card.icon; size: 20; color: theme.text }
         // A 32 px picture in the icon's place (Teams' Intelligent call
         // delegation card: 12.7 in, centred on the header row).
-        Image { visible: !!card.image; x: 12.7; y: card.pad + (card.headerHeight - 32) / 2; width: 32; height: 32; source: card.image; sourceSize: Qt.size(64, 64) }
+        Image { visible: !!card.image; x: 12.7; y: card.pad + (card.headerHeight - 32) / 2; width: 32; height: 32; source: { backend.emoticonsVersion; return backend.picture(String(card.image)) }
+            sourceSize: Qt.size(64, 64) }
         Text {
             id: titleText
             x: card.titleX; y: card.pad + (card.headerHeight - card.textHeight) / 2
@@ -363,7 +364,7 @@ Item {
         Image {
             asynchronous: true
             x: 12.7; y: 14.7; width: 140; height: ir.imageHeight
-            source: ir.image
+            source: { backend.emoticonsVersion; return backend.picture(String(ir.image)) }
             sourceSize: Qt.size(280, ir.imageHeight * 2)
             fillMode: Image.PreserveAspectFit
         }

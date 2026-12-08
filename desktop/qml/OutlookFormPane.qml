@@ -289,7 +289,8 @@ FluentSurface {
                                     Image {
                                         id: timg
                                         anchors.fill: parent
-                                        source: tile.modelData.thumb; asynchronous: true
+                                        source: { backend.emoticonsVersion; return backend.picture(tile.modelData.thumb) }
+                                        asynchronous: true
                                         fillMode: Image.PreserveAspectCrop
                                         onStatusChanged: if (status === Image.Ready && implicitWidth > 0) pane.setThemeAspect(tile.modelData.id, implicitHeight / implicitWidth)
                                     }
@@ -332,7 +333,8 @@ FluentSurface {
                                     clip: true
                                     Image {
                                         anchors.fill: parent
-                                        source: pcell.modelData.thumb; asynchronous: true
+                                        source: { backend.emoticonsVersion; return backend.picture(pcell.modelData.thumb) }
+                                        asynchronous: true
                                         fillMode: Image.PreserveAspectCrop
                                         opacity: pcellHover.hovered ? 0.85 : 1
                                     }
@@ -358,7 +360,8 @@ FluentSurface {
                             required property var modelData
                             width: 91; height: 75.33
                             Rectangle { anchors.fill: parent; radius: 4; color: scellHover.hovered ? theme.rowHover : "transparent" }
-                            Image { x: 9.5; width: 72; height: 72; source: scell.modelData.thumb; asynchronous: true; fillMode: Image.PreserveAspectFit }
+                            Image { x: 9.5; width: 72; height: 72; source: { backend.emoticonsVersion; return backend.picture(scell.modelData.thumb) }
+                                asynchronous: true; fillMode: Image.PreserveAspectFit }
                             HoverHandler { id: scellHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: pane.pickPicture(scell.modelData, true) }
                             Accessible.role: Accessible.Button
@@ -377,7 +380,7 @@ FluentSurface {
             x: 20; y: 160.67; width: 311; height: pane.height - y - 10
             Image {
                 x: 62.2; y: 62.52; width: 186.59; height: 186.95
-                source: visible ? "https://res.public.onecdn.static.microsoft/assets/mail/illustrations/emptySpotlight/v2/" + (theme.dark ? "dark" : "light") + ".svg" : ""
+                source: { backend.emoticonsVersion; return backend.picture(visible ? "https://res.public.onecdn.static.microsoft/assets/mail/illustrations/emptySpotlight/v2/" + (theme.dark ? "dark" : "light") + ".svg" : "") }
                 sourceSize: Qt.size(373, 374); asynchronous: true; fillMode: Image.PreserveAspectFit
             }
             Text { y: 249.47; width: 311; height: 18.67; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; text: qsTr("We didn't find anything"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }

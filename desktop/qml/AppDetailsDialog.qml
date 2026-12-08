@@ -174,7 +174,7 @@ Popup {
         Rectangle { anchors.fill: parent; color: theme.quoteFill }
         Image {
             anchors.fill: parent
-            source: at.src
+            source: { backend.emoticonsVersion; return backend.appPicture(at.src) }
             sourceSize: Qt.size(at.width * 2, at.height * 2)
             fillMode: Image.PreserveAspectCrop
             asynchronous: true

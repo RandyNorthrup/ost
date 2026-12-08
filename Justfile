@@ -26,6 +26,14 @@ build-video:
 build-full:
     cargo build --features "audio,video-capture"
 
+# Build the desktop app (debug; docs/desktop.md lists what it needs installed)
+build-desktop:
+    cargo build -p ost-desktop
+
+# Build and run the desktop app (debug)
+run-desktop *args:
+    cargo run -p ost-desktop -- {{args}}
+
 # --- Quality ---
 
 # Regenerate the third-party notices (desktop/THIRD-PARTY-NOTICES.md, shown in Settings ▸ About ▸ Third party notice,
@@ -41,9 +49,10 @@ notices-check:
 # (tools/lint/lint.sh; ESLint needs `npm ci --prefix tools/lint` once)
 lint: lint-rust lint-other
 
-# Clippy (as CI does)
+# Clippy (as CI does: the workspace, then the desktop's test harness)
 lint-rust:
-    cargo clippy --workspace --all-targets -- -D warnings
+    cargo clippy --locked --workspace --all-targets -- -D warnings
+    cargo clippy --locked -p ost-desktop --all-targets --features test-harness -- -D warnings
 
 # The other languages' linters (tools/lint/lint.sh); pass parts to run only those: just lint-other qml cpp
 lint-other *parts:
@@ -68,10 +77,12 @@ check: fmt-check lint
 
 # --- Test ---
 
-# Run unit tests (the engine's, and the video effects crate's, as CI does)
+# Run unit tests as CI does: the engine's (with call audio, video and
+# screen sharing), the desktop app's and the video effects crate's, then
+# the JavaScript tests (node --test)
 test:
-    cargo test
-    cargo test --locked -p ost-vfx
+    cargo test --locked -p teams-cli -p ost-desktop -p ost-vfx --features "ost-desktop/test-harness,teams-cli/audio,teams-cli/video,teams-cli/screencast" --lib --bins
+    node --test desktop/tests/*.test.mjs
 
 # Run e2e tests (requires valid login session)
 e2e: build

@@ -4,6 +4,7 @@ import QtQuick.Dialogs
 import "hover_bar.js" as HoverPlace
 import "request_ids.mjs" as RequestIds
 import "html_attr.mjs" as HtmlAttr
+import "html_text.mjs" as HtmlText
 import "bot_menu.mjs" as BotMenu
 
 // The open chat: header with tabs and actions, message list, compose box.
@@ -2964,10 +2965,10 @@ Rectangle {
                             return root.escapeHtml(t.slice(0, i)) + "<b>" + root.escapeHtml(v) + "</b>" + root.escapeHtml(t.slice(i + v.length))
                         }
                         if (msg.isEvent && unverified.length > 0) {
-                            let t = root.escapeHtml(msg.modelData.text)
                             const badge = "&nbsp;<img src=\"../assets/icons/person-unverified-16-" + (theme.dark ? "dark" : "light") + ".svg\" width=\"16\" height=\"16\" style=\"vertical-align: middle\">"
-                            for (const n of unverified) { const e = root.escapeHtml(n), i = t.indexOf(e); if (i >= 0) t = t.slice(0, i + e.length) + badge + t.slice(i + e.length) }
-                            return t
+                            // (Each name is found in the text before it is
+                            // escaped: never inside a badge put in already.)
+                            return HtmlText.afterNames(msg.modelData.text, unverified, root.escapeHtml, badge)
                         }
                         if (notesRow) return qsTr("%1 have been created in this chat.", "messaging:kctkghgyc").arg("<a href=\"ost:notes-tab\" style=\"text-decoration: none; color: " + theme.textSecondary + "\">" + qsTr("Notes", "messaging:k9lem59qr") + "</a>")
                         if (msg.isEvent) return msg.modelData.text
@@ -3045,8 +3046,9 @@ Rectangle {
                 squareRadius: 4
                 photoBackground: msg.modelData.ai_agent ? theme.pick("#FAFAFA", "#1F1F1F", "#000000") : "transparent"
                 opensProfile: !square && !msg.modelData.ai_agent
-                // Teams shows the sender's presence on message avatars too.
-                presence: msg.modelData.ai_agent ? "Available" : msg.modelData.sender_mri && msg.modelData.sender_mri === root.chatPhotoId ? root.chatPresence : ""
+                // Teams shows the sender's presence on message avatars too,
+                // in group and meeting chats as in a one-on-one.
+                presence: root.senderPresence(msg.modelData)
                 }
             }
             Loader {
@@ -4235,8 +4237,8 @@ Rectangle {
                                 FluentSurface { z: -1; anchors.fill: parent; depth: 2; radius: 4 }
                                 Image {
                                     x: 11.2; y: 7.1; width: 38; height: 38
-                                    source: fc.linked ? fc.linked.icon : ""
-                                    sourceSize: Qt.size(76, 76)
+                                    source: { backend.emoticonsVersion; return backend.appPicture(fc.linked ? fc.linked.icon : "") }
+                                    asynchronous: true; sourceSize: Qt.size(76, 76)
                                     RoundedCorners { anchors.fill: parent; radius: 4; background: theme.surface }
                                 }
                                 // A website tab's card ends with the Open glyph (it
@@ -4646,7 +4648,7 @@ Rectangle {
                         : wf.recommendedToolName === "create_planner_task" ? qsTr("Would you like to create a Planner task?") : qsTr("Would you like a reminder to follow up?"))
                     : modelData.value
                 icon: modelData.kind === "file_sharing" ? "document-20" : modelData.kind === "meeting" ? "calendar-add-20" : ""
-                iconSource: wf ? backend.cardImage("https://res.cdn.office.net/teamsappdata/app-assets/ring0/c3a1996d-db0f-4857-a6ea-7aabf0266b00/c3a1996d-db0f-4857-a6ea-7aabf0266b00_largeImage.png?v=2.1.5") : ""
+                iconSource: { backend.emoticonsVersion; return wf ? backend.cardImage("https://res.cdn.office.net/teamsappdata/app-assets/ring0/c3a1996d-db0f-4857-a6ea-7aabf0266b00/c3a1996d-db0f-4857-a6ea-7aabf0266b00_largeImage.png?v=2.1.5") : "" }
                 tip: wf ? ((wf.prefilledInputs || {}).title || (wf.prefilledInputs || {}).message || "") : ""
                 onClicked: root.smartSuggestionClicked(modelData, special)
             }
@@ -4987,6 +4989,57 @@ Rectangle {
         // (A call end that just came is judged by the time now.)
         attendanceClock = Date.now()
         if (seekId) Qt.callLater(seek)
+        Qt.callLater(root.askSenderPresences)
+    }
+    // Teams puts each sender's presence on their picture in group and
+    // meeting chats too, not only in a one-on-one (ost-test1's "OST group
+    // test" on testpc1, 2026-12-07; GitHub #283): the presence the backend
+    // keeps current for the people asked about (asked once per person, then
+    // kept up by its minute poll), else the roster's from when it was read.
+    /// The people the backend keeps current (lowercase MRI → availability).
+    readonly property var peoplePresences: {
+        if (isChannel) return ({})
+        const out = {}
+        try { const m = JSON.parse(backend.peoplePresenceJson || "{}"); for (const k in m) out[k.toLowerCase()] = m[k] } catch (e) {}
+        return out
+    }
+    readonly property var senderPresences: {
+        if (isChannel) return ({})
+        const out = Object.assign({}, root.peoplePresences)
+        for (const p of chatMembers) {
+            const k = String(p.mri || "").toLowerCase()
+            if (k && p.presence && !(k in out)) out[k] = p.presence
+        }
+        return out
+    }
+    function senderPresence(m) {
+        if (m.ai_agent) return "Available"
+        if (m.sender_mri && m.sender_mri === root.chatPhotoId) return root.chatPresence
+        const k = String(m.sender_mri || "").toLowerCase()
+        // (A bot shows as Available: Workflows in "OST group test".)
+        if (k.indexOf("28:") === 0) return "Available"
+        return k.indexOf("8:orgid:") === 0 ? (root.senderPresences[k] || "") : ""
+    }
+    /// The senders whose presence was asked for (lowercase MRIs).
+    property var presenceAsked: ({})
+    function askSenderPresences() {
+        if (isChannel || !chatId) return
+        const photo = String(root.chatPhotoId || "").toLowerCase()
+        const want = {}
+        for (const m of root.messages) {
+            const k = String(m.sender_mri || "").toLowerCase()
+            if (m.mine || k.indexOf("8:orgid:") !== 0 || k === photo || k in want) continue
+            // (A roster snapshot doesn't count: only loadPresences puts
+            // someone on the minute poll.)
+            if (k in root.peoplePresences || root.presenceAsked[k]) continue
+            want[k] = m.sender_mri
+        }
+        const ask = Object.keys(want)
+        if (!ask.length) return
+        const asked = Object.assign({}, root.presenceAsked)
+        for (const k of ask) asked[k] = true
+        root.presenceAsked = asked
+        backend.loadPresences(JSON.stringify(ask.map(k => want[k])))
     }
     function marked(id, html) { return id && id === findMark.id ? theme.markTerms(html, findMark.terms) : html }
 
@@ -5305,6 +5358,8 @@ Rectangle {
         anchors { top: header.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
         sourceComponent: WebApp {
             showHeader: false; teamsHost: true
+            // (The tab's address must be the app's own, TASK-0574.)
+            validFirst: true
             appName: hostedTabLoader.shown.name; appId: hostedTabLoader.shown.app_id
             hostContext: ({ entityId: hostedTabLoader.shown.entity_id, subEntityId: "" })
             hostThread: root.chatId; hostTeamThread: root.teamThread; hostTabId: hostedTabLoader.shown.id
@@ -6148,7 +6203,7 @@ Rectangle {
         const known = root.cardItems[file.object_url]
         if (!known) { root.cardPending = { file: file, label: label }; root.lookUpCard(file); return }
         const it = known.item
-        if (label === "Share") cardShare.openFor({ site: it.sp_site, list: it.sp_list, item: it.sp_item }, file.name, file.file_type, file.object_url)
+        if (label === "Share") needCardShare().openFor({ site: it.sp_site, list: it.sp_list, item: it.sp_item }, file.name, file.file_type, file.object_url)
         else if (label === "Copy link") cardActions.copyLinkNow(it)
     }
     MenuPopup {
@@ -6156,7 +6211,16 @@ Rectangle {
         minRowWidth: 172
         onPicked: i => { if (root.cardMenuFile) root.fileCardAct(root.cardMenuFile, items[i].act) }
     }
-    ShareFileDialog { id: cardShare }
+    // Made when first opened (TASK-0492).
+    LazyObject {
+        id: cardShareHolder
+        parentItem: root
+        component: Component {
+            ShareFileDialog { id: cardShareSelf }
+        }
+    }
+    readonly property var cardShare: cardShareHolder.item
+    function needCardShare() { return cardShareHolder.get() }
     FileActions { id: cardActions; anchors.fill: parent; z: -1 }
     property var cardViewsForTest: Object.create(null)
     /// Personal chats' video cards by link (harness).
@@ -6179,7 +6243,7 @@ Rectangle {
     function closeFileCardMenuForTest() { cardMenu.close() }
     function copyLinkStateForTest() { return cardActions.copyLinkStateForTest() }
     function closeCopyLinkForTest() { cardActions.closeCopyLinkForTest() }
-    function closeCardShareForTest() { cardShare.close() }
+    function closeCardShareForTest() { if (cardShare) cardShare.close() }
     function attachMenuForTest() { return cloudAttach.attachMenuNow() }
     function cloudPickerForTest() { return cloudAttach.cloudPickerNow() }
     function cloudForTest() { return cloudAttach.stateForTest() }

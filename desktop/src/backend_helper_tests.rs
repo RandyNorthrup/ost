@@ -131,6 +131,41 @@ fn a_number_invited_into_a_call_is_a_chat_target_as_teams() {
     assert!(!is_e164("8056971662;ext=5"));
     assert!(!is_e164("+"));
     assert!(!is_e164("5646.363"));
+    // What Teams' picker makes of text that isn't a number rings nobody
+    // (TASK-0568).
+    assert!(!is_phone_invitee("4:5646.363"));
+    assert!(!is_phone_invitee("4:2@2.266"));
+    assert_eq!(invitee_target("4:5646.363"), None);
+}
+
+/// A dialed number rings its Teams user, a work account only, and never
+/// you or the 1:1 call's other person (TASK-0568).
+#[test]
+fn a_dialed_number_rings_its_work_user_but_not_you_or_the_peer() {
+    let me = "8:orgid:aaaaaaaa-0000-4000-8000-000000000001";
+    let peer = "8:orgid:bbbbbbbb-0000-4000-8000-000000000002";
+    let other = "8:orgid:cccccccc-0000-4000-8000-000000000003";
+    let n = "4:+18056971662";
+    assert_eq!(dialed_number_invitee(n, None, me, peer).as_deref(), Some(n));
+    assert_eq!(
+        dialed_number_invitee(n, Some(other.into()), me, peer).as_deref(),
+        Some(other)
+    );
+    assert_eq!(dialed_number_invitee(n, Some(me.into()), me, peer), None);
+    assert_eq!(
+        dialed_number_invitee(n, Some(peer.replace("bbbb", "BBBB")), me, peer),
+        None
+    );
+    // No peer known (a group call): only you are left out.
+    assert_eq!(
+        dialed_number_invitee(n, Some(other.into()), me, "").as_deref(),
+        Some(other)
+    );
+    // Anything but a work account: the number itself.
+    assert_eq!(
+        dialed_number_invitee(n, Some("8:live:.cid.1".into()), me, peer).as_deref(),
+        Some(n)
+    );
 }
 
 /// The @ picker gets each bot's configuration, so a configurable bot's
@@ -663,23 +698,6 @@ fn swap_src_changes_only_a_pictures_own_src() {
     );
 }
 
-/// Only an `<img>`'s src changes (either quote), not the same text in a
-/// link or the words.
-#[test]
-fn with_img_src_changes_only_pictures() {
-    let html = r#"<a href="u">u</a><img src="u" alt="u"><img src='u'><img src="v">"#;
-    assert_eq!(
-        with_img_src(html, "u", "w"),
-        r#"<a href="u">u</a><img src="w" alt="u"><img src='w'><img src="v">"#
-    );
-    // An unclosed tag is still handled to the end.
-    assert_eq!(
-        with_img_src(r#"x<img src="u""#, "u", "w"),
-        r#"x<img src="w""#
-    );
-    assert_eq!(with_img_src("no pictures", "u", "w"), "no pictures");
-}
-
 /// With connected experiences allowed (no policy here), a draft's GIF
 /// stand-ins get their kept address back; real GIFs stay.
 #[test]
@@ -706,6 +724,50 @@ fn giphy_stand_ins_come_back_when_allowed() {
         media[3]["src"],
         format!("{}1", api::messages::BLOCKED_GIF_SRC)
     );
+}
+
+/// A draft's GIFs go and come back only as an `<img>`'s own `src`: not the
+/// same text in a link, the words or `data-src`; and only from Giphy's
+/// media hosts as Qt reads them, escaped as an attribute value (release
+/// candidate 3 M-13).
+#[test]
+fn draft_gif_stand_ins_touch_only_image_sources() {
+    let url = "https://media.giphy.com/media/x/giphy.gif?a=1&b=2";
+    let esc = url.replace('&', "&amp;");
+    let html = format!(
+        r#"<p>see {esc} <a href="{esc}">{esc}</a><img data-src="{esc}" src="{esc}" width="10"></p>"#
+    );
+    let media = vec![json!({"kind": "gif", "src": url, "url": url})];
+    let (masked, m) = gif_stand_ins(&html, &media, false);
+    let blocked = format!("{}0", api::messages::BLOCKED_GIF_SRC);
+    assert!(
+        masked.contains(&format!(
+            r#"<img data-src="{esc}" src="{blocked}" width="10">"#
+        )),
+        "{masked}"
+    );
+    assert_eq!(masked.matches(esc.as_str()).count(), 4, "{masked}");
+    assert_eq!(m[0]["src"], blocked);
+    let (back, m) = gif_stand_ins(&masked, &m, true);
+    assert_eq!(back, html);
+    assert_eq!(m[0]["src"], url);
+    // A kept address that isn't a Giphy picture as Qt reads it, or that
+    // would break out of the attribute, stays a stand-in.
+    for bad in [
+        r"https://media.giphy.com\@evil.example/a.gif",
+        "https://evil.example/a.gif",
+        "https://media.giphy.com:8443/a.gif",
+        "https://x@media.giphy.com/a.gif",
+    ] {
+        let kept = vec![json!({"kind": "gif", "src": blocked, "url": bad})];
+        let (h, m) = gif_stand_ins(&masked, &kept, true);
+        assert_eq!(h, masked, "{bad}");
+        assert_eq!(m[0]["src"], blocked, "{bad}");
+    }
+    let quote =
+        vec![json!({"kind": "gif", "src": blocked, "url": "https://media.giphy.com/a.gif?q=\"x"})];
+    let (h, _) = gif_stand_ins(&format!(r#"<img src="{blocked}">"#), &quote, true);
+    assert!(!h.contains("\"x"), "{h}");
 }
 
 /// Presences are refreshed in any case of the MRI; only a change gives a
@@ -1324,4 +1386,31 @@ fn interpreter_state_for_the_call_window() {
             .iter()
             .all(|l| l["code"].is_string() && l["name"].is_string())
     );
+}
+
+/// Set status drops repeats as Teams does, but a request that failed is
+/// forgotten, so choosing the same status again sends it.
+#[test]
+fn a_failed_status_can_be_set_again() {
+    let at = std::time::Instant::now();
+    let req = |pending: bool| StatusRequest {
+        status: "DoNotDisturb".into(),
+        choice: "Today|".into(),
+        at,
+        pending,
+    };
+    let after = |secs: u64| at + std::time::Duration::from_secs(secs);
+    let dropped = |r: Option<&StatusRequest>, status: &str, secs: u64| {
+        status_request_dropped(r, status, "Today|", after(secs))
+    };
+    // In flight: the same, or anything within 10 s, is dropped.
+    assert!(dropped(Some(&req(true)), "DoNotDisturb", 0));
+    assert!(dropped(Some(&req(true)), "Away", 5));
+    assert!(!dropped(Some(&req(true)), "Away", 11));
+    // Set: the same within 300 s is dropped, another status isn't.
+    assert!(dropped(Some(&req(false)), "DoNotDisturb", 100));
+    assert!(!dropped(Some(&req(false)), "Busy", 1));
+    assert!(!dropped(Some(&req(false)), "DoNotDisturb", 301));
+    // Failed (forgotten): sent again at once.
+    assert!(!dropped(None, "DoNotDisturb", 0));
 }

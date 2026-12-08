@@ -87,8 +87,11 @@ own (say `release/`), check them against the attested `SHA256SUMS`
 sh desktop/packaging/compare-builds.sh release out
 ```
 
-Every file should print `SAME`. With `diffoscope` installed, a file that
-differs gets a report of what differs in `./diffoscope/`.
+Every file should print `SAME`, with none `MISSING` or `EXTRA`. The
+release's `.deb` names have `.` where your build's have `~` (GitHub
+publishes `1~ubuntu26.04` as `1.ubuntu26.04`); the script matches them.
+With `diffoscope` installed, a file that differs gets a report of what
+differs in `./diffoscope/`.
 
 The folder you build in, its file times and your user name don't matter.
 `CARGO_HOME` must be on tmpfs, as above (see "Directory order"). What does: the version string (`$V` must be the release's,

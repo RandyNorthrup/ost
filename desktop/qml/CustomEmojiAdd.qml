@@ -165,7 +165,8 @@ Item {
             Rectangle {
                 x: 32; y: 42; width: 28; height: 28; radius: 14
                 color: theme.pick("#E6E6E6", "#3D3D3D", "#000000")
-                Image { anchors.fill: parent; source: "https://teams.public.onecdn.static.microsoft/evergreen-assets/personal-expressions/v2/assets/emoticons/1f4ce_paperclip/default/50_f.png"; fillMode: Image.PreserveAspectFit; asynchronous: true }
+                Image { anchors.fill: parent; source: { backend.emoticonsVersion; return backend.picture("https://teams.public.onecdn.static.microsoft/evergreen-assets/personal-expressions/v2/assets/emoticons/1f4ce_paperclip/default/50_f.png") }
+                    fillMode: Image.PreserveAspectFit; asynchronous: true }
                 Rectangle { x: 18; y: 18; width: 10; height: 10; radius: 5; color: theme.hc("#6BB700", "#000000"); border.color: theme.surface; border.width: 1.5 }
             }
             Text { x: 72; y: 22; height: 16; text: qsTr("Clippy"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }

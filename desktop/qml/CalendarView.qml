@@ -416,7 +416,7 @@ Item {
     /// An added tab's Settings on a channel meeting's page.
     signal updateMeetingTab(var tab, string home, string teamThread)
     /// The channel meeting page's added tabs read again (after Settings).
-    function reloadMeetingTabs() { if (formLayer.visible) form.loadAddedTabs() }
+    function reloadMeetingTabs() { if (formLayer.visible && form) form.loadAddedTabs() }
     signal searchPeople(string query)
     /// Join with an ID: the meeting ID and passcode.
     signal joinWithId(string meetingId, string passcode)
@@ -448,8 +448,8 @@ Item {
         details.show(e, null)
         return true
     }
-    function editForTest(newTitle) { openPage(details.ev); details.close(); form.typeTitleForTest(newTitle) }
-    function saveForTest() { form.submitForTest() }
+    function editForTest(newTitle) { openPage(details.ev); details.close(); needForm().typeTitleForTest(newTitle) }
+    function saveForTest() { needForm().submitForTest() }
     function deleteForTest() { details.confirming = true }
     /// Where each visible text, glyph and line sits (x y w h, from base's
     /// top left): the card's (details.background) or the page's rows, to
@@ -485,7 +485,7 @@ Item {
     }
     function respondForTest(response, series, note) { details.respond(response, series, note) }
     function monthDebug() { return { events: root.events.length, shown: root.shown.length, start: root.iso(root.start), days: root.days, weeks: root.monthWeeks, laid: monthArea.weeksLaid.map(w => w.bars.length), cellH: monthArea.cellH, rows: monthArea.rowsPerCell } }
-    property alias formForTest: form
+    readonly property alias formForTest: formLoader.item
     property alias formLayerForTest: formLayer
     property alias detailsForTest: details
     property alias joinIdForTest: joinId
@@ -542,6 +542,7 @@ Item {
         form.prefill(subject, body)
     }
     function openForm(at, people, channel) {
+        needForm()
         formLayer.visible = true
         form.detail = ({})
         form.openNew(at, people, channel)
@@ -549,6 +550,7 @@ Item {
     /// New ▸ Virtual appointment: the meeting form with Teams' Virtual
     /// appointment template (external guests, its options).
     function openVirtualAppointment() {
+        needForm()
         formLayer.visible = true
         form.detail = ({})
         form.openVirtualAppointment(null)
@@ -575,6 +577,7 @@ Item {
             return
         }
         const ev = withTeam(e)
+        needForm()
         formLayer.visible = true
         form.detail = ({})
         form.openEvent(ev, !!ev.is_organizer, scope || "")
@@ -600,19 +603,19 @@ Item {
     property string mtTimeZone: ""
     function actionDone(op, result, error) {
         const r = result ? JSON.parse(result) : {}
-        if (op === "detail" && !error && personalLayer.visible && personalPage.event && r.id === personalPage.event.id) personalPage.detail = r
+        if (op === "detail" && !error && personalLayer.visible && personalPage && personalPage.event && r.id === personalPage.event.id) personalPage.detail = r
         // (A personal account's answer, saved: the open page's RSVP names it;
         // a failed one leaves the page as it was.)
         if (op === "respond" && root.personalAnswer) {
             const a = root.personalAnswer
             root.personalAnswer = null
-            if (!error && a.response && personalLayer.visible && personalPage.event && personalPage.event.id === a.id && !personalPage.editing)
+            if (!error && a.response && personalLayer.visible && personalPage && personalPage.event && personalPage.event.id === a.id && !personalPage.editing)
                 personalPage.event = Object.assign({}, personalPage.event, { response: a.response })
             // (and the card, still open on Accept and Tentative)
             if (!error && a.response && personalPeek.visible && personalPeek.ev.id === a.id)
                 personalPeek.ev = Object.assign({}, personalPeek.ev, { response: a.response })
         }
-        if (op === "detail" && !error && formLayer.visible && form.event && r.id === form.event.id) {
+        if (op === "detail" && !error && formLayer.visible && form && form.event && r.id === form.event.id) {
             // A team calendar's meeting invites the team itself: Teams'
             // page tracks the people.
             const team = String(form.event.group_address || "").toLowerCase()
@@ -631,13 +634,13 @@ Item {
             // its people: the detail's, so Send update keeps them.)
             if (!(form.event.attendees || []).length) form.takeAttendees(r.attendees)
         }
-        else if (op === "outlookEvent") { if (!error && form.event && r.id === form.event.id) form.outlookInfo = r }
-        else if (personalLayer.visible && (op === "personalMeetingOptions" || op === "setPersonalMeetingOptions")) personalPage.actionDone(op, r, error)
+        else if (op === "outlookEvent") { if (!error && form && form.event && r.id === form.event.id) form.outlookInfo = r }
+        else if (personalLayer.visible && personalPage && (op === "personalMeetingOptions" || op === "setPersonalMeetingOptions")) personalPage.actionDone(op, r, error)
         else if (["findTimes", "attachFile", "deleteAttachment", "attachmentFile", "eventOptions", "setEventOptions", "eventFacilitator",
                   "personalMeetingOptions", "setPersonalMeetingOptions",
                   "uploadShare", "shareLink", "graphics", "graphicsThemes", "graphicsFile", "emailReminders", "newCategory",
                   "driveFolders", "createFolder", "editorOptions", "setEditorOptions"].indexOf(op) >= 0) {
-            form.actionDone(op, r, error)
+            if (form) form.actionDone(op, r, error)
             if (op === "newCategory" && !error) loadPrefs()
         }
         else if (op === "prefs" && !error) applyPrefs(r)
@@ -664,8 +667,8 @@ Item {
         }
         else if (op === "deleteView" && !error) { savedViews = savedViews.filter(x => x.id !== r.id); if (currentViewId === r.id) currentViewId = "" }
         else if (op === "propose" && !error) details.close()
-        else if (op === "meetingTabs" && !error) { if (r.home === form.tabHome) form.addedTabs = r.tabs || [] }
-        else if (op === "availability" && !error) { form.freeBusy = r.freeBusy || {}; if (r.timeZone) mtTimeZone = r.timeZone }
+        else if (op === "meetingTabs" && !error) { if (form && r.home === form.tabHome) form.addedTabs = r.tabs || [] }
+        else if (op === "availability" && !error) { if (form) form.freeBusy = r.freeBusy || {}; if (r.timeZone) mtTimeZone = r.timeZone }
         else if ((op === "schedule" || op === "update" || op === "cancel" || op === "addToMyCalendar") && !error) formLayer.visible = false
         else if (op === "joinById" && !error && r.joinUrl) root.joinMeeting(r.joinUrl, r.subject || qsTr("Meeting"))
         else if (op === "meetNow" && !error && r.joinUrl) {
@@ -2210,10 +2213,10 @@ Item {
     /// then its card (with `page`, its event page: a channel meeting's
     /// calendar card). False when the calendar doesn't have it.
     /// Test hook (--meetings-pane-test): the event page's event.
-    function addToCalendarForTest() { form.addToCalendar() }
-    function openPageForTest() { return { open: formLayer.visible, subject: form.event.subject || "", calendar: form.event.calendar_id || "", readOnly: form.readOnly, mode: form.mode, team: form.teamCalendarEvent,
+    function addToCalendarForTest() { needForm().addToCalendar() }
+    function openPageForTest() { const form = needForm(); return { open: formLayer.visible, subject: form.event.subject || "", calendar: form.event.calendar_id || "", readOnly: form.readOnly, mode: form.mode, team: form.teamCalendarEvent,
                                           organizer: form.event.organizer || "", forwardable: form.forwardable, required: form.required.map(p => p.name), optional: form.optional.map(p => p.name), body: (form.detail.body_html || "").length } }
-    function pageFormForTest() { return form }
+    function pageFormForTest() { return needForm() }
     /// A meeting from a channel's Meetings pane (the team's group
     /// calendar's): its page from the team's calendar, as Teams opens it
     /// there even when the meeting is in your calendar too (winpc as its
@@ -2270,7 +2273,7 @@ Item {
         }
         // (And a personal account's open event page: its RSVP names the
         // answer once the calendar has it.)
-        if (personalLayer.visible && personalPage.event && personalPage.event.id && !personalPage.editing) {
+        if (personalLayer.visible && personalPage && personalPage.event && personalPage.event.id && !personalPage.editing) {
             const e = root.events.find(x => x.id === personalPage.event.id)
             if (e && e.response !== personalPage.event.response) personalPage.event = Object.assign({}, personalPage.event, { response: e.response })
         }
@@ -3756,6 +3759,9 @@ Item {
                 homeTemplate: cw.url || "https://outlook.office.com/hosted/calendar/deeplink/compose"
                 hostContext: ({ entityId: "calendar", subEntityId: JSON.stringify({ type: "compose" }) })
                 frameContext: "content"
+                // (The stage view's address comes from the page that opened
+                // it: it must be the app's own, TASK-0574.)
+                validFirst: true
                 onHostEvent: (name, json) => { if (name === "stageViewClose") { cw.close(); root.refreshAfterCompose() } }
             }
         }
@@ -3773,6 +3779,8 @@ Item {
 
     // ── a personal account's event page and card (Teams for personal use) ──
     function personalPageForTest() { return personalLayer.visible ? personalPage : null }
+    /// A personal account's event page (null for a work account).
+    readonly property var personalPage: personalLoader.item
     function personalPeekForTest() { return personalPeek }
     Rectangle {
         id: personalLayer
@@ -3780,38 +3788,46 @@ Item {
         anchors.fill: parent
         color: theme.surface
         z: 10
-        PersonalEventPage {
-            id: personalPage
+        // A personal account's (made only for one, TASK-0492).
+        Loader {
+            id: personalLoader
             anchors.fill: parent
-            people: root.people
-            me: root.me
-            onBack: personalLayer.visible = false
-            onJoin: root.joinMeeting(personalPage.event.join_url, personalPage.event.subject || qsTr("Meeting"))
-            onSearchPeople: q => root.searchPeople(q)
-            onCancelMeeting: {
-                root.calendarAction("cancel", JSON.stringify({ event: personalPage.event, teamId: "", note: "", scope: "" }))
-                personalLayer.visible = false
-            }
-            onCalendarCall: (op, args) => root.calendarAction(op, JSON.stringify(Object.assign({ id: personalPage.event.id || "" }, args || {})))
-            onUpgradeRequested: root.upgradeRequested()
-            // An invitee's RSVP, Remove from calendar and Open meeting chat.
-            // (Decline takes the event off the calendar: Teams free's page
-            // goes back to the calendar at once.)
-            onRespond: response => { const e = personalPage.event; if (response === "Decline") personalLayer.visible = false; root.personalRespond(e, response) }
-            onRemoveFromCalendar: { root.personalRemove(personalPage.event); personalLayer.visible = false }
-            onOpenChat: root.openMeetingChat(personalPage.event.join_url, personalPage.event.subject || qsTr("Meeting"))
-            // Save goes back to the calendar, as Teams' does.
-            onSave: f => {
-                const e = personalPage.event
-                const out = {
-                    subject: f.subject || "", start: root.isoLocal(f.start), end: root.isoLocal(f.end), allDay: !!f.allDay,
-                    attendees: f.attendees || [], location: f.location || "", bodyHtml: f.bodyHtml || "", online: true,
-                    channel: null, showAs: f.showAs || "Busy", editingId: f.editingId || "", sendPersonalInvites: false, timeZone: root.mtTimeZone,
-                    templateId: "", guests: [], bodyChanged: !!f.bodyChanged, recurrenceChanged: false, targetAudience: 0, scope: "", outlook: {}
+            active: backend.personalAccount
+            sourceComponent: Component {
+            PersonalEventPage {
+                id: personalPage
+                anchors.fill: parent
+                people: root.people
+                me: root.me
+                onBack: personalLayer.visible = false
+                onJoin: root.joinMeeting(personalPage.event.join_url, personalPage.event.subject || qsTr("Meeting"))
+                onSearchPeople: q => root.searchPeople(q)
+                onCancelMeeting: {
+                    root.calendarAction("cancel", JSON.stringify({ event: personalPage.event, teamId: "", note: "", scope: "" }))
+                    personalLayer.visible = false
                 }
-                root.calendarAction("update", JSON.stringify({ id: out.editingId, form: out, joinUrl: e.join_url || "", eventType: e.event_type || "",
-                                                              icalUid: "", startUtc: e.start_utc || "", seriesMasterId: e.series_master_id || "", calendar: e.calendar_id || "" }))
-                personalLayer.visible = false
+                onCalendarCall: (op, args) => root.calendarAction(op, JSON.stringify(Object.assign({ id: personalPage.event.id || "" }, args || {})))
+                onUpgradeRequested: root.upgradeRequested()
+                // An invitee's RSVP, Remove from calendar and Open meeting chat.
+                // (Decline takes the event off the calendar: Teams free's page
+                // goes back to the calendar at once.)
+                onRespond: response => { const e = personalPage.event; if (response === "Decline") personalLayer.visible = false; root.personalRespond(e, response) }
+                onRemoveFromCalendar: { root.personalRemove(personalPage.event); personalLayer.visible = false }
+                onOpenChat: root.openMeetingChat(personalPage.event.join_url, personalPage.event.subject || qsTr("Meeting"))
+                // Save goes back to the calendar, as Teams' does.
+                onSave: f => {
+                    const e = personalPage.event
+                    const out = {
+                        subject: f.subject || "", start: root.isoLocal(f.start), end: root.isoLocal(f.end), allDay: !!f.allDay,
+                        attendees: f.attendees || [], location: f.location || "", bodyHtml: f.bodyHtml || "", online: true,
+                        channel: null, showAs: f.showAs || "Busy", editingId: f.editingId || "", sendPersonalInvites: false, timeZone: root.mtTimeZone,
+                        templateId: "", guests: [], bodyChanged: !!f.bodyChanged, recurrenceChanged: false, targetAudience: 0, scope: "", outlook: {}
+                    }
+                    root.calendarAction("update", JSON.stringify({ id: out.editingId, form: out, joinUrl: e.join_url || "", eventType: e.event_type || "",
+                                                                  icalUid: "", startUtc: e.start_utc || "", seriesMasterId: e.series_master_id || "", calendar: e.calendar_id || "" }))
+                    personalLayer.visible = false
+                }
+            }
             }
         }
     }
@@ -3847,8 +3863,8 @@ Item {
         readonly property bool inviteeRows: inviteeLocation || inviteeLink
         function pickForTest(i) { ppRsvp.pickForTest(i) }
         function removeForTest() { const e = ev; close(); root.personalRemove(e, true) }
-        function stateForTest() { return { open: visible, subject: ev.subject || "", rsvp: ppRsvp.visible ? personalPage.rsvpLabel(ppRsvp.answer) : "",
-                                           rsvpIcon: ppRsvp.visible ? personalPage.rsvpIcon(ppRsvp.answer) : "", remove: ppRemove.visible,
+        function stateForTest() { return { open: visible, subject: ev.subject || "", rsvp: ppRsvp.visible && personalPage ? personalPage.rsvpLabel(ppRsvp.answer) : "",
+                                           rsvpIcon: ppRsvp.visible && personalPage ? personalPage.rsvpIcon(ppRsvp.answer) : "", remove: ppRemove.visible,
                                            location: inviteeLocation ? ev.location : "", link: inviteeLink } }
         // (The keyboard as in the work card.)
         focus: true
@@ -3911,7 +3927,7 @@ Item {
                     border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 1
                     Text { anchors.centerIn: parent; text: qsTr("Edit"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
                     HoverHandler { id: ppEditHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { const e = personalPeek.ev; personalPeek.close(); root.openPage(e); personalPage.startEdit() } }
+                    TapHandler { onTapped: { const e = personalPeek.ev; personalPeek.close(); root.openPage(e); if (root.personalPage) root.personalPage.startEdit() } }
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Edit")
                 }
                 Rectangle {
@@ -3924,13 +3940,13 @@ Item {
                     Row {
                         id: ppRsvpRow
                         anchors.centerIn: parent; spacing: 6
-                        FluentIcon { visible: !!personalPage.rsvpIcon(ppRsvp.answer); anchors.verticalCenter: parent.verticalCenter; size: 20; name: personalPage.rsvpIcon(ppRsvp.answer); color: theme.text }
-                        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: personalPage.rsvpLabel(ppRsvp.answer); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                        FluentIcon { visible: !!root.personalPage && !!root.personalPage.rsvpIcon(ppRsvp.answer); anchors.verticalCenter: parent.verticalCenter; size: 20; name: root.personalPage ? root.personalPage.rsvpIcon(ppRsvp.answer) : ""; color: theme.text }
+                        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.personalPage ? root.personalPage.rsvpLabel(ppRsvp.answer) : ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
                         FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 16; name: "chevron-down-20"; color: theme.text }
                     }
                     HoverHandler { id: ppRsvpHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { ppRsvpMenu.x = 0; ppRsvpMenu.y = ppRsvp.height + 4; ppRsvpMenu.open() } }
-                    Accessible.role: Accessible.Button; Accessible.name: personalPage.rsvpLabel(ppRsvp.answer)
+                    Accessible.role: Accessible.Button; Accessible.name: root.personalPage ? root.personalPage.rsvpLabel(ppRsvp.answer) : ""
                     function pickForTest(i) { ppRsvpMenu.picked(i) }
                     MenuPopup {
                         id: ppRsvpMenu
@@ -4042,82 +4058,99 @@ Item {
         color: theme.surface
         z: 10
         anchors.rightMargin: root.copilotWidth
-        MeetingForm {
-            id: form
+        // Made the first time an event page or the scheduling form opens
+        // (TASK-0492): it is over half of the calendar's objects, and the
+        // calendar is made ahead of use at idle.
+        Loader {
+            id: formLoader
             anchors.fill: parent
-            onUpgradeRequested: root.upgradeRequested()
-            teams: root.teams
-            people: root.people
-            me: root.me
-            charms: root.charms
-            charm: root.charmOf(event)
-            copilot: root.copilotEntries
-            categories: root.categories
-            categoryTagOf: c => root.categoryTag(c)
-            onCommand: act => root.formAct(act)
-            onCalendarCall: (op, args) => root.calendarAction(op, JSON.stringify(Object.assign({ id: form.event.id || "" }, args || {})))
-            onCopilotPrompt: label => { if (label) root.openCopilotWith(label, true); else root.copilotOpen = !root.copilotOpen }
-            onSearchPeople: q => root.searchPeople(q)
-            onClosed: formLayer.visible = false
-            // "+" on a channel meeting's page: Teams' Add a tab picker.
-            onAddTabRequested: home => root.addMeetingTab(home, form.channel ? form.channel.teamId || "" : "")
-            onUpdateTabRequested: (t, home) => root.updateMeetingTab(t, home, form.teamThread)
-            onAvailabilityWanted: mails => {
-                const s = form.startAt, e = form.endAt
-                root.calendarAction("availability", JSON.stringify({ people: mails.map(m => [m, m]), start: root.isoLocal(s), end: root.isoLocal(e) }))
-            }
-            onSubmit: f => {
-                const out = {
-                    subject: f.subject || "", start: root.isoLocal(f.start), end: root.isoLocal(f.end), allDay: !!f.allDay,
-                    attendees: f.attendees || [], location: f.location || "", bodyHtml: f.bodyHtml || "", online: !!f.online,
-                    channel: f.channel && f.channel.channelId ? f.channel : null, showAs: f.showAs || "Busy",
-                    editingId: f.editingId || "", sendPersonalInvites: !!f.sendPersonalInvites, timeZone: root.mtTimeZone,
-                    templateId: f.templateId || "", guests: f.guests || [], bodyChanged: !!f.bodyChanged,
-                    recurrenceChanged: !!f.recurrenceChanged, targetAudience: f.targetAudience || 0, scope: f.scope || "",
-                    outlook: f.outlook || {}, schedulingEvent: f.schedulingEvent || null
+            active: false
+            sourceComponent: Component {
+                MeetingForm {
+                    id: form
+                    anchors.fill: parent
+                    onUpgradeRequested: root.upgradeRequested()
+                    teams: root.teams
+                    people: root.people
+                    me: root.me
+                    charms: root.charms
+                    charm: root.charmOf(event)
+                    copilot: root.copilotEntries
+                    categories: root.categories
+                    categoryTagOf: c => root.categoryTag(c)
+                    onCommand: act => root.formAct(act)
+                    onCalendarCall: (op, args) => root.calendarAction(op, JSON.stringify(Object.assign({ id: form.event.id || "" }, args || {})))
+                    onCopilotPrompt: label => { if (label) root.openCopilotWith(label, true); else root.copilotOpen = !root.copilotOpen }
+                    onSearchPeople: q => root.searchPeople(q)
+                    onClosed: formLayer.visible = false
+                    // "+" on a channel meeting's page: Teams' Add a tab picker.
+                    onAddTabRequested: home => root.addMeetingTab(home, form.channel ? form.channel.teamId || "" : "")
+                    onUpdateTabRequested: (t, home) => root.updateMeetingTab(t, home, form.teamThread)
+                    onAvailabilityWanted: mails => {
+                        const s = form.startAt, e = form.endAt
+                        root.calendarAction("availability", JSON.stringify({ people: mails.map(m => [m, m]), start: root.isoLocal(s), end: root.isoLocal(e) }))
+                    }
+                    onSubmit: f => {
+                        const out = {
+                            subject: f.subject || "", start: root.isoLocal(f.start), end: root.isoLocal(f.end), allDay: !!f.allDay,
+                            attendees: f.attendees || [], location: f.location || "", bodyHtml: f.bodyHtml || "", online: !!f.online,
+                            channel: f.channel && f.channel.channelId ? f.channel : null, showAs: f.showAs || "Busy",
+                            editingId: f.editingId || "", sendPersonalInvites: !!f.sendPersonalInvites, timeZone: root.mtTimeZone,
+                            templateId: f.templateId || "", guests: f.guests || [], bodyChanged: !!f.bodyChanged,
+                            recurrenceChanged: !!f.recurrenceChanged, targetAudience: f.targetAudience || 0, scope: f.scope || "",
+                            outlook: f.outlook || {}, schedulingEvent: f.schedulingEvent || null
+                        }
+                        // (A channel meeting's page sends its place chips and the
+                        // rooms it keeps.)
+                        if (f.locations) { out.locations = f.locations; if (f.rooms) out.rooms = f.rooms }
+                        if (f.recurrence) {
+                            const r = f.recurrence, pattern = { patternType: r.patternType }
+                            for (const k of ["daily", "weekly", "monthly", "yearly"]) if (r[k]) pattern[k] = r[k]
+                            const range = { startDate: root.isoLocal(root.midnight(r.range && r.range.startDate ? r.range.startDate : f.start)) }
+                            if (r.range && r.range.endDate) range.endDate = root.isoLocal(root.midnight(r.range.endDate))
+                            out.recurrence = { pattern: pattern, range: range }
+                        }
+                        // (A channel meeting's update goes to its team's calendar by
+                        // its iCalUId and start, as Teams' form sends a team event's.)
+                        if (out.editingId) root.calendarAction("update", JSON.stringify({ id: out.editingId, form: out, joinUrl: form.event.join_url || "", eventType: form.event.event_type || "",
+                                                                                          icalUid: out.channel ? form.event.ical_uid || "" : "", startUtc: form.event.start_utc || "", seriesMasterId: form.event.series_master_id || "", calendar: form.event.calendar_id || "" }))
+                        else root.calendarAction("schedule", JSON.stringify({ form: out }))
+                    }
+                    onCancelMeeting: (note, scope) => {
+                        const e = root.withTeam(form.event)
+                        root.calendarAction("cancel", JSON.stringify({ event: e, teamId: e.team_id || "", note: note, scope: scope }))
+                    }
+                    onRespond: (response, send, msg, series) => {
+                        const e = form.event
+                        const id = series && e.series_master_id ? e.series_master_id : e.id
+                        root.calendarAction("respond", JSON.stringify({ id: id, event: { id: e.id, ical_uid: e.ical_uid, event_type: e.event_type, start_utc: e.start_utc, series_master_id: e.series_master_id }, series: !!series, response: response, send: send, note: msg }))
+                        formLayer.visible = false
+                    }
+                    onJoin: root.joinMeeting(form.event.join_url, form.event.subject || qsTr("Meeting"))
+                    onOpenChat: root.openMeetingChat(form.event.join_url, form.event.subject || qsTr("Meeting"))
+                    onCopyLink: { textCopy.text = form.event.join_url || ""; textCopy.selectAll(); textCopy.copy() }
+                    // Forward: a team calendar's event by its id there, your
+                    // invitation by yours.
+                    onForwardMeeting: (people, note) => {
+                        const team = String(form.event.calendar_id || "").startsWith("group:") ? String(form.event.calendar_id).replace(/^group:/, "") : ""
+                        root.calendarAction("forward", JSON.stringify({ team: team, id: form.event.id || "", people: people, note: note }))
+                    }
+                    onAddToCalendar: root.calendarAction("addToMyCalendar", JSON.stringify({ group: String(form.event.calendar_id || "").replace(/^group:/, ""), id: form.event.id }))
                 }
-                // (A channel meeting's page sends its place chips and the
-                // rooms it keeps.)
-                if (f.locations) { out.locations = f.locations; if (f.rooms) out.rooms = f.rooms }
-                if (f.recurrence) {
-                    const r = f.recurrence, pattern = { patternType: r.patternType }
-                    for (const k of ["daily", "weekly", "monthly", "yearly"]) if (r[k]) pattern[k] = r[k]
-                    const range = { startDate: root.isoLocal(root.midnight(r.range && r.range.startDate ? r.range.startDate : f.start)) }
-                    if (r.range && r.range.endDate) range.endDate = root.isoLocal(root.midnight(r.range.endDate))
-                    out.recurrence = { pattern: pattern, range: range }
-                }
-                // (A channel meeting's update goes to its team's calendar by
-                // its iCalUId and start, as Teams' form sends a team event's.)
-                if (out.editingId) root.calendarAction("update", JSON.stringify({ id: out.editingId, form: out, joinUrl: form.event.join_url || "", eventType: form.event.event_type || "",
-                                                                                  icalUid: out.channel ? form.event.ical_uid || "" : "", startUtc: form.event.start_utc || "", seriesMasterId: form.event.series_master_id || "", calendar: form.event.calendar_id || "" }))
-                else root.calendarAction("schedule", JSON.stringify({ form: out }))
             }
-            onCancelMeeting: (note, scope) => {
-                const e = root.withTeam(form.event)
-                root.calendarAction("cancel", JSON.stringify({ event: e, teamId: e.team_id || "", note: note, scope: scope }))
-            }
-            onRespond: (response, send, msg, series) => {
-                const e = form.event
-                const id = series && e.series_master_id ? e.series_master_id : e.id
-                root.calendarAction("respond", JSON.stringify({ id: id, event: { id: e.id, ical_uid: e.ical_uid, event_type: e.event_type, start_utc: e.start_utc, series_master_id: e.series_master_id }, series: !!series, response: response, send: send, note: msg }))
-                formLayer.visible = false
-            }
-            onJoin: root.joinMeeting(form.event.join_url, form.event.subject || qsTr("Meeting"))
-            onOpenChat: root.openMeetingChat(form.event.join_url, form.event.subject || qsTr("Meeting"))
-            onCopyLink: { textCopy.text = form.event.join_url || ""; textCopy.selectAll(); textCopy.copy() }
-            // Forward: a team calendar's event by its id there, your
-            // invitation by yours.
-            onForwardMeeting: (people, note) => {
-                const team = String(form.event.calendar_id || "").startsWith("group:") ? String(form.event.calendar_id).replace(/^group:/, "") : ""
-                root.calendarAction("forward", JSON.stringify({ team: team, id: form.event.id || "", people: people, note: note }))
-            }
-            onAddToCalendar: root.calendarAction("addToMyCalendar", JSON.stringify({ group: String(form.event.calendar_id || "").replace(/^group:/, ""), id: form.event.id }))
         }
+    }
+    /// The scheduling form and event page, once made (null before).
+    readonly property var form: formLoader.item
+    /// The form, made now if it isn't yet.
+    function needForm() {
+        formLoader.active = true
+        return formLoader.item
     }
     /// A command of the event page (Outlook's event form, MeetingForm's
     /// command bar and fields) for its event.
     function formAct(a) {
-        const e = form.event
+        const e = form ? form.event : null
         if (!a || !e || !e.id) return
         if (a === "popout") { popOutForm(); return }
         if (a.startsWith("reminder:")) {
@@ -4149,7 +4182,7 @@ Item {
             height: root.Window.window ? root.Window.window.height : 680
             color: root.calOff
             onClosing: {
-                form.parent = formLayer
+                form.parent = formLoader
                 form.poppedOut = false
                 Qt.callLater(() => fw.destroy())
             }

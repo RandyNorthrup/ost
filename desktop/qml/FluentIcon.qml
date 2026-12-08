@@ -8,19 +8,22 @@ import QtQuick
 // changes (an app bar icon turning filled) never blanks, as in Teams.
 Image {
     id: root
+    /// The window's theme (looked up once).
+    readonly property Theme th: theme
     property string name
     property int size: 20
-    property color color: theme.icon
+    property color color: th.icon
     width: size
     height: size
-    sourceSize: Qt.size(size * 2, size * 2)
+    // At the screen's pixels for the zoom (Theme.iconScale), not more.
+    sourceSize: Qt.size(size * th.iconScale, size * th.iconScale)
     smooth: true
     fillMode: Image.PreserveAspectFit
     // Right to left the window is mirrored (src/i18n.cpp) and its pictures
     // mirrored back; Teams leaves the icons its library marks flipInRtl
     // mirrored.
     readonly property bool ostMirrorsItself: true
-    mirror: theme.rtl && !theme.iconFlips(name)
+    mirror: th.rtl && !th.iconFlips(name)
 
     /// Colours to swap in the SVG ({"#FFDD57": "#9FDAFF"}): a coloured
     /// folder (OneDrive's Folder color).

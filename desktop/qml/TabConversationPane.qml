@@ -16,7 +16,7 @@ import QtQuick
 // - Then the conversation: the thread as a chat (the post first), with
 //   "Reply in thread".
 Rectangle {
-    id: pane
+    id: tabConversation
     /// The tab (backend Tab: id, name, conversation, icon…).
     property var tab: null
     property string teamId: ""
@@ -48,9 +48,9 @@ Rectangle {
         target: backend
         function onChannelTabResultChanged() {
             const r = JSON.parse(backend.channelTabResult || "{}")
-            if (r.op !== "converse" || !pane.tab || r.tab !== pane.tab.id) return
-            pane.starting = false
-            if (r.ok && r.root) { pane.startedFor = r.tab; pane.startedRoot = r.root } else pane.failed = true
+            if (r.op !== "converse" || !tabConversation.tab || r.tab !== tabConversation.tab.id) return
+            tabConversation.starting = false
+            if (r.ok && r.root) { tabConversation.startedFor = r.tab; tabConversation.startedRoot = r.root } else tabConversation.failed = true
         }
     }
     function start() {
@@ -65,7 +65,7 @@ Rectangle {
 
     // Before the conversation starts.
     Item {
-        visible: !pane.rootId
+        visible: !tabConversation.rootId
         anchors.fill: parent
         Item {
             id: header
@@ -85,7 +85,7 @@ Rectangle {
                 color: closeHover.hovered ? theme.hover : "transparent"
                 FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcFill1, theme.textStrong) }
                 HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: pane.closed() }
+                TapHandler { onTapped: tabConversation.closed() }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
             }
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
@@ -99,7 +99,7 @@ Rectangle {
             Item { width: 1; height: 30 }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: pane.failed ? qsTr("We couldn't start the conversation.") : qsTr("Go ahead and start talking!")
+                text: tabConversation.failed ? qsTr("We couldn't start the conversation.") : qsTr("Go ahead and start talking!")
                 font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold
                 lineHeight: 22; lineHeightMode: Text.FixedHeight
                 color: theme.text
@@ -119,16 +119,16 @@ Rectangle {
                 id: hcFill2
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: startLabel.implicitWidth + 24 + 2; height: 31.3; radius: 4
-                color: pane.starting ? theme.pick("#F0F0F0", "#141414", "#000000") : startHover.hovered ? theme.brandHover : theme.brandFill
+                color: tabConversation.starting ? theme.pick("#F0F0F0", "#141414", "#000000") : startHover.hovered ? theme.brandHover : theme.brandFill
                 Text {
                     id: startLabel
                     anchors.centerIn: parent
                     text: qsTr("Start conversation")
                     font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                    color: theme.onFill(hcFill2, pane.starting ? theme.disabled : "white")
+                    color: theme.onFill(hcFill2, tabConversation.starting ? theme.disabled : "white")
                 }
-                HoverHandler { id: startHover; cursorShape: pane.starting ? Qt.ArrowCursor : Qt.PointingHandCursor }
-                TapHandler { enabled: !pane.starting; onTapped: pane.start() }
+                HoverHandler { id: startHover; cursorShape: tabConversation.starting ? Qt.ArrowCursor : Qt.PointingHandCursor }
+                TapHandler { enabled: !tabConversation.starting; onTapped: tabConversation.start() }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Start conversation")
             }
         }
@@ -140,7 +140,7 @@ Rectangle {
     readonly property var thread: threadLoader.item
     Loader {
         id: threadLoader
-        readonly property bool wanted: !!pane.rootId
+        readonly property bool wanted: !!tabConversation.rootId
         property bool made: false
         onWantedChanged: if (wanted) made = true
         visible: wanted
@@ -154,19 +154,19 @@ Rectangle {
                 pane: true
                 paneTitle: qsTr("Conversation"); paneTitleSemibold: true; paneTitleX: 20; paneCloseRight: 52
                 chatName: "Conversation"
-                chatId: pane.threadKey
-                threadRoot: pane.rootId
-                threadChannel: pane.channelId
+                chatId: tabConversation.threadKey
+                threadRoot: tabConversation.rootId
+                threadChannel: tabConversation.channelId
                 isGroup: true
-                teamId: pane.teamId; teamName: pane.teamName
-                myName: pane.myName
-                linkedTabs: pane.channelTabs
+                teamId: tabConversation.teamId; teamName: tabConversation.teamName
+                myName: tabConversation.myName
+                linkedTabs: tabConversation.channelTabs
                 messages: {
                     const all = backend.threadWindowsJson ? JSON.parse(backend.threadWindowsJson) : {}
-                    return all[pane.threadKey] || []
+                    return all[tabConversation.threadKey] || []
                 }
-                onClosePane: pane.closed()
-                onOpenLinkedTab: id => pane.openTab(id)
+                onClosePane: tabConversation.closed()
+                onOpenLinkedTab: id => tabConversation.openTab(id)
                 onReact: (id, key, on) => backend.toggleReaction(id, key, on)
                 onDeleteMessage: id => backend.deleteMessage(id)
                 onEditMessage: (id, text) => backend.editMessage(id, text)

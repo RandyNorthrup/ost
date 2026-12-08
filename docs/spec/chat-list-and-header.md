@@ -477,7 +477,13 @@ px, team 32 px, channel 28 px, "See all your teams" 28 px.
   account that never touched those settings gets 20 (ost-test1 on
   winpc: 20 chats, then See more). Paging runs on the filtered list too
   (a new filter starts again from the first page). The open chat, when
-  it is past the page, is added at the page's end (`selectedIdHint`).
+  it is past the page, is added at the page's end (`selectedIdHint`),
+  and it **stays there after another chat is opened**; each chat opened
+  from past the page joins it, in the order opened (ost-test1 on
+  testpc1, 2026-12-07, GitHub #283: "OST TEST 513 recording consent",
+  "OST Q16 lobby test" and "OST TEST 506 video perf" opened by link
+  stayed under the page in that order after "OST group test" was opened;
+  OST: `desktop/qml/chat_page.js`, kept until a new filter).
   See more shows a brand count badge with the remaining chats that are
   unread and not muted (`Y8t` `badgeCount`; "See more 2" for ost-test1).
   The row: 28 tall, "See more" (`simpleCollab:see_more_button_label`)
@@ -745,7 +751,8 @@ client only filters and hoists:
   chats nothing has been said in are listed (new group chats, Meet now
   chats). Left out: an empty one-on-one; a meeting's lobby chat
   (`threadSubType` LobbyChat); a breakout room's chat (a meeting thread
-  with no `meetingChatPolicy`); a chat whose `memberProperties.interest`
+  with no `meetingChatPolicy`, unless it is an event or planning group:
+  those have none either and are listed, GitHub #283); a chat whose `memberProperties.interest`
   isn't "Interested" (left, or only visited through a lobby); a hidden chat
   until something newer is said. Correction (2026-11-29): a **group chat
   you left stays listed** (lastleaveat after lastjoinat): "OST TEST 348

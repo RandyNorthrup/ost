@@ -138,7 +138,7 @@ Item {
             Image {
                 visible: obj.it.kind === "image"
                 anchors.fill: parent
-                source: obj.it.kind === "image" ? obj.it.src : ""
+                source: { backend.emoticonsVersion; return backend.picture(obj.it.kind === "image" ? obj.it.src : "") }
                 // Sharp in the 1280 x 720 recording.
                 sourceSize: Qt.size(Math.max(64, obj.it.w * 2), Math.max(64, obj.it.h * 2))
                 fillMode: Image.Stretch

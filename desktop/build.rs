@@ -23,6 +23,7 @@ fn main() {
         "qml/CalendarView.qml",
         "qml/calendar_layout.js",
         "qml/hover_bar.js",
+        "qml/chat_page.js",
         "qml/MeetView.qml",
         "qml/MeetingForm.qml",
         "qml/OutlookFormPane.qml",
@@ -74,6 +75,7 @@ fn main() {
         "qml/PeopleTagPicker.qml",
         "qml/AddPeopleDialog.qml",
         "qml/EmojiPanel.qml",
+        "qml/FunAnimation.qml",
         "qml/FunPicker.qml",
         "qml/CustomEmojiAdd.qml",
         "qml/ForwardCard.qml",
@@ -152,6 +154,7 @@ fn main() {
         "qml/RecordStartDialog.qml",
         "qml/TranscriptPane.qml",
         "qml/Dropdown.qml",
+        "qml/LazyObject.qml",
         "qml/RadioMenu.qml",
         "qml/CaptionsSettingsMenu.qml",
         "qml/CaptionsWindow.qml",
@@ -544,6 +547,8 @@ fn main() {
         .file("src/clip_mask.rs")
         .file("src/camera_feed.rs")
         .qt_module("Quick")
+        // The QML engine's guarded network access (src/netguard.cpp).
+        .qt_module("Network")
         .qt_module("QuickControls2")
         .qt_module("Multimedia")
         .qrc_resources(resources)
@@ -555,14 +560,21 @@ fn main() {
     };
     let webengine_includes: Vec<std::path::PathBuf> =
         webengine.map(|l| l.include_paths).unwrap_or_default();
+    // The C++ side's test-harness-only code (diagnostics and test hooks)
+    // is compiled only into harness builds, as the Rust side's is.
+    let harness = std::env::var_os("CARGO_FEATURE_TEST_HARNESS").is_some();
     // SAFETY: only adds source files and include paths to the C++ build.
     let builder = unsafe {
         builder.cc_builder(|cc| {
             for p in &webengine_includes {
                 cc.include(p);
             }
+            if harness {
+                cc.define("OST_TEST_HARNESS", None);
+            }
             cc.file("src/webengine.cpp");
             cc.file("src/native.cpp");
+            cc.file("src/netguard.cpp");
             cc.file("src/i18n.cpp");
             cc.file("src/richtext.cpp");
             cc.file("src/clipframes.cpp");
@@ -578,6 +590,7 @@ fn main() {
     };
     println!("cargo::rerun-if-changed=src/webengine.cpp");
     println!("cargo::rerun-if-changed=src/native.cpp");
+    println!("cargo::rerun-if-changed=src/netguard.cpp");
     println!("cargo::rerun-if-changed=src/i18n.cpp");
     println!("cargo::rerun-if-changed=src/richtext.cpp");
     println!("cargo::rerun-if-changed=src/clipframes.cpp");

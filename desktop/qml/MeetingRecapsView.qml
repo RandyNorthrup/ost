@@ -858,7 +858,8 @@ Rectangle {
             // Teams' empty state (audio recap 26304): its no-podcast picture
             // (128), the title 18 bold 12 under it, the text 16 above and
             // below, Generate audio recap.
-            Image { anchors.horizontalCenter: parent.horizontalCenter; width: 128; height: 128; source: "https://teams.public.onecdn.static.microsoft/evergreen-assets/podcast/no-podcast.png"; asynchronous: true }
+            Image { anchors.horizontalCenter: parent.horizontalCenter; width: 128; height: 128; source: { backend.emoticonsVersion; return backend.picture("https://teams.public.onecdn.static.microsoft/evergreen-assets/podcast/no-podcast.png") }
+                asynchronous: true }
             Item { width: 1; height: 12 }
             Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("Get started on your first audio recap"); font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; color: theme.text }
             Item { width: 1; height: 16 }
@@ -1086,7 +1087,7 @@ Rectangle {
                 Column {
                     visible: recapsPanes.chosenState === "failed"
                     anchors.centerIn: parent; spacing: 16
-                    Image { anchors.horizontalCenter: parent.horizontalCenter; width: 160; height: 160; asynchronous: true; source: "https://teams.public.onecdn.static.microsoft/evergreen-assets/illustrations/webp/192/warning-l-standard-192x192.webp" }
+                    Image { anchors.horizontalCenter: parent.horizontalCenter; width: 160; height: 160; asynchronous: true; source: { backend.emoticonsVersion; return backend.picture("https://teams.public.onecdn.static.microsoft/evergreen-assets/illustrations/webp/192/warning-l-standard-192x192.webp") } }
                     Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("We couldn't generate the audio recap"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text }
                     Text { anchors.horizontalCenter: parent.horizontalCenter; width: 420; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
                            text: parent.parent.p && root.noInsightPodcast(parent.parent.p) ? qsTr("None of the selected meetings have enough information. Select different meetings and try again.") : qsTr("Something went wrong. Try again later.")
@@ -1628,7 +1629,7 @@ Rectangle {
                     visible: genDialog.meetings.length === 0
                     anchors.centerIn: parent; spacing: 24
                     Image { anchors.horizontalCenter: parent.horizontalCenter; width: 128; height: 128; asynchronous: true
-                            source: "https://teams.public.onecdn.static.microsoft/evergreen-assets/illustrations/png/128/calendar-three-people-l-standard-128x128.png" }
+                            source: { backend.emoticonsVersion; return backend.picture("https://teams.public.onecdn.static.microsoft/evergreen-assets/illustrations/png/128/calendar-three-people-l-standard-128x128.png") } }
                     Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("No meetings were transcribed"); font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; color: theme.text }
                 }
                 // The meetings grouped (Teams' podcast meeting list: an

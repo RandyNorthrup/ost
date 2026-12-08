@@ -254,19 +254,71 @@ pub async fn phone_teams_identity(client: &TeamsClient, number: &str) -> Result<
     Ok(teams_identity_mri(&v))
 }
 
-/// The person a teamsidentity answer names (`{mri, objectId}`): their
-/// MRI, or their object id as a work MRI.
+/// The person a teamsidentity answer names (`{mri, objectId}`): a work
+/// account's MRI (`8:orgid:`), or their object id as one. Nothing else (a
+/// personal, guest-style or bot id): the number is rung as a number then.
 pub fn teams_identity_mri(v: &serde_json::Value) -> Option<String> {
     if let Some(mri) = v["mri"]
         .as_str()
-        .filter(|m| crate::identity::is_person_mri(m))
+        .filter(|m| crate::identity::is_work_mri(m))
     {
         return Some(mri.to_string());
     }
     v["objectId"]
         .as_str()
-        .filter(|o| !o.is_empty() && o.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'))
         .map(|o| format!("8:orgid:{o}"))
+        .filter(|m| crate::identity::is_work_mri(m))
+}
+
+/// The Teams user a typed number belongs to, as Teams' call People picker
+/// shows it in place of the number (869978 pstnLookupHelper, Teams 26304:
+/// pstnAssignment, then the user's profile; a user the profile doesn't
+/// know leaves the number): their MRI, name and the address's name in
+/// capitals. None when the number is no one's.
+pub async fn phone_person(
+    client: &TeamsClient,
+    number: &str,
+) -> Result<Option<super::contacts::Candidate>> {
+    let Some(mri) = phone_teams_identity(client, number).await? else {
+        return Ok(None);
+    };
+    let records = short_profile_records(client, std::slice::from_ref(&mri)).await?;
+    Ok(records
+        .iter()
+        .find(|r| {
+            r["mri"]
+                .as_str()
+                .is_some_and(|m| m.eq_ignore_ascii_case(&mri))
+        })
+        .and_then(|r| phone_person_from(&mri, r)))
+}
+
+/// [`phone_person`]'s row from the user's short profile: None when the
+/// profile has no name (Teams' isUnknownUser).
+pub fn phone_person_from(
+    mri: &str,
+    profile: &serde_json::Value,
+) -> Option<super::contacts::Candidate> {
+    let g = |k: &str| profile[k].as_str().unwrap_or_default().to_string();
+    let name = g("displayName");
+    if name.is_empty() || !crate::identity::is_work_mri(mri) {
+        return None;
+    }
+    let mail = [g("email"), g("mail"), g("userPrincipalName")]
+        .into_iter()
+        .find(|m| !m.is_empty())
+        .unwrap_or_default();
+    Some(super::contacts::Candidate {
+        mri: mri.to_string(),
+        object_id: crate::identity::work_object_id(mri)
+            .unwrap_or_default()
+            .to_string(),
+        name,
+        detail: mail.split('@').next().unwrap_or_default().to_uppercase(),
+        upn: g("userPrincipalName"),
+        mail,
+        ..Default::default()
+    })
 }
 
 /// The members a group chat's picture shows (Teams' chat list, measured on
@@ -571,6 +623,35 @@ mod group_picture_tests {
                 &serde_json::json!({ "errorCode": "NotFound", "message": "Phone is not found" })
             ),
             None
+        );
+        // Only a work account rings in the number's place (TASK-0568).
+        for mri in ["8:live:.cid.1", "28:bot", "8:orgid:x/y", "8:orgid:"] {
+            assert_eq!(
+                teams_identity_mri(&serde_json::json!({ "mri": mri })),
+                None,
+                "{mri}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_numbers_user_shows_with_their_name() {
+        let mri = "8:orgid:9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5";
+        let p = phone_person_from(
+            mri,
+            &serde_json::json!({ "mri": mri, "displayName": "OST Test 3",
+                                 "userPrincipalName": "ost-test3@example.com" }),
+        )
+        .unwrap();
+        assert_eq!(p.mri, mri);
+        assert_eq!(p.name, "OST Test 3");
+        assert_eq!(p.detail, "OST-TEST3");
+        assert_eq!(p.object_id, "9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5");
+        // A profile without a name is an unknown user: the number stays.
+        assert!(phone_person_from(mri, &serde_json::json!({ "mri": mri })).is_none());
+        assert!(
+            phone_person_from("8:live:.cid.1", &serde_json::json!({ "displayName": "x" }))
+                .is_none()
         );
     }
 

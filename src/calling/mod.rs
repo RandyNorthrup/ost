@@ -65,6 +65,8 @@ pub mod outgoing;
 pub mod phone_audio;
 #[cfg(feature = "video")]
 pub mod pixfmt;
+#[cfg(feature = "audio")]
+pub mod playout;
 pub mod presenter_mode;
 #[cfg(all(feature = "audio", target_os = "linux"))]
 pub mod pw_defaults;

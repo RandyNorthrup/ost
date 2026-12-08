@@ -313,7 +313,7 @@ pub fn outcome(reply: &Value) -> Outcome {
                 value
             };
             if card.is_object() {
-                Outcome::Card(card)
+                Outcome::Card(super::messages::bounded_card(card))
             } else {
                 Outcome::Sent
             }

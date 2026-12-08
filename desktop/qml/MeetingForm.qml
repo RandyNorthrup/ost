@@ -699,8 +699,10 @@ Item {
         if (!r || !r.pattern) return null
         const p = r.pattern, rg = r.range || {}
         const unit = ({ daily: "day", weekly: "week", absoluteMonthly: "month", relativeMonthly: "month", absoluteYearly: "year", relativeYearly: "year" })[p.type] || "week"
-        const days = (p.daysOfWeek || []).map(d => dayNames.map(n => n.toLowerCase()).indexOf(d)).filter(i => i >= 0)
-        const parse = t => { if (!t || t.startsWith("0001")) return null; const a = t.split("-"); return new Date(+a[0], +a[1] - 1, +a[2]) }
+        // Graph writes "monday"; any case is read, and a date with a time
+        // after it ("2026-11-27T00:00:00") by its date.
+        const days = (p.daysOfWeek || []).map(d => dayNames.map(n => n.toLowerCase()).indexOf(String(d).toLowerCase())).filter(i => i >= 0)
+        const parse = t => { if (!t || t.startsWith("0001")) return null; const a = String(t).slice(0, 10).split("-"); return new Date(+a[0], +a[1] - 1, +a[2]) }
         return makeRecurrence(unit, p.interval || 1, days.length ? days : [s.getDay()], parse(rg.startDate) || dayStart(s), rg.type === "endDate" ? parse(rg.endDate) : null)
     }
     function makeRecurrence(unit, interval, days, start, end) {
@@ -2978,6 +2980,8 @@ Item {
         anchors { top: header.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
         sourceComponent: WebApp {
             showHeader: false; teamsHost: true
+            // (The tab's address must be the app's own, TASK-0574.)
+            validFirst: true
             appName: hostedTabPage.shown.name; appId: hostedTabPage.shown.app_id
             hostContext: ({ entityId: hostedTabPage.shown.entity_id, subEntityId: "" })
             // (the post: the app sees its channel and team, and its
@@ -4543,7 +4547,14 @@ Item {
         id: pictureDialog
         title: qsTr("Insert pictures inline")
         nameFilters: [qsTr("Images (*.png *.jpg *.jpeg *.gif *.bmp)")]
-        onAccepted: { editor.insert(editor.cursorPosition, "<img src=\"" + root.escapeHtml(String(selectedFile)) + "\" />"); root.markDirty() }
+        // Shown from OST's own copy: rich text reads local pictures only
+        // from OST's folders (TASK-0583).
+        onAccepted: {
+            const copied = backend.composePictureCopy(root.localPath(selectedFile))
+            if (!copied) return
+            editor.insert(editor.cursorPosition, "<img src=\"" + root.escapeHtml("file://" + JSON.parse(copied).path) + "\" />")
+            root.markDirty()
+        }
     }
     function localPath(url) { return decodeURIComponent(String(url).replace(/^file:\/\//, "")) }
     // Attach ▸ Browse this computer: the file goes to the event at once

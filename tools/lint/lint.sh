@@ -26,7 +26,13 @@ shell_scripts() {
 
 lint_qml() {
   echo "== qmllint"
-  python3 tools/lint/qmllint.py --jobs "$jobs"
+  # In CI (GitHub sets CI=true) a qmllint other than the baseline's fails
+  # instead of warning; locally another Qt only warns.
+  if [ "${CI:-}" = true ]; then
+    python3 tools/lint/qmllint.py --strict --jobs "$jobs"
+  else
+    python3 tools/lint/qmllint.py --jobs "$jobs"
+  fi
 }
 
 lint_cpp() {

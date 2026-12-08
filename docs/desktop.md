@@ -193,12 +193,14 @@ in calls) and pkg-config.
 
 ```bash
 # Arch (the AUR PKGBUILD's depends and makedepends)
-sudo pacman -S qt6-base qt6-declarative qt6-svg qt6-multimedia qt6-webengine qt6-webchannel qt6-wayland \
+sudo pacman -S rust qt6-base qt6-declarative qt6-svg qt6-multimedia qt6-webengine qt6-webchannel qt6-wayland \
   qt6-imageformats qt6-shadertools ffmpeg alsa-lib opus dbus cmake nasm clang lld pkgconf \
   pipewire xdg-desktop-portal openssl webrtc-audio-processing-1
-# Debian / Ubuntu (the Build-Depends in desktop/packaging/debian/control;
-# as root, `sh desktop/packaging/build-deb.sh --deps-only` installs them)
-sudo apt install cargo rustc clang lld cmake nasm pkgconf \
+# Debian / Ubuntu (the Build-Depends in desktop/packaging/debian/control,
+# a C++ compiler for the cc crate, and the Qt plugins and QML modules
+# ost-desktop's package depends on to run; as root,
+# `sh desktop/packaging/build-deb.sh --deps-only` installs the Build-Depends)
+sudo apt install build-essential cargo rustc clang lld cmake nasm pkgconf \
   qt6-base-dev qt6-base-dev-tools qt6-declarative-dev qt6-declarative-dev-tools \
   qt6-multimedia-dev qt6-webengine-dev qt6-pdf-dev qt6-svg-dev qt6-shader-baker \
   qml6-module-qtquick-controls qml6-module-qtquick-dialogs qml6-module-qtquick-effects \
@@ -206,7 +208,11 @@ sudo apt install cargo rustc clang lld cmake nasm pkgconf \
   qml6-module-qtwebengine qml6-module-qtwebchannel qml6-module-qtquick-pdf \
   libavcodec-dev libavfilter-dev libavformat-dev libavutil-dev libswscale-dev \
   libasound2-dev libpipewire-0.3-dev libssl-dev libopus-dev \
-  libwebrtc-audio-processing-dev libdbus-1-dev xdg-desktop-portal
+  libwebrtc-audio-processing-dev libdbus-1-dev xdg-desktop-portal \
+  qt6-qpa-plugins qt6-wayland qt6-svg-plugins qt6-image-formats-plugins \
+  qml6-module-qtqml qml6-module-qtqml-workerscript qml6-module-qtquick \
+  qml6-module-qtquick-templates qml6-module-qtquick-layouts qml6-module-qtcore \
+  qml6-module-qt-labs-platform
 
 cargo build --release -p ost-desktop
 ```
@@ -223,7 +229,10 @@ ost-desktop
 
 `PREFIX=/usr/local` installs elsewhere (as root for a system folder), and
 `DESTDIR=<dir>` stages the files under `<dir>` for packaging, as
-`make install` does.
+`make install` does. Outside `/usr` the menu entry starts the installed
+binary by its full path (`Exec="/home/you/.local/bin/ost-desktop" %u`), so
+app launchers list OST even when the desktop session's `PATH` lacks
+`~/.local/bin` or `$PREFIX/bin`.
 
 Releases carry packages built from the same source (README, Install):
 `desktop/packaging/build-deb.sh` (Debian/Ubuntu, `debian/` in
@@ -439,8 +448,8 @@ account.
 | `--draft-roam-test=<out\|in\|conflict>[,<chat name>]` | Run with `OST_ROAM_DRAFTS=1` (Teams roams drafts only where `enableRoamMessageDraft` is on; it is off on this tenant) and `--shots=<dir>`; default chat OST Test 2. `out`: type a draft with a mention, let it roam (log line `DRAFT roam saved <id>`), check the Drafts view and the box after switching back, then clear it (`DRAFT roam deleted <id>`). `in`: wait for another device's draft (put there first, e.g. with `cargo run --example drafts_raw -- POST <body.json>`), capture the box and the Drafts view; `--draft-roam-clear` then clears it. `conflict`: type OST's own draft, reopen the chat until the other device's draft shows Teams' conflict banner, capture it and "Saved draft", then Discard it (or `--draft-roam-use`: "Use this version") and clear. Logs `DRAFTROAM <mode> <step> <json>`; pictures `draft-roam-<mode>-*.png`. Nothing is sent. |
 | `--filter-test` | Try each chat list filter. |
 | `--perf-test` | (TASK-0458) Load timings from a cold start: when the chat list first shows (PERF chatlist, ms since `--perf-t0=<epoch ms>`, the launch time; else since the window loaded), then three chats opened 1.5 s apart, each timed from selecting it to its messages arriving (PERF chat; `--perf-chats=<name>\|<name>\|<name>`, `~` for spaces, default the first three listed), then a channel (PERF channel; `--perf-channel=<team>/<channel>`, default the first team's first channel). Quits after PERF done unless `--perf-stay`. Nothing is sent. With `RUST_LOG=warn,ost_net=debug` the log also times each request, new connection, token mint and config read. The chat list counts as shown once its rows are on screen, the list kept from the last run included (TASK-0491). A run whose flags are all `--perf-*`, `--open-perf*` or `--no-lazy-preload` doesn't make the harness's timers (HarnessTimers.qml), so it measures the app as a release build makes it; PERF lazy_made lists the views made on first use (TASK-0505) that exist when the chat list shows. |
-| `--no-lazy-preload` | (TASK-0505) The call and pre-join windows and Calendar, which are otherwise made one at a time from 3 s after the chat list is in (400 ms apart), are made only when first used, as the other views made on first use are. `--preload-log` logs how long each took to make (PRELOAD made). |
-| `--preload-loop=<n>` | (TASK-0518) That preload n times: each round waits for the three views (PRELOAD <round>, their Loader states and how long each took to make, ms), destroys them, switches chats for a second and makes them again one per tick; PRELOAD done, then it quits. A harness build writes the native and QML stacks to the log on a crash ("OST crash: signal …"). |
+| `--no-lazy-preload` | (TASK-0505) Calendar, which is otherwise made 3 s after the chat list is in, is made only when first used, as the other views made on first use are (the call and pre-join windows always are, since TASK-0492). `--preload-log` logs how long it took to make (PRELOAD made). |
+| `--preload-loop=<n>` | (TASK-0518) Making the call and pre-join windows and Calendar n times: each round waits for the three views (PRELOAD <round>, their Loader states and how long each took to make, ms), destroys them, switches chats for a second and makes them again one per tick; PRELOAD done, then it quits. A harness build writes the native and QML stacks to the log on a crash ("OST crash: signal …"). |
 | `--feedback-test` | With a capture path: Settings and more ▸ Feedback ▸ (`-fb-menu.png`), Report a problem empty and filled in with a screenshot (`-fb-empty/-fb-filled.png`), Submit's review step (`-fb-review.png`), Open filled-in form (`-fb-sent.png`), Report a problem again with Copy text and open a blank form (`-fb-blank-sent.png`; the clipboard is logged), Give a compliment's review (`-fb-compliment-review.png`), and Suggest a feature's address. The window logs the addresses it would open (FEEDBACK open) instead of opening a browser, so nothing reaches GitHub. |
 | `--search-test` | Search "Ran" and capture the suggestions. |
 | `--header-test` | Shared tab, a placeholder tab, find and participants. |
@@ -612,6 +621,7 @@ account.
 | `--manage-apps-test` | With `--shots`: Manage your apps (MANAGEAPPS rows), Praise expanded, the Sort menu, A-Z (MANAGEAPPS az), Upload an app; `manage-apps-*.png`. Nothing is removed or submitted. |
 | `--manage-apps-remove=<app name>` | With `--manage-apps-test` (`~` for spaces): that app's personal copy removed as its bin does (Teams' "Remove {app}?" confirmed), then the list again (MANAGEAPPS remove / rows after; `manage-apps-remove.png`, `manage-apps-removed.png`). |
 | `--tab-settings-test=<tab>` | With `--open-chat=<channel id> --shots`: that app tab's menu (TABSETTINGS menu); a tab whose menu has no Settings (Teams offers it only when the app can be set up again) logs `TABSETTINGS not offered` and quits; otherwise its Settings dialog with the app's configuration page after 20 s; once the page is valid (pick its item, e.g. over `QTWEBENGINE_REMOTE_DEBUGGING`; up to 3 minutes) it saves as Teams and logs the tab's address before and after (TABSETTINGS saved); `tab-settings-*.png`. `--tab-settings-stay` keeps OST open. |
+| `--app-caching-test[=<list>]` | Teams' app caching for the app bar's hosted apps (TASK-0557, docs/spec/app-host.md "App caching"), one after another: opens the app and waits for its page (success or appLoaded, up to 40 s), goes to Chat, after 6 s notes whether the page is kept, then opens it again and times how long until its page answers. APPCACHE lines `{app, loadMs, cacheable, kept, keptState, reopenMs, answered, samePage, fresh}`; with `--shots=<dir>` a picture of each reopened app (`appcache-<app>.png`). Default list `planner,onenote,shifts,clipchamp,whiteboard` (any app bar key, such as `copilot`). Quits unless `--app-caching-stay`. |
 | `--app-window-test=<key>` | With `--shots`: a hosted app (planner, onenote, whiteboard, shifts, clipchamp) from the app bar, then its window of its own (the app bar menu's Open in new window); APPWINDOW line after 30 s (title, size, host events, header); `app-window.png`. `--app-window-stay` keeps it open. |
 | `--app-bar-test[=<ops>]` | With `--shots`: the app bar and View more apps from your apps (TASK-0238). Comma-separated ops, one every 4 s, each logged as APPBAR lines with the bar (name=order), Store and the flyout afterwards: `menus` (every tile's and flyout row's menu), `tip:<app>` (its tooltip shown as on hover: `APPBAR tip` with its place, its gap from the bar, its offset from the button's centre and whether it is a popup over the panes, and `app-bar-tip-<app>.png`), `shot:<app>` (its menu open, `app-bar-<app>.png`), `flyout` (`app-bar-flyout.png`), `pin:<app>`, `unpin:<app>`, `up:<app>`, `down:<app>`, `uninstall:<app>` (picked from the menu, Remove confirmed), `move:<app>:<order>`, `storeunpin`, `storepin`, `customize` (`app-bar-customize.png`), `block:<app>` / `unblock:<app>` (Block / Unblock bot conversation), `botchat:<app>` (the bot's 1:1 chat and whether it's blocked), `window:<app>` (Open in new window), `wshot:<key>[:<chat id>]` (that window, showing the chat, `app-window-<key>.png`), `wclose:<key>`, `core:<key>` (that core app's window directly, e.g. `teams`), `wtab:<key>` (the window's chat tabs), `wplus:<key>` (the window's chat's "+": Add a tab's picker in that window, `app-window-<key>-picker.png`; `wplus:<key>:close` closes it), `wevents:<key>` (the Events window's Discover lists), `open:<app>` (a View more apps row picked), `go:<key>` (another app picked), `search:<text>` (View more apps with that search, `app-bar-search-<text>.png`), `height:<px>` (the window that tall: the APPBAR lines then list the tiles shown and the pinned apps that don't fit), `flyoutstate` (the open flyout's and list's heights, clear button, No results found), `clear` (its clear button pressed), `instore` (Search in Store pressed: the Store's search, `app-bar-instore.png`). `--app-bar-stay` keeps OST open. |
 | `--profile-org-test=<object id>` | With `--shots`: that person's profile card on Organization, Teams' org chart from Loki (TASK-0133): PROFILEORG lines (manager chain, the person in focus with reports, their reports, works with), `profile-org-1.png`; then the first manager or report as the person in focus (`profile-org-2.png`), Back. `--profile-org-stay` keeps OST open. |

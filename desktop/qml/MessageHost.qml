@@ -103,6 +103,39 @@ Item {
         if (box === root.defaultBox || box.acceptsMedia === true) box.insertMedia(m)
         else if (m.kind === "emoji") box.insertText(String(m.unicode).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"))
     }
+    // A GIF goes into the box as the preview the picker cached (rich text
+    // fetches nothing from Giphy itself; TASK-0583). One picked before its
+    // preview landed waits for it, up to gifWait, then goes in with its
+    // address (it sends the same; the box just can't show it). It waits
+    // for the box and chat it was picked for: another chat, or another
+    // box, drops it (Codex on #291).
+    property var pendingGif: null
+    function gifMedia(g, src) { return { src: src, kind: "gif", url: g.url, width: g.width, height: g.height, title: g.title } }
+    function pickGif(g) {
+        root.pendingGif = null
+        gifWait.stop()
+        const local = backend.funImage(g.preview || "")
+        if (local) { root.insertPicked(root.gifMedia(g, local)); return }
+        root.pendingGif = { gif: g, chat: root.chatId, box: root.emojiTarget || root.defaultBox }
+        gifWait.restart()
+    }
+    function placePendingGif(src) {
+        const p = root.pendingGif
+        root.pendingGif = null
+        gifWait.stop()
+        if (!p || p.chat !== root.chatId || p.box !== (root.emojiTarget || root.defaultBox)) return
+        root.insertPicked(root.gifMedia(p.gif, src || p.gif.preview))
+    }
+    onChatIdChanged: { root.pendingGif = null; gifWait.stop() }
+    Connections {
+        target: backend
+        enabled: root.pendingGif !== null
+        function onEmoticonsVersionChanged() {
+            const local = backend.funImage(root.pendingGif ? root.pendingGif.gif.preview || "" : "")
+            if (local) root.placePendingGif(local)
+        }
+    }
+    Timer { id: gifWait; interval: 15000; onTriggered: root.placePendingGif("") }
     // Teams' per-user reaction limit (217146, enableMultipleReactionsPerUser).
     readonly property int reactionLimit: 20
     readonly property string limitText: qsTr("You’ve reached the %1-reaction limit. Remove one to add another.").arg(reactionLimit)
@@ -698,7 +731,7 @@ Item {
                     kind: "emoji", id: id, title: backend.emoticonName(id), unicode: backend.emoticonUnicode(id) })
             }
             onAddCustomEmoji: customEmojiAddNow().start()
-            onPickedGif: g => root.insertPicked({ src: g.preview, kind: "gif", url: g.url, width: g.width, height: g.height, title: g.title })
+            onPickedGif: g => root.pickGif(g)
             onPickedSticker: st => root.insertPicked({ src: st.preview, kind: "sticker", url: st.url, title: st.title })
             onPickedCaptioned: m => root.insertPicked(m)
             onCustomize: customizeReactionsNow().open()

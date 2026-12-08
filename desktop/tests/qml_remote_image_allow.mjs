@@ -1,0 +1,63 @@
+// Image sources the QML remote-picture lint (qml_remote_image.mjs) accepts
+// without the engine's checked fetch: each was traced to a value that is
+// always local (a file Rust wrote into OST's cache, a file the user picked,
+// a bundled asset, an image:// or data: URL) or that already comes from a
+// checked call inside a helper. `id` is a hash of the binding, so editing
+// one makes the lint ask for a fresh look (run
+// `node desktop/tests/qml_remote_image.mjs` for the new id). TASK-0583.
+const CACHE = "a file Rust downloaded into OST's cache (file://)";
+const PICKED = "a file the user picked (FileDialog), or OST's own copy of it";
+const THUMB = "a thumbnail Rust wrote into OST's cache (drive/files thumbnail, file://)";
+export const REMOTE_IMAGE_ALLOW = [
+  { file: "AdaptiveCard.qml", id: "a7005b4005", why: "a data:image/svg+xml OST builds from the icon's path data" }, // ic.svg
+  { file: "AudioTestDialog.qml", id: "3aaa3fc468", why: "picture() returns bundled ../assets illustrations" }, // root.picture(...)
+  { file: "Avatar.qml", id: "191bcd3b3c", why: "photo is backend.photoFor's cache file (people's photos, bot icons through the checked fetch)" }, // root.photo
+  { file: "BannerImageDialog.qml", id: "5c048d0210", why: PICKED }, // dlg.source
+  { file: "CalendarView.qml", id: "d3df7e278b", why: "dashTile() returns a data:image/svg+xml OST builds" }, // root.dashTile(root.calDash)
+  { file: "CalendarView.qml", id: "63c0f08ed2", why: "dashTile() returns a data:image/svg+xml OST builds" }, // root.dashTile(root.calPrimary)
+  { file: "CallQualitySurvey.qml", id: "473fac4096", why: "noUrl/yesUrl are backend.emoticonUrl cache files" }, // modelData.rating === 1 ? root.noUrl : root.yesUrl
+  { file: "CallWindow.qml", id: "dcdffe824b", why: "reactionUrl() goes through backend.cardImage" }, // win.reactionUrl(parent.modelData.n, false)
+  { file: "CallWindow.qml", id: "33240de05b", why: "reactionUrl() goes through backend.cardImage" }, // reaction ? win.reactionUrl(reaction, true) : ""
+  { file: "ChannelPosts.qml", id: "ac40f9444b", why: "image_local: " + CACHE + ", or the outbox's local copy" }, // postHead.ann.image_local
+  { file: "CloudPicker.qml", id: "c8b8ef1e49", why: THUMB }, // tl.thumb
+  { file: "CloudPicker.qml", id: "5f7a1a4537", why: THUMB }, // mt.thumb
+  { file: "ComposeBox.qml", id: "17c1a7d509", why: "the cropped banner OST saved (grabToImage) from a picked file" }, // root.bannerImage
+  { file: "ComposeBox.qml", id: "594d5a2148", why: THUMB }, // cc.modelData.thumbnail
+  { file: "Conversation.qml", id: "85aebac42c", why: "local_path: " + CACHE }, // pic.modelData.local_path
+  { file: "Conversation.qml", id: "610c170604", why: "preview_local: " + CACHE }, // fc.modelData.preview_local
+  { file: "Conversation.qml", id: "708562901d", why: "iconSource is set from backend.cardImage" }, // chipItem.iconSource
+  { file: "CustomEmojiAdd.qml", id: "307125544e", why: PICKED }, // root.picture
+  { file: "DetailsPane.qml", id: "78113b7f2a", why: THUMB }, // root.info.thumbnail
+  { file: "Emoticon.qml", id: "da2719f516", why: "backend.emoticonUrl: the emoticon cache file" }, // { ... backend.emoticonUrl(...) }
+  { file: "EventsView.qml", id: "33d7ff3f09", why: "coverSource: the cropped file, or backend.cardImage" }, // branding.coverSource
+  { file: "EventsView.qml", id: "9cbd4e0c21", why: "logoSource: the cropped file, or backend.cardImage" }, // branding.logoSource
+  { file: "EventsView.qml", id: "fd681a9c50", why: "cropSource: a picked file, or coverSource/logoSource" }, // branding.cropSource
+  { file: "FaceCaptureDialog.qml", id: "e52e50212c", why: "the frame OST captured, saved as a local file" }, // root.capturedSource
+  { file: "FileActions.qml", id: "148ff5399d", why: "drive::location_picture's site logo, " + CACHE }, // locRow.pic.path
+  { file: "FileActions.qml", id: "78c565f181", why: THUMB }, // pt.thumb
+  { file: "FileCard.qml", id: "f62e000c0f", why: "callers pass backend.fileThumbnail (a cache file)" }, // root.thumbnail
+  { file: "ImageLightbox.qml", id: "acb1cb30e4", why: "local_path: " + CACHE }, // root.current.local_path
+  { file: "LoopChromeBar.qml", id: "42cd39269d", why: "loopGlyph(): a data:image/svg+xml from the bundled glyph list" }, // root.loopGlyph(...)
+  { file: "LoopCommandingSurface.qml", id: "c34e593422", why: "iconSource(): a data:image/svg+xml from the bundled glyph list" }, // pop.iconSource(...)
+  { file: "MeetingRecapsView.qml", id: "15b604a266", why: "recordingThumb: " + CACHE }, // preview.thumb
+  { file: "MeetingRecapsView.qml", id: "8638e74708", why: "recordingThumb: " + CACHE }, // root.thumbs[...]
+  { file: "MeetingTile.qml", id: "13f762e28d", why: "reactionUrl() goes through backend.cardImage" }, // mt.call.reactionUrl(...)
+  { file: "OneDriveView.qml", id: "b255c97571", why: THUMB }, // fc.thumb
+  { file: "OneDriveView.qml", id: "8a0fa23c77", why: THUMB }, // tile.thumb
+  { file: "PersonalPhotosTab.qml", id: "b4c061570b", why: "personal_thumb: " + CACHE }, // root.thumbs[...]
+  { file: "PostBody.qml", id: "01c778d730", why: "local_path: " + CACHE }, // picBox.p.local_path
+  { file: "PreviewBody.qml", id: "801582dd03", why: "drive preview streamed to a local file" }, // root.preview.path
+  { file: "ProfilePictureDialog.qml", id: "64437319bd", why: PICKED }, // root.chosen
+  { file: "RecapCard.qml", id: "fd99f26f46", why: "thumb_local: " + CACHE }, // root.recs[0].thumb_local
+  { file: "SearchSuggest.qml", id: "fd783af570", why: "backend.cardImage inside the block" }, // { ... backend.cardImage(a...) }
+  { file: "SearchSuggest.qml", id: "a12b2a5638", why: "it.src: " + CACHE }, // ic.it.src
+  { file: "SearchView.qml", id: "31d55db6f1", why: "backend.cardImage inside the block" }, // { ... backend.cardImage(a...) }
+  { file: "SearchView.qml", id: "11b9f3db23", why: "imageOf(): image_url, " + CACHE }, // root.imageOf(...)
+  { file: "SearchView.qml", id: "b0ca4b5391", why: THUMB }, // gcard.thumb
+  { file: "ShareFileDialog.qml", id: "562c3ca134", why: THUMB }, // root.thumb
+  { file: "TeamPictureDialog.qml", id: "a7db971546", why: PICKED }, // dlg.pending
+  { file: "VideoClipCard.qml", id: "8fa2acc39c", why: "thumb_local: " + CACHE + ", or the recorder's grabbed frame" }, // root.clip.thumb_local
+  { file: "VideoClipRecorder.qml", id: "358a98277f", why: "the parent Image's source, which goes through backend.picture" }, // parent.source
+  { file: "VideoClipRecorder.qml", id: "920517d9ed", why: "frames the recorder grabbed and saved locally" }, // shots[...]
+  { file: "WebApp.qml", id: "e4d2daa3e7", why: "the web view's icon (image://favicon/…)" }, // web.icon
+];

@@ -42,7 +42,10 @@ FluentSurface {
     property int asks: 0
     property string askTag: ""
     readonly property string tag: "odspchat" + Math.floor(Math.random() * 1e9).toString(36)
-    readonly property string nonce: "ostodsp" + Math.floor(Math.random() * 1e12).toString(36) + Math.floor(Math.random() * 1e12).toString(36)
+    /// The prefix of the console lines the host's isolated world sends:
+    /// from the OS's random source, so the page's own code can't guess it
+    /// and forge them (overall #17.2).
+    readonly property string nonce: "ostodsp" + backend.randomToken()
     property string channelId: ""
     /// OneDrive's knowledge agent (TASK-0379), when your OneDrive enables
     /// it: {state, tools} from the backend, else null.
@@ -62,9 +65,13 @@ FluentSurface {
     function ask(driveId, itemId, name, text) {
         // (A new file: nothing is asked until its own source arrives.)
         fileName = name; prompt = text; question = false; open = true; source = null; promptSent = false
+        askSource(driveId, itemId)
+        console.info("ODSPCHAT ask")
+    }
+    /// Ask the backend for the data source of a file (none: your files).
+    function askSource(driveId, itemId) {
         askTag = tag + "-" + (++asks)
         backend.eventsRequest("odspChatSource", askTag, JSON.stringify({ drive_id: driveId, item_id: itemId }))
-        console.info("ODSPCHAT ask")
     }
     /// Copilot ▾ ▸ Ask a question (a folder's header): the chat about your
     /// files with none picked, as OneDrive opens it (captured on testpc1
@@ -72,8 +79,7 @@ FluentSurface {
     property bool question: false
     function askQuestion() {
         fileName = ""; prompt = ""; question = true; open = true; source = null; promptSent = false
-        askTag = tag + "-" + (++asks)
-        backend.eventsRequest("odspChatSource", askTag, JSON.stringify({ drive_id: "", item_id: "" }))
+        askSource("", "")
         console.info("ODSPCHAT ask a question")
     }
     function close() { open = false; closed() }

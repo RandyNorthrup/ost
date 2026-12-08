@@ -31,8 +31,14 @@ struct Conversation {
 /// yet (group chats and meeting chats alike), but not:
 /// - an empty one-on-one chat;
 /// - a meeting's lobby chat (`threadSubType` LobbyChat);
-/// - a breakout room's chat (a meeting thread with no `meetingChatPolicy`);
+/// - a breakout room's chat (a meeting thread with no `meetingChatPolicy`
+///   that isn't a backroom);
 /// - a meeting's chat you aren't a member of any more (see `left`).
+///
+/// A town hall's or webinar's "Event group" (a backroom, `backroom`: its
+/// `meetingChatType`, which the chat sync tells) has no `meetingChatPolicy`
+/// either, and Teams lists it: OST Test 2's "Event group: Quarterly
+/// all-hands" (Teams web, 2026-11-29; GitHub #283).
 ///
 /// A group chat you left stays listed: Teams lists "OST TEST 348 invite"
 /// and "OST TEST 348 invite B" for ost-test1 and OST Test 2 after both
@@ -46,12 +52,13 @@ fn unlisted(
     thread: &std::collections::HashMap<String, serde_json::Value>,
     empty: bool,
     one_on_one: bool,
+    backroom: bool,
 ) -> bool {
     let s = |k: &str| thread.get(k).and_then(|v| v.as_str()).unwrap_or_default();
     let meeting = s("threadType") == "meeting";
     (empty && one_on_one)
         || s("threadSubType") == "LobbyChat"
-        || (meeting && !thread.contains_key("meetingChatPolicy"))
+        || (meeting && !backroom && !thread.contains_key("meetingChatPolicy"))
         || (meeting && left(thread))
 }
 
@@ -1994,7 +2001,7 @@ fn group_chat_body(members: &[String], topic: &str) -> Result<serde_json::Value>
         // number is invited into a 1:1 call has the number in it
         // (TASK-0347).
         .filter(|m| {
-            (crate::identity::is_person_mri(m) || (m.len() > 2 && m.starts_with("4:")))
+            (crate::identity::is_person_mri(m) || crate::identity::is_phone_mri(m))
                 && seen.insert(m.clone())
         })
         .map(|m| serde_json::json!({ "id": m, "role": "Admin" }))
@@ -2071,6 +2078,8 @@ mod group_chat_tests {
                 "8:orgid:bbbb".into(),
                 "4:+18056971662".into(),
                 "4:".into(),
+                // What Teams' picker makes of "john.doe": not a number.
+                "4:5646.363".into(),
             ],
             "",
         )
@@ -2936,6 +2945,8 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         if backroom.is_empty() && id.starts_with("19:meeting_") && has_topic(conv) {
             backroom = backrooms.get(&id).cloned().unwrap_or_default();
         }
+        // (An event or planning group has no chat policy, yet is listed.)
+        let is_backroom = !backroom.is_empty();
         let mut topic = String::new();
         if !backroom.is_empty() && has_topic(conv) {
             topic = name.clone();
@@ -3142,7 +3153,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                     .and_then(|p| p.get("isemptyconversation"))
                     .and_then(|e| e.as_str())
                     .is_some_and(|e| e.eq_ignore_ascii_case("true"));
-                unlisted(&p.extra, empty, !is_group)
+                unlisted(&p.extra, empty, !is_group, is_backroom)
             }),
         });
     }
@@ -4598,18 +4609,26 @@ mod list_preview_tests {
         let left_group = props(
             serde_json::json!({"threadType": "chat", "productThreadType": "Chat", "lastjoinat": "1795779453930", "lastleaveat": "1795783909711"}),
         );
-        assert!(!unlisted(&left_group, false, false));
+        assert!(!unlisted(&left_group, false, false, false));
         // An empty group chat and an empty Meet now chat are listed, and so
         // is a chat you were added to (no `interest`) or came back to.
-        assert!(!unlisted(&group, true, false));
-        assert!(!unlisted(&meet_now, true, false));
-        assert!(!unlisted(&group, false, false));
-        assert!(!unlisted(&back, false, false));
+        assert!(!unlisted(&group, true, false, false));
+        assert!(!unlisted(&meet_now, true, false, false));
+        assert!(!unlisted(&group, false, false, false));
+        assert!(!unlisted(&back, false, false, false));
         // An empty one-on-one, a breakout room, a lobby and a left chat aren't.
-        assert!(unlisted(&group, true, true));
-        assert!(unlisted(&breakout, false, false));
-        assert!(unlisted(&lobby, false, false));
-        assert!(unlisted(&left, false, false));
+        assert!(unlisted(&group, true, true, false));
+        assert!(unlisted(&breakout, false, false, false));
+        assert!(unlisted(&lobby, false, false, false));
+        assert!(unlisted(&left, false, false, false));
+        // OST Test 2's "Event group: Quarterly all-hands": a town hall's
+        // backroom, no chat policy either (its thread as the chat service
+        // lists it, 2026-12-07), listed by Teams (GitHub #283).
+        let event_group = props(
+            serde_json::json!({"threadType": "meeting", "productThreadType": "Meeting", "topic": "Quarterly all-hands", "lastjoinat": "1795637294712", "ongoingCallChatEnforcement": "false"}),
+        );
+        assert!(!unlisted(&event_group, false, false, true));
+        assert!(unlisted(&event_group, false, false, false));
     }
 }
 

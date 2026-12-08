@@ -70,7 +70,7 @@ Popup {
             height: sections.y + sections.height
             Image {
                 x: 32.7; y: 48.7; width: 324.3; height: 186.4
-                source: root.info && root.info.images.length ? root.info.images[0] : (root.d ? root.d.image : "")
+                source: { backend.emoticonsVersion; return backend.picture(root.info && root.info.images.length ? root.info.images[0] : (root.d ? root.d.image : "")) }
                 fillMode: Image.PreserveAspectFit; asynchronous: true; smooth: true
                 sourceSize: Qt.size(648, 373)
                 Accessible.role: Accessible.Graphic
@@ -239,7 +239,8 @@ Popup {
         width: parent.width; height: 129; radius: 8; color: theme.surface; z: 2
         Rectangle {
             x: 32.7; y: 18; width: 60; height: 60; radius: 4; color: "#FFFFFF"; border.width: 0.67; border.color: theme.divider
-            Image { anchors.centerIn: parent; width: 46.7; height: 46.7; source: root.d ? root.d.image : ""; fillMode: Image.PreserveAspectFit; asynchronous: true; smooth: true; sourceSize: Qt.size(94, 94) }
+            Image { anchors.centerIn: parent; width: 46.7; height: 46.7; source: { backend.emoticonsVersion; return backend.picture(root.d ? root.d.image : "") }
+                fillMode: Image.PreserveAspectFit; asynchronous: true; smooth: true; sourceSize: Qt.size(94, 94) }
         }
         Text { x: 112.7; y: 24.7; width: 280; height: 20; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.d ? (root.d.image_alt || root.d.maker + " - " + root.d.name) : ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
         Text { x: 112.7; y: 44.7; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.d ? root.d.price_text : ""; font.family: theme.font; font.pixelSize: 12; color: theme.text }

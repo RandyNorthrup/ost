@@ -126,8 +126,8 @@ Rectangle {
                 onClicked: modelData.id ? templateDialog.start(modelData) : createDialog.startScratch(true)
                 Image {
                     x: 12.7; y: 12.7; width: 48; height: 48
-                    source: tcard.modelData.icon || "../assets/illustrations/team-from-scratch.svg"
-                    sourceSize: Qt.size(96, 96)
+                    source: { backend.emoticonsVersion; return backend.appPicture(tcard.modelData.icon || "../assets/illustrations/team-from-scratch.svg") }
+                    asynchronous: true; sourceSize: Qt.size(96, 96)
                     fillMode: Image.PreserveAspectFit
                 }
                 Text { x: 72.7; y: 12.7; width: 162.7; elide: Text.ElideRight; textFormat: Text.PlainText; text: tcard.modelData.name; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
@@ -339,7 +339,8 @@ Rectangle {
                     Accessible.role: Accessible.Button
                     Accessible.name: (templateDialog.folded[arow.modelData.app.id] ? qsTr("Show %1 items") : qsTr("Hide %1 items")).arg(arow.modelData.app.name)
                 }
-                Image { x: 305.3; width: 20; height: 20; source: arow.modelData.app.icon || ""; sourceSize: Qt.size(40, 40); fillMode: Image.PreserveAspectFit }
+                Image { x: 305.3; width: 20; height: 20; source: { backend.emoticonsVersion; return backend.appPicture(arow.modelData.app.icon || "") }
+                    asynchronous: true; sourceSize: Qt.size(40, 40); fillMode: Image.PreserveAspectFit }
                 Text { x: 339.3; y: arow.modelData.expandable ? 7.4 : 4; textFormat: Text.PlainText; text: arow.modelData.app.name; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
                 Repeater {
                     model: arow.modelData.items

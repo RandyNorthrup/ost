@@ -156,10 +156,10 @@ QtObject {
                 rail.current = "calls"
             }
             else if (step === 2) {
-                const i = callsView.findForTest("^" + who + " \\| (Incoming|Outgoing)$")
-                callsView.detailsForTest(i)
-                callsView.setQuickForTest("OST TASK-0355 quick message check " + new Date().toISOString())
-                callsView.sendQuickForTest()
+                const i = needCalls().findForTest("^" + who + " \\| (Incoming|Outgoing)$")
+                needCalls().detailsForTest(i)
+                needCalls().setQuickForTest("OST TASK-0355 quick message check " + new Date().toISOString())
+                needCalls().sendQuickForTest()
                 console.warn("CALLS quick sent from row", i, "now on", rail.current, backend.currentChatId === c.id)
             }
             else if (step === 4) {
@@ -197,16 +197,16 @@ QtObject {
         property int step: 0
         repeat: true
         onTriggered: {
-            const d = appDetails
+            const d = needAppDetails()
             const grab = n => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-app-" + n + ".png")))
             const log = n => console.warn("APPDETAILS", step, n, d.view, d.d ? JSON.stringify({ name: d.d.name, rating: d.d.rating, installs: d.d.installs, reviews: d.d.reviews_count, langs: d.d.languages.length, caps: d.d.capabilities.length, perms: d.d.permissions.length }) : backend.appDetailsJson.slice(0, 200), "similar", d.similar.map(a => a.name).join("|"), "reviews", d.revs ? d.revs.reviews.length + "/" + d.revs.count : "-")
             const share = Qt.application.arguments.indexOf("--share-app") >= 0
             const plan = share ? {
-                0: () => { appShare.start(window.appDetailsTest) },
-                2: () => { grab("share"); appShare.typeForTest("OST group test") },
-                4: () => { grab("share-suggest"); console.warn("SHARE picked", appShare.pickFirstForTest(), JSON.stringify(appShare.picked)) },
+                0: () => { needAppShare().start(window.appDetailsTest) },
+                2: () => { grab("share"); needAppShare().typeForTest("OST group test") },
+                4: () => { grab("share-suggest"); console.warn("SHARE picked", needAppShare().pickFirstForTest(), JSON.stringify(needAppShare().picked)) },
                 5: () => grab("share-picked"),
-                6: () => { if (Qt.application.arguments.indexOf("--share-app-send") >= 0 && appShare.picked.length === 1 && appShare.picked[0].id === "19:ef213c7c46cf4036b11608300e96fee4@thread.v2") appShare.shareForTest(); else console.warn("SHARE not sent") },
+                6: () => { if (Qt.application.arguments.indexOf("--share-app-send") >= 0 && needAppShare().picked.length === 1 && needAppShare().picked[0].id === "19:ef213c7c46cf4036b11608300e96fee4@thread.v2") needAppShare().shareForTest(); else console.warn("SHARE not sent") },
                 9: () => { console.warn("SHARE state", backend.shareState, backend.sharedConversation()); grab("share-done") },
                 10: () => Qt.quit()
             } : {
@@ -265,6 +265,7 @@ QtObject {
         interval: 2500
         property int step: 0
         property Item tipAt: null
+        property var openedBelow: []
         repeat: true
         onTriggered: {
             // (Grabs finish after the step: what they show stays until the next.)
@@ -308,6 +309,31 @@ QtObject {
                     log("see-more-keys", { focus: at, rows: rowsOf("RecentChats").length })
                     chatList.enterToOpen = false; chatList.resetPages()
                 },
+                // GitHub #283: chats opened from below the page (as global
+                // search opens them: backend.selectChat) stay under it, in
+                // the order opened, after a chat on the page is opened.
+                () => {
+                    const n = chatList.firstPage("RecentChats")
+                    const below = chatList.others.slice(n).filter(c => chatList.isMeeting(c)).concat(chatList.others.slice(n)).filter((c, i, a) => a.indexOf(c) === i)
+                    openedBelow = below.slice(0, 2).reverse().map(c => ({ id: c.id, name: c.name }))
+                    if (openedBelow[0]) backend.selectChat(openedBelow[0].id, openedBelow[0].name)
+                },
+                () => { if (openedBelow[1]) backend.selectChat(openedBelow[1].id, openedBelow[1].name) },
+                () => {
+                    // Its senders' presence on their pictures (Teams shows it
+                    // in group and meeting chats too).
+                    const seen = {}
+                    log("sender-presence", { chat: backend.currentChatName, senders: conversation.messages.filter(m => !m.mine && String(m.sender_mri || "").startsWith("8:orgid:") && !seen[m.sender_mri] && (seen[m.sender_mri] = true)).map(m => [m.sender, conversation.senderPresence(m)]) })
+                    const c = chatList.others[0]; if (c) backend.selectChat(c.id, c.name)
+                },
+                () => {
+                    const s = sec("RecentChats"), n = chatList.firstPage("RecentChats")
+                    const names = s ? s.rows.filter(r => r.type === "chat").map(r => r.chat.name) : []
+                    log("opened-below", { opened: openedBelow.map(c => c.name), current: backend.currentChatName, page: n, afterPage: names.slice(n), held: chatList.openedBelow.length })
+                    const last = s && s.rows.length ? s.rows[s.rows.length - 1] : null
+                    if (last && last.type === "seeMore" && names.length) chatList.revealForTest(chatList.rowsForTest[chatList.others.find(c => c.name === names[names.length - 1]).id])
+                },
+                () => grab("opened-below"),
                 // Tooltips: each row brought into view, then hovered (as its
                 // HoverHandler does), then read after Teams' 1250 ms.
                 () => { const c = chatList.others[1] || chatList.others[0]; tipAt = c ? chatList.rowsForTest[c.id] : null; chatList.revealForTest(tipAt) },
@@ -678,32 +704,32 @@ QtObject {
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "discover-" + n + ".png"))
             const st = step++
             if (st === 0) { rail.current = "chat"; chatList.openQuick("discover") }
-            else if (st === 6) { console.warn("DISCOVER items", JSON.stringify(discoverView.itemsForTest().map(i => [i.reason, i.team_name, i.post_id, i.author_name]))); shot("feed") }
-            else if (st === 7) { const i0 = discoverView.itemsForTest()[0]; if (i0) console.warn("DISCOVER thread0", JSON.stringify((discoverView.threads[i0.channel_id + ";messageid=" + i0.post_id] || []).map(m => [m.id, m.kind, m.sender, (m.text || "").slice(0, 30), m.time, !!m.deleted, m.client_message_id || ""]))); discoverView.openFirstMenuForTest() }
-            else if (st === 8) { console.warn("DISCOVER menu", JSON.stringify(discoverView.firstMenuForTest())); shot("menu") }
-            else if (st === 9) { discoverView.closeMenusForTest(); discoverView.scrollToEndForTest() }
-            else if (st === 11) discoverView.scrollToEndForTest()
-            else if (st === 13) discoverView.scrollToEndForTest()
-            else if (st === 15) { console.warn("DISCOVER end", discoverView.itemsForTest().length, discoverView.ended); shot("end") }
-            else if (st === 16) discoverView.settingsForTest().start()
+            else if (st === 6) { console.warn("DISCOVER items", JSON.stringify(needDiscover().itemsForTest().map(i => [i.reason, i.team_name, i.post_id, i.author_name]))); shot("feed") }
+            else if (st === 7) { const i0 = needDiscover().itemsForTest()[0]; if (i0) console.warn("DISCOVER thread0", JSON.stringify((needDiscover().threads[i0.channel_id + ";messageid=" + i0.post_id] || []).map(m => [m.id, m.kind, m.sender, (m.text || "").slice(0, 30), m.time, !!m.deleted, m.client_message_id || ""]))); needDiscover().openFirstMenuForTest() }
+            else if (st === 8) { console.warn("DISCOVER menu", JSON.stringify(needDiscover().firstMenuForTest())); shot("menu") }
+            else if (st === 9) { needDiscover().closeMenusForTest(); needDiscover().scrollToEndForTest() }
+            else if (st === 11) needDiscover().scrollToEndForTest()
+            else if (st === 13) needDiscover().scrollToEndForTest()
+            else if (st === 15) { console.warn("DISCOVER end", needDiscover().itemsForTest().length, needDiscover().ended); shot("end") }
+            else if (st === 16) needDiscover().settingsForTest().start()
             else if (st === 18) shot("settings")
-            else if (st === 19) discoverView.settingsForTest().close()
+            else if (st === 19) needDiscover().settingsForTest().close()
             // With --discover-hide: hide the first post's channel, show the
             // hidden card and Settings listing it, then Undo (nothing left).
             else if (st === 20 && Qt.application.arguments.indexOf("--discover-hide") < 0) Qt.quit()
-            else if (st === 20) { discoverView.scrollToTopForTest(); discoverView.hide(discoverView.itemsForTest()[0], "CHANNEL") }
+            else if (st === 20) { needDiscover().scrollToTopForTest(); needDiscover().hide(needDiscover().itemsForTest()[0], "CHANNEL") }
             else if (st === 22) shot("hidden")
-            else if (st === 23) discoverView.settingsForTest().start()
-            else if (st === 25) { console.warn("DISCOVER excluded", JSON.stringify(discoverView.settingsForTest().list)); shot("settings-listed") }
-            else if (st === 26) { discoverView.settingsForTest().close(); discoverView.undoHide(discoverView.itemsForTest()[0]) }
-            else if (st === 28) { discoverView.settingsForTest().start() }
-            else if (st === 30) { console.warn("DISCOVER excluded after undo", JSON.stringify(discoverView.settingsForTest().list)); discoverView.settingsForTest().close() }
+            else if (st === 23) needDiscover().settingsForTest().start()
+            else if (st === 25) { console.warn("DISCOVER excluded", JSON.stringify(needDiscover().settingsForTest().list)); shot("settings-listed") }
+            else if (st === 26) { needDiscover().settingsForTest().close(); needDiscover().undoHide(needDiscover().itemsForTest()[0]) }
+            else if (st === 28) { needDiscover().settingsForTest().start() }
+            else if (st === 30) { console.warn("DISCOVER excluded after undo", JSON.stringify(needDiscover().settingsForTest().list)); needDiscover().settingsForTest().close() }
             // With --discover-feedback: Is this useful? Yes on the first post.
             else if (st === 31 && Qt.application.arguments.indexOf("--discover-feedback") < 0) Qt.quit()
-            else if (st === 31) discoverView.sendFeedback(discoverView.itemsForTest()[0], true)
-            else if (st === 33) { shot("feedback"); const i0 = discoverView.itemsForTest()[0]; backend.toggleReaction(i0.post_id, "like", true) }
-            else if (st === 37) { const i0 = discoverView.itemsForTest()[0]; const p = (discoverView.threads[i0.channel_id + ";messageid=" + i0.post_id] || []).find(m => m.id === i0.post_id); console.warn("DISCOVER reacted", JSON.stringify(p ? p.reactions : null)); shot("reacted"); backend.toggleReaction(i0.post_id, "like", false) }
-            else if (st === 41) { const i0 = discoverView.itemsForTest()[0]; const p = (discoverView.threads[i0.channel_id + ";messageid=" + i0.post_id] || []).find(m => m.id === i0.post_id); console.warn("DISCOVER unreacted", JSON.stringify(p ? p.reactions : null)); Qt.quit() }
+            else if (st === 31) needDiscover().sendFeedback(needDiscover().itemsForTest()[0], true)
+            else if (st === 33) { shot("feedback"); const i0 = needDiscover().itemsForTest()[0]; backend.toggleReaction(i0.post_id, "like", true) }
+            else if (st === 37) { const i0 = needDiscover().itemsForTest()[0]; const p = (needDiscover().threads[i0.channel_id + ";messageid=" + i0.post_id] || []).find(m => m.id === i0.post_id); console.warn("DISCOVER reacted", JSON.stringify(p ? p.reactions : null)); shot("reacted"); backend.toggleReaction(i0.post_id, "like", false) }
+            else if (st === 41) { const i0 = needDiscover().itemsForTest()[0]; const p = (needDiscover().threads[i0.channel_id + ";messageid=" + i0.post_id] || []).find(m => m.id === i0.post_id); console.warn("DISCOVER unreacted", JSON.stringify(p ? p.reactions : null)); Qt.quit() }
         }
     },
 
@@ -724,22 +750,22 @@ QtObject {
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "discover-" + n + ".png"))
             const poll = Qt.application.arguments.indexOf("--discover-poll-test") >= 0
             const st = step++
-            const i0 = () => discoverView.itemsForTest()[0]
-            const replies = () => { const i = i0(); return i ? (discoverView.threads[i.channel_id + ";messageid=" + i.post_id] || []).filter(m => m.id !== i.post_id) : [] }
+            const i0 = () => needDiscover().itemsForTest()[0]
+            const replies = () => { const i = i0(); return i ? (needDiscover().threads[i.channel_id + ";messageid=" + i.post_id] || []).filter(m => m.id !== i.post_id) : [] }
             if (st === 0) { rail.current = "chat"; chatList.openQuick("discover") }
             else if (st === 5) {
-                console.warn("DISCOVER poll interval", discoverView.pollInterval, "state", JSON.stringify(discoverView.newUpdatesForTest()))
+                console.warn("DISCOVER poll interval", needDiscover().pollInterval, "state", JSON.stringify(needDiscover().newUpdatesForTest()))
                 // --discover-timer: leave it to the 5-minute timer (quits after 6 minutes).
                 if (Qt.application.arguments.indexOf("--discover-timer") >= 0) { console.warn("DISCOVER waiting for the timer"); step = 1000; return }
                 if (!poll) { step = 11; return }
-                discoverView.setTopPostForTest("stale"); discoverView.pollForTest()
+                needDiscover().setTopPostForTest("stale"); needDiscover().pollForTest()
             }
-            else if (st === 7) { console.warn("DISCOVER polled", JSON.stringify(discoverView.newUpdatesForTest())); shot("new-updates") }
-            else if (st === 8) { const b = discoverView.hoverNewUpdatesForTest(); const p = b.mapToItem(window.contentItem, b.width / 2, b.height / 2); console.warn("DISCOVER button centre", p.x, p.y) }
-            else if (st === 9) discoverView.showNewUpdates()
-            else if (st === 10) { console.warn("DISCOVER refreshed", discoverView.itemsForTest().length, JSON.stringify(discoverView.newUpdatesForTest())); shot("refreshed") }
+            else if (st === 7) { console.warn("DISCOVER polled", JSON.stringify(needDiscover().newUpdatesForTest())); shot("new-updates") }
+            else if (st === 8) { const b = needDiscover().hoverNewUpdatesForTest(); const p = b.mapToItem(window.contentItem, b.width / 2, b.height / 2); console.warn("DISCOVER button centre", p.x, p.y) }
+            else if (st === 9) needDiscover().showNewUpdates()
+            else if (st === 10) { console.warn("DISCOVER refreshed", needDiscover().itemsForTest().length, JSON.stringify(needDiscover().newUpdatesForTest())); shot("refreshed") }
             else if (st === 11 && !replyText) Qt.quit()
-            else if (st === 12) { console.warn("DISCOVER reply on", JSON.stringify([i0().team_name, i0().channel_name, i0().post_id]), "replies before", replies().length); discoverView.scrollToTopForTest(); discoverView.replyFirstForTest(replyText) }
+            else if (st === 12) { console.warn("DISCOVER reply on", JSON.stringify([i0().team_name, i0().channel_name, i0().post_id]), "replies before", replies().length); needDiscover().scrollToTopForTest(); needDiscover().replyFirstForTest(replyText) }
             else if (st === 16) {
                 const mine = replies().filter(m => m.mine && (m.text || "").indexOf(replyText) >= 0)
                 console.warn("DISCOVER replied", mine.length, JSON.stringify(mine.map(m => [m.id, m.sender, m.text, !!m.pending])))
@@ -753,7 +779,7 @@ QtObject {
                 shot("reply-deleted")
             }
             else if (st === 22) Qt.quit()
-            else if (st === 1120) { console.warn("DISCOVER after the timer", JSON.stringify(discoverView.newUpdatesForTest())); Qt.quit() }
+            else if (st === 1120) { console.warn("DISCOVER after the timer", JSON.stringify(needDiscover().newUpdatesForTest())); Qt.quit() }
         }
     },
 
@@ -843,9 +869,9 @@ QtObject {
             if (step === 1) rail.current = "calendar"
             else if (step === 3) needCalendar().openNewMenuForTest()
             else if (step === 4) { shot("menu"); needCalendar().closeNewMenuForTest(); needCalendar().openVirtualAppointment() }
-            else if (step === 6) { console.warn("VA form", JSON.stringify(needCalendar().formForTest.form(true))); shot("form") }
-            else if (step === 7) needCalendar().formForTest.guests = needCalendar().formForTest.guests.concat([{ name: "", email: "" }])
-            else if (step === 8) { shot("form-two-guests"); needCalendar().formForTest.closed() }
+            else if (step === 6) { console.warn("VA form", JSON.stringify(needCalendar().pageFormForTest().form(true))); shot("form") }
+            else if (step === 7) needCalendar().pageFormForTest().guests = needCalendar().pageFormForTest().guests.concat([{ name: "", email: "" }])
+            else if (step === 8) { shot("form-two-guests"); needCalendar().pageFormForTest().closed() }
             else if (step === 9) needCalendar().liveEventDialogForTest().open()
             else if (step === 10) { shot("live-event-dialog"); needCalendar().liveEventDialogForTest().close(); needCalendar().newLiveEventForTest().show() }
             else if (step === 11) { const w = needCalendar().newLiveEventForTest(); w.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-va-live-event-window.png"))) }
@@ -950,24 +976,24 @@ QtObject {
         onTriggered: {
             const arg = (Qt.application.arguments.find(a => a.startsWith("--search-page-test=")) || "").slice(19) || "OST test"
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
-            const log = tag => { const p = searchView.page; console.warn("SEARCH", tag, JSON.stringify({ rows: searchView.rowsForTest().map(r => r.t), loading: searchView.result ? searchView.result.loading : null, error: searchView.result ? searchView.result.error : null,
+            const log = tag => { const p = needSearch().page; console.warn("SEARCH", tag, JSON.stringify({ rows: needSearch().rowsForTest().map(r => r.t), loading: needSearch().result ? needSearch().result.loading : null, error: needSearch().result ? needSearch().result.error : null,
                                    order: p ? p.order : null, n: p ? { m: p.messages.hits.length, mt: p.messages.total, f: p.files.hits.length, c: p.chats.length, ch: p.channels.length, e: p.events.length, i: p.images.hits.length, pe: p.people.length } : null })) }
             const tabs = ["messages", "files", "people", "channels", "groupchats", "meetings", "images"]
             if (step === 0) window.openSearch(arg)
             else if (step === 2) { log("all"); cap("sp-all") }
             else if (step >= 3 && step < 3 + tabs.length * 2) {
                 const i = Math.floor((step - 3) / 2), t = tabs[i]
-                if ((step - 3) % 2 === 0) searchView.setTab(t)
+                if ((step - 3) % 2 === 0) needSearch().setTab(t)
                 else { log(t); cap("sp-" + t) }
             }
-            else if (step === 17) { searchView.setTab("messages"); searchView.kind = "chat"; searchView.run() }
+            else if (step === 17) { needSearch().setTab("messages"); needSearch().kind = "chat"; needSearch().run() }
             else if (step === 18) { log("type-chat"); cap("sp-type-chat") }
-            else if (step === 19) { const r = searchView.rowsForTest().find(r => r.t === "message"); if (r) searchView.preview = r.h }
-            else if (step === 22) { cap("sp-preview"); console.warn("SEARCH preview", JSON.stringify(searchView.preview ? { id: searchView.preview.id, thread: searchView.preview.thread } : null)) }
-            else if (step === 23) { searchView.kind = ""; searchView.run() }
-            else if (step === 25) { const r = searchView.rowsForTest().find(r => r.t === "message" && String(r.h.thread).endsWith("@thread.tacv2")); console.warn("SEARCH channel hit", !!r); if (r) searchView.preview = r.h }
+            else if (step === 19) { const r = needSearch().rowsForTest().find(r => r.t === "message"); if (r) needSearch().preview = r.h }
+            else if (step === 22) { cap("sp-preview"); console.warn("SEARCH preview", JSON.stringify(needSearch().preview ? { id: needSearch().preview.id, thread: needSearch().preview.thread } : null)) }
+            else if (step === 23) { needSearch().kind = ""; needSearch().run() }
+            else if (step === 25) { const r = needSearch().rowsForTest().find(r => r.t === "message" && String(r.h.thread).endsWith("@thread.tacv2")); console.warn("SEARCH channel hit", !!r); if (r) needSearch().preview = r.h }
             else if (step === 28) cap("sp-preview-channel")
-            else if (step === 29) { const r = searchView.rowsForTest().find(r => r.t === "message"); if (r) searchView.openHit(r.h) }
+            else if (step === 29) { const r = needSearch().rowsForTest().find(r => r.t === "message"); if (r) needSearch().openHit(r.h) }
             else if (step === 31) { cap("sp-open"); console.warn("SEARCH open", backend.currentChatName, JSON.stringify(conversation.findMark)) }
             else if (step === 32) Qt.quit()
             step++
@@ -983,8 +1009,8 @@ QtObject {
             const arg = (Qt.application.arguments.find(a => a.startsWith("--search-communities-test=")) || "").slice(26) || "OST"
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             if (step === 0) window.openSearch(arg)
-            else if (step === 2) searchView.setTab("communities")
-            else if (step === 4) { const p = searchView.page; console.warn("SEARCH-COMMUNITIES", JSON.stringify({ rows: searchView.rowsForTest().map(r => r.t), error: searchView.result ? searchView.result.error : null, n: p ? (p.communities || []).length : null, tabs: searchView.shownTabs })); cap("sp-communities") }
+            else if (step === 2) needSearch().setTab("communities")
+            else if (step === 4) { const p = needSearch().page; console.warn("SEARCH-COMMUNITIES", JSON.stringify({ rows: needSearch().rowsForTest().map(r => r.t), error: needSearch().result ? needSearch().result.error : null, n: p ? (p.communities || []).length : null, tabs: needSearch().shownTabs })); cap("sp-communities") }
             else if (step === 5) Qt.quit()
             step++
         }
@@ -1000,16 +1026,16 @@ QtObject {
         onTriggered: {
             const arg = (Qt.application.arguments.find(a => a.startsWith("--search-grid-test=")) || "").slice(19) || "OST"
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
-            const log = tag => console.warn("GRID", tag, searchView.fileLayout, JSON.stringify(searchView.rowsForTest().map(r => r.t)),
-                                            JSON.stringify(searchView.page && searchView.page.files ? searchView.page.files.hits.slice(0, 8).map(h => [h.file_name, h.file_action, h.file_by, h.file_when, searchView.filePlace(h).join(" › ")]) : null))
-            if (step === 0) { searchView.setFileLayout("list"); window.openSearch(arg) }
-            else if (step === 2) searchView.setTab("files")
+            const log = tag => console.warn("GRID", tag, needSearch().fileLayout, JSON.stringify(needSearch().rowsForTest().map(r => r.t)),
+                                            JSON.stringify(needSearch().page && needSearch().page.files ? needSearch().page.files.hits.slice(0, 8).map(h => [h.file_name, h.file_action, h.file_by, h.file_when, needSearch().filePlace(h).join(" › ")]) : null))
+            if (step === 0) { needSearch().setFileLayout("list"); window.openSearch(arg) }
+            else if (step === 2) needSearch().setTab("files")
             else if (step === 4) { log("list"); cap("grid-list") }
-            else if (step === 5) searchView.setFileLayout("grid")
+            else if (step === 5) needSearch().setFileLayout("grid")
             else if (step === 9) { log("grid"); cap("grid-grid") }
-            else if (step === 10) searchView.openGridMenuForTest()
+            else if (step === 10) needSearch().openGridMenuForTest()
             else if (step === 11) cap("grid-menu")
-            else if (step === 12) { searchView.closeGridMenuForTest(); searchView.setFileLayout("list") }
+            else if (step === 12) { needSearch().closeGridMenuForTest(); needSearch().setFileLayout("list") }
             else if (step === 13) Qt.quit()
             step++
         }
@@ -1028,9 +1054,9 @@ QtObject {
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-share-" + tag + ".png")))
             const log = tag => console.warn("SHARE", tag, JSON.stringify(oneDriveShare.stateForTest()).slice(0, 1500))
             if (step === 0) window.openSearch(want.replace(/\.[^.]*$/, ""))
-            else if (step === 2) searchView.setTab("files")
+            else if (step === 2) needSearch().setTab("files")
             else if (step === 4) {
-                const h = (searchView.page && searchView.page.files ? searchView.page.files.hits : []).find(h => h.file_name === want)
+                const h = (needSearch().page && needSearch().page.files ? needSearch().page.files.hits : []).find(h => h.file_name === want)
                 console.warn("SHARE hit", JSON.stringify(h ? { site: h.file_site, list: h.file_list, id: h.id } : null))
                 if (h) oneDriveShare.openFor({ site: h.file_site, list: h.file_list, item: h.id }, h.file_name, h.file_type)
             }
@@ -1072,12 +1098,12 @@ QtObject {
             const want = (Qt.application.arguments.find(a => a.startsWith("--sharefile-test=")) || "").slice(17) || "ost-share-test.txt"
             const send = Qt.application.arguments.indexOf("--sharefile-send") >= 0
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-sharefile-" + tag + ".png")))
-            const sf = searchView.shareFileForTest()
+            const sf = needSearch().shareFileForTest()
             const log = tag => console.warn("SHAREFILE", tag, JSON.stringify(sf.stateForTest()))
             if (step === 0) window.openSearch(want.replace(/\.[^.]*$/, ""))
-            else if (step === 2) searchView.setTab("files")
+            else if (step === 2) needSearch().setTab("files")
             else if (step === 4) {
-                const h = (searchView.page && searchView.page.files ? searchView.page.files.hits : []).find(h => h.file_name === want)
+                const h = (needSearch().page && needSearch().page.files ? needSearch().page.files.hits : []).find(h => h.file_name === want)
                 console.warn("SHAREFILE hit", !!h)
                 if (h) sf.openFor({ site: h.file_site, list: h.file_list, item: h.id }, h.file_name, h.file_type, h.file_url || h.url)
             }
@@ -1263,7 +1289,7 @@ QtObject {
             else if (step === 6) log("open after leaving", hoverCard.opened)
             else if (step === 7) conversation.hoverTitleForTest(true)
             else if (step === 9) { hoverCard.full("profile"); }
-            else if (step === 10) { log("full card", { open: profileCard.opened, tab: profileCard.tab }); cap("full"); profileCard.close() }
+            else if (step === 10) { log("full card", { open: needProfileCard().opened, tab: needProfileCard().tab }); cap("full"); needProfileCard().close() }
             else if (step === 11) Qt.quit()
             step++
         }
@@ -1298,10 +1324,10 @@ QtObject {
                 cap("hover")
             }
             else if (step === 4) { hoverCard.full("overview") }
-            else if (step === 6) { log("overview", { tab: profileCard.tab, availability: profileCard.availability, workHours: profileCard.workHours, localTime: profileCard.localTime }); cap("overview") }
-            else if (step === 7) profileCard.tab = "profile"
-            else if (step === 8) { log("profile", { tab: profileCard.tab, availability: profileCard.availability }); cap("profile") }
-            else if (step === 9) { profileCard.close(); if (!channels.length) { Qt.quit(); return } waited = 0 }
+            else if (step === 6) { log("overview", { tab: needProfileCard().tab, availability: needProfileCard().availability, workHours: needProfileCard().workHours, localTime: needProfileCard().localTime }); cap("overview") }
+            else if (step === 7) needProfileCard().tab = "profile"
+            else if (step === 8) { log("profile", { tab: needProfileCard().tab, availability: needProfileCard().availability }); cap("profile") }
+            else if (step === 9) { needProfileCard().close(); if (!channels.length) { Qt.quit(); return } waited = 0 }
             else if (step >= 10) {
                 const i = Math.floor((step - 10) / 4), k = (step - 10) % 4
                 if (i >= channels.length) { Qt.quit(); return }
@@ -1778,7 +1804,7 @@ QtObject {
         interval: 3500; repeat: false
         onTriggered: {
             rail.current = "calls"
-            callsView.openUnparkForTest()
+            needCalls().openUnparkForTest()
             captureTimer.start()
         }
     },
@@ -1802,15 +1828,15 @@ QtObject {
         readonly property string dial: (Qt.application.arguments.find(a => a.startsWith("--calls-app-dial=")) || "").slice(17)
         function shot(n) { window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-ca-" + n + ".png"))) }
         onTriggered: {
-            const d = callsView.dialPaneForTest(), pa = callsView.paPaneForTest()
-            const log = tag => console.warn("CALLSAPP", tag, JSON.stringify({ policy: callsView.mt.callingPolicy, pa: { eligible: callsView.paEligible, ecs: backend.ecsSetting("calling", "enablePersonalAttendant"), copilot: callsView.mt.copilot, policy: callsView.mt.attendantPolicy, on: (callsView.mt.attendant || {}).isEnabled, status: callsView.paStatus, open: callsView.paOpen, step: pa.stepNow }, fwd: d.forwardLabel, fwdItems: d.forwardItemsForTest.map(i => i.label), dev: d.deviceLabel, devItems: d.deviceItemsForTest.map(i => i.label), groups: d.audio.groups, canCall: d.canCall }))
+            const d = needCalls().dialPaneForTest(), pa = needCalls().paPaneForTest()
+            const log = tag => console.warn("CALLSAPP", tag, JSON.stringify({ policy: needCalls().mt.callingPolicy, pa: { eligible: needCalls().paEligible, ecs: backend.ecsSetting("calling", "enablePersonalAttendant"), copilot: needCalls().mt.copilot, policy: needCalls().mt.attendantPolicy, on: (needCalls().mt.attendant || {}).isEnabled, status: needCalls().paStatus, open: needCalls().paOpen, step: pa.stepNow }, fwd: d.forwardLabel, fwdItems: d.forwardItemsForTest.map(i => i.label), dev: d.deviceLabel, devItems: d.deviceItemsForTest.map(i => i.label), groups: d.audio.groups, canCall: d.canCall }))
             if (step === 0) rail.current = "calls"
             else if (step === 2) { log("loaded"); shot("1-dial") }
             else if (step === 3) { "425".split("").forEach(k => d.pressForTest(k)); log("typed") ; shot("2-typed") }
             else if (step === 4) { d.typeForTest(""); d.openForwardingForTest(); log("forward-menu"); shot("3-forward-menu") }
             else if (step === 5) { d.closeMenusForTest(); d.openDevicesForTest(); log("device-menu"); shot("4-device-menu") }
-            else if (step === 6) { d.closeMenusForTest(); callsView.openUnparkForTest(); shot("5-unpark") }
-            else if (step === 7) { callsView.closeUnparkForTest(); callsView.paOpen = true; log("pa-open"); shot("6-pa-splash") }
+            else if (step === 6) { d.closeMenusForTest(); needCalls().openUnparkForTest(); shot("5-unpark") }
+            else if (step === 7) { needCalls().closeUnparkForTest(); needCalls().paOpen = true; log("pa-open"); shot("6-pa-splash") }
             else if (step === 8) { pa.stepForTest("voice"); log("pa-voice"); shot("7-pa-voice") }
             else if (step === 9) {
                 pa.stepForTest("exceptions"); shot("8-pa-exceptions")
@@ -1831,7 +1857,7 @@ QtObject {
                 pa.dryForTest = false
                 pa.stepForTest("review"); shot("9-pa-review")
             }
-            else if (step === 11) { callsView.paOpen = false; log("pa-closed"); shot("10-speed-dial") }
+            else if (step === 11) { needCalls().paOpen = false; log("pa-closed"); shot("10-speed-dial") }
             // The Calls pop-out's Device settings opens Settings ▸ Devices
             // in this window.
             else if (step === 12) { const w = window.popOutCore("calls"); callsAppTest.popout = w; console.warn("CALLSAPP popout", !!w) }
@@ -3912,18 +3938,18 @@ QtObject {
                 const s = new Date(arg("cal-start", new Date(Date.now() + 86400000).toISOString()))
                 if (ch.length === 2) { const t = (JSON.parse(backend.teamsJson || "[]")).find(t => t.name === ch[0]); const c = t ? t.channels.find(c => c.name === ch[1]) : null; needCalendar().newChannelMeeting(t ? t.id : "", ch[0], c ? c.id : "", ch[1]) }
                 else needCalendar().newMeeting()
-                const f = needCalendar().formForTest
+                const f = needCalendar().pageFormForTest()
                 f.typeTitleForTest(arg("cal-schedule"))
                 f.setTimesForTest(s, new Date(s.getTime() + parseInt(arg("cal-minutes", "30")) * 60000))
                 if (arg("cal-attendee")) f.addAttendeeForTest(arg("cal-attendee"), arg("cal-attendee"))
                 if (arg("cal-location")) f.setLocationForTest(arg("cal-location"))
                 if (arg("cal-body")) f.typeBodyForTest(arg("cal-body"))
             } else if (arg("cal-schedule") && step === 3 && arg("cal-repeat")) {
-                needCalendar().formForTest.pickRepeatForTest(parseInt(arg("cal-repeat")))
+                needCalendar().pageFormForTest().pickRepeatForTest(parseInt(arg("cal-repeat")))
             } else if (arg("cal-schedule") && step === 4 && arg("cal-repeat")) {
-                cap("recurrence"); needCalendar().formForTest.saveRecurrenceForTest(arg("cal-until") ? new Date(arg("cal-until") + "T00:00:00") : null)
+                cap("recurrence"); needCalendar().pageFormForTest().saveRecurrenceForTest(arg("cal-until") ? new Date(arg("cal-until") + "T00:00:00") : null)
             } else if (arg("cal-schedule") && step === 5) cap("form-filled")
-            else if (arg("cal-schedule") && step === 6) { if (args.indexOf("--cal-save-only") < 0) needCalendar().formForTest.submitForTest(); else Qt.quit() }
+            else if (arg("cal-schedule") && step === 6) { if (args.indexOf("--cal-save-only") < 0) needCalendar().pageFormForTest().submitForTest(); else Qt.quit() }
             else if (arg("cal-schedule") && step === 12) { const e = ev(arg("cal-schedule")); console.warn("CALTEST scheduled", arg("cal-schedule"), !!e, e ? JSON.stringify({ join: !!e.join_url, channel: e.channel_id, attendees: e.attendees.length, type: e.event_type }) : ""); if (e) needCalendar().cardForTest(e.subject) }
             else if (arg("cal-schedule") && step === 13) cap("scheduled")
             else if (arg("cal-schedule") && step === 14) Qt.quit()
@@ -3950,13 +3976,13 @@ QtObject {
             // page (Outlook's form): its layout and shots, the time panel,
             // then it quits.
             else if (arg("cal-page") && step === 5) console.warn("CALTEST page", needCalendar().pageForTest(arg("cal-page").split("|")[0], arg("cal-page").split("|")[1] || ""))
-            else if (arg("cal-page") && step === 7) { const f = needCalendar().formForTest; console.warn("CALTEST page charm", f.charm, JSON.stringify(f.event.charm || ""), f.reminder, f.sentAt, f.showAs, f.sensitivity, JSON.stringify(f.eventCategories)); console.warn("CALTEST page layout", f.outlookPage, f.mode, f.scope, JSON.stringify(needCalendar().layoutForTest(f, f))); cap("page") }
-            else if (arg("cal-page") && step === 8) { const f = needCalendar().formForTest; if (f.outlookEdit) f.timeOpen = true; f.moreSuggestions = true }
-            else if (arg("cal-page") && step === 9) { const f = needCalendar().formForTest; console.warn("CALTEST page open layout", JSON.stringify(needCalendar().layoutForTest(f, f))); cap("page-open") }
+            else if (arg("cal-page") && step === 7) { const f = needCalendar().pageFormForTest(); console.warn("CALTEST page charm", f.charm, JSON.stringify(f.event.charm || ""), f.reminder, f.sentAt, f.showAs, f.sensitivity, JSON.stringify(f.eventCategories)); console.warn("CALTEST page layout", f.outlookPage, f.mode, f.scope, JSON.stringify(needCalendar().layoutForTest(f, f))); cap("page") }
+            else if (arg("cal-page") && step === 8) { const f = needCalendar().pageFormForTest(); if (f.outlookEdit) f.timeOpen = true; f.moreSuggestions = true }
+            else if (arg("cal-page") && step === 9) { const f = needCalendar().pageFormForTest(); console.warn("CALTEST page open layout", JSON.stringify(needCalendar().layoutForTest(f, f))); cap("page-open") }
             // --cal-page-menus=share,busy,…: each of the page's menus, opened
             // and captured in turn (cal-page-menu-<name>.png).
             else if (arg("cal-page") && arg("cal-page-menus") && step >= 10 && step < 10 + arg("cal-page-menus").split(",").length * 2) {
-                const f = needCalendar().formForTest, names = arg("cal-page-menus").split(","), k = Math.floor((step - 10) / 2), m = f.pageMenuForTest(names[k])
+                const f = needCalendar().pageFormForTest(), names = arg("cal-page-menus").split(","), k = Math.floor((step - 10) / 2), m = f.pageMenuForTest(names[k])
                 f.timeOpen = false
                 if ((step - 10) % 2 === 0) { const prev = k > 0 ? f.pageMenuForTest(names[k - 1]) : null; if (prev) prev.close(); f.moreSuggestions = false; if (m) m.open(); console.warn("CALTEST page menu", names[k], !!m) }
                 else { if (m) console.warn("CALTEST page menu geometry", names[k], JSON.stringify(m.contentItem.mapToItem(f, 0, 0)), m.width, m.height); cap("page-menu-" + names[k]) }
@@ -3965,21 +3991,21 @@ QtObject {
             // form does (Graph PATCH), then the page reopened from the
             // refreshed calendar.
             else if (arg("cal-page") && arg("cal-page-set") && step === 10) {
-                const f = needCalendar().formForTest, p = arg("cal-page-set").split(":")
+                const f = needCalendar().pageFormForTest(), p = arg("cal-page-set").split(":")
                 if (p[0] === "reminder") f.pickReminderForTest(parseInt(p[1])); else if (p[0] === "showAs") f.pickShowAsForTest(p[1])
             }
             else if (arg("cal-page") && arg("cal-page-set") && step === 13) console.warn("CALTEST page set done", calTest.done)
             // --cal-page-popout: Open in new window, captured, closed again.
-            else if (arg("cal-page") && args.indexOf("--cal-page-popout") >= 0 && step === 10) needCalendar().formForTest.command("popout")
-            else if (arg("cal-page") && args.indexOf("--cal-page-popout") >= 0 && step === 11) { const w = needCalendar().popoutForTest; console.warn("CALTEST page popout", !!w, w ? w.visible + " " + w.width + "x" + w.height : "", needCalendar().formForTest.poppedOut, needCalendar().formOpen); if (w) w.contentItem.grabToImage(r => r.saveToFile(dir + "cal-page-popout.png")) }
+            else if (arg("cal-page") && args.indexOf("--cal-page-popout") >= 0 && step === 10) needCalendar().pageFormForTest().command("popout")
+            else if (arg("cal-page") && args.indexOf("--cal-page-popout") >= 0 && step === 11) { const w = needCalendar().popoutForTest; console.warn("CALTEST page popout", !!w, w ? w.visible + " " + w.width + "x" + w.height : "", needCalendar().pageFormForTest().poppedOut, needCalendar().formOpen); if (w) w.contentItem.grabToImage(r => r.saveToFile(dir + "cal-page-popout.png")) }
             else if (arg("cal-page") && args.indexOf("--cal-page-popout") >= 0 && step === 12) { const w = needCalendar().popoutForTest; if (w) w.close() }
-            else if (arg("cal-page") && args.indexOf("--cal-page-popout") >= 0 && step === 13) console.warn("CALTEST page popin", needCalendar().formForTest.poppedOut, needCalendar().formForTest.parent === null ? "none" : "back")
+            else if (arg("cal-page") && args.indexOf("--cal-page-popout") >= 0 && step === 13) console.warn("CALTEST page popin", needCalendar().pageFormForTest().poppedOut, needCalendar().pageFormForTest().parent === null ? "none" : "back")
             // --cal-page-steps=<step>;;<step>…: from step 10, one a tick:
             // "cap:<name>" captures, "log:<expression>" logs it, "wait"
             // waits, anything else runs with f (the page) and cv (the
             // calendar) (Outlook's form's parts, TASK-0274..0276).
             else if (arg("cal-page") && arg("cal-page-steps") && step >= 10 && step < 10 + arg("cal-page-steps").split(";;").length) {
-                const f = needCalendar().formForTest, s = arg("cal-page-steps").split(";;")[step - 10]
+                const f = needCalendar().pageFormForTest(), s = arg("cal-page-steps").split(";;")[step - 10]
                 const hs = harnessScript.item
                 if (!hs) return
                 try {
@@ -3991,16 +4017,16 @@ QtObject {
             else if (arg("cal-page") && step === Math.max(10, arg("cal-page-menus") ? 10 + arg("cal-page-menus").split(",").length * 2 : 0, arg("cal-page-set") || args.indexOf("--cal-page-popout") >= 0 ? 14 : 0,
                                                         arg("cal-page-steps") ? 10 + arg("cal-page-steps").split(";;").length : 0)) Qt.quit()
             else if (arg("cal-page-cancel") && step === 5) console.warn("CALTEST page-cancel page", needCalendar().pageForTest(arg("cal-page-cancel").split("|")[0]))
-            else if (arg("cal-page-cancel") && step === 6) { console.warn("CALTEST page-cancel layout", JSON.stringify(needCalendar().layoutForTest(needCalendar().formForTest, needCalendar().formForTest).slice(0, 160))); cap("pagecancel-page") }
-            else if (arg("cal-page-cancel") && step === 7) { const f = needCalendar().formForTest; console.warn("CALTEST page-cancel menu", f.seriesScoped, JSON.stringify(f.pageCancelItemsForTest())); f.openCancelForTest(arg("cal-page-cancel").split("|")[1]) }
-            else if (arg("cal-page-cancel") && step === 8) { console.warn("CALTEST page-cancel dialog", needCalendar().formForTest.cancelOpenForTest); cap("pagecancel-dialog") }
-            else if (arg("cal-page-cancel") && step === 9) { if (args.indexOf("--cal-no-send") < 0) needCalendar().formForTest.confirmCancelForTest(arg("cal-page-cancel").split("|")[2] || ""); else Qt.quit() }
+            else if (arg("cal-page-cancel") && step === 6) { console.warn("CALTEST page-cancel layout", JSON.stringify(needCalendar().layoutForTest(needCalendar().pageFormForTest(), needCalendar().pageFormForTest()).slice(0, 160))); cap("pagecancel-page") }
+            else if (arg("cal-page-cancel") && step === 7) { const f = needCalendar().pageFormForTest(); console.warn("CALTEST page-cancel menu", f.seriesScoped, JSON.stringify(f.pageCancelItemsForTest())); f.openCancelForTest(arg("cal-page-cancel").split("|")[1]) }
+            else if (arg("cal-page-cancel") && step === 8) { console.warn("CALTEST page-cancel dialog", needCalendar().pageFormForTest().cancelOpenForTest); cap("pagecancel-dialog") }
+            else if (arg("cal-page-cancel") && step === 9) { if (args.indexOf("--cal-no-send") < 0) needCalendar().pageFormForTest().confirmCancelForTest(arg("cal-page-cancel").split("|")[2] || ""); else Qt.quit() }
             else if (arg("cal-page-cancel") && step === 14) { const s = arg("cal-page-cancel").split("|")[0]; console.warn("CALTEST page-cancel done", calTest.done, JSON.stringify(JSON.parse(backend.calendarJson).filter(e => e.subject === s).map(e => e.start_utc))); Qt.quit() }
             else if (arg("cal-cancel") && step === 2) {
                 // --cal-cancel=<subject> [--cal-cancel-note=<text>]: the event page's Cancel meeting.
                 console.warn("CALTEST cancel page", needCalendar().pageForTest(arg("cal-cancel")))
-            } else if (arg("cal-cancel") && step === 3) { needCalendar().formForTest.openCancelForTest(); }
-            else if (arg("cal-cancel") && step === 4) { cap("cancel"); needCalendar().formForTest.confirmCancelForTest(arg("cal-cancel-note")) }
+            } else if (arg("cal-cancel") && step === 3) { needCalendar().pageFormForTest().openCancelForTest(); }
+            else if (arg("cal-cancel") && step === 4) { cap("cancel"); needCalendar().pageFormForTest().confirmCancelForTest(arg("cal-cancel-note")) }
             else if (arg("cal-cancel") && step === 9) { console.warn("CALTEST cancelled", !ev(arg("cal-cancel")) || ev(arg("cal-cancel")).is_cancelled); Qt.quit() }
             // --cal-joinid=<meeting ID>|<passcode>: Join with an ID, its
             // pre-join captured, then cancelled (never joined).
@@ -4011,41 +4037,41 @@ QtObject {
             // --cal-rsvp-note=<subject>|<Accept|Tentative|Decline|Follow>|<note>:
             // the invitation's page ▸ RSVP with note ▸ Confirm.
             else if (arg("cal-rsvp-note") && step === 2) console.warn("CALTEST rsvp page", needCalendar().pageForTest(arg("cal-rsvp-note").split("|")[0]))
-            else if (arg("cal-rsvp-note") && step === 4) needCalendar().formForTest.openRsvpNoteForTest()
-            else if (arg("cal-rsvp-note") && step === 5) { console.warn("CALTEST rsvp-note open", needCalendar().formForTest.rsvpNoteOpen); cap("rsvp-note-open") }
-            else if (arg("cal-rsvp-note") && step === 6) { const p = arg("cal-rsvp-note").split("|"); needCalendar().formForTest.confirmRsvpNoteForTest(p[1], p[2] || "") }
+            else if (arg("cal-rsvp-note") && step === 4) needCalendar().pageFormForTest().openRsvpNoteForTest()
+            else if (arg("cal-rsvp-note") && step === 5) { console.warn("CALTEST rsvp-note open", needCalendar().pageFormForTest().rsvpNoteOpen); cap("rsvp-note-open") }
+            else if (arg("cal-rsvp-note") && step === 6) { const p = arg("cal-rsvp-note").split("|"); needCalendar().pageFormForTest().confirmRsvpNoteForTest(p[1], p[2] || "") }
             else if (arg("cal-rsvp-note") && step === 11) { const s = arg("cal-rsvp-note").split("|")[0], e = ev(s) || ev("Following: " + s); console.warn("CALTEST rsvp-note answered", e ? e.response : "gone", e ? e.show_as : "") }
             else if (arg("cal-rsvp-note") && step === 12) Qt.quit()
             // --cal-edit=<subject>|<new title>[|<occurrence|series>]: your
             // meeting's page (a series' occurrence's or all events'), a new
             // title, Send update (Teams' update request).
             else if (arg("cal-edit") && step === 2) console.warn("CALTEST edit page", needCalendar().pageForTest(arg("cal-edit").split("|")[0], arg("cal-edit").split("|")[2] || ""))
-            else if (arg("cal-edit") && step === 4) needCalendar().formForTest.typeTitleForTest(arg("cal-edit").split("|")[1])
-            else if (arg("cal-edit") && step === 5) { cap("edit"); needCalendar().formForTest.submitForTest() }
+            else if (arg("cal-edit") && step === 4) needCalendar().pageFormForTest().typeTitleForTest(arg("cal-edit").split("|")[1])
+            else if (arg("cal-edit") && step === 5) { cap("edit"); needCalendar().pageFormForTest().submitForTest() }
             else if (arg("cal-edit") && step === 11) { const t = arg("cal-edit").split("|")[1]; console.warn("CALTEST edited", !!ev(t), JSON.stringify(JSON.parse(backend.calendarJson).filter(e => e.subject === t).map(e => e.start_utc))); Qt.quit() }
             // --cal-buttons=<subject>: the event page's primary button as it
             // opens, once changed, and on a new form before and after an
             // attendee (nothing sent).
             else if (arg("cal-buttons") && step === 2) console.warn("CALTEST buttons page", needCalendar().pageForTest(arg("cal-buttons")))
-            else if (arg("cal-buttons") && step === 4) { const f = needCalendar().formForTest; console.warn("CALTEST buttons opened", JSON.stringify(f.primaryLabel), f.wasMeeting); cap("buttons-opened") }
-            else if (arg("cal-buttons") && step === 5) needCalendar().formForTest.typeTitleForTest(arg("cal-buttons") + " x")
-            else if (arg("cal-buttons") && step === 6) { console.warn("CALTEST buttons changed", JSON.stringify(needCalendar().formForTest.primaryLabel)); cap("buttons-changed") }
+            else if (arg("cal-buttons") && step === 4) { const f = needCalendar().pageFormForTest(); console.warn("CALTEST buttons opened", JSON.stringify(f.primaryLabel), f.wasMeeting); cap("buttons-opened") }
+            else if (arg("cal-buttons") && step === 5) needCalendar().pageFormForTest().typeTitleForTest(arg("cal-buttons") + " x")
+            else if (arg("cal-buttons") && step === 6) { console.warn("CALTEST buttons changed", JSON.stringify(needCalendar().pageFormForTest().primaryLabel)); cap("buttons-changed") }
             else if (arg("cal-buttons") && step === 7) { needCalendar().formOpen = false; needCalendar().newMeeting() }
-            else if (arg("cal-buttons") && step === 8) { const f = needCalendar().formForTest; console.warn("CALTEST buttons new", JSON.stringify(f.primaryLabel)); f.addAttendeeForTest("ost-test3@scnetsolutions.com", "OST Test 3") }
-            else if (arg("cal-buttons") && step === 9) { console.warn("CALTEST buttons new-attendee", JSON.stringify(needCalendar().formForTest.primaryLabel)); needCalendar().formOpen = false; Qt.quit() }
+            else if (arg("cal-buttons") && step === 8) { const f = needCalendar().pageFormForTest(); console.warn("CALTEST buttons new", JSON.stringify(f.primaryLabel)); f.addAttendeeForTest("ost-test3@scnetsolutions.com", "OST Test 3") }
+            else if (arg("cal-buttons") && step === 9) { console.warn("CALTEST buttons new-attendee", JSON.stringify(needCalendar().pageFormForTest().primaryLabel)); needCalendar().formOpen = false; Qt.quit() }
             // --cal-repeat=<subject>|<weekdays, 0 = Sunday, e.g. 2,5>: your
             // series' page, a new weekly repeat, Send ▸ Edit series ▸ Save.
             else if (arg("cal-repeat") && step === 2) console.warn("CALTEST repeat page", needCalendar().pageForTest(arg("cal-repeat").split("|")[0]))
-            else if (arg("cal-repeat") && step === 5) { const f = needCalendar().formForTest; console.warn("CALTEST repeat loaded", f.summary(f.recurrence), JSON.stringify(f.primaryLabel)); f.setWeeklyDaysForTest(arg("cal-repeat").split("|")[1].split(",").map(Number)) }
-            else if (arg("cal-repeat") && step === 6) { const f = needCalendar().formForTest; console.warn("CALTEST repeat set", f.summary(f.recurrence), f.recurrenceEdited, JSON.stringify(f.primaryLabel)); cap("repeat-form"); f.submitForTest() }
-            else if (arg("cal-repeat") && step === 7) { console.warn("CALTEST repeat dialog", needCalendar().formForTest.editSeriesOpen); cap("repeat-edit-series"); needCalendar().formForTest.confirmEditSeriesForTest() }
+            else if (arg("cal-repeat") && step === 5) { const f = needCalendar().pageFormForTest(); console.warn("CALTEST repeat loaded", f.summary(f.recurrence), JSON.stringify(f.primaryLabel)); f.setWeeklyDaysForTest(arg("cal-repeat").split("|")[1].split(",").map(Number)) }
+            else if (arg("cal-repeat") && step === 6) { const f = needCalendar().pageFormForTest(); console.warn("CALTEST repeat set", f.summary(f.recurrence), f.recurrenceEdited, JSON.stringify(f.primaryLabel)); cap("repeat-form"); f.submitForTest() }
+            else if (arg("cal-repeat") && step === 7) { console.warn("CALTEST repeat dialog", needCalendar().pageFormForTest().editSeriesOpen); cap("repeat-edit-series"); needCalendar().pageFormForTest().confirmEditSeriesForTest() }
             else if (arg("cal-repeat") && step === 12) { console.warn("CALTEST repeat done", needCalendar().formOpen); Qt.quit() }
             // --cal-audience=<subject>|<address>|<name>|<1 all, 2 only added/removed>:
             // add an attendee on your event's page, Send ▸ Send update.
             else if (arg("cal-audience") && step === 2) console.warn("CALTEST audience page", needCalendar().pageForTest(arg("cal-audience").split("|")[0]))
-            else if (arg("cal-audience") && step === 4) { const p = arg("cal-audience").split("|"); needCalendar().formForTest.addAttendeeForTest(p[1], p[2]) }
-            else if (arg("cal-audience") && step === 5) { const f = needCalendar().formForTest; console.warn("CALTEST audience asks", f.asksAudience(), JSON.stringify(f.primaryLabel)); f.submitForTest() }
-            else if (arg("cal-audience") && step === 6) { console.warn("CALTEST audience dialog", needCalendar().formForTest.audienceOpen); cap("audience-dialog"); needCalendar().formForTest.chooseAudienceForTest(Number(arg("cal-audience").split("|")[3] || 2)) }
+            else if (arg("cal-audience") && step === 4) { const p = arg("cal-audience").split("|"); needCalendar().pageFormForTest().addAttendeeForTest(p[1], p[2]) }
+            else if (arg("cal-audience") && step === 5) { const f = needCalendar().pageFormForTest(); console.warn("CALTEST audience asks", f.asksAudience(), JSON.stringify(f.primaryLabel)); f.submitForTest() }
+            else if (arg("cal-audience") && step === 6) { console.warn("CALTEST audience dialog", needCalendar().pageFormForTest().audienceOpen); cap("audience-dialog"); needCalendar().pageFormForTest().chooseAudienceForTest(Number(arg("cal-audience").split("|")[3] || 2)) }
             else if (arg("cal-audience") && step === 11) { console.warn("CALTEST audience done", needCalendar().formOpen); Qt.quit() }
             // --cal-following=<subject>|<new title>[|<weekdays, 0 = Sunday>]:
             // your series' card ▸ Edit ▾ ▸ This and all following events, a
@@ -4053,27 +4079,27 @@ QtObject {
             else if (arg("cal-following") && step === 2) { const s = arg("cal-following").split("|")[0]; console.warn("CALTEST following card", needCalendar().cardForTest(s), JSON.stringify(needCalendar().editScopeItemsForTest())); cap("following-card") }
             else if (arg("cal-following") && step === 3) { const e = needCalendar().eventBySubject(arg("cal-following").split("|")[0]); needCalendar().detailsForTest.close(); if (e) needCalendar().openPage(e, "following") }
             else if (arg("cal-following") && step === 5) {
-                const p = arg("cal-following").split("|"), f = needCalendar().formForTest
+                const p = arg("cal-following").split("|"), f = needCalendar().pageFormForTest()
                 console.warn("CALTEST following form", f.scope, f.attendeesLocked, f.summary(f.recurrence), JSON.stringify(f.repeatItemsForTest()))
                 cap("following-form")
                 f.typeTitleForTest(p[1])
                 if (p[2]) f.setWeeklyDaysForTest(p[2].split(",").map(Number))
             }
-            else if (arg("cal-following") && step === 6) { const f = needCalendar().formForTest; console.warn("CALTEST following changed", f.summary(f.recurrence), f.recurrenceEdited, JSON.stringify(f.primaryLabel)); cap("following-changed"); f.submitForTest() }
-            else if (arg("cal-following") && step === 7) console.warn("CALTEST following edit-series dialog", needCalendar().formForTest.editSeriesOpen)
+            else if (arg("cal-following") && step === 6) { const f = needCalendar().pageFormForTest(); console.warn("CALTEST following changed", f.summary(f.recurrence), f.recurrenceEdited, JSON.stringify(f.primaryLabel)); cap("following-changed"); f.submitForTest() }
+            else if (arg("cal-following") && step === 7) console.warn("CALTEST following edit-series dialog", needCalendar().pageFormForTest().editSeriesOpen)
             else if (arg("cal-following") && step === 12) { console.warn("CALTEST following done", needCalendar().formOpen); Qt.quit() }
             // --cal-norepeat=<subject>: your series' page (All events in the
             // series): the repeat menu and "Does not repeat" (nothing sent).
             else if (arg("cal-norepeat") && step === 2) { const e = needCalendar().eventBySubject(arg("cal-norepeat")); console.warn("CALTEST norepeat page", !!e); if (e) needCalendar().openPage(e, "series") }
-            else if (arg("cal-norepeat") && step === 4) { const f = needCalendar().formForTest; console.warn("CALTEST norepeat menu", f.scope, f.summary(f.recurrence), JSON.stringify(f.repeatItemsForTest())); f.pickRepeatForTest(0); cap("norepeat-form") }
-            else if (arg("cal-norepeat") && step === 5) { const f = needCalendar().formForTest; console.warn("CALTEST norepeat after", f.summary(f.recurrence), f.recurrenceEdited, f.dirty); needCalendar().formOpen = false; Qt.quit() }
+            else if (arg("cal-norepeat") && step === 4) { const f = needCalendar().pageFormForTest(); console.warn("CALTEST norepeat menu", f.scope, f.summary(f.recurrence), JSON.stringify(f.repeatItemsForTest())); f.pickRepeatForTest(0); cap("norepeat-form") }
+            else if (arg("cal-norepeat") && step === 5) { const f = needCalendar().pageFormForTest(); console.warn("CALTEST norepeat after", f.summary(f.recurrence), f.recurrenceEdited, f.dirty); needCalendar().formOpen = false; Qt.quit() }
             // --cal-channel-header=<team>/<channel>: that channel's header ▸
             // Schedule a meeting; the form it opens (never sent).
             else if (arg("cal-channel-header") && step === 2) {
                 const p = arg("cal-channel-header").split("/"), t = JSON.parse(backend.teamsJson || "[]").find(t => t.name === p[0]), c = t ? t.channels.find(c => c.name === p[1]) : null
                 console.warn("CALTEST channel", !!c); if (c) { rail.current = "chat"; backend.selectChat(c.id, c.name) }
             } else if (arg("cal-channel-header") && step === 5) { console.warn("CALTEST header", conversation.isChannel, conversation.chatId); conversation.scheduleMeeting() }
-            else if (arg("cal-channel-header") && step === 7) { console.warn("CALTEST form channel", JSON.stringify(needCalendar().formForTest.channel)); cap("channel-header-form") }
+            else if (arg("cal-channel-header") && step === 7) { console.warn("CALTEST form channel", JSON.stringify(needCalendar().pageFormForTest().channel)); cap("channel-header-form") }
             else if (arg("cal-channel-header") && step === 9) { needCalendar().formOpen = false; Qt.quit() }
             // --cal-live (with --cal-wait=<seconds>): stay for a meeting to
             // start, capturing its start notification and the join bar.
@@ -4112,7 +4138,7 @@ QtObject {
                 if (e) needCalendar().cardForTest(e.subject)
             } else if (arg("cal-proposals") && step === 4) cap("proposals-card")
             else if (arg("cal-proposals") && step === 5) { needCalendar().detailsForTest.close(); console.warn("CALTEST proposals page", needCalendar().pageForTest(arg("cal-proposals"))) }
-            else if (arg("cal-proposals") && step === 8) { console.warn("CALTEST proposals detail", JSON.stringify(needCalendar().formForTest.detail.attendees || [])); cap("proposals-page"); Qt.quit() }
+            else if (arg("cal-proposals") && step === 8) { console.warn("CALTEST proposals detail", JSON.stringify(needCalendar().pageFormForTest().detail.attendees || [])); cap("proposals-page"); Qt.quit() }
             else if (args.indexOf("--cal-event-form") >= 0) {
                 // New ▸ Event's form, kept open for --cal-wait seconds (drive
                 // it over QTWEBENGINE_REMOTE_DEBUGGING), then the calendar.
@@ -4256,11 +4282,11 @@ QtObject {
                     () => { needCalendar().view = "month"; if (d) needCalendar().start = needCalendar().startFor(new Date(d + "T12:00:00")) }, () => {}, () => {}, () => { console.warn("CALTEST month", JSON.stringify(needCalendar().monthDebug())); cap("month-view") },
                     () => { needCalendar().view = "workweek"; if (d) needCalendar().start = needCalendar().startFor(new Date(d + "T12:00:00")) },
                     () => console.warn("CALTEST peek", peek, needCalendar().cardForTest(peek)), () => { console.warn("CALTEST peek layout", JSON.stringify(needCalendar().cardLayoutForTest())); cap("peek") },
-                    () => { needCalendar().detailsForTest.close(); console.warn("CALTEST page", needCalendar().pageForTest(peek)) }, () => { console.warn("CALTEST page layout", JSON.stringify(needCalendar().layoutForTest(needCalendar().formForTest, needCalendar().formForTest))); cap("page") },
+                    () => { needCalendar().detailsForTest.close(); console.warn("CALTEST page", needCalendar().pageForTest(peek)) }, () => { console.warn("CALTEST page layout", JSON.stringify(needCalendar().layoutForTest(needCalendar().pageFormForTest(), needCalendar().pageFormForTest()))); cap("page") },
                     // RSVP with note only on an invitation's page that opened.
-                    () => { const e = needCalendar().eventBySubject(peek); if (needCalendar().formOpen && e && !e.is_organizer) needCalendar().formForTest.openRsvpNoteForTest(); else console.warn("CALTEST rsvp-note skipped: no invitation", peek) },
-                    () => { if (needCalendar().formForTest.rsvpNoteOpen) cap("rsvp-note") },
-                    () => { needCalendar().formForTest.closeRsvpNoteForTest(); needCalendar().formOpen = false; needCalendar().newMeeting() }, () => cap("form"),
+                    () => { const e = needCalendar().eventBySubject(peek); if (needCalendar().formOpen && e && !e.is_organizer) needCalendar().pageFormForTest().openRsvpNoteForTest(); else console.warn("CALTEST rsvp-note skipped: no invitation", peek) },
+                    () => { if (needCalendar().pageFormForTest().rsvpNoteOpen) cap("rsvp-note") },
+                    () => { needCalendar().pageFormForTest().closeRsvpNoteForTest(); needCalendar().formOpen = false; needCalendar().newMeeting() }, () => cap("form"),
                     () => { needCalendar().formOpen = false; needCalendar().meetNowForTest.openFresh() }, () => cap("meetnow"),
                     () => { needCalendar().meetNowForTest.close(); needCalendar().joinIdForTest.openFresh() }, () => cap("joinid"),
                     () => { needCalendar().joinIdForTest.close(); Qt.quit() }
@@ -4869,6 +4895,25 @@ QtObject {
             case 5: Qt.quit(); return
             }
             step++
+        }
+    },
+
+    // --paste-html-test: Ctrl+V into the first chat's compose box with HTML
+    // another app put on the clipboard (TASK-0568: src/netguard.cpp
+    // sanitizes it); PASTEHTML logs what the box holds, then it is cleared
+    // (nothing is sent).
+    Timer {
+        running: Qt.application.arguments.indexOf("--paste-html-test") >= 0 && backend.signedIn && chatList.chats.length > 0
+        interval: 2000; repeat: true
+        property int step: 0
+        onTriggered: {
+            const c = conversation.composeForTest()
+            switch (step++) {
+            case 0: { const ch = chatList.chats[0]; rail.current = "chat"; backend.selectChat(ch.id, ch.name); break }
+            case 2: conversation.focusCompose(); linkTyper.typeText("\u0016"); break
+            case 3: console.warn("PASTEHTML", JSON.stringify(c.formattedText())); break
+            case 4: c.clear(); Qt.quit(); break
+            }
         }
     },
 
@@ -6402,10 +6447,10 @@ QtObject {
             else if (st === 4) shot("menu")
             else if (st >= 5 && st < 5 + pages.length * 2) {
                 const i = Math.floor((st - 5) / 2), pg = pages[i]
-                if ((st - 5) % 2 === 0) { titleBar.moreMenuForTest(false); if (pg === "benefits") premiumDialog.backTo = premiumDialog.st.mode === "ended" ? "ended" : "home"; premiumDialog.page = pg; if (!premiumDialog.opened) premiumDialog.open() }
-                else { if (pg === "benefits") void premiumDialog.contentItem.parent; shot(pg) }
+                if ((st - 5) % 2 === 0) { titleBar.moreMenuForTest(false); if (pg === "benefits") needPremiumDialog().backTo = needPremiumDialog().st.mode === "ended" ? "ended" : "home"; needPremiumDialog().page = pg; if (!needPremiumDialog().opened) needPremiumDialog().open() }
+                else { if (pg === "benefits") void needPremiumDialog().contentItem.parent; shot(pg) }
             }
-            else if (st > 5 + pages.length * 2) { premiumDialog.close(); Qt.quit() }
+            else if (st > 5 + pages.length * 2) { needPremiumDialog().close(); Qt.quit() }
         }
     },
     // --premium-pill-test: the title bar's Premium pill against Teams'
@@ -6467,11 +6512,11 @@ QtObject {
             else if (st === 2) shot("open")
             else if (st === 3) { window.zoomIn(); window.zoomIn() }
             else if (st === 4) { console.warn("MENU zoom", window.zoomPercent, window.contentItem.scale, window.contentItem.width); shot("zoom110") }
-            else if (st === 5) { window.zoomReset(); titleBar.moreMenuForTest(false); mobileAppDialog.open() }
+            else if (st === 5) { window.zoomReset(); titleBar.moreMenuForTest(false); needMobileAppDialog().open() }
             else if (st === 6) shot("mobile")
-            else if (st === 7) { mobileAppDialog.close(); premiumDialog.openFor("offer") }
+            else if (st === 7) { needMobileAppDialog().close(); needPremiumDialog().openFor("offer") }
             else if (st === 8) shot("premium")
-            else if (st === 9) { premiumDialog.close(); downloadsFlyout.open() }
+            else if (st === 9) { needPremiumDialog().close(); downloadsFlyout.open() }
             else if (st === 10) { console.warn("MENU downloads", backend.downloadsJson); shot("downloads") }
             else if (st === 11) { downloadsFlyout.close(); castWindow.start() }
             else if (st === 12) castWindow.contentItem.grabToImage(r => r.saveToFile("/tmp/act/menu-cast.png"))
@@ -6598,13 +6643,13 @@ QtObject {
             const team = () => JSON.parse(backend.teamsJson || "[]").find(t => t.name === name)
             if (!name.startsWith("OST TEST") || (action === "add" && who !== "OST Test 2" && !who.startsWith("OST Guest"))) { log("refused", spec); Qt.quit(); return }
             if (action === "create") {
-                if (st === 0) { rail.current = "chat"; createTeamDialog.startScratch(false) }
+                if (st === 0) { rail.current = "chat"; needCreateTeamDialog().startScratch(false) }
                 else if (st === 1) {
-                    createTeamDialog.setNameForTest(name); createTeamDialog.isPublic = true; createTeamDialog.setFirstChannelForTest("OST TEST channel")
+                    needCreateTeamDialog().setNameForTest(name); needCreateTeamDialog().isPublic = true; needCreateTeamDialog().setFirstChannelForTest("OST TEST channel")
                     // --team-live-agent: Add Channel Agent ticked.
-                    if (Qt.application.arguments.indexOf("--team-live-agent") >= 0) log("agent box", JSON.stringify(createTeamDialog.setAgentForTest(true)))
+                    if (Qt.application.arguments.indexOf("--team-live-agent") >= 0) log("agent box", JSON.stringify(needCreateTeamDialog().setAgentForTest(true)))
                 }
-                else if (st === 2) { shot("create-form"); log("body", JSON.stringify(createTeamDialog.bodyForTest())); createTeamDialog.create() }
+                else if (st === 2) { shot("create-form"); log("body", JSON.stringify(needCreateTeamDialog().bodyForTest())); needCreateTeamDialog().create() }
                 else if (st === 4) { log("agent toast", JSON.stringify(channelAgentToast.stateForTest())); shot("agent-progress") }
                 else if (st === 8) { const t = team(); log("created", t ? t.thread_id : "not listed yet", "open", backend.currentChatName, backend.currentChatId); shot("created") }
                 else if (st === 12) { const t = team(); log("listed", !!t, t ? JSON.stringify(t.channels.map(c => c.name)) : "", "add members open", window.newTeamMembersForTest().opened, "open", backend.currentChatName); shot("created-later"); window.newTeamMembersForTest().close() }
@@ -6619,9 +6664,9 @@ QtObject {
                 }
             } else if (action === "join") {
                 if (st === 0) { rail.current = "chat"; window.openTeamPage("join") }
-                else if (st === 2) joinTeamPage.searchForTest(name)
-                else if (st === 5) { log("found", JSON.stringify(joinTeamPage.results.map(t => [t.name, t.private]))); shot("join-search"); const t = joinTeamPage.results.find(t => t.name === name); if (t) joinTeamPage.join(t) }
-                else if (st === 9) { log("state", JSON.stringify(joinTeamPage.joinState), "listed", !!team(), "open", backend.currentChatName); shot("joined") }
+                else if (st === 2) needJoinTeamPage().searchForTest(name)
+                else if (st === 5) { log("found", JSON.stringify(needJoinTeamPage().results.map(t => [t.name, t.private]))); shot("join-search"); const t = needJoinTeamPage().results.find(t => t.name === name); if (t) needJoinTeamPage().join(t) }
+                else if (st === 9) { log("state", JSON.stringify(needJoinTeamPage().joinState), "listed", !!team(), "open", backend.currentChatName); shot("joined") }
                 else if (st === 12) { log("listed later", !!team()); Qt.quit() }
             } else if (action === "add") {
                 const am = chatList.teamMenuForTest().addMembersForTest()
@@ -9885,10 +9930,10 @@ QtObject {
         property string before: ""
         onTriggered: {
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
-            const f = (oneDrive.driveData.items || []).find(i => i.name === "ost-open-test.docx")
+            const f = (needOneDrive().driveData.items || []).find(i => i.name === "ost-open-test.docx")
             if (step === 0) { before = backend.setting("fileOpenIn"); console.warn("OPENFILE app", JSON.stringify(backend.officeAppName()), "setting", JSON.stringify(before)); rail.current = "settings"; needSettings().pageForTest("files") }
             else if (step === 1) cap("settings")
-            else if (step === 2) { backend.setSetting("fileOpenIn", "desktop"); rail.current = "onedrive"; oneDrive.open("myfiles") }
+            else if (step === 2) { backend.setSetting("fileOpenIn", "desktop"); rail.current = "onedrive"; needOneDrive().open("myfiles") }
             else if (step === 4) { console.warn("OPENFILE item", !!f); if (f) backend.openFile(f.web_url, f.name, JSON.stringify(f)) }
             else if (step === 7 && f) backend.openFile(f.web_url, f.name, "")
             else if (step === 10) { backend.setSetting("fileOpenIn", before); console.warn("OPENFILE restored", JSON.stringify(backend.setting("fileOpenIn"))); Qt.quit() }
@@ -9908,20 +9953,20 @@ QtObject {
         onTriggered: {
             const shots = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=/tmp").slice(8)
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(shots + "/column-settings-" + tag + ".png"))
-            const log = (tag, x) => console.warn("COLSET", tag, JSON.stringify(x === undefined ? oneDrive.columnsForTest() : x))
-            const d = oneDrive.driveData
-            if (step === 0) { rail.current = "onedrive"; oneDrive.open("myfiles") }
+            const log = (tag, x) => console.warn("COLSET", tag, JSON.stringify(x === undefined ? needOneDrive().columnsForTest() : x))
+            const d = needOneDrive().driveData
+            if (step === 0) { rail.current = "onedrive"; needOneDrive().open("myfiles") }
             else if (step === 2 && !(d.items || []).length) return
-            else if (step === 2) { oneDrive.columnResetForTest(); log("start") }
-            else if (step === 3) { cap("start"); for (const c of ["name", "modified", "modified_by", "size", "sharing", ""]) log("menu " + (c || "activity"), oneDrive.columnMenuForTest(c)) }
+            else if (step === 2) { needOneDrive().columnResetForTest(); log("start") }
+            else if (step === 3) { cap("start"); for (const c of ["name", "modified", "modified_by", "size", "sharing", ""]) log("menu " + (c || "activity"), needOneDrive().columnMenuForTest(c)) }
             else if (step === 4) cap("menu-sharing")
-            else if (step === 5) { oneDrive.columnMenuForTest("modified"); }
+            else if (step === 5) { needOneDrive().columnMenuForTest("modified"); }
             else if (step === 6) cap("menu-modified")
-            else if (step === 7) { const h = oneDrive.columnHeadForTest("modified"); h.pickForTest(3, 0); log("widened modified") }
-            else if (step === 8) { cap("widened"); oneDrive.columnDragForTest("modified_by", 200); log("dragged modified_by to 200") }
-            else if (step === 9) { cap("dragged"); oneDrive.columnResizeForTest("size", false); oneDrive.columnResizeForTest("size", false); log("narrowed size twice") }
+            else if (step === 7) { const h = needOneDrive().columnHeadForTest("modified"); h.pickForTest(3, 0); log("widened modified") }
+            else if (step === 8) { cap("widened"); needOneDrive().columnDragForTest("modified_by", 200); log("dragged modified_by to 200") }
+            else if (step === 9) { cap("dragged"); needOneDrive().columnResizeForTest("size", false); needOneDrive().columnResizeForTest("size", false); log("narrowed size twice") }
             else if (step === 10) { log("kept", backend.setting("oneDriveColumnWidths")); cap("narrowed") }
-            else if (step === 11) { oneDrive.columnResetForTest(); log("reset") }
+            else if (step === 11) { needOneDrive().columnResetForTest(); log("reset") }
             else if (step === 12) Qt.quit()
             step++
         }
@@ -9944,35 +9989,35 @@ QtObject {
             const shots = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=/tmp").slice(8)
             const cap = t => window.contentItem.grabToImage(r => r.saveToFile(shots + "/filter-by-" + t + ".png"))
             const person = (Qt.application.arguments.find(a => a.startsWith("--filter-person=")) || "--filter-person=OST Test 2").slice(16)
-            const log = (t, x) => console.warn("FILTERBY", t, JSON.stringify(x === undefined ? oneDrive.filtersForTest() : x))
-            const pane = oneDrive.filterPaneStateForTest()
-            const d = oneDrive.driveData
+            const log = (t, x) => console.warn("FILTERBY", t, JSON.stringify(x === undefined ? needOneDrive().filtersForTest() : x))
+            const pane = needOneDrive().filterPaneStateForTest()
+            const d = needOneDrive().driveData
             const served = () => pane.served && pane.served.values !== undefined
             const until = (ok, t) => { if (!ok && ++wait < 20) return false; if (!ok) log("timed out " + t, pane); wait = 0; return true }
-            if (step === 0) { rail.current = "onedrive"; oneDrive.open("myfiles") }
+            if (step === 0) { rail.current = "onedrive"; needOneDrive().open("myfiles") }
             else if (step === 2 && !(d.items || []).length) return
-            else if (step === 2) { rows = d.items.length; log("start"); log("menu modified_by", oneDrive.columnMenuForTest("modified_by")); log("menu modified", oneDrive.columnMenuForTest("modified")) }
-            else if (step === 3) { cap("menu-modified"); oneDrive.filterPaneForTest("Editor") }
+            else if (step === 2) { rows = d.items.length; log("start"); log("menu modified_by", needOneDrive().columnMenuForTest("modified_by")); log("menu modified", needOneDrive().columnMenuForTest("modified")) }
+            else if (step === 3) { cap("menu-modified"); needOneDrive().filterPaneForTest("Editor") }
             else if (step === 4) { if (!until(served(), "editor values")) return; log("editor pane", pane); cap("pane-editor") }
-            else if (step === 5) { log("ticked", oneDrive.filterTickForTest("SharePoint App")); cap("pane-ticked") }
-            else if (step === 6) oneDrive.filterApplyForTest()
-            else if (step === 7) { if (!until(!backend.driveBusy && oneDrive.filtersForTest().filters.length > 0, "apply")) return; log("filtered"); log("menu modified_by", oneDrive.columnMenuForTest("modified_by")) }
-            else if (step === 8) { cap("filtered"); oneDrive.filterPaneForTest("Editor") }
-            else if (step === 9) { if (!until(served(), "editor values 2")) return; oneDrive.filterTickForTest("OST Test 1"); oneDrive.filterApplyForTest() }
+            else if (step === 5) { log("ticked", needOneDrive().filterTickForTest("SharePoint App")); cap("pane-ticked") }
+            else if (step === 6) needOneDrive().filterApplyForTest()
+            else if (step === 7) { if (!until(!backend.driveBusy && needOneDrive().filtersForTest().filters.length > 0, "apply")) return; log("filtered"); log("menu modified_by", needOneDrive().columnMenuForTest("modified_by")) }
+            else if (step === 8) { cap("filtered"); needOneDrive().filterPaneForTest("Editor") }
+            else if (step === 9) { if (!until(served(), "editor values 2")) return; needOneDrive().filterTickForTest("OST Test 1"); needOneDrive().filterApplyForTest() }
             else if (step === 10) { if (!until(!backend.driveBusy, "apply 2")) return; log("two editors") }
-            else if (step === 11) { cap("two-editors"); oneDrive.filterPaneForTest("Modified") }
+            else if (step === 11) { cap("two-editors"); needOneDrive().filterPaneForTest("Modified") }
             else if (step === 12) { if (!until(served(), "dates")) return; log("modified pane", pane); cap("pane-modified") }
-            else if (step === 13) { const v = (pane.served.values || [])[0]; log("ticked date", v ? oneDrive.filterTickForTest(v.value) : null); oneDrive.filterApplyForTest() }
+            else if (step === 13) { const v = (pane.served.values || [])[0]; log("ticked date", v ? needOneDrive().filterTickForTest(v.value) : null); needOneDrive().filterApplyForTest() }
             else if (step === 14) { if (!until(!backend.driveBusy, "apply date")) return; log("date and editors") }
-            else if (step === 15) { cap("date-and-editors"); oneDrive.filterPaneForTest("Editor") }
-            else if (step === 16) { if (!until(served(), "editor values 3")) return; oneDrive.filterTypeForTest(person) }
-            else if (step === 17) { if (!until(oneDrive.filterPickPersonForTest(person), "people")) return; log("picked " + person, pane); cap("pane-person") }
-            else if (step === 18) { oneDrive.filterTickForTest("@Me"); log("with @Me", pane); oneDrive.filterApplyForTest() }
+            else if (step === 15) { cap("date-and-editors"); needOneDrive().filterPaneForTest("Editor") }
+            else if (step === 16) { if (!until(served(), "editor values 3")) return; needOneDrive().filterTypeForTest(person) }
+            else if (step === 17) { if (!until(needOneDrive().filterPickPersonForTest(person), "people")) return; log("picked " + person, pane); cap("pane-person") }
+            else if (step === 18) { needOneDrive().filterTickForTest("@Me"); log("with @Me", pane); needOneDrive().filterApplyForTest() }
             else if (step === 19) { if (!until(!backend.driveBusy, "apply me")) return; log("with me and a person") }
-            else if (step === 20) { cap("me"); const f = oneDrive.filtersForTest().filters.find(x => x.field === "Modified"); if (f) oneDrive.removeFilterValue("Modified", f.values[0]) }
+            else if (step === 20) { cap("me"); const f = needOneDrive().filtersForTest().filters.find(x => x.field === "Modified"); if (f) needOneDrive().removeFilterValue("Modified", f.values[0]) }
             else if (step === 21) { if (!until(!backend.driveBusy, "chip")) return; log("date chip removed") }
-            else if (step === 22) oneDrive.applyFilters([])
-            else if (step === 23) { if (!until(!backend.driveBusy, "clear")) return; log("cleared", { filters: oneDrive.filtersForTest().filters, rows: (oneDrive.driveData.items || []).length, before: rows }); cap("cleared") }
+            else if (step === 22) needOneDrive().applyFilters([])
+            else if (step === 23) { if (!until(!backend.driveBusy, "clear")) return; log("cleared", { filters: needOneDrive().filtersForTest().filters, rows: (needOneDrive().driveData.items || []).length, before: rows }); cap("cleared") }
             else if (step === 24) Qt.quit()
             step++
         }
@@ -9992,14 +10037,14 @@ QtObject {
             const tag = (Qt.application.arguments.find(a => a.startsWith("--size=")) || "--size=").slice(7)
             const cap = t => window.contentItem.grabToImage(r => r.saveToFile(shots + "/preview-bar-" + tag + "-" + t + ".png"))
             const comment = (Qt.application.arguments.find(a => a.startsWith("--preview-comment=")) || "").slice(18)
-            const d = oneDrive.driveData, fa = oneDrive.fileActions
+            const d = needOneDrive().driveData, fa = needOneDrive().fileActions
             const it = (d.items || []).find(i => i.name === "ost-share-test.txt")
-            const pv = oneDrive.previewHookForTest()
+            const pv = needOneDrive().previewHookForTest()
             const log = (t, x) => console.warn("PREVIEWBAR", t, JSON.stringify(x))
-            if (step === 0) { rail.current = "onedrive"; oneDrive.open("myfiles") }
+            if (step === 0) { rail.current = "onedrive"; needOneDrive().open("myfiles") }
             else if (step === 2 && !it) return
             else if (step === 2) fa.actForTest(it, "Preview")
-            else if (step === 4) { log("bar", oneDrive.previewBarForTest()); cap("bar") }
+            else if (step === 4) { log("bar", needOneDrive().previewBarForTest()); cap("bar") }
             else if (step === 5) pv.moreForTest()
             else if (step === 6) cap("more")
             else if (step === 7) { pv.closeMenusForTest(); pv.shareForTest(); step = 50 }
@@ -10013,7 +10058,7 @@ QtObject {
             else if (step === 13) { pv.commentsForTest(false); log("embed", pv.embedForTest()) }
             else if (step === 14) cap("embed")
             else if (step === 15) pv.closeMenusForTest()
-            else if (step === 16) { oneDrive.previewCloseForTest(); Qt.quit() }
+            else if (step === 16) { needOneDrive().previewCloseForTest(); Qt.quit() }
             step++
         }
     },
@@ -10030,11 +10075,11 @@ QtObject {
             const shots = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=/tmp").slice(8)
             const cap = t => window.contentItem.grabToImage(r => r.saveToFile(shots + "/playlist-" + t + ".png"))
             const add = (Qt.application.arguments.find(a => a.startsWith("--playlist-add=")) || "").slice(15)
-            const d = oneDrive.driveData, fa = oneDrive.fileActions
+            const d = needOneDrive().driveData, fa = needOneDrive().fileActions
             const it = (d.items || []).find(i => i.name === "OST TEST 123 clip.mp4")
             const pk = fa.playlistsForTest()
             const log = (t, x) => console.warn("PLAYLIST", t, JSON.stringify(x === undefined ? pk.stateForTest() : x))
-            if (step === 0) { rail.current = "onedrive"; oneDrive.open("myfiles") }
+            if (step === 0) { rail.current = "onedrive"; needOneDrive().open("myfiles") }
             else if (step === 2 && !it) { if (++wait < 20) return; log("missing", (d.items || []).map(i => i.name)); Qt.quit(); return }
             else if (step === 2) { wait = 0; log("menu", fa.menuForTest(it)); fa.popupForTest(it) }
             else if (step === 3) { cap("menu"); fa.closeAllForTest(); fa.actForTest(it, "Add to playlist") }
@@ -10067,12 +10112,12 @@ QtObject {
             const shots = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=/tmp").slice(8)
             const cap = t => window.contentItem.grabToImage(r => r.saveToFile(shots + "/picker-person-" + t + ".png"))
             const name = (Qt.application.arguments.find(a => a.startsWith("--picker-person=")) || "").slice(16) || "OST Test 2"
-            const d = oneDrive.driveData, fa = oneDrive.fileActions
+            const d = needOneDrive().driveData, fa = needOneDrive().fileActions
             const it = (d.items || []).find(i => i.name === "ost-share-test.txt")
             const pp = fa.pickerHookForTest()
             const log = (t, x) => console.warn("PICKERPERSON", t, JSON.stringify(x))
             const results = () => (pp.shown && pp.shown.items || []).map(i => i.name + " (" + i.created_by + ")")
-            if (step === 0) { rail.current = "onedrive"; oneDrive.open("myfiles") }
+            if (step === 0) { rail.current = "onedrive"; needOneDrive().open("myfiles") }
             else if (step === 2 && !it) return
             else if (step === 2) fa.actForTest(it, "Copy to")
             else if (step === 4) fa.pickerSearchForTest((Qt.application.arguments.find(a => a.startsWith("--picker-person-query=")) || "--picker-person-query=OST").slice(22), Qt.application.arguments.indexOf("--picker-person-all") >= 0)
@@ -10106,12 +10151,12 @@ QtObject {
             const shots = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=/tmp").slice(8)
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(shots + "/rename-suggest-" + tag + ".png"))
             const want = (Qt.application.arguments.find(a => a.startsWith("--rename-suggest-test=")) || "").slice(22) || "ost-share-test.txt"
-            const fa = oneDrive.fileActions
-            const d = oneDrive.driveData
+            const fa = needOneDrive().fileActions
+            const d = needOneDrive().driveData
             const find = n => (d.items || []).find(i => i.name === n)
             const log = (tag, x) => console.warn("RENAMESUGG", tag, JSON.stringify(x === undefined ? fa.renameSuggestionsForTest() : x))
             const st = fa.renameSuggestionsForTest()
-            if (step === 0) { rail.current = "onedrive"; oneDrive.open("myfiles") }
+            if (step === 0) { rail.current = "onedrive"; needOneDrive().open("myfiles") }
             else if (step === 2 && !(d.items || []).length) return
             else if (step === 2) {
                 it = find(want)
@@ -10148,11 +10193,11 @@ QtObject {
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const live = Qt.application.arguments.indexOf("--file-actions-live") >= 0
             const linkTest = Qt.application.arguments.indexOf("--file-actions-link") >= 0
-            const fa = oneDrive.fileActions
-            const d = oneDrive.driveData
+            const fa = needOneDrive().fileActions
+            const d = needOneDrive().driveData
             const find = n => (d.items || []).find(i => i.name === n)
             const log = (tag, x) => console.warn("FILEACT", tag, JSON.stringify(x === undefined ? fa.stateForTest() : x))
-            if (step === 0) { rail.current = "onedrive"; oneDrive.open("myfiles") }
+            if (step === 0) { rail.current = "onedrive"; needOneDrive().open("myfiles") }
             else if (step === 2 && !(d.items || []).length) return
             else if (step === 2) {
                 it = find("ost-share-test.txt")
@@ -10184,7 +10229,7 @@ QtObject {
             else if (step === 21) fa.actForTest(it, "Duplicate")
             else if (step === 22) { log("duplicating"); cap("duplicating") }
             else if (step === 26) { log("duplicated"); log("copy there", !!find("ost-share-test Copy.txt")); cap("duplicated") }
-            else if (step === 27) oneDrive.deleteForTest("ost-share-test Copy.txt")
+            else if (step === 27) needOneDrive().deleteForTest("ost-share-test Copy.txt")
             else if (step === 29) { fa.actForTest(it, "Rename"); fa.renameForTest("ost-share-test-ost") }
             else if (step === 31) { log("renamed"); log("renamed there", !!find("ost-share-test-ost.txt")); cap("renamed") }
             else if (step === 32) { const r = find("ost-share-test-ost.txt"); if (r) { fa.actForTest(r, "Rename"); fa.renameForTest("ost-share-test") } }
@@ -10192,17 +10237,17 @@ QtObject {
             else if (step === 36) log("copy into", fa.pickerIntoForTest("Attachments"))
             else if (step === 38) cap("copy-picker")
             else if (step === 39) fa.pickerDoneForTest()
-            else if (step === 44) { log("copied"); const a = find("Attachments"); if (a) oneDrive.openFolder(a.name, a.drive_id, a.id) }
-            else if (step === 45) { log("in Attachments", (d.items || []).map(i => i.name)); oneDrive.deleteForTest("ost-share-test.txt") }
-            else if (step === 47) { log("copy deleted", !find("ost-share-test.txt")); oneDrive.open("myfiles") }
+            else if (step === 44) { log("copied"); const a = find("Attachments"); if (a) needOneDrive().openFolder(a.name, a.drive_id, a.id) }
+            else if (step === 45) { log("in Attachments", (d.items || []).map(i => i.name)); needOneDrive().deleteForTest("ost-share-test.txt") }
+            else if (step === 47) { log("copy deleted", !find("ost-share-test.txt")); needOneDrive().open("myfiles") }
             else if (step === 48) { it = find("ost-share-test.txt"); if (it) fa.actForTest(it, "Move to") }
             else if (step === 50) log("move into", fa.pickerIntoForTest("Attachments"))
             else if (step === 52) fa.pickerDoneForTest()
-            else if (step === 57) { log("moved"); log("gone from My files", !find("ost-share-test.txt")); const a = find("Attachments"); if (a) oneDrive.openFolder(a.name, a.drive_id, a.id) }
+            else if (step === 57) { log("moved"); log("gone from My files", !find("ost-share-test.txt")); const a = find("Attachments"); if (a) needOneDrive().openFolder(a.name, a.drive_id, a.id) }
             else if (step === 58) { it = find("ost-share-test.txt"); log("in Attachments", !!it); if (it) fa.actForTest(it, "Move to") }
             else if (step === 60) { log("picker at My files"); cap("move-back") }
             else if (step === 61) fa.pickerDoneForTest()
-            else if (step === 66) { log("moved back"); oneDrive.open("myfiles") }
+            else if (step === 66) { log("moved back"); needOneDrive().open("myfiles") }
             else if (step === 67) { log("back in My files", !!find("ost-share-test.txt")); Qt.quit() }
             step++
         }
@@ -10235,22 +10280,22 @@ QtObject {
         onTriggered: {
             const names = arg("open-in-app-test").split(",").filter(s => s.length > 0)
             const upload = arg("open-in-app-upload"), uploaded = upload.replace(/.*\//, "")
-            const fa = oneDrive.fileActions
-            const find = n => (oneDrive.driveData.items || []).find(i => i.name === n)
+            const fa = needOneDrive().fileActions
+            const find = n => (needOneDrive().driveData.items || []).find(i => i.name === n)
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile((arg("shots") || "/tmp") + "/openapp-" + tag + ".png"))
             const quit = why => { console.warn("OPENAPP done", why); phase = "done"; Qt.quit() }
             step++
-            if (step === 1) { rail.current = "onedrive"; oneDrive.open("myfiles"); return }
+            if (step === 1) { rail.current = "onedrive"; needOneDrive().open("myfiles"); return }
             if (phase === "list") {
                 // My files loaded (an empty folder is a listing too).
-                if (oneDrive.busy || oneDrive.driveData.items === undefined) { if (++waited > 20) quit("My files didn't load"); return }
+                if (needOneDrive().busy || needOneDrive().driveData.items === undefined) { if (++waited > 20) quit("My files didn't load"); return }
                 waited = 0
                 if (!upload) { phase = "open"; return }
                 // The upload must not meet a namesake (it would be renamed,
                 // and the clean-up would delete someone else's file).
                 if (find(uploaded)) { console.warn("OPENAPP refused: My files already has", uploaded); quit(""); return }
                 console.warn("OPENAPP upload", uploaded)
-                backend.driveUpload(oneDrive.here.drive_id, oneDrive.here.item_id, upload)
+                backend.driveUpload(needOneDrive().here.drive_id, needOneDrive().here.item_id, upload)
                 phase = "upload"
             } else if (phase === "upload") {
                 // The backend reloads the listing once the upload is done.
@@ -10266,7 +10311,7 @@ QtObject {
             } else if (phase === "open") {
                 if (!uploadedItem) { quit(""); return }
                 console.warn("OPENAPP delete", uploaded)
-                oneDrive.remove(uploadedItem.drive_id, uploadedItem.id)
+                needOneDrive().remove(uploadedItem.drive_id, uploadedItem.id)
                 phase = "clean"; waited = 0
             } else if (phase === "clean" && ++waited >= 3) quit("uploaded file gone " + !find(uploaded))
         }
@@ -10284,19 +10329,19 @@ QtObject {
         onTriggered: {
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const live = Qt.application.arguments.indexOf("--folder-extras-live") >= 0
-            const d = oneDrive.driveData, fa = oneDrive.fileActions
+            const d = needOneDrive().driveData, fa = needOneDrive().fileActions
             const find = n => (d.items || []).find(i => i.name === n)
             const log = (tag, x) => console.warn("FOLDERX", tag, JSON.stringify(x))
             const it = find("Attachments")
-            if (step === 0) { rail.current = "onedrive"; oneDrive.open("myfiles") }
+            if (step === 0) { rail.current = "onedrive"; needOneDrive().open("myfiles") }
             else if (step === 2 && !it) return
             else if (step === 2) { log("menu", fa.menuForTest(it)); log("color now", it.folder_color); fa.popupForTest(it) }
             else if (step === 3) cap("menu")
             else if (step === 4) { fa.closeAllForTest(); if (!live) Qt.quit() }
             else if (step === 5) fa.colorForTest(it, "13")
-            else if (step === 8) { log("colored", it.folder_color); cap("blue"); oneDrive.setViewForTest("tiles") }
+            else if (step === 8) { log("colored", it.folder_color); cap("blue"); needOneDrive().setViewForTest("tiles") }
             else if (step === 9) cap("blue-tiles")
-            else if (step === 10) { oneDrive.setViewForTest("list"); fa.colorForTest(it, "0") }
+            else if (step === 10) { needOneDrive().setViewForTest("list"); fa.colorForTest(it, "0") }
             else if (step === 13) { log("back to yellow", it.folder_color || "(none)"); fa.fileRequestForTest(it, "OST test 114") }
             else if (step === 16) { const st = fa.fileRequestStateForTest(); log("request", st); share = st.share_id; cap("request") }
             else if (step === 17) { fa.closeAllForTest(); if (share) backend.shareAction("unlink", JSON.stringify(fa.ref(it)), JSON.stringify({ kind: 6, share_id: share })) }
@@ -10318,9 +10363,9 @@ QtObject {
         property int step: 0
         onTriggered: {
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
-            const d = oneDrive.driveData, fa = oneDrive.fileActions
+            const d = needOneDrive().driveData, fa = needOneDrive().fileActions
             const st = () => fa.pickerStateForTest()
-            if (step === 0) { rail.current = "onedrive"; oneDrive.open("myfiles") }
+            if (step === 0) { rail.current = "onedrive"; needOneDrive().open("myfiles") }
             else if (step === 1) { const it = (d.items || []).find(i => i.name === "ost-share-test.txt"); if (!it) return; fa.actForTest(it, "Copy to") }
             else if (step === 2 && st().loading) return
             else if (step === 2) cap("list")
@@ -10352,14 +10397,14 @@ QtObject {
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const log = (tag, x) => console.warn("QUICK", tag, JSON.stringify(x))
             const live = Qt.application.arguments.indexOf("--quick-access-live") >= 0
-            const fa = oneDrive.fileActions, d = oneDrive.driveData
-            if (step === 0) { rail.current = "onedrive"; oneDrive.open("myfiles") }
+            const fa = needOneDrive().fileActions, d = needOneDrive().driveData
+            if (step === 0) { rail.current = "onedrive"; needOneDrive().open("myfiles") }
             else if (step === 1 && !fa.quickForTest().length) return
             else if (step === 1) { log("pane", fa.quickForTest()); cap("pane") }
-            else if (step === 2) log("open", oneDrive.openQuickForTest("OST Test Team"))
+            else if (step === 2) log("open", needOneDrive().openQuickForTest("OST Test Team"))
             else if (step === 3 && !(d.items || []).length) return
-            else if (step === 3) { log("in library", { trail: oneDrive.trail.map(t => t.name), items: (d.items || []).length }); cap("library") }
-            else if (step === 4) oneDrive.open("myfiles")
+            else if (step === 3) { log("in library", { trail: needOneDrive().trail.map(t => t.name), items: (d.items || []).length }); cap("library") }
+            else if (step === 4) needOneDrive().open("myfiles")
             else if (step === 5) { const it = (d.items || []).find(i => i.name === "ost-share-test.txt"); if (!it) return; fa.actForTest(it, "Copy to") }
             else if (step === 6) cap("picker")
             else if (step === 7 && !live) { fa.closeAllForTest(); Qt.quit() }
@@ -10385,21 +10430,21 @@ QtObject {
         onTriggered: {
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const log = (tag, x) => console.warn("FOLDERBAR", tag, JSON.stringify(x))
-            const d = oneDrive.driveData
-            if (step === 0) { rail.current = "onedrive"; oneDrive.open("myfiles") }
+            const d = needOneDrive().driveData
+            if (step === 0) { rail.current = "onedrive"; needOneDrive().open("myfiles") }
             else if (step === 1) {
                 const r = (d.items || []).find(i => i.name === "Recordings")
                 if (!r) return
-                log("root", oneDrive.folderBarForTest()); cap("root")
-                oneDrive.openFolder(r.name, r.drive_id, r.id)
+                log("root", needOneDrive().folderBarForTest()); cap("root")
+                needOneDrive().openFolder(r.name, r.drive_id, r.id)
             }
-            else if (step === 2 && !oneDrive.folderBarForTest().length) return
-            else if (step === 2) { log("sub", oneDrive.folderBarForTest()); cap("sub") }
-            else if (step === 3) { const it = (d.items || [])[0]; oneDrive.selectedIds = [it.id] }
-            else if (step === 4) { log("selected", { bar: oneDrive.barForTest(), folder: oneDrive.folderBarForTest() }); cap("selected") }
-            else if (step === 5) { oneDrive.selectedIds = []; oneDrive.folderBarRunForTest("Share") }
-            else if (step === 6) { log("share", oneDrive.fileActions.shareOpenForTest()); cap("share") }
-            else if (step === 7) { oneDrive.fileActions.closeAllForTest(); Qt.quit() }
+            else if (step === 2 && !needOneDrive().folderBarForTest().length) return
+            else if (step === 2) { log("sub", needOneDrive().folderBarForTest()); cap("sub") }
+            else if (step === 3) { const it = (d.items || [])[0]; needOneDrive().selectedIds = [it.id] }
+            else if (step === 4) { log("selected", { bar: needOneDrive().barForTest(), folder: needOneDrive().folderBarForTest() }); cap("selected") }
+            else if (step === 5) { needOneDrive().selectedIds = []; needOneDrive().folderBarRunForTest("Share") }
+            else if (step === 6) { log("share", needOneDrive().fileActions.shareOpenForTest()); cap("share") }
+            else if (step === 7) { needOneDrive().fileActions.closeAllForTest(); Qt.quit() }
             step++
         }
     },
@@ -10412,17 +10457,17 @@ QtObject {
         interval: 3000; repeat: true
         property int step: 0
         onTriggered: {
-            const d = oneDrive.driveData, fa = oneDrive.fileActions
+            const d = needOneDrive().driveData, fa = needOneDrive().fileActions
             const it = (d.items || []).find(i => i.name === "ost-share-test.txt")
             const log = (tag, x) => console.warn("BELL", tag, JSON.stringify(x))
-            const st = () => { const s = oneDrive.detailsForTest(); return { loading: s.loading, notify: s.notify, error: s.notifyError } }
-            if (step === 0) { rail.current = "onedrive"; oneDrive.open("myfiles") }
+            const st = () => { const s = needOneDrive().detailsForTest(); return { loading: s.loading, notify: s.notify, error: s.notifyError } }
+            if (step === 0) { rail.current = "onedrive"; needOneDrive().open("myfiles") }
             else if (step === 2 && !it) return
-            else if (step === 2) { oneDrive.selectForTest([it.name]); fa.actForTest(it, "Details") }
+            else if (step === 2) { needOneDrive().selectForTest([it.name]); fa.actForTest(it, "Details") }
             else if ((step === 3 || step === 7 || step === 11) && st().loading) return
             else if (step === 3) log("before", st())
-            else if (step === 4 || step === 8) oneDrive.detailsBellForTest()
-            else if (step === 6 || step === 10) { log(step === 6 ? "set off" : "set on", st()); oneDrive.detailsReloadForTest() }
+            else if (step === 4 || step === 8) needOneDrive().detailsBellForTest()
+            else if (step === 6 || step === 10) { log(step === 6 ? "set off" : "set on", st()); needOneDrive().detailsReloadForTest() }
             else if (step === 7) log("reloaded off", st())
             else if (step === 11) { log("reloaded on", st()); Qt.quit() }
             step++
@@ -10441,7 +10486,7 @@ QtObject {
         onTriggered: {
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const live = Qt.application.arguments.indexOf("--picker-live") >= 0
-            const d = oneDrive.driveData, fa = oneDrive.fileActions
+            const d = needOneDrive().driveData, fa = needOneDrive().fileActions
             const it = (d.items || []).find(i => i.name === "ost-share-test.txt")
             const log = (tag, x) => console.warn("PICKER", tag, JSON.stringify(x))
             const st = () => fa.pickerStateForTest()
@@ -10449,7 +10494,7 @@ QtObject {
             // the next is opened a step later (the capture is async).
             const settled = () => !st().loading
             const places = ["mine", "shared", "favorites", "people", "meetings", "more"]
-            if (step === 0) { rail.current = "onedrive"; oneDrive.open("myfiles") }
+            if (step === 0) { rail.current = "onedrive"; needOneDrive().open("myfiles") }
             else if (step === 2 && !it) return
             else if (step === 2) fa.actForTest(it, "Copy to")
             else if (step >= 3 && step < 15) {
@@ -10478,10 +10523,10 @@ QtObject {
             else if (step === 26) fa.pickerNewFolderForTest("OST picker test")
             else if (step === 27 && !settled()) return
             else if (step === 27) { log("new folder", st()); cap("new-folder") }
-            else if (step === 28) { fa.closeAllForTest(); oneDrive.open("myfiles") }
-            else if (step === 29 && !oneDrive.deleteForTest("OST picker test")) return
+            else if (step === 28) { fa.closeAllForTest(); needOneDrive().open("myfiles") }
+            else if (step === 29 && !needOneDrive().deleteForTest("OST picker test")) return
             else if (step === 29) log("delete", true)
-            else if (step === 31) oneDrive.open("myfiles")
+            else if (step === 31) needOneDrive().open("myfiles")
             else if (step === 32 && !(d.items || []).length) return
             else if (step === 32) { log("gone", !(d.items || []).some(i => i.name === "OST picker test")); Qt.quit() }
             step++
@@ -10506,9 +10551,9 @@ QtObject {
             if (step === 0) { askBefore = backend.setting("askDownloadLocation"); browserBefore = backend.setting("linkBrowser"); log("browsers", JSON.parse(backend.webBrowsers())); rail.current = "settings"; needSettings().pageForTest("files") }
             else if (step === 1) cap("page")
             else if (step === 2) { backend.setSetting("linkBrowser", "edge"); backend.openExternal("https://example.com/ost-link-test") }
-            else if (step === 3) { backend.setSetting("askDownloadLocation", "true"); rail.current = "onedrive"; oneDrive.open("myfiles") }
-            else if (step === 5 && !(oneDrive.driveData.items || []).some(i => i.name === "ost-share-test.txt")) return
-            else if (step === 5) { const it = (oneDrive.driveData.items || []).find(i => i.name === "ost-share-test.txt"); log("download", !!it); backend.driveDownload(JSON.stringify(it)) }
+            else if (step === 3) { backend.setSetting("askDownloadLocation", "true"); rail.current = "onedrive"; needOneDrive().open("myfiles") }
+            else if (step === 5 && !(needOneDrive().driveData.items || []).some(i => i.name === "ost-share-test.txt")) return
+            else if (step === 5) { const it = (needOneDrive().driveData.items || []).find(i => i.name === "ost-share-test.txt"); log("download", !!it); backend.driveDownload(JSON.stringify(it)) }
             else if (step === 8) { backend.setSetting("askDownloadLocation", askBefore); backend.setSetting("linkBrowser", browserBefore); log("restored", [backend.setting("askDownloadLocation"), backend.setting("linkBrowser")]); Qt.quit() }
             step++
         }
@@ -10522,14 +10567,14 @@ QtObject {
         interval: 3000; repeat: true
         property int step: 0
         onTriggered: {
-            const d = oneDrive.driveData, fa = oneDrive.fileActions
+            const d = needOneDrive().driveData, fa = needOneDrive().fileActions
             const find = n => (d.items || []).find(i => i.name === n)
             const log = (tag, x) => console.warn("ZIP", tag, JSON.stringify(x))
-            if (step === 0) { rail.current = "onedrive"; oneDrive.open("myfiles") }
+            if (step === 0) { rail.current = "onedrive"; needOneDrive().open("myfiles") }
             else if (step === 2 && !find("Notebooks")) return
             else if (step === 2) { log("folder menu", fa.menuForTest(find("Notebooks"))); fa.actForTest(find("Notebooks"), "Download") }
             else if (step === 3) log("folder progress", fa.stateForTest().toast)
-            else if (step === 7) { log("folder done", fa.stateForTest().toast); oneDrive.selectForTest(["ost-share-test.txt", "ost-open-test.docx"]); fa.actMany(oneDrive.selection, "Download") }
+            else if (step === 7) { log("folder done", fa.stateForTest().toast); needOneDrive().selectForTest(["ost-share-test.txt", "ost-open-test.docx"]); fa.actMany(needOneDrive().selection, "Download") }
             else if (step === 8) log("two progress", fa.stateForTest().toast)
             else if (step === 12) { log("two done", fa.stateForTest().toast); Qt.quit() }
             step++
@@ -10545,19 +10590,19 @@ QtObject {
         property int step: 0
         onTriggered: {
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
-            const d = oneDrive.driveData
+            const d = needOneDrive().driveData
             const log = (tag, x) => console.warn("SORTVIEW", tag, JSON.stringify(x))
-            if (step === 0) { rail.current = "onedrive"; oneDrive.open("myfiles") }
+            if (step === 0) { rail.current = "onedrive"; needOneDrive().open("myfiles") }
             else if (step === 2 && !(d.items || []).length) return
-            else if (step === 2) { log("modified asc", oneDrive.sortForTest("modified", true)); log("size desc", oneDrive.sortForTest("size", false)); log("modified", oneDrive.sortForTest("modified", true)) }
+            else if (step === 2) { log("modified asc", needOneDrive().sortForTest("modified", true)); log("size desc", needOneDrive().sortForTest("size", false)); log("modified", needOneDrive().sortForTest("modified", true)) }
             else if (step === 3) cap("sorted")
-            else if (step === 4) { oneDrive.sortForTest("", true); oneDrive.setViewForTest("compact") }
+            else if (step === 4) { needOneDrive().sortForTest("", true); needOneDrive().setViewForTest("compact") }
             else if (step === 5) cap("compact")
-            else if (step === 6) oneDrive.setViewForTest("tiles")
+            else if (step === 6) needOneDrive().setViewForTest("tiles")
             else if (step === 8) cap("tiles")
-            else if (step === 9) { oneDrive.setViewForTest("list"); oneDrive.folderDetailsForTest() }
-            else if (step === 11 && oneDrive.detailsForTest().loading) return
-            else if (step === 11) { log("folder details", oneDrive.detailsForTest()); cap("folder-details") }
+            else if (step === 9) { needOneDrive().setViewForTest("list"); needOneDrive().folderDetailsForTest() }
+            else if (step === 11 && needOneDrive().detailsForTest().loading) return
+            else if (step === 11) { log("folder details", needOneDrive().detailsForTest()); cap("folder-details") }
             else if (step === 12) Qt.quit()
             step++
         }
@@ -10571,17 +10616,17 @@ QtObject {
         property int step: 0
         onTriggered: {
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
-            const d = oneDrive.driveData, fa = oneDrive.fileActions
+            const d = needOneDrive().driveData, fa = needOneDrive().fileActions
             const it = (d.items || []).find(i => i.name === "ost-share-test.txt")
             const log = (tag, x) => console.warn("PREVIEW", tag, JSON.stringify(x))
-            if (step === 0) { rail.current = "onedrive"; oneDrive.open("myfiles") }
+            if (step === 0) { rail.current = "onedrive"; needOneDrive().open("myfiles") }
             else if (step === 2 && !it) return
             else if (step === 2) { log("menu", fa.menuForTest(it)); fa.actForTest(it, "Preview") }
-            else if (step === 4) { log("text", oneDrive.previewForTest()); cap("text") }
-            else if (step === 5) oneDrive.previewStepForTest(-1)
-            else if (step === 6 && oneDrive.previewForTest().loading) return
-            else if (step === 6) { log("docx", oneDrive.previewForTest()); cap("docx") }
-            else if (step === 7) { oneDrive.previewCloseForTest(); Qt.quit() }
+            else if (step === 4) { log("text", needOneDrive().previewForTest()); cap("text") }
+            else if (step === 5) needOneDrive().previewStepForTest(-1)
+            else if (step === 6 && needOneDrive().previewForTest().loading) return
+            else if (step === 6) { log("docx", needOneDrive().previewForTest()); cap("docx") }
+            else if (step === 7) { needOneDrive().previewCloseForTest(); Qt.quit() }
             step++
         }
     },
@@ -10596,26 +10641,26 @@ QtObject {
         onTriggered: {
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const live = Qt.application.arguments.indexOf("--details-live") >= 0
-            const d = oneDrive.driveData, fa = oneDrive.fileActions
+            const d = needOneDrive().driveData, fa = needOneDrive().fileActions
             const it = (d.items || []).find(i => i.name === "ost-share-test.txt")
             const log = (tag, x) => console.warn("DETAILS", tag, JSON.stringify(x))
-            if (step === 0) { rail.current = "onedrive"; oneDrive.open("myfiles") }
+            if (step === 0) { rail.current = "onedrive"; needOneDrive().open("myfiles") }
             else if (step === 2 && !it) return
-            else if (step === 2) { log("menu", fa.menuForTest(it)); oneDrive.selectForTest([it.name]); fa.actForTest(it, "Details") }
-            else if (step === 4 && oneDrive.detailsForTest().loading) return
-            else if (step === 4) { log("pane", oneDrive.detailsForTest()); cap("pane") }
-            else if (step === 5) oneDrive.detailsScrollForTest(100000)
-            else if (step === 6) { cap("pane-bottom"); oneDrive.detailsScrollForTest(0) }
+            else if (step === 2) { log("menu", fa.menuForTest(it)); needOneDrive().selectForTest([it.name]); fa.actForTest(it, "Details") }
+            else if (step === 4 && needOneDrive().detailsForTest().loading) return
+            else if (step === 4) { log("pane", needOneDrive().detailsForTest()); cap("pane") }
+            else if (step === 5) needOneDrive().detailsScrollForTest(100000)
+            else if (step === 6) { cap("pane-bottom"); needOneDrive().detailsScrollForTest(0) }
             else if (step === 7 && !live) Qt.quit()
             // A test comment, shown as its card, then deleted (with the one
             // posted while researching, "OST test 111").
-            else if (step === 7) oneDrive.detailsCommentForTest("OST test 112")
-            else if (step === 10) oneDrive.detailsReloadForTest()
-            else if (step === 13) { log("with comments", oneDrive.detailsForTest().groups.slice(0, 3)); cap("comment") }
-            else if (step === 14) log("delete 112", oneDrive.detailsDeleteCommentForTest("OST test 112"))
-            else if (step === 15) log("delete 111", oneDrive.detailsDeleteCommentForTest("OST test 111"))
-            else if (step === 17) oneDrive.detailsReloadForTest()
-            else if (step === 20) { log("after delete", oneDrive.detailsForTest().groups.slice(0, 3)); Qt.quit() }
+            else if (step === 7) needOneDrive().detailsCommentForTest("OST test 112")
+            else if (step === 10) needOneDrive().detailsReloadForTest()
+            else if (step === 13) { log("with comments", needOneDrive().detailsForTest().groups.slice(0, 3)); cap("comment") }
+            else if (step === 14) log("delete 112", needOneDrive().detailsDeleteCommentForTest("OST test 112"))
+            else if (step === 15) log("delete 111", needOneDrive().detailsDeleteCommentForTest("OST test 111"))
+            else if (step === 17) needOneDrive().detailsReloadForTest()
+            else if (step === 20) { log("after delete", needOneDrive().detailsForTest().groups.slice(0, 3)); Qt.quit() }
             step++
         }
     },
@@ -10630,27 +10675,27 @@ QtObject {
         property int step: 0
         onTriggered: {
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
-            const d = oneDrive.driveData, fa = oneDrive.fileActions
+            const d = needOneDrive().driveData, fa = needOneDrive().fileActions
             const it = (d.items || []).find(i => i.name === "ost-share-test.txt")
             const log = (tag, x) => console.warn("COMMENTS", tag, JSON.stringify(x))
-            const cs = () => oneDrive.detailsCommentsForTest()
+            const cs = () => needOneDrive().detailsCommentsForTest()
             const has = t => cs().some(c => c.indexOf(t) >= 0)
-            if (step === 0) { rail.current = "onedrive"; oneDrive.open("myfiles") }
+            if (step === 0) { rail.current = "onedrive"; needOneDrive().open("myfiles") }
             else if (step === 2 && !it) return
-            else if (step === 2) { oneDrive.selectForTest([it.name]); fa.actForTest(it, "Details") }
-            else if (step === 3 && oneDrive.detailsForTest().loading) return
-            else if (step === 3) { log("before", cs()); oneDrive.detailsCommentForTest("OST comment test 2") }
+            else if (step === 2) { needOneDrive().selectForTest([it.name]); fa.actForTest(it, "Details") }
+            else if (step === 3 && needOneDrive().detailsForTest().loading) return
+            else if (step === 3) { log("before", cs()); needOneDrive().detailsCommentForTest("OST comment test 2") }
             else if (step === 4 && !has("OST comment test 2")) return
-            else if (step === 4) log("edit", oneDrive.detailsEditCommentForTest("OST comment test 2", "OST comment test 2 edited"))
+            else if (step === 4) log("edit", needOneDrive().detailsEditCommentForTest("OST comment test 2", "OST comment test 2 edited"))
             else if (step === 5 && !has("OST comment test 2 edited")) return
-            else if (step === 5) log("reply", oneDrive.detailsReplyForTest("OST comment test 2 edited", "OST reply test 2"))
+            else if (step === 5) log("reply", needOneDrive().detailsReplyForTest("OST comment test 2 edited", "OST reply test 2"))
             else if (step === 6 && !has("OST reply test 2")) return
-            else if (step === 6) { log("after", cs()); oneDrive.detailsScrollForTest(330) }
+            else if (step === 6) { log("after", cs()); needOneDrive().detailsScrollForTest(330) }
             else if (step === 7) cap("comments")
-            else if (step === 8) log("start edit", oneDrive.detailsStartEditForTest("OST comment test 2 edited"))
+            else if (step === 8) log("start edit", needOneDrive().detailsStartEditForTest("OST comment test 2 edited"))
             else if (step === 9) cap("editing")
-            else if (step === 10) { log("delete 2", oneDrive.detailsDeleteCommentForTest("OST comment test 2 edited")); }
-            else if (step === 11) log("delete 1", oneDrive.detailsDeleteCommentForTest("OST comment test 1 edited"))
+            else if (step === 10) { log("delete 2", needOneDrive().detailsDeleteCommentForTest("OST comment test 2 edited")); }
+            else if (step === 11) log("delete 1", needOneDrive().detailsDeleteCommentForTest("OST comment test 1 edited"))
             else if (step === 12 && (has("OST comment test 2") || has("OST comment test 1"))) return
             else if (step === 12) { log("cleaned", cs()); Qt.quit() }
             step++
@@ -10669,12 +10714,12 @@ QtObject {
         onTriggered: {
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const live = Qt.application.arguments.indexOf("--version-history-live") >= 0
-            const d = oneDrive.driveData, fa = oneDrive.fileActions
+            const d = needOneDrive().driveData, fa = needOneDrive().fileActions
             const it = (d.items || []).find(i => i.name === "ost-share-test.txt")
             const log = (tag, x) => console.warn("VERSIONS", tag, JSON.stringify(x))
-            if (step === 0) { rail.current = "onedrive"; oneDrive.open("myfiles") }
+            if (step === 0) { rail.current = "onedrive"; needOneDrive().open("myfiles") }
             else if (step === 2 && !it) return
-            else if (step === 2) { log("menu", fa.menuForTest(it)); oneDrive.selectForTest([it.name]); log("bar", oneDrive.barForTest()); fa.actForTest(it, "Version history") }
+            else if (step === 2) { log("menu", fa.menuForTest(it)); needOneDrive().selectForTest([it.name]); log("bar", needOneDrive().barForTest()); fa.actForTest(it, "Version history") }
             else if (step === 4) { const v = fa.versionsForTest(); log("list", v); oldest = v.list.length ? v.list[v.list.length - 1].split(" | ")[0] : ""; cap("versions") }
             else if (step === 5 && !live) Qt.quit()
             else if (step === 5) log("restore " + oldest, fa.versionRunForTest(oldest, "Restore"))
@@ -10698,45 +10743,45 @@ QtObject {
         onTriggered: {
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const live = Qt.application.arguments.indexOf("--onedrive-rows-live") >= 0
-            const d = oneDrive.driveData, fa = oneDrive.fileActions
+            const d = needOneDrive().driveData, fa = needOneDrive().fileActions
             const find = n => (d.items || []).find(i => i.name === n)
             const log = (tag, x) => console.warn("ROWS", tag, JSON.stringify(x))
             const two = ["ost-share-test.txt", "ost-open-test.docx"]
-            if (step === 0) { rail.current = "onedrive"; oneDrive.open("myfiles") }
+            if (step === 0) { rail.current = "onedrive"; needOneDrive().open("myfiles") }
             else if (step === 2 && !find(two[0])) return // still loading
-            else if (step === 2) { log("rows", oneDrive.rowsForTest()); oneDrive.hoverForTest = (d.items || []).findIndex(i => i.name === two[0]) }
+            else if (step === 2) { log("rows", needOneDrive().rowsForTest()); needOneDrive().hoverForTest = (d.items || []).findIndex(i => i.name === two[0]) }
             else if (step === 3) cap("rows")
-            else if (step === 4) { oneDrive.hoverForTest = -1; log("one", oneDrive.selectForTest([two[0]])); log("bar", oneDrive.barForTest()) }
+            else if (step === 4) { needOneDrive().hoverForTest = -1; log("one", needOneDrive().selectForTest([two[0]])); log("bar", needOneDrive().barForTest()) }
             else if (step === 5) cap("one")
-            else if (step === 6) oneDrive.barRunForTest("")
+            else if (step === 6) needOneDrive().barRunForTest("")
             else if (step === 7) cap("one-more")
-            else if (step === 8) { oneDrive.barCloseForTest(); oneDrive.barRunForTest("Open") }
+            else if (step === 8) { needOneDrive().barCloseForTest(); needOneDrive().barRunForTest("Open") }
             else if (step === 9) cap("one-open")
-            else if (step === 10) { oneDrive.barCloseForTest(); oneDrive.selectForTest(["Attachments"]); log("folder bar", oneDrive.barForTest()) }
+            else if (step === 10) { needOneDrive().barCloseForTest(); needOneDrive().selectForTest(["Attachments"]); log("folder bar", needOneDrive().barForTest()) }
             else if (step === 11) cap("folder")
-            else if (step === 12) { log("two", oneDrive.selectForTest(two)); log("two bar", oneDrive.barForTest()) }
+            else if (step === 12) { log("two", needOneDrive().selectForTest(two)); log("two bar", needOneDrive().barForTest()) }
             else if (step === 13) cap("two")
-            else if (step === 14) oneDrive.barRunForTest("")
+            else if (step === 14) needOneDrive().barRunForTest("")
             else if (step === 15) cap("two-more")
-            else if (step === 16) { oneDrive.barCloseForTest(); oneDrive.barRunForTest("Delete") }
+            else if (step === 16) { needOneDrive().barCloseForTest(); needOneDrive().barRunForTest("Delete") }
             else if (step === 17) { log("delete", fa.stateForTest()); cap("two-delete") }
             else if (step === 18) { fa.closeAllForTest(); if (!live) Qt.quit() }
-            else if (step === 19) { oneDrive.selectForTest(two); fa.actMany(oneDrive.selection, "Duplicate") }
+            else if (step === 19) { needOneDrive().selectForTest(two); fa.actMany(needOneDrive().selection, "Duplicate") }
             else if (step === 20) { log("duplicating", fa.stateForTest()); cap("duplicating") }
             else if (step === 25) { log("duplicated", fa.stateForTest()); log("copies", ["ost-share-test Copy.txt", "ost-open-test Copy.docx"].map(n => !!find(n))); cap("duplicated") }
-            else if (step === 26) { oneDrive.selectForTest(["ost-share-test Copy.txt", "ost-open-test Copy.docx"]); fa.actMany(oneDrive.selection, "Delete") }
+            else if (step === 26) { needOneDrive().selectForTest(["ost-share-test Copy.txt", "ost-open-test Copy.docx"]); fa.actMany(needOneDrive().selection, "Delete") }
             else if (step === 27) { log("delete copies", fa.stateForTest()); cap("delete-copies") }
             else if (step === 28) fa.closeAllForTest() // the dialog's own Delete is the user's; delete directly:
-            else if (step === 29) { ["ost-share-test Copy.txt", "ost-open-test Copy.docx"].forEach(n => oneDrive.deleteForTest(n)) }
-            else if (step === 32) { log("copies gone", ["ost-share-test Copy.txt", "ost-open-test Copy.docx"].map(n => !find(n))); oneDrive.selectForTest(two); fa.actMany(oneDrive.selection, "Move to") }
+            else if (step === 29) { ["ost-share-test Copy.txt", "ost-open-test Copy.docx"].forEach(n => needOneDrive().deleteForTest(n)) }
+            else if (step === 32) { log("copies gone", ["ost-share-test Copy.txt", "ost-open-test Copy.docx"].map(n => !find(n))); needOneDrive().selectForTest(two); fa.actMany(needOneDrive().selection, "Move to") }
             else if (step === 34) log("into", fa.pickerIntoForTest("Attachments"))
             else if (step === 36) fa.pickerDoneForTest()
             else if (step === 37) { log("moving", fa.stateForTest()); cap("moving") }
-            else if (step === 42) { log("moved", fa.stateForTest()); log("gone", two.map(n => !find(n))); const a = find("Attachments"); if (a) oneDrive.openFolder(a.name, a.drive_id, a.id) }
-            else if (step === 43) { log("in Attachments", oneDrive.rowsForTest()); log("pick", oneDrive.selectForTest(two)); fa.actMany(oneDrive.selection, "Move to") }
+            else if (step === 42) { log("moved", fa.stateForTest()); log("gone", two.map(n => !find(n))); const a = find("Attachments"); if (a) needOneDrive().openFolder(a.name, a.drive_id, a.id) }
+            else if (step === 43) { log("in Attachments", needOneDrive().rowsForTest()); log("pick", needOneDrive().selectForTest(two)); fa.actMany(needOneDrive().selection, "Move to") }
             else if (step === 45) fa.pickerDoneForTest()
-            else if (step === 50) { log("moved back", fa.stateForTest()); oneDrive.open("myfiles") }
-            else if (step === 53) { log("back", two.map(n => !!find(n))); log("rows after", oneDrive.rowsForTest()); Qt.quit() }
+            else if (step === 50) { log("moved back", fa.stateForTest()); needOneDrive().open("myfiles") }
+            else if (step === 53) { log("back", two.map(n => !!find(n))); log("rows after", needOneDrive().rowsForTest()); Qt.quit() }
             step++
         }
     },
@@ -10751,8 +10796,8 @@ QtObject {
         property int wait: 0
         onTriggered: {
             const shots = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=/tmp").slice(8)
-            const d = oneDrive.driveData
-            if (step === 0) { rail.current = "onedrive"; oneDrive.open("recent") }
+            const d = needOneDrive().driveData
+            if (step === 0) { rail.current = "onedrive"; needOneDrive().open("recent") }
             else if (step === 1 && (d.view !== "recent" || !d.items && !d.error) && ++wait < 60) return
             else if (step === 1) {
                 console.warn("HOME error", d.error || "")
@@ -10764,10 +10809,10 @@ QtObject {
                 window.contentItem.grabToImage(r => r.saveToFile(shots + "/onedrive-home.png"))
             }
             // The Recent pills and the filter box (Loop files, then a name).
-            else if (step === 2) { oneDrive.pills = ["Fluid"]; console.warn("HOME pill Loop", oneDrive.shown.map(i => i.title || i.name).join(" ; ")) }
-            else if (step === 3) { window.contentItem.grabToImage(r => r.saveToFile(shots + "/onedrive-home-loop.png")); oneDrive.pills = [] ; oneDrive.nameFilter = "OST Test 3" }
-            else if (step === 4) { console.warn("HOME filter", oneDrive.shown.map(i => i.title || i.name).join(" ; ")); window.contentItem.grabToImage(r => r.saveToFile(shots + "/onedrive-home-filter.png")) }
-            else if (step === 5) { oneDrive.nameFilter = ""; Qt.quit() }
+            else if (step === 2) { needOneDrive().pills = ["Fluid"]; console.warn("HOME pill Loop", needOneDrive().shown.map(i => i.title || i.name).join(" ; ")) }
+            else if (step === 3) { window.contentItem.grabToImage(r => r.saveToFile(shots + "/onedrive-home-loop.png")); needOneDrive().pills = [] ; needOneDrive().nameFilter = "OST Test 3" }
+            else if (step === 4) { console.warn("HOME filter", needOneDrive().shown.map(i => i.title || i.name).join(" ; ")); window.contentItem.grabToImage(r => r.saveToFile(shots + "/onedrive-home-filter.png")) }
+            else if (step === 5) { needOneDrive().nameFilter = ""; Qt.quit() }
             step++
         }
     },
@@ -10786,44 +10831,44 @@ QtObject {
         onTriggered: {
             const shots = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=/tmp").slice(8)
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(shots + "/columns-" + tag + ".png"))
-            const d = oneDrive.driveData
-            const names = () => oneDrive.shown.map(i => (i.title || i.name) + " · " + (i.modified_by || "")).join(" ; ")
-            const sortAs = (f, asc, tag) => { oneDrive.sharedSortField = f; oneDrive.sharedSortAsc = asc; console.warn("COLUMNS", tag, names()) }
-            if (step === 0) { rail.current = "onedrive"; oneDrive.open("shared") }
+            const d = needOneDrive().driveData
+            const names = () => needOneDrive().shown.map(i => (i.title || i.name) + " · " + (i.modified_by || "")).join(" ; ")
+            const sortAs = (f, asc, tag) => { needOneDrive().sharedSortField = f; needOneDrive().sharedSortAsc = asc; console.warn("COLUMNS", tag, names()) }
+            if (step === 0) { rail.current = "onedrive"; needOneDrive().open("shared") }
             else if (step === 1 && !(d.view === "shared" && (d.items || d.error)) && ++wait < 60) return
             else if (step === 1) { wait = 0; console.warn("COLUMNS default", names()); cap("shared") }
-            else if (step === 2) oneDrive.sharedMenuRequested(0)
+            else if (step === 2) needOneDrive().sharedMenuRequested(0)
             else if (step === 3) cap("menu-name")
-            else if (step === 4) oneDrive.sharedMenuRequested(1)
+            else if (step === 4) needOneDrive().sharedMenuRequested(1)
             else if (step === 5) cap("menu-date")
-            else if (step === 6) oneDrive.sharedMenuRequested(2)
+            else if (step === 6) needOneDrive().sharedMenuRequested(2)
             else if (step === 7) cap("menu-by")
-            else if (step === 8) { oneDrive.sharedMenuRequested(-1); sortAs("name", true, "name-az") }
+            else if (step === 8) { needOneDrive().sharedMenuRequested(-1); sortAs("name", true, "name-az") }
             else if (step === 9) { cap("name-az"); sortAs("name", false, "name-za") }
             else if (step === 10) sortAs("by", true, "by-az")
             else if (step === 11) { cap("by-az"); sortAs("shared", true, "date-old") }
             else if (step === 12) sortAs("shared", false, "date-new")
-            else if (step === 13) oneDrive.open("recent")
+            else if (step === 13) needOneDrive().open("recent")
             else if (step === 14 && !(d.view === "recent" && (d.items || d.error)) && ++wait < 60) return
             else if (step === 14) { wait = 0; cap("home-top") }
-            else if (step === 15) console.warn("COLUMNS home scroll", JSON.stringify(oneDrive.homeScrollForTest(400)))
+            else if (step === 15) console.warn("COLUMNS home scroll", JSON.stringify(needOneDrive().homeScrollForTest(400)))
             else if (step === 16) cap("home-scrolled")
             else if (step === 17) {
-                console.warn("COLUMNS home end", JSON.stringify(oneDrive.homeScrollForTest(100000)))
+                console.warn("COLUMNS home end", JSON.stringify(needOneDrive().homeScrollForTest(100000)))
                 if (!Qt.application.arguments.includes("--summarize")) { Qt.quit(); return }
             }
             else if (step === 18) {
                 cap("home-end")
-                oneDrive.homeScrollForTest(0)
+                needOneDrive().homeScrollForTest(0)
                 const c = (d.for_you || []).find(x => x.summarize)
                 console.warn("COLUMNS summarize", c ? c.title : "none")
                 if (!c) { Qt.quit(); return }
-                oneDrive.summarize(c, "Summarize \"" + c.file_name + "\"")
+                needOneDrive().summarize(c, "Summarize \"" + c.file_name + "\"")
             }
-            else if (step === 19 && oneDrive.copilotForTest().state !== "asked" && oneDrive.copilotForTest().state !== "failed" && ++wait < 30) return
-            else if (step === 19) { wait = 0; console.warn("COLUMNS copilot", JSON.stringify(oneDrive.copilotForTest())); cap("copilot-asked") }
+            else if (step === 19 && needOneDrive().copilotForTest().state !== "asked" && needOneDrive().copilotForTest().state !== "failed" && ++wait < 30) return
+            else if (step === 19) { wait = 0; console.warn("COLUMNS copilot", JSON.stringify(needOneDrive().copilotForTest())); cap("copilot-asked") }
             else if (step === 20 && ++wait < 20) return
-            else if (step === 20) { console.warn("COLUMNS copilot later", JSON.stringify(oneDrive.copilotForTest())); cap("copilot-answer") }
+            else if (step === 20) { console.warn("COLUMNS copilot later", JSON.stringify(needOneDrive().copilotForTest())); cap("copilot-answer") }
             else if (step === 21) Qt.quit()
             step++
         }
@@ -10846,13 +10891,13 @@ QtObject {
             const shots = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=/tmp").slice(8)
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(shots + "/ka-" + tag + ".png"))
             const q = Qt.application.arguments.find(a => a.startsWith("--ka-test=")).slice(10).replace(/~/g, " ")
-            const st = () => oneDrive.copilotForTest()
-            if (step === 0) { rail.current = "onedrive"; oneDrive.open("myfiles") }
-            else if (step === 1) oneDrive.askQuestionForTest()
+            const st = () => needOneDrive().copilotForTest()
+            if (step === 0) { rail.current = "onedrive"; needOneDrive().open("myfiles") }
+            else if (step === 1) needOneDrive().askQuestionForTest()
             else if (step === 2 && st().state !== "asked" && st().state !== "failed" && ++wait < 45) return
             else if (step === 2) { wait = 0; console.warn("KATEST asked", JSON.stringify(st())); cap("asked") }
             else if (step === 3 && ++wait < 5) return
-            else if (step === 3) { wait = 0; oneDrive.copilotSendForTest({ command: "setPrompt", prompt: q, autoSubmit: true }); console.warn("KATEST prompt", q) }
+            else if (step === 3) { wait = 0; needOneDrive().copilotSendForTest({ command: "setPrompt", prompt: q, autoSubmit: true }); console.warn("KATEST prompt", q) }
             else if (step === 4 && (st().kaPlans === 0 || st().kaRunning > 0) && ++wait < 120) return
             else if (step === 4) { wait = 0; console.warn("KATEST plans", JSON.stringify(st())) }
             else if (step === 5 && ++wait < 15) return
@@ -10875,11 +10920,11 @@ QtObject {
         onTriggered: {
             const shots = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=/tmp").slice(8)
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(shots + "/shared-" + tag + ".png"))
-            const d = oneDrive.driveData
+            const d = needOneDrive().driveData
             const row = i => [i.title || i.name, i.location, i.modified_text, i.modified_by, i.activity ? (i.activity.kind + ":" + i.activity.text + " · " + i.activity.time) : "", i.drive_id ? "graph" : "no-graph"].join(" | ")
             const loaded = v => d.view === v && (d.items || d.people || d.error)
             const p = conversation.cloudPickerForTest()
-            if (step === 0) { rail.current = "onedrive"; oneDrive.open("shared") }
+            if (step === 0) { rail.current = "onedrive"; needOneDrive().open("shared") }
             else if (step === 1 && !loaded("shared") && ++wait < 60) return
             else if (step === 1) {
                 wait = 0
@@ -10891,9 +10936,9 @@ QtObject {
             // grabToImage is asynchronous.)
             // The pills (TASK-0320): Videos from More, then By you.
             else if (step === 2 && !Qt.application.arguments.includes("--shared-tabs")) { step = 30; return }
-            else if (step === 2) { oneDrive.pills = ["Video"]; console.warn("SHARED pill Videos", oneDrive.shown.map(i => i.title || i.name).join(" ; ")) }
-            else if (step === 3) { cap("videos"); oneDrive.pills = [] }
-            else if (step === 4) oneDrive.showSharedTab("by")
+            else if (step === 2) { needOneDrive().pills = ["Video"]; console.warn("SHARED pill Videos", needOneDrive().shown.map(i => i.title || i.name).join(" ; ")) }
+            else if (step === 3) { cap("videos"); needOneDrive().pills = [] }
+            else if (step === 4) needOneDrive().showSharedTab("by")
             else if (step === 5 && !loaded("shared_by_you") && ++wait < 90) return
             else if (step === 5) {
                 wait = 0
@@ -10902,7 +10947,7 @@ QtObject {
                 cap("byyou")
             }
             else if (step === 6) { step = 30; return }
-            else if (step === 30) oneDrive.open("people")
+            else if (step === 30) needOneDrive().open("people")
             else if (step === 31 && !loaded("people") && ++wait < 60) return
             else if (step === 31) {
                 wait = 0
@@ -10913,7 +10958,7 @@ QtObject {
                 }
                 cap("people")
             }
-            else if (step === 32) { if ((d.people || []).length) { oneDrive.personId = d.people[0].id; oneDrive.person = d.people[0].name } }
+            else if (step === 32) { if ((d.people || []).length) { needOneDrive().personId = d.people[0].id; needOneDrive().person = d.people[0].name } }
             else if (step === 33) cap("person")
             else if (step === 34) { p.entry = "home"; p.open() }
             else if (step === 36) p.openForTest("shared")
@@ -10942,44 +10987,44 @@ QtObject {
         property int step: 0
         onTriggered: {
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
-            const d = oneDrive.driveData
+            const d = needOneDrive().driveData
             if (step === 0) rail.current = "onedrive"
-            else if (step === 1) { console.warn("DRIVE home", (d.items || []).length, d.error || ""); cap("home"); oneDrive.open("myfiles") }
-            else if (step === 2) { console.warn("DRIVE myfiles", (d.items || []).map(i => i.name).join(", "), d.error || ""); cap("myfiles"); oneDrive.newFolderForTest("OST drive test") }
+            else if (step === 1) { console.warn("DRIVE home", (d.items || []).length, d.error || ""); cap("home"); needOneDrive().open("myfiles") }
+            else if (step === 2) { console.warn("DRIVE myfiles", (d.items || []).map(i => i.name).join(", "), d.error || ""); cap("myfiles"); needOneDrive().newFolderForTest("OST drive test") }
             else if (step === 4) { console.warn("DRIVE folder made", (d.items || []).some(i => i.name === "OST drive test")); cap("folder") }
-            else if (step === 5) console.warn("DRIVE folder deleted request", oneDrive.deleteForTest("OST drive test"))
+            else if (step === 5) console.warn("DRIVE folder deleted request", needOneDrive().deleteForTest("OST drive test"))
             else if (step === 7) {
                 console.warn("DRIVE folder gone", !(d.items || []).some(i => i.name === "OST drive test"))
-                const f = (d.items || []).find(i => i.is_folder); if (f) oneDrive.openFolder(f.name, f.drive_id, f.id)
+                const f = (d.items || []).find(i => i.is_folder); if (f) needOneDrive().openFolder(f.name, f.drive_id, f.id)
             }
-            else if (step === 8) { console.warn("DRIVE inside", (d.items || []).map(i => i.name).join(", ")); cap("inside"); oneDrive.open("shared") }
-            else if (step === 9) { console.warn("DRIVE shared", (d.items || []).length, d.error || ""); cap("shared"); oneDrive.open("libraries") }
-            else if (step === 14) { oneDrive.open("recycle") }
-            else if (step === 15) { console.warn("DRIVE recycle", d.deleted ? d.deleted.length : -1, d.error || ""); cap("recycle"); console.warn("DRIVE restore one test folder", oneDrive.restoreTestFolders()) }
-            else if (step === 17) { oneDrive.open("myfiles") }
+            else if (step === 8) { console.warn("DRIVE inside", (d.items || []).map(i => i.name).join(", ")); cap("inside"); needOneDrive().open("shared") }
+            else if (step === 9) { console.warn("DRIVE shared", (d.items || []).length, d.error || ""); cap("shared"); needOneDrive().open("libraries") }
+            else if (step === 14) { needOneDrive().open("recycle") }
+            else if (step === 15) { console.warn("DRIVE recycle", d.deleted ? d.deleted.length : -1, d.error || ""); cap("recycle"); console.warn("DRIVE restore one test folder", needOneDrive().restoreTestFolders()) }
+            else if (step === 17) { needOneDrive().open("myfiles") }
             else if (step === 18) {
                 console.warn("DRIVE restored into My files", (d.items || []).some(i => i.name === "OST drive test"))
-                const f = (d.items || []).find(i => i.name === "Microsoft Teams Chat Files"); if (f) oneDrive.openFolder(f.name, f.drive_id, f.id)
+                const f = (d.items || []).find(i => i.name === "Microsoft Teams Chat Files"); if (f) needOneDrive().openFolder(f.name, f.drive_id, f.id)
             }
-            else if (step === 19) { const f = (d.items || []).find(i => !i.is_folder); window.favName = f ? f.name : ""; if (f) oneDrive.favorite(f.drive_id, f.id, true) }
-            else if (step === 20) { oneDrive.open("favorites") }
+            else if (step === 19) { const f = (d.items || []).find(i => !i.is_folder); window.favName = f ? f.name : ""; if (f) needOneDrive().favorite(f.drive_id, f.id, true) }
+            else if (step === 20) { needOneDrive().open("favorites") }
             else if (step === 21) {
                 const f = (d.items || []).find(i => i.name === window.favName)
                 console.warn("DRIVE favorite shown", !!f, d.error || ""); cap("favorites")
-                if (f) oneDrive.favorite(f.drive_id, f.id, false)
+                if (f) needOneDrive().favorite(f.drive_id, f.id, false)
             }
-            else if (step === 23) { oneDrive.open("myfiles") }
-            else if (step === 24) { const n = oneDrive.deleteForTest("OST drive test"); console.warn("DRIVE delete restored folder", n) }
-            else if (step === 26) { oneDrive.open("recycle") }
-            else if (step === 27) { console.warn("DRIVE purge test folders", oneDrive.purgeTestFolders()) }
-            else if (step === 29) { oneDrive.open("recycle") }
-            else if (step === 30) { console.warn("DRIVE test folders left in recycle bin", (d.deleted || []).filter(x => x.name === "OST drive test").length, d.error || ""); oneDrive.open("media") }
-            else if (step === 31) { console.warn("DRIVE media", (d.items || []).length, d.error || ""); oneDrive.open("people") }
-            else if (step === 32) { console.warn("DRIVE people", (d.people || []).map(p => p.name + ":" + p.items.length).join(", "), d.error || ""); cap("people"); oneDrive.open("meetings") }
+            else if (step === 23) { needOneDrive().open("myfiles") }
+            else if (step === 24) { const n = needOneDrive().deleteForTest("OST drive test"); console.warn("DRIVE delete restored folder", n) }
+            else if (step === 26) { needOneDrive().open("recycle") }
+            else if (step === 27) { console.warn("DRIVE purge test folders", needOneDrive().purgeTestFolders()) }
+            else if (step === 29) { needOneDrive().open("recycle") }
+            else if (step === 30) { console.warn("DRIVE test folders left in recycle bin", (d.deleted || []).filter(x => x.name === "OST drive test").length, d.error || ""); needOneDrive().open("media") }
+            else if (step === 31) { console.warn("DRIVE media", (d.items || []).length, d.error || ""); needOneDrive().open("people") }
+            else if (step === 32) { console.warn("DRIVE people", (d.people || []).map(p => p.name + ":" + p.items.length).join(", "), d.error || ""); cap("people"); needOneDrive().open("meetings") }
             else if (step === 33) { console.warn("DRIVE meetings", (d.items || []).length, d.error || ""); Qt.quit() }
             else if (step === 11) {
                 console.warn("DRIVE libraries", (d.libraries || []).map(l => l.site + "/" + l.name).join(", "), d.error || ""); cap("libraries")
-                const l = (d.libraries || []).find(l => l.site === "OST Test Team"); if (l) { oneDrive.trail = []; oneDrive.openFolder(l.site + " · " + l.name, l.drive_id, "") }
+                const l = (d.libraries || []).find(l => l.site === "OST Test Team"); if (l) { needOneDrive().trail = []; needOneDrive().openFolder(l.site + " · " + l.name, l.drive_id, "") }
             }
             else if (step === 13) { console.warn("DRIVE library", (d.items || []).map(i => i.name).join(", "), d.error || ""); cap("library") }
             step++
@@ -11061,12 +11106,12 @@ QtObject {
                 v.view = "all"
                 const cardArg = Qt.application.arguments.find(a => a.startsWith("--tfl-card="))
                 const c = v.shown[0]
-                if (cardArg) profileCard.show(cardArg.slice(11)); else if (c) profileCard.show(c.mri)
+                if (cardArg) needProfileCard().show(cardArg.slice(11)); else if (c) needProfileCard().show(c.mri)
             }
             else if (step === 6 && JSON.parse(backend.profileCardJson || "{}").loading && ++wait < 20) return
             else if (step === 6) { wait = 0; console.warn("TFLPEOPLE card", backend.profileCardJson); cap("card") }
-            else if (step === 7) { profileCard.tab = "contact"; cap("card-contact") }
-            else if (step === 8) { profileCard.close(); backend.peopleInviteLink() }
+            else if (step === 7) { needProfileCard().tab = "contact"; cap("card-contact") }
+            else if (step === 8) { needProfileCard().close(); backend.peopleInviteLink() }
             else if (step === 9) { console.warn("TFLPEOPLE toast", backend.toastJson); cap("invite") }
             else if (step === 10) {
                 rail.current = "chat"
@@ -11138,15 +11183,15 @@ QtObject {
             case 11: if (pic().opened && !pic().error && ++wait < 15) return; wait = 0; log("removed", pic().stateForTest()); if (pic().error) pic().close(); break
             case 12: if (++wait < 4) return; wait = 0; cap("after-remove"); step = 20; return
             // A Teams free person's card: More options, Report a concern.
-            case 21: { const c = arg("--tfl-card") || ((v.shown.find(x => !x.offNetwork && x.mri.indexOf("8:live:") === 0) || {}).mri || ""); log("card", c); if (!c) { step = 30; return } profileCard.show(c); break }
-            case 22: if (card().loading && ++wait < 20) return; wait = 0; log("card-json", card()); log("card-more", profileCard.moreItemsForTest()); cap("card"); profileCard.reportDialogForTest().show(profileCard.mri); break
-            case 23: log("report", profileCard.reportDialogForTest().stateForTest()); cap("report"); profileCard.reportDialogForTest().pickForTest(6); break
-            case 24: log("report-picked", profileCard.reportDialogForTest().stateForTest()); cap("report-picked"); profileCard.reportDialogForTest().close(); break
-            case 25: log("report-cancelled", profileCard.reportDialogForTest().stateForTest()); profileCard.close(); step = 30; return
+            case 21: { const c = arg("--tfl-card") || ((v.shown.find(x => !x.offNetwork && x.mri.indexOf("8:live:") === 0) || {}).mri || ""); log("card", c); if (!c) { step = 30; return } needProfileCard().show(c); break }
+            case 22: if (card().loading && ++wait < 20) return; wait = 0; log("card-json", card()); log("card-more", needProfileCard().moreItemsForTest()); cap("card"); needProfileCard().reportDialogForTest().show(needProfileCard().mri); break
+            case 23: log("report", needProfileCard().reportDialogForTest().stateForTest()); cap("report"); needProfileCard().reportDialogForTest().pickForTest(6); break
+            case 24: log("report-picked", needProfileCard().reportDialogForTest().stateForTest()); cap("report-picked"); needProfileCard().reportDialogForTest().close(); break
+            case 25: log("report-cancelled", needProfileCard().reportDialogForTest().stateForTest()); needProfileCard().close(); step = 30; return
             // A work user's card.
-            case 31: { const w = arg("--tfl-work-card"); if (!w) { step = 40; return } profileCard.show(w); break }
-            case 32: if (card().loading && ++wait < 20) return; wait = 0; log("work-card", card()); log("work-card-view", { availability: profileCard.availability, workUser: profileCard.workUser, unknown: profileCard.presenceUnknown, more: profileCard.moreItemsForTest() }); cap("work-card"); break
-            case 33: profileCard.close(); step = 40; return
+            case 31: { const w = arg("--tfl-work-card"); if (!w) { step = 40; return } needProfileCard().show(w); break }
+            case 32: if (card().loading && ++wait < 20) return; wait = 0; log("work-card", card()); log("work-card-view", { availability: needProfileCard().availability, workUser: needProfileCard().workUser, unknown: needProfileCard().presenceUnknown, more: needProfileCard().moreItemsForTest() }); cap("work-card"); break
+            case 33: needProfileCard().close(); step = 40; return
             // Settings ▸ People ▸ Synced contacts.
             case 41: rail.current = "settings"; needSettings().pageForTest("people"); break
             case 42: cap("people-settings"); needSettings().subPage = "tflSync"; break
@@ -11304,17 +11349,17 @@ QtObject {
             else if (step === 5 && Qt.application.arguments.indexOf("--channel-files-unshortcut") >= 0) { step = 8; return }
             else if (step === 5 && Qt.application.arguments.indexOf("--channel-files-shortcut") >= 0) { backend.statusText = ""; cf.addShortcut("myfiles") }
             else if (step === 7 && Qt.application.arguments.indexOf("--channel-files-shortcut") >= 0) { console.warn("CF shortcut", JSON.stringify(backend.statusText)); cap("shortcut") }
-            else if (step === 8 && (Qt.application.arguments.indexOf("--channel-files-shortcut") >= 0 || Qt.application.arguments.indexOf("--channel-files-unshortcut") >= 0)) { rail.current = "onedrive"; oneDrive.open("myfiles") }
+            else if (step === 8 && (Qt.application.arguments.indexOf("--channel-files-shortcut") >= 0 || Qt.application.arguments.indexOf("--channel-files-unshortcut") >= 0)) { rail.current = "onedrive"; needOneDrive().open("myfiles") }
             else if (step === 10 && Qt.application.arguments.indexOf("--channel-files-shortcut") >= 0) {
-                console.warn("CF myfiles", JSON.stringify(oneDrive.items.filter(i => i.remote_id).map(i => [i.name, i.sharing, i.child_count])))
+                console.warn("CF myfiles", JSON.stringify(needOneDrive().items.filter(i => i.remote_id).map(i => [i.name, i.sharing, i.child_count])))
                 cap("myfiles")
             }
             else if (step === 10 && Qt.application.arguments.indexOf("--channel-files-unshortcut") >= 0) {
-                const mine = oneDrive.items.filter(i => i.remote_id && i.name.indexOf("OST Test Team - ") === 0)
+                const mine = needOneDrive().items.filter(i => i.remote_id && i.name.indexOf("OST Test Team - ") === 0)
                 console.warn("CF removing", JSON.stringify(mine.map(i => i.name)))
-                for (const i of mine) oneDrive.deleteForTest(i.name)
+                for (const i of mine) needOneDrive().deleteForTest(i.name)
             }
-            else if (step === 14 && Qt.application.arguments.indexOf("--channel-files-unshortcut") >= 0) { console.warn("CF left", JSON.stringify(oneDrive.items.filter(i => i.remote_id).map(i => i.name))); Qt.quit() }
+            else if (step === 14 && Qt.application.arguments.indexOf("--channel-files-unshortcut") >= 0) { console.warn("CF left", JSON.stringify(needOneDrive().items.filter(i => i.remote_id).map(i => i.name))); Qt.quit() }
             else if (step === 11 && Qt.application.arguments.indexOf("--channel-files-shortcut") >= 0) Qt.quit()
             else if (step === 5) cf.newFolderForTest("OST channel test")
             else if (step === 6) { console.warn("CF made", cf.items.some(i => i.name === "OST channel test")); cap("made"); cf.deleteForTest("OST channel test") }
@@ -11550,13 +11595,13 @@ QtObject {
         onTriggered: {
             if (round > 0) {
                 const want = people[(round - 1) % 2 === 0 ? 1 : 0]
-                console.warn("PROFILERACE", round, "want", want, "for", profileCard.card.for || "", "loading", !!profileCard.card.loading,
-                             "name", profileCard.card.displayName || "", "mri", profileCard.mri, profileCard.mri === want || profileCard.mri === Mri.work(want) ? "OK" : "WRONG")
+                console.warn("PROFILERACE", round, "want", want, "for", needProfileCard().card.for || "", "loading", !!needProfileCard().card.loading,
+                             "name", needProfileCard().card.displayName || "", "mri", needProfileCard().mri, needProfileCard().mri === want || needProfileCard().mri === Mri.work(want) ? "OK" : "WRONG")
             }
-            if (round === 6) { profileCard.close(); if (Qt.application.arguments.indexOf("--profile-race-stay") < 0) Qt.quit(); running = false; return }
+            if (round === 6) { needProfileCard().close(); if (Qt.application.arguments.indexOf("--profile-race-stay") < 0) Qt.quit(); running = false; return }
             const first = people[round % 2], second = people[(round + 1) % 2]
-            profileCard.show(first)
-            profileCard.show(second)
+            needProfileCard().show(first)
+            needProfileCard().show(second)
             round++
         }
     },
@@ -11572,17 +11617,17 @@ QtObject {
         property int step: 0
         function shot(n) { window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-profile-org-" + n + ".png"))) }
         function log(tag) {
-            const o = profileCard.card.org
-            console.warn("PROFILEORG", tag, profileCard.card.displayName, o ? JSON.stringify({ managers: (o.managers || []).map(m => m.name), focus: o.focus.name + " " + o.focus.reports + "/" + o.focus.directs,
-                directs: (o.directs || []).map(m => m.name + (m.jobTitle ? " (" + m.jobTitle + ")" : "")), worksWith: (o.worksWith || []).map(m => m.name) }) : "no org " + (profileCard.card.error || ""))
+            const o = needProfileCard().card.org
+            console.warn("PROFILEORG", tag, needProfileCard().card.displayName, o ? JSON.stringify({ managers: (o.managers || []).map(m => m.name), focus: o.focus.name + " " + o.focus.reports + "/" + o.focus.directs,
+                directs: (o.directs || []).map(m => m.name + (m.jobTitle ? " (" + m.jobTitle + ")" : "")), worksWith: (o.worksWith || []).map(m => m.name) }) : "no org " + (needProfileCard().card.error || ""))
         }
         onTriggered: {
-            if (step === 0) profileCard.show(who)
-            else if (step === 2) { profileCard.tab = "organization" }
+            if (step === 0) needProfileCard().show(who)
+            else if (step === 2) { needProfileCard().tab = "organization" }
             else if (step === 3) { log("first"); shot(1) }
-            else if (step === 4) { const o = profileCard.card.org; const next = o ? ((o.managers || [])[0] || (o.directs || [])[0]) : null; if (next) profileCard.visit(next.mri) }
-            else if (step === 6) { log("visited"); shot(2); console.warn("PROFILEORG nav", profileCard.historyAt, profileCard.history.length) }
-            else if (step === 7) { profileCard.stepTo(profileCard.historyAt - 1) }
+            else if (step === 4) { const o = needProfileCard().card.org; const next = o ? ((o.managers || [])[0] || (o.directs || [])[0]) : null; if (next) needProfileCard().visit(next.mri) }
+            else if (step === 6) { log("visited"); shot(2); console.warn("PROFILEORG nav", needProfileCard().historyAt, needProfileCard().history.length) }
+            else if (step === 7) { needProfileCard().stepTo(needProfileCard().historyAt - 1) }
             else if (step === 9) { log("back") }
             else if (step === 10) { if (Qt.application.arguments.indexOf("--profile-org-stay") < 0) Qt.quit() }
             step++
@@ -11835,10 +11880,10 @@ QtObject {
         function wv() { return w ? w.oneDriveForTest() : null }
         function ready(v) { return v && !backend.driveBusy && v.driveData && v.driveData.view === (v.asked ? v.asked.view : "") }
         onTriggered: {
-            if (step === 0) { window.width = 946; window.height = 593; rail.current = "onedrive"; oneDrive.open("recent") }
-            else if (step === 2) { if (!ready(oneDrive)) return; log("main 946", oneDrive.homeLayoutForTest()); cap("main-946") }
+            if (step === 0) { window.width = 946; window.height = 593; rail.current = "onedrive"; needOneDrive().open("recent") }
+            else if (step === 2) { if (!ready(oneDrive)) return; log("main 946", needOneDrive().homeLayoutForTest()); cap("main-946") }
             else if (step === 3) { window.width = 1280; window.height = 680 }
-            else if (step === 4) { log("main 1280", oneDrive.homeLayoutForTest()); cap("main-1280") }
+            else if (step === 4) { log("main 1280", needOneDrive().homeLayoutForTest()); cap("main-1280") }
             else if (step === 5) {
                 const e = rail.barEntries.find(x => x.key === "onedrive")
                 log("rail menu", e ? rail.flatMenu(rail.menuFor(e, true)).map(x => x.separator ? "|" : x.label) : "no OneDrive on the bar")
@@ -11856,38 +11901,38 @@ QtObject {
             else if (step === 14) { log("window 700 Word", wv().homeLayoutForTest()); cap("window-700-word", w) }
             else if (step === 15) { wv().pills = []; w.width = 1300 }
             else if (step === 16) { log("window 1300", wv().homeLayoutForTest()); cap("window-1300", w) }
-            else if (step === 17) { w.width = 946; oneDrive.open("myfiles") }
-            else if (step === 18) { if (!ready(oneDrive)) return; log("apart", { main: oneDrive.driveData.view, window: wv().driveData.view, backend: JSON.parse(backend.driveJson || "{}").view, tokens: [oneDrive.placeToken, wv().placeToken], served: oneDrive.homeLayoutForTest().served }); wv().claim() }
-            else if (step === 20) { if (!ready(wv())) return; log("claimed", { main: oneDrive.driveData.view, window: wv().driveData.view, backend: JSON.parse(backend.driveJson || "{}").view, tokens: [oneDrive.placeToken, wv().placeToken], served: oneDrive.homeLayoutForTest().served }); cap("window-946-after", w) }
+            else if (step === 17) { w.width = 946; needOneDrive().open("myfiles") }
+            else if (step === 18) { if (!ready(oneDrive)) return; log("apart", { main: needOneDrive().driveData.view, window: wv().driveData.view, backend: JSON.parse(backend.driveJson || "{}").view, tokens: [needOneDrive().placeToken, wv().placeToken], served: needOneDrive().homeLayoutForTest().served }); wv().claim() }
+            else if (step === 20) { if (!ready(wv())) return; log("claimed", { main: needOneDrive().driveData.view, window: wv().driveData.view, backend: JSON.parse(backend.driveJson || "{}").view, tokens: [needOneDrive().placeToken, wv().placeToken], served: needOneDrive().homeLayoutForTest().served }); cap("window-946-after", w) }
             // The main window's My files filtered by its first editor; the
             // window takes the backend, then the main window takes it back
             // with its filter.
-            else if (step === 21) oneDrive.filterPaneForTest("Editor")
+            else if (step === 21) needOneDrive().filterPaneForTest("Editor")
             else if (step === 22) {
-                const p = oneDrive.filterPaneStateForTest()
+                const p = needOneDrive().filterPaneStateForTest()
                 if (!(p.served && p.served.values !== undefined) || !(p.rows || []).length) { if (++waits < 20) return; log("no editors", p) }
-                else { oneDrive.filterTickForTest(p.rows[0].value); oneDrive.filterApplyForTest() }
+                else { needOneDrive().filterTickForTest(p.rows[0].value); needOneDrive().filterApplyForTest() }
                 waits = 0
             }
-            else if (step === 23) { if (!ready(oneDrive) || !(oneDrive.driveData.filters || []).length) { if (++waits < 20) return }; waits = 0; log("main filtered", oneDrive.filtersForTest()); wv().claim() }
-            else if (step === 24) { if (!ready(wv())) return; log("window took it", { served: oneDrive.homeLayoutForTest().served, window: wv().placeToken }); w.hide(); oneDrive.claim() }
+            else if (step === 23) { if (!ready(oneDrive) || !(needOneDrive().driveData.filters || []).length) { if (++waits < 20) return }; waits = 0; log("main filtered", needOneDrive().filtersForTest()); wv().claim() }
+            else if (step === 24) { if (!ready(wv())) return; log("window took it", { served: needOneDrive().homeLayoutForTest().served, window: wv().placeToken }); w.hide(); needOneDrive().claim() }
             // (The window hidden, so it doesn't take the backend back as the
             // window in use.)
             // (The backend answers the place, then the place with its filters,
             // in either order; the view takes only the filtered one.)
-            else if (step === 25) { const b = JSON.parse(backend.driveJson || "{}"); if (b.view !== "folder" || backend.driveBusy) { if (++waits < 20) return }; waits = 0; log("main took it back", Object.assign({ served: oneDrive.homeLayoutForTest().served, main: oneDrive.placeToken, backendFilters: (JSON.parse(backend.driveJson || "{}").filters || []).length }, oneDrive.filtersForTest())); oneDrive.applyFilters([]) }
-            else if (step === 26) { if (!ready(oneDrive) || (oneDrive.driveData.filters || []).length) { if (++waits < 20) return }; waits = 0; log("cleared", oneDrive.filtersForTest()); w.show(); wv().open("myfiles") }
+            else if (step === 25) { const b = JSON.parse(backend.driveJson || "{}"); if (b.view !== "folder" || backend.driveBusy) { if (++waits < 20) return }; waits = 0; log("main took it back", Object.assign({ served: needOneDrive().homeLayoutForTest().served, main: needOneDrive().placeToken, backendFilters: (JSON.parse(backend.driveJson || "{}").filters || []).length }, needOneDrive().filtersForTest())); needOneDrive().applyFilters([]) }
+            else if (step === 26) { if (!ready(oneDrive) || (needOneDrive().driveData.filters || []).length) { if (++waits < 20) return }; waits = 0; log("cleared", needOneDrive().filtersForTest()); w.show(); wv().open("myfiles") }
             // Both in My files, the window filtered and the main window not:
             // the main window taking the backend back drops the window's
             // filter.
             else if (step === 27) { if (!ready(wv())) return; wv().applyFilters([{ field: "Editor", values: ["@Me"], labels: ["@Me"] }]) }
-            else if (step === 28) { if (!ready(wv()) || !(wv().driveData.filters || []).length) { if (++waits < 20) return }; waits = 0; log("window filtered", wv().filtersForTest()); w.hide(); oneDrive.claim() }
-            else if (step === 29) { const b = JSON.parse(backend.driveJson || "{}"); if (backend.driveBusy || (b.filters || []).length) { if (++waits < 20) return }; waits = 0; log("main unfiltered", Object.assign({ served: oneDrive.homeLayoutForTest().served, backendFilters: (b.filters || []).length }, oneDrive.filtersForTest())) }
+            else if (step === 28) { if (!ready(wv()) || !(wv().driveData.filters || []).length) { if (++waits < 20) return }; waits = 0; log("window filtered", wv().filtersForTest()); w.hide(); needOneDrive().claim() }
+            else if (step === 29) { const b = JSON.parse(backend.driveJson || "{}"); if (backend.driveBusy || (b.filters || []).length) { if (++waits < 20) return }; waits = 0; log("main unfiltered", Object.assign({ served: needOneDrive().homeLayoutForTest().served, backendFilters: (b.filters || []).length }, needOneDrive().filtersForTest())) }
             // Filter by panes in both: the main window's (My files) keeps
             // its options while the window's (a subfolder) loads its own.
-            else if (step === 30) oneDrive.filterPaneForTest("Editor")
+            else if (step === 30) needOneDrive().filterPaneForTest("Editor")
             else if (step === 31) {
-                const p = oneDrive.filterPaneStateForTest()
+                const p = needOneDrive().filterPaneStateForTest()
                 if (!(p.served && p.served.values !== undefined)) { if (++waits < 20) return }
                 waits = 0; mainOptions = JSON.stringify(p.served.values || []); log("main pane", p.served)
                 const f = (wv().driveData.items || []).find(i => i.is_folder)
@@ -11898,13 +11943,73 @@ QtObject {
                 const p = wv().filterPaneStateForTest()
                 if (!(p.served && p.served.values !== undefined)) { if (++waits < 20) return }
                 waits = 0
-                const m = oneDrive.filterPaneStateForTest()
+                const m = needOneDrive().filterPaneStateForTest()
                 log("panes apart", { window: p.served, mainKept: JSON.stringify(m.served.values || []) === mainOptions, mainOpen: m.open })
             }
-            else if (step === 34) { w.close(); oneDrive.closeFilterPaneForTest(); rail.openFlyout() }
+            else if (step === 34) { w.close(); needOneDrive().closeFilterPaneForTest(); rail.openFlyout() }
             else if (step === 35) { log("flyout", rail.flyoutRowsForTest()); cap("flyout") }
-            else if (step === 36) { rail.closeMenusForTest(); oneDrive.open("recent"); if (Qt.application.arguments.indexOf("--onedrive-narrow-stay") < 0) Qt.quit() }
+            else if (step === 36) { rail.closeMenusForTest(); needOneDrive().open("recent"); if (Qt.application.arguments.indexOf("--onedrive-narrow-stay") < 0) Qt.quit() }
             step++
+        }
+    },
+
+    // --app-caching-test[=<list>]: Teams' app caching for the app bar's
+    // hosted apps (TASK-0557), one after another: open the app and wait for
+    // its page (appInitialization success or appLoaded, up to 40 s), go to
+    // Chat, after 6 s note whether its page is kept, then open it again and
+    // time how long until its page answers (a kept page: success after
+    // Teams' load event; an unloaded one: a fresh page). APPCACHE lines:
+    // {app, cacheable, keptState, kept, reopenMs, fresh}; with
+    // --shots=<dir> a picture of each reopened app (appcache-<app>.png).
+    // Default list planner,onenote,shifts,clipchamp,whiteboard; quits
+    // unless --app-caching-stay.
+    Timer {
+        running: Qt.application.arguments.some(a => a.startsWith("--app-caching-test")) && backend.signedIn && chatList.chats.length > 1
+        interval: 250; repeat: true
+        property var items: ((Qt.application.arguments.find(a => a.startsWith("--app-caching-test=")) || "").slice(19) || "planner,onenote,shifts,clipchamp,whiteboard").split(",")
+        property int idx: 0
+        property string phase: "open"
+        property double at: 0
+        property int seen: 0
+        property var prev: null
+        property var row: ({})
+        onTriggered: {
+            if (idx >= items.length) return
+            const item = items[idx]
+            const v = window.hostedAppView(item)
+            const loaded = (evs, from) => evs.slice(from).some(e => e === "success" || e === "appLoaded")
+            const now = Date.now()
+            if (phase === "open") { rail.openApp(item); at = now; row = { app: item }; phase = "wait" }
+            else if (phase === "wait") {
+                if ((v && loaded(v.hostEvents, 0)) || now - at > 40000) {
+                    row.loadMs = now - at; row.cacheable = v ? v.hostCacheable : null
+                    rail.current = "chat"; at = now; phase = "hidden"
+                }
+            } else if (phase === "hidden") {
+                if (now - at > 6000) {
+                    row.kept = !!v; row.keptState = v ? v.hostCacheState : ""
+                    seen = v ? v.hostEvents.length : 0
+                    prev = v
+                    rail.openApp(item); at = now; phase = "reopen"
+                }
+            } else if (phase === "reopen") {
+                const w = window.hostedAppView(item)
+                const same = !!w && w === prev
+                const from = same ? seen : 0
+                // (A kept page shows at once; it may not answer load.)
+                if ((w && loaded(w.hostEvents, from)) || now - at > (same ? 5000 : 40000)) {
+                    row.reopenMs = now - at; row.answered = !!w && loaded(w.hostEvents, from); row.samePage = same
+                    row.fresh = !!w && w.hostEvents.slice(from).indexOf("initialize") >= 0
+                    console.warn("APPCACHE", JSON.stringify(row))
+                    const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "").slice(8)
+                    if (dir) window.contentItem.grabToImage(r => r.saveToFile(dir + "/appcache-" + item + ".png"))
+                    at = now; phase = "shown"
+                }
+            } else if (phase === "shown" && now - at > 1500) { rail.current = "chat"; at = now; phase = "next" }
+            else if (phase === "next" && now - at > 3000) {
+                idx++; phase = "open"
+                if (idx >= items.length && Qt.application.arguments.indexOf("--app-caching-stay") < 0) Qt.quit()
+            }
         }
     },
 
@@ -11951,8 +12056,8 @@ QtObject {
                 if (tick === 0) { rail.current = "settings"; needSettings().pageForTest("files") }
                 else if (tick === 1) { cap(item); next() }
             } else if (item === "office") {
-                const f = (oneDrive.driveData.items || []).find(i => i.name === "ost-open-test.docx")
-                if (tick === 0) { before = backend.setting("fileOpenIn"); backend.setSetting("fileOpenIn", "teams"); rail.current = "onedrive"; oneDrive.open("myfiles") }
+                const f = (needOneDrive().driveData.items || []).find(i => i.name === "ost-open-test.docx")
+                if (tick === 0) { before = backend.setting("fileOpenIn"); backend.setSetting("fileOpenIn", "teams"); rail.current = "onedrive"; needOneDrive().open("myfiles") }
                 else if (tick === 2) { console.warn("EMBED office file", !!f); if (f) backend.openFile(f.web_url, f.name, JSON.stringify(f)) }
                 else if (tick === 10) {
                     const v = officeView.item
@@ -13245,7 +13350,7 @@ QtObject {
             // kind and log where it went (SEARCHPICK).
             const pickArg = Qt.application.arguments.find(a => a.startsWith("--search-pick=")) || ""
             if (picked) {
-                console.warn("SEARCHPICK", rail.current, backend.currentChatId, backend.currentChatName, searchView.visible ? searchView.query + " / " + searchView.tab : "")
+                console.warn("SEARCHPICK", rail.current, backend.currentChatId, backend.currentChatName, needSearch().visible ? needSearch().query + " / " + needSearch().tab : "")
                 window.contentItem.grabToImage(r => { r.saveToFile(window.shotPath.replace(".png", "-pick.png")); Qt.quit() })
                 stop()
                 return
@@ -13278,7 +13383,7 @@ QtObject {
         interval: 3500; repeat: true
         property int n: 0
         onTriggered: {
-            if (n > 0) console.warn("SEARCHSTATE", steps[n - 1], titleBar.searchStateForTest(), rail.current, backend.currentChatId, "windows=" + Object.keys(window.chatWindows || {}).join(","), searchView.visible ? searchView.query + " / " + searchView.tab + " / " + JSON.stringify(searchView.filters()) : "")
+            if (n > 0) console.warn("SEARCHSTATE", steps[n - 1], titleBar.searchStateForTest(), rail.current, backend.currentChatId, "windows=" + Object.keys(window.chatWindows || {}).join(","), needSearch().visible ? needSearch().query + " / " + needSearch().tab + " / " + JSON.stringify(needSearch().filters()) : "")
             if (n >= steps.length) { stop(); Qt.quit(); return }
             const st = steps[n++]
             if (st.indexOf("shot:") === 0) window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + st.slice(5) + ".png")))
@@ -14220,29 +14325,29 @@ QtObject {
             const id = (Qt.application.arguments.find(a => a.startsWith("--your-teams-test=")) || "").slice(18)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + n + ".png"))
-            const rows = () => JSON.stringify(yourTeams.rowsForTest().map(t => [t.name, t.role, t.people, (t.channels || []).length, t["public"], t.team_type]))
+            const rows = () => JSON.stringify(needYourTeams().rowsForTest().map(t => [t.name, t.role, t.people, (t.channels || []).length, t["public"], t.team_type]))
             if (step === 0) chatList.openYourTeams()
             else if (step === 2) { console.warn("YT rows", rows()); shot("yt-teams") }
-            else if (step === 3) yourTeams.openMoreForTest()
+            else if (step === 3) needYourTeams().openMoreForTest()
             else if (step === 4) shot("yt-more")
-            else if (step === 5) { yourTeams.closeMenusForTest(); yourTeams.openSortForTest() }
+            else if (step === 5) { needYourTeams().closeMenusForTest(); needYourTeams().openSortForTest() }
             else if (step === 6) shot("yt-sort")
-            else if (step === 7) { yourTeams.closeMenusForTest(); yourTeams.openCreateMenuForTest() }
+            else if (step === 7) { needYourTeams().closeMenusForTest(); needYourTeams().openCreateMenuForTest() }
             else if (step === 8) shot("yt-create")
-            else if (step === 9) { yourTeams.closeMenusForTest(); yourTeams.setQueryForTest("zzqq") }
+            else if (step === 9) { needYourTeams().closeMenusForTest(); needYourTeams().setQueryForTest("zzqq") }
             else if (step === 10) shot("yt-nomatch")
-            else if (step === 11) { yourTeams.setQueryForTest(""); for (const k of ["za", "type", "membership", "visibility", "az"]) { yourTeams.sort = k; console.warn("YT sort", k, rows()) } }
-            else if (step === 12) { yourTeams.filter = "OWNED"; console.warn("YT owned", rows()); shot("yt-owned") }
-            else if (step === 13) { yourTeams.filter = "HIDDEN"; console.warn("YT hidden", rows()); yourTeams.filter = "SHOWN"; console.warn("YT shown", rows()); yourTeams.filter = "ARCHIVED"; console.warn("YT archived", rows()); yourTeams.filter = "" }
-            else if (step === 14) yourTeams.tab = "pending"
-            else if (step === 16) { console.warn("YT invitations", JSON.stringify(yourTeams.invitations)); shot("yt-pending") }
-            else if (step === 17) yourTeams.tab = "analytics"
-            else if (step === 20) { const a = yourTeams.analyticsForTest(); console.warn("YT analytics", a.failed, a.start, a.end, JSON.stringify(a.rows).slice(0, 600)); shot("yt-analytics") }
-            else if (step === 21) yourTeams.analyticsForTest().period = "last-thirty-days"
-            else if (step === 24) { const a = yourTeams.analyticsForTest(); console.warn("YT analytics30", a.start, a.end); shot("yt-analytics30") }
+            else if (step === 11) { needYourTeams().setQueryForTest(""); for (const k of ["za", "type", "membership", "visibility", "az"]) { needYourTeams().sort = k; console.warn("YT sort", k, rows()) } }
+            else if (step === 12) { needYourTeams().filter = "OWNED"; console.warn("YT owned", rows()); shot("yt-owned") }
+            else if (step === 13) { needYourTeams().filter = "HIDDEN"; console.warn("YT hidden", rows()); needYourTeams().filter = "SHOWN"; console.warn("YT shown", rows()); needYourTeams().filter = "ARCHIVED"; console.warn("YT archived", rows()); needYourTeams().filter = "" }
+            else if (step === 14) needYourTeams().tab = "pending"
+            else if (step === 16) { console.warn("YT invitations", JSON.stringify(needYourTeams().invitations)); shot("yt-pending") }
+            else if (step === 17) needYourTeams().tab = "analytics"
+            else if (step === 20) { const a = needYourTeams().analyticsForTest(); console.warn("YT analytics", a.failed, a.start, a.end, JSON.stringify(a.rows).slice(0, 600)); shot("yt-analytics") }
+            else if (step === 21) needYourTeams().analyticsForTest().period = "last-thirty-days"
+            else if (step === 24) { const a = needYourTeams().analyticsForTest(); console.warn("YT analytics30", a.start, a.end); shot("yt-analytics30") }
             else if (step === 25) window.openManageTeam(id, "analytics")
             else if (step === 28) needManageTeam().acrossTeams()
-            else if (step === 31) { console.warn("YT across", yourTeams.visible, yourTeams.tab, chatList.yourTeamsOpen); shot("yt-across") }
+            else if (step === 31) { console.warn("YT across", needYourTeams().visible, needYourTeams().tab, chatList.yourTeamsOpen); shot("yt-across") }
             else if (step === 32) Qt.quit()
             step++
         }
@@ -14264,9 +14369,9 @@ QtObject {
             const id = (Qt.application.arguments.find(a => a.startsWith("--create-team-test=")) || "").slice(19)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + n + ".png"))
-            const d = createTeamDialog
+            const d = needCreateTeamDialog()
             if (step === 0) chatList.openYourTeams()
-            else if (step === 1) yourTeams.createTeam()
+            else if (step === 1) needYourTeams().createTeam()
             else if (step === 2) shot("ct-scratch")
             else if (step === 3) { d.setNameForTest("OST draft"); d.setFirstChannelForTest("") ; d.openNamingForTest() }
             else if (step === 4) shot("ct-naming")
@@ -14274,24 +14379,24 @@ QtObject {
             else if (step === 6) d.page = "type"
             else if (step === 7) shot("ct-type")
             else if (step === 8) { d.page = "form"; d.close(); window.openTeamPage("create") }
-            else if (step === 11) { console.warn("CT templates", createTeamPage.templates.length, JSON.stringify(createTeamPage.templates.slice(0, 2))); shot("ct-templates") }
-            else if (step === 12) createTeamPage.templateDialogForTest().start(createTeamPage.templates[0])
-            else if (step === 15) { console.warn("CT template", JSON.stringify(createTeamPage.templateDialogForTest().details).slice(0, 800)); shot("ct-tpl") }
-            else if (step === 16) { const t = createTeamPage.templateDialogForTest().details; createTeamPage.templateDialogForTest().close(); d.startTemplate({ id: t.id, name: t.name, locale: t.locale, visibility: t.visibility, channels: t.channels, app_ids: t.app_ids }) }
+            else if (step === 11) { console.warn("CT templates", needCreateTeamPage().templates.length, JSON.stringify(needCreateTeamPage().templates.slice(0, 2))); shot("ct-templates") }
+            else if (step === 12) needCreateTeamPage().templateDialogForTest().start(needCreateTeamPage().templates[0])
+            else if (step === 15) { console.warn("CT template", JSON.stringify(needCreateTeamPage().templateDialogForTest().details).slice(0, 800)); shot("ct-tpl") }
+            else if (step === 16) { const t = needCreateTeamPage().templateDialogForTest().details; needCreateTeamPage().templateDialogForTest().close(); d.startTemplate({ id: t.id, name: t.name, locale: t.locale, visibility: t.visibility, channels: t.channels, app_ids: t.app_ids }) }
             else if (step === 17) { d.setNameForTest("OST draft"); shot("ct-tplform") }
             else if (step === 18) d.customizeForTest()
             else if (step === 19) shot("ct-custom")
             else if (step === 20) { d.page = "form"; console.warn("CT template body", JSON.stringify(d.bodyForTest())); d.discardForTest() }
             else if (step === 21) shot("ct-discard")
-            else if (step === 22) { d.close(); createTeamPage.view = "another" }
+            else if (step === 22) { d.close(); needCreateTeamPage().view = "another" }
             else if (step === 23) shot("ct-another")
-            else if (step === 24) d.startClone(createTeamPage.ownedTeams.find(t => t.id === id) || createTeamPage.ownedTeams[0])
+            else if (step === 24) d.startClone(needCreateTeamPage().ownedTeams.find(t => t.id === id) || needCreateTeamPage().ownedTeams[0])
             else if (step === 25) { console.warn("CT clone body", JSON.stringify(d.bodyForTest())); shot("ct-clone") }
-            else if (step === 26) { d.close(); createTeamPage.view = "group" }
+            else if (step === 26) { d.close(); needCreateTeamPage().view = "group" }
             else if (step === 27) shot("ct-group")
             else if (step === 28) window.openTeamPage("join")
             else if (step === 30) shot("jt-empty")
-            else if (step === 31) joinTeamPage.searchForTest("Secure")
+            else if (step === 31) needJoinTeamPage().searchForTest("Secure")
             else if (step === 33) shot("jt-search")
             else if (step === 34) { window.teamPage = ""; Qt.quit() }
             step++
@@ -14552,8 +14657,8 @@ QtObject {
             else if (step === 16) { console.warn("SETF placeholder", titleBar.placeholderForTest()); titleBar.setSearchText(q); titleBar.keepSuggestionsOpen = true }
             else if (step === 17) { console.warn("SETF suggestions", JSON.stringify(titleBar.suggestionsForTest().slice(0, 3))); shot("suggest") }
             else if (step === 18) { const i = titleBar.suggestionsForTest().findIndex(x => x.kind === "copilot"); if (i >= 0) titleBar.chooseForTest(i); else console.warn("SETF no Ask Copilot suggestion") }
-            else if (step === 26) { console.warn("SETF search copilot", searchView.copilotOpen, !!searchView.copilotLaunch, searchView.copilotSent); shot("search-copilot") }
-            else if (step === 34) { console.warn("SETF search copilot later", searchView.copilotSent); shot("search-copilot-2") }
+            else if (step === 26) { console.warn("SETF search copilot", needSearch().copilotOpen, !!needSearch().copilotLaunch, needSearch().copilotSent); shot("search-copilot") }
+            else if (step === 34) { console.warn("SETF search copilot later", needSearch().copilotSent); shot("search-copilot-2") }
             else if (step === 35) { rail.current = "settings"; needSettings().pageForTest("calls"); console.warn("SETF callingPolicy", JSON.stringify((JSON.parse(backend.settingsJson).mt || {}).callingPolicy || null)) }
             else if (step === 37) shot("calls")
             else if (step === 38) needSettings().scrollToForTest(500)
@@ -15124,13 +15229,13 @@ QtObject {
             if (mode.indexOf("profile:") === 0) {
                 if (step === 1) backend.requestProfile(mode.slice(8))
                 else if (step === 4) { console.warn("PC", backend.profileCardJson.slice(0, 600)); shot("pc-overview") }
-                else if (step === 5) profileCard.tab = "profile"
+                else if (step === 5) needProfileCard().tab = "profile"
                 else if (step === 6) shot("pc-profile")
-                else if (step === 7) profileCard.tab = "organization"
+                else if (step === 7) needProfileCard().tab = "organization"
                 else if (step === 8) shot("pc-org")
-                else if (step === 9) profileCard.tab = "linkedin"
+                else if (step === 9) needProfileCard().tab = "linkedin"
                 else if (step === 10) shot("pc-linkedin")
-                else if (step === 11) { profileCard.close(); Qt.quit() }
+                else if (step === 11) { needProfileCard().close(); Qt.quit() }
                 step++; return
             }
             // =landing: mark the 1:1 with Randy unread, open it (lr-open).
@@ -16246,7 +16351,7 @@ QtObject {
                 agentStore.openApp(app.id); step = 13; return
             }
             else if (step === 15) shot("details")
-            else if (step === 16) appDetails.addOrOpen()
+            else if (step === 16) needAppDetails().addOrOpen()
             else if (step === 20) { console.warn("AGENTADD result", backend.appAddedJson); shot("after") }
             else if (step === 21) { aboutBot.close(); Qt.quit() }
             step++
@@ -17637,10 +17742,10 @@ QtObject {
             const shot = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const log = (...a) => console.warn("PMEET", ...a)
             step++
-            if (step === 3) { rail.current = "meet"; log("links", meetView.links.length) }
-            else if (step === 5) { log("links", JSON.stringify(meetView.links.map(l => l.title))); shot("meet") }
+            if (step === 3) { rail.current = "meet"; log("links", needMeet().links.length) }
+            else if (step === 5) { log("links", JSON.stringify(needMeet().links.map(l => l.title))); shot("meet") }
             else if (step === 6) backend.calendarAction("meetLink", JSON.stringify({ subject: "OST TEST 299 link " + new Date().toISOString().slice(11, 16), start: false }))
-            else if (step === 10) { log("links after", JSON.stringify(meetView.links.map(l => [l.title, l.join_url.slice(0, 32)]))); shot("meet-created") }
+            else if (step === 10) { log("links after", JSON.stringify(needMeet().links.map(l => [l.title, l.join_url.slice(0, 32)]))); shot("meet-created") }
             else if (step === 11) rail.current = "calendar"
             else if (step === 13) { log("calendar", needCalendar().events.length); shot("calendar") }
             else if (step === 14) needCalendar().newMeeting()
@@ -17661,13 +17766,13 @@ QtObject {
         onTriggered: {
             const shot = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const log = (...a) => console.warn("PMEET2", ...a)
-            const f = needCalendar().formForTest
+            const f = needCalendar().pageFormForTest()
             step++
-            if (step === 3) { rail.current = "meet"; meetView.page = "calls"; meetView.loadCalls() }
-            else if (step === 6) { log("calls", meetView.recentCalls.length, JSON.stringify(meetView.recentCalls.slice(0, 4).map(c => [c.peer_name, c.direction, c.state, meetView.callLength(c), meetView.callWhen(c)]))); shot("calls") }
-            else if (step === 7) meetView.page = "links"
-            else if (step === 9) { log("links", meetView.links.length); meetView.shareCard(0); log("share copied", meetView.lastCopied === (meetView.links[0] || {}).join_url, meetView.lastCopied.slice(0, 40)); shot("share") }
-            else if (step === 10) { log("join", (meetView.links[0] || {}).title); meetView.joinCard(0) }
+            if (step === 3) { rail.current = "meet"; needMeet().page = "calls"; needMeet().loadCalls() }
+            else if (step === 6) { log("calls", needMeet().recentCalls.length, JSON.stringify(needMeet().recentCalls.slice(0, 4).map(c => [c.peer_name, c.direction, c.state, needMeet().callLength(c), needMeet().callWhen(c)]))); shot("calls") }
+            else if (step === 7) needMeet().page = "links"
+            else if (step === 9) { log("links", needMeet().links.length); needMeet().shareCard(0); log("share copied", needMeet().lastCopied === (needMeet().links[0] || {}).join_url, needMeet().lastCopied.slice(0, 40)); shot("share") }
+            else if (step === 10) { log("join", (needMeet().links[0] || {}).title); needMeet().joinCard(0) }
             else if (step === 13) { log("prejoin", needPreJoin().visible, needPreJoin().title || ""); if (needPreJoin().visible) needPreJoin().join(false, true, false) }
             else if (step === 16) { log("call state", backend.callState); needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-callbar.png"))) }
             else if (step === 17) backend.hangUp()
@@ -18562,8 +18667,9 @@ QtObject {
         }
     },
 
-    // --preload-loop=<n> (TASK-0518): the idle preload of the call window,
-    // the pre-join and Calendar (lazyPreload), n times: each round waits for
+    // --preload-loop=<n> (TASK-0518): making the call window, the pre-join
+    // and Calendar (as lazyPreload made all three before TASK-0492), n
+    // times: each round waits for
     // the three to be made, logs PRELOAD <round> (and how long each took to
     // make, ms), destroys them, switches chats for a second (their messages
     // and the calendar's data come in meanwhile) and makes them again, one

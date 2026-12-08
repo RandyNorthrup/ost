@@ -50,7 +50,7 @@ Item {
     Image {
         visible: tile.kind === "image"
         anchors.fill: parent
-        source: tile.kind === "image" ? tile.thumb : ""
+        source: { backend.emoticonsVersion; return backend.picture(tile.kind === "image" ? tile.thumb : "") }
         sourceSize: Qt.size(tile.width * 2, tile.height * 2)
         fillMode: Image.PreserveAspectCrop
         asynchronous: true

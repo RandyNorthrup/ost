@@ -420,8 +420,18 @@ pub fn text_content(html: &str) -> String {
     crate::html_safe::text_content(html)
 }
 
-/// What "Copy join info" copies, as (HTML, plain text).
+/// What "Copy join info" copies, as (HTML, plain text). The HTML is the
+/// organizer's, so it goes on the clipboard only as OST's sanitizer leaves
+/// it (`crate::html_safe::sanitize`: no pictures from elsewhere, scripts,
+/// event handlers or unsafe links), for whatever it is pasted into (round
+/// 5 #9).
 pub fn copy_join_info(body: &str, join_url: &str) -> (String, String) {
+    let (html, text) = join_info_block(body, join_url);
+    (crate::html_safe::sanitize(&html), text)
+}
+
+/// [`copy_join_info`]'s block as the invitation has it.
+fn join_info_block(body: &str, join_url: &str) -> (String, String) {
     if let Some(at) = find_div_with_class(body, "me-email-text")
         && let Some((inner, _)) = element_inner(body, at, "div")
         && !inner.trim().is_empty()
@@ -742,6 +752,28 @@ mod tests {
         assert!(html.contains(">Join Teams meeting</a>") && html.contains("href=\"https://j/2\""));
         assert_eq!(text, "https://j/2");
         assert_eq!(copy_join_info("", ""), (String::new(), String::new()));
+        // The organizer's markup is sanitized before it is copied:
+        // pictures from elsewhere, handlers and script links go; the text
+        // and the join link stay.
+        let hostile = r#"<div class="me-email-text"><div onmouseover="x()">Join: <a href="https://teams.microsoft.com/meet/1">link</a><img src="https://tracker.example/p.png" alt="logo"><a href="javascript:alert(1)">bad</a><script>evil()</script></div></div>"#;
+        let (html, text) = copy_join_info(hostile, "https://teams.microsoft.com/meet/1");
+        assert!(
+            html.contains(r#"<a href="https://teams.microsoft.com/meet/1">link</a>"#),
+            "{html}"
+        );
+        for gone in [
+            "tracker.example",
+            "onmouseover",
+            "javascript:",
+            "<script",
+            "evil()",
+        ] {
+            assert!(!html.contains(gone), "{gone}: {html}");
+        }
+        assert!(text.contains("Join: link"), "{text}");
+        // A join address that would close the attribute stays inside it.
+        let (html, _) = copy_join_info("", "https://j/3\" onclick=\"x");
+        assert!(!html.contains("onclick"), "{html}");
     }
 
     #[test]

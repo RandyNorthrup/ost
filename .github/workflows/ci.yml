@@ -163,17 +163,33 @@ jobs:
         with:
           persist-credentials: false
       - run: node --version
+      # install-user.sh's menu entry is checked with desktop-file-validate
+      # and GIO's app list (desktop/tests/install_user.test.mjs).
+      - name: Install desktop-file-utils and GIO's Python bindings
+        run: |
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+            desktop-file-utils python3-gi gir1.2-glib-2.0
       - run: node --test desktop/tests/*.test.mjs
-      # docs/desktop.md's apt line is what a contributor builds with: it
-      # must name every package debian/control's Build-Depends does.
-      - name: docs/desktop.md lists debian/control's build dependencies
+        env:
+          OST_REQUIRE_DESKTOP_TOOLS: "1"
+      # docs/desktop.md's apt line is what a contributor builds and runs
+      # with: it must name every package debian/control's Build-Depends
+      # does, and the ones ost-desktop's package Depends on (its Qt plugins
+      # and QML modules). Only the apt line counts, not the prose around it.
+      - name: docs/desktop.md lists debian/control's build and run dependencies
         run: |
           words=$(mktemp)
-          tr -s ' \\`\n' '\n' < docs/desktop.md | sort -u > "$words"
-          missing=$(sed -n '/^Build-Depends:/,/^[A-Z][A-Za-z-]*:/p' desktop/packaging/debian/control \
-            | sed '1s/^Build-Depends://; $d' | tr ',' '\n' | sed 's/(.*)//; s/[[:space:]]//g' \
-            | grep -v '^debhelper-compat' | grep . \
-            | while read -r p; do grep -qxF -- "$p" "$words" || echo "$p"; done)
+          awk '/^sudo apt install/ { on = 1 } on { print; if ($0 !~ /\\$/) exit }' docs/desktop.md \
+            | tr -s ' \\`\n' '\n' | sort -u > "$words"
+          [ -s "$words" ] || { echo "::error::docs/desktop.md has no sudo apt install line"; exit 1; }
+          { sed -n '/^Build-Depends:/,/^[A-Z][A-Za-z-]*:/p' desktop/packaging/debian/control \
+              | sed '1s/^Build-Depends://; $d'
+            sed -n '/^Package: ost-desktop$/,/^Description:/p' desktop/packaging/debian/control \
+              | sed -n '/^Depends:/,/^[A-Z][A-Za-z-]*:/p' | sed '1s/^Depends://; $d'
+          } | tr ',' '\n' | sed 's/(.*)//; s/[[:space:]]//g' \
+            | grep -v '^debhelper-compat' | grep -v '^\${' | grep . > "$words.want"
+          missing=$(while read -r p; do grep -qxF -- "$p" "$words" || echo "$p"; done < "$words.want")
           [ -z "$missing" ] || { echo "::error::docs/desktop.md's apt line misses:" $missing; exit 1; }
 
   # The style guides for everything but Rust (CONTRIBUTING.md "Code style";
@@ -283,6 +299,17 @@ jobs:
       # software renderer, as headless runners have no GPU.
       - name: Video tiles draw their frames (offscreen)
         run: QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 120 target/debug/ost-desktop --video-item-test="$RUNNER_TEMP/video-item-test"
+      # The same in the right-to-left layout (Arabic, Hebrew, Persian):
+      # the tiles move with the mirrored window, their pictures don't
+      # mirror (desktop/src/i18n.cpp's RtlLayout).
+      - name: Video tiles read unmirrored right to left (offscreen)
+        run: QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 120 target/debug/ost-desktop --video-item-test="$RUNNER_TEMP/video-item-test-rtl" --video-item-test-rtl
+      # Rich text naming a local server, a host off the allowlist and files
+      # outside OST's cache (an <img>, a CSS background-image, a table
+      # background, Markdown, XMLHttpRequest): nothing reaches the server
+      # and only the cache's picture shows (desktop/src/netguard.cpp).
+      - name: QML and rich text fetch only what the guards allow (offscreen)
+        run: XDG_CACHE_HOME="$RUNNER_TEMP/net-guard-cache" QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 120 target/debug/ost-desktop --net-guard-test="$RUNNER_TEMP/net-guard-test"
       - name: teams-cli --version names Cargo.toml's version
         run: |
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)

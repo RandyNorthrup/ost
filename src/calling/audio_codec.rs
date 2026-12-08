@@ -328,6 +328,51 @@ impl Decoder {
     }
 }
 
+impl Decoder {
+    /// Audio in place of `missing` lost packets that came just before
+    /// `next` (as WebRTC's decoder does): Opus' in-band FEC copy of the
+    /// last one where `next` carries it, its loss concealment for the rest.
+    /// Empty for what it doesn't conceal (PCMU).
+    pub fn conceal(&mut self, pt: u8, next: &[u8], missing: usize) -> Vec<i16> {
+        #[cfg(feature = "audio")]
+        if Some(pt) == self.opus_pt
+            && let Some(d) = self.opus.as_mut()
+        {
+            return conceal_opus(d, next, missing);
+        }
+        let _ = (pt, next, missing);
+        Vec::new()
+    }
+}
+
+/// The most packets in a row concealed (100 ms); a longer gap stays a gap.
+pub const MAX_CONCEALED: usize = 5;
+
+/// `missing` frames for an Opus stream that lost them just before `next`:
+/// the last from `next`'s in-band FEC (concealment where it has none), the
+/// others concealed. Each as long as `next`'s frames.
+#[cfg(feature = "audio")]
+pub fn conceal_opus(d: &mut opus::Decoder, next: &[u8], missing: usize) -> Vec<i16> {
+    let frame = d
+        .get_nb_samples(next)
+        .ok()
+        .filter(|&n| n > 0 && n <= FRAME * 6)
+        .unwrap_or(FRAME);
+    let mut out = vec![0i16; frame * missing.min(MAX_CONCEALED)];
+    let n = out.len() / frame;
+    for (i, chunk) in out.chunks_mut(frame).enumerate() {
+        let done = if i + 1 == n {
+            d.decode(next, chunk, true)
+        } else {
+            d.decode(&[], chunk, false)
+        };
+        if done.is_err() {
+            chunk.fill(0);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -402,6 +447,47 @@ mod tests {
             (tail.iter().map(|&s| (s as f64).powi(2)).sum::<f64>() / tail.len() as f64).sqrt();
         assert!(rms > 3000.0, "rms {rms}");
         assert!(dec.handles(111) && dec.handles(0) && !dec.handles(9));
+    }
+
+    #[cfg(feature = "audio")]
+    #[test]
+    fn lost_packets_are_concealed_in_place() {
+        let _mode = OPUS_MODE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut enc = Encoder::new(Codec::Opus(111));
+        let mut dec = Decoder::new(Some(111));
+        let tone: Vec<i16> = (0..FRAME * 30)
+            .map(|i| {
+                ((i as f32 * 2.0 * std::f32::consts::PI * 440.0 / 48000.0).sin() * 8000.0) as i16
+            })
+            .collect();
+        let packets: Vec<Vec<u8>> = tone.chunks(FRAME).map(|f| enc.encode(Some(f))).collect();
+        // Packets 20 and 21 lost: 22 brings them back (one by FEC, one
+        // concealed), so the audio keeps its length and stays a tone.
+        let mut out = Vec::new();
+        for (i, p) in packets.iter().enumerate() {
+            match i {
+                20 | 21 => {}
+                22 => {
+                    let filled = dec.conceal(111, p, 2);
+                    assert_eq!(filled.len(), 2 * FRAME);
+                    let rms = (filled.iter().map(|&s| (s as f64).powi(2)).sum::<f64>()
+                        / filled.len() as f64)
+                        .sqrt();
+                    assert!(rms > 2000.0, "rms {rms}");
+                    out.extend(filled);
+                    out.extend(dec.decode(111, p));
+                }
+                _ => out.extend(dec.decode(111, p)),
+            }
+        }
+        assert_eq!(out.len(), tone.len());
+        // More than the most concealed in a row: only that many.
+        assert_eq!(
+            dec.conceal(111, &packets[29], 9).len(),
+            MAX_CONCEALED * FRAME
+        );
+        // PCMU isn't concealed.
+        assert!(dec.conceal(0, &[0xFF; 160], 1).is_empty());
     }
 
     #[cfg(feature = "audio")]

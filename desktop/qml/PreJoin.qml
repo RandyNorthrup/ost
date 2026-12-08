@@ -18,6 +18,8 @@ Window {
         classic: window.appTheme.classic
         highContrast: window.appTheme.highContrast
         hoverCard: window.appTheme.hoverCard
+        // (The app's zoom, as this window's title row applies it.)
+        zoom: titleRow.zoom
     }
     property string subject
     property string joinUrl
@@ -1178,7 +1180,7 @@ Window {
                                 HoverHandler { id: jmiHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: { joinMenu.visible = false; if (parent.index === 0) win.joinNow(); else win.joinAsAttendee() } }
                                 Accessible.role: Accessible.MenuItem
-                                Accessible.name: parent.modelData
+                                Accessible.name: modelData
                             }
                         }
                     }

@@ -19,6 +19,15 @@ Window {
     readonly property int benchTiles: Number(arg("video-item-bench", "0"))
     readonly property bool benchTimers: args.indexOf("--video-item-bench-timers") >= 0
     readonly property string api: content.GraphicsInfo.api === GraphicsInfo.Software ? "software" : "rhi"
+    // --video-item-test-rtl: the right-to-left layout (src/i18n.cpp's
+    // RtlLayout) mirrors the window and then each tile back. The grab is
+    // then of the window's own content item, so it shows the window's
+    // mirror too; and the steps wait for the layout's first sweep, which
+    // mirrors the window's content and every tile in it at once. (A
+    // function, read on each tick: an item's transform list has no change
+    // signal.)
+    readonly property bool rtl: args.indexOf("--video-item-test-rtl") >= 0
+    function laidOut() { return !rtl || content.transform.length > 0 }
     width: benchTiles > 0 ? 1280 : 330
     height: benchTiles > 0 ? 720 : 220
     visible: true
@@ -75,7 +84,7 @@ Window {
 
     property int step: 0
     function grab(name, then) {
-        content.grabToImage(r => {
+        (win.rtl ? win.contentItem : content).grabToImage(r => {
             if (!r.saveToFile(win.dir + "/" + name + "-" + win.api + ".png")) {
                 console.warn("video-item-test: couldn't save", name)
                 Qt.exit(3)
@@ -90,7 +99,7 @@ Window {
         interval: 50; repeat: true
         running: win.benchTiles === 0 && win.dir.length > 0
         onTriggered: {
-            if (win.step === 0 && a.hasFrame && f.hasFrame && a.frameWidth === 200) {
+            if (win.step === 0 && win.laidOut() && a.hasFrame && f.hasFrame && a.frameWidth === 200) {
                 win.step = 1
                 win.grab("1", () => win.step = 2)
             } else if (win.step === 2 && a.frameWidth === 100) {
