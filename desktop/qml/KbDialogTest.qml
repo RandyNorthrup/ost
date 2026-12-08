@@ -36,7 +36,7 @@ Item {
                 root.log("closed", !d.visible)
                 const c = (root.chatName ? root.refs.kChatList.chats.find(c => (c.name || "").indexOf(root.chatName) >= 0) : null) || root.refs.kChatList.chats.find(c => c.peerMri && c.peerMri !== "8:orgid:me") || root.refs.kChatList.chats[0]
                 root.log("chat", c ? c.name : "none")
-                if (c) root.refs.kBackend.selectChat(c.id, c.name)
+                if (c) root.refs.kChatBackend.selectChat(c.id, c.name)
             }
             else if (s === 11) { w.requestActivate(); t.keyClick(Qt.Key_R, Qt.ControlModifier | Qt.AltModifier) }
             else if (s === 12) { root.log("react", "forceBar", root.refs.kConversation.forceBarId, "focusObject", String(w.activeFocusItem)); root.shot("react") }
