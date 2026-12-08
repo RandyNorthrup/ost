@@ -79,7 +79,9 @@ export function bridgeMembers(rust) {
 export function unresolved(qmlFiles, membersOf) {
     const found = [];
     const ids = Object.keys(objects).join("|");
-    const use = new RegExp(String.raw`(?<![\w.])(${ids})\.([A-Za-z_]\w*)`, "g");
+    // (`root.refs.kBackend.x` too: the harness reaches the objects through
+    // HarnessTests' refs.)
+    const use = new RegExp(String.raw`(?<![\w.])(?:(?:\w+\.)*refs\.)?(${ids})\.([A-Za-z_]\w*)`, "g");
     for (const [file, text] of qmlFiles) {
         text.split("\n").forEach((line, i) => {
             // Skip comments (whole-line, and the rest of a line after //
@@ -147,7 +149,8 @@ test("the check reads properties, invokables and signals, and flags anything els
         "backend.copyText(url) // backend.notThis()",
         "// backend.commentedOut()",
         "mybackend.other(); x.backend.other()",
+        "root.refs.kBackend.toast(x); refs.kBackend.copyText(x)",
     ].join("\n")]];
     const bad = unresolved(qml, () => members).map(u => `${u.line}:${u.member}`);
-    assert.deepEqual(bad, ["2:toast", "3:copyToClipboard"]);
+    assert.deepEqual(bad, ["2:toast", "3:copyToClipboard", "7:toast"]);
 });
