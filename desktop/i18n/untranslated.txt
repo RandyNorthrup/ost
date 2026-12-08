@@ -360,9 +360,9 @@
 "OneNote"		AppRail.qml:55 AppRail.qml:406 FindPane.qml:363	
 "Only people with existing access can access this Loop component"		LoopAccessPopover.qml:88	
 "Only specified people with the link can access this Loop component"		LoopAccessPopover.qml:87	
-"Only the people you specified can edit"		FileActions.qml:1148 OneDriveShare.qml:854	
+"Only the people you specified can edit"		OneDriveShare.qml:854	
 "Only the people you specified can edit."		OneDriveShare.qml:132	
-"Only the people you specified can view"		FileActions.qml:1148 OneDriveShare.qml:854	
+"Only the people you specified can view"		OneDriveShare.qml:854	
 "Only the people you specified can view."		OneDriveShare.qml:132	
 "Open chat with %1"		CallWindow.qml:5535	
 "Open component in"		LoopChromeBar.qml:187 MeetingNotesPane.qml:134	

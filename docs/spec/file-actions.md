@@ -58,8 +58,14 @@ and Open in app (OneDrive's wording; not yet seen in Teams).
   - Close: 32, with a 14 px glyph.
   - The link in a 358.05 x 32 box: white, 0.67 #D1D1D1 border, #424242 underline, radius 4, padding 0 8, 14/20 #616161, cut with "...".
   - A 73.95 x 32 Copy button: 0.67 #7A7A7A border, radius 2, 14/600.
-  - 8 below: what the link does ("Anyone with the link can edit", 14/16 #616161) and Settings (14 px gear and text, #5B5FC7) at the right.
-  - Copy copies the link. The title becomes "Link copied", the box goes, and the dialog shrinks from 137.33 to 105.33 tall.
+  - 8 below: what the link does (14/16 #616161) and Settings (14 px gear and text, #5B5FC7) at the right.
+    - The sentence never names the tenant (Teams desktop on testpc2, 2026-12-08): "Anyone with the link can edit" / "can view",
+      "People in your organization with the link can edit" / "can view", "People you specify can edit" / "can view",
+      "People with existing access can use the link".
+    - It wraps (16 px lines) in its own column, the 432 px row less Settings' 89.75 px button (9, gear, 8, label, 9, 18 tall).
+      Settings stays vertically centered on the sentence, and the dialog grows with it (138 tall with one line, 152 with two).
+    - With specific people (picked through Settings), Teams adds a row of their pictures under the sentence (Manage access). OST's sheet has no such row: a tenant whose default link is specific people hasn't been seen yet.
+  - Copy copies the link. The title becomes "Link copied", the box goes, and the dialog shrinks by 32 (138 to 106 tall).
   - Settings opens OneDrive's Link settings. With existing access as the default, no link is made: the file's own address is shown, "People with existing access can use the link".
 - **Delete** asks first. The dialog is 440 x 240, padding 24, radius 8:
   - "Delete?" 20/28 600 #616161, with a 32 x 31.33 Close (a 20 px dismiss).

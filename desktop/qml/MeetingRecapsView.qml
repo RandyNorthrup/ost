@@ -838,7 +838,7 @@ Rectangle {
     }
     // Copy link as Teams' (2026-12-08, Teams web as OST Test 3): OneDrive's
     // share dialog makes the file's default link and copies it ("Link
-    // copied", "People in <org> with the link can edit"). OST's is
+    // copied", "People in your organization with the link can edit"). OST's is
     // FileActions' copy link sheet, once the file's SharePoint item is known.
     readonly property string fileTag: "recaps-file-" + Math.floor(Math.random() * 1e9) + ":"
     function copyFileLink(f) {
