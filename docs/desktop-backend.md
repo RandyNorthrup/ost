@@ -82,13 +82,15 @@ and least shared domains go first, so the pattern settles before the big ones:
 **Account** is what stays on `Backend` (above).
 
 **Status (this branch):** calendar, settings, files and app host are their
-own objects; chat has search, people, activity and reminders. Left on
-`Backend`: about 190 properties, 470 invokables and 66 signals, mostly the
-calling domain and the rest of chat (the chat list, messages, compose and
-drafts, scheduled messages, channels and teams). The call's captions,
-transcript and breakout rooms are the next calling part; their state is fed
-by the call session itself (captions, transcript IDs), so they move with the
-session's handlers, not alone.
+own objects; chat has search, people, activity and reminders; calling has
+your devices and media (cameras, microphones, speakers, the audio test,
+backgrounds and filters, avatars, recognition) and all of the call's and the
+pre-join's properties (107: `callBackend.callState`, the roster, mute and
+hold, sharing, recording, captions, breakout rooms, …). The code that runs
+the call still lives on `Backend` and reaches those properties through
+`calling::*` accessors; its invokables and signals move next, then the rest
+of chat (the chat list, messages, compose and drafts, scheduled messages,
+channels and teams).
 
 Each domain PR also moves the logic in its invokables that isn't Qt glue into
 plain functions with unit tests (`backend_<domain>_logic.rs`; AC #2, see
