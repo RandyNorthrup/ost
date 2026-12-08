@@ -19,7 +19,10 @@ the check was added and have no baseline.
 
 Different Qt versions' qmllint report different findings. The baseline is
 made with the qmllint CI uses (Ubuntu 26.04's Qt); with another version the
-comparison is only a warning unless --strict is given.
+comparison is only a warning unless --strict is given. With --strict (CI
+passes it, tools/lint/lint.sh) a different version fails too, so an update
+of CI's Qt can't quietly turn the check into a warning: the baseline is
+then remade with --update in CI's container.
 
 Usage: tools/lint/qmllint.py [--update] [--strict] [--jobs N] [files...]
 """
@@ -72,7 +75,11 @@ def lint(path):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--update", action="store_true", help="rewrite the baseline from this run")
-    ap.add_argument("--strict", action="store_true", help="fail on new findings even with another qmllint version")
+    ap.add_argument(
+        "--strict",
+        action="store_true",
+        help="fail on new findings even with another qmllint version, and on another version itself",
+    )
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
     ap.add_argument("files", nargs="*", help="only these .qml files (default: all of desktop/qml)")
     args = ap.parse_args()
@@ -141,9 +148,16 @@ def main():
     total = sum(sum(c.values()) for c in counts.values())
     print(f"qmllint: {len(results)} files, {total} findings, {len(new)} above the baseline ({version})")
     if not same_version:
+        if args.strict:
+            print(
+                f"::error::qmllint: the baseline was made with {baseline.get('qmllint')}; this is {version}. "
+                "Remake it with this qmllint (tools/lint/qmllint.py --update, in CI's container) "
+                "and check what changed."
+            )
+            return 1
         print(
             f"qmllint: the baseline was made with {baseline.get('qmllint')}; this is {version}, "
-            + ("failing anyway (--strict)" if strict else "so new findings are only reported")
+            "so new findings are only reported"
         )
     return 1 if (new and strict) or errors else 0
 

@@ -559,11 +559,17 @@ fn main() {
     };
     let webengine_includes: Vec<std::path::PathBuf> =
         webengine.map(|l| l.include_paths).unwrap_or_default();
+    // The C++ side's test-harness-only code (diagnostics and test hooks)
+    // is compiled only into harness builds, as the Rust side's is.
+    let harness = std::env::var_os("CARGO_FEATURE_TEST_HARNESS").is_some();
     // SAFETY: only adds source files and include paths to the C++ build.
     let builder = unsafe {
         builder.cc_builder(|cc| {
             for p in &webengine_includes {
                 cc.include(p);
+            }
+            if harness {
+                cc.define("OST_TEST_HARNESS", None);
             }
             cc.file("src/webengine.cpp");
             cc.file("src/native.cpp");

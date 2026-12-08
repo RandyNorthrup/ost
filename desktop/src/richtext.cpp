@@ -838,6 +838,44 @@ QString blockHtml(const QTextBlock &block)
     return QStringLiteral("<p>") + inner + QStringLiteral("</p>");
 }
 
+// Edit each run of start..end that has one format, as itself: `edit`
+// changes a copy of the run's format, which is then set on the run
+// (`edit` returns false to leave the run as it is). The same as editing
+// each character on its own (so each keeps its other formats), but one
+// call per run instead of one per UTF-16 code unit, so a long text
+// formats at once and an emoji's surrogate pair is never split. A block's
+// separator (between paragraphs, table cells) is a run of its own, as it
+// was a character of its own.
+template<typename Edit>
+void eachRun(QTextDocument *doc, int start, int end, Edit &&edit)
+{
+    // Every run first: setting formats merges and splits fragments, but
+    // never moves a position.
+    QList<std::pair<int, int>> runs;
+    for (QTextBlock blk = doc->findBlock(start); blk.isValid() && blk.position() < end; blk = blk.next()) {
+        for (auto it = blk.begin(); !it.atEnd(); ++it) {
+            const QTextFragment fr = it.fragment();
+            if (!fr.isValid())
+                continue;
+            const int s = qMax(start, fr.position()), e = qMin(end, fr.position() + fr.length());
+            if (s < e)
+                runs.append({s, e});
+        }
+        const int separator = blk.position() + blk.length() - 1;
+        if (separator >= start && separator < end)
+            runs.append({separator, separator + 1});
+    }
+    QTextCursor run(doc);
+    for (const auto &[s, e] : runs) {
+        run.setPosition(s);
+        run.setPosition(e, QTextCursor::KeepAnchor);
+        // (A selection's format is its last character's: the run's.)
+        QTextCharFormat cf = run.charFormat();
+        if (edit(cf))
+            run.setCharFormat(cf);
+    }
+}
+
 // Teams' rich style sizes on the selected text: Heading 1 18 light, 2 14
 // bold, 3 12 bold; 0 back to Paragraph.
 void headingChars(QTextDocument *doc, QTextCursor &whole, int level)
@@ -861,15 +899,11 @@ void headingChars(QTextDocument *doc, QTextCursor &whole, int level)
         hf.clearProperty(QTextFormat::FontPixelSize);
     whole.mergeCharFormat(hf);
     if (level == 0) {
-        QTextCursor run(doc);
-        for (int p = whole.selectionStart(); p < whole.selectionEnd(); ++p) {
-            run.setPosition(p);
-            run.setPosition(p + 1, QTextCursor::KeepAnchor);
-            QTextCharFormat cf = run.charFormat();
+        eachRun(doc, whole.selectionStart(), whole.selectionEnd(), [](QTextCharFormat &cf) {
             cf.clearProperty(QTextFormat::FontPixelSize);
             cf.clearProperty(HeadingWeight);
-            run.setCharFormat(cf);
-        }
+            return true;
+        });
     }
 }
 
@@ -1168,16 +1202,15 @@ struct Importer
     }
 };
 
-} // namespace
-
-// Apply one of the formatting bar's commands to a..b.
-extern "C" void ost_rich_apply(void *helper, int a, int b, const char *op_utf8, const char *arg_utf8) noexcept
+// Apply one of the formatting bar's commands to a..b. a and b are QML's
+// selection, which can be stale (the text changed under it): both are
+// clamped into the document first, so no command lands at the start
+// instead (QTextCursor ignores a position out of range).
+void applyOp(QTextDocument *doc, int a, int b, const QString &op, const QString &arg)
 {
-    QTextDocument *doc = documentOf(helper);
-    if (!doc)
-        return;
-    const QString op = QString::fromUtf8(op_utf8);
-    const QString arg = QString::fromUtf8(arg_utf8);
+    const int last = doc->characterCount() - 1;
+    a = qBound(0, a, last);
+    b = qBound(0, b, last);
     QTextCursor c = selection(doc, a, b);
     QTextCursor blocks(doc);
     blocks.setPosition(qMin(a, b));
@@ -1201,37 +1234,25 @@ extern "C" void ost_rich_apply(void *helper, int a, int b, const char *op_utf8, 
         // Each run keeps its other formats.
         const int prop = op == u"bg" ? QTextFormat::BackgroundBrush : QTextFormat::ForegroundBrush;
         if (arg.isEmpty()) {
-            QTextCursor run(doc);
-            for (int p = c.selectionStart(); p < c.selectionEnd(); ++p) {
-                run.setPosition(p);
-                run.setPosition(p + 1, QTextCursor::KeepAnchor);
-                QTextCharFormat cf = run.charFormat();
+            eachRun(doc, c.selectionStart(), c.selectionEnd(), [prop](QTextCharFormat &cf) {
                 cf.clearProperty(prop);
-                run.setCharFormat(cf);
-            }
+                return true;
+            });
         } else {
             f.setProperty(prop, QBrush(QColor(arg)));
             c.mergeCharFormat(f);
         }
     } else if (op == u"size") {
-        QTextCursor run(doc);
-        for (int p = c.selectionStart(); p < c.selectionEnd(); ++p) {
-            run.setPosition(p);
-            run.setPosition(p + 1, QTextCursor::KeepAnchor);
-            QTextCharFormat cf = run.charFormat();
+        eachRun(doc, c.selectionStart(), c.selectionEnd(), [&arg](QTextCharFormat &cf) {
             if (arg.isEmpty())
                 cf.clearProperty(QTextFormat::FontPixelSize);
             else
                 cf.setProperty(QTextFormat::FontPixelSize, arg.toInt());
-            run.setCharFormat(cf);
-        }
+            return true;
+        });
     } else if (op == u"code") {
         const bool on = !here.boolProperty(InlineCode);
-        QTextCursor run(doc);
-        for (int p = c.selectionStart(); p < c.selectionEnd(); ++p) {
-            run.setPosition(p);
-            run.setPosition(p + 1, QTextCursor::KeepAnchor);
-            QTextCharFormat cf = run.charFormat();
+        eachRun(doc, c.selectionStart(), c.selectionEnd(), [on](QTextCharFormat &cf) {
             if (on) {
                 cf.setProperty(InlineCode, true);
                 cf.setFontFamilies({QString::fromLatin1(Mono)});
@@ -1241,25 +1262,22 @@ extern "C" void ost_rich_apply(void *helper, int a, int b, const char *op_utf8, 
                 cf.clearProperty(QTextFormat::FontFamilies);
                 cf.clearProperty(QTextFormat::BackgroundBrush);
             }
-            run.setCharFormat(cf);
-        }
+            return true;
+        });
     } else if (op == u"clear") {
         // Clear all formatting: keep links and mentions.
-        QTextCursor run(doc);
-        for (int p = c.selectionStart(); p < c.selectionEnd(); ++p) {
-            run.setPosition(p);
-            run.setPosition(p + 1, QTextCursor::KeepAnchor);
-            const QTextCharFormat old = run.charFormat();
-            if (old.isImageFormat())
-                continue;
-            QTextCharFormat cf;
-            if (old.isAnchor()) {
-                cf.setAnchor(true);
-                cf.setAnchorHref(old.anchorHref());
-                cf.setForeground(old.foreground());
+        eachRun(doc, c.selectionStart(), c.selectionEnd(), [](QTextCharFormat &cf) {
+            if (cf.isImageFormat())
+                return false;
+            QTextCharFormat plain;
+            if (cf.isAnchor()) {
+                plain.setAnchor(true);
+                plain.setAnchorHref(cf.anchorHref());
+                plain.setForeground(cf.foreground());
             }
-            run.setCharFormat(cf);
-        }
+            cf = plain;
+            return true;
+        });
         QTextBlockFormat bf;
         bf.setHeadingLevel(0);
         blocks.mergeBlockFormat(bf);
@@ -1461,6 +1479,14 @@ extern "C" void ost_rich_apply(void *helper, int a, int b, const char *op_utf8, 
     c.endEditBlock();
 }
 
+} // namespace
+
+extern "C" void ost_rich_apply(void *helper, int a, int b, const char *op_utf8, const char *arg_utf8) noexcept
+{
+    if (QTextDocument *doc = documentOf(helper))
+        applyOp(doc, a, b, QString::fromUtf8(op_utf8), QString::fromUtf8(arg_utf8));
+}
+
 // What applies at `pos` (for the bar's pressed buttons and Rich style):
 // JSON {bold, italic, underline, strike, code, heading, quote, codeBlock,
 // lang, list ("ul"/"ol"/"")}.
@@ -1525,13 +1551,12 @@ extern "C" char *ost_rich_export(void *helper) noexcept
     return dup(documentHtml(doc));
 }
 
-// The quote and code runs, for QML to draw Teams' box and card behind
-// them: JSON [{kind: "quote"|"code", start, end, lang, lines}].
-extern "C" char *ost_rich_regions(void *helper) noexcept
+namespace {
+
+// ost_rich_regions' JSON; a code block that auto-detects its language
+// takes the one found.
+QString regionsJson(QTextDocument *doc)
 {
-    QTextDocument *doc = documentOf(helper);
-    if (!doc)
-        return dup(QStringLiteral("[]"));
     QJsonArray parts;
     for (QTextBlock b = doc->begin(); b.isValid();) {
         const QTextBlockFormat f = b.blockFormat();
@@ -1556,11 +1581,18 @@ extern "C" char *ost_rich_regions(void *helper) noexcept
             const QString found = detectLanguage(text.join(QLatin1Char('\n')));
             if (!found.isEmpty() && found != lang) {
                 lang = found;
+                // Part of the edit that changed the code (this runs once the
+                // text changed): one step with it in the undo stack, not one
+                // step of its own per line.
+                QTextCursor edit(doc);
+                edit.joinPreviousEditBlock();
                 for (QTextBlock l = first; l.isValid() && l.blockFormat().boolProperty(CodeBlockP); l = l.next()) {
                     QTextBlockFormat lf = l.blockFormat();
                     lf.setProperty(BlockLang, found);
-                    QTextCursor(l).setBlockFormat(lf);
+                    edit.setPosition(l.position());
+                    edit.setBlockFormat(lf);
                 }
+                edit.endEditBlock();
             }
         }
         QJsonObject o;
@@ -1572,7 +1604,17 @@ extern "C" char *ost_rich_regions(void *helper) noexcept
         o.insert(QStringLiteral("auto"), autoLang);
         parts.append(o);
     }
-    return dup(QString::fromUtf8(QJsonDocument(parts).toJson(QJsonDocument::Compact)));
+    return QString::fromUtf8(QJsonDocument(parts).toJson(QJsonDocument::Compact));
+}
+
+} // namespace
+
+// The quote and code runs, for QML to draw Teams' box and card behind
+// them: JSON [{kind: "quote"|"code", start, end, lang, lines}].
+extern "C" char *ost_rich_regions(void *helper) noexcept
+{
+    QTextDocument *doc = documentOf(helper);
+    return dup(doc ? regionsJson(doc) : QStringLiteral("[]"));
 }
 
 // Received messages' inline code. Teams draws `code` as an inline box
@@ -1801,6 +1843,91 @@ extern "C" char *ost_rich_blocks_to_html(const char *blocks_utf8) noexcept
     QTextDocument doc;
     importBlocks(&doc, blocks_utf8, "#6264a7");
     return dup(documentHtml(&doc));
+}
+
+// For src/rich_text.rs's tests: a document of `text`'s paragraphs (one per
+// line; a line starting "```" is an auto-detected code block line, a
+// line's "**...**" part bold), the formatting command `op` applied to
+// a..b, and then the regions read (as QML reads them after each change).
+// JSON {blocks: [{text, heading, lang}], runs: [{text, size, bold, code}],
+// regions, undone: [{lang, bold (its first run)}] after one undo}.
+extern "C" char *ost_rich_test_apply(const char *text_utf8, int a, int b, const char *op_utf8,
+                                     const char *arg_utf8) noexcept
+{
+    if (!QGuiApplication::instance()) {
+        static int argc = 3;
+        static char a0[] = "ost-test", a1[] = "-platform", a2[] = "offscreen";
+        static char *argv[] = {a0, a1, a2, nullptr};
+        static QGuiApplication *app = new QGuiApplication(argc, argv);
+        Q_UNUSED(app);
+    }
+    QTextDocument doc;
+    QTextCursor c(&doc);
+    const QStringList lines = QString::fromUtf8(text_utf8).split(QLatin1Char('\n'));
+    for (qsizetype i = 0; i < lines.size(); ++i) {
+        QString line = lines[i];
+        QTextBlockFormat bf;
+        if (line.startsWith(QStringLiteral("```"))) {
+            line = line.mid(3);
+            bf.setProperty(CodeBlockP, true);
+            bf.setProperty(BlockLang, QStringLiteral("plaintext"));
+            bf.setProperty(CodeAuto, true);
+        }
+        if (i == 0)
+            c.setBlockFormat(bf);
+        else
+            c.insertBlock(bf);
+        const qsizetype bold = line.indexOf(QStringLiteral("**"));
+        const qsizetype boldEnd = bold < 0 ? -1 : line.indexOf(QStringLiteral("**"), bold + 2);
+        if (boldEnd < 0) {
+            c.insertText(line, QTextCharFormat());
+        } else {
+            QTextCharFormat strong;
+            strong.setFontWeight(QFont::Bold);
+            c.insertText(line.left(bold), QTextCharFormat());
+            c.insertText(line.mid(bold + 2, boldEnd - bold - 2), strong);
+            c.insertText(line.mid(boldEnd + 2), QTextCharFormat());
+        }
+    }
+    doc.clearUndoRedoStacks();
+    applyOp(&doc, a, b, QString::fromUtf8(op_utf8), QString::fromUtf8(arg_utf8));
+    const QString regions = regionsJson(&doc);
+    QJsonArray blocks, runs;
+    for (QTextBlock blk = doc.begin(); blk.isValid(); blk = blk.next()) {
+        QJsonObject o;
+        o.insert(QStringLiteral("text"), blk.text());
+        o.insert(QStringLiteral("heading"), blk.blockFormat().headingLevel());
+        o.insert(QStringLiteral("lang"), blk.blockFormat().stringProperty(BlockLang));
+        blocks.append(o);
+        for (auto it = blk.begin(); !it.atEnd(); ++it) {
+            const QTextFragment fr = it.fragment();
+            if (!fr.isValid())
+                continue;
+            const QTextCharFormat f = fr.charFormat();
+            QJsonObject r;
+            r.insert(QStringLiteral("text"), fr.text());
+            r.insert(QStringLiteral("size"), f.intProperty(QTextFormat::FontPixelSize));
+            r.insert(QStringLiteral("bold"), f.fontWeight() >= QFont::DemiBold);
+            r.insert(QStringLiteral("code"), f.boolProperty(InlineCode));
+            runs.append(r);
+        }
+    }
+    QJsonObject out;
+    out.insert(QStringLiteral("blocks"), blocks);
+    out.insert(QStringLiteral("runs"), runs);
+    out.insert(QStringLiteral("regions"), QJsonDocument::fromJson(regions.toUtf8()).array());
+    // One Ctrl+Z: what it leaves of the command and the read.
+    doc.undo();
+    QJsonArray undone;
+    for (QTextBlock blk = doc.begin(); blk.isValid(); blk = blk.next()) {
+        QJsonObject o;
+        o.insert(QStringLiteral("lang"), blk.blockFormat().stringProperty(BlockLang));
+        o.insert(QStringLiteral("bold"),
+                 blk.begin().atEnd() ? false : blk.begin().fragment().charFormat().fontWeight() >= QFont::DemiBold);
+        undone.append(o);
+    }
+    out.insert(QStringLiteral("undone"), undone);
+    return dup(QString::fromUtf8(QJsonDocument(out).toJson(QJsonDocument::Compact)));
 }
 
 extern "C" void ost_rich_free(char *s) noexcept

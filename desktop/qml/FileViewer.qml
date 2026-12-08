@@ -86,11 +86,11 @@ Item {
         Rectangle {
             id: closeButton
             x: parent.width - 39 - 96; y: 14.17; width: 96; height: 32; radius: 4
-            color: closeHover.pressed ? theme.pick("#E0E0E0", "#3D3D3D", "#1AEBFF") : closeHover.hovered ? theme.menuHover : theme.surface
+            color: closeTap.pressed ? theme.pick("#E0E0E0", "#3D3D3D", "#1AEBFF") : closeHover.hovered ? theme.menuHover : theme.surface
             border.width: 0.67; border.color: closeHover.hovered ? theme.pick("#C7C7C7", "#757575", "#1AEBFF") : theme.pick("#D1D1D1", "#666666", "#FFFFFF")
             Text { anchors.centerIn: parent; text: qsTr("Close"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(closeButton, theme.text) }
             HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.close() }
+            TapHandler { id: closeTap; onTapped: root.close() }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Close")
         }

@@ -4,6 +4,9 @@
 # desktop/packaging/debian/control and docs/desktop.md, from nixpkgs 25.11:
 #
 #   nix-shell --run 'cargo build -p ost-desktop'
+#
+# "25.11" is nixpkgs' release tag (commit 871b9fd2, tagged 2025-11-30), not
+# a branch: the tarball doesn't move, so its sha256 holds.
 { pkgs ? (import (builtins.fetchTarball {
   url = "https://github.com/nixos/nixpkgs/tarball/25.11";
   sha256 = "1zn1lsafn62sz6azx6j735fh4vwwghj8cc9x91g5sx2nrg23ap9k";
