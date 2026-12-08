@@ -54,4 +54,6 @@ Built so far: HarnessTimers.qml holds most harness timers and is compiled only i
 - Settings domain: SettingsBackend (settingsBackend): settings, policies shown with them, theme, read receipts, translation and Editor settings, the update check; 546 QML references; logic (what a change touches, how it shows before the service answers) in backend_settings_logic.rs with tests.
 
 - Files domain: FilesBackend (filesBackend): OneDrive, channel files, downloads and Save as, opening files; logic in backend_files_logic.rs with tests.
+
+- App host domain: AppHostBackend (appHostBackend): TeamsJS and Loop hosts, media gate, Store, apps' details and permissions, tabs; moved as is (no check changes).
 <!-- SECTION:NOTES:END -->
