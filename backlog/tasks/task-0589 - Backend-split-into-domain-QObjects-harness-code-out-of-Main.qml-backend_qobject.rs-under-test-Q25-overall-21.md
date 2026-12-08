@@ -56,4 +56,6 @@ Built so far: HarnessTimers.qml holds most harness timers and is compiled only i
 - Files domain: FilesBackend (filesBackend): OneDrive, channel files, downloads and Save as, opening files; logic in backend_files_logic.rs with tests.
 
 - App host domain: AppHostBackend (appHostBackend): TeamsJS and Loop hosts, media gate, Store, apps' details and permissions, tabs; moved as is (no check changes).
+
+- Chat domain, first parts: ChatBackend (chatBackend): search and people (suggestions, results page, find in chat, people pickers, Go to, contacts), then activity and message reminders.
 <!-- SECTION:NOTES:END -->
