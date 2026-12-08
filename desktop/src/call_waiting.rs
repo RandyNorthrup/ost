@@ -246,10 +246,7 @@ pub(super) fn ring(
     tracing::info!(video, "call waiting: a second call rings");
     slot.waiting = Some(call);
     let toast = toast_json(&name, &id, video);
-    let _ = qt.queue(move |mut this| {
-        this.as_mut()
-            .set_call_waiting_json(QString::from(toast.as_str()))
-    });
+    let _ = qt.queue(move |mut this| calling::set_call_waiting_json(QString::from(toast.as_str())));
     // Unanswered, it rings out (the service sends it to voicemail and
     // Activity gets the missed call): the toast goes.
     let qt = qt.clone();
@@ -260,7 +257,7 @@ pub(super) fn ring(
             slot.waiting = None;
             drop(slot);
             tracing::info!("call waiting: the second call rang out");
-            let _ = qt.queue(|mut this| this.as_mut().set_call_waiting_json(QString::default()));
+            let _ = qt.queue(|mut this| calling::set_call_waiting_json(QString::default()));
         }
     });
 }
@@ -309,7 +306,7 @@ pub(super) fn ended(
     {
         slot.waiting = None;
         tracing::info!("call waiting: the second call ended before it was answered");
-        let _ = qt.queue(|mut this| this.as_mut().set_call_waiting_json(QString::default()));
+        let _ = qt.queue(|mut this| calling::set_call_waiting_json(QString::default()));
         return true;
     }
     false
@@ -659,7 +656,7 @@ impl qobject::Backend {
             e2ee_numbers: String::new(),
             content_events: Vec::new(),
         };
-        self.as_mut().set_call_waiting_json(QString::default());
+        calling::set_call_waiting_json(QString::default());
         let qt = self.qt_thread();
         runtime().spawn(async move {
             // A 1:1 first call's hold (the service's) goes out before the
@@ -725,8 +722,7 @@ impl qobject::Backend {
                         c.has_video(),
                     );
                     let _ = qt.queue(move |mut this| {
-                        this.as_mut()
-                            .set_call_waiting_json(QString::from(toast.as_str()));
+                        calling::set_call_waiting_json(QString::from(toast.as_str()));
                     });
                 }
                 return;
@@ -886,29 +882,27 @@ impl qobject::Backend {
                     this.as_mut().rust_mut().content.recent = recent;
                     this.as_mut().show_content();
                 }
-                this.as_mut().set_call_camera_on(false);
-                this.as_mut().set_call_sharing(false);
+                calling::set_call_camera_on(false);
+                calling::set_call_sharing(false);
                 // A town hall's stream player stops (it plays on its own,
                 // apart from the call's media).
-                this.as_mut().set_call_stream_json(QString::default());
-                this.as_mut().set_call_peer(QString::from(peer.as_str()));
-                this.as_mut()
-                    .set_call_peer_id(QString::from(peer_id.as_str()));
-                this.as_mut().set_call_video_offered(video);
-                this.as_mut().set_call_meeting(false);
-                this.as_mut().set_call_scheduled(false);
-                this.as_mut().set_call_meet_now(false);
-                this.as_mut().set_call_adhoc_meeting(false);
-                this.as_mut().set_call_group(false);
-                this.as_mut().set_call_held(false);
-                this.as_mut().set_call_held_by_peer(false);
-                this.as_mut().set_call_remote_frame(QString::default());
+                calling::set_call_stream_json(QString::default());
+                calling::set_call_peer(QString::from(peer.as_str()));
+                calling::set_call_peer_id(QString::from(peer_id.as_str()));
+                calling::set_call_video_offered(video);
+                calling::set_call_meeting(false);
+                calling::set_call_scheduled(false);
+                calling::set_call_meet_now(false);
+                calling::set_call_adhoc_meeting(false);
+                calling::set_call_group(false);
+                calling::set_call_held(false);
+                calling::set_call_held_by_peer(false);
+                calling::set_call_remote_frame(QString::default());
                 // The second call's chat (bubbles); the first's is kept in
                 // its Ui for the way back.
-                this.as_mut()
-                    .set_call_thread_id(QString::from(thread.as_str()));
+                calling::set_call_thread_id(QString::from(thread.as_str()));
                 this.as_mut().rust_mut().roster.clear();
-                this.as_mut().set_call_roster_json(QString::from("[]"));
+                calling::set_call_roster_json(QString::from("[]"));
                 this.as_mut().answer_rung(with_video);
             });
         });
@@ -916,7 +910,7 @@ impl qobject::Backend {
 
     /// Decline the waiting call; the call goes on.
     pub fn decline_waiting_call(mut self: Pin<&mut Self>) {
-        self.as_mut().set_call_waiting_json(QString::default());
+        calling::set_call_waiting_json(QString::default());
         runtime().spawn(async {
             let Some(call) = call_slot().lock().await.waiting.take() else {
                 return;
@@ -956,29 +950,28 @@ impl qobject::Backend {
         // Captions and real-time text were the second call's (its words,
         // and a composer that would go to the held call).
         self.as_mut().reset_captions();
-        self.as_mut().set_call_held_by_peer(false);
-        self.as_mut().set_call_e2ee(ui.e2ee);
-        self.as_mut()
-            .set_call_e2ee_numbers(QString::from(ui.e2ee_numbers.as_str()));
-        self.as_mut().set_call_camera_on(false);
-        self.as_mut().set_call_sharing(false);
-        self.as_mut().set_call_peer(ui.peer);
+        calling::set_call_held_by_peer(false);
+        calling::set_call_e2ee(ui.e2ee);
+        calling::set_call_e2ee_numbers(QString::from(ui.e2ee_numbers.as_str()));
+        calling::set_call_camera_on(false);
+        calling::set_call_sharing(false);
+        calling::set_call_peer(ui.peer);
         let peer = ui.peer_id.to_string().to_ascii_lowercase();
-        self.as_mut().set_call_peer_id(ui.peer_id);
-        self.as_mut().set_call_meeting(ui.meeting);
-        self.as_mut().set_call_scheduled(ui.scheduled);
-        self.as_mut().set_call_meet_now(ui.meet_now);
-        self.as_mut().set_call_adhoc_meeting(ui.adhoc);
-        self.as_mut().set_call_group(ui.group);
-        self.as_mut().set_call_has_audio(ui.has_audio);
+        calling::set_call_peer_id(ui.peer_id);
+        calling::set_call_meeting(ui.meeting);
+        calling::set_call_scheduled(ui.scheduled);
+        calling::set_call_meet_now(ui.meet_now);
+        calling::set_call_adhoc_meeting(ui.adhoc);
+        calling::set_call_group(ui.group);
+        calling::set_call_has_audio(ui.has_audio);
         // The held call's own microphone (the second call's mute was its).
-        self.as_mut().set_call_muted(ui.muted);
-        self.as_mut().set_call_muted_by_meeting(ui.muted_by_meeting);
-        self.as_mut().set_call_invite_url(ui.invite_url);
-        self.as_mut().set_call_can_video(ui.can_video);
-        self.as_mut().set_call_can_dtmf(ui.can_dtmf);
-        self.as_mut().set_call_can_share(ui.can_share);
-        self.as_mut().set_call_thread_id(ui.thread);
+        calling::set_call_muted(ui.muted);
+        calling::set_call_muted_by_meeting(ui.muted_by_meeting);
+        calling::set_call_invite_url(ui.invite_url);
+        calling::set_call_can_video(ui.can_video);
+        calling::set_call_can_dtmf(ui.can_dtmf);
+        calling::set_call_can_share(ui.can_share);
+        calling::set_call_thread_id(ui.thread);
         // A 1:1 call keeps no roster in the window: what its roster said
         // while held is only for its other side's streams (below).
         let mut roster = ui.roster;
@@ -1000,12 +993,11 @@ impl qobject::Backend {
         }
         let json = serde_json::to_string(&roster).unwrap_or_else(|_| "[]".into());
         self.as_mut().rust_mut().roster = roster;
-        self.as_mut()
-            .set_call_roster_json(QString::from(json.as_str()));
+        calling::set_call_roster_json(QString::from(json.as_str()));
         // A meeting asks for its videos and presentation again (they were
         // let go while it was held).
         self.as_mut().show_processing(ui.processing);
-        self.as_mut().set_call_remote_frame(ui.remote_frame);
+        calling::set_call_remote_frame(ui.remote_frame);
         if ui.meeting {
             self.as_mut().apply_roster(Vec::new());
             if let Some((view, in_lobby)) = ui.joined {
@@ -1021,7 +1013,7 @@ impl qobject::Backend {
             }
             // The town hall's stream as it was playing.
             if !ui.stream_json.is_empty() {
-                self.as_mut().set_call_stream_json(ui.stream_json);
+                calling::set_call_stream_json(ui.stream_json);
             }
             // Our raised hand as its roster has it.
             let me = self.rust().user_mri.to_string().to_ascii_lowercase();
@@ -1030,7 +1022,7 @@ impl qobject::Backend {
                 .roster
                 .iter()
                 .any(|p| p.id.eq_ignore_ascii_case(&me) && p.hand.is_some());
-            self.as_mut().set_call_hand_raised(raised);
+            calling::set_call_hand_raised(raised);
             // Its lobby (who waits there changed, or the second call's
             // showed).
             self.as_mut().rust_mut().lobby_people.clear();
@@ -1044,8 +1036,8 @@ impl qobject::Backend {
         // The second call's transcript isn't this one's (its own history
         // loads again when the pane opens).
         self.as_mut().show_transcript(Vec::new(), true);
-        self.as_mut().set_call_held(true);
-        self.as_mut().set_call_state(QString::from("connected"));
+        calling::set_call_held(true);
+        calling::set_call_state(QString::from("connected"));
         // Its recording consent: while still needed, its mic, camera and
         // sharing stay off (after the mute state above, so the gate wins).
         self.as_mut().show_recording_consent(ui.recording_consent);

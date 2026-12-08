@@ -73,7 +73,7 @@ QtObject {
         else if (cmd === "hangup") backend.hangUp()
         else if (cmd === "hold") backend.toggleHold()
         else if (cmd === "share") { callWindow.runControl("ShareButton"); callWindow.shareTrayForTest().share(arg || "screen") }
-        else if (cmd === "stopshare") { if (backend.callSharing) backend.toggleShare() }
+        else if (cmd === "stopshare") { if (callBackend.callSharing) backend.toggleShare() }
         else if (cmd === "request") callWindow.screenControl("request", "")
         else if (cmd === "release") callWindow.screenControl("release", "")
         else if (cmd === "acceptcontrol") callWindow.screenControl("accept", callWindow.controlAlert && callWindow.controlAlert.mri || "")
@@ -1946,7 +1946,7 @@ QtObject {
     // is closed unsent) and the thank-you; or with =good, Good and the
     // thank-you. CQF lines; pictures -cqf-*.png.
     Timer {
-        running: Qt.application.arguments.some(a => a.startsWith("--cqf-test")) && backend.callState === "ended" || step > 0
+        running: Qt.application.arguments.some(a => a.startsWith("--cqf-test")) && callBackend.callState === "ended" || step > 0
         interval: 2000; repeat: true
         property int step: 0
         onTriggered: {
@@ -1972,7 +1972,7 @@ QtObject {
                 if (fw) fw.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-cqf-feedback.png")))
                 shot("thanks")
             } else if (step === 7) { if (window.feedbackWindow) window.feedbackWindow.close(); log("closed") }
-            else if (step === 23 || step === 9) { console.warn("CQF done", backend.callState); Qt.quit() }
+            else if (step === 23 || step === 9) { console.warn("CQF done", callBackend.callState); Qt.quit() }
             step++
         }
     },
@@ -1980,9 +1980,9 @@ QtObject {
     // clock (seconds), the call state and the peer: shows whether the clock
     // runs on across a transfer, merge or park pickup.
     Timer {
-        running: Qt.application.arguments.indexOf("--clock-log") >= 0 && backend.callState !== ""
+        running: Qt.application.arguments.indexOf("--clock-log") >= 0 && callBackend.callState !== ""
         interval: 5000; repeat: true
-        onTriggered: console.warn("CLOCK", needCallWindow().seconds, backend.callState, backend.callPeer)
+        onTriggered: console.warn("CLOCK", needCallWindow().seconds, callBackend.callState, callBackend.callPeer)
     },
     // --unpark-dialog-test: open the Calls app and its "Pick up a parked
     // call" dialog, capture it (`-unpark-dialog.png`), and quit.
@@ -2056,8 +2056,8 @@ QtObject {
                 shot("10b-popout-settings")
             }
             else if (step === 14) { if (callsAppTest.popout) callsAppTest.popout.close(); callsAppTest.popout = null; rail.current = "calls" }
-            else if (step === 15 && dial) { d.typeForTest(dial); d.callForTest(); console.warn("CALLSAPP dialing", backend.callState, backend.callPeer) }
-            else if (step === 21 && dial) { console.warn("CALLSAPP call", backend.callState, backend.callPeer, backend.statusText); shot("11-call"); backend.hangUp() }
+            else if (step === 15 && dial) { d.typeForTest(dial); d.callForTest(); console.warn("CALLSAPP dialing", callBackend.callState, callBackend.callPeer) }
+            else if (step === 21 && dial) { console.warn("CALLSAPP call", callBackend.callState, callBackend.callPeer, backend.statusText); shot("11-call"); backend.hangUp() }
             else if (step >= (dial ? 23 : 16)) { stop(); Qt.quit() }
             step++
         }
@@ -2067,10 +2067,10 @@ QtObject {
     // merge's group call, a transfer's new call); HANGUP lines.
     Timer {
         readonly property int secs: parseInt((Qt.application.arguments.find(a => a.startsWith("--hangup-after=")) || "=0").split("=")[1]) || 0
-        running: secs > 0 && backend.callState === "connected"
+        running: secs > 0 && callBackend.callState === "connected"
         interval: secs * 1000
         onTriggered: {
-            console.warn("HANGUP after", secs, "s; peer", backend.callPeer, "thread", backend.callThreadId)
+            console.warn("HANGUP after", secs, "s; peer", callBackend.callPeer, "thread", callBackend.callThreadId)
             needCallWindow().contentItem.grabToImage(r => { r.saveToFile(window.shotPath.replace(".png", "-before-hangup.png")); backend.hangUp(); quitTimer.start() })
         }
     },
@@ -2083,14 +2083,14 @@ QtObject {
     Timer {
         id: consultTest
         readonly property string target: (Qt.application.arguments.find(a => a.startsWith("--consult-call=")) || "").split("=")[1] || ""
-        running: target.length > 0 && backend.callState === "connected"
+        running: target.length > 0 && callBackend.callState === "connected"
         interval: 5000; repeat: true
         property int step: 0
         property int connectedAt: -1
         function cap(t) { needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-consult-" + t + ".png"))) }
         onTriggered: {
             const c = needCallWindow().consultCall
-            console.warn("CONSULT step", step, "state", c ? c.state : "none", "held", backend.callHeld, "status", backend.statusText)
+            console.warn("CONSULT step", step, "state", c ? c.state : "none", "held", callBackend.callHeld, "status", backend.statusText)
             if (step === 0) needCallWindow().consultByCallForTest(target, "Consult target")
             else if (step === 1) cap("calling")
             else if (c && c.state === "connected" && connectedAt < 0) { connectedAt = step; cap("connected") }
@@ -2112,10 +2112,10 @@ QtObject {
     // after a 1:1 call connects, More ▸ Park Call; PARK lines (the bar's
     // Park Call, the pickup code), `-park-more.png`.
     Timer {
-        running: Qt.application.arguments.indexOf("--park-test") >= 0 && backend.callState === "connected"
+        running: Qt.application.arguments.indexOf("--park-test") >= 0 && callBackend.callState === "connected"
         interval: 8000
         onTriggered: {
-            console.warn("PARK can park", backend.callCanPark, "bar", JSON.stringify(needCallWindow().ubar.more.map(s => s.items.map(i => i.name))))
+            console.warn("PARK can park", callBackend.callCanPark, "bar", JSON.stringify(needCallWindow().ubar.more.map(s => s.items.map(i => i.name))))
             needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-park-more.png")))
             backend.parkCall()
         }
@@ -2136,7 +2136,7 @@ QtObject {
     // ENCRYPTION lines (end-to-end encrypted or not, the numbers).
     Timer {
         id: encryptionTest
-        running: Qt.application.arguments.indexOf("--call-encryption") >= 0 && backend.callState === "connected"
+        running: Qt.application.arguments.indexOf("--call-encryption") >= 0 && callBackend.callState === "connected"
         interval: 4000
         onTriggered: {
             needCallWindow().encryptionCardForTest()
@@ -2356,7 +2356,7 @@ QtObject {
     // join that (closed) room again 15 s later: the move fails and the
     // main meeting goes on.
     Timer {
-        running: Qt.application.arguments.indexOf("--breakout-watch") >= 0 && (backend.callState !== "" || needCallWindow().retryReason !== "")
+        running: Qt.application.arguments.indexOf("--breakout-watch") >= 0 && (callBackend.callState !== "" || needCallWindow().retryReason !== "")
         interval: 1500; repeat: true
         property string last: ""
         property int n: 0
@@ -2370,9 +2370,9 @@ QtObject {
         property int inviteFor: 0
         onTriggered: {
             if (Qt.application.arguments.indexOf("--breakout-watch-rejoin") >= 0 && !rejoined && window.lastBreakoutRoom
-                    && !window.breakoutMain && backend.callState === "connected" && ++backFor === 10) {
+                    && !window.breakoutMain && callBackend.callState === "connected" && ++backFor === 10) {
                 rejoined = true
-                console.warn("BREAKOUTWATCH rejoining the closed room", window.lastBreakoutRoom.name, "from", backend.callPeer)
+                console.warn("BREAKOUTWATCH rejoining the closed room", window.lastBreakoutRoom.name, "from", callBackend.callPeer)
                 window.goToBreakoutRoom(window.lastBreakoutRoom)
             }
             // --breakout-watch-try=<join link>: once in the main meeting a
@@ -2380,7 +2380,7 @@ QtObject {
             // own move into a room of your choice): Teams tries once more,
             // then you just stay in the meeting.
             const tryUrl = (Qt.application.arguments.find(a => a.startsWith("--breakout-watch-try=")) || "").slice(21)
-            if (tryUrl && !triedRoom && !window.breakoutMain && backend.callState === "connected" && ++tryFor === 10) {
+            if (tryUrl && !triedRoom && !window.breakoutMain && callBackend.callState === "connected" && ++tryFor === 10) {
                 triedRoom = true
                 console.warn("BREAKOUTWATCH trying the room", tryUrl.slice(0, 90))
                 window.goToBreakoutRoom({ name: "Room 2", join_url: tryUrl, open: true, auto_move: false, move_jitter_ms: 0 })
@@ -2388,7 +2388,7 @@ QtObject {
             // --breakout-watch-join: Join room (the bar's) once a room is
             // assigned to us and open, when nothing moves us there.
             if (Qt.application.arguments.indexOf("--breakout-watch-join") >= 0 && needCallWindow().roomToJoin && !joinedRoom
-                    && backend.callState === "connected" && window.assignedOpenRoom && ++assignedFor === 8) {
+                    && callBackend.callState === "connected" && window.assignedOpenRoom && ++assignedFor === 8) {
                 joinedRoom = true
                 console.warn("BREAKOUTWATCH joining the assigned room", window.assignedOpenRoom.name)
                 window.goToBreakoutRoom(window.assignedOpenRoom)
@@ -2396,7 +2396,7 @@ QtObject {
             // The room refused us: its retry screen, the main meeting on
             // hold; after a few seconds Dismiss and Resume.
             if (needCallWindow().retryReason === "notAllowedToJoinBreakoutRoom" && ++refusedFor === 5) {
-                console.warn("BREAKOUTWATCH dismissing the retry screen; resuming", backend.callHeldMeetingJson)
+                console.warn("BREAKOUTWATCH dismissing the retry screen; resuming", callBackend.callHeldMeetingJson)
                 needCallWindow().retryReason = ""; window.resumeHeldMeeting()
             }
             // --breakout-watch-invite: Join room on Teams' invite once it
@@ -2406,8 +2406,8 @@ QtObject {
                 needCallWindow().breakoutInvite = null; window.goToBreakoutRoom(window.assignedOpenRoom)
             }
             const phase = JSON.stringify([needCallWindow().retryReason, needCallWindow().breakoutAlert ? needCallWindow().breakoutAlert.text : (needCallWindow().breakoutInvite ? "invite: " + needCallWindow().breakoutInvite.name : ""), needCallWindow().roomToJoin,
-                                          !!window.breakoutMain, needCallWindow().canReturnToMain, backend.callState,
-                                          window.breakoutRoomState ? window.breakoutRoomState.closed : null, backend.callPeer])
+                                          !!window.breakoutMain, needCallWindow().canReturnToMain, callBackend.callState,
+                                          window.breakoutRoomState ? window.breakoutRoomState.closed : null, callBackend.callPeer])
             if (phase === last) return
             last = phase; n++
             console.warn("BREAKOUTWATCH", n, phase, "bar", JSON.stringify(needCallWindow().ubar.bar.slice(0, 3)))
@@ -2421,7 +2421,7 @@ QtObject {
     // announcement ("OST test 100: …"), Rename, close the rooms, Remove
     // rooms — capturing each step ("-rooms-<n>.png") and logging the rooms.
     Timer {
-        running: Qt.application.arguments.indexOf("--breakout-test") >= 0 && (backend.callState === "connected" || needCallWindow().retryReason !== "")
+        running: Qt.application.arguments.indexOf("--breakout-test") >= 0 && (callBackend.callState === "connected" || needCallWindow().retryReason !== "")
         interval: 3000; repeat: true
         property int step: -1
         // --breakout-wait=<s>: stay that long with the rooms open (after
@@ -2433,7 +2433,7 @@ QtObject {
             const heldShot = n => { const w = needCallWindow().heldWindowForTest(); if (w) w.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-rooms-" + n + ".png"))) }
             const joinTest = Qt.application.arguments.indexOf("--breakout-join") >= 0
             const log = t => console.warn("BREAKOUTTEST", t, JSON.stringify(needCallWindow().breakoutRooms))
-            const lobby = JSON.parse(backend.callLobbyJson || "[]")
+            const lobby = JSON.parse(callBackend.callLobbyJson || "[]")
             if (lobby.length) { console.warn("BREAKOUTTEST admitting", lobby[0].name); backend.admitFromLobby(lobby[0].id, lobby[0].name, false); return }
             // --breakout-solo: don't wait for anyone (rooms without people).
             if (step < 0) { if (needCallWindow().people.some(p => !p.you) || Qt.application.arguments.indexOf("--breakout-solo") >= 0) step = 0; return }
@@ -2472,9 +2472,9 @@ QtObject {
                 // --breakout-join: the organizer's Join on the room's menu
                 // (the main meeting held), then Leave room.
                 30: () => { if (joinTest) { console.warn("BREAKOUTTEST joining"); needCallWindow().joinRoomAsOrganizer(needCallWindow().breakoutRooms[0]) } },
-                36: () => { if (joinTest) { console.warn("BREAKOUTTEST in room", backend.callHeldMeetingJson, backend.callState, JSON.stringify(needCallWindow().leaveItems)); shot("joined"); heldShot("held") } },
+                36: () => { if (joinTest) { console.warn("BREAKOUTTEST in room", callBackend.callHeldMeetingJson, callBackend.callState, JSON.stringify(needCallWindow().leaveItems)); shot("joined"); heldShot("held") } },
                 38: () => { if (joinTest) needCallWindow().leaveRoom(true) },
-                43: () => { if (joinTest) { console.warn("BREAKOUTTEST resumed", backend.callHeldMeetingJson || "none", backend.callState, backend.callPeer, "role", needCallWindow().myRole, "people", JSON.stringify(needCallWindow().people.map(p => p.name)), "time", needCallWindow().seconds, "bar", JSON.stringify(needCallWindow().ubar.bar)); shot("resumed") } },
+                43: () => { if (joinTest) { console.warn("BREAKOUTTEST resumed", callBackend.callHeldMeetingJson || "none", callBackend.callState, callBackend.callPeer, "role", needCallWindow().myRole, "people", JSON.stringify(needCallWindow().people.map(p => p.name)), "time", needCallWindow().seconds, "bar", JSON.stringify(needCallWindow().ubar.bar)); shot("resumed") } },
                 46: () => needCallWindow().breakoutRun("close", { threads: needCallWindow().breakoutRooms.map(r => r.thread) }),
                 49: () => { log("closed"); shot("closed") },
                 // --breakout-join-unopened: add "Room 2" (never opened) and
@@ -2492,8 +2492,8 @@ QtObject {
                     const room = needCallWindow().breakoutRooms.find(r => r.name === "Room 2")
                     if (Qt.application.arguments.indexOf("--breakout-join-unopened") >= 0 && room) { console.warn("BREAKOUTTEST joining the unopened room", room.open); needCallWindow().joinRoomAsOrganizer(room) }
                 },
-                55: () => { if (Qt.application.arguments.indexOf("--breakout-join-unopened") >= 0) { console.warn("BREAKOUTTEST soon after the unopened room", backend.callHeldMeetingJson || "none", backend.callState, backend.callPeer, "alert", needCallWindow().breakoutAlert ? needCallWindow().breakoutAlert.text : ""); shot("unopened-join-alert") } },
-                58: () => { if (Qt.application.arguments.indexOf("--breakout-join-unopened") >= 0) { console.warn("BREAKOUTTEST after the unopened room", backend.callHeldMeetingJson || "none", backend.callState, backend.callPeer, "role", needCallWindow().myRole, "people", JSON.stringify(needCallWindow().people.map(p => p.name)), "alert", needCallWindow().breakoutAlert ? needCallWindow().breakoutAlert.text : "", "status", backend.statusText, "retry", needCallWindow().retryReason, "held window", !!needCallWindow().heldWindowForTest()); shot("unopened-join"); heldShot("unopened-held") } },
+                55: () => { if (Qt.application.arguments.indexOf("--breakout-join-unopened") >= 0) { console.warn("BREAKOUTTEST soon after the unopened room", callBackend.callHeldMeetingJson || "none", callBackend.callState, callBackend.callPeer, "alert", needCallWindow().breakoutAlert ? needCallWindow().breakoutAlert.text : ""); shot("unopened-join-alert") } },
+                58: () => { if (Qt.application.arguments.indexOf("--breakout-join-unopened") >= 0) { console.warn("BREAKOUTTEST after the unopened room", callBackend.callHeldMeetingJson || "none", callBackend.callState, callBackend.callPeer, "role", needCallWindow().myRole, "people", JSON.stringify(needCallWindow().people.map(p => p.name)), "alert", needCallWindow().breakoutAlert ? needCallWindow().breakoutAlert.text : "", "status", backend.statusText, "retry", needCallWindow().retryReason, "held window", !!needCallWindow().heldWindowForTest()); shot("unopened-join"); heldShot("unopened-held") } },
                 // The room's retry screen: Dismiss, then Resume the held
                 // main meeting (as Teams, nothing resumes it by itself).
                 59: () => { if (Qt.application.arguments.indexOf("--breakout-join-unopened") >= 0 && needCallWindow().retryReason) { console.warn("BREAKOUTTEST dismissing the retry screen; resuming"); needCallWindow().retryReason = ""; window.resumeHeldMeeting() } },
@@ -2511,7 +2511,7 @@ QtObject {
     // Lobby tab, send "OST test 97: lobby chat from OST" and capture the
     // tab, logging the lobby thread and its messages.
     Timer {
-        running: Qt.application.arguments.indexOf("--join-lobby-chat") >= 0 && backend.callState === "connected"
+        running: Qt.application.arguments.indexOf("--join-lobby-chat") >= 0 && callBackend.callState === "connected"
         interval: 2000; repeat: true
         property int step: -1
         onTriggered: {
@@ -2520,7 +2520,7 @@ QtObject {
             if (step < 0) { if (lobby.length === 1) { console.warn("LOBBYCHAT waiting", JSON.stringify(lobby), "available", needCallWindow().lobbyChatAvailable, "role", needCallWindow().myRole, "toast chat", needCallWindow().lobbyToastForTest().chatShown); shot("toast"); step = 0 } return }
             step++
             if (step === 1) needCallWindow().openLobbyChat()
-            else if (step === 4) { console.warn("LOBBYCHAT thread", backend.callLobbyThread, "tab", needCallWindow().chatTab, "shown", needCallWindow().lobbyTabShown); shot("tab") }
+            else if (step === 4) { console.warn("LOBBYCHAT thread", callBackend.callLobbyThread, "tab", needCallWindow().chatTab, "shown", needCallWindow().lobbyTabShown); shot("tab") }
             else if (step === 5) { const p = needCallWindow().lobbyPaneForTest(); p.insertTextForTest("OST test 97: lobby chat from OST"); p.sendForTest() }
             else if (step === 9) { console.warn("LOBBYCHAT messages", JSON.stringify(needCallWindow().lobbyMessages.map(m => [m.kind, m.text, m.sender]))); shot("sent") }
             else if (step === 10) { needCallWindow().chatTab = "everyone"; }
@@ -2553,7 +2553,7 @@ QtObject {
 
     // --call-out: open the first chat and call it.
     Timer {
-        running: harness.callPersonOid !== "" && backend.signedIn && !backend.callState && !harness.outStarted
+        running: harness.callPersonOid !== "" && backend.signedIn && !callBackend.callState && !harness.outStarted
         interval: 4000
         onTriggered: {
             harness.outStarted = true
@@ -2563,7 +2563,7 @@ QtObject {
         }
     },
     Timer {
-        running: harness.callOut && harness.callPersonOid === "" && backend.signedIn && !backend.callState
+        running: harness.callOut && harness.callPersonOid === "" && backend.signedIn && !callBackend.callState
         interval: 4000
         onTriggered: {
             const chats = backend.chatsJson ? JSON.parse(backend.chatsJson) : []
@@ -2701,7 +2701,7 @@ QtObject {
     // capturing the stage after each (with --join-test --join-stay=…).
     Timer {
         running: (Qt.application.arguments.indexOf("--join-view") >= 0 || Qt.application.arguments.indexOf("--join-pages") >= 0)
-            && backend.callState === "connected" && backend.callRosterJson.length > 4
+            && callBackend.callState === "connected" && callBackend.callRosterJson.length > 4
         interval: 3000; repeat: true
         property int step: 0
         // --join-pages: the gallery's pages (gallery size 4, then page 2).
@@ -2741,7 +2741,7 @@ QtObject {
                 needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-view-" + name + ".png")))
                 if (name === "room" && needCallWindow().roomWindow)
                     needCallWindow().roomWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-view-room-window.png")))
-                console.warn("VIEW", name, "layout", needCallWindow().layout, "share", backend.callShareMri, "videos", backend.callVideoJson)
+                console.warn("VIEW", name, "layout", needCallWindow().layout, "share", callBackend.callShareMri, "videos", callBackend.callVideoJson)
             }
             step++
         }
@@ -2760,7 +2760,7 @@ QtObject {
                 if (!ch) { console.warn("OPENCHANNEL not found"); return }
                 backend.selectChat(ch.id, ch.name)
             } else if (step === 5 || step === 10) {
-                console.warn("OPENCHANNEL live roster", backend.chatLiveRosterJson)
+                console.warn("OPENCHANNEL live roster", callBackend.chatLiveRosterJson)
                 window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-channel" + step + ".png")))
             } else if (step === 11 && Qt.application.arguments.indexOf("--open-channel-details") >= 0) console.warn("OPENCHANNEL details", conversation.seeDetailsForTest())
             else if (step === 14 && Qt.application.arguments.indexOf("--open-channel-details") >= 0) window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-postview.png")))
@@ -2772,7 +2772,7 @@ QtObject {
             else if (step === 11) console.warn("OPENCHANNEL join", conversation.joinLiveMeetingForTest())
             else if (step === 13) { console.warn("OPENCHANNEL prejoin", needPreJoin().visible, needPreJoin().subject, needPreJoin().joinUrl.slice(0, 80)); needPreJoin().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-prejoin.png"))) }
             else if (step === 14) { needPreJoin().audio = "none"; needPreJoin().close(); needPreJoin().join(false, false, false) }
-            else if (step === 20) { console.warn("OPENCHANNEL in call", backend.callState, backend.callRosterJson.slice(0, 300)); needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-call.png"))) }
+            else if (step === 20) { console.warn("OPENCHANNEL in call", callBackend.callState, callBackend.callRosterJson.slice(0, 300)); needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-call.png"))) }
             else if (step === 22) backend.hangUp()
             else if (step === 25) Qt.quit()
             step++
@@ -2788,7 +2788,7 @@ QtObject {
         onTriggered: {
             if (step === 0) { const c = chatList.chats.find(c => c.name.indexOf(name) === 0); backend.selectChat(c.id, c.name) }
             else if (step === 5 || step === 10) {
-                console.warn("OPENCHAT live roster", backend.chatLiveRosterJson)
+                console.warn("OPENCHAT live roster", callBackend.chatLiveRosterJson)
                 window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-chat" + step + ".png")))
             } else if (step === 7) {
                 // Switch away: the watched call is left.
@@ -2802,10 +2802,10 @@ QtObject {
 
     // --join-admit-each: admit everyone who waits in the lobby, as they come.
     Timer {
-        running: Qt.application.arguments.indexOf("--join-admit-each") >= 0 && backend.callState === "connected"
+        running: Qt.application.arguments.indexOf("--join-admit-each") >= 0 && callBackend.callState === "connected"
         interval: 2000; repeat: true
         onTriggered: {
-            for (const p of JSON.parse(backend.callLobbyJson || "[]")) {
+            for (const p of JSON.parse(callBackend.callLobbyJson || "[]")) {
                 console.warn("JOIN admit-each", p.name)
                 backend.admitFromLobby(p.id, p.name, false)
             }
@@ -2825,10 +2825,10 @@ QtObject {
     // --join-frames=burst: also the decoded video four times a second,
     // -burst-<epoch ms>-<key>.png (to see short animations).
     Timer {
-        running: harness.admittedAt > 0 && backend.callState === "connected" && Qt.application.arguments.indexOf("--join-frames=burst") >= 0
+        running: harness.admittedAt > 0 && callBackend.callState === "connected" && Qt.application.arguments.indexOf("--join-frames=burst") >= 0
         interval: 250; repeat: true
         onTriggered: {
-            const v = JSON.parse(backend.callVideoJson || "{}")
+            const v = JSON.parse(callBackend.callVideoJson || "{}")
             for (const k of Object.values(v)) backend.saveVideoFrame(k, window.shotPath.replace(".png", "-burst-" + Date.now() + "-" + k + ".png"))
         }
     },
@@ -2837,7 +2837,7 @@ QtObject {
     // finds them (MEETINGNOTES join lines every 5 s for a minute: how the
     // pane found the notes, e.g. the call's shared link; join-notes-*.png).
     Timer {
-        running: Qt.application.arguments.indexOf("--join-notes") >= 0 && backend.callState === "connected"
+        running: Qt.application.arguments.indexOf("--join-notes") >= 0 && callBackend.callState === "connected"
         interval: 5000; repeat: true
         property int step: 0
         onTriggered: {
@@ -2846,7 +2846,7 @@ QtObject {
             const capCall = tag => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-join-notes-" + tag + ".png")))
             if (st === 2) needCallWindow().runControl("MeetingDetailsButton")
             else if (st > 2 && st <= 14) {
-                console.warn("MEETINGNOTES join", st, backend.callState, pane.stateForTest())
+                console.warn("MEETINGNOTES join", st, callBackend.callState, pane.stateForTest())
                 if (st === 4) capCall("open")
                 if (st === 12) capCall("ready")
             }
@@ -2898,9 +2898,9 @@ QtObject {
                     // Wait (up to 40 s) for the preheat to tell the event and
                     // our role, then capture the split Join now's menu.
                     harness.previewWait = (harness.previewWait || 0) + 1
-                    if (!backend.prejoinEventJson && harness.previewWait < 20) { console.warn("JOIN preview waiting for the event"); return }
+                    if (!callBackend.prejoinEventJson && harness.previewWait < 20) { console.warn("JOIN preview waiting for the event"); return }
                     if (harness.previewWait < 100) {
-                        console.warn("JOIN preview prejoin event", backend.prejoinEventJson)
+                        console.warn("JOIN preview prejoin event", callBackend.prejoinEventJson)
                         needPreJoin().joinMenuOpenForTest()
                         harness.previewWait = 100; return
                     }
@@ -2908,7 +2908,7 @@ QtObject {
                     needPreJoin().close(); needPreJoin().joinAsAttendee(); step++; return
                 }
                 needPreJoin().close(); needPreJoin().join(!noAudio && Qt.application.arguments.indexOf("--join-muted") < 0, !noAudio, cam)
-            } else if (step >= 3 && step <= 6 && !backend.callState && needPreJoin().visible) {
+            } else if (step >= 3 && step <= 6 && !callBackend.callState && needPreJoin().visible) {
                 // Join with an ID can open the pre-join screen late: join once it's there.
                 console.warn("JOIN retry")
                 needPreJoin().close(); needPreJoin().join(Qt.application.arguments.indexOf("--join-muted") < 0, true, needPreJoin().cameraOn)
@@ -2916,10 +2916,10 @@ QtObject {
                 // --join-lobby-wait: held in the lobby (a second account):
                 // capture the waiting screen, wait to be admitted (or
                 // denied), capture the meeting, then leave.
-                const st = backend.callState
+                const st = callBackend.callState
                 if (step % 5 === 3) console.warn("JOIN lobby-wait state", st, "visible", needPreJoin().visible, "lobby", needPreJoin().lobby,
-                                                 "chat", backend.callThreadId.length > 0, "title", backend.callPeer,
-                                                 "options", backend.callOptionsUrl.length > 0)
+                                                 "chat", callBackend.callThreadId.length > 0, "title", callBackend.callPeer,
+                                                 "options", callBackend.callOptionsUrl.length > 0)
                 // --join-lobby-data (TASK-0213): once admitted, use the
                 // meeting's data channel as it came back after the media
                 // moved: live captions on (someone speaks), then take
@@ -2928,9 +2928,9 @@ QtObject {
                 if (admittedAt && st === "connected" && Qt.application.arguments.indexOf("--join-lobby-data") >= 0) {
                     const a = step - admittedAt
                     const grab = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-lobby-" + n + ".png")))
-                    const caps = () => JSON.parse(backend.callCaptionsJson || "[]")
+                    const caps = () => JSON.parse(callBackend.callCaptionsJson || "[]")
                     const cst = needCallWindow().controlState
-                    const log = t => console.warn("JOIN lobby-data", t, "a", a, "captionsOn", backend.callCaptionsOn, "captions", caps().length,
+                    const log = t => console.warn("JOIN lobby-data", t, "a", a, "captionsOn", callBackend.callCaptionsOn, "captions", caps().length,
                                                   "last", JSON.stringify(caps().slice(-1)).slice(0, 160),
                                                   "presenter", needCallWindow().shareId, "control", JSON.stringify(cst))
                     if (a === 2) { needCallWindow().side = ""; needCallWindow().recordControl("ClosedCaptionsButton"); log("captions asked") }
@@ -2962,7 +2962,7 @@ QtObject {
                 // --join-frames: each step, the other people's video as
                 // decoded (without OST's overlays), -frame-<step>-<key>.png.
                 if (admittedAt && st === "connected" && Qt.application.arguments.some(a => a.startsWith("--join-frames"))) {
-                    const v = JSON.parse(backend.callVideoJson || "{}")
+                    const v = JSON.parse(callBackend.callVideoJson || "{}")
                     for (const k of Object.values(v)) backend.saveVideoFrame(k, window.shotPath.replace(".png", "-frame-" + step + "-" + k + ".png"))
                 }
                 if (st === "lobby" && step % 5 === 0) needPreJoin().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-inlobby.png")))
@@ -2971,10 +2971,10 @@ QtObject {
                 else if ((admittedAt && step === admittedAt + 5 + harness.joinStay) || step === 150 + harness.joinStay) { console.warn("JOIN lobby-wait leaving", st); backend.hangUp() }
                 else if (st === "ended" || st === "" || st === "idle") { if (step > 4) { console.warn("JOIN lobby-wait done", st); Qt.quit() } }
                 // Denied or timed out (the retry screen), or out of time: done.
-                else if (backend.callEndReason || step === 153 + harness.joinStay) { console.warn("JOIN lobby-wait ending", st, backend.callEndReason); if (st === "lobby" || st === "connected") backend.hangUp(); Qt.quit() }
+                else if (callBackend.callEndReason || step === 153 + harness.joinStay) { console.warn("JOIN lobby-wait ending", st, callBackend.callEndReason); if (st === "lobby" || st === "connected") backend.hangUp(); Qt.quit() }
             } else if (step === 6) {
                 needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-alone.png")))
-                console.warn("JOIN lobby", backend.callLobbyJson)
+                console.warn("JOIN lobby", callBackend.callLobbyJson)
             } else if (step === 8 && Qt.application.arguments.indexOf("--join-camera") >= 0) {
                 // --join-camera: turn the camera on in the meeting.
                 backend.toggleCamera()
@@ -3004,7 +3004,7 @@ QtObject {
                 // (A capture lands a frame later: close nothing in the same
                 // step.)
                 const shot = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-more-" + n + ".png")))
-                const log = t => console.warn("JOIN more", t, JSON.stringify({ items: needCallWindow().moreItems.map(i => i.k), locked: backend.callMeetingLocked, restrictions: backend.callAttendeeRestrictions, hands: needCallWindow().hands }))
+                const log = t => console.warn("JOIN more", t, JSON.stringify({ items: needCallWindow().moreItems.map(i => i.k), locked: callBackend.callMeetingLocked, restrictions: callBackend.callAttendeeRestrictions, hands: needCallWindow().hands }))
                 if (step === 8) { needCallWindow().side = "people"; log("start") }
                 else if (step === 9) needCallWindow().moreMenuForTest()
                 else if (step === 10) shot("menu")
@@ -3060,7 +3060,7 @@ QtObject {
                 // computer's sound mixed in, then Stop sharing. Logs JOIN
                 // share lines; pictures -tray, -tray-sound, -sharing.
                 const shot = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + n + ".png")))
-                const log = t => console.warn("JOIN share", t, "sharing", backend.callSharing, "sound", backend.callShareSound, "include", needCallWindow().shareIncludeSound, "tray", needCallWindow().shareTrayForTest().visible)
+                const log = t => console.warn("JOIN share", t, "sharing", callBackend.callSharing, "sound", callBackend.callShareSound, "include", needCallWindow().shareIncludeSound, "tray", needCallWindow().shareTrayForTest().visible)
                 if (step === 8) { needCallWindow().side = ""; needCallWindow().runControl("ShareButton") }
                 else if (step === 9) { log("tray"); shot("tray") }
                 else if (step === 10) needCallWindow().shareTrayForTest().includeSound = true
@@ -3071,7 +3071,7 @@ QtObject {
                 else if (step === 12 && Qt.application.arguments.indexOf("--join-share-sound") >= 0) { needCallWindow().shareTrayForTest().close(); backend.setShareSound(true); log("sound only") }
                 else if (step === 32 && Qt.application.arguments.indexOf("--join-share-sound") >= 0) { backend.setShareSound(false); log("sound off") }
                 else if (step === 12) needCallWindow().shareTrayForTest().share("window")
-                else if (step > 12 && !harness.shareTrayShared && backend.callSharing) { harness.shareTrayShared = step; log("started") }
+                else if (step > 12 && !harness.shareTrayShared && callBackend.callSharing) { harness.shareTrayShared = step; log("started") }
                 else if (harness.shareTrayShared && step === harness.shareTrayShared + 3) { log("sharing"); shot("sharing") }
                 else if (harness.shareTrayShared && step === harness.shareTrayShared + 20) { log("stopping"); needCallWindow().runControl("ShareButton") }
                 else if (harness.shareTrayShared && step === harness.shareTrayShared + 22) log("stopped")
@@ -3088,7 +3088,7 @@ QtObject {
                 const type = a.indexOf("=") > 0 ? a.slice(a.indexOf("=") + 1) : "whiteboard"
                 const dlg = needCallWindow().contentCameraDialogForTest()
                 const shot = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-ccam-" + n + ".png")))
-                const log = t => console.warn("JOIN ccam", t, "sharing", backend.callSharing, "kind", needCallWindow().shareKind, "dialog", dlg.visible, "info", dlg.infoView,
+                const log = t => console.warn("JOIN ccam", t, "sharing", callBackend.callSharing, "kind", needCallWindow().shareKind, "dialog", dlg.visible, "info", dlg.infoView,
                                               "detecting", dlg.detecting, "toast", dlg.toast ? dlg.toastText : "", "state", backend.contentCameraState())
                 if (step === 8) { needCallWindow().side = ""; needCallWindow().runControl("ShareButton"); needCallWindow().shareTrayForTest().drill = "camera" }
                 else if (step === 9) { log("tray"); shot("tray") }
@@ -3100,7 +3100,7 @@ QtObject {
                     harness.ccamDetected = step; log("detected"); shot("detected"); backend.saveVideoFrame("content-camera", window.shotPath.replace(".png", "-ccam-preview.png"))
                 }
                 else if (harness.ccamDetected && step === harness.ccamDetected + 1 && !harness.ccamShared) dlg.doShare()
-                else if (harness.ccamDetected && !harness.ccamShared && backend.callSharing) { harness.ccamShared = step; log("shared") }
+                else if (harness.ccamDetected && !harness.ccamShared && callBackend.callSharing) { harness.ccamShared = step; log("shared") }
                 else if (harness.ccamShared && step === harness.ccamShared + 3) { log("sharing"); shot("sharing"); backend.saveVideoFrame("content-camera-shared", window.shotPath.replace(".png", "-ccam-shared.png")) }
                 else if (harness.ccamShared && step === harness.ccamShared + 10) { log("stopping"); needCallWindow().runControl("ShareButton") }
                 else if (harness.ccamShared && step === harness.ccamShared + 12) log("stopped")
@@ -3116,7 +3116,7 @@ QtObject {
                 const kind = arg("--join-content")
                 const shot = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-content-" + n + ".png")))
                 const cut = s => String(s).replace(/https:\/\/[^"\\ ]+/g, u => u.split("?")[0] + (u.indexOf("?") >= 0 ? "?…" : ""))
-                const log = t => console.warn("CONTENT", t, cut(backend.callContentJson), "shown", needCallWindow().contentShown, "kind", needCallWindow().contentKind, "bar", JSON.stringify(needCallWindow().ubar.bar))
+                const log = t => console.warn("CONTENT", t, cut(callBackend.callContentJson), "shown", needCallWindow().contentShown, "kind", needCallWindow().contentKind, "bar", JSON.stringify(needCallWindow().ubar.bar))
                 if (step === 8) { needCallWindow().side = ""; log("joined") }
                 else if (step === 10 && kind === "whiteboard") backend.contentShareStart("whiteboard", "{}")
                 else if (step === 10 && (kind === "ppt" || kind === "excel")) {
@@ -3127,7 +3127,7 @@ QtObject {
                 else if (step === 35) { log("later"); shot("stage-later") }
                 else if (step === 40 && kind === "ppt" && Qt.application.arguments.indexOf("--join-content-cameo") < 0) needCallWindow().contentStageForTest().pptNextForTest()
                 // --join-content-cameo (ppt): the camera on, then Layout ▸ Cameo, captured.
-                else if (step === 28 && kind === "ppt" && Qt.application.arguments.indexOf("--join-content-cameo") >= 0 && !backend.callCameraOn) backend.toggleCamera()
+                else if (step === 28 && kind === "ppt" && Qt.application.arguments.indexOf("--join-content-cameo") >= 0 && !callBackend.callCameraOn) backend.toggleCamera()
                 else if (step === 36 && kind === "ppt" && Qt.application.arguments.indexOf("--join-content-cameo") >= 0) {
                     console.warn("CONTENT cameo detected", needCallWindow().pptCameoDetected, "camera", needCallWindow().cameraOn)
                     needCallWindow().pptLayout = "Cameo"; backend.contentPptCameo(true)
@@ -3155,16 +3155,16 @@ QtObject {
                 const barShot = n => { const b = needCallWindow().sharingBarForTest(); if (b) b.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-present-" + n + ".png"))) }
                 const arg = k => (Qt.application.arguments.find(a => a.startsWith(k + "=")) || "").slice(k.length + 1)
                 const mode = arg("--join-present-mode")
-                const log = t => console.warn("JOIN present", t, "sharing", backend.callSharing, "camera", backend.callCameraOn, "state", backend.callPresentingJson,
+                const log = t => console.warn("JOIN present", t, "sharing", callBackend.callSharing, "camera", callBackend.callCameraOn, "state", callBackend.callPresentingJson,
                                               "bar", !!needCallWindow().sharingBarForTest(), "expanded", needCallWindow().sharingBarForTest() ? needCallWindow().sharingBarForTest().expanded : false,
                                               "minimized", needCallWindow().minimizedNow)
                 const st = needCallWindow().controlState
                 // --join-present-admitted: held in a lobby, start once
                 // admitted (TASK-0342: the processor's move re-offer).
-                if (step === 8 && Qt.application.arguments.indexOf("--join-present-admitted") >= 0 && backend.callState !== "connected") {
-                    console.warn("JOIN present waiting, state", backend.callState); return
+                if (step === 8 && Qt.application.arguments.indexOf("--join-present-admitted") >= 0 && callBackend.callState !== "connected") {
+                    console.warn("JOIN present waiting, state", callBackend.callState); return
                 }
-                if (step === 8) { needCallWindow().side = ""; if (mode && !backend.callCameraOn) backend.toggleCamera() }
+                if (step === 8) { needCallWindow().side = ""; if (mode && !callBackend.callCameraOn) backend.toggleCamera() }
                 // Content from camera's drill-down, captured on the way.
                 else if (step === 9) { needCallWindow().runControl("ShareButton"); needCallWindow().shareTrayForTest().drill = "camera" }
                 else if (step === 10) shot("tray-camera")
@@ -3174,7 +3174,7 @@ QtObject {
                 else if (step === 14 && arg("--join-present-bg")) { const b = arg("--join-present-bg"); needCallWindow().shareTrayForTest().pickBackground({ id: b, url: needCallWindow().shareTrayForTest().backgroundUrl(b, false), name: "" }) }
                 else if (step === 15 && arg("--join-present-bg")) { shot("tray-background-picked"); needCallWindow().shareTrayForTest().drill = "" }
                 else if (step === 16) needCallWindow().shareTrayForTest().share(Qt.application.arguments.indexOf("--join-present-screen") >= 0 ? "screen" : "window")
-                else if (step > 16 && !harness.presentStarted && backend.callSharing) { harness.presentStarted = step; log("started") }
+                else if (step > 16 && !harness.presentStarted && callBackend.callSharing) { harness.presentStarted = step; log("started") }
                 else if (harness.presentStarted && step === harness.presentStarted + 1) { log("bar"); barShot("bar") }
                 else if (harness.presentStarted && step === harness.presentStarted + 8) { log("bar minimized"); barShot("bar-min") }
                 // The bar's Layout menu, open (pinned, expanded).
@@ -3200,7 +3200,7 @@ QtObject {
                     if (Qt.application.arguments.indexOf("--join-present-annotate") >= 0) {
                         if (step === harness.presentStarted + 10) { needCallWindow().toggleAnnotation(); console.warn("JOIN present annotate start") }
                         if (step % 5 === 0) console.warn("JOIN present annotate", needCallWindow().annotating, "frame", !!needCallWindow().annotationFrameUrl,
-                                                         String(backend.callContentJson).replace(/https:\/\/[^"\\ ]+/g, u => u.split("?")[0]))
+                                                         String(callBackend.callContentJson).replace(/https:\/\/[^"\\ ]+/g, u => u.split("?")[0]))
                         if (step === 4 + harness.joinStay && needCallWindow().annotating) { needCallWindow().toggleAnnotation(); console.warn("JOIN present annotate stop") }
                     }
                     if (step % 5 === 0) log("wait")
@@ -3218,7 +3218,7 @@ QtObject {
                 // Logs JOIN control lines; pictures -control-*.png.
                 const shot = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-control-" + n + ".png")))
                 const st = needCallWindow().controlState
-                const log = t => console.warn("JOIN control", t, "presenter", needCallWindow().shareId, "state", backend.callPresentingJson, "bar", needCallWindow().ubar.bar.indexOf("ScreensharingControlButton") >= 0)
+                const log = t => console.warn("JOIN control", t, "presenter", needCallWindow().shareId, "state", callBackend.callPresentingJson, "bar", needCallWindow().ubar.bar.indexOf("ScreensharingControlButton") >= 0)
                 if (step === 8) needCallWindow().side = ""
                 else if (!harness.controlAsked && st.capable && needCallWindow().presenting) {
                     harness.controlAsked = step; log("capable"); shot("capable")
@@ -3274,9 +3274,9 @@ QtObject {
                 // pictures -event-*.
                 const shot = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-event-" + n + ".png")))
                 const has = f => Qt.application.arguments.indexOf(f) >= 0
-                const log = t => console.warn("JOIN event", t, backend.callEventJson, "role", needCallWindow().myRole, "bar", JSON.stringify(needCallWindow().ubar.bar),
+                const log = t => console.warn("JOIN event", t, callBackend.callEventJson, "role", needCallWindow().myRole, "bar", JSON.stringify(needCallWindow().ubar.bar),
                                               "end", JSON.stringify(needCallWindow().ubar.end), "attendees", needCallWindow().attendeeCount, "side", needCallWindow().side,
-                                              "stream", backend.callStreamJson, JSON.stringify(needCallWindow().streamForTest()), "state", backend.callState,
+                                              "stream", callBackend.callStreamJson, JSON.stringify(needCallWindow().streamForTest()), "state", callBackend.callState,
                                               "manage", needCallWindow().manageScreen, "onScreen", needCallWindow().onScreen.length, "split", needCallWindow().leaveSplitForTest(),
                                               "alert", JSON.stringify(needCallWindow().greenRoomAlertTextForTest()), "production", needCallWindow().previewMode, JSON.stringify(needCallWindow().previewForTest()))
                 const endAt = 11 + harness.joinStay - 14
@@ -3373,9 +3373,9 @@ QtObject {
                 else if (step === 18) { needCallWindow().closeMenusForTest(); needCallWindow().runControl("ReactionButton") }
                 else if (step === 19) shot("react")
                 else if (step === 20) needCallWindow().toggleHand()
-                else if (step === 22) { shot("react-raised"); console.warn("JOIN nmc hand", needCallWindow().handRaised, backend.callHandRaised) }
+                else if (step === 22) { shot("react-raised"); console.warn("JOIN nmc hand", needCallWindow().handRaised, callBackend.callHandRaised) }
                 else if (step === 23) needCallWindow().toggleHand()
-                else if (step === 25) { console.warn("JOIN nmc hand lowered", !backend.callHandRaised); needCallWindow().closeMenusForTest(); needCallWindow().controlMenuForTest("ChatButton") }
+                else if (step === 25) { console.warn("JOIN nmc hand lowered", !callBackend.callHandRaised); needCallWindow().closeMenusForTest(); needCallWindow().controlMenuForTest("ChatButton") }
                 else if (step === 26) { shot("arrange-chat"); console.warn("JOIN nmc arrange", JSON.stringify(needCallWindow().arrangeMenuForTest().items.map(e => e.label || "|"))) }
                 else if (step === 27) { needCallWindow().closeMenusForTest(); needCallWindow().arrangeForTest("unpin", "RosterButton") }
                 else if (step === 28) { log("unpinned"); shot("unpinned"); needCallWindow().newMoreForTest() }
@@ -3445,7 +3445,7 @@ QtObject {
                 // --join-keys: log the state each step while keys are sent
                 // from outside (Teams' call shortcuts).
                 if (step === 8) { needCallWindow().raise(); needCallWindow().requestActivate() }
-                console.warn("JOIN keys", step, JSON.stringify({ muted: backend.callMuted, hand: needCallWindow().handRaised, camera: backend.callCameraOn, state: backend.callState, talk: needCallWindow().talkHeld }))
+                console.warn("JOIN keys", step, JSON.stringify({ muted: callBackend.callMuted, hand: needCallWindow().handRaised, camera: callBackend.callCameraOn, state: callBackend.callState, talk: needCallWindow().talkHeld }))
             } else if (step >= 8 && step <= 24 && Qt.application.arguments.indexOf("--join-video-flyout") >= 0) {
                 // --join-video-flyout: Camera ▾ with the preview (captured),
                 // then the camera on and switched to the second camera and
@@ -3455,7 +3455,7 @@ QtObject {
                 else if (step === 10) { shot("flyout"); console.warn("JOIN video devices", callBackend.videoDevices()) }
                 else if (step === 11) needCallWindow().closeMenusForTest()
                 else if (step === 12) backend.toggleCamera()
-                else if (step === 15) { shot("on-a"); console.warn("JOIN video camera on", backend.callCameraOn) }
+                else if (step === 15) { shot("on-a"); console.warn("JOIN video camera on", callBackend.callCameraOn) }
                 else if (step === 16) callBackend.setCameraDevice("/dev/video21")
                 else if (step === 19) shot("on-b")
                 else if (step === 20) callBackend.setCameraDevice("/dev/video20")
@@ -3468,7 +3468,7 @@ QtObject {
                 // together, as Teams' "Start recording"), kept that long,
                 // then stopped; the recorder's state logged every 4 steps.
                 const grab = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-recboth-" + n + ".png")))
-                const st = () => console.warn("JOIN recboth", step, "state", JSON.stringify(backend.callRecordingState), backend.callRecordingTip)
+                const st = () => console.warn("JOIN recboth", step, "state", JSON.stringify(callBackend.callRecordingState), callBackend.callRecordingTip)
                 const secs = parseInt((Qt.application.arguments.find(a => a.startsWith("--join-record-secs=")) || "--join-record-secs=90").slice(19))
                 const stopAt = 14 + Math.round(secs / 2)
                 if (step === 10) needCallWindow().recordControl("RecordingButton")
@@ -3486,7 +3486,7 @@ QtObject {
                 // (dialog), stop it; the menu and dialogs captured, the
                 // recorder's state logged as the roster reports it.
                 const grab = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-rec-" + n + ".png")))
-                const st = () => console.warn("JOIN rec", step, "state", JSON.stringify(backend.callRecordingState), backend.callRecordingTip)
+                const st = () => console.warn("JOIN rec", step, "state", JSON.stringify(callBackend.callRecordingState), callBackend.callRecordingTip)
                 const plan = {
                     9: () => needCallWindow().recordMenuForTest(), 10: () => grab("menu-idle"), 11: () => needCallWindow().closeMoreForTest(),
                     12: () => needCallWindow().recordControl("TranscriptButton"), 13: () => grab("dialog-transcription"),
@@ -3510,8 +3510,8 @@ QtObject {
                 // outside), the settings menu, Caption styles at Large,
                 // then captions off.
                 const grab = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-cc-" + n + ".png")))
-                const st = () => console.warn("JOIN captions", step, "on", backend.callCaptionsOn, "n", JSON.parse(backend.callCaptionsJson || "[]").length,
-                                               "acc", backend.callAccessibilityJson.slice(0, 120))
+                const st = () => console.warn("JOIN captions", step, "on", callBackend.callCaptionsOn, "n", JSON.parse(callBackend.callCaptionsJson || "[]").length,
+                                               "acc", callBackend.callAccessibilityJson.slice(0, 120))
                 const plan = {
                     9: () => needCallWindow().moreSubmenuForTest("LanguageSpeechMenuControl"), 10: () => grab("menu-off"), 11: () => needCallWindow().closeMoreForTest(),
                     12: () => needCallWindow().recordControl("ClosedCaptionsButton"),
@@ -3533,7 +3533,7 @@ QtObject {
                 // one (Teams then opens the Transcript pane for you), then
                 // stop it again; the pane captured once it opened.
                 const grab = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-ts-" + n + ".png")))
-                const st = () => console.warn("JOIN tstart", step, "state", backend.callRecordingState, "side", JSON.stringify(needCallWindow().side))
+                const st = () => console.warn("JOIN tstart", step, "state", callBackend.callRecordingState, "side", JSON.stringify(needCallWindow().side))
                 const plan = {
                     9: () => { st(); if (needCallWindow().transcribing) { needCallWindow().recordControl("TranscriptButton"); needCallWindow().confirmRecordDialogForTest() } },
                     18: () => { st(); needCallWindow().side = ""; needCallWindow().recordControl("TranscriptButton") },
@@ -3550,7 +3550,7 @@ QtObject {
                 // then again after live speech, scrolled up (Go to current),
                 // and the menu with Hide transcript checked.
                 const grab = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-tr-" + n + ".png")))
-                const rows = () => { const t = backend.callTranscriptJson ? JSON.parse(backend.callTranscriptJson) : []
+                const rows = () => { const t = callBackend.callTranscriptJson ? JSON.parse(callBackend.callTranscriptJson) : []
                     console.warn("JOIN transcript", step, "rows", t.length, "speech", t.filter(e => e.kind === "speech").length,
                                  "last", JSON.stringify(t.slice(-2))) }
                 const plan = {
@@ -3582,7 +3582,7 @@ QtObject {
                 // --join-muted-speech: joined muted while speech plays into
                 // the mic: Teams' "Your microphone is muted" shows; Close
                 // hides it until the next time.
-                console.warn("JOIN speech", step, "muted", needCallWindow().muted, "speaking", backend.callSpeakingWhileMuted,
+                console.warn("JOIN speech", step, "muted", needCallWindow().muted, "speaking", callBackend.callSpeakingWhileMuted,
                              "shown", needCallWindow().speakingNoticeShown)
                 if (needCallWindow().speakingNoticeShown && !harness.speechShot) {
                     harness.speechShot = true
@@ -3600,8 +3600,8 @@ QtObject {
                 // else's RTT is typed in Teams meanwhile.
                 const grab = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-rtt-" + n + ".png")))
                 const box = () => needCallWindow().captionsWindowForTest().rttBoxForTest
-                const rows = () => console.warn("JOIN rtt", step, "on", backend.callRttOn, "initiator", backend.callRttInitiator,
-                                                "rows", backend.callCaptionsJson)
+                const rows = () => console.warn("JOIN rtt", step, "on", callBackend.callRttOn, "initiator", callBackend.callRttInitiator,
+                                                "rows", callBackend.callCaptionsJson)
                 const pw = needCallWindow().captionsPopoutForTest()
                 const plan = {
                     9: () => needCallWindow().moreSubmenuForTest("LanguageSpeechMenuControl"), 10: () => grab("menu"),
@@ -3675,14 +3675,14 @@ QtObject {
                 // window), the Screen Sharing card and page, stop sharing.
                 const grab = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-health-" + n + ".png")))
                 const pane = needCallWindow().callHealthPaneForTest()
-                const log = n => console.warn("JOIN health", step, n, pane.page, "sharing", backend.callSharing, backend.callHealthJson)
+                const log = n => console.warn("JOIN health", step, n, pane.page, "sharing", callBackend.callSharing, callBackend.callHealthJson)
                 const plan = {
                     9: () => needCallWindow().recordControl("CallHealth"),
                     10: () => backend.toggleShare(),
                     // The picker waits for a person: a minute to choose.
                     55: () => { log("root-share"); grab("root-share") },
                     56: () => pane.pageForTest("ScreenSharing"), 57: () => { log("share"); grab("share-on") },
-                    58: () => { if (backend.callSharing) backend.toggleShare() },
+                    58: () => { if (callBackend.callSharing) backend.toggleShare() },
                     61: () => { pane.pageForTest(""); log("off"); grab("share-off") }
                 }
                 if (plan[step]) plan[step]()
@@ -3693,7 +3693,7 @@ QtObject {
                 // and off again, camera off.
                 const grab = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-health-" + n + ".png")))
                 const pane = needCallWindow().callHealthPaneForTest()
-                const log = n => console.warn("JOIN health", step, n, pane.page, backend.callHealthJson)
+                const log = n => console.warn("JOIN health", step, n, pane.page, callBackend.callHealthJson)
                 const plan = {
                     9: () => needCallWindow().moreSubmenuForTest("SettingsMenuControl"), 10: () => grab("menu"),
                     11: () => { needCallWindow().closeMenusForTest(); needCallWindow().recordControl("CallHealth") },
@@ -3764,9 +3764,9 @@ QtObject {
                 const plan = {
                     9: () => needCallWindow().moreSubmenuForTest("SettingsMenuControl"), 10: () => grab("menu"), 11: () => needCallWindow().closeMoreForTest(),
                     12: () => needCallWindow().recordControl("AccessibilitySettingsButton"), 14: () => grab("pane"),
-                    15: () => { needCallWindow().recordControl("MuteNotificationsButton"); console.warn("JOIN notifications muted", backend.callNotificationsMuted) },
+                    15: () => { needCallWindow().recordControl("MuteNotificationsButton"); console.warn("JOIN notifications muted", callBackend.callNotificationsMuted) },
                     16: () => needCallWindow().moreSubmenuForTest("SettingsMenuControl"), 17: () => grab("menu-muted"), 18: () => needCallWindow().closeMoreForTest(),
-                    19: () => { needCallWindow().recordControl("MuteNotificationsButton"); console.warn("JOIN notifications muted", backend.callNotificationsMuted) },
+                    19: () => { needCallWindow().recordControl("MuteNotificationsButton"); console.warn("JOIN notifications muted", callBackend.callNotificationsMuted) },
                     20: () => needCallWindow().runControl("MeetingHelpButton"),
                     21: () => console.warn("JOIN help", needCallWindow().helpWindowForTest().visible, needCallWindow().helpWindowForTest().width, needCallWindow().helpUrl("helpappmeetings").slice(0, 120)),
                     26: () => console.warn("JOIN help grab", needCallWindow().helpWindowForTest().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-acc-help.png"))), needCallWindow().helpWindowForTest().visible),
@@ -3792,15 +3792,15 @@ QtObject {
                 // 11), press Copy join info and capture again (step 12).
                 needCallWindow().runControl("MeetingInfoButton")
             } else if (step === 11 && Qt.application.arguments.indexOf("--join-info") >= 0) {
-                console.warn("JOIN info", backend.callMeetingInfoJson.slice(0, 400))
+                console.warn("JOIN info", callBackend.callMeetingInfoJson.slice(0, 400))
                 needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-info.png")))
                 backend.copyMeetingJoinInfo()
             } else if (step >= 8 && step < 12 + harness.joinStay && Qt.application.arguments.indexOf("--join-ai") >= 0) {
-                const st = [backend.callAiIndicator, backend.callAiAvailable, backend.callAiOn, backend.callAiFacilitator, backend.callRecordingState, backend.callRecordingTip].join(",")
+                const st = [callBackend.callAiIndicator, callBackend.callAiAvailable, callBackend.callAiOn, callBackend.callAiFacilitator, callBackend.callRecordingState, callBackend.callRecordingTip].join(",")
                 if (st !== harness.aiLogged) {
                     console.warn("JOIN ai", step, "indicator,available,on,facilitator,recording,tip =", st)
                     harness.aiLogged = st
-                    aiShot.tag = (backend.callAiOn ? "on" : "off") + step
+                    aiShot.tag = (callBackend.callAiOn ? "on" : "off") + step
                     aiShot.phase = 0
                     aiShot.restart()
                 }
@@ -3823,7 +3823,7 @@ QtObject {
                 // --join-nsi: log the network strength each step while loss
                 // is applied from outside; capture the bars and popover once
                 // it isn't Good.
-                console.warn("JOIN nsi", step, backend.callNetworkStrength, needCallWindow().nsiShown)
+                console.warn("JOIN nsi", step, callBackend.callNetworkStrength, needCallWindow().nsiShown)
                 if (needCallWindow().nsiShown && !needCallWindow().nsiCaptured) {
                     needCallWindow().nsiCaptured = true
                     needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-nsi-tile.png")))
@@ -3852,7 +3852,7 @@ QtObject {
                 backend.leaveOnAllDevices()
             } else if ((step === 10 || step === 16) && Qt.application.arguments.indexOf("--join-mute-cycle") >= 0) {
                 // --join-mute-cycle: unmute, then (step 16) mute again.
-                console.warn("JOIN toggle mute, muted", backend.callMuted)
+                console.warn("JOIN toggle mute, muted", callBackend.callMuted)
                 backend.toggleMute()
             } else if (step === 16 && Qt.application.arguments.indexOf("--join-camera-off") >= 0) {
                 // --join-camera-off: and off again.
@@ -3860,7 +3860,7 @@ QtObject {
                 backend.toggleCamera()
             } else if (step === 7 && Qt.application.arguments.indexOf("--join-admit") >= 0) {
                 // --join-admit: admit the first person waiting in the lobby.
-                const lobby = JSON.parse(backend.callLobbyJson || "[]")
+                const lobby = JSON.parse(callBackend.callLobbyJson || "[]")
                 console.warn("JOIN admitting", JSON.stringify(lobby))
                 // --join-admit-notbot: as if "This isn't a bot" was ticked.
                 if (lobby.length) backend.admitFromLobby(lobby[0].id, lobby[0].name, Qt.application.arguments.indexOf("--join-admit-notbot") >= 0)
@@ -3873,14 +3873,14 @@ QtObject {
             } else if (step === 7 && Qt.application.arguments.indexOf("--join-mute-all") >= 0) {
                 // --join-mute-all: admit each guest waiting (Admit all leaves
                 // suspected ones), then (step 10) Mute all.
-                JSON.parse(backend.callLobbyJson || "[]").forEach(p => backend.admitFromLobby(p.id, p.name, false))
+                JSON.parse(callBackend.callLobbyJson || "[]").forEach(p => backend.admitFromLobby(p.id, p.name, false))
             } else if (step === 10 && Qt.application.arguments.indexOf("--join-mute-all") >= 0) {
-                console.warn("JOIN before mute all", backend.callRosterJson, "can", needCallWindow().canMuteAll)
+                console.warn("JOIN before mute all", callBackend.callRosterJson, "can", needCallWindow().canMuteAll)
                 needCallWindow().side = "people"
                 needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-muteall-before.png")))
                 backend.muteAll()
             } else if (step === 11 && Qt.application.arguments.indexOf("--join-mute-all") >= 0) {
-                console.warn("JOIN after mute all", backend.callRosterJson, "can", needCallWindow().canMuteAll)
+                console.warn("JOIN after mute all", callBackend.callRosterJson, "can", needCallWindow().canMuteAll)
                 needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-muteall-after.png")))
             } else if (step >= 7 && step <= 7 + harness.joinStay && Qt.application.arguments.indexOf("--join-mute-test") >= 0) {
                 // --join-mute-test (with --join-stay, as organizer): admit
@@ -3888,8 +3888,8 @@ QtObject {
                 // Mute participant on the first (its tile menu's choice),
                 // then 16 s later Mute all; log the roster after each and
                 // leave when the time is up.
-                JSON.parse(backend.callLobbyJson || "[]").forEach(p => backend.admitFromLobby(p.id, p.name, false))
-                const others = JSON.parse(backend.callRosterJson || "[]").filter(p => p.active && p.id !== backend.userMri.toLowerCase() && p.id.indexOf("28:") !== 0)
+                JSON.parse(callBackend.callLobbyJson || "[]").forEach(p => backend.admitFromLobby(p.id, p.name, false))
+                const others = JSON.parse(callBackend.callRosterJson || "[]").filter(p => p.active && p.id !== backend.userMri.toLowerCase() && p.id.indexOf("28:") !== 0)
                 const mics = JSON.stringify(others.map(p => [p.name, p.muted, p.server_muted]))
                 const t = harness.muteTest
                 if (!t.phase && others.length >= 2 && others.every(p => !p.muted)) {
@@ -3913,7 +3913,7 @@ QtObject {
             } else if (step >= 7 && step <= 7 + harness.joinStay && Qt.application.arguments.indexOf("--join-deny-wait") >= 0) {
                 // --join-deny-wait (with --join-stay): deny the first person
                 // who waits in the lobby, then stay until the time is up.
-                const lobby = JSON.parse(backend.callLobbyJson || "[]")
+                const lobby = JSON.parse(callBackend.callLobbyJson || "[]")
                 if (lobby.length && !harness.deniedOne) { harness.deniedOne = true; console.warn("JOIN deny-wait denying", JSON.stringify(lobby[0])); backend.denyFromLobby(lobby[0].id, lobby[0].name) }
                 else if (step === 7 + harness.joinStay) { console.warn("JOIN deny-wait leaving"); backend.hangUp() }
             } else if (step >= 8 && step <= 40 && Qt.application.arguments.indexOf("--join-controls") >= 0) {
@@ -3965,8 +3965,8 @@ QtObject {
                 // in Teams admits, denies or removes us; capture Teams'
                 // retry screen when the service ends the call for a reason,
                 // then (--join-retry-rejoin) press Rejoin once.
-                const reason = backend.callEndReason
-                if (step % 5 === 3) console.warn("JOIN retry-watch", backend.callState, reason)
+                const reason = callBackend.callEndReason
+                if (step % 5 === 3) console.warn("JOIN retry-watch", callBackend.callState, reason)
                 if (reason && !harness.retryShotAt) { harness.retryShotAt = step; console.warn("JOIN retry-watch reason", reason, "prejoin", needPreJoin().retryReason, "call", needCallWindow().retryReason) }
                 else if (harness.retryShotAt && step === harness.retryShotAt + 2) {
                     const w = needPreJoin().retryReason ? needPreJoin() : needCallWindow()
@@ -3980,7 +3980,7 @@ QtObject {
                 // --join-admit-remove (with --join-stay): admit the first
                 // person who waits in the lobby, remove them from the
                 // meeting 16 s later, then stay until the time is up.
-                const lobby = JSON.parse(backend.callLobbyJson || "[]")
+                const lobby = JSON.parse(callBackend.callLobbyJson || "[]")
                 if (lobby.length && !harness.admitted) { harness.admitted = { id: lobby[0].id, name: lobby[0].name, at: step }; console.warn("JOIN admit-remove admitting", lobby[0].name); backend.admitFromLobby(lobby[0].id, lobby[0].name, false) }
                 else if (harness.admitted && step === harness.admitted.at + 8) { console.warn("JOIN admit-remove removing", harness.admitted.name); backend.denyFromLobby(harness.admitted.id, harness.admitted.name) }
                 else if (step === 7 + harness.joinStay) { console.warn("JOIN admit-remove leaving"); backend.hangUp() }
@@ -3990,21 +3990,21 @@ QtObject {
                 Qt.quit()
             } else if (step === 7 && Qt.application.arguments.indexOf("--join-deny") >= 0) {
                 // --join-deny: deny the last person waiting in the lobby.
-                const lobby = JSON.parse(backend.callLobbyJson || "[]")
+                const lobby = JSON.parse(callBackend.callLobbyJson || "[]")
                 console.warn("JOIN denying", JSON.stringify(lobby))
                 if (lobby.length) backend.denyFromLobby(lobby[lobby.length - 1].id, lobby[lobby.length - 1].name)
             } else if (harness.joinRaise && step === 8) {
                 // --join-raise: raise your hand, then lower it.
                 backend.toggleHand()
             } else if (harness.joinRaise && step === 11) {
-                console.warn("JOIN hand raised", backend.callHandRaised, "hands", needCallWindow().hands.length, "status", backend.statusText)
+                console.warn("JOIN hand raised", callBackend.callHandRaised, "hands", needCallWindow().hands.length, "status", backend.statusText)
                 needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-raised.png")))
             } else if (harness.joinRaise && step === 16) {
                 backend.toggleHand()
             } else if (harness.joinRaise && step === 19) {
-                console.warn("JOIN hand lowered", !backend.callHandRaised, "hands", needCallWindow().hands.length, "status", backend.statusText)
+                console.warn("JOIN hand lowered", !callBackend.callHandRaised, "hands", needCallWindow().hands.length, "status", backend.statusText)
             } else if (step === 12 + harness.joinStay) {
-                console.warn("JOIN state", backend.callState, "audio", backend.callHasAudio, "muted", backend.callMuted, "window muted", needCallWindow().muted, "hasAudio", needCallWindow().hasAudio, "roster", backend.callRosterJson.length, "status", backend.statusText)
+                console.warn("JOIN state", callBackend.callState, "audio", callBackend.callHasAudio, "muted", callBackend.callMuted, "window muted", needCallWindow().muted, "hasAudio", needCallWindow().hasAudio, "roster", callBackend.callRosterJson.length, "status", backend.statusText)
                 needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-meeting.png")))
                 needCallWindow().side = "people"
             } else if (step === 13 + harness.joinStay) {
@@ -4494,7 +4494,7 @@ QtObject {
             if (step === 0) { const c = chatList.chats.find(c => c.name === "OST group test"); backend.selectChat(c.id, c.name) }
             else if (step === 1) backend.startCall()
             else if (step === 20) {
-                console.warn("GROUPCALL state", backend.callState, "meeting", backend.callMeeting, "roster", backend.callRosterJson)
+                console.warn("GROUPCALL state", callBackend.callState, "meeting", callBackend.callMeeting, "roster", callBackend.callRosterJson)
                 needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-group.png")))
                 needCallWindow().side = "people"
             } else if (step === 21) needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-grouppeople.png")))
@@ -6358,9 +6358,9 @@ QtObject {
             if (step === 0) { const c = chatList.chats.find(c => c.id.indexOf("19:meeting_") === 0); backend.selectChat(c.id, c.name) }
             else if (step === 3) { console.warn("MEETINGCHAT meeting", backend.chatMeetingJson, "tabs", JSON.stringify(conversation.tabNames)); cap(window, "header") }
             else if (step === 4) { const m = JSON.parse(backend.chatMeetingJson); backend.joinMeeting(m.join_url, m.subject) }
-            else if (step === 10) { console.warn("MEETINGCHAT state", backend.callState, "thread", backend.callThreadId === backend.currentChatId); cap(window, "joined") }
+            else if (step === 10) { console.warn("MEETINGCHAT state", callBackend.callState, "thread", callBackend.callThreadId === backend.currentChatId); cap(window, "joined") }
             else if (step === 11) backend.hangUp()
-            else if (step === 14) { console.warn("MEETINGCHAT after", backend.callState); Qt.quit() }
+            else if (step === 14) { console.warn("MEETINGCHAT after", callBackend.callState); Qt.quit() }
             step++
         }
     },
@@ -6375,13 +6375,13 @@ QtObject {
         onTriggered: {
             const cap = (w, tag) => w.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             if (step === 0) { const c = chatList.chats.find(c => c.name === "Randy Northrup"); backend.selectChat(c.id, c.name) }
-            else if (step === 2) { console.warn("VIDEOCALL choice before", backend.headerCallVideo); cap(window, "header") }
+            else if (step === 2) { console.warn("VIDEOCALL choice before", callBackend.headerCallVideo); cap(window, "header") }
             else if (step === 3) backend.startVideoCall()
-            else if (step === 4) console.warn("VIDEOCALL choice now", backend.headerCallVideo, "state", backend.callState)
-            else if (step === 16) { console.warn("VIDEOCALL state", backend.callState, "camera", backend.callCameraOn, "canVideo", backend.callCanVideo); cap(needCallWindow(), "call") }
+            else if (step === 4) console.warn("VIDEOCALL choice now", callBackend.headerCallVideo, "state", callBackend.callState)
+            else if (step === 16) { console.warn("VIDEOCALL state", callBackend.callState, "camera", callBackend.callCameraOn, "canVideo", callBackend.callCanVideo); cap(needCallWindow(), "call") }
             else if (step === 18) cap(window, "header-after")
             else if (step === 20) backend.hangUp()
-            else if (step === 23) { console.warn("VIDEOCALL after", backend.callState, "choice", backend.headerCallVideo); Qt.quit() }
+            else if (step === 23) { console.warn("VIDEOCALL after", callBackend.callState, "choice", callBackend.headerCallVideo); Qt.quit() }
             step++
         }
     },
@@ -7383,10 +7383,10 @@ QtObject {
             // call's notice, then leave.
             else if (st === 6 && Qt.application.arguments.some(x => x.startsWith("--room-audio-join="))) { needPreJoin().pickRoom(needPreJoin().rooms.select); needPreJoin().close(); needPreJoin().join(false, true, false); interval = 4000 }
             else if (st >= 7 && st < 20 && Qt.application.arguments.some(x => x.startsWith("--room-audio-join="))) {
-                console.warn("CALL", backend.callState, "roomJoined", needCallWindow().roomDeviceJoined, "notice body", needCallWindow().roomNoticeBody, "dismissed", needCallWindow().roomNoticeDismissed, "count", settingsBackend.setting("byodSdmUfdTriggerCount"), "screens", Qt.application.screens.length, "roomMode", needCallWindow().roomMode)
-                if (backend.callState === "connected" && !roomShot) { roomShot = true; needCallWindow().contentItem.grabToImage(r => r.saveToFile("/tmp/act/room-call.png")) }
-                else if (roomShot && backend.callState === "connected") backend.hangUp()
-                else if (roomShot && backend.callState !== "connected") { console.warn("LEFT", backend.callState); step = 30 }
+                console.warn("CALL", callBackend.callState, "roomJoined", needCallWindow().roomDeviceJoined, "notice body", needCallWindow().roomNoticeBody, "dismissed", needCallWindow().roomNoticeDismissed, "count", settingsBackend.setting("byodSdmUfdTriggerCount"), "screens", Qt.application.screens.length, "roomMode", needCallWindow().roomMode)
+                if (callBackend.callState === "connected" && !roomShot) { roomShot = true; needCallWindow().contentItem.grabToImage(r => r.saveToFile("/tmp/act/room-call.png")) }
+                else if (roomShot && callBackend.callState === "connected") backend.hangUp()
+                else if (roomShot && callBackend.callState !== "connected") { console.warn("LEFT", callBackend.callState); step = 30 }
             }
             else if (st > 6) Qt.quit()
         }
@@ -8852,9 +8852,9 @@ QtObject {
                 else if (at === 1) { b.closePlusForTest(); b.meetNowRequested() }
                 else if (at === 2) { log("prejoin", { visible: needPreJoin().visible, meetNow: needPreJoin().meetNow, channel: needPreJoin().meetChannel, root: needPreJoin().meetRoot, subject: needPreJoin().subject, camera: needPreJoin().cameraOn }); needPreJoin().contentItem.grabToImage(r => r.saveToFile(dir + "replyx-prejoin.png")) }
                 else if (at === 3) { if (args.indexOf("--reply-meet-join") < 0) { needPreJoin().close(); Qt.quit(); return } needPreJoin().join(false, false, false) }
-                else if (at < 18) { if (at % 3 === 0) log("call", { state: backend.callState, thread: backend.callThreadId, muted: backend.callMuted }) }
-                else if (at === 18) { log("ending", backend.callState); backend.endMeeting() }
-                else if (at === 22) { log("after", backend.callState); cp.showPost(post); shot("meet-after") }
+                else if (at < 18) { if (at % 3 === 0) log("call", { state: callBackend.callState, thread: callBackend.callThreadId, muted: callBackend.callMuted }) }
+                else if (at === 18) { log("ending", callBackend.callState); backend.endMeeting() }
+                else if (at === 22) { log("after", callBackend.callState); cp.showPost(post); shot("meet-after") }
                 else if (at === 45) { const r = JSON.parse(backend.messagesJson || "[]").filter(m => m.root_id === post || m.id === post || m.linked_root === post); log("thread", r.map(m => ({ id: m.id, kind: m.kind, root: m.root_id, text: (m.text || "").slice(0, 80), call: m.call_event || m.event || null }))); Qt.quit() }
             }
             step++
@@ -8952,7 +8952,7 @@ QtObject {
         function shot(n) { window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + n + ".png"))) }
         function callShot(n) { needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + n + ".png"))) }
         onTriggered: {
-            console.warn("TESTCALL", step, "state", backend.callState, "test", backend.callTest, "muted", backend.callMuted, "camera", backend.callCameraOn, "report", backend.callTestReport, "vi", backend.voiceIsolationJson, backend.voiceIsolationStats())
+            console.warn("TESTCALL", step, "state", callBackend.callState, "test", callBackend.callTest, "muted", callBackend.callMuted, "camera", callBackend.callCameraOn, "report", callBackend.callTestReport, "vi", callBackend.voiceIsolationJson, backend.voiceIsolationStats())
             if (step === 0) { rail.current = "settings"; needSettings().pageForTest("devices") }
             else if (step === 1) shot("devices")
             else if (step === 2) backend.makeTestCall()
@@ -8965,14 +8965,14 @@ QtObject {
                 console.warn("TESTCALL copilot ask", a.visible, a.Accessible.name, "copilotOnly", needCallWindow().copilotOnly, "calling", needCallWindow().callingScenario)
                 callShot("copilot-ask")
             } else if (step === 14 && Qt.application.arguments.indexOf("--test-call-copilot") >= 0) needCallWindow().copilotAskForTest().visible = false
-            else if (step === 60 && backend.callState !== "ended" && backend.callState !== "") { console.warn("TESTCALL leaving"); backend.hangUp() }
-            if (step > 2 && ended < 0 && backend.callState === "ended") ended = step
+            else if (step === 60 && callBackend.callState !== "ended" && callBackend.callState !== "") { console.warn("TESTCALL leaving"); backend.hangUp() }
+            if (step > 2 && ended < 0 && callBackend.callState === "ended") ended = step
             if (ended >= 0) {
                 if (step === ended + 1) callShot("report")
                 else if (step === ended + 2) needCallWindow().testReportForTest().showDevices = true
                 else if (step === ended + 3) callShot("report-devices")
                 else if (step === ended + 4) { needCallWindow().testReportForTest().closed(); }
-                else if (step === ended + 5) { console.warn("TESTCALL closed, state", JSON.stringify(backend.callState), "window", needCallWindow().visible); Qt.quit(); return }
+                else if (step === ended + 5) { console.warn("TESTCALL closed, state", JSON.stringify(callBackend.callState), "window", needCallWindow().visible); Qt.quit(); return }
             }
             if (step > 90) { console.warn("TESTCALL gave up"); Qt.quit(); return }
             step++
@@ -9041,11 +9041,11 @@ QtObject {
         property int callStep: 0
         function shot(n) { window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + n + ".png"))) }
         onTriggered: {
-            const inCall = backend.callState === "connected"
+            const inCall = callBackend.callState === "connected"
             if (inCall) {
                 // --spatial-audio-admit: let in everyone waiting (our test
                 // guests), as "This isn't a bot" ticked.
-                const lobby = JSON.parse(backend.callLobbyJson || "[]")
+                const lobby = JSON.parse(callBackend.callLobbyJson || "[]")
                 if (Qt.application.arguments.indexOf("--spatial-audio-admit") >= 0 && lobby.length) {
                     console.warn("SPATIAL admitting", JSON.stringify(lobby.map(p => p.name)))
                     lobby.forEach(p => backend.admitFromLobby(p.id, p.name, true))
@@ -9065,7 +9065,7 @@ QtObject {
                         settingsBackend.setSetting("spatialAudio", x.split("@")[0] === "on" ? "true" : "false")
                     }
                 })
-                console.warn("SPATIAL tiles", callStep, JSON.stringify(needCallWindow().spatialForTest()), "speaking", backend.callSpeakingJson)
+                console.warn("SPATIAL tiles", callStep, JSON.stringify(needCallWindow().spatialForTest()), "speaking", callBackend.callSpeakingJson)
                 if (step % 10 === 0) needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-spatial-call.png")))
                 step++; callStep++; return
             }
@@ -9132,7 +9132,7 @@ QtObject {
                 const w = needCallWindow()
                 // --sign-language-admit: let in whoever waits (the other
                 // test account).
-                const lobby = JSON.parse(backend.callLobbyJson || "[]")
+                const lobby = JSON.parse(callBackend.callLobbyJson || "[]")
                 if (Qt.application.arguments.indexOf("--sign-language-admit") >= 0 && lobby.length) {
                     console.warn("SIGN admitting", JSON.stringify(lobby.map(p => p.name)))
                     lobby.forEach(p => backend.admitFromLobby(p.id, p.name, true))
@@ -9164,10 +9164,10 @@ QtObject {
         property int pinnedAt: 0
         function num(n) { return parseInt((Qt.application.arguments.find(a => a.startsWith("--vi-" + n + "-at=")) || "=0").split("=")[1]) || 0 }
         onTriggered: {
-            if (!needCallWindow().live) { if (live > 0) console.warn("VITEST call", backend.callState); return }
+            if (!needCallWindow().live) { if (live > 0) console.warn("VITEST call", callBackend.callState); return }
             live++
             const w = needCallWindow(), secs = live * 5
-            const lobby = JSON.parse(backend.callLobbyJson || "[]")
+            const lobby = JSON.parse(callBackend.callLobbyJson || "[]")
             if (Qt.application.arguments.indexOf("--vi-admit") >= 0 && lobby.length) {
                 console.warn("VITEST admitting", JSON.stringify(lobby.map(p => p.name)))
                 lobby.forEach(p => backend.admitFromLobby(p.id, p.name, true))
@@ -9176,9 +9176,9 @@ QtObject {
             if (num("on") && secs === num("on")) { settingsBackend.setSetting("noiseSuppressionMode", "Pns"); backend.applyVoiceIsolation(); console.warn("VITEST switched Voice isolation") }
             // --vi-camera: the camera on once in the call (a Signer's
             // sign language detection needs it).
-            if (Qt.application.arguments.indexOf("--vi-camera") >= 0 && live === 1 && backend.callCanVideo && !backend.callCameraOn) backend.toggleCamera()
-            console.warn("VITEST", secs, JSON.stringify({ vi: backend.voiceIsolationJson, stats: backend.voiceIsolationStats(), speaker: w.speakerId, others: w.others.map(p => [p.name, p.id]),
-                signing: w.signingIds, camera: backend.callCameraOn,
+            if (Qt.application.arguments.indexOf("--vi-camera") >= 0 && live === 1 && callBackend.callCanVideo && !callBackend.callCameraOn) backend.toggleCamera()
+            console.warn("VITEST", secs, JSON.stringify({ vi: callBackend.voiceIsolationJson, stats: backend.voiceIsolationStats(), speaker: w.speakerId, others: w.others.map(p => [p.name, p.id]),
+                signing: w.signingIds, camera: callBackend.callCameraOn,
                 badges: w.others.concat([w.selfEntry]).filter(p => w.isSigning(p.self ? w.selfId : p.id)).map(p => [p.name, w.tetheredOf(p).map(q => q.name), w.signingTooltip(w.tetheredOf(p))]),
                 stage: w.stageForTest() }))
             // --vi-pin-all=<n>: once <n> others are in the call, Pin for me
@@ -9234,11 +9234,11 @@ QtObject {
             if (step === 0) { rail.current = "settings"; needSettings().pageForTest("privacy") }
             else if (step === 1) { console.warn("DDV cards", JSON.stringify(needSettings().cardsForTest().filter(c => /Diagnostic|screen locks/.test(c[2])))); shot("privacy") }
             else if (step === 2) { needSettings().pageForTest("privacy", "ddv"); backend.loadDdv() }
-            else if (step === 3) { console.warn("DDV page", backend.ddvJson); shot("page-off"); backend.setDdvEnabled(true) }
+            else if (step === 3) { console.warn("DDV page", callBackend.ddvJson); shot("page-off"); backend.setDdvEnabled(true) }
             else if (step === 4) { shot("page-on"); backend.connectDdv(conn) }
-            else if (step === 7) { backend.loadDdv(); console.warn("DDV connected", backend.ddvJson); shot("connected") }
-            else if (step === 20) { backend.loadDdv(); console.warn("DDV later", backend.ddvJson); shot("later") }
-            else if (step === 21) { backend.setDdvEnabled(false); console.warn("DDV off", backend.ddvJson) }
+            else if (step === 7) { backend.loadDdv(); console.warn("DDV connected", callBackend.ddvJson); shot("connected") }
+            else if (step === 20) { backend.loadDdv(); console.warn("DDV later", callBackend.ddvJson); shot("later") }
+            else if (step === 21) { backend.setDdvEnabled(false); console.warn("DDV off", callBackend.ddvJson) }
             else if (step > 22) { Qt.quit(); return }
             step++
         }
@@ -9297,11 +9297,11 @@ QtObject {
         function shot(n) { window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + n + ".png"))) }
         function callShot(n) { needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + n + ".png"))) }
         onTriggered: {
-            if (step % 5 === 0) console.warn("VOICEMAIL", step, "state", backend.callState, "voicemail", backend.callVoicemail, "peer", backend.callPeer, "dtmf", backend.callCanDtmf)
+            if (step % 5 === 0) console.warn("VOICEMAIL", step, "state", callBackend.callState, "voicemail", callBackend.callVoicemail, "peer", callBackend.callPeer, "dtmf", callBackend.callCanDtmf)
             if (step === 0) { rail.current = "settings"; needSettings().pageForTest("calls") }
             else if (step === 3) shot("vm-card")
             else if (step === 4) backend.recordVoicemailGreeting()
-            if (connectedAt < 0 && backend.callState === "connected") {
+            if (connectedAt < 0 && callBackend.callState === "connected") {
                 connectedAt = step
                 console.warn("VOICEMAIL connected; bar", JSON.stringify(needCallWindow().ubar.bar), "more", JSON.stringify(needCallWindow().ubar.more.map(s => s.items.map(i => i.name))))
             }
@@ -9312,15 +9312,15 @@ QtObject {
                     console.warn("VOICEMAIL keys", k.keys, "at", t)
                     for (let i = 0; i < k.keys.length; i++) backend.sendDtmf(k.keys[i])
                 })
-                if (t === stay && backend.callState === "connected") { console.warn("VOICEMAIL leaving"); backend.hangUp() }
+                if (t === stay && callBackend.callState === "connected") { console.warn("VOICEMAIL leaving"); backend.hangUp() }
             }
-            if (step > 4 && endedAt < 0 && (backend.callState === "ended" || backend.callState === "")) {
+            if (step > 4 && endedAt < 0 && (callBackend.callState === "ended" || callBackend.callState === "")) {
                 endedAt = step
                 console.warn("VOICEMAIL ended at", step - connectedAt, "s after connecting; status", backend.statusText)
                 callShot("vm-ended")
             }
             if (endedAt >= 0 && step === endedAt + 4) { Qt.quit(); return }
-            if (step > stay + 120) { console.warn("VOICEMAIL gave up"); if (backend.callState === "connected") backend.hangUp(); Qt.quit(); return }
+            if (step > stay + 120) { console.warn("VOICEMAIL gave up"); if (callBackend.callState === "connected") backend.hangUp(); Qt.quit(); return }
             step++
         }
     },
@@ -9688,10 +9688,10 @@ QtObject {
             case 2: window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-general.png"))); break
             case 3: { rail.current = "chat"; const c = chatList.chats.find(c => c.name === "OST group test"); backend.selectChat(c.id, c.name); break }
             case 4: backend.meetNow(); break
-            case 9: log("call", backend.callState, "meeting", needCallWindow().meeting); needCallWindow().leaveAsked(); break
-            case 10: needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-ask.png"))); log("still in call", backend.callState); break
+            case 9: log("call", callBackend.callState, "meeting", needCallWindow().meeting); needCallWindow().leaveAsked(); break
+            case 10: needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-ask.png"))); log("still in call", callBackend.callState); break
             case 11: needCallWindow().leave(); break
-            case 13: log("after", backend.callState); settingsBackend.setSetting("leaveConfirmation", before); break
+            case 13: log("after", callBackend.callState); settingsBackend.setSetting("leaveConfirmation", before); break
             case 14: Qt.quit(); return
             }
             step++
@@ -9818,9 +9818,9 @@ QtObject {
             case 27: rail.current = "chat"; videoEffects.setAvatarCamera(false); log("done"); Qt.quit(); return
             // In the call.
             case 30:
-                if (backend.callState !== "connected" && ++waited < 30) return
+                if (callBackend.callState !== "connected" && ++waited < 30) return
                 waited = 0
-                log("call", backend.callState, "camera", needCallWindow().cameraOn, "avatar camera", videoEffects.avatarCamera)
+                log("call", callBackend.callState, "camera", needCallWindow().cameraOn, "avatar camera", videoEffects.avatarCamera)
                 // --avatar-guest: the meeting's link for a second account
                 // (--join-test --join-url=…), and wait for it to join.
                 if (Qt.application.arguments.indexOf("--avatar-guest") >= 0) log("join url", needPreJoin().joinUrl)
@@ -9831,7 +9831,7 @@ QtObject {
                 log("roster", needCallWindow().roster.length)
                 // Muted from here to the second Like (Teams' renderer gets no
                 // visemes while you're muted).
-                if (!backend.callMuted) backend.toggleMute()
+                if (!callBackend.callMuted) backend.toggleMute()
                 break
             // Your reaction, played by the avatar (the guest's frames show
             // it in the video itself).
@@ -9850,11 +9850,11 @@ QtObject {
             case 37: needCallWindow().videoFlyoutForTest().close(); needCallWindow().videoEffectsPaneForTest().tab = "avatars"; needCallWindow().side = "video"; break
             // Like while muted (as Teams sends it with the mic off), laugh
             // with the mic on.
-            case 40: needCallWindow().reactForTest("like"); selfBurst.until = Date.now() + 6000; selfBurst.restart(); log("reacted like", Date.now(), "muted", backend.callMuted); break
+            case 40: needCallWindow().reactForTest("like"); selfBurst.until = Date.now() + 6000; selfBurst.restart(); log("reacted like", Date.now(), "muted", callBackend.callMuted); break
             case 42: needCallWindow().reactForTest("like"); selfBurst.until = Date.now() + 6000; selfBurst.restart(); log("reacted like again", Date.now()); break
-            case 43: if (backend.callMuted) backend.toggleMute(); break
+            case 43: if (callBackend.callMuted) backend.toggleMute(); break
             case 44: capCall("pane"); break
-            case 45: needCallWindow().reactForTest("laugh"); selfBurst.until = Date.now() + 6000; selfBurst.restart(); log("reacted laugh", Date.now(), "muted", backend.callMuted); break
+            case 45: needCallWindow().reactForTest("laugh"); selfBurst.until = Date.now() + 6000; selfBurst.restart(); log("reacted laugh", Date.now(), "muted", callBackend.callMuted); break
             // Your hand up for 6 s: the app raises the avatar's hand.
             case 46: if (!needCallWindow().handRaised) backend.toggleHand(); log("hand raised", Date.now()); selfBurst.until = Date.now() + 6000; selfBurst.restart(); break
             case 47: capCall("reaction"); break
@@ -9873,7 +9873,7 @@ QtObject {
             }
             case 57: needCallWindow().side = ""; break
             case 58: log("hanging up"); backend.hangUp(); break
-            case 61: log("call state", backend.callState); videoEffects.setAvatarCamera(false); log("done"); Qt.quit(); return
+            case 61: log("call state", callBackend.callState); videoEffects.setAvatarCamera(false); log("done"); Qt.quit(); return
             }
             step++
         }
@@ -10010,7 +10010,7 @@ QtObject {
             case 32: needPreJoin().cancel(); if (!inCall) step = 61; break
             case 33: { const c = chatList.chats.find(c => c.name === "OST group test"); backend.selectChat(c.id, c.name); break }
             case 34: backend.meetNow(); break
-            case 40: log("call", backend.callState); if (!needCallWindow().cameraOn) needCallWindow().runControl("VideoButton"); break
+            case 40: log("call", callBackend.callState); if (!needCallWindow().cameraOn) needCallWindow().runControl("VideoButton"); break
             case 43: needCallWindow().videoOptionsForTest(); break
             case 45: capCall("flyout"); break
             case 46: needCallWindow().videoFlyoutForTest().close(); needCallWindow().side = "video"; break
@@ -10029,7 +10029,7 @@ QtObject {
             case 60: capCall("removed"); log("after remove", fx.uploads.length, fx.background); if (hold) { needCallWindow().side = ""; fx.setBackground(pic().id); log("holding with", pic().name) } break
             case 61: if (hold && holdSteps++ < 60) return; if (inCall) backend.hangUp(); break
             case 62: fx.setBlur(before.k); fx.setBackground(before.b); fx.setBrightness(before.br); fx.setSoftFocus(before.sf); fx.setMirror(before.m); break
-            case 64: log("after", backend.callState, { b: fx.background, k: fx.blurKind }); Qt.quit(); return
+            case 64: log("after", callBackend.callState, { b: fx.background, k: fx.blurKind }); Qt.quit(); return
             }
             step++
         }
@@ -10047,11 +10047,11 @@ QtObject {
             else if (step === 1) window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-header.png")))
             else if (step === 2) { if (Qt.application.arguments.indexOf("--meet-join") >= 0) backend.joinGroupCall(); else backend.meetNow() }
             else if (step === 6) window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-incall.png")))
-            else if (step === 8) { console.warn("MEETNOW state", backend.callState, "meeting", backend.callMeeting, "thread", backend.callThreadId, "roster", backend.callRosterJson); needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-meetnow.png"))) }
-            else if (step === 7 && Qt.application.arguments.indexOf("--meet-unmute") >= 0 && backend.callMuted) backend.toggleMute()
-            else if (step >= 9 && step <= 21) console.warn("MEETNOW media muted", backend.callMuted, "camera", backend.callCameraOn, "sharing", backend.callSharing)
+            else if (step === 8) { console.warn("MEETNOW state", callBackend.callState, "meeting", callBackend.callMeeting, "thread", callBackend.callThreadId, "roster", callBackend.callRosterJson); needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-meetnow.png"))) }
+            else if (step === 7 && Qt.application.arguments.indexOf("--meet-unmute") >= 0 && callBackend.callMuted) backend.toggleMute()
+            else if (step >= 9 && step <= 21) console.warn("MEETNOW media muted", callBackend.callMuted, "camera", callBackend.callCameraOn, "sharing", callBackend.callSharing)
             else if (step === 22) backend.hangUp()
-            else if (step === 26) { console.warn("MEETNOW after", backend.callState); Qt.quit() }
+            else if (step === 26) { console.warn("MEETNOW after", callBackend.callState); Qt.quit() }
             step++
         }
     },
@@ -10071,21 +10071,21 @@ QtObject {
         readonly property int stay: Math.round(Number((Qt.application.arguments.find(a => a.startsWith("--group-call-stay=")) || "=0").split("=")[1]) / 2.5)
         onTriggered: {
             const shot = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-gc-" + n + ".png")))
-            const log = t => console.warn("GCNMC", t, needCallWindow().width, backend.callState, "scheduled", needCallWindow().scheduled, "adhoc", needCallWindow().adhocMeeting,
+            const log = t => console.warn("GCNMC", t, needCallWindow().width, callBackend.callState, "scheduled", needCallWindow().scheduled, "adhoc", needCallWindow().adhocMeeting,
                                           "organizer", needCallWindow().organizer, "role", needCallWindow().myRole, JSON.stringify(needCallWindow().ubar))
             const setNmc = on => { settingsBackend.setSetting("newMeetingControls", on ? "true" : "false"); needCallWindow().newControls = on }
             const answer = Qt.application.arguments.indexOf("--group-call-answer") >= 0
             if (step === 0) { const c = chatList.chats.find(c => c.name === chat); backend.selectChat(c.id, c.name) }
             else if (step === 1) {
                 // --group-call-answer: wait for the chat's call to ring here, then answer it (audio only).
-                if (answer && backend.callState !== "ringing") return
+                if (answer && callBackend.callState !== "ringing") return
                 if (answer) backend.acceptCall(false)
                 else if (Qt.application.arguments.indexOf("--group-call-start") >= 0) backend.startCall()
                 // --group-call-huddle: the chat's Meet now (nobody rung).
                 else if (Qt.application.arguments.indexOf("--group-call-huddle") >= 0) backend.meetNow()
                 else backend.joinGroupCall()
             }
-            else if (step === 4 && !backend.callMuted) backend.toggleMute()
+            else if (step === 4 && !callBackend.callMuted) backend.toggleMute()
             else if (step === 8) { was = settingsBackend.setting("newMeetingControls"); setNmc(false); needCallWindow().side = ""; needCallWindow().width = 1280 }
             else if (step === 9) { log("off-1280"); shot("off-1280") }
             else if (step === 10) needCallWindow().width = 856
@@ -10099,9 +10099,9 @@ QtObject {
                              JSON.stringify(needCallWindow().newListItems.map(e => (e.label || "|") + (e.submenu ? " [" + e.submenu.map(s => s.label || "|").join(", ") + "]" : ""))))
             }
             else if (step === 16) { needCallWindow().closeMenusForTest(); setNmc(was === "true") }
-            else if (step === 17 + stay) { console.warn("GCNMC leaving", backend.callState); backend.hangUp() }
-            else if (step === 20 + stay) { console.warn("GCNMC after", backend.callState); Qt.quit() }
-            else if (step > 17 && step < 17 + stay && step % 8 === 0) console.warn("GCNMC staying", backend.callState, "roster", backend.callRosterJson.length)
+            else if (step === 17 + stay) { console.warn("GCNMC leaving", callBackend.callState); backend.hangUp() }
+            else if (step === 20 + stay) { console.warn("GCNMC after", callBackend.callState); Qt.quit() }
+            else if (step > 17 && step < 17 + stay && step % 8 === 0) console.warn("GCNMC staying", callBackend.callState, "roster", callBackend.callRosterJson.length)
             step++
         }
     },
@@ -11226,15 +11226,15 @@ QtObject {
     // cycle. SHARE lines.
     Timer {
         id: shareCycle
-        running: Qt.application.arguments.indexOf("--share-cycle") >= 0 && backend.callState === "connected" && phase < 4
+        running: Qt.application.arguments.indexOf("--share-cycle") >= 0 && callBackend.callState === "connected" && phase < 4
         interval: 5000; repeat: true
         property int phase: 0
         property int waited: 0
         property int held: 0
-        function next() { phase++; waited = 0; held = 0; console.warn("SHARE phase", phase, "sharing", backend.callSharing) }
+        function next() { phase++; waited = 0; held = 0; console.warn("SHARE phase", phase, "sharing", callBackend.callSharing) }
         onTriggered: {
             waited += 5
-            const sharing = backend.callSharing
+            const sharing = callBackend.callSharing
             if (waited > 120) { console.warn("SHARE gave up in phase", phase, "sharing", sharing); phase = 4; return }
             // Phase 0: the call settles; 2: the share stopped. 1 and 3: shared.
             if (phase === 1 || phase === 3 ? sharing : !sharing) held += 5
@@ -11248,9 +11248,9 @@ QtObject {
     // quit. CALL lines.
     Timer {
         readonly property int after: parseInt((Qt.application.arguments.find(a => a.startsWith("--hangup-after=")) || "--hangup-after=0").slice(15)) || 0
-        running: after > 0 && backend.callState === "connected"
+        running: after > 0 && callBackend.callState === "connected"
         interval: after * 1000
-        onTriggered: { console.warn("CALL leaving after", after, "s; sharing", backend.callSharing, "can share", backend.callCanShare); backend.hangUp(); quitTimer.start() }
+        onTriggered: { console.warn("CALL leaving after", after, "s; sharing", callBackend.callSharing, "can share", callBackend.callCanShare); backend.hangUp(); quitTimer.start() }
     },
 
     // --people-test [--shots=<dir>] [--people-live]: the People app as
@@ -12768,7 +12768,7 @@ QtObject {
             const log = (...a) => console.warn("MEETNOWPARITY", round, ...a)
             const shot = (w, tag) => w.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-meetnow-" + round + "-" + tag + ".png")))
             if (tabWait && round === 1 && step === 16 && waited >= 0) {
-                if (waited === 0) log("invite url", backend.callInviteUrl)
+                if (waited === 0) log("invite url", callBackend.callInviteUrl)
                 if (needCallWindow().others.length === 0 && waited < 150) { waited++; return }
                 const p = needCallWindow().others[0]
                 log("someone joined", p ? p.name : "nobody")
@@ -12792,10 +12792,10 @@ QtObject {
             else if (step === 4) { shot(needPreJoin(), "prejoin"); needPreJoin().audio = "phone"; }
             else if (step === 5) { shot(needPreJoin(), "prejoin-phone"); needPreJoin().audio = "computer"; needPreJoin().micOn = false; needPreJoin().cameraOn = false }
             else if (step === 6) needPreJoin().joinNow()
-            else if (step === 10) log("joined", backend.callState, "adhoc", needCallWindow().adhoc, "meetNow", needCallWindow().meetNow, "organizer", needCallWindow().organizer, "side", JSON.stringify(needCallWindow().side), "invite", needCallWindow().inviteDialogForTest().visible, "thread", backend.callThreadId.slice(0, 30))
+            else if (step === 10) log("joined", callBackend.callState, "adhoc", needCallWindow().adhoc, "meetNow", needCallWindow().meetNow, "organizer", needCallWindow().organizer, "side", JSON.stringify(needCallWindow().side), "invite", needCallWindow().inviteDialogForTest().visible, "thread", callBackend.callThreadId.slice(0, 30))
             else if (step === 11) shot(needCallWindow(), "landing")
             else if (step === 12) { needCallWindow().inviteDialogForTest().close(); needCallWindow().runControl("ChatButton") }
-            else if (step === 15) { log("chat", needCallWindow().side, "shows meeting chat", backend.currentChatId === backend.callThreadId, "title", needCallWindow().chatPane.paneTitle, "actions", JSON.stringify(needCallWindow().chatPane.paneActions.map(a => a.key)), "tabsAllowed", needCallWindow().chatTabsAllowed); shot(needCallWindow(), "chat") }
+            else if (step === 15) { log("chat", needCallWindow().side, "shows meeting chat", backend.currentChatId === callBackend.callThreadId, "title", needCallWindow().chatPane.paneTitle, "actions", JSON.stringify(needCallWindow().chatPane.paneActions.map(a => a.key)), "tabsAllowed", needCallWindow().chatTabsAllowed); shot(needCallWindow(), "chat") }
             else if (step === 16) { needCallWindow().chatPane.paneActionForTest("options"); Qt.callLater(() => shot(needCallWindow(), "chat-options")) }
             else if (step === 17) { const o = needCallWindow().chatOptionsForTest(); log("options", o.visible, o.opened, o.width, o.height, o.x, o.y, o.parent); shot(needCallWindow(), "chat-options2"); needCallWindow().chatPane.paneActionForTest("options"); needCallWindow().chatPane.paneActionForTest("tab"); Qt.callLater(() => shot(needCallWindow(), "chat-picker")) }
             else if (step === 18) { needCallWindow().chatPane.paneActionForTest("tab"); needCallWindow().newMoreForTest() }
@@ -12806,7 +12806,7 @@ QtObject {
             else if (step === 22) { shot(needCallWindow(), "pinned-menu") }
             else if (step === 23) { needCallWindow().openFacilitatorMenu(null); needCallWindow().arrange("reset", ""); backend.hangUp() }
             else if (step === 27) {
-                log("left", backend.callState, "side", JSON.stringify(needCallWindow().side))
+                log("left", callBackend.callState, "side", JSON.stringify(needCallWindow().side))
                 if (round === 1) { round = 2; step = -1 }
             }
             else if (step === 28) {
@@ -12863,8 +12863,8 @@ QtObject {
             else if (step === 3) { log("prejoin", needPreJoin().visible, "meetNow", needPreJoin().meetNow); needPreJoin().audio = "computer"; needPreJoin().micOn = false; needPreJoin().cameraOn = false }
             else if (step === 4) needPreJoin().joinNow()
             else if (step === 8) {
-                thread = backend.callThreadId
-                log("joined", backend.callState, "thread", thread.slice(0, 40))
+                thread = callBackend.callThreadId
+                log("joined", callBackend.callState, "thread", thread.slice(0, 40))
                 if (needCallWindow().inviteDialogForTest().visible) needCallWindow().inviteDialogForTest().close()
                 if (needCallWindow().side !== "chat") needCallWindow().runControl("ChatButton")
             }
@@ -12872,7 +12872,7 @@ QtObject {
             else if (step === 12 && held * 4 < stay) { held++; if (held % 5 === 0) log("pane rows", rows(needCallWindow().chatPane)); return }
             else if (step >= 13 && step <= 18) { if (withLoop) loopStep(needCallWindow().chatPane, needCallWindow(), step - 13, "pane"); else step = 18 }
             else if (step === 19) { log("pane rows before leaving", rows(needCallWindow().chatPane)); backend.hangUp() }
-            else if (step === 24) { log("left", backend.callState); backend.selectChat(thread, rowsOf || subject) }
+            else if (step === 24) { log("left", callBackend.callState); backend.selectChat(thread, rowsOf || subject) }
             else if (step === 27) { log("ended rows", backend.currentChatId === thread, rows(conversation)); shot(window, "ended") }
             else if (step === 28) chatWin = window.openChatWindow(thread, rowsOf || subject, "", "")
             else if (step === 31) { const c = chatWin.conversationForTest(); log("window tools", tools(c)); log("window rows", rows(c)); shot(chatWin, "window") }
@@ -12940,7 +12940,7 @@ QtObject {
             else if (step === 8) { needPreJoin().audio = "computer"; needPreJoin().micOn = false; needPreJoin().cameraOn = false; needPreJoin().joinNow() }
             else if (step === 13) {
                 const t = needCallWindow().titleRowForTest
-                log("meeting", backend.callState, "title", JSON.stringify(t.title), "row", box(t, needCallWindow().contentItem), "bar y", r2(needCallWindow().barForTest ? needCallWindow().barForTest.y : -1))
+                log("meeting", callBackend.callState, "title", JSON.stringify(t.title), "row", box(t, needCallWindow().contentItem), "bar y", r2(needCallWindow().barForTest ? needCallWindow().barForTest.y : -1))
                 needCallWindow().inviteDialogForTest().close()
                 t.settingsMenuForTest()
             }
@@ -12966,7 +12966,7 @@ QtObject {
             else if (step === 17) shot(needCallWindow(), "facilitator-menu")
             else if (step === 18) { needCallWindow().closeMenusForTest(); backend.hangUp() }
             else if (step === 21) {
-                log("left", backend.callState)
+                log("left", callBackend.callState)
                 settingsBackend.setSetting("newMeetingControls", controlsBefore || "false")
                 Qt.quit()
             }
@@ -12987,10 +12987,10 @@ QtObject {
         onTriggered: {
             const log = (...a) => console.warn("OTHERDEVICE", ...a)
             const shot = (w, tag) => w.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-otherdevice-" + tag + ".png")))
-            if (step === 0 && !backend.otherDeviceCallJson && waited < 60) { waited++; return }
+            if (step === 0 && !callBackend.otherDeviceCallJson && waited < 60) { waited++; return }
             if (step === 0) {
-                log("call", backend.otherDeviceCallJson.length > 0, "after", waited * 3, "s")
-                const c = backend.otherDeviceCallJson ? JSON.parse(backend.otherDeviceCallJson) : null
+                log("call", callBackend.otherDeviceCallJson.length > 0, "after", waited * 3, "s")
+                const c = callBackend.otherDeviceCallJson ? JSON.parse(callBackend.otherDeviceCallJson) : null
                 log("banner", otherDeviceBar.shown, JSON.stringify(otherDeviceBar.text), "thread known", !!(c && c.thread), "join link", window.otherDeviceJoinUrl(c).length > 0, "height", otherDeviceBar.height, "app banner y", appBanner.y, appBanner.height)
                 shot(window, "main")
                 popout = window.popOutApp("calls")
@@ -13008,7 +13008,7 @@ QtObject {
                 if (t) { const m = t.settingsMenu; log("popout menu", m.opened, JSON.stringify(m.items.map(i => i.separator ? "|" : i.zoom ? "Zoom(" + i.percent + ")" : i.label + (i.keys ? " " + i.keys : "")))); shot(popout, "popout-menu") }
             }
             else if (step === 4) { if (popout) popout.close(); otherDeviceBar.dismiss() }
-            else if (step === 6) { log("after close", JSON.stringify(backend.otherDeviceCallJson.length ? JSON.parse(backend.otherDeviceCallJson).id.length : 0), otherDeviceBar.shown, JSON.stringify(otherDeviceBar.text)); shot(window, "after-close") }
+            else if (step === 6) { log("after close", JSON.stringify(callBackend.otherDeviceCallJson.length ? JSON.parse(callBackend.otherDeviceCallJson).id.length : 0), otherDeviceBar.shown, JSON.stringify(otherDeviceBar.text)); shot(window, "after-close") }
             else if (step === 7) Qt.quit()
             step++
         }
@@ -13038,7 +13038,7 @@ QtObject {
             if (step >= 100) { Qt.quit(); return }
             const shot = (w, tag) => w.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-companion" + (tag ? "-" + tag : "") + ".png")))
             const rect = it => { const p = it.mapToItem(null, 0, 0); return [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(it.width * 100) / 100, Math.round(it.height * 100) / 100].join(",") }
-            if (step === 0 && !backend.otherDeviceCallJson && waited < 60) { waited++; return }
+            if (step === 0 && !callBackend.otherDeviceCallJson && waited < 60) { waited++; return }
             if (step === 0) {
                 log("banner", otherDeviceBar.shown, JSON.stringify(otherDeviceBar.text), "after", waited * 3, "s")
                 if (!otherDeviceBar.shown) { log("no call on another device"); Qt.quit(); return }
@@ -13064,23 +13064,23 @@ QtObject {
                 needPreJoin().joinNow()
                 log("join now", "transferOnJoin", window.transferOnJoin)
             } else if (step >= 3 && joinedAt < 0 && step < 40) {
-                log("state", backend.callState, "prejoin", needPreJoin().visible)
-                if (backend.callState === "connected") {
+                log("state", callBackend.callState, "prejoin", needPreJoin().visible)
+                if (callBackend.callState === "connected") {
                     joinedAt = step
-                    log("joined", "hasAudio", backend.callHasAudio, "muted", backend.callMuted, "camera", backend.callCameraOn, "transferOnJoin", window.transferOnJoin)
+                    log("joined", "hasAudio", callBackend.callHasAudio, "muted", callBackend.callMuted, "camera", callBackend.callCameraOn, "transferOnJoin", window.transferOnJoin)
                 }
             } else if (joinedAt >= 0 && step === joinedAt + 2) {
-                log("in call", "hasAudio", backend.callHasAudio, "muted", backend.callMuted, "camera", backend.callCameraOn, "banner", otherDeviceBar.shown)
+                log("in call", "hasAudio", callBackend.callHasAudio, "muted", callBackend.callMuted, "camera", callBackend.callCameraOn, "banner", otherDeviceBar.shown)
                 shot(needCallWindow(), "call")
             } else if (joinedAt >= 0 && step === joinedAt + 2 + Math.ceil(stay / 3)) {
                 log("leaving")
                 needCallWindow().leave()
             } else if (joinedAt >= 0 && step > joinedAt + 2 + Math.ceil(stay / 3)) {
-                log("after leave", JSON.stringify(backend.callState), "window", needCallWindow().visible)
-                if (backend.callState === "" || backend.callState === "ended") { log("left"); step = 100; return }
+                log("after leave", JSON.stringify(callBackend.callState), "window", needCallWindow().visible)
+                if (callBackend.callState === "" || callBackend.callState === "ended") { log("left"); step = 100; return }
             } else if (step >= 40 && joinedAt < 0) {
-                log("never connected", backend.callState)
-                if (backend.callState !== "") needCallWindow().leave()
+                log("never connected", callBackend.callState)
+                if (callBackend.callState !== "") needCallWindow().leave()
                 step = 100; return
             }
             step++
@@ -13103,7 +13103,7 @@ QtObject {
         readonly property int wait: parseInt((Qt.application.arguments.find(a => a.startsWith("--handoff-wait=")) || "--handoff-wait=600").slice(15)) || 600
         onTriggered: {
             const log = (...a) => console.warn("HANDOFF", ...a)
-            if (step >= 1003 || (step >= 30 && joinedAt < 0)) { if (joinedAt < 0) log("never joined", backend.callState); Qt.quit(); return }
+            if (step >= 1003 || (step >= 30 && joinedAt < 0)) { if (joinedAt < 0) log("never joined", callBackend.callState); Qt.quit(); return }
             if (step === 0) {
                 needCalendar().meetNowForTest.linkOnly = true; needCalendar().meetNowForTest.link = ""
                 calendarBackend.calendarAction("meetNow", JSON.stringify({ subject: "OST TEST 408 handoff" }))
@@ -13115,17 +13115,17 @@ QtObject {
                 backend.joinMeeting(link, "OST TEST 408 handoff")
                 seen = true
             } else if (seen && joinedAt < 0 && step < 30) {
-                if (backend.callState === "connected") { joinedAt = step; log("joined", backend.callThreadId) }
+                if (callBackend.callState === "connected") { joinedAt = step; log("joined", callBackend.callThreadId) }
             } else if (joinedAt >= 0 && !needCallWindow().handoff && needCallWindow().visible && step < joinedAt + Math.ceil(wait / 3)) {
                 if ((step - joinedAt) % 5 === 0) {
                     backend.refreshOtherDeviceCalls()
-                    log("waiting", backend.callState, "people", needCallWindow().others.length, "store", backend.otherDeviceCallJson ? "another call" : "only ours")
+                    log("waiting", callBackend.callState, "people", needCallWindow().others.length, "store", callBackend.otherDeviceCallJson ? "another call" : "only ours")
                 }
             } else if (needCallWindow().handoff && step !== 999) {
-                log("handoff", JSON.stringify(needCallWindow().handoffForTest().text), "reason", backend.callEndReason, "state", backend.callState)
+                log("handoff", JSON.stringify(needCallWindow().handoffForTest().text), "reason", callBackend.callEndReason, "state", callBackend.callState)
                 if (!handoffShot.done) handoffShot.start()
             } else if (joinedAt >= 0 && !needCallWindow().visible && step < 999) {
-                log("window closed", "state", JSON.stringify(backend.callState), "reason", backend.callEndReason)
+                log("window closed", "state", JSON.stringify(callBackend.callState), "reason", callBackend.callEndReason)
                 step = 999
             } else if (joinedAt >= 0 && step >= joinedAt + Math.ceil(wait / 3) && step < 990) {
                 log("not transferred; leaving")
@@ -13167,7 +13167,7 @@ QtObject {
         readonly property string subject: (Qt.application.arguments.find(a => a.startsWith("--call-notes-subject=")) || "").slice(21).replace(/~/g, " ") || (meetNow ? "OST TEST 212 notes meet now" : "OST TEST 212 notes OST")
         onTriggered: {
             const capCall = tag => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-call-notes-" + tag + ".png")))
-            const log = tag => console.warn("MEETINGNOTES", tag, backend.callState, needCallWindow().meetingNotesPaneForTest.stateForTest())
+            const log = tag => console.warn("MEETINGNOTES", tag, callBackend.callState, needCallWindow().meetingNotesPaneForTest.stateForTest())
             const stay = Qt.application.arguments.some(a => a === "--call-notes-stay" || a.startsWith("--call-notes-stay="))
             if (step === 0 && meetNow) {
                 needCalendar().meetNowForTest.linkOnly = true; needCalendar().meetNowForTest.link = ""
@@ -13220,8 +13220,8 @@ QtObject {
             else if (step === 31) { capCall("end"); backend.hangUp() }
             // --call-notes-keep: leave the meeting and its notes in place
             // (e.g. to make an audio recap of it; --call-notes-cleanup later).
-            else if (step === 33 && Qt.application.arguments.indexOf("--call-notes-keep") >= 0) { console.warn("MEETINGNOTES after", backend.callState, "kept"); step = 36 }
-            else if (step === 33) { console.warn("MEETINGNOTES after", backend.callState); if (ev && ev.id) backend.deleteEvent(ev.id) }
+            else if (step === 33 && Qt.application.arguments.indexOf("--call-notes-keep") >= 0) { console.warn("MEETINGNOTES after", callBackend.callState, "kept"); step = 36 }
+            else if (step === 33) { console.warn("MEETINGNOTES after", callBackend.callState); if (ev && ev.id) backend.deleteEvent(ev.id) }
             else if (step === 35) backend.callNotesRequest("cleanup", "notescleanup", JSON.stringify({ prefix: subject.split(" ").slice(0, 3).join(" ") }))
             else if (step === 34) calendarBackend.loadCalendar(new Date(Date.now() - 86400000).toISOString().slice(0, 19) + "Z", new Date(Date.now() + 86400000).toISOString().slice(0, 19) + "Z")
             else if (step === 37) { console.warn("MEETINGNOTES event still there", (calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : []).some(x => x.subject === subject)); Qt.quit() }
@@ -13258,7 +13258,7 @@ QtObject {
             const capCall = tag => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-phone-" + tag + ".png")))
             const capPre = tag => needPreJoin().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-phone-" + tag + ".png")))
             const dlg = () => needCallWindow().phoneDialogForTest()
-            const log = tag => console.warn("PHONE", tag, backend.callState, backend.callPhoneJson, dlg().showing ? dlg().stateForTest() : "")
+            const log = tag => console.warn("PHONE", tag, callBackend.callState, callBackend.callPhoneJson, dlg().showing ? dlg().stateForTest() : "")
             if (step === 0) {
                 const old = (calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : []).find(x => x.subject === subject && x.join_url)
                 const s = new Date(); s.setSeconds(0, 0); const e = new Date(s.getTime() + 30 * 60000)
@@ -13271,7 +13271,7 @@ QtObject {
                 needPreJoin().openFor(ev.join_url, subject, ev.start_utc, ev.end_utc)
                 step = 9; return
             } else if (step === 9 && !ev) { console.warn("PHONE no event"); Qt.quit() }
-            else if (step === 11) { console.warn("PHONE prejoin", backend.prejoinPhoneJson, needPreJoin().audio); capPre("prejoin") }
+            else if (step === 11) { console.warn("PHONE prejoin", callBackend.prejoinPhoneJson, needPreJoin().audio); capPre("prejoin") }
             else if (step === 12) { needPreJoin().audio = "phone"; console.warn("PHONE prejoin selected", needPreJoin().audio) }
             else if (step === 13) capPre("prejoin-selected")
             else if (step === 14) { window.cameraOnJoin = false; needPreJoin().close(); needPreJoin().join(false, false, false) }
@@ -13283,18 +13283,18 @@ QtObject {
             else if (step === 23) { dlg().close(); needCallWindow().moreSubmenuForTest("FacilitatorButton") }
             else if (step === 24) { capCall("more"); console.warn("PHONE more", JSON.stringify(needCallWindow().barMoreItems.map(i => i.label || "|"))) }
             else if (step === 25) { needCallWindow().closeMoreForTest(); needCallWindow().runControl("MeetingInfoButton") }
-            else if (step === 27) { capCall("info"); console.warn("PHONE info", backend.callMeetingInfoJson.length > 0 ? JSON.stringify(JSON.parse(backend.callMeetingInfoJson).dial) : "") }
+            else if (step === 27) { capCall("info"); console.warn("PHONE info", callBackend.callMeetingInfoJson.length > 0 ? JSON.stringify(JSON.parse(callBackend.callMeetingInfoJson).dial) : "") }
             else if (step === 28 && invalidCall) { needCallWindow().runControl("MeetingInfoButton"); needCallWindow().openPhoneAudio(); dlg().typeForTest("+1 000 000 0000"); log("invalid typed"); dlg().callMe() }
             else if (step > 28 && step < 37 && invalidCall) { log("invalid t" + step); if (step === 30) capCall("calling"); if (step === 36) capCall("call-result") }
             else if (step === 37 && facilitator) { dlg().close(); needCallWindow().facilitatorAction("FacilitatorToggle"); console.warn("PHONE facilitator on asked", needCallWindow().aiFacilitator) }
             else if (step === 38 && facilitator) { capCall("facilitator-ask"); needCallWindow().copilotAskForTest().visible = false; needCallWindow().recordStartForTest("transcription") }
             else if (step === 39 && facilitator) needCallWindow().confirmRecordDialogForTest()
-            else if (step === 44 && facilitator) { console.warn("PHONE facilitator", needCallWindow().aiFacilitator, backend.callAiFacilitatorVoice, backend.callRecordingState); needCallWindow().moreSubmenuForTest("FacilitatorButton") }
+            else if (step === 44 && facilitator) { console.warn("PHONE facilitator", needCallWindow().aiFacilitator, callBackend.callAiFacilitatorVoice, callBackend.callRecordingState); needCallWindow().moreSubmenuForTest("FacilitatorButton") }
             else if (step === 45 && facilitator) { capCall("facilitator-on"); needCallWindow().closeMoreForTest(); needCallWindow().facilitatorAction("FacilitatorToggle") }
             else if (step === 48 && facilitator) { console.warn("PHONE facilitator after off", needCallWindow().aiFacilitator); needCallWindow().moreSubmenuForTest("FacilitatorButton") }
             else if (step === 49 && facilitator) { capCall("facilitator-off"); needCallWindow().closeMoreForTest() }
             else if (step === 50) { log("leaving"); dlg().close(); backend.hangUp() }
-            else if (step === 52) { console.warn("PHONE after", backend.callState); if (ev && ev.id && !given) backend.deleteEvent(ev.id) }
+            else if (step === 52) { console.warn("PHONE after", callBackend.callState); if (ev && ev.id && !given) backend.deleteEvent(ev.id) }
             else if (step === 53) calendarBackend.loadCalendar(new Date(Date.now() - 86400000).toISOString().slice(0, 19) + "Z", new Date(Date.now() + 86400000).toISOString().slice(0, 19) + "Z")
             else if (step === 55) { console.warn("PHONE event still there", (calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : []).some(x => x.subject === subject)); Qt.quit() }
             step++
@@ -13331,21 +13331,21 @@ QtObject {
             const capPre = tag => needPreJoin().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-preheat-" + tag + ".png")))
             const capCall = tag => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-preheat-" + tag + ".png")))
             const log = (...a) => console.warn("PREHEAT", "t=" + step * 2, ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
-            const names = () => JSON.parse(backend.callRosterJson || "[]").map(p => p.name || p.displayName || p.id)
-            const lobby = () => JSON.parse(backend.callLobbyJson || "[]").map(p => p.name)
+            const names = () => JSON.parse(callBackend.callRosterJson || "[]").map(p => p.name || p.displayName || p.id)
+            const lobby = () => JSON.parse(callBackend.callLobbyJson || "[]").map(p => p.name)
             const host = arg("--preheat-host")
             // --preheat-in-call=<link>: be in that meeting first (muted),
             // then open the pre-join (Teams preheats it there too).
             const inCall = (Qt.application.arguments.find(a => a.startsWith("--preheat-in-call=")) || "").slice(18)
             if (inCall && step === 0) { window.muteOnJoin = true; backend.joinMeeting(inCall, "OST in-call meeting") }
-            if (inCall && !harness.preheatOpened && backend.callState !== "connected") {
-                if (step % 3 === 0) log("waiting to be in the first meeting", backend.callState)
+            if (inCall && !harness.preheatOpened && callBackend.callState !== "connected") {
+                if (step % 3 === 0) log("waiting to be in the first meeting", callBackend.callState)
                 if (step > 60) { log("never in the first meeting"); Qt.quit() }
                 step++; return
             }
             if (step === 0 || (inCall && !ev && step >= 1 && !harness.preheatEventAsked)) {
                 harness.preheatEventAsked = true; harness.preheatEventAt = step
-                if (inCall) log("in the first meeting", backend.callPeer)
+                if (inCall) log("in the first meeting", callBackend.callPeer)
                 if (given) ev = { join_url: given, subject: subject, id: "" }
                 else {
                     const s = new Date(); s.setSeconds(0, 0); const e = new Date(s.getTime() + 30 * 60000)
@@ -13363,15 +13363,15 @@ QtObject {
                 harness.preheatOpenedAt = step
                 if (host) { needPreJoin().close(); needPreJoin().join(false, true, false); joinedAt = step }
             } else if (host && doneAt < 0) {
-                if (step % 2 === 0) log("host", backend.callState, "roster", names(), "lobby", lobby())
-                if (arg("--preheat-host-admit") && backend.callState === "connected") {
-                    const l = JSON.parse(backend.callLobbyJson || "[]")
+                if (step % 2 === 0) log("host", callBackend.callState, "roster", names(), "lobby", lobby())
+                if (arg("--preheat-host-admit") && callBackend.callState === "connected") {
+                    const l = JSON.parse(callBackend.callLobbyJson || "[]")
                     if (l.length) { log("admitting", l[0].name); backend.admitFromLobby(l[0].id, l[0].name, false) }
                 }
                 if (step === joinedAt + 5 + harness.joinStay) { log("host leaving"); backend.hangUp(); doneAt = step }
             } else if (joinedAt < 0 && doneAt < 0) {
                 const t = step - harness.preheatOpenedAt
-                if (t <= 12 || t % 5 === 0) log("prejoin phone", backend.prejoinPhoneJson, "audio", needPreJoin().audio)
+                if (t <= 12 || t % 5 === 0) log("prejoin phone", callBackend.prejoinPhoneJson, "audio", needPreJoin().audio)
                 if (t === 2) capPre("prejoin")
                 if (t === 9) capPre("phone")
                 const joinAt = arg("--preheat-expire") ? 36 : 10
@@ -13382,21 +13382,21 @@ QtObject {
                 }
             } else if (joinedAt >= 0 && doneAt < 0) {
                 const t = step - joinedAt
-                if (t % 3 === 0) log("joined", backend.callState, "muted", backend.callMuted, "roster", names())
+                if (t % 3 === 0) log("joined", callBackend.callState, "muted", callBackend.callMuted, "roster", names())
                 if (t === 4) capCall("call")
                 // Held in the lobby: wait to be let in (2 minutes at most).
-                if (backend.callState === "lobby" && t < 60) { step++; joinedAt++; return }
-                if (t === 6 + harness.joinStay) { log("leaving", backend.callState); backend.hangUp(); doneAt = step }
+                if (callBackend.callState === "lobby" && t < 60) { step++; joinedAt++; return }
+                if (t === 6 + harness.joinStay) { log("leaving", callBackend.callState); backend.hangUp(); doneAt = step }
             } else if (doneAt >= 0) {
                 // Never quit while still in a call: leave first.
-                if (backend.callState !== "" && backend.callState !== "ended") {
-                    if ((step - doneAt) % 5 === 4) { log("still in the call", backend.callState, "- leaving"); backend.hangUp() }
+                if (callBackend.callState !== "" && callBackend.callState !== "ended") {
+                    if ((step - doneAt) % 5 === 4) { log("still in the call", callBackend.callState, "- leaving"); backend.hangUp() }
                     step++; inCallSteps++; return
                 }
                 // (Counted from when the call was over, so the test event
                 // is still deleted.)
                 const t = step - doneAt - inCallSteps
-                if (t === 3) log("after", "state", JSON.stringify(backend.callState), "prejoin visible", needPreJoin().visible)
+                if (t === 3) log("after", "state", JSON.stringify(callBackend.callState), "prejoin visible", needPreJoin().visible)
                 if (t === 4 && ev && ev.id && !given) backend.deleteEvent(ev.id)
                 if (t === 6) calendarBackend.loadCalendar(new Date(Date.now() - 86400000).toISOString().slice(0, 19) + "Z", new Date(Date.now() + 86400000).toISOString().slice(0, 19) + "Z")
                 if (t === 8) { if (!given) log("event still there", (calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : []).some(x => x.subject === subject)); Qt.quit() }
@@ -13488,29 +13488,29 @@ QtObject {
                     needPreJoin().micOn = false
                     log("join now with camera", needPreJoin().cameraOn)
                     needPreJoin().joinNow()
-                    log("pre-join visible", needPreJoin().visible, "state", JSON.stringify(backend.callState))
+                    log("pre-join visible", needPreJoin().visible, "state", JSON.stringify(callBackend.callState))
                     go("joining")
                 }
             } else if (phase === "joining") {
-                if (backend.callState === "connected" && backend.callCameraOn) { log("in the call: camera on", backend.callCameraOn, "camera failed", failed, "status", backend.statusText); go("incall") }
-                else if (backend.callState === "connected" && t > 15) { log("in the call but camera off; camera failed", failed, "status", backend.statusText); go("incall") }
-                else if (t > 90) { log("never connected", backend.callState); backend.hangUp(); go("leaving") }
-                else if (t % 5 === 0) log("waiting", JSON.stringify(backend.callState), "status", backend.statusText)
+                if (callBackend.callState === "connected" && callBackend.callCameraOn) { log("in the call: camera on", callBackend.callCameraOn, "camera failed", failed, "status", backend.statusText); go("incall") }
+                else if (callBackend.callState === "connected" && t > 15) { log("in the call but camera off; camera failed", failed, "status", backend.statusText); go("incall") }
+                else if (t > 90) { log("never connected", callBackend.callState); backend.hangUp(); go("leaving") }
+                else if (t % 5 === 0) log("waiting", JSON.stringify(callBackend.callState), "status", backend.statusText)
             } else if (phase === "incall") {
                 if (t === 2) cap("on")
                 else if (t === 4) backend.toggleCamera()
-                else if (t === 6) { log("camera off:", !backend.callCameraOn, "camera failed", failed); backend.toggleCamera() }
-                else if (t === 9) { log("camera on again:", backend.callCameraOn, "camera failed", failed); backend.toggleCamera() }
-                else if (t === 11) { backend.statusText = qsTr("Your camera failed"); log("camera off:", !backend.callCameraOn, "bar shown:", backend.statusText); backend.toggleCamera() }
-                else if (t === 14) { log("camera on after the bar:", backend.callCameraOn, "bar gone:", backend.statusText !== qsTr("Your camera failed")); cap("cleared") }
+                else if (t === 6) { log("camera off:", !callBackend.callCameraOn, "camera failed", failed); backend.toggleCamera() }
+                else if (t === 9) { log("camera on again:", callBackend.callCameraOn, "camera failed", failed); backend.toggleCamera() }
+                else if (t === 11) { backend.statusText = qsTr("Your camera failed"); log("camera off:", !callBackend.callCameraOn, "bar shown:", backend.statusText); backend.toggleCamera() }
+                else if (t === 14) { log("camera on after the bar:", callBackend.callCameraOn, "bar gone:", backend.statusText !== qsTr("Your camera failed")); cap("cleared") }
                 else if (t === 16) { log("leaving"); backend.hangUp(); go("leaving") }
             } else if (phase === "leaving") {
-                if (backend.callState === "" || backend.callState === "ended") {
+                if (callBackend.callState === "" || callBackend.callState === "ended") {
                     if (t >= 3) {
-                        log("left; camera on", backend.callCameraOn, "status", backend.statusText)
+                        log("left; camera on", callBackend.callCameraOn, "status", backend.statusText)
                         if (round === 1) { round = 2; go("open") } else go("cleanup")
                     }
-                } else if (t % 5 === 4) { log("still in the call", backend.callState, "- leaving"); backend.hangUp() }
+                } else if (t % 5 === 4) { log("still in the call", callBackend.callState, "- leaving"); backend.hangUp() }
             } else if (phase === "cleanup") {
                 if (t === 1 && !given) { for (const e of mine()) { if (e.id) backend.deleteEvent(e.id) } }
                 else if (t === 3) calendarBackend.loadCalendar(new Date(Date.now() - 86400000).toISOString().slice(0, 19) + "Z", new Date(Date.now() + 86400000).toISOString().slice(0, 19) + "Z")
@@ -14132,13 +14132,13 @@ QtObject {
             if (step === 0) { if (!conversation.teamName) return; conversation.channelMeetNow() }
             else if (step === 1) { console.warn("CHMEET prejoin", needPreJoin().visible, needPreJoin().meetNow, needPreJoin().subject); needPreJoin().contentItem.grabToImage(r => r.saveToFile(dir + "prejoin.png")) }
             else if (step === 2) { needPreJoin().audio = "none"; needPreJoin().close(); needPreJoin().join(false, false, false) }
-            else if (step >= 3 && step <= 9) console.warn("CHMEET state", backend.callState, backend.callThreadId, backend.callPeer)
-            else if (step === 10) { console.warn("CHMEET in call", backend.callState, "link", backend.callInviteUrl); window.contentItem.grabToImage(r => r.saveToFile(dir + "meet.png")) }
+            else if (step >= 3 && step <= 9) console.warn("CHMEET state", callBackend.callState, callBackend.callThreadId, callBackend.callPeer)
+            else if (step === 10) { console.warn("CHMEET in call", callBackend.callState, "link", callBackend.callInviteUrl); window.contentItem.grabToImage(r => r.saveToFile(dir + "meet.png")) }
             // --join-stay=<s>: stay that long before leaving.
-            else if (step < 11 + Math.round(harness.joinStay * 2 / 3)) { if (step % 10 === 0) console.warn("CHMEET staying", backend.callState) }
+            else if (step < 11 + Math.round(harness.joinStay * 2 / 3)) { if (step % 10 === 0) console.warn("CHMEET staying", callBackend.callState) }
             else if (step === 11 + Math.round(harness.joinStay * 2 / 3)) backend.hangUp()
-            else if (backend.callState !== "" && backend.callState !== "ended") { console.warn("CHMEET leaving", backend.callState); return }
-            else { console.warn("CHMEET left", backend.callState); Qt.quit() }
+            else if (callBackend.callState !== "" && callBackend.callState !== "ended") { console.warn("CHMEET leaving", callBackend.callState); return }
+            else { console.warn("CHMEET left", callBackend.callState); Qt.quit() }
             step++
         }
     },
@@ -14876,7 +14876,7 @@ QtObject {
             const mt = () => JSON.parse(settingsBackend.settingsJson).mt || {}
             const pa = () => mt().attendant || {}
             const dec = v => { try { return v ? JSON.parse(decodeURIComponent(escape(Qt.atob(v)))) : {} } catch (e) { return { bad: String(v) } } }
-            const log = tag => { const a = pa(); console.warn("SETIPA", tag, JSON.stringify({ on: a.isEnabled, lang: a.defaultLanguage, booking: a.enableBookingCalendar, custom: dec(a.calleeName), bookings: mt().bookings, policy: mt().attendantPolicy, call: backend.callState, peer: backend.callPeer, test: backend.callAttendantTest })) }
+            const log = tag => { const a = pa(); console.warn("SETIPA", tag, JSON.stringify({ on: a.isEnabled, lang: a.defaultLanguage, booking: a.enableBookingCalendar, custom: dec(a.calleeName), bookings: mt().bookings, policy: mt().attendantPolicy, call: callBackend.callState, peer: callBackend.callPeer, test: callBackend.callAttendantTest })) }
             const call = Qt.application.arguments.indexOf("--seti-pa-call") >= 0
             const sv = needSettings()
             // --seti-pa-lang=<code>: only sets the default language (and quits).
@@ -14912,7 +14912,7 @@ QtObject {
             case 29: log("put back (read back)"); if (!call) step = 44; break
             case 30: sv.launchSection("personal_attendant_custom_greeting_title"); backend.callPersonalAttendant(); break
             case 34: log("test call 8 s"); break
-            case 37: log("test call 14 s"); console.warn("SETIPA roster", backend.callRosterJson ? backend.callRosterJson.slice(0, 600) : ""); break
+            case 37: log("test call 14 s"); console.warn("SETIPA roster", callBackend.callRosterJson ? callBackend.callRosterJson.slice(0, 600) : ""); break
             case 42: log("test call 24 s"); backend.hangUp(); break
             case 44: log("after hang-up"); break
             case 45: if (!wasOn) settingsBackend.changeSetting("mt", "attendant", JSON.stringify({ isEnabled: false })); break
@@ -16645,7 +16645,7 @@ QtObject {
             else if (step === 2) conversation.overflowMenuForTest()
             else if (step === 3) shot("overflow")
             else if (step === 4) { conversation.closeOverflowForTest(); conversation.tab = which }
-            else if (step === 8) { const h = conversation.meetingAppTabForTest(); console.warn("MEETINGTAB breakout", backend.meetingBreakoutJson, "host", h ? h.hostStateForTest() : ""); shot("open-10s") }
+            else if (step === 8) { const h = conversation.meetingAppTabForTest(); console.warn("MEETINGTAB breakout", callBackend.meetingBreakoutJson, "host", h ? h.hostStateForTest() : ""); shot("open-10s") }
             else if (step === 14) { const h = conversation.meetingAppTabForTest(); console.warn("MEETINGTAB host", h ? h.hostStateForTest() : ""); shot("open-25s") }
             else if (step === 15) { if (Qt.application.arguments.indexOf("--meeting-tab-stay") < 0) Qt.quit(); return }
             step++
@@ -16860,7 +16860,7 @@ QtObject {
             const state = JSON.stringify({ chat: backend.currentChatId, newest: msgs.slice(-2).map(m => (m.sender || "") + ": " + (m.text || "").slice(0, 50)),
                 mineSeen: mine.length ? !!mine[mine.length - 1].seen : null, typing: backend.typingText,
                 unread: chatList.chats.filter(c => c.unread).map(c => c.name), activity: chatBackend.activityUnread,
-                activityTop: acts.length ? acts[0].title + " | " + acts[0].preview + " | " + acts[0].context : "", call: backend.callState + " " + backend.callPeer })
+                activityTop: acts.length ? acts[0].title + " | " + acts[0].preview + " | " + acts[0].context : "", call: callBackend.callState + " " + callBackend.callPeer })
             if (state !== last) { last = state; console.warn("REALTIME", new Date().toISOString().slice(11, 19), state); window.contentItem.grabToImage(r => r.saveToFile(dir + "realtime-" + (shots++) + ".png")) }
             if (ticks > 60 * (Number(arg("--realtime-minutes")) || 5)) Qt.quit()
         }
@@ -16970,7 +16970,7 @@ QtObject {
     // many seconds in (--join-interpreter-off-all: for everyone, as the
     // organizer). Pictures -interp-<s>.png every 20 s.
     Timer {
-        running: Qt.application.arguments.some(a => a.startsWith("--join-interpreter=")) && backend.callState === "connected"
+        running: Qt.application.arguments.some(a => a.startsWith("--join-interpreter=")) && callBackend.callState === "connected"
         interval: 5000; repeat: true
         property int t: 0
         onTriggered: {
@@ -16980,11 +16980,11 @@ QtObject {
             // --join-interpreter-admit: let in whoever waits in the lobby
             // (the test speaker).
             if (has("--join-interpreter-admit")) {
-                const lobby = JSON.parse(backend.callLobbyJson || "[]")
+                const lobby = JSON.parse(callBackend.callLobbyJson || "[]")
                 lobby.forEach(p => { console.warn("INTERP admitting", p.name); backend.admitFromLobby(p.id, p.name, true) })
             }
             const row =(needCallWindow().barMoreItems || []).reduce((a, it) => a.concat(it.submenu || []), []).find(x => x.name === "AiInterpretationButtonForAll")
-            console.warn("INTERP", t, backend.callInterpreterJson.replace(/"languages":\[[^\]]*\],?/, ""), "row", JSON.stringify(row || null))
+            console.warn("INTERP", t, callBackend.callInterpreterJson.replace(/"languages":\[[^\]]*\],?/, ""), "row", JSON.stringify(row || null))
             if (t === 10) backend.interpreterAction("turnOn", JSON.stringify({ language: arg("--join-interpreter"), voice: arg("--join-interpreter-voice") || "1", balance: 0.8 }))
             const off = parseInt(arg("--join-interpreter-off")) || 0
             if (off > 0 && t === off) backend.interpreterAction(has("--join-interpreter-off-all") ? "offForAll" : "offForMe", "{}")
@@ -17002,7 +17002,7 @@ QtObject {
     // --agenda-test-transcribe it first starts transcription (which brings
     // the Facilitator in) and waits up to 2 minutes for its agenda.
     Timer {
-        running: Qt.application.arguments.indexOf("--agenda-test") >= 0 && backend.callState === "connected"
+        running: Qt.application.arguments.indexOf("--agenda-test") >= 0 && callBackend.callState === "connected"
         interval: 3000; repeat: true
         property int step: 0
         property int waited: 0
@@ -17682,17 +17682,17 @@ QtObject {
     // --tile-raise: raise your hand once in, and keep it up (someone's
     // raised hand for the others' Lower hand).
     Timer {
-        running: Qt.application.arguments.indexOf("--tile-raise") >= 0 && backend.callState === "connected" && !done
+        running: Qt.application.arguments.indexOf("--tile-raise") >= 0 && callBackend.callState === "connected" && !done
         interval: 6000
         property bool done: false
-        onTriggered: { done = true; if (!backend.callHandRaised) backend.toggleHand(); console.warn("TILE raised hand") }
+        onTriggered: { done = true; if (!callBackend.callHandRaised) backend.toggleHand(); console.warn("TILE raised hand") }
     },
     // --tile-demote=<name start> ("~" for spaces), as the organizer: make
     // that person an attendee once they're in (Teams' attendee view of the
     // tile menus, on their side).
     Timer {
         readonly property string who: (Qt.application.arguments.find(a => a.startsWith("--tile-demote=")) || "").slice(14).replace(/~/g, " ")
-        running: who.length > 0 && backend.callState === "connected" && !done
+        running: who.length > 0 && callBackend.callState === "connected" && !done
         interval: 2000; repeat: true
         property bool done: false
         onTriggered: {
@@ -17704,7 +17704,7 @@ QtObject {
         }
     },
     Timer {
-        running: !harness.tileTestDone && backend.callState === "connected"
+        running: !harness.tileTestDone && callBackend.callState === "connected"
         interval: 2000; repeat: true
         property int k: 0
         property int at: -1
@@ -17826,9 +17826,9 @@ QtObject {
             }
             if (step < 4) return
             const others = needCallWindow().others ? needCallWindow().others.map(p => p.name) : []
-            console.warn("CAST call", step, backend.callState, "sharing", backend.callSharing, "content", backend.callContentJson ? (JSON.parse(backend.callContentJson).session || {}).kind || "" : "",
+            console.warn("CAST call", step, callBackend.callState, "sharing", callBackend.callSharing, "content", callBackend.callContentJson ? (JSON.parse(callBackend.callContentJson).session || {}).kind || "" : "",
                          "title", needCallWindow().title, "others", JSON.stringify(others))
-            if (backend.callState === "connected" && connectedAt < 0) connectedAt = step
+            if (callBackend.callState === "connected" && connectedAt < 0) connectedAt = step
             if (connectedAt > 0 && (step - connectedAt) * 2 === 20) needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-cast-call.png")))
             // --cast-room-checks (TASK-0270), every 2 s once connected: the
             // Mic without audio, its "Turn audio on?" ask and Turn audio on
@@ -17843,7 +17843,7 @@ QtObject {
                 else if (k === 14) { log("asking"); grab("ask") }
                 else if (k === 15) needCallWindow().audioAskForTest().confirm()
                 else if (k === 17) { log("audio on"); grab("audio-on") }
-                else if (k === 18) { if (backend.callMuted) log("still muted"); else backend.toggleMute() }
+                else if (k === 18) { if (callBackend.callMuted) log("still muted"); else backend.toggleMute() }
                 else if (k === 19) { log("muted again"); grab("muted-again") }
                 else if (k === 20) { log("room alert"); grab("alert") }
                 else if (k === 21) needCallWindow().hideAttendeesForTest()
@@ -17862,7 +17862,7 @@ QtObject {
             if (connectedAt > 0 && connectedAt < 1e9 && (Qt.application.arguments.indexOf("--cast-room-remote") >= 0 || rrTest) && harness.tileTestDone) {
                 const k = step - connectedAt
                 const grab = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-cast-rr-" + n + ".png")))
-                const rr = () => { try { return JSON.parse(backend.roomRemoteJson || "{}") } catch (e) { return {} } }
+                const rr = () => { try { return JSON.parse(callBackend.roomRemoteJson || "{}") } catch (e) { return {} } }
                 const room = (needCallWindow().others || []).find(p => !!p.room)
                 // --tile-menu-test: from the room's video tile ··· instead
                 // of its People row.
@@ -17914,7 +17914,7 @@ QtObject {
                 if (end) backend.endMeeting(); else backend.hangUp()
                 connectedAt = 1e9
             }
-            if (connectedAt >= 1e9 && (backend.callState === "" || backend.callState === "ended")) { console.warn("CAST done"); Qt.quit() }
+            if (connectedAt >= 1e9 && (callBackend.callState === "" || callBackend.callState === "ended")) { console.warn("CAST done"); Qt.quit() }
         }
     },
 
@@ -17961,9 +17961,9 @@ QtObject {
             else if (step === 9) { log("links", needMeet().links.length); needMeet().shareCard(0); log("share copied", needMeet().lastCopied === (needMeet().links[0] || {}).join_url, needMeet().lastCopied.slice(0, 40)); shot("share") }
             else if (step === 10) { log("join", (needMeet().links[0] || {}).title); needMeet().joinCard(0) }
             else if (step === 13) { log("prejoin", needPreJoin().visible, needPreJoin().title || ""); if (needPreJoin().visible) needPreJoin().join(false, true, false) }
-            else if (step === 16) { log("call state", backend.callState); needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-callbar.png"))) }
+            else if (step === 16) { log("call state", callBackend.callState); needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-callbar.png"))) }
             else if (step === 17) backend.hangUp()
-            else if (step === 19) { log("after leave", backend.callState); rail.current = "calendar" }
+            else if (step === 19) { log("after leave", callBackend.callState); rail.current = "calendar" }
             else if (step === 21) { needCalendar().newMeeting(); subject = "OST TEST 299 options " + new Date().toISOString().slice(11, 16); f.prefill(subject, "") }
             else if (step === 22) f.openPersonalOptions()
             else if (step === 25) { const o = f.meetingOptionsForTest; log("options open", o.opened, JSON.stringify(Object.keys(o.options).map(k => [k, o.options[k].currentValue, !!o.options[k].isDisabled]))); log("meeting", JSON.stringify((f.personalMeeting || {}).links || {}).slice(0, 80)); shot("options") }
@@ -18050,11 +18050,11 @@ QtObject {
                 placed = true; ticks = 0
                 return
             }
-            if (ticks % 5 === 0) log(how, "state", backend.callState, "t", ticks, "failed pane", callFailedPane.visible)
+            if (ticks % 5 === 0) log(how, "state", callBackend.callState, "t", ticks, "failed pane", callFailedPane.visible)
             if (ticks === 6 && callFailedPane.visible) window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + how + "-failed.png")))
-            if (ticks === 80 && backend.callState === "connected") needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + how + ".png")))
-            if (ticks === 82 || (ticks > 60 && backend.callState !== "connected" && backend.callState !== "")) { log(how, "hang up at", ticks, backend.callState); backend.hangUp() }
-            if (ticks >= 90 || (ticks > 60 && backend.callState === "")) { stage++; placed = false; ticks = 0 }
+            if (ticks === 80 && callBackend.callState === "connected") needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + how + ".png")))
+            if (ticks === 82 || (ticks > 60 && callBackend.callState !== "connected" && callBackend.callState !== "")) { log(how, "hang up at", ticks, callBackend.callState); backend.hangUp() }
+            if (ticks >= 90 || (ticks > 60 && callBackend.callState === "")) { stage++; placed = false; ticks = 0 }
         }
     },
 
@@ -18808,16 +18808,16 @@ QtObject {
     // <state> on every change and saves <shot>-rc-*.png of the call
     // window (the camera is never turned on).
     Timer {
-        running: Qt.application.arguments.indexOf("--join-recording-consent") >= 0 && backend.callState === "connected"
+        running: Qt.application.arguments.indexOf("--join-recording-consent") >= 0 && callBackend.callState === "connected"
         interval: 2000; repeat: true
         property int phase: 0
         property int ticks: 0
         property string last: ""
         onTriggered: {
             const s = needCallWindow().recordingConsentForTest()
-            s.muted = backend.callMuted
-            s.byMeeting = backend.callMutedByMeeting
-            s.camera = backend.callCameraOn
+            s.muted = callBackend.callMuted
+            s.byMeeting = callBackend.callMutedByMeeting
+            s.camera = callBackend.callCameraOn
             const j = JSON.stringify(s)
             if (j !== last) { console.warn("RC", phase, j); last = j }
             const grab = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-rc-" + n + ".png")))
@@ -18833,7 +18833,7 @@ QtObject {
             else if (phase === 8 && ticks >= 6) { grab("agreed"); console.warn("RC agreed", j); phase = 9; ticks = 0 }
             // Once Teams stops its recording, start one here: the starter is
             // asked "First we'll need everyone to agree" first; then stop it.
-            else if (phase === 9 && !s.notice && backend.callRecordingState === "" && ticks >= 3) { needCallWindow().recordControl("RecordingButton"); phase = 10; ticks = 0 }
+            else if (phase === 9 && !s.notice && callBackend.callRecordingState === "" && ticks >= 3) { needCallWindow().recordControl("RecordingButton"); phase = 10; ticks = 0 }
             else if (phase === 10 && ticks >= 1) { console.warn("RC starter asked", s.starter); grab("starter"); phase = 11; ticks = 0 }
             else if (phase === 11 && ticks >= 2) { needCallWindow().recordingConsentContinueForTest(true); phase = 12; ticks = 0 }
             else if (phase === 12 && ticks >= 2) { needCallWindow().confirmRecordDialogForTest(); phase = 13; ticks = 0 }
@@ -19062,17 +19062,17 @@ QtObject {
     Timer { id: bubbleShot; interval: 600; onTriggered: needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-bubble.png"))) },
     Timer { id: reactionShot; interval: 400; onTriggered: needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-their-reaction.png"))) },
     Connections {
-        target: backend
+        target: callBackend
         enabled: harness.callTest
         function onCallStateChanged() {
-            console.warn("CALL-STATE", backend.callState)
-            if (backend.callState === "ringing") {
+            console.warn("CALL-STATE", callBackend.callState)
+            if (callBackend.callState === "ringing") {
                 callTestTimer.step = "ring"; callTestTimer.restart()
-            } else if (backend.callState === "connected") {
+            } else if (callBackend.callState === "connected") {
                 // --camera-on: turn the camera on once connected.
-                if (Qt.application.arguments.indexOf("--camera-on") >= 0 && backend.callCanVideo && !backend.callCameraOn) backend.toggleCamera()
+                if (Qt.application.arguments.indexOf("--camera-on") >= 0 && callBackend.callCanVideo && !callBackend.callCameraOn) backend.toggleCamera()
                 callTestTimer.step = "talk"; callTestTimer.interval = Qt.application.arguments.indexOf("--camera-on") >= 0 ? 15000 : 8000; callTestTimer.restart()
-            } else if (backend.callState === "ended" && (harness.remoteHangup || harness.callOut)) {
+            } else if (callBackend.callState === "ended" && (harness.remoteHangup || harness.callOut)) {
                 quitTimer.start()
             }
         }
@@ -19084,7 +19084,7 @@ QtObject {
         onTriggered: {
             if (step === "ring") {
                 // --accept-video: answer with video when it's offered.
-                const answer = () => backend.acceptCall(Qt.application.arguments.indexOf("--accept-video") >= 0 && backend.callVideoOffered)
+                const answer = () => backend.acceptCall(Qt.application.arguments.indexOf("--accept-video") >= 0 && callBackend.callVideoOffered)
                 // (A Teams Rooms console rings on its home screen: no toast
                 // to capture, so it answers at once.)
                 if (!(banners.callCardItem() || banners.contentItem).grabToImage(r => {
@@ -19109,7 +19109,7 @@ QtObject {
                     quitTimer.start()
                 })
             } else if (step === "talk") {
-                console.warn("CALL video frame shown", needCallWindow().remoteVideoShown, "can video", backend.callCanVideo, "camera", backend.callCameraOn)
+                console.warn("CALL video frame shown", needCallWindow().remoteVideoShown, "can video", callBackend.callCanVideo, "camera", callBackend.callCameraOn)
                 needCallWindow().contentItem.grabToImage(r => {
                     r.saveToFile(window.shotPath.replace(".png", "-call.png"))
                     if (!harness.remoteHangup) {
@@ -19124,10 +19124,10 @@ QtObject {
     // A parked call's pickup code (the backend's toast says Teams'
     // "Share this code … to retrieve the call").
     Connections {
-        target: backend
+        target: callBackend
         function onCallParkCodeChanged() {
-            if (!backend.callParkCode) return
-            console.warn("PARK code", backend.callParkCode)
+            if (!callBackend.callParkCode) return
+            console.warn("PARK code", callBackend.callParkCode)
             if (Qt.application.arguments.indexOf("--park-test") >= 0) parkedShot.start()
         }
     },
@@ -19138,12 +19138,12 @@ QtObject {
         onTriggered: needCallWindow().contentItem.grabToImage(r => { r.saveToFile(window.shotPath.replace(".png", "-parked.png")); backend.hangUp() })
     },
     Connections {
-        target: backend
+        target: callBackend
         enabled: Qt.application.arguments.some(a => a.startsWith("--unpark="))
         function onCallStateChanged() {
-            console.warn("UNPARK state", backend.callState, backend.callPeer, backend.statusText)
-            if (backend.callState === "connected") unparkHang.start()
-            if (backend.callState === "ended") quitTimer.start()
+            console.warn("UNPARK state", callBackend.callState, callBackend.callPeer, backend.statusText)
+            if (callBackend.callState === "connected") unparkHang.start()
+            if (callBackend.callState === "ended") quitTimer.start()
         }
     },
     // --unpark: 25 s in the retrieved call, capture it and hang up.
@@ -19200,16 +19200,16 @@ QtObject {
         function onBreakoutActionDone(action, error) { console.warn("BREAKOUTTEST action", action, error || "ok") }
     },
     Connections {
-        target: backend
+        target: callBackend
         enabled: harness.shareTest
-        function onCallStateChanged() { if (backend.callState === "connected") shareStart.start() }
+        function onCallStateChanged() { if (callBackend.callState === "connected") shareStart.start() }
         function onCallSharingChanged() {
-            console.warn("CALL sharing", backend.callSharing)
-            if (backend.callSharing) shareStop.start()
+            console.warn("CALL sharing", callBackend.callSharing)
+            if (callBackend.callSharing) shareStop.start()
         }
-        function onCallCanShareChanged() { console.warn("CALL can share", backend.callCanShare) }
+        function onCallCanShareChanged() { console.warn("CALL can share", callBackend.callCanShare) }
     },
-    Timer { id: shareStart; interval: 5000; onTriggered: { console.warn("SHARE start, can share", backend.callCanShare); backend.toggleShare() } },
+    Timer { id: shareStart; interval: 5000; onTriggered: { console.warn("SHARE start, can share", callBackend.callCanShare); backend.toggleShare() } },
     Timer {
         id: shareStop; interval: 30000
         onTriggered: {
@@ -19222,7 +19222,7 @@ QtObject {
         running: harness.rcCommands !== ""
         interval: 1000; repeat: true
         onTriggered: {
-            const state = backend.callState + " peer=" + backend.callPeer + " sharing=" + backend.callSharing + " held=" + backend.callHeld + " waiting=" + backend.callWaitingJson + " presenting=" + backend.callPresentingJson
+            const state = callBackend.callState + " peer=" + callBackend.callPeer + " sharing=" + callBackend.callSharing + " held=" + callBackend.callHeld + " waiting=" + callBackend.callWaitingJson + " presenting=" + callBackend.callPresentingJson
             if (state !== harness.rcLastState) { harness.rcLastState = state; console.warn("RC state", state) }
             const x = new XMLHttpRequest()
             x.open("GET", "file://" + harness.rcCommands, false)
@@ -19240,8 +19240,8 @@ QtObject {
     Connections {
         target: harness.lobbyCameraArg ? backend : null
         function onCallStateChanged() {
-            if (backend.callState === "lobby") harness.lobbyHeld = true
-            else if (backend.callState === "connected" && harness.lobbyHeld && harness.lobbyCameraLogs === 0) {
+            if (callBackend.callState === "lobby") harness.lobbyHeld = true
+            else if (callBackend.callState === "connected" && harness.lobbyHeld && harness.lobbyCameraLogs === 0) {
                 harness.lobbyCameraLogs = 1
                 lobbyCameraDelay.interval = Math.max(1, parseInt(harness.lobbyCameraArg.split("=")[1] || "1"))
                 console.warn("JOIN lobby-camera admitted; camera on in", lobbyCameraDelay.interval, "ms")
@@ -19257,7 +19257,7 @@ QtObject {
         running: harness.lobbyCameraLogs > 0 && harness.lobbyCameraLogs <= 10
         interval: 1000; repeat: true
         onTriggered: {
-            console.warn("JOIN lobby-camera", harness.lobbyCameraLogs, "camera", backend.callCameraOn, "status", JSON.stringify(backend.statusText))
+            console.warn("JOIN lobby-camera", harness.lobbyCameraLogs, "camera", callBackend.callCameraOn, "status", JSON.stringify(backend.statusText))
             harness.lobbyCameraLogs++
         }
     },
@@ -19540,16 +19540,16 @@ QtObject {
             else if (st === 12 && !joinChannel && !ev) Qt.quit()
             else if (st === 12) { needPreJoin().close(); needPreJoin().join(false, false, false); interval = 4000 }
             else if (st > 12) {
-                console.warn("ROOM call", backend.callState, "muted", backend.callMuted)
-                if (backend.callState === "connected" && joinedAt < 0) joinedAt = st
+                console.warn("ROOM call", callBackend.callState, "muted", callBackend.callMuted)
+                if (callBackend.callState === "connected" && joinedAt < 0) joinedAt = st
                 // --rooms-end: End meeting (for everyone, the room too).
-                if (joinedAt >= 0 && (st - joinedAt) * 4 >= stay && backend.callState === "connected") {
+                if (joinedAt >= 0 && (st - joinedAt) * 4 >= stay && callBackend.callState === "connected") {
                     const end = Qt.application.arguments.indexOf("--rooms-end") >= 0
                     console.warn("ROOM leaving", end ? "(end meeting)" : "")
                     if (end) backend.endMeeting(); else backend.hangUp()
                 }
-                if (joinedAt >= 0 && backend.callState !== "connected" && leftAt < 0) {
-                    console.warn("ROOM left", backend.callState)
+                if (joinedAt >= 0 && callBackend.callState !== "connected" && leftAt < 0) {
+                    console.warn("ROOM left", callBackend.callState)
                     if (!ev) Qt.quit()
                     leftAt = st
                 }
@@ -19616,20 +19616,24 @@ QtObject {
             // --headset-mute-steps=<n>,<n>…: OST's own mute toggled at
             // those steps of a connected call (the headset follows it).
             const muteSteps = (Qt.application.arguments.find(a => a.startsWith("--headset-mute-steps=")) || "=").split("=")[1].split(",").filter(s => s !== "").map(Number)
-            if (muteSteps.indexOf(st) >= 0 && backend.callState === "connected") { backend.toggleMute(); console.warn("HEADSET-APP-MUTE toggled") }
+            if (muteSteps.indexOf(st) >= 0 && callBackend.callState === "connected") { backend.toggleMute(); console.warn("HEADSET-APP-MUTE toggled") }
             if (st === at("--headset-transfer-at") + 3 || st === at("--headset-take-at") + 3) window.contentItem.grabToImage(r => r.saveToFile(shots + "-after-" + st + ".png"))
-            console.warn("HEADSET", st, backend.headsetStatus(), "call", JSON.stringify(backend.callState), "muted", backend.callMuted, "held", backend.callHeld, "prejoin", (!!preJoin && preJoin.visible), "prejoinMic", needPreJoin().micOn)
-            if (backend.callState !== "" && backend.callState !== "ended") hadCall = true
-            if (hadCall && ended < 0 && (backend.callState === "ended" || backend.callState === "")) ended = st
+            console.warn("HEADSET", st, backend.headsetStatus(), "call", JSON.stringify(callBackend.callState), "muted", callBackend.callMuted, "held", callBackend.callHeld, "prejoin", (!!preJoin && preJoin.visible), "prejoinMic", needPreJoin().micOn)
+            if (callBackend.callState !== "" && callBackend.callState !== "ended") hadCall = true
+            if (hadCall && ended < 0 && (callBackend.callState === "ended" || callBackend.callState === "")) ended = st
             if ((ended >= 0 && st > ended + 5) || st * 2 > stay) { console.warn("HEADSET done"); Qt.quit() }
         }
     },
     Connections {
         target: backend
         enabled: headsetTest.on
-        function onCallStateChanged() { console.warn("HEADSET-CALL", backend.callState, "muted", backend.callMuted) }
-        function onCallMutedChanged() { console.warn("HEADSET-MUTE", backend.callMuted) }
         function onHeadsetTeamsButton(what) { console.warn("HEADSET-TEAMS-BUTTON", what, "rail", rail.current) }
+    },
+    Connections {
+        target: callBackend
+        enabled: headsetTest.on
+        function onCallStateChanged() { console.warn("HEADSET-CALL", callBackend.callState, "muted", callBackend.callMuted) }
+        function onCallMutedChanged() { console.warn("HEADSET-MUTE", callBackend.callMuted) }
     },
     // --notif-banner-live-test: the first real chat banner is answered from the
     // banner: BANNER-LIVE logs it, 4 s later it reacts with a heart and
@@ -19735,12 +19739,12 @@ QtObject {
     // --hold-test: in a call, hold and resume, send dial-pad tones, and
     // capture when the other side holds; stays until they hang up.
     Connections {
-        target: backend
+        target: callBackend
         enabled: Qt.application.arguments.indexOf("--hold-test") >= 0
-        function onCallStateChanged() { if (backend.callState === "connected") holdTest.start() }
+        function onCallStateChanged() { if (callBackend.callState === "connected") holdTest.start() }
         function onCallHeldByPeerChanged() {
-            console.warn("HOLD held by peer", backend.callHeldByPeer)
-            needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", backend.callHeldByPeer ? "-peerheld.png" : "-peerresumed.png")))
+            console.warn("HOLD held by peer", callBackend.callHeldByPeer)
+            needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", callBackend.callHeldByPeer ? "-peerheld.png" : "-peerresumed.png")))
         }
     },
     Timer {
@@ -19749,27 +19753,27 @@ QtObject {
         property int step: 0
         onTriggered: {
             const cap = tag => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
-            if (step === 1) { console.warn("HOLD can dtmf", backend.callCanDtmf); backend.toggleHold() }
-            else if (step === 2) { console.warn("HOLD held", backend.callHeld, backend.statusText); cap("held") }
+            if (step === 1) { console.warn("HOLD can dtmf", callBackend.callCanDtmf); backend.toggleHold() }
+            else if (step === 2) { console.warn("HOLD held", callBackend.callHeld, backend.statusText); cap("held") }
             else if (step === 7) { backend.toggleHold() }
-            else if (step === 8) { console.warn("HOLD resumed", !backend.callHeld, backend.statusText) }
+            else if (step === 8) { console.warn("HOLD resumed", !callBackend.callHeld, backend.statusText) }
             else if (step === 9) { needCallWindow().dialPadForTest(); needCallWindow().pressForTest("123#") }
             else if (step === 10) { cap("dialpad"); needCallWindow().closeDialPadForTest(); console.warn("HOLD tones sent") }
             step++
         }
     },
     Connections {
-        target: backend
+        target: callBackend
         enabled: harness.inviteQuery.length > 0
         function onCallStateChanged() {
-            console.warn("INVITE state", backend.callState)
-            if (backend.callState === "connected" && inviteTimer.step === 0) inviteTimer.start()
-            if (backend.callState === "ended") quitTimer.start()
+            console.warn("INVITE state", callBackend.callState)
+            if (callBackend.callState === "connected" && inviteTimer.step === 0) inviteTimer.start()
+            if (callBackend.callState === "ended") quitTimer.start()
         }
-        function onCallInvitesJsonChanged() { console.warn("INVITE invites", backend.callInvitesJson) }
-        function onCallGroupChanged() { console.warn("INVITE group", backend.callGroup, "meeting", backend.callMeeting, "thread", backend.callThreadId, "peer", backend.callPeer) }
+        function onCallInvitesJsonChanged() { console.warn("INVITE invites", callBackend.callInvitesJson) }
+        function onCallGroupChanged() { console.warn("INVITE group", callBackend.callGroup, "meeting", callBackend.callMeeting, "thread", callBackend.callThreadId, "peer", callBackend.callPeer) }
         function onCallRosterJsonChanged() {
-            try { console.warn("INVITE roster", JSON.stringify(JSON.parse(backend.callRosterJson).map(p => p.name + (p.active === false ? "(gone)" : "")))) } catch (e) {}
+            try { console.warn("INVITE roster", JSON.stringify(JSON.parse(callBackend.callRosterJson).map(p => p.name + (p.active === false ? "(gone)" : "")))) } catch (e) {}
         }
     },
     Timer {
@@ -19784,7 +19788,7 @@ QtObject {
             else if (step === 2) { needCallWindow().inviteTypeForTest(harness.inviteQuery) }
             else if (step === 3) {
                 console.warn("INVITE options", JSON.stringify(needCallWindow().inviteOptionsForTest()))
-                console.warn("INVITE rows", JSON.stringify(needCallWindow().inviteRowsForTest()), "placeholder", needCallWindow().invitePlaceholderForTest(), "peer", backend.callPeerId, "thread", backend.callThreadId)
+                console.warn("INVITE rows", JSON.stringify(needCallWindow().inviteRowsForTest()), "placeholder", needCallWindow().invitePlaceholderForTest(), "peer", callBackend.callPeerId, "thread", callBackend.callThreadId)
                 cap("picker")
                 // --invite-probe=<a>|<b>|…: the number row each text gives
                 // (TASK-0347), logged and not picked; then <name> again.
@@ -19821,21 +19825,25 @@ QtObject {
         onTriggered: {
             step++
             if (step === 1) { console.warn("DIALNUM dialing"); backend.callPhoneNumber(harness.callNumber); return }
-            console.warn("DIALNUM state", backend.callState, backend.callPeer, backend.callPeerId, backend.statusText, backend.callEndReason)
-            if (backend.callState === "connected" && !connectedAt) connectedAt = step
+            console.warn("DIALNUM state", callBackend.callState, callBackend.callPeer, callBackend.callPeerId, backend.statusText, callBackend.callEndReason)
+            if (callBackend.callState === "connected" && !connectedAt) connectedAt = step
             if ((connectedAt && step - connectedAt >= 5) || step >= 16) { stop(); console.warn("DIALNUM hang up"); backend.hangUp(); quitTimer.start() }
-            else if (step > 2 && (backend.callState === "ended" || !backend.callState)) { stop(); console.warn("DIALNUM ended", backend.callEndReason); quitTimer.start() }
+            else if (step > 2 && (callBackend.callState === "ended" || !callBackend.callState)) { stop(); console.warn("DIALNUM ended", callBackend.callEndReason); quitTimer.start() }
         }
     },
     Connections {
         target: backend
         enabled: harness.transferTarget.length > 0
-        function onCallStateChanged() {
-            console.warn("XFER state", backend.callState)
-            if (backend.callState === "connected") xferTimer.start()
-            if (backend.callState === "ended") quitTimer.start()
-        }
         function onStatusTextChanged() { console.warn("XFER status", backend.statusText) }
+    },
+    Connections {
+        target: callBackend
+        enabled: harness.transferTarget.length > 0
+        function onCallStateChanged() {
+            console.warn("XFER state", callBackend.callState)
+            if (callBackend.callState === "connected") xferTimer.start()
+            if (callBackend.callState === "ended") quitTimer.start()
+        }
     },
     Timer {
         id: xferTimer
@@ -19845,7 +19853,7 @@ QtObject {
             const cap = tag => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             if (!harness.consultFirst) { cap("before"); backend.transferCall(harness.transferTarget); return }
             if (step === 0) { needCallWindow().consultForTest(harness.transferTarget, "OST Test 1"); step = 1; restart() }
-            else if (step === 1) { console.warn("XFER consulting", !!needCallWindow().consulting, "held", backend.callHeld, "chat", backend.currentChatName); cap("consult"); step = 2; restart() }
+            else if (step === 1) { console.warn("XFER consulting", !!needCallWindow().consulting, "held", callBackend.callHeld, "chat", backend.currentChatName); cap("consult"); step = 2; restart() }
             else if (step === 2) { needCallWindow().transferFromConsultForTest() }
         }
     },

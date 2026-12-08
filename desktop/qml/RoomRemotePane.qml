@@ -22,7 +22,7 @@ import QtQuick.Shapes
 // Error (a command), Retry / Cancel.
 Rectangle {
     id: root
-    /// backend.roomRemoteJson: {view, error, roomName, caps, state}.
+    /// callBackend.roomRemoteJson: {view, error, roomName, caps, state}.
     property var remote: ({})
     signal closed()
     signal command(string name)

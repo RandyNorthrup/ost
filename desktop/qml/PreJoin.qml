@@ -136,20 +136,20 @@ Window {
     /// split Join now (prejoin-join-button-event-etm, 96 + 26.67 wide)
     /// with "Join as Organizer" / "Join as Presenter" and "Preview as
     /// Attendee" (measured in Teams desktop 2026-11-18).
-    readonly property var eventJoin: backend.prejoinEventJson ? JSON.parse(backend.prejoinEventJson) : null
+    readonly property var eventJoin: callBackend.prejoinEventJson ? JSON.parse(callBackend.prejoinEventJson) : null
     /// Opened from a link (TASK-0369) with no calendar event: the title
     /// and times come from the meeting once its call is preheated, as
     /// Teams' pre-join shows them.
     property bool titleFromDetails: false
     onTitleFromDetailsChanged: takeDetails()
     function takeDetails() {
-        if (!backend.prejoinInfoJson || !win.visible) return
-        const i = JSON.parse(backend.prejoinInfoJson)
+        if (!callBackend.prejoinInfoJson || !win.visible) return
+        const i = JSON.parse(callBackend.prejoinInfoJson)
         if (win.titleFromDetails && i.title) win.subject = i.title
         if (!win.timesKnown) win.setTimes(i.start, i.end)
     }
     Connections {
-        target: backend
+        target: callBackend
         function onPrejoinInfoJsonChanged() { win.takeDetails() }
     }
     /// Leave the lobby (Cancel, Escape).
@@ -167,9 +167,9 @@ Window {
     // messages." 12/17 between 0.67 #E0E0E0 lines, padding 5 16, then the
     // messages from "Meeting Organizer"); the rest centres in what's left.
     readonly property var lobbyMessages: {
-        if (!lobby || !backend.callLobbyThread) return []
+        if (!lobby || !callBackend.callLobbyThread) return []
         const all = backend.threadWindowsJson ? JSON.parse(backend.threadWindowsJson) : {}
-        return (all["win:" + backend.callLobbyThread] || []).filter(m => m.kind === "message" && !m.mine)
+        return (all["win:" + callBackend.callLobbyThread] || []).filter(m => m.kind === "message" && !m.mine)
             .map(m => Object.assign({}, m, { sender: qsTr("Meeting Organizer"), sender_mri: "" }))
     }
     property bool lobbyPaneOpen: false
@@ -206,11 +206,11 @@ Window {
     onLobbyChanged: if (!lobby) { lobbyPaneOpen = false; lobbySeen = false }
     property string lobbyChatOpen: ""
     Connections {
-        target: backend
+        target: callBackend
         function onCallLobbyThreadChanged() {
             if (!win.lobby) return
             if (win.lobbyChatOpen) backend.closeChatWindow(win.lobbyChatOpen)
-            win.lobbyChatOpen = backend.callLobbyThread
+            win.lobbyChatOpen = callBackend.callLobbyThread
             if (win.lobbyChatOpen) backend.openChatWindow(win.lobbyChatOpen)
         }
     }
@@ -303,7 +303,7 @@ Window {
     }
     /// Teams' PSTN state for this meeting before joining
     /// (Backend::check_prejoin_phone): checked, then available.
-    readonly property var phoneState: backend.prejoinPhoneJson ? JSON.parse(backend.prejoinPhoneJson) : ({ checked: false, available: false })
+    readonly property var phoneState: callBackend.prejoinPhoneJson ? JSON.parse(callBackend.prejoinPhoneJson) : ({ checked: false, available: false })
     readonly property bool phoneChecked: !!phoneState.checked
     readonly property bool phoneAvailable: !!phoneState.available
     // Teams keeps your last audio choice (prejoinScreenSelectedAudio):
@@ -1488,7 +1488,7 @@ Window {
                 pane: true; popout: true
                 readOnly: true
                 noAvatars: true
-                chatId: backend.callLobbyThread
+                chatId: callBackend.callLobbyThread
                 chatName: qsTr("Lobby")
                 isGroup: true
                 messages: win.lobbyMessages

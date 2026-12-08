@@ -24,6 +24,303 @@ pub mod qobject {
         #[qproperty(QString, recognition_json)]
         /// An incoming call is ringing here (the ringer plays).
         #[qproperty(bool, ringer_on)]
+        /// "", "ringing", "connecting", "connected" or "ended".
+        #[qproperty(QString, call_state)]
+        #[qproperty(QString, call_peer)]
+        #[qproperty(QString, call_peer_id)]
+        #[qproperty(bool, call_video_offered)]
+        /// The current call can carry our video, and whether the camera is on.
+        #[qproperty(bool, call_can_video)]
+        #[qproperty(bool, call_camera_on)]
+        /// The call is a Teams meeting (joined from its link).
+        #[qproperty(bool, call_meeting)]
+        /// The meeting's participants: [{id, name, role, active, server_muted, muted, …}].
+        #[qproperty(QString, call_roster_json)]
+        /// Whose camera shows where in a meeting: {mri: frame key}.
+        #[qproperty(QString, call_video_json)]
+        /// The meeting's dominant speaker (the media processor's history).
+        #[qproperty(QString, call_speaker_mri)]
+        /// Who is speaking now (Teams' voice-level outline): [mri].
+        #[qproperty(QString, call_speaking_json)]
+        /// Sign language mode: who is actively signing now (their data
+        /// channel events, and ours as we send them): [mri].
+        #[qproperty(QString, call_signing_json)]
+        /// The meeting has muted us.
+        #[qproperty(bool, call_muted_by_meeting)]
+        /// You're talking with the mic off (Teams' DeviceSpeakWhileMuted:
+        /// two of the last three seconds loud while muted).
+        #[qproperty(bool, call_speaking_while_muted)]
+        /// Who is in the open chat's call while we aren't: [{id, name}].
+        #[qproperty(QString, chat_live_roster_json)]
+        /// Bumped when the meeting mutes us while we're talking (Teams'
+        /// "You've been muted" alert).
+        #[qproperty(i32, call_muted_remotely)]
+        /// Teams' network strength for the call: "Good", "Poor" or "Bad".
+        #[qproperty(QString, call_network_strength)]
+        /// The meeting is locked (Teams' Lock the meeting).
+        #[qproperty(bool, call_meeting_locked)]
+        /// The call is a scheduled meeting joined from its link (not a
+        /// chat's group call or Meet now).
+        #[qproperty(bool, call_scheduled)]
+        /// The call is a channel's Meet now: a meeting, ad hoc (Teams shows
+        /// it a meeting's controls but Notes).
+        #[qproperty(bool, call_adhoc_meeting)]
+        /// The meeting is a Meet now (its meetingType MeetNow): Teams'
+        /// ad hoc meeting, so its stage asks you to invite people and it
+        /// opens with the invite dialog (or People) on landing.
+        #[qproperty(bool, call_meet_now)]
+        /// The call is a group call, not a meeting: a 1:1 call someone was
+        /// invited into (Teams' People pane then says "Currently in this
+        /// call" and lists "People added to the chat").
+        #[qproperty(bool, call_group)]
+        /// People invited into the call from the People pane who are still
+        /// being rung: [{id, name}] (Teams' "Calling...").
+        #[qproperty(QString, call_invites_json)]
+        /// Held in a meeting's lobby (call_state "lobby"): someone is in
+        /// the meeting, so Teams says they'll let you in shortly.
+        #[qproperty(bool, call_lobby_presenter)]
+        /// What attendees may not do (bits: mic 1, camera 2, chat 4).
+        #[qproperty(i32, call_attendee_restrictions)]
+        /// The call is Teams' test call (Settings > Devices > Make a test
+        /// call): the Echo bot's group call.
+        #[qproperty(bool, call_test)]
+        /// The computer's sound is shared (Include sound).
+        #[qproperty(bool, call_share_sound)]
+        /// Presenting (presenting.rs): our presenter mode, Add background,
+        /// Optimize, and give / take control's state.
+        #[qproperty(QString, call_presenting_json)]
+        /// Content-sharing sessions (content_share.rs): Whiteboard,
+        /// PowerPoint Live, Excel Live, Annotate — ours and others'.
+        #[qproperty(QString, call_content_json)]
+        /// The test call's report once it ends (Teams' Post EchoBot
+        /// Calling Screen): [{kind, title, problems}] for Microphone,
+        /// Speaker, Camera and Network; empty while it runs.
+        #[qproperty(QString, call_test_report)]
+        /// Teams' bar shows its AI indicator in this meeting.
+        #[qproperty(bool, call_ai_indicator)]
+        /// AI is available in the meeting (copilotMode Enabled).
+        #[qproperty(bool, call_ai_available)]
+        /// The meeting's Copilot runs without a saved transcript (Allow
+        /// Copilot "Only during the meeting": copilotMode "Enabled").
+        #[qproperty(bool, call_copilot_only)]
+        /// Copilot runs in the meeting (the recorder's `copilot`
+        /// processing mode is active).
+        #[qproperty(bool, call_copilot_running)]
+        /// The meeting's Facilitator is enabled.
+        #[qproperty(bool, call_ai_facilitator)]
+        /// Facilitator may speak (More ▸ Facilitator ▸ Enable voice).
+        #[qproperty(bool, call_ai_facilitator_voice)]
+        /// Everyone can present in the meeting (Teams then shows the
+        /// meeting timer).
+        #[qproperty(bool, call_everyone_presents)]
+        /// The meeting's transcript (or Copilot's) runs: AI is on.
+        #[qproperty(bool, call_ai_on)]
+        /// Teams' recording indicator: "Transcribing", "Recording",
+        /// "RecordingAndTranscribing" or "" (nothing runs).
+        #[qproperty(QString, call_recording_state)]
+        /// Its tooltip ("Transcription started by …").
+        #[qproperty(QString, call_recording_tip)]
+        /// What the call recorder waits to start once the meeting goes
+        /// live (an auto-recorded event's green room): "RecordingAndTranscript",
+        /// "Recording", "Transcript" or "".
+        #[qproperty(QString, call_recording_waiting)]
+        /// Teams' recording notice: {key, title, text (HTML)} while a
+        /// recording or transcript runs ("" otherwise); a new key shows it
+        /// again (another start).
+        #[qproperty(QString, call_recording_notice)]
+        /// The meeting needs our agreement to be recorded and we haven't
+        /// given it (Teams' consentRequiredAndNotGiven): the mic, camera
+        /// and sharing stay off until we agree.
+        #[qproperty(bool, call_recording_consent_required)]
+        /// The meeting asks participants to agree to recording (Teams asks
+        /// whoever starts it "First we'll need everyone to agree").
+        #[qproperty(bool, call_recording_consent_enabled)]
+        /// Teams' Meeting info pane: {title, hours, schedule, location,
+        /// body (HTML), canCopy}, or "" before it's loaded.
+        #[qproperty(QString, call_meeting_info_json)]
+        /// Teams' phone audio for the meeting: {available, dialIn,
+        /// dialOut, dial: {toll, tollFree, conferenceText, localNumbersUrl,
+        /// tollAria, …} or null, state: "" | "connecting" | "connected" |
+        /// "failed", number (as shown), error (Teams' message)}.
+        #[qproperty(QString, call_phone_json)]
+        /// Teams' Interpreter in the meeting (calling::ai_interpreter):
+        /// {available, on, forAll, groups: [{id, label}], myGroup,
+        /// myLanguage, language, voice, balance, interpreter (sources in
+        /// our group), busy, error}.
+        #[qproperty(QString, call_interpreter_json)]
+        /// A town hall or webinar (calling::live_event): {townHall,
+        /// webinar, staging, phase, seq, attendeeView, qna, reactions,
+        /// busy ("" | "starting" | "ending"), failed ("" | "start" | "end")},
+        /// or "" for other calls.
+        #[qproperty(QString, call_event_json)]
+        /// Watching a town hall as its attendee (calling::live_stream):
+        /// {lobby (the event hasn't started), url (OST's loopback address
+        /// for the stream, "" until offered), player (Teams' player type)},
+        /// or "" when the call isn't a stream.
+        #[qproperty(QString, call_stream_json)]
+        /// The pre-join window's Phone audio for the meeting being joined:
+        /// {checked (Teams' "Checking for dial-in info…" until true),
+        /// available}.
+        #[qproperty(QString, prejoin_phone_json)]
+        /// The call this account is in on another device that every window's
+        /// banner offers ("You're in <title> on another device. Want to join
+        /// on this one?"): api::active_calls::UserCall as JSON ({id, thread,
+        /// message, participants, organizer, tenant, joined}), "" for none.
+        #[qproperty(QString, other_device_call_json)]
+        /// The pre-join window's town hall facts once its call is preheated
+        /// ({joinAs: "Organizer" | "Presenter"}, "" otherwise): Teams'
+        /// split Join now ("Join as Organizer" / "Preview as Attendee") for
+        /// a town hall's organizers and presenters.
+        #[qproperty(QString, prejoin_event_json)]
+        /// The meeting the pre-join's preheated call joined, from its
+        /// details ({title, start, end}; "" until known): what Teams'
+        /// pre-join shows for a meeting opened from a link.
+        #[qproperty(QString, prejoin_info_json)]
+        /// The meeting's notes link the call shares (its
+        /// collabResources.notes meeting state), "" until someone made them.
+        #[qproperty(QString, call_notes_url)]
+        /// Why the service ended the last call when Teams shows a screen
+        /// for it: "deniedFromLobby", "notAdmittedForLongTime", "removed"
+        /// or "".
+        #[qproperty(QString, call_end_reason)]
+        /// The meeting's options as Teams' Controls menu reads them:
+        /// {options: [...] (name, type, values, currentValue, isDisabled),
+        /// error} or "" before they load.
+        #[qproperty(QString, call_controls_json)]
+        /// Settings ▸ Privacy ▸ Diagnostic data viewer: {enabled,
+        /// connectionString, state, connectedAt, events} (api::ddv).
+        #[qproperty(QString, ddv_json)]
+        /// Voice isolation: {profile (a voice profile is loaded), on, mode
+        /// ("Pns" or "Auto"), ready (its model loaded: until then calls get
+        /// standard noise suppression)}.
+        #[qproperty(QString, voice_isolation_json)]
+        /// Teams' Transcript pane: [{id, kind (speech, started,
+        /// stopped), userId, name, text, atMs}], oldest first.
+        #[qproperty(QString, call_transcript_json)]
+        /// Live captions: [{id, userId, name, text, rawText?, isFinal,
+        /// atMs}], newest last (partials replaced as they're refined).
+        #[qproperty(QString, call_captions_json)]
+        /// You turned live captions on (the caption window shows).
+        #[qproperty(bool, call_captions_on)]
+        /// Call health's values: {values: {data-tid: {value, enabled}}}
+        /// (call_health_refresh fills it).
+        #[qproperty(QString, call_health_json)]
+        /// The meeting timer (More ▸ Timer): {adhoc: Teams' timer object
+        /// (remainingDuration as of lastEditMs), lastEditMs, totalMs,
+        /// skewMs, sequence, live (it came in a live update), facilitator}.
+        #[qproperty(QString, call_timer_json)]
+        /// Real-time text is on in this call (Language and speech ▸ Turn
+        /// on RTT for this call, or someone's words arrived): the captions
+        /// window shows with its typing box.
+        #[qproperty(bool, call_rtt_on)]
+        /// You turned RTT on (its card says "enabled by you").
+        #[qproperty(bool, call_rtt_initiator)]
+        /// The privacy statement RTT's card links (the tenant's, else
+        /// Microsoft's).
+        #[qproperty(QString, call_privacy_url)]
+        /// The meeting's spoken language for its captions ("en-us").
+        #[qproperty(QString, call_captions_language)]
+        /// Teams' calling accessibility settings (the callAccessibility
+        /// user property): {startCaptionsAutomatically,
+        /// profanityFilterEnabled, …}.
+        #[qproperty(QString, call_accessibility_json)]
+        /// More ▸ Settings ▸ Mute notifications: no message notifications
+        /// for the rest of this call (calls and meetings still ring).
+        #[qproperty(bool, call_notifications_muted)]
+        /// More ▸ Settings ▸ Don't show chat bubbles (for this call).
+        #[qproperty(bool, call_chat_bubbles_suppressed)]
+        /// Bumped when the meeting is locked or unlocked while we're in it
+        /// (Teams' "This meeting is locked." / "unlocked." notice).
+        #[qproperty(i32, call_lock_notices)]
+        /// Who presents their screen in the meeting (empty: nobody).
+        #[qproperty(QString, call_share_mri)]
+        /// Who waits in the meeting's lobby: [{id, name}].
+        #[qproperty(QString, call_lobby_json)]
+        /// The meeting's chat thread (for the call window's Chat pane).
+        #[qproperty(QString, call_thread_id)]
+        #[qproperty(bool, call_muted)]
+        #[qproperty(bool, call_held)]
+        #[qproperty(bool, call_held_by_peer)]
+        /// A second call ringing while we're in a call (Teams' call waiting
+        /// toast): {"name", "id", "video"}, or empty.
+        #[qproperty(QString, call_waiting_json)]
+        /// The frame a 1:1 call shows the other person's camera from: empty
+        /// for "remote" (peer to peer), a receive slot's once the call runs
+        /// on Teams' mixer (after a hold, TASK-0504).
+        #[qproperty(QString, call_remote_frame)]
+        /// The call is end-to-end encrypted (Teams' E2EE 1:1 call).
+        #[qproperty(bool, call_e2ee)]
+        /// Teams' end-to-end encryption verification numbers for the call
+        /// (five 4-digit groups, space-separated; empty when not E2EE).
+        #[qproperty(QString, call_e2ee_numbers)]
+        /// The pickup code of the call you just parked ("" when none).
+        #[qproperty(QString, call_park_code)]
+        /// The next "connected" is the same call carried on (a transfer,
+        /// merge or park retrieve replaced it without closing the window),
+        /// so the call clock keeps running instead of restarting.
+        #[qproperty(bool, call_continues)]
+        /// The call is Teams' voicemail greeting call (Record a greeting):
+        /// titled Voicemail, no Chat, People, hold, transfer or park.
+        #[qproperty(bool, call_voicemail)]
+        /// The call is Teams' test call to your intelligent call delegation
+        /// (titled "Test call with your Call Delegation"; Mic, More, Leave).
+        #[qproperty(bool, call_attendant_test)]
+        /// Teams' isCallParkAvailable for you (park policy and Enterprise
+        /// Voice), read as a call connects.
+        #[qproperty(bool, call_can_park)]
+        /// The consult call ({state, mri, name}: calling, connected,
+        /// transferring, merging), or "".
+        #[qproperty(QString, call_consult_json)]
+        #[qproperty(bool, call_can_dtmf)]
+        /// We can share our screen in this call, and whether we are.
+        #[qproperty(bool, call_can_share)]
+        #[qproperty(bool, call_sharing)]
+        #[qproperty(bool, call_hand_raised)]
+        #[qproperty(QString, call_options_url)]
+        #[qproperty(QString, call_chat_url)]
+        /// The meeting's link to share (Teams' Share invite), once joined.
+        #[qproperty(QString, call_invite_url)]
+        #[qproperty(bool, call_has_audio)]
+        /// Room mode: the stage layout the call window shows ("gallery",
+        /// "speaker", "focus") and whether content is on its stage, for a
+        /// room remote (Teams Rooms' RemoteControllerCallState).
+        #[qproperty(QString, room_remote_layout)]
+        /// The Room Remote pane (Control Room System) as JSON: {view
+        /// ("loading", "remote", "error", "left"), error, roomName, caps,
+        /// state}.
+        #[qproperty(QString, room_remote_json)]
+        #[qproperty(bool, room_remote_content)]
+        /// The 1:1 header's call button is Video call (the last call placed
+        /// from it was one; Teams' mruChatHeaderCallOption).
+        #[qproperty(bool, header_call_video)]
+        /// The call's chat members, with presence (People pane: "People
+        /// added to the chat").
+        #[qproperty(QString, call_chat_members_json)]
+        /// The meeting's lobby chat thread (Teams' organizers messaging
+        /// people in the lobby), once opened; "" otherwise.
+        #[qproperty(QString, call_lobby_thread)]
+        /// The breakout rooms this meeting assigns us: [{name, open,
+        /// join_url, auto_move, move_jitter_ms}] ("" before any).
+        #[qproperty(QString, call_breakout_json)]
+        /// The meeting's breakout rooms as their organizer manages them:
+        /// {rooms: [{name, thread, join_url, open, participants: [{mri,
+        /// role}]}], settings: {allow_select, room_duration, allow_return,
+        /// auto_move}, loaded} ("" before any).
+        #[qproperty(QString, call_breakout_rooms_json)]
+        /// A meeting chat's Breakout Rooms tab (before the meeting): the
+        /// same as call_breakout_rooms_json, with its `thread`, `busy`
+        /// and `error`.
+        #[qproperty(QString, meeting_breakout_json)]
+        /// The meeting's rooms from the call (its organizer's view):
+        /// [{name, thread, join_url, open, invitees, auto_move,
+        /// allow_return}] ("" before any).
+        #[qproperty(QString, call_breakout_all_json)]
+        /// The breakout room this call is: {closed, allow_return,
+        /// main_join_url, move_jitter_ms} ("" in a main meeting).
+        #[qproperty(QString, call_breakout_room_json)]
+        /// The main meeting on hold while you're in one of its breakout
+        /// rooms as its organizer: {title, url, since} ("" when none).
+        #[qproperty(QString, call_held_meeting_json)]
         type CallBackend = super::CallRust;
     }
 
@@ -218,6 +515,7 @@ pub mod qobject {
         fn face_capture_result(self: Pin<&mut CallBackend>, result: QString);
         #[qsignal]
         fn voice_capture_result(self: Pin<&mut CallBackend>, result: QString);
+
     }
 
     impl cxx_qt::Threading for CallBackend {}
@@ -228,11 +526,688 @@ use super::*;
 
 domain::domain_slot!(CALL, qobject::CallBackend);
 
+// Plain accessors for code outside the domain (Qt thread).
+pub(crate) fn call_state() -> QString {
+    CALL.with(|o| o.call_state().clone()).unwrap_or_default()
+}
+pub(crate) fn set_call_state(v: QString) {
+    CALL.with(|o| o.set_call_state(v));
+}
+pub(crate) fn call_peer() -> QString {
+    CALL.with(|o| o.call_peer().clone()).unwrap_or_default()
+}
+pub(crate) fn set_call_peer(v: QString) {
+    CALL.with(|o| o.set_call_peer(v));
+}
+pub(crate) fn call_peer_id() -> QString {
+    CALL.with(|o| o.call_peer_id().clone()).unwrap_or_default()
+}
+pub(crate) fn set_call_peer_id(v: QString) {
+    CALL.with(|o| o.set_call_peer_id(v));
+}
+pub(crate) fn set_call_video_offered(v: bool) {
+    CALL.with(|o| o.set_call_video_offered(v));
+}
+pub(crate) fn set_call_can_video(v: bool) {
+    CALL.with(|o| o.set_call_can_video(v));
+}
+pub(crate) fn call_camera_on() -> bool {
+    CALL.with(|o| o.call_camera_on().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_camera_on(v: bool) {
+    CALL.with(|o| o.set_call_camera_on(v));
+}
+pub(crate) fn call_meeting() -> bool {
+    CALL.with(|o| o.call_meeting().clone()).unwrap_or_default()
+}
+pub(crate) fn set_call_meeting(v: bool) {
+    CALL.with(|o| o.set_call_meeting(v));
+}
+pub(crate) fn set_call_roster_json(v: QString) {
+    CALL.with(|o| o.set_call_roster_json(v));
+}
+pub(crate) fn call_video_json() -> QString {
+    CALL.with(|o| o.call_video_json().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_video_json(v: QString) {
+    CALL.with(|o| o.set_call_video_json(v));
+}
+pub(crate) fn call_speaker_mri() -> QString {
+    CALL.with(|o| o.call_speaker_mri().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_speaker_mri(v: QString) {
+    CALL.with(|o| o.set_call_speaker_mri(v));
+}
+pub(crate) fn call_speaking_json() -> QString {
+    CALL.with(|o| o.call_speaking_json().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_speaking_json(v: QString) {
+    CALL.with(|o| o.set_call_speaking_json(v));
+}
+pub(crate) fn set_call_signing_json(v: QString) {
+    CALL.with(|o| o.set_call_signing_json(v));
+}
+pub(crate) fn call_muted_by_meeting() -> bool {
+    CALL.with(|o| o.call_muted_by_meeting().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_muted_by_meeting(v: bool) {
+    CALL.with(|o| o.set_call_muted_by_meeting(v));
+}
+pub(crate) fn set_call_speaking_while_muted(v: bool) {
+    CALL.with(|o| o.set_call_speaking_while_muted(v));
+}
+pub(crate) fn set_chat_live_roster_json(v: QString) {
+    CALL.with(|o| o.set_chat_live_roster_json(v));
+}
+pub(crate) fn call_muted_remotely() -> i32 {
+    CALL.with(|o| o.call_muted_remotely().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_muted_remotely(v: i32) {
+    CALL.with(|o| o.set_call_muted_remotely(v));
+}
+pub(crate) fn call_network_strength() -> QString {
+    CALL.with(|o| o.call_network_strength().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_network_strength(v: QString) {
+    CALL.with(|o| o.set_call_network_strength(v));
+}
+pub(crate) fn call_meeting_locked() -> bool {
+    CALL.with(|o| o.call_meeting_locked().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_meeting_locked(v: bool) {
+    CALL.with(|o| o.set_call_meeting_locked(v));
+}
+pub(crate) fn call_scheduled() -> bool {
+    CALL.with(|o| o.call_scheduled().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_scheduled(v: bool) {
+    CALL.with(|o| o.set_call_scheduled(v));
+}
+pub(crate) fn call_adhoc_meeting() -> bool {
+    CALL.with(|o| o.call_adhoc_meeting().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_adhoc_meeting(v: bool) {
+    CALL.with(|o| o.set_call_adhoc_meeting(v));
+}
+pub(crate) fn call_meet_now() -> bool {
+    CALL.with(|o| o.call_meet_now().clone()).unwrap_or_default()
+}
+pub(crate) fn set_call_meet_now(v: bool) {
+    CALL.with(|o| o.set_call_meet_now(v));
+}
+pub(crate) fn call_group() -> bool {
+    CALL.with(|o| o.call_group().clone()).unwrap_or_default()
+}
+pub(crate) fn set_call_group(v: bool) {
+    CALL.with(|o| o.set_call_group(v));
+}
+pub(crate) fn call_invites_json() -> QString {
+    CALL.with(|o| o.call_invites_json().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_invites_json(v: QString) {
+    CALL.with(|o| o.set_call_invites_json(v));
+}
+pub(crate) fn set_call_lobby_presenter(v: bool) {
+    CALL.with(|o| o.set_call_lobby_presenter(v));
+}
+pub(crate) fn call_attendee_restrictions() -> i32 {
+    CALL.with(|o| o.call_attendee_restrictions().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_attendee_restrictions(v: i32) {
+    CALL.with(|o| o.set_call_attendee_restrictions(v));
+}
+pub(crate) fn call_test() -> bool {
+    CALL.with(|o| o.call_test().clone()).unwrap_or_default()
+}
+pub(crate) fn set_call_test(v: bool) {
+    CALL.with(|o| o.set_call_test(v));
+}
+pub(crate) fn set_call_share_sound(v: bool) {
+    CALL.with(|o| o.set_call_share_sound(v));
+}
+pub(crate) fn call_presenting_json() -> QString {
+    CALL.with(|o| o.call_presenting_json().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_presenting_json(v: QString) {
+    CALL.with(|o| o.set_call_presenting_json(v));
+}
+pub(crate) fn call_content_json() -> QString {
+    CALL.with(|o| o.call_content_json().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_content_json(v: QString) {
+    CALL.with(|o| o.set_call_content_json(v));
+}
+pub(crate) fn call_test_report() -> QString {
+    CALL.with(|o| o.call_test_report().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_test_report(v: QString) {
+    CALL.with(|o| o.set_call_test_report(v));
+}
+pub(crate) fn set_call_ai_indicator(v: bool) {
+    CALL.with(|o| o.set_call_ai_indicator(v));
+}
+pub(crate) fn call_ai_available() -> bool {
+    CALL.with(|o| o.call_ai_available().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_ai_available(v: bool) {
+    CALL.with(|o| o.set_call_ai_available(v));
+}
+pub(crate) fn call_copilot_only() -> bool {
+    CALL.with(|o| o.call_copilot_only().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_copilot_only(v: bool) {
+    CALL.with(|o| o.set_call_copilot_only(v));
+}
+pub(crate) fn call_copilot_running() -> bool {
+    CALL.with(|o| o.call_copilot_running().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_copilot_running(v: bool) {
+    CALL.with(|o| o.set_call_copilot_running(v));
+}
+pub(crate) fn call_ai_facilitator() -> bool {
+    CALL.with(|o| o.call_ai_facilitator().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_ai_facilitator(v: bool) {
+    CALL.with(|o| o.set_call_ai_facilitator(v));
+}
+pub(crate) fn call_ai_facilitator_voice() -> bool {
+    CALL.with(|o| o.call_ai_facilitator_voice().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_ai_facilitator_voice(v: bool) {
+    CALL.with(|o| o.set_call_ai_facilitator_voice(v));
+}
+pub(crate) fn call_everyone_presents() -> bool {
+    CALL.with(|o| o.call_everyone_presents().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_everyone_presents(v: bool) {
+    CALL.with(|o| o.set_call_everyone_presents(v));
+}
+pub(crate) fn call_ai_on() -> bool {
+    CALL.with(|o| o.call_ai_on().clone()).unwrap_or_default()
+}
+pub(crate) fn set_call_ai_on(v: bool) {
+    CALL.with(|o| o.set_call_ai_on(v));
+}
+pub(crate) fn call_recording_state() -> QString {
+    CALL.with(|o| o.call_recording_state().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_recording_state(v: QString) {
+    CALL.with(|o| o.set_call_recording_state(v));
+}
+pub(crate) fn call_recording_tip() -> QString {
+    CALL.with(|o| o.call_recording_tip().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_recording_tip(v: QString) {
+    CALL.with(|o| o.set_call_recording_tip(v));
+}
+pub(crate) fn call_recording_waiting() -> QString {
+    CALL.with(|o| o.call_recording_waiting().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_recording_waiting(v: QString) {
+    CALL.with(|o| o.set_call_recording_waiting(v));
+}
+pub(crate) fn call_recording_notice() -> QString {
+    CALL.with(|o| o.call_recording_notice().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_recording_notice(v: QString) {
+    CALL.with(|o| o.set_call_recording_notice(v));
+}
+pub(crate) fn call_recording_consent_required() -> bool {
+    CALL.with(|o| o.call_recording_consent_required().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_recording_consent_required(v: bool) {
+    CALL.with(|o| o.set_call_recording_consent_required(v));
+}
+pub(crate) fn call_recording_consent_enabled() -> bool {
+    CALL.with(|o| o.call_recording_consent_enabled().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_recording_consent_enabled(v: bool) {
+    CALL.with(|o| o.set_call_recording_consent_enabled(v));
+}
+pub(crate) fn set_call_meeting_info_json(v: QString) {
+    CALL.with(|o| o.set_call_meeting_info_json(v));
+}
+pub(crate) fn call_phone_json() -> QString {
+    CALL.with(|o| o.call_phone_json().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_phone_json(v: QString) {
+    CALL.with(|o| o.set_call_phone_json(v));
+}
+pub(crate) fn set_call_interpreter_json(v: QString) {
+    CALL.with(|o| o.set_call_interpreter_json(v));
+}
+pub(crate) fn set_call_event_json(v: QString) {
+    CALL.with(|o| o.set_call_event_json(v));
+}
+pub(crate) fn set_call_stream_json(v: QString) {
+    CALL.with(|o| o.set_call_stream_json(v));
+}
+pub(crate) fn set_prejoin_phone_json(v: QString) {
+    CALL.with(|o| o.set_prejoin_phone_json(v));
+}
+pub(crate) fn other_device_call_json() -> QString {
+    CALL.with(|o| o.other_device_call_json().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_other_device_call_json(v: QString) {
+    CALL.with(|o| o.set_other_device_call_json(v));
+}
+pub(crate) fn set_prejoin_event_json(v: QString) {
+    CALL.with(|o| o.set_prejoin_event_json(v));
+}
+pub(crate) fn set_prejoin_info_json(v: QString) {
+    CALL.with(|o| o.set_prejoin_info_json(v));
+}
+pub(crate) fn set_call_notes_url(v: QString) {
+    CALL.with(|o| o.set_call_notes_url(v));
+}
+pub(crate) fn set_call_end_reason(v: QString) {
+    CALL.with(|o| o.set_call_end_reason(v));
+}
+pub(crate) fn set_call_controls_json(v: QString) {
+    CALL.with(|o| o.set_call_controls_json(v));
+}
+pub(crate) fn set_ddv_json(v: QString) {
+    CALL.with(|o| o.set_ddv_json(v));
+}
+pub(crate) fn set_voice_isolation_json(v: QString) {
+    CALL.with(|o| o.set_voice_isolation_json(v));
+}
+pub(crate) fn call_transcript_json() -> QString {
+    CALL.with(|o| o.call_transcript_json().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_transcript_json(v: QString) {
+    CALL.with(|o| o.set_call_transcript_json(v));
+}
+pub(crate) fn call_captions_json() -> QString {
+    CALL.with(|o| o.call_captions_json().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_captions_json(v: QString) {
+    CALL.with(|o| o.set_call_captions_json(v));
+}
+pub(crate) fn call_captions_on() -> bool {
+    CALL.with(|o| o.call_captions_on().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_captions_on(v: bool) {
+    CALL.with(|o| o.set_call_captions_on(v));
+}
+pub(crate) fn call_health_json() -> QString {
+    CALL.with(|o| o.call_health_json().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_health_json(v: QString) {
+    CALL.with(|o| o.set_call_health_json(v));
+}
+pub(crate) fn call_timer_json() -> QString {
+    CALL.with(|o| o.call_timer_json().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_timer_json(v: QString) {
+    CALL.with(|o| o.set_call_timer_json(v));
+}
+pub(crate) fn call_rtt_on() -> bool {
+    CALL.with(|o| o.call_rtt_on().clone()).unwrap_or_default()
+}
+pub(crate) fn set_call_rtt_on(v: bool) {
+    CALL.with(|o| o.set_call_rtt_on(v));
+}
+pub(crate) fn set_call_rtt_initiator(v: bool) {
+    CALL.with(|o| o.set_call_rtt_initiator(v));
+}
+pub(crate) fn call_privacy_url() -> QString {
+    CALL.with(|o| o.call_privacy_url().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_privacy_url(v: QString) {
+    CALL.with(|o| o.set_call_privacy_url(v));
+}
+pub(crate) fn call_captions_language() -> QString {
+    CALL.with(|o| o.call_captions_language().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_captions_language(v: QString) {
+    CALL.with(|o| o.set_call_captions_language(v));
+}
+pub(crate) fn set_call_accessibility_json(v: QString) {
+    CALL.with(|o| o.set_call_accessibility_json(v));
+}
+pub(crate) fn call_notifications_muted() -> bool {
+    CALL.with(|o| o.call_notifications_muted().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_notifications_muted(v: bool) {
+    CALL.with(|o| o.set_call_notifications_muted(v));
+}
+pub(crate) fn call_chat_bubbles_suppressed() -> bool {
+    CALL.with(|o| o.call_chat_bubbles_suppressed().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_chat_bubbles_suppressed(v: bool) {
+    CALL.with(|o| o.set_call_chat_bubbles_suppressed(v));
+}
+pub(crate) fn call_lock_notices() -> i32 {
+    CALL.with(|o| o.call_lock_notices().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_lock_notices(v: i32) {
+    CALL.with(|o| o.set_call_lock_notices(v));
+}
+pub(crate) fn call_share_mri() -> QString {
+    CALL.with(|o| o.call_share_mri().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_share_mri(v: QString) {
+    CALL.with(|o| o.set_call_share_mri(v));
+}
+pub(crate) fn call_lobby_json() -> QString {
+    CALL.with(|o| o.call_lobby_json().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_lobby_json(v: QString) {
+    CALL.with(|o| o.set_call_lobby_json(v));
+}
+pub(crate) fn call_thread_id() -> QString {
+    CALL.with(|o| o.call_thread_id().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_thread_id(v: QString) {
+    CALL.with(|o| o.set_call_thread_id(v));
+}
+pub(crate) fn call_muted() -> bool {
+    CALL.with(|o| o.call_muted().clone()).unwrap_or_default()
+}
+pub(crate) fn set_call_muted(v: bool) {
+    CALL.with(|o| o.set_call_muted(v));
+}
+pub(crate) fn call_held() -> bool {
+    CALL.with(|o| o.call_held().clone()).unwrap_or_default()
+}
+pub(crate) fn set_call_held(v: bool) {
+    CALL.with(|o| o.set_call_held(v));
+}
+pub(crate) fn call_held_by_peer() -> bool {
+    CALL.with(|o| o.call_held_by_peer().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_held_by_peer(v: bool) {
+    CALL.with(|o| o.set_call_held_by_peer(v));
+}
+pub(crate) fn set_call_waiting_json(v: QString) {
+    CALL.with(|o| o.set_call_waiting_json(v));
+}
+pub(crate) fn call_remote_frame() -> QString {
+    CALL.with(|o| o.call_remote_frame().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_remote_frame(v: QString) {
+    CALL.with(|o| o.set_call_remote_frame(v));
+}
+pub(crate) fn set_call_e2ee(v: bool) {
+    CALL.with(|o| o.set_call_e2ee(v));
+}
+pub(crate) fn set_call_e2ee_numbers(v: QString) {
+    CALL.with(|o| o.set_call_e2ee_numbers(v));
+}
+pub(crate) fn set_call_park_code(v: QString) {
+    CALL.with(|o| o.set_call_park_code(v));
+}
+pub(crate) fn set_call_continues(v: bool) {
+    CALL.with(|o| o.set_call_continues(v));
+}
+pub(crate) fn set_call_voicemail(v: bool) {
+    CALL.with(|o| o.set_call_voicemail(v));
+}
+pub(crate) fn set_call_attendant_test(v: bool) {
+    CALL.with(|o| o.set_call_attendant_test(v));
+}
+pub(crate) fn set_call_can_park(v: bool) {
+    CALL.with(|o| o.set_call_can_park(v));
+}
+pub(crate) fn set_call_consult_json(v: QString) {
+    CALL.with(|o| o.set_call_consult_json(v));
+}
+pub(crate) fn set_call_can_dtmf(v: bool) {
+    CALL.with(|o| o.set_call_can_dtmf(v));
+}
+pub(crate) fn set_call_can_share(v: bool) {
+    CALL.with(|o| o.set_call_can_share(v));
+}
+pub(crate) fn call_sharing() -> bool {
+    CALL.with(|o| o.call_sharing().clone()).unwrap_or_default()
+}
+pub(crate) fn set_call_sharing(v: bool) {
+    CALL.with(|o| o.set_call_sharing(v));
+}
+pub(crate) fn call_hand_raised() -> bool {
+    CALL.with(|o| o.call_hand_raised().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_hand_raised(v: bool) {
+    CALL.with(|o| o.set_call_hand_raised(v));
+}
+pub(crate) fn set_call_options_url(v: QString) {
+    CALL.with(|o| o.set_call_options_url(v));
+}
+pub(crate) fn set_call_chat_url(v: QString) {
+    CALL.with(|o| o.set_call_chat_url(v));
+}
+pub(crate) fn set_call_invite_url(v: QString) {
+    CALL.with(|o| o.set_call_invite_url(v));
+}
+pub(crate) fn call_has_audio() -> bool {
+    CALL.with(|o| o.call_has_audio().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_has_audio(v: bool) {
+    CALL.with(|o| o.set_call_has_audio(v));
+}
+pub(crate) fn room_remote_layout() -> QString {
+    CALL.with(|o| o.room_remote_layout().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_room_remote_json(v: QString) {
+    CALL.with(|o| o.set_room_remote_json(v));
+}
+pub(crate) fn room_remote_content() -> bool {
+    CALL.with(|o| o.room_remote_content().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn header_call_video() -> bool {
+    CALL.with(|o| o.header_call_video().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_header_call_video(v: bool) {
+    CALL.with(|o| o.set_header_call_video(v));
+}
+pub(crate) fn set_call_chat_members_json(v: QString) {
+    CALL.with(|o| o.set_call_chat_members_json(v));
+}
+pub(crate) fn call_lobby_thread() -> QString {
+    CALL.with(|o| o.call_lobby_thread().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_lobby_thread(v: QString) {
+    CALL.with(|o| o.set_call_lobby_thread(v));
+}
+pub(crate) fn call_breakout_json() -> QString {
+    CALL.with(|o| o.call_breakout_json().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_breakout_json(v: QString) {
+    CALL.with(|o| o.set_call_breakout_json(v));
+}
+pub(crate) fn set_call_breakout_rooms_json(v: QString) {
+    CALL.with(|o| o.set_call_breakout_rooms_json(v));
+}
+pub(crate) fn meeting_breakout_json() -> QString {
+    CALL.with(|o| o.meeting_breakout_json().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_meeting_breakout_json(v: QString) {
+    CALL.with(|o| o.set_meeting_breakout_json(v));
+}
+pub(crate) fn set_call_breakout_all_json(v: QString) {
+    CALL.with(|o| o.set_call_breakout_all_json(v));
+}
+pub(crate) fn call_breakout_room_json() -> QString {
+    CALL.with(|o| o.call_breakout_room_json().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_breakout_room_json(v: QString) {
+    CALL.with(|o| o.set_call_breakout_room_json(v));
+}
+pub(crate) fn call_held_meeting_json() -> QString {
+    CALL.with(|o| o.call_held_meeting_json().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_held_meeting_json(v: QString) {
+    CALL.with(|o| o.set_call_held_meeting_json(v));
+}
+
 #[derive(Default)]
 pub struct CallRust {
     audio_test_json: QString,
     recognition_json: QString,
     ringer_on: bool,
+    call_state: QString,
+    call_peer: QString,
+    call_peer_id: QString,
+    call_video_offered: bool,
+    call_meeting: bool,
+    call_can_video: bool,
+    call_camera_on: bool,
+    call_roster_json: QString,
+    call_video_json: QString,
+    call_speaker_mri: QString,
+    call_speaking_json: QString,
+    call_signing_json: QString,
+    call_muted_by_meeting: bool,
+    chat_live_roster_json: QString,
+    call_muted_remotely: i32,
+    call_meeting_locked: bool,
+    call_network_strength: QString,
+    call_scheduled: bool,
+    call_adhoc_meeting: bool,
+    call_group: bool,
+    call_invites_json: QString,
+    call_lobby_presenter: bool,
+    call_attendee_restrictions: i32,
+    call_speaking_while_muted: bool,
+    call_test: bool,
+    call_share_sound: bool,
+    call_presenting_json: QString,
+    call_content_json: QString,
+    call_test_report: QString,
+    call_ai_indicator: bool,
+    call_ai_available: bool,
+    call_copilot_only: bool,
+    call_copilot_running: bool,
+    call_ai_facilitator: bool,
+    call_ai_facilitator_voice: bool,
+    /// The meeting is a Meet now (Facilitator's agenda timer is off there).
+    call_meet_now: bool,
+    call_everyone_presents: bool,
+    call_ai_on: bool,
+    call_recording_state: QString,
+    call_recording_tip: QString,
+    call_recording_waiting: QString,
+    call_recording_notice: QString,
+    call_recording_consent_required: bool,
+    call_recording_consent_enabled: bool,
+    call_meeting_info_json: QString,
+    call_phone_json: QString,
+    call_interpreter_json: QString,
+    call_event_json: QString,
+    call_stream_json: QString,
+    prejoin_phone_json: QString,
+    prejoin_event_json: QString,
+    prejoin_info_json: QString,
+    other_device_call_json: QString,
+    call_notes_url: QString,
+    call_end_reason: QString,
+    call_controls_json: QString,
+    ddv_json: QString,
+    voice_isolation_json: QString,
+    call_transcript_json: QString,
+    call_captions_json: QString,
+    call_captions_on: bool,
+    call_timer_json: QString,
+    call_health_json: QString,
+    call_rtt_on: bool,
+    call_rtt_initiator: bool,
+    call_privacy_url: QString,
+    call_captions_language: QString,
+    call_accessibility_json: QString,
+    call_notifications_muted: bool,
+    call_chat_bubbles_suppressed: bool,
+    call_lock_notices: i32,
+    call_share_mri: QString,
+    call_lobby_json: QString,
+    call_thread_id: QString,
+    call_muted: bool,
+    call_held: bool,
+    call_held_by_peer: bool,
+    call_waiting_json: QString,
+    call_remote_frame: QString,
+    call_e2ee: bool,
+    call_e2ee_numbers: QString,
+    call_park_code: QString,
+    call_continues: bool,
+    call_voicemail: bool,
+    call_attendant_test: bool,
+    call_can_park: bool,
+    call_consult_json: QString,
+    call_can_dtmf: bool,
+    call_can_share: bool,
+    call_sharing: bool,
+    call_hand_raised: bool,
+    call_options_url: QString,
+    call_chat_url: QString,
+    call_invite_url: QString,
+    call_has_audio: bool,
+    room_remote_layout: QString,
+    room_remote_content: bool,
+    room_remote_json: QString,
+    header_call_video: bool,
+    call_chat_members_json: QString,
+    call_lobby_thread: QString,
+    call_breakout_json: QString,
+    call_breakout_rooms_json: QString,
+    meeting_breakout_json: QString,
+    call_breakout_all_json: QString,
+    call_breakout_room_json: QString,
+    call_held_meeting_json: QString,
 }
 
 impl Drop for CallRust {
@@ -393,7 +1368,7 @@ impl qobject::CallBackend {
         }
         ost_vfx::avatar::set_active(on);
         tracing::info!(on, "avatar camera");
-        if !core_get(|b| *b.call_camera_on()) {
+        if !*self.call_camera_on() {
             return;
         }
         // The camera is on: the avatar (or your camera) takes its place,
@@ -542,7 +1517,7 @@ impl qobject::CallBackend {
             &QString::from("cameraDevice"),
             &QString::from(path.as_str()),
         );
-        if !core_get(|b| *b.call_camera_on()) {
+        if !*self.call_camera_on() {
             return;
         }
         // The camera is on: capture from the new one, the line unchanged.

@@ -362,9 +362,8 @@ impl qobject::Backend {
             "control": p.control,
         })
         .to_string();
-        if self.rust().call_presenting_json.to_string() != json {
-            self.as_mut()
-                .set_call_presenting_json(QString::from(json.as_str()));
+        if calling::call_presenting_json().to_string() != json {
+            calling::set_call_presenting_json(QString::from(json.as_str()));
         }
     }
 
@@ -388,7 +387,7 @@ impl qobject::Backend {
     pub fn set_presenter_mode(mut self: Pin<&mut Self>, mode: &QString) {
         let mode = Mode::parse(&mode.to_string());
         self.as_mut().rust_mut().presenting.mode = mode;
-        if self.rust().call_sharing && self.rust().presenting.published != mode {
+        if calling::call_sharing() && self.rust().presenting.published != mode {
             self.as_mut().rust_mut().presenting.published = mode;
             let bg = self.rust().presenting.background.clone();
             publish(mode, bg);
@@ -405,7 +404,7 @@ impl qobject::Backend {
             .filter(|b: &Background| !b.id.is_empty());
         self.as_mut().rust_mut().presenting.background = bg.clone();
         let mode = self.rust().presenting.published;
-        if self.rust().call_sharing && mode.takes_background() {
+        if calling::call_sharing() && mode.takes_background() {
             publish(mode, bg);
         }
         self.show_presenting();
@@ -422,10 +421,10 @@ impl qobject::Backend {
     /// publish the chosen mode (Teams' startSharing with its layout), and
     /// take it all back when it stops.
     pub fn presenting_sharing_changed(mut self: Pin<&mut Self>) {
-        let on = self.rust().call_sharing;
+        let on = calling::call_sharing();
         if on {
             let mode = self.rust().presenting.mode;
-            let mode = if self.rust().call_camera_on {
+            let mode = if calling::call_camera_on() {
                 mode
             } else {
                 Mode::ContentOnly
@@ -493,7 +492,7 @@ impl qobject::Backend {
     /// The camera went off: the camera modes stop (Teams' "presenter video
     /// stopped": back to Content only).
     pub fn presenting_camera_changed(mut self: Pin<&mut Self>) {
-        if !self.rust().call_camera_on && self.rust().presenting.mode != Mode::ContentOnly {
+        if !calling::call_camera_on() && self.rust().presenting.mode != Mode::ContentOnly {
             let mode = QString::from("ContentOnly");
             self.as_mut().set_presenter_mode(&mode);
         }
@@ -556,9 +555,9 @@ impl qobject::Backend {
                 let sources = Sources {
                     roster: &roster,
                     peer: one_to_one_peer(
-                        self.rust().call_meeting,
+                        calling::call_meeting(),
                         self.rust().presenting.control.peer_source,
-                        &self.rust().call_peer_id.to_string(),
+                        &calling::call_peer_id().to_string(),
                     ),
                 };
                 let Some(to) = sources.source_of(&arg.to_string()) else {
@@ -667,7 +666,7 @@ impl qobject::Backend {
     /// Whom give / take control can name: the call's roster, or a 1:1
     /// call's other side on Teams' mixer.
     fn control_roster(&self) -> Vec<teams_cli::calling::roster::Participant> {
-        if self.rust().roster.is_empty() && !self.rust().call_meeting {
+        if self.rust().roster.is_empty() && !calling::call_meeting() {
             self.rust().presenting.control.peer_roster.clone()
         } else {
             self.rust().roster.clone()
@@ -686,9 +685,9 @@ impl qobject::Backend {
             return;
         }
         let peer = one_to_one_peer(
-            self.rust().call_meeting,
+            calling::call_meeting(),
             self.rust().presenting.control.peer_source,
-            &self.rust().call_peer_id.to_string(),
+            &calling::call_peer_id().to_string(),
         );
         let sources = Sources {
             roster: &roster,
@@ -807,9 +806,9 @@ impl qobject::Backend {
     fn control_notice(mut self: Pin<&mut Self>, kind: &str, mri: &str) {
         let roster = self.control_roster();
         let peer = one_to_one_peer(
-            self.rust().call_meeting,
+            calling::call_meeting(),
             self.rust().presenting.control.peer_source,
-            &self.rust().call_peer_id.to_string(),
+            &calling::call_peer_id().to_string(),
         );
         let name = roster
             .iter()
@@ -819,7 +818,7 @@ impl qobject::Backend {
                 // A 1:1 call's other side (no roster here).
                 peer.as_ref()
                     .filter(|(_, m)| *m == mri)
-                    .map(|_| self.rust().call_peer.to_string())
+                    .map(|_| calling::call_peer().to_string())
             })
             .unwrap_or_default();
         self.as_mut().screen_control_notice(

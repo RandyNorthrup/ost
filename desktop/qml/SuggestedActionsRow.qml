@@ -53,7 +53,7 @@ Column {
                 if (!c || ["genericBotMention", "createMeeting", "agendaTimer"].indexOf(c.kind) < 0) return
                 // The agenda timer only in its own call (Teams renders null
                 // otherwise).
-                if (c.kind === "agendaTimer" && (backend.callState === "" || !c.call_id)) return
+                if (c.kind === "agendaTimer" && (callBackend.callState === "" || !c.call_id)) return
                 out[out.length - 1].push({ type: "odsl", c: c, st: st, si: si, ai: ai })
                 if (c.kind === "genericBotMention" && c.line_break) out.push([])
             })

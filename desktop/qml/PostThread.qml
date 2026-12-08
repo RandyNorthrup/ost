@@ -1244,7 +1244,7 @@ Item {
         chatTitle: win.channelName
         scheduleAllowed: true
         urgentOffered: false
-        meetNowInReply: backend.callState === "" && typeof window !== "undefined" && !!window.replyMeetNow
+        meetNowInReply: callBackend.callState === "" && typeof window !== "undefined" && !!window.replyMeetNow
         onMeetNowRequested: window.replyMeetNow(win.channelId, win.channelName, win.rootId)
         canRecordClip: win.canRecordClip
         onRecordClipRequested: win.recordClipRequested(compose)

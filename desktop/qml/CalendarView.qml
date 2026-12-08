@@ -1033,7 +1033,7 @@ Item {
     function joinable(e) { return !!e.join_url && now >= new Date(evStart(e) - 5 * 60000) && now < evEnd(e) }
     /// Meetings whose call is going on (the join bar's list, and yours).
     readonly property var liveThreads: (calendarBackend.liveMeetingsJson ? JSON.parse(calendarBackend.liveMeetingsJson) : []).map(m => (m.threadId || "").toLowerCase())
-        .concat(backend.callState !== "" && backend.callThreadId ? [backend.callThreadId.toLowerCase()] : [])
+        .concat(callBackend.callState !== "" && callBackend.callThreadId ? [callBackend.callThreadId.toLowerCase()] : [])
     function isLive(e) {
         if (!e.join_url || !liveThreads.length) return false
         let u = e.join_url

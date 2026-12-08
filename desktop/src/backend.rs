@@ -277,14 +277,9 @@ pub mod qobject {
         /// The meeting the room is in: its scheduled end (ISO 8601) from the
         /// meeting's details, for Teams Rooms' end-of-meeting auto exit.
         #[qproperty(QString, room_meeting_end)]
-        /// "", "ringing", "connecting", "connected" or "ended".
-        #[qproperty(QString, call_state)]
-        #[qproperty(QString, call_peer)]
-        #[qproperty(QString, call_peer_id)]
         /// Your dial plan was read (or couldn't be): a call's People
         /// picker shows its number row from then on (TASK-0347).
         #[qproperty(bool, dial_plan_ready)]
-        #[qproperty(bool, call_video_offered)]
         /// The chat list's sections from the server (Teams' conversation
         /// folders): {version, folders: [{id, kind, title, sort, expanded, items}]}.
         #[qproperty(QString, folders_json)]
@@ -347,279 +342,18 @@ pub mod qobject {
         /// The open chat shows the messages loaded on its last visit while
         /// they load again (TASK-0457).
         #[qproperty(bool, messages_cached)]
-        /// The current call can carry our video, and whether the camera is on.
-        #[qproperty(bool, call_can_video)]
-        #[qproperty(bool, call_camera_on)]
-        /// The call is a Teams meeting (joined from its link).
-        #[qproperty(bool, call_meeting)]
-        /// The meeting's participants: [{id, name, role, active, server_muted, muted, …}].
-        #[qproperty(QString, call_roster_json)]
-        /// Whose camera shows where in a meeting: {mri: frame key}.
-        #[qproperty(QString, call_video_json)]
-        /// The meeting's dominant speaker (the media processor's history).
-        #[qproperty(QString, call_speaker_mri)]
-        /// Who is speaking now (Teams' voice-level outline): [mri].
-        #[qproperty(QString, call_speaking_json)]
-        /// Sign language mode: who is actively signing now (their data
-        /// channel events, and ours as we send them): [mri].
-        #[qproperty(QString, call_signing_json)]
-        /// The meeting has muted us.
-        #[qproperty(bool, call_muted_by_meeting)]
-        /// You're talking with the mic off (Teams' DeviceSpeakWhileMuted:
-        /// two of the last three seconds loud while muted).
-        #[qproperty(bool, call_speaking_while_muted)]
-        /// Who is in the open chat's call while we aren't: [{id, name}].
-        #[qproperty(QString, chat_live_roster_json)]
-        /// Bumped when the meeting mutes us while we're talking (Teams'
-        /// "You've been muted" alert).
-        #[qproperty(i32, call_muted_remotely)]
-        /// Teams' network strength for the call: "Good", "Poor" or "Bad".
-        #[qproperty(QString, call_network_strength)]
-        /// The meeting is locked (Teams' Lock the meeting).
-        #[qproperty(bool, call_meeting_locked)]
-        /// The call is a scheduled meeting joined from its link (not a
-        /// chat's group call or Meet now).
-        #[qproperty(bool, call_scheduled)]
-        /// The call is a channel's Meet now: a meeting, ad hoc (Teams shows
-        /// it a meeting's controls but Notes).
-        #[qproperty(bool, call_adhoc_meeting)]
-        /// The meeting is a Meet now (its meetingType MeetNow): Teams'
-        /// ad hoc meeting, so its stage asks you to invite people and it
-        /// opens with the invite dialog (or People) on landing.
-        #[qproperty(bool, call_meet_now)]
-        /// The call is a group call, not a meeting: a 1:1 call someone was
-        /// invited into (Teams' People pane then says "Currently in this
-        /// call" and lists "People added to the chat").
-        #[qproperty(bool, call_group)]
-        /// People invited into the call from the People pane who are still
-        /// being rung: [{id, name}] (Teams' "Calling...").
-        #[qproperty(QString, call_invites_json)]
-        /// Held in a meeting's lobby (call_state "lobby"): someone is in
-        /// the meeting, so Teams says they'll let you in shortly.
-        #[qproperty(bool, call_lobby_presenter)]
-        /// What attendees may not do (bits: mic 1, camera 2, chat 4).
-        #[qproperty(i32, call_attendee_restrictions)]
-        /// The call is Teams' test call (Settings > Devices > Make a test
-        /// call): the Echo bot's group call.
-        #[qproperty(bool, call_test)]
-        /// The computer's sound is shared (Include sound).
-        #[qproperty(bool, call_share_sound)]
-        /// Presenting (presenting.rs): our presenter mode, Add background,
-        /// Optimize, and give / take control's state.
-        #[qproperty(QString, call_presenting_json)]
-        /// Content-sharing sessions (content_share.rs): Whiteboard,
-        /// PowerPoint Live, Excel Live, Annotate — ours and others'.
-        #[qproperty(QString, call_content_json)]
-        /// The test call's report once it ends (Teams' Post EchoBot
-        /// Calling Screen): [{kind, title, problems}] for Microphone,
-        /// Speaker, Camera and Network; empty while it runs.
-        #[qproperty(QString, call_test_report)]
-        /// Teams' bar shows its AI indicator in this meeting.
-        #[qproperty(bool, call_ai_indicator)]
-        /// AI is available in the meeting (copilotMode Enabled).
-        #[qproperty(bool, call_ai_available)]
-        /// The meeting's Copilot runs without a saved transcript (Allow
-        /// Copilot "Only during the meeting": copilotMode "Enabled").
-        #[qproperty(bool, call_copilot_only)]
-        /// Copilot runs in the meeting (the recorder's `copilot`
-        /// processing mode is active).
-        #[qproperty(bool, call_copilot_running)]
-        /// The meeting's Facilitator is enabled.
-        #[qproperty(bool, call_ai_facilitator)]
-        /// Facilitator may speak (More ▸ Facilitator ▸ Enable voice).
-        #[qproperty(bool, call_ai_facilitator_voice)]
-        /// Everyone can present in the meeting (Teams then shows the
-        /// meeting timer).
-        #[qproperty(bool, call_everyone_presents)]
-        /// The meeting's transcript (or Copilot's) runs: AI is on.
-        #[qproperty(bool, call_ai_on)]
-        /// Teams' recording indicator: "Transcribing", "Recording",
-        /// "RecordingAndTranscribing" or "" (nothing runs).
-        #[qproperty(QString, call_recording_state)]
-        /// Its tooltip ("Transcription started by …").
-        #[qproperty(QString, call_recording_tip)]
-        /// What the call recorder waits to start once the meeting goes
-        /// live (an auto-recorded event's green room): "RecordingAndTranscript",
-        /// "Recording", "Transcript" or "".
-        #[qproperty(QString, call_recording_waiting)]
-        /// Teams' recording notice: {key, title, text (HTML)} while a
-        /// recording or transcript runs ("" otherwise); a new key shows it
-        /// again (another start).
-        #[qproperty(QString, call_recording_notice)]
-        /// The meeting needs our agreement to be recorded and we haven't
-        /// given it (Teams' consentRequiredAndNotGiven): the mic, camera
-        /// and sharing stay off until we agree.
-        #[qproperty(bool, call_recording_consent_required)]
-        /// The meeting asks participants to agree to recording (Teams asks
-        /// whoever starts it "First we'll need everyone to agree").
-        #[qproperty(bool, call_recording_consent_enabled)]
-        /// Teams' Meeting info pane: {title, hours, schedule, location,
-        /// body (HTML), canCopy}, or "" before it's loaded.
-        #[qproperty(QString, call_meeting_info_json)]
-        /// Teams' phone audio for the meeting: {available, dialIn,
-        /// dialOut, dial: {toll, tollFree, conferenceText, localNumbersUrl,
-        /// tollAria, …} or null, state: "" | "connecting" | "connected" |
-        /// "failed", number (as shown), error (Teams' message)}.
-        #[qproperty(QString, call_phone_json)]
-        /// Teams' Interpreter in the meeting (calling::ai_interpreter):
-        /// {available, on, forAll, groups: [{id, label}], myGroup,
-        /// myLanguage, language, voice, balance, interpreter (sources in
-        /// our group), busy, error}.
-        #[qproperty(QString, call_interpreter_json)]
-        /// A town hall or webinar (calling::live_event): {townHall,
-        /// webinar, staging, phase, seq, attendeeView, qna, reactions,
-        /// busy ("" | "starting" | "ending"), failed ("" | "start" | "end")},
-        /// or "" for other calls.
-        #[qproperty(QString, call_event_json)]
-        /// Watching a town hall as its attendee (calling::live_stream):
-        /// {lobby (the event hasn't started), url (OST's loopback address
-        /// for the stream, "" until offered), player (Teams' player type)},
-        /// or "" when the call isn't a stream.
-        #[qproperty(QString, call_stream_json)]
-        /// The pre-join window's Phone audio for the meeting being joined:
-        /// {checked (Teams' "Checking for dial-in info…" until true),
-        /// available}.
-        #[qproperty(QString, prejoin_phone_json)]
-        /// The call this account is in on another device that every window's
-        /// banner offers ("You're in <title> on another device. Want to join
-        /// on this one?"): api::active_calls::UserCall as JSON ({id, thread,
-        /// message, participants, organizer, tenant, joined}), "" for none.
-        #[qproperty(QString, other_device_call_json)]
-        /// The pre-join window's town hall facts once its call is preheated
-        /// ({joinAs: "Organizer" | "Presenter"}, "" otherwise): Teams'
-        /// split Join now ("Join as Organizer" / "Preview as Attendee") for
-        /// a town hall's organizers and presenters.
-        #[qproperty(QString, prejoin_event_json)]
-        /// The meeting the pre-join's preheated call joined, from its
-        /// details ({title, start, end}; "" until known): what Teams'
-        /// pre-join shows for a meeting opened from a link.
-        #[qproperty(QString, prejoin_info_json)]
-        /// The meeting's notes link the call shares (its
-        /// collabResources.notes meeting state), "" until someone made them.
-        #[qproperty(QString, call_notes_url)]
-        /// Why the service ended the last call when Teams shows a screen
-        /// for it: "deniedFromLobby", "notAdmittedForLongTime", "removed"
-        /// or "".
-        #[qproperty(QString, call_end_reason)]
-        /// The meeting's options as Teams' Controls menu reads them:
-        /// {options: [...] (name, type, values, currentValue, isDisabled),
-        /// error} or "" before they load.
-        #[qproperty(QString, call_controls_json)]
         /// Names of people known only by MRI ({mri: name}), resolved on
         /// request (resolve_names), as Teams resolves a call event's author.
         #[qproperty(QString, people_names_json)]
         /// Presence of people asked for by MRI ({mri: availability}),
         /// fetched on request (load_presences).
         #[qproperty(QString, people_presence_json)]
-        /// Settings ▸ Privacy ▸ Diagnostic data viewer: {enabled,
-        /// connectionString, state, connectedAt, events} (api::ddv).
-        #[qproperty(QString, ddv_json)]
-        /// Voice isolation: {profile (a voice profile is loaded), on, mode
-        /// ("Pns" or "Auto"), ready (its model loaded: until then calls get
-        /// standard noise suppression)}.
-        #[qproperty(QString, voice_isolation_json)]
-        /// Teams' Transcript pane: [{id, kind (speech, started,
-        /// stopped), userId, name, text, atMs}], oldest first.
-        #[qproperty(QString, call_transcript_json)]
-        /// Live captions: [{id, userId, name, text, rawText?, isFinal,
-        /// atMs}], newest last (partials replaced as they're refined).
-        #[qproperty(QString, call_captions_json)]
-        /// You turned live captions on (the caption window shows).
-        #[qproperty(bool, call_captions_on)]
-        /// Call health's values: {values: {data-tid: {value, enabled}}}
-        /// (call_health_refresh fills it).
-        #[qproperty(QString, call_health_json)]
-        /// The meeting timer (More ▸ Timer): {adhoc: Teams' timer object
-        /// (remainingDuration as of lastEditMs), lastEditMs, totalMs,
-        /// skewMs, sequence, live (it came in a live update), facilitator}.
-        #[qproperty(QString, call_timer_json)]
-        /// Real-time text is on in this call (Language and speech ▸ Turn
-        /// on RTT for this call, or someone's words arrived): the captions
-        /// window shows with its typing box.
-        #[qproperty(bool, call_rtt_on)]
-        /// You turned RTT on (its card says "enabled by you").
-        #[qproperty(bool, call_rtt_initiator)]
-        /// The privacy statement RTT's card links (the tenant's, else
-        /// Microsoft's).
-        #[qproperty(QString, call_privacy_url)]
-        /// The meeting's spoken language for its captions ("en-us").
-        #[qproperty(QString, call_captions_language)]
-        /// Teams' calling accessibility settings (the callAccessibility
-        /// user property): {startCaptionsAutomatically,
-        /// profanityFilterEnabled, …}.
-        #[qproperty(QString, call_accessibility_json)]
-        /// More ▸ Settings ▸ Mute notifications: no message notifications
-        /// for the rest of this call (calls and meetings still ring).
-        #[qproperty(bool, call_notifications_muted)]
-        /// More ▸ Settings ▸ Don't show chat bubbles (for this call).
-        #[qproperty(bool, call_chat_bubbles_suppressed)]
-        /// Bumped when the meeting is locked or unlocked while we're in it
-        /// (Teams' "This meeting is locked." / "unlocked." notice).
-        #[qproperty(i32, call_lock_notices)]
-        /// Who presents their screen in the meeting (empty: nobody).
-        #[qproperty(QString, call_share_mri)]
-        /// Who waits in the meeting's lobby: [{id, name}].
-        #[qproperty(QString, call_lobby_json)]
         /// Your own MRI (`8:orgid:<oid>`, or a personal account's
         /// `8:live:…`; lowercase), once signed in.
         #[qproperty(QString, user_mri)]
         /// Your own object id (a work account's Entra id, lowercase), once
         /// signed in; from the account's identity, as userMri is.
         #[qproperty(QString, user_oid)]
-        /// The meeting's chat thread (for the call window's Chat pane).
-        #[qproperty(QString, call_thread_id)]
-        #[qproperty(bool, call_muted)]
-        #[qproperty(bool, call_held)]
-        #[qproperty(bool, call_held_by_peer)]
-        /// A second call ringing while we're in a call (Teams' call waiting
-        /// toast): {"name", "id", "video"}, or empty.
-        #[qproperty(QString, call_waiting_json)]
-        /// The frame a 1:1 call shows the other person's camera from: empty
-        /// for "remote" (peer to peer), a receive slot's once the call runs
-        /// on Teams' mixer (after a hold, TASK-0504).
-        #[qproperty(QString, call_remote_frame)]
-        /// The call is end-to-end encrypted (Teams' E2EE 1:1 call).
-        #[qproperty(bool, call_e2ee)]
-        /// Teams' end-to-end encryption verification numbers for the call
-        /// (five 4-digit groups, space-separated; empty when not E2EE).
-        #[qproperty(QString, call_e2ee_numbers)]
-        /// The pickup code of the call you just parked ("" when none).
-        #[qproperty(QString, call_park_code)]
-        /// The next "connected" is the same call carried on (a transfer,
-        /// merge or park retrieve replaced it without closing the window),
-        /// so the call clock keeps running instead of restarting.
-        #[qproperty(bool, call_continues)]
-        /// The call is Teams' voicemail greeting call (Record a greeting):
-        /// titled Voicemail, no Chat, People, hold, transfer or park.
-        #[qproperty(bool, call_voicemail)]
-        /// The call is Teams' test call to your intelligent call delegation
-        /// (titled "Test call with your Call Delegation"; Mic, More, Leave).
-        #[qproperty(bool, call_attendant_test)]
-        /// Teams' isCallParkAvailable for you (park policy and Enterprise
-        /// Voice), read as a call connects.
-        #[qproperty(bool, call_can_park)]
-        /// The consult call ({state, mri, name}: calling, connected,
-        /// transferring, merging), or "".
-        #[qproperty(QString, call_consult_json)]
-        #[qproperty(bool, call_can_dtmf)]
-        /// We can share our screen in this call, and whether we are.
-        #[qproperty(bool, call_can_share)]
-        #[qproperty(bool, call_sharing)]
-        #[qproperty(bool, call_hand_raised)]
-        #[qproperty(QString, call_options_url)]
-        #[qproperty(QString, call_chat_url)]
-        /// The meeting's link to share (Teams' Share invite), once joined.
-        #[qproperty(QString, call_invite_url)]
-        #[qproperty(bool, call_has_audio)]
-        /// Room mode: the stage layout the call window shows ("gallery",
-        /// "speaker", "focus") and whether content is on its stage, for a
-        /// room remote (Teams Rooms' RemoteControllerCallState).
-        #[qproperty(QString, room_remote_layout)]
-        /// The Room Remote pane (Control Room System) as JSON: {view
-        /// ("loading", "remote", "error", "left"), error, roomName, caps,
-        /// state}.
-        #[qproperty(QString, room_remote_json)]
-        #[qproperty(bool, room_remote_content)]
         /// "Randy Northrup is typing" for the open chat, or "".
         /// Bumped when emoticon images or the catalogue arrive.
         #[qproperty(i32, emoticons_version)]
@@ -629,9 +363,6 @@ pub mod qobject {
         /// The preferred skin tone (Teams' preferredSkinToneIndex): 0 for
         /// none, 1 light to 5 dark.
         #[qproperty(i32, skin_tone)]
-        /// The 1:1 header's call button is Video call (the last call placed
-        /// from it was one; Teams' mruChatHeaderCallOption).
-        #[qproperty(bool, header_call_video)]
         /// Customize reactions: "saving", "ok", "error" or empty.
         #[qproperty(QString, reaction_prefs_result)]
         /// `{message_id, total, readers: [{mri, name}]}` for Read by N of M.
@@ -686,42 +417,14 @@ pub mod qobject {
         #[qproperty(QString, note_people_json)]
         /// The open chat's members (Teams' roster): [{mri, name, mail, me}].
         #[qproperty(QString, chat_members_json)]
-        /// The call's chat members, with presence (People pane: "People
-        /// added to the chat").
-        #[qproperty(QString, call_chat_members_json)]
         /// The open meeting chat's meeting: {subject, join_url, ical_uid,
         /// cancelled, start, end, organizer_id, co_organizer_ids,
         /// meeting_type}, or "" for other chats.
         #[qproperty(QString, chat_meeting_json)]
-        /// The meeting's lobby chat thread (Teams' organizers messaging
-        /// people in the lobby), once opened; "" otherwise.
-        #[qproperty(QString, call_lobby_thread)]
-        /// The breakout rooms this meeting assigns us: [{name, open,
-        /// join_url, auto_move, move_jitter_ms}] ("" before any).
-        #[qproperty(QString, call_breakout_json)]
-        /// The meeting's breakout rooms as their organizer manages them:
-        /// {rooms: [{name, thread, join_url, open, participants: [{mri,
-        /// role}]}], settings: {allow_select, room_duration, allow_return,
-        /// auto_move}, loaded} ("" before any).
-        #[qproperty(QString, call_breakout_rooms_json)]
-        /// A meeting chat's Breakout Rooms tab (before the meeting): the
-        /// same as call_breakout_rooms_json, with its `thread`, `busy`
-        /// and `error`.
-        #[qproperty(QString, meeting_breakout_json)]
         /// A chat's Notes tab (docs/spec/chat-tabs.md): {chat, state:
         /// "ready" (with url, the Loop file), "preparing", "deleted",
         /// "failed" or "error", busy} ("" before any).
         #[qproperty(QString, chat_notes_json)]
-        /// The meeting's rooms from the call (its organizer's view):
-        /// [{name, thread, join_url, open, invitees, auto_move,
-        /// allow_return}] ("" before any).
-        #[qproperty(QString, call_breakout_all_json)]
-        /// The breakout room this call is: {closed, allow_return,
-        /// main_join_url, move_jitter_ms} ("" in a main meeting).
-        #[qproperty(QString, call_breakout_room_json)]
-        /// The main meeting on hold while you're in one of its breakout
-        /// rooms as its organizer: {title, url, since} ("" when none).
-        #[qproperty(QString, call_held_meeting_json)]
         /// The fun picker's GIF results: {query, items: [{url, preview,
         /// width, height, title}], error}.
         #[qproperty(QString, fun_results_json)]
@@ -3433,12 +3136,7 @@ pub struct BackendRust {
     room_name: QString,
     room_qr: QString,
     room_meeting_end: QString,
-    call_state: QString,
-    call_peer: QString,
-    call_peer_id: QString,
     dial_plan_ready: bool,
-    call_video_offered: bool,
-    call_meeting: bool,
     folders_json: QString,
     communities_json: QString,
     chat_member_counts_json: QString,
@@ -3481,13 +3179,6 @@ pub struct BackendRust {
     /// The open chat's scheduled messages are asked for once its messages
     /// are in: off the open's critical path (TASK-0493).
     scheduled_after_load: bool,
-    call_can_video: bool,
-    call_camera_on: bool,
-    call_roster_json: QString,
-    call_video_json: QString,
-    call_speaker_mri: QString,
-    call_speaking_json: QString,
-    call_signing_json: QString,
     /// Who is actively signing (call_signing_json's set).
     active_signers: Vec<String>,
     /// We are a Signer in this meeting (we published dhhSigner).
@@ -3498,47 +3189,14 @@ pub struct BackendRust {
     /// The 500 ms sign detection ticker, while it runs: clearing the flag
     /// stops it.
     sign_ticker: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
-    call_muted_by_meeting: bool,
-    chat_live_roster_json: QString,
-    call_muted_remotely: i32,
-    call_meeting_locked: bool,
-    call_network_strength: QString,
-    call_scheduled: bool,
-    call_adhoc_meeting: bool,
-    call_group: bool,
-    call_invites_json: QString,
-    call_lobby_presenter: bool,
-    call_attendee_restrictions: i32,
-    call_speaking_while_muted: bool,
-    call_test: bool,
-    call_share_sound: bool,
-    call_presenting_json: QString,
     presenting: presenting::Presenting,
-    call_content_json: QString,
     content: content_share::ContentShare,
     /// The presenter we watch (their data source), for give / take control.
     presenting_viewing: Option<u32>,
-    call_test_report: QString,
-    call_ai_indicator: bool,
-    call_ai_available: bool,
-    call_copilot_only: bool,
-    call_copilot_running: bool,
     /// The ended call's Call health values, for the call quality survey's
     /// report.
     cqf_metrics: Vec<(String, String)>,
-    call_ai_facilitator: bool,
-    call_ai_facilitator_voice: bool,
     call_ai_facilitator_live_notes: bool,
-    /// The meeting is a Meet now (Facilitator's agenda timer is off there).
-    call_meet_now: bool,
-    call_everyone_presents: bool,
-    call_ai_on: bool,
-    call_recording_state: QString,
-    call_recording_tip: QString,
-    call_recording_waiting: QString,
-    call_recording_notice: QString,
-    call_recording_consent_required: bool,
-    call_recording_consent_enabled: bool,
     /// Recording starters whose names were looked up (once each).
     recording_names_asked: std::collections::HashSet<String>,
     /// The meeting's recording consent and where we stand on it.
@@ -3546,15 +3204,6 @@ pub struct BackendRust {
         teams_cli::calling::recording_consent::Details,
         teams_cli::calling::recording_consent::Consent,
     ),
-    call_meeting_info_json: QString,
-    call_phone_json: QString,
-    call_interpreter_json: QString,
-    call_event_json: QString,
-    call_stream_json: QString,
-    prejoin_phone_json: QString,
-    prejoin_event_json: QString,
-    prejoin_info_json: QString,
-    other_device_call_json: QString,
     /// The account's calls on all its devices (the user call store), the
     /// banner's dismissed calls, and a read in flight.
     other_device_calls: Vec<api::active_calls::UserCall>,
@@ -3567,26 +3216,13 @@ pub struct BackendRust {
     call_ids: CallIds,
     /// The phone "Call me" put in the meeting (for Disconnect).
     phone_mri: String,
-    call_notes_url: QString,
-    call_end_reason: QString,
-    call_controls_json: QString,
     people_names_json: QString,
     people_presence_json: QString,
-    ddv_json: QString,
-    voice_isolation_json: QString,
-    call_transcript_json: QString,
-    call_captions_json: QString,
-    call_captions_on: bool,
-    call_timer_json: QString,
-    call_health_json: QString,
     /// The meeting timer's clock skew (now − the service's stamp, from
     /// live updates only), ms.
     timer_skew_ms: i64,
     /// The meeting's agenda timer as last received (for the agenda's edits).
     agenda_seen: teams_cli::calling::meeting_timer::Timer,
-    call_rtt_on: bool,
-    call_rtt_initiator: bool,
-    call_privacy_url: QString,
     /// Real-time text lines being typed, by sender's data source.
     rtt_lines: teams_cli::calling::rtt::Lines,
     /// The RTT lines typed now, one per person (the captions window lists
@@ -3594,10 +3230,6 @@ pub struct BackendRust {
     rtt_typing: Vec<teams_cli::calling::transcript::Entry>,
     /// The RTT box: what it says, and what's still to send.
     rtt_box: teams_cli::calling::rtt::Input,
-    call_captions_language: QString,
-    call_accessibility_json: QString,
-    call_notifications_muted: bool,
-    call_chat_bubbles_suppressed: bool,
     /// Live captions' recent results.
     captions: Vec<teams_cli::calling::transcript::Entry>,
     /// Captions started for us and our endpoint says we want them.
@@ -3614,22 +3246,18 @@ pub struct BackendRust {
     /// What the meeting's call recorder does (for the recording
     /// indicator's names as the roster changes).
     processing: teams_cli::calling::roster::Processing,
-    call_lock_notices: i32,
     /// Who joined and left the meeting we're in (the attendance list).
     attendance: teams_cli::calling::meeting_options::AttendanceLog,
-    call_share_mri: QString,
     /// How wide each person's tile is drawn ({mri: px}), for the size of
     /// video to ask for.
     video_widths: std::collections::HashMap<String, f64>,
     /// Whose video is focused (Teams' focus flag): they take slots first
     /// and the high-quality stream.
     video_focus: Vec<String>,
-    call_lobby_json: QString,
     /// Who waits in the lobby, from the roster (Teams' InLobby partition)
     /// and the lobby list Teams' service gives; callLobbyJson shows it to
     /// those who can let people in.
     lobby_people: Vec<teams_cli::calling::outgoing::LobbyPerson>,
-    call_thread_id: QString,
     user_mri: QString,
     user_oid: QString,
     roster: Vec<teams_cli::calling::roster::Participant>,
@@ -3638,38 +3266,13 @@ pub struct BackendRust {
     held_self: Vec<teams_cli::calling::roster::Participant>,
     /// Others' videos are turned off (View › More options).
     incoming_video_off: bool,
-    call_muted: bool,
     /// We asked the meeting to lift its mute; the mic opens once the
     /// roster says it did (as Teams does).
     unmute_pending: bool,
-    call_held: bool,
-    call_held_by_peer: bool,
-    call_waiting_json: QString,
-    call_remote_frame: QString,
-    call_e2ee: bool,
-    call_e2ee_numbers: QString,
-    call_park_code: QString,
-    call_continues: bool,
-    call_voicemail: bool,
-    call_attendant_test: bool,
-    call_can_park: bool,
-    call_consult_json: QString,
-    call_can_dtmf: bool,
-    call_can_share: bool,
-    call_sharing: bool,
-    call_hand_raised: bool,
-    call_options_url: QString,
-    call_chat_url: QString,
-    call_invite_url: QString,
-    call_has_audio: bool,
-    room_remote_layout: QString,
-    room_remote_content: bool,
-    room_remote_json: QString,
     typing_text: QString,
     emoticons_version: i32,
     recent_reactions_json: QString,
     skin_tone: i32,
-    header_call_video: bool,
     reaction_prefs_result: QString,
     message_readers_json: QString,
     toast_json: QString,
@@ -3693,16 +3296,8 @@ pub struct BackendRust {
     note_people_json: QString,
     note_people_generation: u64,
     chat_members_json: QString,
-    call_chat_members_json: QString,
     chat_meeting_json: QString,
-    call_lobby_thread: QString,
-    call_breakout_json: QString,
-    call_breakout_rooms_json: QString,
-    meeting_breakout_json: QString,
     chat_notes_json: QString,
-    call_breakout_all_json: QString,
-    call_breakout_room_json: QString,
-    call_held_meeting_json: QString,
     esp_actions_json: QString,
     fun_results_json: QString,
     custom_emoji_json: QString,
@@ -4277,10 +3872,8 @@ fn interpreter_json() -> String {
 
 fn emit_interpreter(qt: &cxx_qt::CxxQtThread<qobject::Backend>) {
     let text = interpreter_json();
-    let _ = qt.queue(move |mut this| {
-        this.as_mut()
-            .set_call_interpreter_json(QString::from(text.as_str()))
-    });
+    let _ =
+        qt.queue(move |mut this| calling::set_call_interpreter_json(QString::from(text.as_str())));
 }
 
 /// Balance the interpretation while we're in a group with an interpreter
@@ -4807,7 +4400,7 @@ async fn reoffer_reply(
                     this.as_mut().show_call_camera(c);
                 }
                 if let Some(s) = sharing {
-                    this.as_mut().set_call_sharing(s);
+                    calling::set_call_sharing(s);
                 }
             });
             if sharing == Some(true) {
@@ -4820,7 +4413,7 @@ async fn reoffer_reply(
                 if call_generation() != generation {
                     return;
                 }
-                this.as_mut().set_call_sharing(false);
+                calling::set_call_sharing(false);
                 this.as_mut()
                     .set_status_text(QString::from(short_error(&e).as_str()));
             });
@@ -4930,7 +4523,7 @@ fn spawn_share_watch(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
                 let _ = qt.queue(move |mut this| {
                     if call_generation() == generation && SHARE_TURNS.load(Ordering::SeqCst) == turn
                     {
-                        this.as_mut().set_call_sharing(false)
+                        calling::set_call_sharing(false)
                     }
                 });
                 return;
@@ -4947,7 +4540,7 @@ fn spawn_share_watch(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
 async fn call_on_hold(qt: &cxx_qt::CxxQtThread<qobject::Backend>, peer_held: bool) -> (bool, bool) {
     let (tx, rx) = tokio::sync::oneshot::channel();
     let _ = qt.queue(move |this| {
-        let _ = tx.send((this.rust().call_held, this.rust().call_held_by_peer));
+        let _ = tx.send((calling::call_held(), calling::call_held_by_peer()));
     });
     let (ours, theirs) = rx.await.unwrap_or((false, false));
     (ours, theirs || peer_held)
@@ -5440,7 +5033,7 @@ fn update_stream(
             _ => String::new(),
         };
         let text = stream_json(lobby, &url, &player);
-        let _ = qt.queue(move |mut this| this.as_mut().set_call_stream_json(QString::from(text.as_str())));
+        let _ = qt.queue(move |mut this| calling::set_call_stream_json(QString::from(text.as_str())));
     });
 }
 
@@ -5587,8 +5180,7 @@ async fn preheat_for_prejoin(
             tracing::info!(available, how, "pre-join phone audio");
             let json = serde_json::json!({ "checked": true, "available": available }).to_string();
             let _ = qt.queue(move |mut this| {
-                this.as_mut()
-                    .set_prejoin_phone_json(QString::from(json.as_str()))
+                calling::set_prejoin_phone_json(QString::from(json.as_str()))
             });
         }
     };
@@ -5620,7 +5212,7 @@ async fn preheat_for_prejoin(
                                     "end": i.end.map(|t| t.to_string()).unwrap_or_default(),
                                 })
                                 .to_string();
-                                let _ = qt.queue(move |mut this| this.as_mut().set_prejoin_info_json(QString::from(info.as_str())));
+                                let _ = qt.queue(move |mut this| calling::set_prejoin_info_json(QString::from(info.as_str())));
                             }
                         }
                         // A town hall we present in: Teams' split Join now.
@@ -5632,7 +5224,7 @@ async fn preheat_for_prejoin(
                         } else {
                             String::new()
                         };
-                        let _ = qt.queue(move |mut this| this.as_mut().set_prejoin_event_json(QString::from(ev.as_str())));
+                        let _ = qt.queue(move |mut this| calling::set_prejoin_event_json(QString::from(ev.as_str())));
                         if let Some(p) = slot.preheat.as_mut() {
                             p.cancel = None;
                             p.call = Some(call);
@@ -6570,27 +6162,25 @@ async fn room_incoming(
         }
     };
     let _ = qt.queue(move |mut this| {
-        this.as_mut().set_call_peer(QString::from(peer.as_str()));
-        this.as_mut()
-            .set_call_peer_id(QString::from(peer_id.as_str()));
-        this.as_mut().set_call_video_offered(offered);
-        this.as_mut().set_call_meeting(conference);
-        this.as_mut().set_call_scheduled(false);
-        this.as_mut().set_call_meet_now(false);
-        this.as_mut().set_call_adhoc_meeting(false);
-        this.as_mut().set_call_group(false);
+        calling::set_call_peer(QString::from(peer.as_str()));
+        calling::set_call_peer_id(QString::from(peer_id.as_str()));
+        calling::set_call_video_offered(offered);
+        calling::set_call_meeting(conference);
+        calling::set_call_scheduled(false);
+        calling::set_call_meet_now(false);
+        calling::set_call_adhoc_meeting(false);
+        calling::set_call_group(false);
         this.as_mut().rust_mut().roster.clear();
         this.as_mut().rust_mut().room_auto_exit = auto_exit;
         this.as_mut()
             .set_room_meeting_end(QString::from(meeting_end.as_str()));
         // The meeting's chat: its calendar entry (end time) for Teams Rooms'
         // end-of-meeting auto exit.
-        this.as_mut()
-            .set_call_thread_id(QString::from(thread.as_deref().unwrap_or_default()));
+        calling::set_call_thread_id(QString::from(thread.as_deref().unwrap_or_default()));
         this.as_mut().rust_mut().room_saw_others = false;
         this.as_mut().rust_mut().room_escalated = false;
         this.as_mut().rust_mut().room_call_title = title;
-        this.as_mut().set_call_state(QString::from("ringing"));
+        calling::set_call_state(QString::from("ringing"));
         if let Some(video) = accept {
             tracing::info!(video, conference, "room mode: auto-accepting");
             this.as_mut().accept_call(video);
@@ -6784,7 +6374,7 @@ async fn take_transfer(
             // mute change made from here on (toggle_mute works on the slot,
             // then queues its own update) comes after this one, never
             // under it.
-            let _ = qt.queue(move |mut this| this.as_mut().set_call_muted(muted));
+            let _ = qt.queue(move |mut this| calling::set_call_muted(muted));
             drop(slot);
             if let Err(e) = tell.await {
                 tracing::warn!("transferred call's mute state: {}", short_error(&e));
@@ -6796,14 +6386,13 @@ async fn take_transfer(
                 .unwrap_or_default();
             let mri = request.target_mri.clone();
             let _ = qt.queue(move |mut this| {
-                this.as_mut().set_call_continues(true);
-                this.as_mut().set_call_held(false);
-                this.as_mut().set_call_held_by_peer(false);
-                this.as_mut().set_call_e2ee(e2ee);
-                this.as_mut()
-                    .set_call_e2ee_numbers(QString::from(e2ee_numbers.as_str()));
-                this.as_mut().set_call_peer(QString::from(name.as_str()));
-                this.as_mut().set_call_peer_id(QString::from(mri.as_str()));
+                calling::set_call_continues(true);
+                calling::set_call_held(false);
+                calling::set_call_held_by_peer(false);
+                calling::set_call_e2ee(e2ee);
+                calling::set_call_e2ee_numbers(QString::from(e2ee_numbers.as_str()));
+                calling::set_call_peer(QString::from(name.as_str()));
+                calling::set_call_peer_id(QString::from(mri.as_str()));
             });
         }
         Err(e) => {
@@ -6863,10 +6452,7 @@ fn publish_consult(qt: &cxx_qt::CxxQtThread<qobject::Backend>, slot: &CallSlot) 
     } else {
         view.to_string()
     };
-    let _ = qt.queue(move |mut this| {
-        this.as_mut()
-            .set_call_consult_json(QString::from(text.as_str()))
-    });
+    let _ = qt.queue(move |mut this| calling::set_call_consult_json(QString::from(text.as_str())));
 }
 
 /// The consult call is over (they hung up or didn't answer, or you ended
@@ -6909,7 +6495,7 @@ async fn resume_first(qt: &cxx_qt::CxxQtThread<qobject::Backend>, first: &str) {
     let first = first.to_string();
     let _ = qt.queue(move |mut this| {
         if shown_call_id(this.rust()).as_deref() == Some(first.as_str()) {
-            this.as_mut().set_call_held(false);
+            calling::set_call_held(false);
         }
     });
 }
@@ -7314,7 +6900,7 @@ fn spawn_call_park_check(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
         match park {
             Ok(on) => {
                 tracing::info!(on, "call park available");
-                let _ = qt.queue(move |mut this| this.as_mut().set_call_can_park(on));
+                let _ = qt.queue(move |mut this| calling::set_call_can_park(on));
             }
             Err(e) => tracing::warn!("call park: {}", short_error(&e)),
         }
@@ -7369,8 +6955,7 @@ fn spawn_call_stats_logger(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
                 if now != speaking_muted {
                     speaking_muted = now;
                     tracing::info!(speaking_muted = now, "speaking while muted");
-                    let _ =
-                        qt.queue(move |mut this| this.as_mut().set_call_speaking_while_muted(now));
+                    let _ = qt.queue(move |mut this| calling::set_call_speaking_while_muted(now));
                 }
             }
             // Teams' network strength (your name tag's bars), each second.
@@ -7384,14 +6969,14 @@ fn spawn_call_stats_logger(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
             };
             let Some(strength) = strength else {
                 if speaking_muted {
-                    let _ = qt.queue(|mut this| this.as_mut().set_call_speaking_while_muted(false));
+                    let _ = qt.queue(|mut this| calling::set_call_speaking_while_muted(false));
                 }
                 return;
             };
             let name = strength.name();
             let _ = qt.queue(move |mut this| {
-                if this.rust().call_network_strength.to_string() != name {
-                    this.as_mut().set_call_network_strength(QString::from(name));
+                if calling::call_network_strength().to_string() != name {
+                    calling::set_call_network_strength(QString::from(name));
                 }
             });
             if !tick.is_multiple_of(5) {
@@ -10582,17 +10167,17 @@ pub fn machine_lock_changed(locked: bool) {
     }
     let Some(qt) = QT_THREAD.get() else { return };
     let _ = qt.queue(|mut this| {
-        if this.rust().call_state.to_string() != "connected" {
+        if calling::call_state().to_string() != "connected" {
             return;
         }
         tracing::info!("screen locked in a call: camera, mic and sharing off");
-        if this.rust().call_sharing {
+        if calling::call_sharing() {
             this.as_mut().toggle_share();
         }
-        if this.rust().call_camera_on {
+        if calling::call_camera_on() {
             this.as_mut().toggle_camera();
         }
-        if !this.rust().call_muted {
+        if !calling::call_muted() {
             this.as_mut().toggle_mute();
         }
     });
@@ -12157,8 +11742,8 @@ fn shared_call_gone(qt: &cxx_qt::CxxQtThread<qobject::Backend>) {
     presenting::set_control_granted(false);
     teams_cli::calling::meeting_media::clear_control_role();
     let _ = qt.queue(|mut this| {
-        if this.rust().call_sharing {
-            this.as_mut().set_call_sharing(false);
+        if calling::call_sharing() {
+            calling::set_call_sharing(false);
         }
     });
 }
@@ -12283,10 +11868,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                     if let Some(link) = outgoing::MeetingLink::parse(&url.to_string()) {
                         this.as_mut().reset_meeting_view(&link, &url, &title);
                     }
-                    this.as_mut().set_call_breakout_json(QString::default());
-                    this.as_mut()
-                        .set_call_breakout_room_json(QString::default());
-                    this.as_mut().set_call_state(QString::from("connecting"));
+                    calling::set_call_breakout_json(QString::default());
+                    calling::set_call_breakout_room_json(QString::default());
+                    calling::set_call_state(QString::from("connecting"));
                 });
                 seed_roster(qt, &call);
                 call_slot().lock().await.outgoing = Some(call);
@@ -12311,14 +11895,13 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                 tracing::info!("the held main meeting ended");
                 slot.held_main = None;
                 drop(slot);
-                let _ = qt
-                    .queue(|mut this| this.as_mut().set_call_held_meeting_json(QString::default()));
+                let _ =
+                    qt.queue(|mut this| calling::set_call_held_meeting_json(QString::default()));
             } else if let Some(rooms) = teams_cli::calling::breakout::all_rooms(json) {
                 drop(slot);
                 let text = serde_json::to_string(&rooms).unwrap_or_default();
                 let _ = qt.queue(move |mut this| {
-                    this.as_mut()
-                        .set_call_breakout_all_json(QString::from(text.as_str()))
+                    calling::set_call_breakout_all_json(QString::from(text.as_str()))
                 });
             }
             return;
@@ -12363,8 +11946,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
         };
         if let Some(json) = roster {
             let _ = qt.queue(move |mut this| {
-                this.as_mut()
-                    .set_chat_live_roster_json(QString::from(json.as_str()))
+                calling::set_chat_live_roster_json(QString::from(json.as_str()))
             });
         }
         return;
@@ -12414,7 +11996,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
             .unwrap_or_default();
         if !rows.is_empty() || !captions.is_empty() {
             let _ = qt.queue(move |mut this| {
-                if !captions.is_empty() && this.rust().call_captions_on {
+                if !captions.is_empty() && calling::call_captions_on() {
                     this.as_mut().show_captions(captions);
                 }
                 if !rows.is_empty() {
@@ -12525,10 +12107,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                 .map(|p| p.id.as_str())
                 .collect();
             let json = serde_json::to_string(&mris).unwrap_or_else(|_| "[]".into());
-            if this.rust().call_speaking_json.to_string() != json {
+            if calling::call_speaking_json().to_string() != json {
                 tracing::debug!(speaking = %json, "voice levels");
-                this.as_mut()
-                    .set_call_speaking_json(QString::from(json.as_str()));
+                calling::set_call_speaking_json(QString::from(json.as_str()));
             }
         });
         return;
@@ -12546,9 +12127,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                 })
                 .map(|p| p.id.clone())
                 .unwrap_or_default();
-            if this.rust().call_speaker_mri.to_string() != mri {
-                this.as_mut()
-                    .set_call_speaker_mri(QString::from(mri.as_str()));
+            if calling::call_speaker_mri().to_string() != mri {
+                calling::set_call_speaker_mri(QString::from(mri.as_str()));
             }
         });
         return;
@@ -12569,8 +12149,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
             "in a breakout room"
         );
         let _ = qt.queue(move |mut this| {
-            this.as_mut()
-                .set_call_breakout_room_json(QString::from(text.as_str()))
+            calling::set_call_breakout_room_json(QString::from(text.as_str()))
         });
     }
     // The meeting's rooms, as its organizer sees them.
@@ -12584,8 +12163,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
             "meeting breakout rooms"
         );
         let _ = qt.queue(move |mut this| {
-            this.as_mut()
-                .set_call_breakout_all_json(QString::from(text.as_str()))
+            calling::set_call_breakout_all_json(QString::from(text.as_str()))
         });
     }
     // Breakout rooms assigned to us (opened, closed, changed).
@@ -12598,10 +12176,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
             open = rooms.iter().filter(|r| r.open).count(),
             "breakout rooms"
         );
-        let _ = qt.queue(move |mut this| {
-            this.as_mut()
-                .set_call_breakout_json(QString::from(text.as_str()))
-        });
+        let _ =
+            qt.queue(move |mut this| calling::set_call_breakout_json(QString::from(text.as_str())));
     }
     // Waiting in a lobby: once an organizer writes, the lobby chat thread
     // arrives (activeModalities.groupChat.lobbyThreadId) and Teams offers
@@ -12616,9 +12192,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
         let id = id.to_string();
         tracing::info!("lobby chat thread from the call");
         let _ = qt.queue(move |mut this| {
-            if this.rust().call_lobby_thread.to_string() != id {
-                this.as_mut()
-                    .set_call_lobby_thread(QString::from(id.as_str()));
+            if calling::call_lobby_thread().to_string() != id {
+                calling::set_call_lobby_thread(QString::from(id.as_str()));
             }
         });
     }
@@ -12731,7 +12306,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                         this.as_mut().show_call_camera(false);
                     }
                     if sharing {
-                        this.as_mut().set_call_sharing(false);
+                        calling::set_call_sharing(false);
                     }
                     let text = if sharing {
                         tr("Couldn't share your content")
@@ -12770,11 +12345,10 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                 // chat is known now.
                 this.as_mut().adopt_meeting_chat(&thread);
                 this.as_mut().show_capability(cap, false);
-                this.as_mut().set_call_can_video(can_video);
-                this.as_mut().set_call_can_share(can_share);
-                this.as_mut()
-                    .set_call_event_json(QString::from(event.as_str()));
-                this.as_mut().set_call_state(QString::from("connected"));
+                calling::set_call_can_video(can_video);
+                calling::set_call_can_share(can_share);
+                calling::set_call_event_json(QString::from(event.as_str()));
+                calling::set_call_state(QString::from("connected"));
             });
         }
     }
@@ -12878,12 +12452,11 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
             let connected = !mri.is_empty();
             let _ = qt.queue(move |mut this| {
                 this.as_mut().rust_mut().phone_mri = mri;
-                this.as_mut()
-                    .set_call_phone_json(QString::from(json.as_str()));
+                calling::set_call_phone_json(QString::from(json.as_str()));
                 // Teams mutes the computer's mic and speaker once the
                 // phone carries the meeting's audio.
                 if connected {
-                    if !this.rust().call_muted {
+                    if !calling::call_muted() {
                         this.as_mut().toggle_mute();
                     }
                     this.as_mut().use_no_audio();
@@ -12923,21 +12496,20 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                 && teams_cli::calling::incoming::is_group_call(&v)
             {
                 let _ = qt.queue(|mut this| {
-                    if this.rust().call_meeting
-                        && !this.rust().call_group
-                        && !this.rust().call_scheduled
-                        && !this.rust().call_adhoc_meeting
-                        && !this.rust().call_test
+                    if calling::call_meeting()
+                        && !calling::call_group()
+                        && !calling::call_scheduled()
+                        && !calling::call_adhoc_meeting()
+                        && !calling::call_test()
                     {
                         tracing::info!("the call is a group call");
-                        this.as_mut().set_call_group(true);
+                        calling::set_call_group(true);
                     }
                 });
             }
             if let Some(thread) = teams_cli::calling::incoming::escalated_to(&v) {
                 let _ = qt.queue(move |mut this| {
-                    if !this.rust().call_meeting
-                        && this.rust().call_state.to_string() == "connected"
+                    if !calling::call_meeting() && calling::call_state().to_string() == "connected"
                     {
                         tracing::info!("the 1:1 call became a group call");
                         this.as_mut().call_escalated(&thread, "");
@@ -12973,8 +12545,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
             if let Some(e) = event {
                 let text = event_json(&e, "", "");
                 let _ = qt.queue(move |mut this| {
-                    this.as_mut()
-                        .set_call_event_json(QString::from(text.as_str()))
+                    calling::set_call_event_json(QString::from(text.as_str()))
                 });
             }
             // The meeting's notes were made or claimed.
@@ -13023,8 +12594,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
             if let Some(uri) = notes {
                 tracing::info!(shared = !uri.is_empty(), "meeting notes changed");
                 let _ = qt.queue(move |mut this| {
-                    this.as_mut()
-                        .set_call_notes_url(QString::from(uri.as_str()))
+                    calling::set_call_notes_url(QString::from(uri.as_str()))
                 });
                 // As Teams' Notes panel (its load and create flows): while
                 // the notes are open, whenever the call names you
@@ -13070,14 +12640,13 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
             if let Some((p, dial)) = phone {
                 let _ = qt.queue(move |mut this| {
                     let mut j: serde_json::Value =
-                        serde_json::from_str(&this.rust().call_phone_json.to_string())
+                        serde_json::from_str(&calling::call_phone_json().to_string())
                             .unwrap_or_else(|_| serde_json::json!({}));
                     j["available"] = p.available.into();
                     j["dialIn"] = p.dial_in.into();
                     j["dialOut"] = p.dial_out.into();
                     j["dial"] = dial.unwrap_or(serde_json::Value::Null);
-                    this.as_mut()
-                        .set_call_phone_json(QString::from(j.to_string().as_str()));
+                    calling::set_call_phone_json(QString::from(j.to_string().as_str()));
                 });
             }
             // The meeting timer changed (someone's start, pause, …).
@@ -13157,7 +12726,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
         }
         let _ = qt.queue(move |mut this| {
             note_live_roster(&delta);
-            if !this.rust().call_meeting {
+            if !calling::call_meeting() {
                 // A 1:1 call: the roster tells when the other person holds.
                 let me = this.rust().user_mri.to_string().to_ascii_lowercase();
                 let changed: Vec<_> = delta
@@ -13166,15 +12735,15 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                     .collect();
                 if let Some(p) = changed.first() {
                     let held = p.active && p.on_hold;
-                    if held != this.rust().call_held_by_peer {
+                    if held != calling::call_held_by_peer() {
                         tracing::info!(held, "peer hold state");
-                        this.as_mut().set_call_held_by_peer(held);
+                        calling::set_call_held_by_peer(held);
                         // Their hold ends our share, as Teams desktop's
                         // share ends at ours (TASK-0538). On Teams' mixer
                         // it comes only here (no re-offer holds us).
-                        if held && this.rust().call_sharing {
+                        if held && calling::call_sharing() {
                             tracing::info!("our share ended with the other side's hold");
-                            this.as_mut().set_call_sharing(false);
+                            calling::set_call_sharing(false);
                             runtime().spawn(async {
                                 if let Err(e) = stop_screen().await {
                                     tracing::warn!("share: {}", short_error(&e));
@@ -13196,8 +12765,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
             // Our own hand as the meeting sees it (also lowered by others).
             if let Some(p) = delta.iter().find(|p| p.id == me) {
                 let raised = p.hand.is_some();
-                if raised != this.rust().call_hand_raised {
-                    this.as_mut().set_call_hand_raised(raised);
+                if raised != calling::call_hand_raised() {
+                    calling::set_call_hand_raised(raised);
                 }
                 let id = p.hand.clone().filter(|h| h != "raised");
                 runtime().spawn(async move {
@@ -13262,14 +12831,13 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
         slot.ringing = Some(call);
         drop(slot);
         let _ = qt.queue(move |mut this| {
-            this.as_mut().set_call_peer(QString::from(peer.as_str()));
-            this.as_mut()
-                .set_call_peer_id(QString::from(peer_id.as_str()));
+            calling::set_call_peer(QString::from(peer.as_str()));
+            calling::set_call_peer_id(QString::from(peer_id.as_str()));
             // The call carries on in the same window: keep the clock.
-            this.as_mut().set_call_continues(true);
+            calling::set_call_continues(true);
             // Answered at once, with no ringing (Teams accepts a
             // replacement by itself).
-            this.as_mut().set_call_state(QString::from("ringing"));
+            calling::set_call_state(QString::from("ringing"));
             this.as_mut().accept_call(false);
         });
         return;
@@ -13317,16 +12885,15 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
             ));
         } else {
             let _ = qt.queue(move |mut this| {
-                this.as_mut().set_call_peer(QString::from(peer.as_str()));
-                this.as_mut()
-                    .set_call_peer_id(QString::from(peer_id.as_str()));
-                this.as_mut().set_call_video_offered(video);
-                this.as_mut().set_call_meeting(false);
-                this.as_mut().set_call_scheduled(false);
-                this.as_mut().set_call_meet_now(false);
-                this.as_mut().set_call_adhoc_meeting(false);
-                this.as_mut().set_call_group(false);
-                this.as_mut().set_call_state(QString::from("ringing"));
+                calling::set_call_peer(QString::from(peer.as_str()));
+                calling::set_call_peer_id(QString::from(peer_id.as_str()));
+                calling::set_call_video_offered(video);
+                calling::set_call_meeting(false);
+                calling::set_call_scheduled(false);
+                calling::set_call_meet_now(false);
+                calling::set_call_adhoc_meeting(false);
+                calling::set_call_group(false);
+                calling::set_call_state(QString::from("ringing"));
             });
         }
         // Teams web's calls only say they're video calls in the full
@@ -13363,7 +12930,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                 drop(slot);
                 tracing::info!(video, "incoming call probed");
                 if video {
-                    let _ = qt.queue(move |mut this| this.as_mut().set_call_video_offered(true));
+                    let _ = qt.queue(move |mut this| calling::set_call_video_offered(true));
                 }
             });
         }
@@ -13429,8 +12996,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                     if call_generation() != generation {
                         return;
                     }
-                    this.as_mut().set_call_held_by_peer(held);
-                    if moved && this.rust().call_meeting {
+                    calling::set_call_held_by_peer(held);
+                    if moved && calling::call_meeting() {
                         this.as_mut().apply_roster(Vec::new());
                     }
                 });
@@ -13459,11 +13026,10 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
         drop(slot);
         // Teams keeps the call window on "Call is parked" with the code.
         let _ = qt.queue(move |mut this| {
-            this.as_mut()
-                .set_call_park_code(QString::from(code.as_str()));
+            calling::set_call_park_code(QString::from(code.as_str()));
             this.as_mut()
                 .set_status_text(QString::from(tr("Call is parked")));
-            this.as_mut().set_call_state(QString::from("parked"));
+            calling::set_call_state(QString::from("parked"));
         });
         return;
     }
@@ -13533,7 +13099,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
         tracing::info!(held, "call retargeted");
         // Only a music bot says "held"; the roster tells when it ends.
         if held {
-            let _ = qt.queue(move |mut this| this.as_mut().set_call_held_by_peer(true));
+            let _ = qt.queue(move |mut this| calling::set_call_held_by_peer(true));
         }
         return;
     }
@@ -13566,9 +13132,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                     if let Some(link) = outgoing::MeetingLink::parse(&url.to_string()) {
                         this.as_mut().reset_meeting_view(&link, &url, &title);
                     }
-                    this.as_mut().set_call_breakout_json(QString::default());
-                    this.as_mut()
-                        .set_call_breakout_room_json(QString::default());
+                    calling::set_call_breakout_json(QString::default());
+                    calling::set_call_breakout_room_json(QString::default());
                 });
                 seed_roster(qt, &call);
                 call_slot().lock().await.outgoing = Some(call);
@@ -13630,8 +13195,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
         // retry screen saying so.
         if let Some(r) = teams_cli::calling::incoming::end_reason(json) {
             tracing::info!(reason = r.key(), "call ended for a reason");
-            let _ =
-                qt.queue(move |mut this| this.as_mut().set_call_end_reason(QString::from(r.key())));
+            let _ = qt.queue(move |mut this| calling::set_call_end_reason(QString::from(r.key())));
         }
         let was_ringing = slot.ringing.take().is_some();
         // The other side ended it: drop media without signalling an end.
@@ -13656,10 +13220,10 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
             publish_consult(qt, &slot);
             drop(slot);
             let _ = qt.queue(move |mut this| {
-                this.as_mut().set_call_held(false);
+                calling::set_call_held(false);
                 if let Some((n, m)) = name {
-                    this.as_mut().set_call_peer(QString::from(n.as_str()));
-                    this.as_mut().set_call_peer_id(QString::from(m.as_str()));
+                    calling::set_call_peer(QString::from(n.as_str()));
+                    calling::set_call_peer_id(QString::from(m.as_str()));
                 }
             });
             return;
@@ -13771,10 +13335,7 @@ async fn load_controls(
             json!({ "options": [], "error": short_error(&e) }).to_string()
         }
     };
-    let _ = qt.queue(move |mut this| {
-        this.as_mut()
-            .set_call_controls_json(QString::from(json.as_str()))
-    });
+    let _ = qt.queue(move |mut this| calling::set_call_controls_json(QString::from(json.as_str())));
 }
 
 /// The names Meeting options' people pickers show ({mri: name}: the
@@ -13998,22 +13559,22 @@ async fn own_server_mute(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str)
     }
     drop(slot);
     let _ = qt.queue(move |mut this| {
-        if this.rust().call_muted_by_meeting != server_muted {
-            this.as_mut().set_call_muted_by_meeting(server_muted);
+        if calling::call_muted_by_meeting() != server_muted {
+            calling::set_call_muted_by_meeting(server_muted);
         }
         // Teams alerts only when it mutes you while you're unmuted.
-        if server_muted && !this.rust().call_muted && this.rust().call_has_audio {
-            let n = this.rust().call_muted_remotely + 1;
-            this.as_mut().set_call_muted_remotely(n);
+        if server_muted && !calling::call_muted() && calling::call_has_audio() {
+            let n = calling::call_muted_remotely() + 1;
+            calling::set_call_muted_remotely(n);
         }
         let turn = meeting_mute_turn(
             server_muted,
-            this.rust().call_muted,
+            calling::call_muted(),
             this.rust().unmute_pending,
-            this.rust().call_recording_consent_required,
+            calling::call_recording_consent_required(),
         );
         if turn == MeetingMuteTurn::Mute {
-            this.as_mut().set_call_muted(true);
+            calling::set_call_muted(true);
             runtime().spawn(async {
                 if let Some(call) = call_slot().lock().await.outgoing.as_ref() {
                     call.set_muted(true);
@@ -14023,7 +13584,7 @@ async fn own_server_mute(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str)
             this.as_mut().rust_mut().unmute_pending = false;
         } else if turn == MeetingMuteTurn::Unmute {
             this.as_mut().rust_mut().unmute_pending = false;
-            this.as_mut().set_call_muted(false);
+            calling::set_call_muted(false);
             // Then our own endpoint state says unmuted too.
             runtime().spawn(async {
                 let published = outgoing_request(|call| {

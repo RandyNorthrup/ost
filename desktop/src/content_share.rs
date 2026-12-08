@@ -74,9 +74,8 @@ impl qobject::Backend {
             "takenBy": c.taken_by,
         })
         .to_string();
-        if self.rust().call_content_json.to_string() != json {
-            self.as_mut()
-                .set_call_content_json(QString::from(json.as_str()));
+        if calling::call_content_json().to_string() != json {
+            calling::set_call_content_json(QString::from(json.as_str()));
         }
     }
 
@@ -95,7 +94,7 @@ impl qobject::Backend {
         self.as_mut().rust_mut().content.error.clear();
         let stops = self.rust().content.stops;
         self.as_mut().show_content();
-        let title = self.rust().call_peer.to_string();
+        let title = calling::call_peer().to_string();
         let me_oid = teams_cli::identity::mri_id(&self.rust().user_mri.to_string()).to_string();
         let qt = self.qt_thread();
         let generation = call_generation();

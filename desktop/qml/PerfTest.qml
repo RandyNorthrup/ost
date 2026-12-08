@@ -158,6 +158,7 @@ Item {
 
     // ---- Helpers ----
     readonly property var be: refs ? refs.kBackend : null
+    readonly property var callBe: refs ? refs.kCallBackend : null
     readonly property var chatBe: refs ? refs.kChatBackend : null
     readonly property var files: refs ? refs.kFilesBackend : null
     readonly property var cal: refs ? refs.kCalendarBackend : null
@@ -763,12 +764,12 @@ Item {
     }
 
     function endCall(done) {
-        if (be.callState !== "" && be.callState !== "ended") be.hangUp()
-        waitFor(() => be.callState === "" || be.callState === "ended", 30000, () => later(3000, () => {
+        if (callBe.callState !== "" && callBe.callState !== "ended") be.hangUp()
+        waitFor(() => callBe.callState === "" || callBe.callState === "ended", 30000, () => later(3000, () => {
             // The test call's report stays up until it's closed, and the
             // call isn't over until then (a join would be refused): close
             // it as its Close button does.
-            if (be.callState === "ended" && be.callTest) { be.callTest = false; be.callState = "" }
+            if (callBe.callState === "ended" && callBe.callTest) { callBe.callTest = false; callBe.callState = "" }
             done()
         }))
     }
@@ -782,8 +783,8 @@ Item {
             win.needPreJoin().cameraOn = false
             const start = Date.now()
             win.needPreJoin().joinNow()
-            timed(start, () => be.callState === "connected", 60000, (ms, ok) => {
-                log("join_meeting", ok ? ms : "timeout", "state", be.callState)
+            timed(start, () => callBe.callState === "connected", 60000, (ms, ok) => {
+                log("join_meeting", ok ? ms : "timeout", "state", callBe.callState)
                 later(5000, () => endCall(done))
             })
         })
@@ -792,7 +793,7 @@ Item {
     function step_call(done) {
         const start = Date.now()
         be.makeTestCall()
-        timed(start, () => be.callState === "connected", 60000, (ms, ok) => {
+        timed(start, () => callBe.callState === "connected", 60000, (ms, ok) => {
             log("call_connect", ok ? ms : "timeout")
             // (The call window is made on first use, TASK-0505: it shows.)
             log("call_window", refs.kCallWindow ? (refs.kCallWindow.visible ? "shown" : "hidden") : "none")

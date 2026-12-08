@@ -2388,7 +2388,7 @@ Item {
     Shortcut {
         sequence: "Alt+A"
         // In a call Alt+A is mute (Main), as in Teams.
-        enabled: root.copilotAllowed && input.activeFocus && backend.callState !== "connected"
+        enabled: root.copilotAllowed && input.activeFocus && callBackend.callState !== "connected"
         onActivated: root.openCopilot(null)
     }
     readonly property var endModel: root.editing

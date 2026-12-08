@@ -105,10 +105,10 @@ impl qobject::Backend {
             calls.answered.clone(),
             calls.held_main.clone(),
         );
-        let own_thread = if self.rust().call_state.is_empty() {
+        let own_thread = if calling::call_state().is_empty() {
             String::new()
         } else {
-            self.rust().call_thread_id.to_string()
+            calling::call_thread_id().to_string()
         };
         let ids = [placed, answered, held]
             .into_iter()
@@ -133,9 +133,8 @@ impl qobject::Backend {
         )
         .and_then(|c| serde_json::to_string(c).ok())
         .unwrap_or_default();
-        if self.rust().other_device_call_json.to_string() != json {
-            self.as_mut()
-                .set_other_device_call_json(QString::from(json.as_str()));
+        if calling::other_device_call_json().to_string() != json {
+            calling::set_other_device_call_json(QString::from(json.as_str()));
         }
     }
 }

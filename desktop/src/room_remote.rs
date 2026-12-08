@@ -120,8 +120,8 @@ fn keep_meeting_sessions(
 async fn room_call() -> Option<(String, String)> {
     on_qt(|this| {
         (
-            this.call_state().to_string(),
-            this.call_thread_id().to_string(),
+            calling::call_state().to_string(),
+            calling::call_thread_id().to_string(),
         )
     })
     .await
@@ -275,14 +275,14 @@ fn room_layouts(sharing: bool, current: &str) -> (Vec<String>, &'static str) {
 async fn room_now() -> Option<(RoomState, Capabilities, String)> {
     let captions = crate::backend::call_has_captions().await;
     on_qt(move |this| {
-        let sharing = *this.room_remote_content();
-        let current = this.room_remote_layout().to_string();
+        let sharing = calling::room_remote_content();
+        let current = calling::room_remote_layout().to_string();
         let video_allowed = crate::room_host::settings().video_allowed;
         let (layouts, shown) = room_layouts(sharing, &current);
         let state = RoomState {
-            muted: *this.call_muted() || !*this.call_has_audio(),
-            camera: *this.call_camera_on(),
-            captions: *this.call_captions_on(),
+            muted: calling::call_muted() || !calling::call_has_audio(),
+            camera: calling::call_camera_on(),
+            captions: calling::call_captions_on(),
             layout: shown.to_string(),
         };
         let caps = Capabilities {
@@ -291,7 +291,7 @@ async fn room_now() -> Option<(RoomState, Capabilities, String)> {
             captions,
             layouts,
         };
-        (state, caps, this.call_state().to_string())
+        (state, caps, calling::call_state().to_string())
     })
     .await
 }
@@ -828,10 +828,8 @@ fn publish(view: &str, error: Option<u8>) {
         .to_string()
     };
     if let Some(qt) = QT.get() {
-        let _ = qt.queue(move |mut this| {
-            this.as_mut()
-                .set_room_remote_json(QString::from(json.as_str()))
-        });
+        let _ =
+            qt.queue(move |mut this| calling::set_room_remote_json(QString::from(json.as_str())));
     }
 }
 

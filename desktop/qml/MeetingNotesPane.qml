@@ -25,7 +25,7 @@ Rectangle {
     property string title: ""
     property bool create: false
     property var events: []
-    readonly property string sharedUrl: backend.callNotesUrl
+    readonly property string sharedUrl: callBackend.callNotesUrl
     property int seq: 0
     function note(e) { events = events.concat([e]); console.info("MEETINGNOTES", e) }
     function open() { if (state_ === "" || state_ === "error") resolve(false) }

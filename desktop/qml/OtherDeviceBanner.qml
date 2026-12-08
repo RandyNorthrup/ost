@@ -6,7 +6,7 @@ import QtQuick.Controls.Basic
 // another device. Want to join on this one?" with Join call and Close, in
 // every window (the main window under its title bar, each pop-out and the
 // pre-join and meeting windows under their title row), one call at a time
-// (backend.otherDeviceCallJson; Close shows the next).
+// (callBackend.otherDeviceCallJson; Close shows the next).
 // Teams' MessageBar (intent Live), measured in the Calls pop-out: 36 tall,
 // full width, colorBrandBackground2 (#E8EBFA) with a 0.67
 // colorBrandStroke2 (#C5CBFA) line above and below; the PhoneDesktopAdd
@@ -22,10 +22,10 @@ import QtQuick.Controls.Basic
 Rectangle {
     id: root
     /// The call (api::active_calls::UserCall), or null.
-    readonly property var call: { try { return backend.otherDeviceCallJson ? JSON.parse(backend.otherDeviceCallJson) : null } catch (e) { return null } }
+    readonly property var call: { try { return callBackend.otherDeviceCallJson ? JSON.parse(callBackend.otherDeviceCallJson) : null } catch (e) { return null } }
     /// (Gone the moment this device is in that call.)
     readonly property bool shown: !!call && backend.hasCredentials
-        && !(backend.callState !== "" && !!call.thread && backend.callThreadId === call.thread)
+        && !(callBackend.callState !== "" && !!call.thread && callBackend.callThreadId === call.thread)
     /// The call's chat, from the chat list (null when it isn't there).
     readonly property var chat: {
         if (!shown) return null

@@ -182,7 +182,7 @@ Window {
                 x: parent.width - width; y: parent.height
                 minRowWidth: 278
                 items: [
-                    { key: "meet", label: qsTr("Meet now"), icon: "video-20", enabled: backend.callState === "" },
+                    { key: "meet", label: qsTr("Meet now"), icon: "video-20", enabled: callBackend.callState === "" },
                     { key: "schedule", label: qsTr("Schedule meeting"), icon: "calendar-add-20" },
                     { key: "view", label: qsTr("View meetings"), icon: "calendar-ltr-20" }
                 ]

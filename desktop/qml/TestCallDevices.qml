@@ -95,13 +95,13 @@ Rectangle {
     }
     SettingsParts.RadioRow {
         x: 22.7; y: 294.3; width: 308.1
-        readonly property var vi: backend.voiceIsolationJson ? JSON.parse(backend.voiceIsolationJson) : ({})
+        readonly property var vi: callBackend.voiceIsolationJson ? JSON.parse(callBackend.voiceIsolationJson) : ({})
         label: qsTr("Background noise only"); checked: !(vi.profile === true && vi.mode === "Pns"); usable: pane.noise
         onPicked: { settingsBackend.setSetting("noiseSuppressionMode", "Auto"); backend.applyVoiceIsolation() }
     }
     SettingsParts.RadioRow {
         x: 22.7; y: 326.3; width: 308.1
-        readonly property var vi: backend.voiceIsolationJson ? JSON.parse(backend.voiceIsolationJson) : ({})
+        readonly property var vi: callBackend.voiceIsolationJson ? JSON.parse(callBackend.voiceIsolationJson) : ({})
         label: qsTr("Voice isolation"); checked: vi.profile === true && vi.mode === "Pns"; usable: pane.noise && vi.profile === true
         onPicked: { settingsBackend.setSetting("noiseSuppressionMode", "Pns"); backend.applyVoiceIsolation() }
     }
