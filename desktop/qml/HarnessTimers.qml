@@ -12594,7 +12594,7 @@ QtObject {
             else if (step === 5) { console.warn("TOASTCHECK done, failures:", fails); Qt.quit() }
             step++
         }
-    }
+    },
 
     // --recaps-test: Meeting Recaps (Events' View audio recaps): Home and
     // Audio recaps (RECAPS lines, recaps-{home,audio}.png).
