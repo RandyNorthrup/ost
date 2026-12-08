@@ -548,6 +548,10 @@ pub(crate) fn set_call_peer_id(v: QString) {
 pub(crate) fn set_call_video_offered(v: bool) {
     CALL.with(|o| o.set_call_video_offered(v));
 }
+pub(crate) fn call_can_video() -> bool {
+    CALL.with(|o| o.call_can_video().clone())
+        .unwrap_or_default()
+}
 pub(crate) fn set_call_can_video(v: bool) {
     CALL.with(|o| o.set_call_can_video(v));
 }
@@ -807,6 +811,10 @@ pub(crate) fn set_call_interpreter_json(v: QString) {
 pub(crate) fn set_call_event_json(v: QString) {
     CALL.with(|o| o.set_call_event_json(v));
 }
+pub(crate) fn call_stream_json() -> QString {
+    CALL.with(|o| o.call_stream_json().clone())
+        .unwrap_or_default()
+}
 pub(crate) fn set_call_stream_json(v: QString) {
     CALL.with(|o| o.set_call_stream_json(v));
 }
@@ -997,8 +1005,15 @@ pub(crate) fn set_call_can_park(v: bool) {
 pub(crate) fn set_call_consult_json(v: QString) {
     CALL.with(|o| o.set_call_consult_json(v));
 }
+pub(crate) fn call_can_dtmf() -> bool {
+    CALL.with(|o| o.call_can_dtmf().clone()).unwrap_or_default()
+}
 pub(crate) fn set_call_can_dtmf(v: bool) {
     CALL.with(|o| o.set_call_can_dtmf(v));
+}
+pub(crate) fn call_can_share() -> bool {
+    CALL.with(|o| o.call_can_share().clone())
+        .unwrap_or_default()
 }
 pub(crate) fn set_call_can_share(v: bool) {
     CALL.with(|o| o.set_call_can_share(v));
@@ -1021,6 +1036,10 @@ pub(crate) fn set_call_options_url(v: QString) {
 }
 pub(crate) fn set_call_chat_url(v: QString) {
     CALL.with(|o| o.set_call_chat_url(v));
+}
+pub(crate) fn call_invite_url() -> QString {
+    CALL.with(|o| o.call_invite_url().clone())
+        .unwrap_or_default()
 }
 pub(crate) fn set_call_invite_url(v: QString) {
     CALL.with(|o| o.set_call_invite_url(v));

@@ -62,7 +62,7 @@ fn content_of<'a>(
 }
 
 impl qobject::Backend {
-    pub(crate) fn show_content(mut self: Pin<&mut Self>) {
+    pub(crate) fn show_content(self: Pin<&mut Self>) {
         let c = &self.rust().content;
         let json = serde_json::json!({
             "mine": c.mine,
