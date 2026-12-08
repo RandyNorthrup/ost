@@ -118,7 +118,7 @@ fn keep_meeting_sessions(
 
 /// The room's call: its state and its meeting's chat.
 async fn room_call() -> Option<(String, String)> {
-    on_qt(|this| {
+    on_qt(|_| {
         (
             crate::backend::calling::call_state().to_string(),
             crate::backend::calling::call_thread_id().to_string(),
@@ -274,7 +274,7 @@ fn room_layouts(sharing: bool, current: &str) -> (Vec<String>, &'static str) {
 /// The room's controls as a remote sees them.
 async fn room_now() -> Option<(RoomState, Capabilities, String)> {
     let captions = crate::backend::call_has_captions().await;
-    on_qt(move |this| {
+    on_qt(move |_| {
         let sharing = crate::backend::calling::room_remote_content();
         let current = crate::backend::calling::room_remote_layout().to_string();
         let video_allowed = crate::room_host::settings().video_allowed;
@@ -833,7 +833,7 @@ fn publish(view: &str, error: Option<u8>) {
         .to_string()
     };
     if let Some(qt) = QT.get() {
-        let _ = qt.queue(move |mut this| {
+        let _ = qt.queue(move |_| {
             crate::backend::calling::set_room_remote_json(QString::from(json.as_str()))
         });
     }

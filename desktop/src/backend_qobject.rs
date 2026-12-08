@@ -5467,7 +5467,7 @@ impl qobject::Backend {
                 .and_then(|v| v.as_bool())
                 == Some(true);
             let json = all.to_string();
-            let _ = qt.queue(move |_| {
+            let _ = qt.queue(move |this| {
                 calling::set_call_accessibility_json(QString::from(json.as_str()));
                 if start_captions && auto {
                     tracing::info!("captions: always on");
@@ -7730,7 +7730,7 @@ impl qobject::Backend {
 
     /// callLobbyJson from the people waiting, for those Teams shows the
     /// lobby to (not an attendee, not anonymous; your role from the roster).
-    pub(super) fn publish_lobby(mut self: Pin<&mut Self>) {
+    pub(super) fn publish_lobby(self: Pin<&mut Self>) {
         let me = self.rust().user_mri.to_string().to_ascii_lowercase();
         let role = self
             .rust()
@@ -7791,7 +7791,7 @@ impl qobject::Backend {
             let frame = camera
                 .and_then(|c| frames.get(&c).cloned())
                 .unwrap_or_default();
-            let _ = qt.queue(move |mut this| {
+            let _ = qt.queue(move |_| {
                 if calling::call_remote_frame().to_string() != frame {
                     tracing::info!(%frame, "1:1 camera frame");
                     calling::set_call_remote_frame(QString::from(frame.as_str()));
@@ -9526,7 +9526,7 @@ impl qobject::Backend {
                             == Some("lobby")
                         {
                             tracing::info!("lobby chat thread from a chat push");
-                            let _ = qt.queue(move |mut this| {
+                            let _ = qt.queue(move |_| {
                                 if calling::call_lobby_thread().is_empty() {
                                     calling::set_call_lobby_thread(QString::from(id.as_str()));
                                 }
@@ -10945,7 +10945,7 @@ impl qobject::Backend {
         });
     }
 
-    pub(super) fn load_call_chat_members(mut self: Pin<&mut Self>) {
+    pub(super) fn load_call_chat_members(self: Pin<&mut Self>) {
         let thread = calling::call_thread_id().to_string();
         calling::set_call_chat_members_json(QString::from("[]"));
         if thread.is_empty() {
@@ -10954,7 +10954,7 @@ impl qobject::Backend {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = members_with_presence(&thread).await;
-            let _ = qt.queue(move |mut this| {
+            let _ = qt.queue(move |_| {
                 if calling::call_thread_id().to_string() != thread {
                     return;
                 }
@@ -13548,7 +13548,7 @@ impl qobject::Backend {
                 && let Ok(settings) = api::preferences::personal_settings(&c).await
             {
                 let video = api::preferences::header_call_is_video(&settings);
-                let _ = qt.queue(move |mut this| calling::set_header_call_video(video));
+                let _ = qt.queue(move |_| calling::set_header_call_video(video));
             }
             if let Ok(c) = TeamsClient::new().await
                 && let Ok(bottom) = api::channels::new_posts_at_bottom(&c).await
@@ -18318,7 +18318,7 @@ impl qobject::Backend {
     /// chosen with a profile gets its model ready first (downloaded on
     /// first need, as Teams downloads its own); meanwhile calls get
     /// standard noise suppression.
-    pub fn apply_voice_isolation(mut self: Pin<&mut Self>) {
+    pub fn apply_voice_isolation(self: Pin<&mut Self>) {
         use teams_cli::calling::voice_isolation as vi;
         let has = vi::has_profile();
         let noise = settings::setting("noiseSuppression") != "off";
