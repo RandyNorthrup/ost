@@ -3436,6 +3436,7 @@ mod calendar;
 mod calendar_logic;
 #[path = "backend_chat.rs"]
 mod chat;
+use chat::CHAT;
 #[path = "backend_files.rs"]
 mod files;
 #[path = "backend_files_logic.rs"]
@@ -3871,7 +3872,6 @@ pub struct BackendRust {
     message_readers_json: QString,
     toast_json: QString,
     message_action_usage_json: QString,
-    reminders_set_at: HashMap<String, i64>,
     pinned_json: QString,
     report_result: QString,
     quick_reactions_json: QString,
