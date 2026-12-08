@@ -3466,7 +3466,7 @@ Rectangle {
                     icon: "test-call-20"
                     label: qsTr("Make a test call")
                     enabled: callBackend.callState === "" || callBackend.callState === "ended"
-                    onClicked: backend.makeTestCall()
+                    onClicked: callBackend.makeTestCall()
                 }
                 SettingsParts.Gap { size: 30 }
                 Rectangle { x: -44.3; width: devices.width - 25.4; height: 0.67; color: theme.pick("#F0F0F0", "#3D3D3D", "#000000") }
@@ -3486,7 +3486,7 @@ Rectangle {
                 Item {
                     id: hidRow
                     property var status: ({})
-                    function refresh() { try { status = JSON.parse(backend.headsetStatus()) } catch (e) { status = {} } }
+                    function refresh() { try { status = JSON.parse(callBackend.headsetStatus()) } catch (e) { status = {} } }
                     Component.onCompleted: refresh()
                     Timer { running: devices.visible; interval: 1000; repeat: true; onTriggered: hidRow.refresh() }
                     readonly property bool hasControl: !!status.has_control
@@ -3506,7 +3506,7 @@ Rectangle {
                         border.color: !usable ? theme.pick("#E0E0E0", "#424242", "#3FF23F") : theme.pick("#D1D1D1", "#5C5C5C", "#FFFFFF"); border.width: 0.67
                         Text { id: transferText; anchors.centerIn: parent; text: qsTr("Transfer controls to this app"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: transferBtn.usable ? theme.onFill(transferBtn, theme.text) : theme.disabled }
                         HoverHandler { id: tbHover; cursorShape: transferBtn.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                        TapHandler { id: tbh; enabled: transferBtn.usable; onTapped: { backend.headsetTakeControl(); hidRow.refresh() } }
+                        TapHandler { id: tbh; enabled: transferBtn.usable; onTapped: { callBackend.headsetTakeControl(); hidRow.refresh() } }
                         ArrowTip { visible: tbHover.hovered && !transferBtn.usable; tipText: qsTr("This app already responds to buttons on your audio device.") }
                         Accessible.role: Accessible.Button
                         Accessible.name: transferBtn.usable ? qsTr("Transfer controls to this app") : qsTr("This app already responds to buttons on your audio device.")
@@ -3914,9 +3914,9 @@ Rectangle {
                 width: parent.width
                 spacing: 15
                 property var devices: []
-                function reload() { try { btDevices.devices = JSON.parse(backend.betterTogetherDevices()) } catch (e) { btDevices.devices = [] } }
+                function reload() { try { btDevices.devices = JSON.parse(callBackend.betterTogetherDevices()) } catch (e) { btDevices.devices = [] } }
                 onVisibleChanged: if (visible) reload()
-                Connections { target: backend; function onBetterTogetherChanged() { btDevices.reload() } }
+                Connections { target: callBackend; function onBetterTogetherChanged() { btDevices.reload() } }
                 Text {
                     width: parent.width; height: 20
                     text: qsTr("Select a device to connect")
@@ -3962,7 +3962,7 @@ Rectangle {
                             }
                             SettingsParts.Button {
                                 label: qsTr("Disconnect")
-                                onClicked: backend.betterTogetherUnpair(btRow.modelData.endPointId)
+                                onClicked: callBackend.betterTogetherUnpair(btRow.modelData.endPointId)
                             }
                         }
                         Accessible.role: Accessible.Grouping
@@ -4419,7 +4419,7 @@ Rectangle {
                 SettingsParts.ButtonRow {
                     label: qsTr("Record a custom greeting")
                     buttonText: qsTr("Record a greeting")
-                    onClicked: backend.recordVoicemailGreeting()
+                    onClicked: callBackend.recordVoicemailGreeting()
                 }
                 SettingsParts.Gap { size: 15.1 }
                 SettingsParts.Divider {}
@@ -5160,7 +5160,7 @@ Rectangle {
                                 text: ciCard.tooLong ? qsTr("Length limit exceeded. %1/%2 characters.").arg(ciCard.length).arg(ciCard.maxLen) : qsTr("%1/%2 characters").arg(ciCard.length).arg(ciCard.maxLen)
                                 font.family: theme.font; font.pixelSize: 12; color: ciCard.tooLong ? theme.danger : theme.textSecondary
                             }
-                            SettingsParts.Button { visible: pa.testCall; icon: "video-person-call-20"; label: qsTr("Make a test call"); onClicked: backend.callPersonalAttendant() }
+                            SettingsParts.Button { visible: pa.testCall; icon: "video-person-call-20"; label: qsTr("Make a test call"); onClicked: callBackend.callPersonalAttendant() }
                             SettingsParts.Button {
                                 primary: true
                                 enabled: !ciCard.unchanged && !ciCard.tooLong && !ciCard.saving
@@ -5824,7 +5824,7 @@ Rectangle {
             anchors.right: parent.right; anchors.rightMargin: 27.3
             icon: "video-person-call-20"
             label: qsTr("Make a test call")
-            onClicked: backend.callPersonalAttendant()
+            onClicked: callBackend.callPersonalAttendant()
         }
     }
     /// Fluent's transparent icon button (32 x 31.3, a 20 px glyph; small:
@@ -5986,7 +5986,7 @@ Rectangle {
     function transferControlsForTest() {
         hidRow.refresh()
         if (!transferBtn.usable) return false
-        backend.headsetTakeControl(); hidRow.refresh()
+        callBackend.headsetTakeControl(); hidRow.refresh()
         return true
     }
     function transferButtonUsableForTest() { hidRow.refresh(); return transferBtn.usable }

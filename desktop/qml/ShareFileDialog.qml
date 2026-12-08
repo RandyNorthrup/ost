@@ -76,11 +76,14 @@ Popup {
         open()
         pickerInput.text = ""; note.text = ""
         pickerInput.forceActiveFocus()
-        backend.shareAction("sf:info", JSON.stringify(item), "{}")
+        filesBackend.shareAction("sf:info", JSON.stringify(item), "{}")
     }
     Connections {
         target: backend
         function onThumbnailReady(url) { if (url === root.objectUrl) root.thumb = backend.fileThumbnail(root.objectUrl) }
+    }
+    Connections {
+        target: filesBackend
         function onShareDone(op, result, error) {
             if (!root.opened || op.indexOf("sf:") !== 0) return
             const v = result ? JSON.parse(result) : null
@@ -129,7 +132,7 @@ Popup {
     function checkAccess() {
         const upns = picked.filter(p => p.kind === "person" && p.upn).map(p => p.upn)
         if (!upns.length) { noAccess = []; return }
-        backend.shareAction("sf:access", JSON.stringify(item), JSON.stringify({ upns: upns }))
+        filesBackend.shareAction("sf:access", JSON.stringify(item), JSON.stringify({ upns: upns }))
     }
     readonly property bool blocked: picked.some(p => p.kind === "person" && p.upn && noAccess.indexOf(p.upn.toLowerCase()) >= 0)
     function org() { return info ? info.tenant : qsTr("your organization") }
@@ -142,16 +145,16 @@ Popup {
     function copyLink() {
         error = ""
         if (scope === 3) { if (info) { backend.copyText(info.direct_url); backend.statusText = qsTr("Link copied") } return }
-        backend.shareAction("sf:copy", JSON.stringify(item), JSON.stringify({ scope: scope, edit: edit, expiration: expiration, password: password }))
+        filesBackend.shareAction("sf:copy", JSON.stringify(item), JSON.stringify({ scope: scope, edit: edit, expiration: expiration, password: password }))
     }
     function share() {
         if (!picked.length || sharing) return
         error = ""; sharing = true
         if (scope === 3) post(info ? info.direct_url : objectUrl, "")
-        else backend.shareAction("sf:link", JSON.stringify(item), JSON.stringify({ scope: scope, edit: edit, expiration: expiration, password: password }))
+        else filesBackend.shareAction("sf:link", JSON.stringify(item), JSON.stringify({ scope: scope, edit: edit, expiration: expiration, password: password }))
     }
     function post(url, shareId) {
-        backend.shareAction("sf:post", JSON.stringify(item), JSON.stringify({
+        filesBackend.shareAction("sf:post", JSON.stringify(item), JSON.stringify({
             targets: picked, note: note.getText(0, note.length), note_html: note.length ? rich.exportHtml() : "",
             file: { name: fileName, object_url: objectUrl, share_url: url, share_id: shareId }
         }))
@@ -249,7 +252,7 @@ Popup {
                 clip: true
                 onTextChanged: {
                     root.query = text
-                    if (text.trim().length) backend.shareAction("sf:recipients", "{}", JSON.stringify({ query: text.trim() }))
+                    if (text.trim().length) filesBackend.shareAction("sf:recipients", "{}", JSON.stringify({ query: text.trim() }))
                     else root.suggestions = []
                 }
                 Keys.onReturnPressed: if (root.suggestions.length) root.pick(root.suggestions[0])

@@ -72,11 +72,11 @@ Window {
         searching = true; searchTimer.restart()
         refresh()
         calendarBackend.calendarAction("castMeetings", "{}")
-        backend.contentRecentLoad()
+        callBackend.contentRecentLoad()
         show(); raise(); requestActivate()
     }
     function refresh() {
-        try { nearby = JSON.parse(backend.nearbyRooms(win.visible)) } catch (e) {}
+        try { nearby = JSON.parse(callBackend.nearbyRooms(win.visible)) } catch (e) {}
         const list = nearby.rooms || []
         // Teams: one room heard is picked by itself; Bluetooth off or the
         // list emptied clears the choice.
@@ -98,7 +98,7 @@ Window {
         step = steps[stepIndex + 1]
     }
     function back() { if (stepIndex > 0) step = steps[stepIndex - 1] }
-    onVisibleChanged: if (!visible) backend.nearbyRooms(false)
+    onVisibleChanged: if (!visible) callBackend.nearbyRooms(false)
     Timer { id: searchTimer; interval: 20000; onTriggered: win.searching = false }
     // The rooms heard (Room audio's Nearby polls the same way).
     Timer { interval: 1000; repeat: true; running: win.visible && win.step === "rooms"; onTriggered: win.refresh() }

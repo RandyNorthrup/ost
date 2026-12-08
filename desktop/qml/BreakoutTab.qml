@@ -47,7 +47,7 @@ Rectangle {
     readonly property var people: state_ && state_.people ? state_.people : []
     readonly property bool busy: !!state_ && !!state_.busy
     readonly property bool hasRooms: rooms.length > 0
-    function act(action, args) { backend.meetingBreakoutAction(thread, organizer, action, JSON.stringify(args || {})) }
+    function act(action, args) { callBackend.meetingBreakoutAction(thread, organizer, action, JSON.stringify(args || {})) }
     onThreadChanged: if (thread && organizer) act("refresh")
     Component.onCompleted: if (thread && organizer) act("refresh")
     function nextRoomName() {

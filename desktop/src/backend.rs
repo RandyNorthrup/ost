@@ -410,8 +410,6 @@ pub mod qobject {
         /// (48:threads), saved messages (48:saved) or mentions (48:mentions):
         /// the chat list's Quick views count them again.
         #[qproperty(i32, quick_views_version)]
-        /// Calls history as JSON (newest first).
-        #[qproperty(QString, calls_json)]
         /// The status message's @ people (note_mention_people): {query,
         /// people: [{mri, name, mail}]}.
         #[qproperty(QString, note_people_json)]
@@ -708,41 +706,6 @@ pub mod qobject {
             area: &QString,
             context: &QString,
         );
-        /// Teams' post-call "How was the call quality?" for the call that
-        /// just ended (`kind`: oneToOne, group, meeting, pstn, interop,
-        /// screenshareFromChat; `video`: it could carry video), as an
-        /// opt-in: {question, categories} when asked (Settings ▸ Privacy's
-        /// call quality survey on and the call sampled as Teams samples
-        /// it), else "". Keeps the call's Call health values for the report.
-        #[qinvokable]
-        fn call_quality_survey(self: Pin<&mut Backend>, kind: &QString, video: bool) -> QString;
-        /// Whether this appearance of your network indicator asks "Was
-        /// this accurate?" (Teams' rule: ECS renderLocalNSIFeedbackForm,
-        /// always outside the general ring, else 1 %), for those who opted
-        /// in to the call quality survey (it opens Report a problem too).
-        #[qinvokable]
-        fn nsi_feedback_prompt(self: &Backend) -> bool;
-        /// Teams' ECS alwaysRenderLocalNetworkStrengthIndicator: your
-        /// network indicator shows for the whole call, not only while the
-        /// connection isn't good.
-        #[qinvokable]
-        fn nsi_always_shown(self: &Backend) -> bool;
-        /// Report a problem's details for the network indicator's "This
-        /// was not accurate" (`state_json`: networkStrength, isVideoOn,
-        /// isIncomingVideoOn, wired, participantsCount), with the call's
-        /// media now; no one's name.
-        #[qinvokable]
-        fn nsi_feedback_details(self: &Backend, state_json: &QString) -> QString;
-        /// Report a problem's details for the survey's "Had issues"
-        /// (`reasons_json`: the ticked item ids): the reasons and the
-        /// call's technical details, no one's name.
-        #[qinvokable]
-        fn call_quality_details(
-            self: &Backend,
-            kind: &QString,
-            duration_s: i32,
-            reasons_json: &QString,
-        ) -> QString;
         /// Paste the clipboard's picture into `dir`; its path, or "".
         #[qinvokable]
         fn paste_clipboard_image(self: &Backend, dir: &QString) -> QString;
@@ -889,11 +852,6 @@ pub mod qobject {
         /// message); the outcome lands in reportResult ("ok" or "error").
         #[qinvokable]
         fn report_message(self: Pin<&mut Backend>, message_id: &QString, comment: &QString);
-        /// Report the meeting we're in as a security concern (More ▸
-        /// Report a concern), naming the chosen participants (a JSON list
-        /// of MRIs); the outcome comes back in report_result.
-        #[qinvokable]
-        fn report_meeting(self: Pin<&mut Backend>, comment: &QString, reported_json: &QString);
         /// Set where you work today ("Office", "Remote", or "" to clear),
         /// as Teams' Set work location.
         #[qinvokable]
@@ -968,10 +926,6 @@ pub mod qobject {
         /// A Teams ECS setting as JSON ("" when ECS doesn't set it).
         #[qinvokable]
         fn ecs_setting(self: &Backend, area: &QString, key: &QString) -> QString;
-        /// The user's Teams ring ("ring3_6", "general"…), as Teams names it
-        /// to the apps it hosts (hostRing, ringId).
-        #[qinvokable]
-        fn client_ring(self: &Backend) -> QString;
         /// Teams' Refresh license and restart (Accounts and orgs): start OST
         /// again, which reads your licence and organisations afresh.
         #[qinvokable]
@@ -993,89 +947,6 @@ pub mod qobject {
         #[qinvokable]
         fn delete_failed_message(self: Pin<&mut Backend>, client_message_id: &QString);
 
-        /// Answer the ringing call, with or without video.
-        #[qinvokable]
-        fn accept_call(self: Pin<&mut Backend>, with_video: bool);
-
-        /// Decline the ringing call.
-        #[qinvokable]
-        fn decline_call(self: Pin<&mut Backend>);
-
-        /// Call waiting (TASK-0502): answer the second call ringing while
-        /// we're in a call or meeting, which goes on hold, as Teams does.
-        #[qinvokable]
-        fn accept_waiting_call(self: Pin<&mut Backend>, with_video: bool);
-
-        /// Call waiting: decline the second call; the call goes on.
-        #[qinvokable]
-        fn decline_waiting_call(self: Pin<&mut Backend>);
-
-        /// Call the other person in the open 1:1 chat.
-        #[qinvokable]
-        fn start_call(self: Pin<&mut Backend>);
-
-        /// Video call the other person in the open 1:1 chat: the call starts
-        /// with the camera on.
-        #[qinvokable]
-        fn start_video_call(self: Pin<&mut Backend>);
-
-        /// Group chats: Teams' Meet now (a huddle; members are nudged).
-        #[qinvokable]
-        fn meet_now(self: Pin<&mut Backend>);
-        /// Settings > Devices > Make a test call: Teams' test call with
-        /// the Echo bot, in the call window; its report shows when it ends.
-        #[qinvokable]
-        fn make_test_call(self: Pin<&mut Backend>);
-        /// Settings > Calls > Voicemail > Record a greeting: Teams' call to
-        /// your own voicemail, where the greeting is recorded.
-        #[qinvokable]
-        fn record_voicemail_greeting(self: Pin<&mut Backend>);
-        #[qinvokable]
-        fn call_personal_attendant(self: Pin<&mut Backend>);
-        /// Channels: Teams' Meet now, a new meeting in the channel with
-        /// this title (from the pre-join's title field).
-        #[qinvokable]
-        fn channel_meet_now(self: Pin<&mut Backend>, channel_id: &QString, title: &QString);
-        /// A channel reply's Meet Now: the meeting goes in this post's
-        /// thread (Teams keys it by the post).
-        #[qinvokable]
-        fn channel_meet_now_in_thread(
-            self: Pin<&mut Backend>,
-            channel_id: &QString,
-            root_id: &QString,
-            title: &QString,
-        );
-
-        /// Group chats: join the chat's ongoing call (Teams' Join).
-        #[qinvokable]
-        fn join_group_call(self: Pin<&mut Backend>);
-        /// Watch the open chat's call without joining (its live roster), or
-        /// stop (empty thread).
-        #[qinvokable]
-        fn watch_chat_call(
-            self: Pin<&mut Backend>,
-            thread_id: &QString,
-            conversation_url: &QString,
-            call_id: &QString,
-        );
-
-        /// Join the Teams meeting with this join link; `title` is shown in
-        /// the call window.
-        #[qinvokable]
-        fn join_meeting(self: Pin<&mut Backend>, join_url: &QString, title: &QString);
-        /// Teams' Controls menu: read the meeting's options (lobby,
-        /// presenters, chat, attendee restrictions) into
-        /// call_controls_json.
-        #[qinvokable]
-        fn load_meeting_controls(self: Pin<&mut Backend>);
-        /// Save one meeting option (Teams' Controls items and Meeting
-        /// options' Apply), then read the options again.
-        #[qinvokable]
-        fn set_meeting_option(self: Pin<&mut Backend>, name: &QString, value_json: &QString);
-        /// Teams' Meeting options Apply: save several options
-        /// ({name: value}) at once.
-        #[qinvokable]
-        fn set_meeting_options(self: Pin<&mut Backend>, changes_json: &QString);
         /// Resolve these MRIs' names (a JSON list) into people_names_json.
         #[qinvokable]
         fn resolve_names(self: Pin<&mut Backend>, mris_json: &QString);
@@ -1100,134 +971,18 @@ pub mod qobject {
         fn set_ddv_enabled(self: Pin<&mut Backend>, on: bool);
         #[qinvokable]
         fn connect_ddv(self: Pin<&mut Backend>, connection: &QString);
-        /// Teams' Rejoin on its retry screen: join the meeting last joined
-        /// again.
-        #[qinvokable]
-        fn rejoin_meeting(self: Pin<&mut Backend>);
 
-        /// End the current call.
-        #[qinvokable]
-        fn hang_up(self: Pin<&mut Backend>);
-        /// Teams' "Leave on all my devices".
-        #[qinvokable]
-        fn leave_on_all_devices(self: Pin<&mut Backend>);
         /// Teams' "Transfer to this device", once the call is connected:
         /// our other devices leave the call (removeParticipant, scope "all"
         /// with this endpoint); this one stays.
         #[qinvokable]
         fn remove_my_other_devices(self: Pin<&mut Backend>);
-        /// A meeting participant's ··· menu: "mute", "spotlight",
-        /// "unspotlight", "attendee", "presenter" or "remove".
-        #[qinvokable]
-        fn participant_action(
-            self: Pin<&mut Backend>,
-            action: &QString,
-            id: &QString,
-            name: &QString,
-            state_id: &QString,
-        );
-        /// End the meeting for everyone (organizers; Teams' End meeting).
-        #[qinvokable]
-        fn end_meeting(self: Pin<&mut Backend>);
-        /// Mute everyone else in the meeting (Teams' Mute all).
-        #[qinvokable]
-        fn mute_all(self: Pin<&mut Backend>);
-        /// The People pane's More actions: "lock", "unlock", "lowerHands"
-        /// or "stopSpotlights".
-        #[qinvokable]
-        fn meeting_action(self: Pin<&mut Backend>, action: &QString);
-        /// Send live ("On with preview"): the preview's sources, a JSON
-        /// array of {id, participantId, endpointId, modality}, become what
-        /// attendees see (Teams' setMeetingLayout). The live layout comes
-        /// back in call_event_json's `layout`; `failed` is "sendLive" when
-        /// it didn't work.
-        #[qinvokable]
-        fn send_live(self: Pin<&mut Backend>, sources: &QString);
-        /// Disable or allow mic and camera for attendees: the restriction
-        /// bits to set (mic 1, camera 2).
-        #[qinvokable]
-        fn set_attendee_restrictions(self: Pin<&mut Backend>, bits: i32);
-        /// Start the town hall or webinar for attendees (`live`), or end it
-        /// for them (Teams' green room Start meeting / End event).
-        #[qinvokable]
-        fn set_event_live(self: Pin<&mut Backend>, live: bool);
-        /// Save the attendance list to Downloads (Teams' Download
-        /// attendance list).
-        #[qinvokable]
-        fn download_attendance_list(self: Pin<&mut Backend>);
-        /// Teams' lobby chat: get (or create) the meeting's lobby chat
-        /// thread into call_lobby_thread.
-        #[qinvokable]
-        fn open_lobby_chat(self: Pin<&mut Backend>);
-        /// Breakout rooms: leave this meeting quietly and join another (a
-        /// room, or the main meeting again).
-        #[qinvokable]
-        fn move_meeting(self: Pin<&mut Backend>, join_url: &QString, title: &QString);
-        /// The meeting last joined: {url, title}.
-        #[qinvokable]
-        fn current_meeting(self: Pin<&mut Backend>) -> QString;
-        /// Teams' Join on a breakout room's menu: put the main meeting on
-        /// hold and join the room.
-        #[qinvokable]
-        fn join_room_holding_main(self: Pin<&mut Backend>, join_url: &QString, title: &QString);
-        /// Leave the breakout room joined over a held main meeting: back to
-        /// the main meeting (`resume`, Teams' Leave room and Resume) or out
-        /// of both (Leave meeting).
-        #[qinvokable]
-        fn leave_room(self: Pin<&mut Backend>, resume: bool);
-        /// Leave the held main meeting, staying in the room (Teams' Leave
-        /// in the held meeting's window).
-        #[qinvokable]
-        fn leave_held_meeting(self: Pin<&mut Backend>);
-        /// Manage the meeting's breakout rooms as Teams' organizers do:
-        /// "refresh"; "create" {rooms: [{name, participants}], settings};
-        /// "assign" {rooms: [{thread, name, participants}], total};
-        /// "open" / "close" {threads (all when empty), total}; "settings"
-        /// {allow_select, room_duration, allow_return, auto_move}; "add"
-        /// {name}; "rename" {thread, name}; "delete" {thread};
-        /// "delete_all"; "announce" {message}. The rooms come back in
-        /// call_breakout_rooms_json; breakout_action_done says how it went.
-        #[qinvokable]
-        fn breakout_action(self: Pin<&mut Backend>, action: &QString, args_json: &QString);
-        /// A meeting chat's Breakout Rooms tab (before the meeting): the
-        /// same actions on meeting `thread` (organized by `organizer`, an
-        /// object id), sent as Teams' tab sends them (no newVersion). The
-        /// rooms come back in meeting_breakout_json.
-        /// Interpreter (Teams' More ▸ Language and speech ▸ Interpreter):
-        /// "turnOn" {language, voice, balance} (turns it on for the
-        /// meeting when it isn't, then joins that language's group),
-        /// "save" {language, voice, balance}, "offForMe", "offForAll".
-        #[qinvokable]
-        fn interpreter_action(self: Pin<&mut Backend>, action: &QString, args_json: &QString);
-        #[qinvokable]
-        fn meeting_breakout_action(
-            self: Pin<&mut Backend>,
-            thread: &QString,
-            organizer: &QString,
-            action: &QString,
-            args_json: &QString,
-        );
         /// A chat's Notes, as opening Teams' Notes tab: makes them when the
         /// chat has none (`create`), or again after they were deleted
         /// (`recreate`); without `create` only reads them (to follow a file
         /// being made). The answer comes in chat_notes_json.
         #[qinvokable]
         fn chat_notes_load(self: Pin<&mut Backend>, chat: &QString, create: bool, recreate: bool);
-        /// OneDrive's share dialog (docs/spec/onedrive-share.md) for a file
-        /// ({site, list, item}): "info"; "people" {query}; "send" {people,
-        /// edit, message}; "link" {scope, edit, expiration, password} (its
-        /// address); "role" {login, role}; "unlink" {kind, share_id};
-        /// "stop" (Stop sharing); for Teams' "Share this file": "recipients"
-        /// {query}, "access" {upns}, "post" {targets, note, file: {name,
-        /// object_url, share_url, share_id}}. The
-        /// answer comes back in share_done.
-        #[qinvokable]
-        fn share_action(
-            self: Pin<&mut Backend>,
-            op: &QString,
-            item_json: &QString,
-            args_json: &QString,
-        );
 
         /// A bot card's action as Teams sends it (api::bot_invoke): the
         /// message ({thread_id, server_message_id, client_message_id,
@@ -1264,16 +1019,6 @@ pub mod qobject {
         /// copy, `file://…`) saved in the download folder under `name`.
         #[qinvokable]
         fn image_download(self: Pin<&mut Backend>, local_path: &QString, name: &QString);
-        /// A file for the clip recorder in OST's cache (ost/recordings,
-        /// owner-only): the path to write `name` to.
-        #[qinvokable]
-        fn recorder_file(self: Pin<&mut Backend>, name: &QString) -> QString;
-        /// Remove one of the recorder's files (a discarded recording).
-        #[qinvokable]
-        fn remove_recorder_file(self: Pin<&mut Backend>, path: &QString);
-        /// The recorder's Download recording: a copy in Downloads.
-        #[qinvokable]
-        fn save_recording(self: Pin<&mut Backend>, path: &QString);
         /// Store a recorded clip (`path`, its poster `thumb`) in the media
         /// store for `chat_id`'s members, as Teams does once the recorder
         /// is done; video_clip_uploaded(path, {id, error}) follows.
@@ -1348,135 +1093,6 @@ pub mod qobject {
             name: &QString,
             value: &QString,
         );
-        /// Teams' Record and transcribe: "startTranscription",
-        /// "stopTranscription", "startRecording" (recording only when the
-        /// transcript runs) or "stopRecording", in `language` ("en-us"),
-        /// `audio_only` for "Audio only". A failure comes back as
-        /// meeting_action_failed(command).
-        #[qinvokable]
-        fn recorder_command(
-            self: Pin<&mut Backend>,
-            command: &QString,
-            language: &QString,
-            audio_only: bool,
-        );
-        /// Turn live captions on or off for you, as Teams does: on asks the
-        /// meeting's recorder for captions (unless they run already) and
-        /// then says so in our endpoint metadata; off only says so.
-        #[qinvokable]
-        fn set_captions(self: Pin<&mut Backend>, on: bool);
-        /// Set the meeting's spoken language ("de-de") for its captions.
-        #[qinvokable]
-        fn set_captions_language(self: Pin<&mut Backend>, language: &QString);
-        /// Change the meeting's ad-hoc timer for everyone: "start",
-        /// "pause", "resume", "reset", "cancel" (the popover's),
-        /// "cancelOverTime", "startWith" (`arg` ms) or "add" (`arg`
-        /// minutes). It changes when the meeting's update comes back.
-        #[qinvokable]
-        fn meeting_timer(self: Pin<&mut Backend>, action: &QString, arg: i32);
-        /// Edit the meeting's agenda (Teams' agenda timer): "add" (a new
-        /// untitled topic, held here until named), "rename" {index,
-        /// title, sections?}, "discussed" {index}, "delete" {index},
-        /// "move" {from, to}, "resize" {divider, deltaMs, publish} or
-        /// "cancel". Returns the sections it shows meanwhile (JSON, with
-        /// "index" for a new topic), or "" when nothing changes.
-        #[qinvokable]
-        fn agenda_edit(self: Pin<&mut Backend>, action: &QString, args: &QString) -> QString;
-        /// The timer ran out: Teams' chime.
-        #[qinvokable]
-        fn timer_chime(self: &Backend);
-        /// Recompute Call health's values from the last 15 seconds (Teams
-        /// refreshes the open pane every 15 s, and at once when media
-        /// turns on).
-        #[qinvokable]
-        fn call_health_refresh(self: Pin<&mut Backend>);
-        /// Turn real-time text on for this call (after Teams' "RTT
-        /// (real-time text) will be turned on for everyone in the call.").
-        #[qinvokable]
-        fn start_rtt(self: Pin<&mut Backend>);
-        /// The RTT box now says `text`: what changed waits for the next
-        /// rtt_flush (Teams sends every 300 ms). False past 2000
-        /// characters (the box keeps what it had; Teams says "You cannot
-        /// type more than 2000 characters").
-        #[qinvokable]
-        fn rtt_input(self: Pin<&mut Backend>, text: &QString) -> bool;
-        /// Send what was typed since the last flush; true when something
-        /// went.
-        #[qinvokable]
-        fn rtt_flush(self: Pin<&mut Backend>) -> bool;
-        /// End the line: Enter (`manual`), or 3 s without a key. Returns
-        /// false when Enter found only spaces (Teams then says "Please type
-        /// a message to continue." and sends nothing). The box empties.
-        #[qinvokable]
-        fn rtt_commit(self: Pin<&mut Backend>, manual: bool) -> bool;
-        /// Change calling accessibility settings (a JSON patch such as
-        /// {"profanityFilterEnabled": true}), saved as Teams saves them.
-        #[qinvokable]
-        fn update_call_accessibility(self: Pin<&mut Backend>, patch: &QString);
-        /// Read the meeting's stored transcript into call_transcript_json
-        /// (Teams does on opening the Transcript pane).
-        #[qinvokable]
-        fn load_transcript(self: Pin<&mut Backend>);
-        /// Fill call_meeting_info_json for Teams' Meeting info pane.
-        #[qinvokable]
-        fn load_meeting_info(self: Pin<&mut Backend>);
-        /// Teams' "Copy join info": the meeting's invitation, as HTML and
-        /// text.
-        #[qinvokable]
-        fn copy_meeting_join_info(self: Pin<&mut Backend>);
-        /// Teams' Call me box: {enabled (Call me), display (the number as
-        /// Teams shows it once the box loses focus)} for what was typed,
-        /// with your dial plan.
-        #[qinvokable]
-        fn phone_number_check(self: &Backend, text: &QString) -> QString;
-        /// Teams' "Call me": the meeting calls this number and puts it in
-        /// the meeting as your audio (call_phone_json follows it).
-        #[qinvokable]
-        fn call_me_back(self: Pin<&mut Backend>, text: &QString);
-        /// "Disconnect": take your phone out of the meeting.
-        #[qinvokable]
-        fn disconnect_phone_audio(self: Pin<&mut Backend>);
-        /// The pre-join window opened for a meeting: Teams joins its call
-        /// hidden while the window is open (its preheat), which tells
-        /// whether the meeting offers Phone audio (prejoin_phone_json).
-        #[qinvokable]
-        fn check_prejoin_phone(self: Pin<&mut Backend>, join_url: &QString);
-        /// The pre-join window's Join now: the preheated call is joined
-        /// for real (with the mic as chosen; `with_audio` false: Don't use
-        /// audio or Phone audio), else the meeting is joined as before.
-        #[qinvokable]
-        fn join_meeting_from_prejoin(
-            self: Pin<&mut Backend>,
-            join_url: &QString,
-            title: &QString,
-            mic_on: bool,
-            with_audio: bool,
-        );
-        /// The pre-join window went away without joining (Cancel, Escape,
-        /// closed): leave its preheated call, as Teams does.
-        #[qinvokable]
-        fn cancel_prejoin(self: Pin<&mut Backend>);
-        /// The pre-join's "Preview as Attendee" (a town hall's organizer
-        /// or presenter): leave the preheated call and join as the
-        /// attendees do (the meeting streams to us).
-        #[qinvokable]
-        fn join_prejoin_as_attendee(self: Pin<&mut Backend>, join_url: &QString, title: &QString);
-        /// Teams' "Turn off other videos": stop (or resume) asking for
-        /// others' cameras.
-        #[qinvokable]
-        fn set_incoming_video(self: Pin<&mut Backend>, on: bool);
-        /// How wide each tile is drawn: {mri: px} (Teams asks for video to
-        /// fit its tiles).
-        #[qinvokable]
-        fn set_video_widths(self: Pin<&mut Backend>, json: &QString);
-        /// Who gets the main (high-quality) video first: ["mri", ...]
-        /// (Teams' shouldFocusMainStream: pinned, spotlighted, sign language
-        /// priority people on the stage).
-        #[qinvokable]
-        fn set_video_focus(self: Pin<&mut Backend>, json: &QString);
-        /// Send a meeting reaction: like, heart, applause, laugh, surprised.
-        #[qinvokable]
-        fn send_reaction(self: Pin<&mut Backend>, name: &QString);
 
         /// The window gained focus: mark the open chat read.
         #[qinvokable]
@@ -1511,28 +1127,6 @@ pub mod qobject {
         /// says so (the form's message then goes into it).
         #[qinvokable]
         fn start_external_chat(self: Pin<&mut Backend>, mri: &QString, name: &QString);
-
-        /// Load the Calls history.
-        #[qinvokable]
-        fn load_calls(self: Pin<&mut Backend>);
-
-        /// Remove a call from the Calls history (Teams' Remove from view).
-        #[qinvokable]
-        fn remove_call(self: Pin<&mut Backend>, message_id: &QString);
-
-        /// Report a call to Microsoft (Teams' Report a concern); `reported`
-        /// is the other person's MRI, empty for a group call.
-        #[qinvokable]
-        fn report_call(
-            self: Pin<&mut Backend>,
-            message_id: &QString,
-            reported: &QString,
-            comment: &QString,
-        );
-
-        /// A missed call was opened: its activity is read.
-        #[qinvokable]
-        fn mark_call_read(self: Pin<&mut Backend>, activity_id: &QString);
 
         /// Send a quick message (a call's Details, a profile card) to a
         /// person (MRI) or a chat (thread id), leaving the compose box and
@@ -1600,317 +1194,12 @@ pub mod qobject {
         #[qinvokable]
         fn user_typing(self: Pin<&mut Backend>);
 
-        /// Mute or unmute the microphone in the current call.
-        #[qinvokable]
-        fn toggle_mute(self: Pin<&mut Backend>);
-        /// Answer Teams' recording consent prompt: Yes (`agree`) or No;
-        /// after Yes, `action` ("mic", "camera", "share") is done.
-        #[qinvokable]
-        fn recording_consent(self: Pin<&mut Backend>, agree: bool, action: &QString);
-        /// The meeting needs our agreement before `action` ("mic",
-        /// "camera", "share"): Teams' "Do you agree to the use of your
-        /// audio and video?".
-        #[qsignal]
-        fn recording_consent_asked(self: Pin<&mut Backend>, action: QString);
-        /// Sending our answer failed (Teams' ConsentToRecordingError /
-        /// DenyConsentToRecordingError alerts).
-        #[qsignal]
-        fn recording_consent_failed(self: Pin<&mut Backend>, agree: bool);
-
-        /// Turn the camera on or off in the current call.
-        #[qinvokable]
-        fn toggle_camera(self: Pin<&mut Backend>);
-
-        /// Put the call on hold, or resume it.
-        #[qinvokable]
-        fn toggle_hold(self: Pin<&mut Backend>);
-
-        /// Share your screen (the desktop's picker asks what), or stop.
-        #[qinvokable]
-        fn toggle_share(self: Pin<&mut Backend>);
-        /// Teams' share tray: share a screen ("screen") or a window
-        /// ("window"); the desktop's picker offers only that kind.
-        #[qinvokable]
-        fn start_share(self: Pin<&mut Backend>, kind: &QString);
-        /// Teams' Content from camera: share this camera (its device path)
-        /// as the screen is.
-        #[qinvokable]
-        fn start_content_camera(self: Pin<&mut Backend>, device: &QString);
-        /// Content from camera's setup dialog: open this camera and show
-        /// it processed as the "content-camera" frames (your video turns
-        /// off first when it's the same camera). False if it can't start.
-        #[qinvokable]
-        fn content_camera_open(self: Pin<&mut Backend>, device: &QString) -> bool;
-        /// The dialog closed without sharing: the camera stops.
-        #[qinvokable]
-        fn content_camera_close(self: Pin<&mut Backend>);
-        /// Teams' applyScanVideoEffect: JSON {quadEnabled, cleanupEnabled,
-        /// zoomEnabled, normalizedQuad: [8]}.
-        #[qinvokable]
-        fn content_camera_apply(self: Pin<&mut Backend>, effects: &QString);
-        /// Teams' Rotate: a quarter turn clockwise.
-        #[qinvokable]
-        fn content_camera_rotate(self: Pin<&mut Backend>);
-        /// Teams' scanVideoEffect: JSON {quadEnabled, cleanupEnabled,
-        /// zoomEnabled, quadDetails: {normalizedQuad, quadStable,
-        /// frameSize: {width, height}}, rotation, frames, ended}; "" when
-        /// no content camera runs.
-        #[qinvokable]
-        fn content_camera_state(self: Pin<&mut Backend>) -> QString;
-        /// Teams' Include sound: the computer's sound goes into the call
-        /// with the shared screen (mixed into your audio), or stops.
-        #[qinvokable]
-        fn set_share_sound(self: Pin<&mut Backend>, on: bool);
-
-        /// "Don't use audio": no sound sent or played in this call.
-        #[qinvokable]
-        fn use_no_audio(self: Pin<&mut Backend>);
-
-        /// Teams' audio escalation ("Turn audio on"): the computer's mic
-        /// and speaker come back in a call without audio, unmuted.
-        #[qinvokable]
-        fn turn_audio_on(self: Pin<&mut Backend>);
-
-        /// Presenter mode: "ContentOnly", "Weatherperson" (Standout),
-        /// "SideBySide", "NewsAnchor" (Reporter).
-        #[qinvokable]
-        fn set_presenter_mode(self: Pin<&mut Backend>, mode: &QString);
-        /// The screen being shared (the call window's Screen): logical
-        /// width and height, work-area height, device pixel ratio.
-        #[qinvokable]
-        fn set_share_screen(
-            self: Pin<&mut Backend>,
-            width: f64,
-            height: f64,
-            work_height: f64,
-            dpr: f64,
-        );
-        /// Add background: `{id, url, name}`, or "" for none.
-        #[qinvokable]
-        fn set_presenter_background(self: Pin<&mut Backend>, json: &QString);
-        /// Optimize for video content.
-        #[qinvokable]
-        fn set_share_optimize(self: Pin<&mut Backend>, on: bool);
-        /// Sharing started or stopped (presenter mode, give control).
-        #[qinvokable]
-        fn presenting_sharing_changed(self: Pin<&mut Backend>);
-        /// The camera went on or off (the camera modes need it).
-        #[qinvokable]
-        fn presenting_camera_changed(self: Pin<&mut Backend>);
-        /// Present `kind` ("whiteboard", "annotation", or "content" with
-        /// `args` {content, subject, state}): a content-sharing session.
-        #[qinvokable]
-        fn content_share_start(self: Pin<&mut Backend>, kind: &QString, args: &QString);
-        /// The session we present has a new state (a JSON string).
-        #[qinvokable]
-        fn content_share_state(self: Pin<&mut Backend>, state: &QString);
-        /// Stop presenting the session.
-        #[qinvokable]
-        fn content_share_stop(self: Pin<&mut Backend>);
-        /// Take over the PowerPoint Live session someone else presents
-        /// (Teams' takeControlPptBtn).
-        #[qinvokable]
-        fn content_take_control(self: Pin<&mut Backend>, correlation: &QString);
-        /// PowerPoint Live's pointer (laser, cursor) to everyone, as a
-        /// proxied LiveInking message (`event_data`: Teams' AnnotationData).
-        #[qinvokable]
-        fn content_send_inking(self: Pin<&mut Backend>, event_data: &QString);
-        /// PowerPoint Live's Layout: Cameo (true) or Content only.
-        #[qinvokable]
-        fn content_ppt_cameo(self: Pin<&mut Backend>, on: bool);
-        /// Where PowerPoint Live's slide-show page gets Cameo pictures
-        /// (cameo_feed: a loopback WebSocket with a secret path).
-        #[qinvokable]
-        fn cameo_socket(self: &Backend) -> QString;
-        /// Someone's PowerPoint Live pointer (a LiveInking message):
-        /// `event_data` is their AnnotationData, `from` their participant id.
-        #[qsignal]
-        fn content_inking(self: Pin<&mut Backend>, from: QString, event_data: QString);
-        /// A shared board's frame address on the stage (Teams' whiteboard
-        /// renderer): `session_url` with Teams' parameters; `extra` a JSON
-        /// object of more parameters (Annotate's).
-        #[qinvokable]
-        fn content_board_frame_url(
-            self: &Backend,
-            session_url: &QString,
-            initiator: bool,
-            extra: &QString,
-        ) -> QString;
-        /// Whether the stage may frame `url` for a content-sharing session
-        /// of `kind` (api::app_host::stage_frame_allowed: that service's
-        /// own pages only).
-        #[qinvokable]
-        fn content_stage_frame_allowed(self: &Backend, kind: &QString, url: &QString) -> bool;
-        /// Where a presenter's background picture (their presenter mode
-        /// state's `background.url`) may load from, or "" when it may not
-        /// (calling::roster::presenter_background_url).
-        #[qinvokable]
-        fn presenter_background_url(self: &Backend, url: &QString) -> QString;
-        /// The call's id (Teams' callId, which the apps hosted in the call
-        /// are given: Q&A's side pane), or "" outside a call.
-        #[qinvokable]
-        fn current_call_id(self: &Backend) -> QString;
-        /// Read the account's calls on its devices again (Teams' user call
-        /// store) and update other_device_call_json.
-        #[qinvokable]
-        fn refresh_other_device_calls(self: Pin<&mut Backend>);
-        /// The banner's Close or Join call: that call's banner is gone for
-        /// this session (the next call's shows).
-        #[qinvokable]
-        fn dismiss_other_device_call(self: Pin<&mut Backend>, id: &QString);
-        /// Work out the banner's call again (this device's own call changed).
-        #[qinvokable]
-        fn update_other_device_banner(self: Pin<&mut Backend>);
-        /// Whether this account is in the meeting `join_url` opens on
-        /// another device (Teams' activeCallOnDifferentEndpointExists): its
-        /// join then asks "How would you like to join on this device?".
-        #[qinvokable]
-        fn in_meeting_elsewhere(self: Pin<&mut Backend>, join_url: &QString) -> bool;
-        /// Keep the board Whiteboard reported for the meeting (`kind`
-        /// "whiteboard" or "annotation"), as Teams does.
-        #[qinvokable]
-        fn content_save_board(self: Pin<&mut Backend>, kind: &QString, url: &QString);
-        /// PowerPoint Live's host configuration for a session (its slide
-        /// show form and Initialize message).
-        #[qinvokable]
-        fn content_ppt_config(
-            self: &Backend,
-            session: &QString,
-            presenter_name: &QString,
-            attendees: i32,
-            dark: bool,
-        ) -> QString;
-        /// PowerPoint Live's host script (ppt_host.js).
-        #[qinvokable]
-        fn ppt_host_script(self: &Backend) -> QString;
-        /// The script that gives PowerPoint's frame Cameo's camera
-        /// (ppt_cameo_stream.js).
-        #[qinvokable]
-        fn ppt_cameo_stream_script(self: &Backend) -> QString;
-        /// Load the share tray's recent decks and workbooks into
-        /// call_content_json's `recent`.
-        #[qinvokable]
-        fn content_recent_load(self: Pin<&mut Backend>);
-        /// Give / take control: request, cancel, release, accept, deny,
-        /// give (`arg`: their MRI), takeBack.
-        #[qinvokable]
-        fn screen_control(self: Pin<&mut Backend>, action: &QString, arg: &QString);
-        /// In control of a presenter's screen: our mouse (0 move, 1 wheel,
-        /// 2 button) at x, y (0–1 over the picture).
-        #[qinvokable]
-        fn control_mouse(
-            self: Pin<&mut Backend>,
-            kind: i32,
-            button: i32,
-            down: bool,
-            x: f64,
-            y: f64,
-            wheel: i32,
-        );
-        /// In control: our key (Qt key, native scan code).
-        #[qinvokable]
-        fn control_key(self: Pin<&mut Backend>, key: i32, scan_code: u32, up: bool, repeat: bool);
-        /// In control, the picture lost the focus: let go of held keys.
-        #[qinvokable]
-        fn control_release_keys(self: Pin<&mut Backend>);
-        /// A presenter's mode laid out on a stage (Teams' compositor).
-        #[qinvokable]
-        fn presenter_layout(
-            self: &Backend,
-            layout: &QString,
-            w: f64,
-            h: f64,
-            content_aspect: f64,
-            presenter_aspect: f64,
-        ) -> QString;
-        /// Give / take control happened: `kind` request, withdrawn,
-        /// given, takenBack, stopped, denied, hasControl, controlEnded.
-        #[qsignal]
-        fn screen_control_notice(
-            self: Pin<&mut Backend>,
-            kind: QString,
-            mri: QString,
-            name: QString,
-        );
-
-        /// Raise or lower your hand in the meeting.
-        #[qinvokable]
-        fn toggle_hand(self: Pin<&mut Backend>);
-        /// Sign language mode's published state in the meeting ("" takes
-        /// it back).
-        #[qinvokable]
-        fn set_sign_language_state(self: Pin<&mut Backend>, kind: &QString, content_json: &QString);
-
-        /// Teams' headset call controls: what the app is doing now, for
-        /// the headset's lights (the call from the call state; `prejoin`:
-        /// the pre-join screen is up, `prejoin_muted`: its mic is off).
-        #[qinvokable]
-        fn headset_state(self: &Backend, prejoin: bool, prejoin_muted: bool);
-        /// The headset service's state for Settings ▸ Devices: {device,
-        /// driver, asp, has_control, sync_enabled}.
-        #[qinvokable]
-        fn headset_status(self: &Backend) -> QString;
-        /// Teams' "Transfer controls to this app".
-        #[qinvokable]
-        fn headset_take_control(self: &Backend);
-        /// Admit someone waiting in the lobby (Teams' Admit); `not_bot`:
-        /// "This isn't a bot" was ticked for a suspected guest.
-        #[qinvokable]
-        fn admit_from_lobby(self: Pin<&mut Backend>, id: &QString, name: &QString, not_bot: bool);
-        /// Admit everyone in the lobby (Teams' Admit all).
-        #[qinvokable]
-        fn admit_all_from_lobby(self: Pin<&mut Backend>);
-        /// Deny someone waiting in the lobby (Teams' Deny).
-        #[qinvokable]
-        fn deny_from_lobby(self: Pin<&mut Backend>, id: &QString, name: &QString);
-
-        /// Transfer the call to a person (AAD object id).
-        #[qinvokable]
-        fn transfer_call(self: Pin<&mut Backend>, oid: &QString);
-        /// Consult by call (Teams' Consult ▸ Start a call): hold this call
-        /// and call that person.
-        #[qinvokable]
-        fn consult_call(self: Pin<&mut Backend>, oid: &QString, name: &QString);
-        /// Transfer the held call to the person consulted, replacing the
-        /// consult call.
-        #[qinvokable]
-        fn consult_transfer(self: Pin<&mut Backend>);
-        /// Merge the held call into the consult call (a group call).
-        #[qinvokable]
-        fn consult_merge(self: Pin<&mut Backend>);
-        /// End the consult call and go back to the held one.
-        #[qinvokable]
-        fn consult_end(self: Pin<&mut Backend>);
-        /// Invite someone (an MRI and their name) into the call from the
-        /// People pane (Teams' "Invite someone or dial a number"): a 1:1
-        /// call becomes a group call with them.
-        #[qinvokable]
-        fn invite_to_call(self: Pin<&mut Backend>, mri: &QString, name: &QString);
-        /// Park the call (Teams' Park Call).
-        #[qinvokable]
-        fn park_call(self: Pin<&mut Backend>);
-        /// Retrieve a parked call with its pickup code.
-        #[qinvokable]
-        fn unpark_call(self: Pin<&mut Backend>, code: &QString);
-        /// Call a phone number typed in the Calls app (Teams' dial pad).
-        #[qinvokable]
-        fn call_phone_number(self: Pin<&mut Backend>, text: &QString);
-        /// Read your dial plan for the Calls app's dial pad.
-        #[qinvokable]
-        fn prepare_dial_pad(self: Pin<&mut Backend>);
-        /// The number row a call's People picker shows first for typed text
-        /// (TASK-0347): `{mri, display}` with your dial plan.
-        #[qinvokable]
-        fn picker_phone_number(self: &Backend, text: &QString) -> QString;
         /// 32 hex characters from the OS's random source, for a secret a
         /// page must not guess (a console channel's prefix): QML's
         /// Math.random isn't meant for that.
         #[qinvokable]
         fn random_token(self: &Backend) -> QString;
 
-        /// Send a dial-pad key (0-9, *, #) as a tone in the call.
-        #[qinvokable]
-        fn send_dtmf(self: Pin<&mut Backend>, key: &QString);
     }
 
     #[auto_cxx_name]
@@ -1928,10 +1217,6 @@ pub mod qobject {
         #[qsignal]
         fn open_chat_requested(self: Pin<&mut Backend>, thread_id: QString, name: QString);
 
-        /// A Calls history action finished ("remove", "report").
-        #[qsignal]
-        fn call_action_done(self: Pin<&mut Backend>, op: QString, ok: bool);
-
         /// A Teams link is waiting (take_teams_link): from the command
         /// line, the browser's "Join on the Teams app", or another launch.
         #[qsignal]
@@ -1942,28 +1227,6 @@ pub mod qobject {
         /// {placeId}.
         #[qsignal]
         fn work_location_banner(self: Pin<&mut Backend>, kind: QString, json: QString);
-
-        /// tenant_rooms' answer: the query it was for and the rooms
-        /// ([{mri, name, email, status}]).
-        #[qsignal]
-        fn tenant_rooms_ready(self: Pin<&mut Backend>, query: QString, json: QString);
-        /// The room joined the meeting (`ok`), or Teams' reason it couldn't.
-        #[qsignal]
-        fn room_add_result(self: Pin<&mut Backend>, ok: bool, text: QString);
-
-        /// The headset's mute button in the pre-join screen: its mic off
-        /// (`muted`) or on.
-        #[qsignal]
-        fn headset_prejoin_mute(self: Pin<&mut Backend>, muted: bool);
-        /// The headset's Teams button: "front" (bring OST forward, and the
-        /// meeting window in a call), "calls" (a missed call) or
-        /// "voicemail".
-        #[qsignal]
-        fn headset_teams_button(self: Pin<&mut Backend>, what: QString);
-        /// Another OST has the headset's buttons: Teams' "Transfer audio
-        /// device buttons to this app?".
-        #[qsignal]
-        fn headset_transfer_prompt(self: Pin<&mut Backend>);
 
         /// Some window asked for Feedback (Report a problem / Give a
         /// compliment): the main window opens the form.
@@ -1987,10 +1250,6 @@ pub mod qobject {
         /// A file's preview picture asked for with file_thumbnail is ready.
         #[qsignal]
         fn thumbnail_ready(self: Pin<&mut Backend>, url: QString);
-
-        /// A share_action finished: its op, its result (JSON) and an error.
-        #[qsignal]
-        fn share_done(self: Pin<&mut Backend>, op: QString, result: QString, error: QString);
 
         /// A chat's suggested replies arrived (JSON SuggestionSet or "null").
         #[qsignal]
@@ -2018,18 +1277,6 @@ pub mod qobject {
         /// qualities: [{id, height}], error}.
         #[qsignal]
         fn video_clip_ready(self: Pin<&mut Backend>, id: QString, json: QString);
-        /// A personal account's group chat call ended before it was
-        /// answered (Teams for personal use's "Sorry, we couldn't connect
-        /// you."): the chat, which call it was ("ring" for Audio call,
-        /// "huddle" for Meet now, "join" for joining its call), the
-        /// service's reason.
-        #[qsignal]
-        fn group_call_failed(
-            self: Pin<&mut Backend>,
-            chat_id: QString,
-            kind: QString,
-            reason: QString,
-        );
 
         /// A render_clip finished: {path, duration, error}.
         #[qsignal]
@@ -2056,13 +1303,6 @@ pub mod qobject {
             done: bool,
             error: QString,
         );
-        /// Copilot in the meeting: the pane's launch for the call in
-        /// progress (api::meeting_copilot::launch: url, context,
-        /// contextualChat, capabilities), answered by meeting_copilot_ready.
-        #[qinvokable]
-        fn meeting_copilot_launch(self: Pin<&mut Backend>, theme: &QString);
-        #[qsignal]
-        fn meeting_copilot_ready(self: Pin<&mut Backend>, json: QString);
 
         /// A video_clip_upload finished: the recording's path and {id,
         /// url, error}.
@@ -2097,51 +1337,10 @@ pub mod qobject {
         #[qsignal]
         fn suggested_invoke_done(self: Pin<&mut Backend>, message_id: QString, error: QString);
 
-        /// Open the pre-join for a meeting (a meeting-start notification's Join).
-        #[qsignal]
-        fn prejoin_requested(self: Pin<&mut Backend>, join_url: QString, title: QString);
-
-        /// Someone in the meeting reacted (Teams' meeting reactions):
-        /// their MRI and the reaction's name.
-        #[qsignal]
-        fn meeting_reaction(self: Pin<&mut Backend>, mri: QString, name: QString);
         /// A chat message in the call's chat from someone else (Teams'
         /// chat bubble): their MRI, name and the message's text.
         #[qsignal]
         fn chat_bubble(self: Pin<&mut Backend>, mri: QString, name: QString, text: QString);
-        /// You typed RTT on another of your devices: Teams empties this
-        /// device's RTT box.
-        #[qsignal]
-        fn rtt_input_cleared(self: Pin<&mut Backend>);
-        /// A More actions request failed ("lock" or "unlock": Teams offers
-        /// Try again).
-        #[qsignal]
-        fn meeting_action_failed(self: Pin<&mut Backend>, action: QString);
-        /// A breakout rooms action finished: `error` is empty when it
-        /// worked.
-        #[qsignal]
-        fn breakout_action_done(self: Pin<&mut Backend>, action: QString, error: QString);
-        /// Joining a breakout room (or going back to the main meeting)
-        /// failed: the meeting we came from goes on (a held main meeting
-        /// is to be resumed). `title` and `text` say why, as Teams does.
-        #[qsignal]
-        fn meeting_move_failed(self: Pin<&mut Backend>, title: QString, text: QString);
-        /// A breakout room refused us (Teams' NotAllowedToJoinBreakoutRoom):
-        /// its window shows Teams' retry screen; the meeting we came from
-        /// stays on hold (callHeldMeetingJson) with Resume.
-        #[qsignal]
-        fn room_join_refused(self: Pin<&mut Backend>);
-        /// Call waiting: the call window went back to the held call (its
-        /// side pane and private chats were the other call's).
-        #[qsignal]
-        fn call_switched(self: Pin<&mut Backend>);
-        /// Going back to the main meeting: its lobby holds us, so we stay
-        /// in the room (Teams) until let in (`breakout_returned`).
-        #[qsignal]
-        fn breakout_return_waiting(self: Pin<&mut Backend>);
-        /// The main meeting let us in from its lobby: we're back in it.
-        #[qsignal]
-        fn breakout_returned(self: Pin<&mut Backend>);
         /// The tray asks for the window (its icon or the name row).
         #[qsignal]
         fn tray_show(self: Pin<&mut Backend>);
@@ -2707,57 +1906,6 @@ pub mod qobject {
             custom: &QString,
         );
 
-        /// Teams' connected room devices for the pre-join screen's Room
-        /// audio: {devices, select, suggest} (meeting room mode is
-        /// Settings ▸ Devices' pushToRoomAudio, on unless turned off).
-        #[qinvokable]
-        fn room_devices(self: &Backend) -> QString;
-        /// Teams' tenant rooms for Room audio: Other Suggestions (`query`
-        /// empty) or a search; the answer comes as tenant_rooms_ready.
-        #[qinvokable]
-        fn tenant_rooms(self: &Backend, query: &QString);
-        /// Teams' Nearby rooms (Teams Rooms heard over Bluetooth) and the
-        /// Bluetooth state for its hints: {supported, radioOn, rooms:
-        /// [{mri, name, status, code, adjacent}]}. `scan`: keep looking.
-        #[qinvokable]
-        fn nearby_rooms(self: &Backend, scan: bool) -> QString;
-        /// Teams' paired phones for Manage devices (Better Together):
-        /// [{endPointId, deviceName, clientType, clientVersion,
-        /// connectionType, connectionStatus (0 Connected)}].
-        #[qinvokable]
-        fn better_together_devices(self: &Backend) -> QString;
-        /// Manage devices' Disconnect: unpair the phone as Teams does.
-        #[qinvokable]
-        fn better_together_unpair(self: &Backend, endpoint_id: &QString);
-        /// The user's answer to Teams' pairing prompt (Connect / Cancel).
-        #[qinvokable]
-        fn better_together_answer(self: &Backend, accept: bool);
-        /// Control Room System on a Teams Room in the meeting: reach and
-        /// pair with it (the Room Remote pane follows room_remote_json).
-        #[qinvokable]
-        fn room_remote_open(self: &Backend, room_mri: &QString, room_name: &QString);
-        /// A button on the Room Remote ("mute", "cameraOn", "volumeUp",
-        /// "showContent", "leaveMeeting", ...).
-        #[qinvokable]
-        fn room_remote_command(self: &Backend, name: &QString);
-        /// The Room Remote pane closed: end the session.
-        #[qinvokable]
-        fn room_remote_close(self: &Backend);
-        /// The paired phones changed.
-        #[qsignal]
-        fn better_together_changed(self: Pin<&mut Backend>);
-        /// Room mode: a room remote asks for a stage layout ("gallery",
-        /// "focus").
-        #[qsignal]
-        fn room_remote_layout_requested(self: Pin<&mut Backend>, view: QString);
-        /// A phone asks to pair (its name); empty when the prompt is over.
-        #[qsignal]
-        fn better_together_pair_request(self: Pin<&mut Backend>, device_name: QString);
-        /// Teams' join with a room: add the room account to the meeting
-        /// (code -1 when the room wasn't heard over Bluetooth).
-        #[qinvokable]
-        fn add_room_to_meeting(self: &Backend, mri: &QString, name: &QString, code: i32);
-
         /// Ask for someone's profile card to open (a picture was clicked).
         #[qinvokable]
         fn request_profile(self: Pin<&mut Backend>, mri: &QString);
@@ -2787,14 +1935,6 @@ pub mod qobject {
         /// TL).
         #[qinvokable]
         fn place_banner_window(self: &Backend, corner: &QString);
-        /// The Sharing control bar window, before it first shows: a
-        /// layer-shell surface on Wayland (true), else it places itself.
-        #[qinvokable]
-        fn prepare_sharing_bar(self: &Backend) -> bool;
-        /// Put the Sharing control bar `y` from the top, centred (`x` < 0)
-        /// or `x` from the left.
-        #[qinvokable]
-        fn place_sharing_bar(self: &Backend, x: i32, y: i32);
         /// Annotate's window (titled `title`): an overlay above everything.
         #[qinvokable]
         fn prepare_annotation_overlay(self: &Backend, title: &QString) -> bool;
@@ -2924,6 +2064,16 @@ pub mod qobject {
         /// unicode, url, width, height}]) sent in Teams' form.
         #[qinvokable]
         fn send_rich_media(self: Pin<&mut Backend>, editor_html: &QString, media_json: &QString);
+        /// A file for the clip recorder in OST's cache (ost/recordings,
+        /// owner-only): the path to write `name` to.
+        #[qinvokable]
+        fn recorder_file(self: Pin<&mut Backend>, name: &QString) -> QString;
+        /// Remove one of the recorder's files (a discarded recording).
+        #[qinvokable]
+        fn remove_recorder_file(self: Pin<&mut Backend>, path: &QString);
+        /// The recorder's Download recording: a copy in Downloads.
+        #[qinvokable]
+        fn save_recording(self: Pin<&mut Backend>, path: &QString);
     }
 
     impl cxx_qt::Threading for Backend {}
@@ -2967,6 +2117,7 @@ use settings::SETTINGS_BACKEND;
 #[path = "backend_domain.rs"]
 pub(crate) mod domain;
 use calendar::CALENDAR;
+use calling::{CALL, CallRust};
 
 domain::domain_slot!(BACKEND, qobject::Backend);
 
@@ -3026,6 +2177,49 @@ pub(crate) fn core_status(text: QString) {
 /// thread.
 pub(crate) fn my_mri() -> Option<String> {
     with_core(|b| b.rust().my_mri.clone()).flatten()
+}
+
+// What the call engine (calling) reads of the core: the account and the
+// open chat (Qt thread; empty before the core exists).
+pub(crate) fn core_user_mri() -> String {
+    core_get(|b| b.user_mri().to_string())
+}
+pub(crate) fn core_user_name() -> String {
+    core_get(|b| b.user_name().to_string())
+}
+pub(crate) fn core_signed_in() -> bool {
+    core_get(|b| *b.signed_in())
+}
+pub(crate) fn core_personal_account() -> bool {
+    core_get(|b| *b.personal_account())
+}
+pub(crate) fn core_tenant_id() -> QString {
+    core_get(|b| b.tenant_id())
+}
+pub(crate) fn core_chats_json() -> String {
+    core_get(|b| b.chats_json().to_string())
+}
+pub(crate) fn core_people_names_json() -> String {
+    core_get(|b| b.people_names_json().to_string())
+}
+pub(crate) fn core_current_chat_id() -> String {
+    core_get(|b| b.current_chat_id().to_string())
+}
+pub(crate) fn core_current_chat_name() -> QString {
+    core_get(|b| b.current_chat_name().clone())
+}
+/// A chat's name in the chat list, if it's there.
+pub(crate) fn core_chat_name(id: &str) -> Option<String> {
+    with_core(|b| {
+        b.rust()
+            .chats
+            .iter()
+            .find(|c| c.get("id").and_then(|i| i.as_str()) == Some(id))
+            .and_then(|c| c.get("name").or_else(|| c.get("title")))
+            .and_then(|n| n.as_str())
+            .map(str::to_string)
+    })
+    .flatten()
 }
 
 /// A download waiting for "Always ask where to save downloaded file".
@@ -3127,23 +2321,6 @@ pub struct BackendRust {
     /// shows). Reset once the chat list loads.
     renewed_after_refusal: bool,
     room_mode: bool,
-    /// Room mode: the call the room is in leaves by itself once nobody
-    /// else is left (Teams Rooms' auto exit), and someone else was there.
-    room_auto_exit: bool,
-    room_saw_others: bool,
-    /// Room mode: the ad-hoc meeting had more than one other person in it
-    /// (Teams Rooms' meetingEscalated): then it isn't left at once.
-    room_escalated: bool,
-    /// A 1:1 call became a group call: its title is the others in its
-    /// chat, as Teams titles it, once the chat's members are known.
-    call_title_from_chat: bool,
-    /// A 1:1 call is turning into a group call (its first invitation is
-    /// out); people picked meanwhile wait in `queued_invites` (MRI, name).
-    escalating: bool,
-    queued_invites: Vec<(String, String)>,
-    /// Room mode: the title Teams Rooms gives the invitation's call
-    /// ([`teams_cli::calling::room_mode::call_title`]), shown once accepted.
-    room_call_title: String,
     room_name: QString,
     room_qr: QString,
     room_meeting_end: QString,
@@ -3190,96 +2367,10 @@ pub struct BackendRust {
     /// The open chat's scheduled messages are asked for once its messages
     /// are in: off the open's critical path (TASK-0493).
     scheduled_after_load: bool,
-    /// Who is actively signing (call_signing_json's set).
-    active_signers: Vec<String>,
-    /// We are a Signer in this meeting (we published dhhSigner).
-    sign_signer: bool,
-    /// When the sign detection model may be fetched (again): one at a
-    /// time, waiting longer after each failure.
-    sign_model_retry: teams_cli::calling::sign_detection::Retry,
-    /// The 500 ms sign detection ticker, while it runs: clearing the flag
-    /// stops it.
-    sign_ticker: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
-    presenting: presenting::Presenting,
-    content: content_share::ContentShare,
-    /// The presenter we watch (their data source), for give / take control.
-    presenting_viewing: Option<u32>,
-    /// The ended call's Call health values, for the call quality survey's
-    /// report.
-    cqf_metrics: Vec<(String, String)>,
-    call_ai_facilitator_live_notes: bool,
-    /// Recording starters whose names were looked up (once each).
-    recording_names_asked: std::collections::HashSet<String>,
-    /// The meeting's recording consent and where we stand on it.
-    recording_consent: (
-        teams_cli::calling::recording_consent::Details,
-        teams_cli::calling::recording_consent::Consent,
-    ),
-    /// The account's calls on all its devices (the user call store), the
-    /// banner's dismissed calls, and a read in flight.
-    other_device_calls: Vec<api::active_calls::UserCall>,
-    other_device_dismissed: HashSet<String>,
-    other_device_reading: bool,
-    /// Join now (or as an attendee) is looking at the preheated call.
-    prejoin_picking: bool,
-    /// The calls' ids, mirrored from the call slot (the Qt thread never
-    /// takes its lock).
-    call_ids: CallIds,
-    /// The phone "Call me" put in the meeting (for Disconnect).
-    phone_mri: String,
     people_names_json: QString,
     people_presence_json: QString,
-    /// The meeting timer's clock skew (now − the service's stamp, from
-    /// live updates only), ms.
-    timer_skew_ms: i64,
-    /// The meeting's agenda timer as last received (for the agenda's edits).
-    agenda_seen: teams_cli::calling::meeting_timer::Timer,
-    /// Real-time text lines being typed, by sender's data source.
-    rtt_lines: teams_cli::calling::rtt::Lines,
-    /// The RTT lines typed now, one per person (the captions window lists
-    /// them after the captions).
-    rtt_typing: Vec<teams_cli::calling::transcript::Entry>,
-    /// The RTT box: what it says, and what's still to send.
-    rtt_box: teams_cli::calling::rtt::Input,
-    /// Live captions' recent results.
-    captions: Vec<teams_cli::calling::transcript::Entry>,
-    /// Captions started for us and our endpoint says we want them.
-    captions_published: bool,
-    /// The Transcript pane's rows.
-    transcript: Vec<teams_cli::calling::transcript::Entry>,
-    /// What Copy join info copies (HTML, text).
-    meeting_join_info: (String, String),
-    /// The meeting last joined (link, title), for Rejoin.
-    last_join: (QString, QString),
-    /// The meeting a move (to a breakout room or back) left, as its window
-    /// showed it: where a failed move goes back to.
-    move_undo: Option<MoveUndo>,
-    /// What the meeting's call recorder does (for the recording
-    /// indicator's names as the roster changes).
-    processing: teams_cli::calling::roster::Processing,
-    /// Who joined and left the meeting we're in (the attendance list).
-    attendance: teams_cli::calling::meeting_options::AttendanceLog,
-    /// How wide each person's tile is drawn ({mri: px}), for the size of
-    /// video to ask for.
-    video_widths: std::collections::HashMap<String, f64>,
-    /// Whose video is focused (Teams' focus flag): they take slots first
-    /// and the high-quality stream.
-    video_focus: Vec<String>,
-    /// Who waits in the lobby, from the roster (Teams' InLobby partition)
-    /// and the lobby list Teams' service gives; callLobbyJson shows it to
-    /// those who can let people in.
-    lobby_people: Vec<teams_cli::calling::outgoing::LobbyPerson>,
     user_mri: QString,
     user_oid: QString,
-    roster: Vec<teams_cli::calling::roster::Participant>,
-    /// Your own roster entry (role, state) in a main meeting put on hold
-    /// for a breakout room: the room's roster replaces it meanwhile.
-    held_self: Vec<teams_cli::calling::roster::Participant>,
-    /// Others' videos are turned off (View › More options).
-    incoming_video_off: bool,
-    /// We asked the meeting to lift its mute; the mic opens once the
-    /// roster says it did (as Teams does).
-    unmute_pending: bool,
     typing_text: QString,
     emoticons_version: i32,
     recent_reactions_json: QString,
@@ -3303,7 +2394,6 @@ pub struct BackendRust {
     system_frame: bool,
     drafts_json: QString,
     quick_views_version: i32,
-    calls_json: QString,
     note_people_json: QString,
     note_people_generation: u64,
     chat_members_json: QString,
@@ -3333,9 +2423,6 @@ pub struct BackendRust {
     next_app_card: Option<teams_cli::api::link_unfurl::AppCard>,
     /// The next message's compose Loop component.
     next_loop: Option<teams_cli::api::outbox::LoopEmbed>,
-    /// The post whose thread the next channel Meet now goes in (a reply's
-    /// Meet Now), or empty.
-    meet_now_root: String,
     /// The media-store objects the next message carries (a recorded clip).
     next_ams_refs: Vec<String>,
     /// The next message's pasted pictures' BlurHash (hash, AMS id).
@@ -3383,9 +2470,6 @@ pub struct BackendRust {
     thumbnail_fetching: HashSet<String>,
     /// Unsent drafts by chat id.
     drafts: Option<HashMap<String, Draft>>,
-    /// Call waiting: the held call's content sharing, for when the window
-    /// goes back to it (TASK-0502).
-    held_content: Option<content_share::ContentShare>,
 }
 
 /// A second call while in a call (TASK-0502).
@@ -3872,7 +2956,7 @@ fn interpreter_json() -> String {
     .to_string()
 }
 
-fn emit_interpreter(qt: &cxx_qt::CxxQtThread<qobject::Backend>) {
+fn emit_interpreter(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>) {
     let text = interpreter_json();
     let _ = qt.queue(move |_| calling::set_call_interpreter_json(QString::from(text.as_str())));
 }
@@ -3947,7 +3031,7 @@ async fn interpreter_available(for_all: bool) -> bool {
 
 /// The meeting turned Interpreter on or off, or its groups changed.
 async fn interpreter_meeting_changed(
-    qt: &cxx_qt::CxxQtThread<qobject::Backend>,
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     m: teams_cli::calling::ai_interpreter::MeetingState,
 ) {
     let join = {
@@ -3975,7 +3059,7 @@ async fn interpreter_meeting_changed(
 }
 
 /// Join a language's group (Turn on for me, or a new language).
-async fn interpreter_join(qt: &cxx_qt::CxxQtThread<qobject::Backend>, language: &str) {
+async fn interpreter_join(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, language: &str) {
     let r = match outgoing_request(|c| c.join_meeting_group_request(language)).await {
         Some(r) => r.map(|_| ()),
         None => Err(anyhow::anyhow!("Not in a meeting")),
@@ -3996,7 +3080,7 @@ async fn interpreter_join(qt: &cxx_qt::CxxQtThread<qobject::Backend>, language: 
 
 /// A roster update (or a group join's result): are we in a language group,
 /// and which sources are the interpreter's there.
-async fn interpreter_roster(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
+async fn interpreter_roster(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, json: &str) {
     let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
         return;
     };
@@ -4050,7 +3134,7 @@ async fn interpreter_roster(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &s
 
 /// A meeting joined: Interpreter's state from the join, and whether we may
 /// turn it on.
-async fn interpreter_joined(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
+async fn interpreter_joined(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>) {
     let m = call_slot()
         .lock()
         .await
@@ -4332,7 +3416,7 @@ async fn stop_screen() -> anyhow::Result<()> {
 /// when it isn't one (some other mediaAnswer), so the event is handled as
 /// before.
 async fn reoffer_reply(
-    qt: &cxx_qt::CxxQtThread<qobject::Backend>,
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     reply: anyhow::Result<teams_cli::calling::incoming::ReofferAnswer>,
 ) -> bool {
     let generation = call_generation();
@@ -4410,13 +3494,12 @@ async fn reoffer_reply(
         }
         Err(e) => {
             tracing::warn!("re-offer: {}", short_error(&e));
-            let _ = qt.queue(move |mut this| {
+            let _ = qt.queue(move |_| {
                 if call_generation() != generation {
                     return;
                 }
                 calling::set_call_sharing(false);
-                this.as_mut()
-                    .set_status_text(QString::from(short_error(&e).as_str()));
+                core_status(QString::from(short_error(&e).as_str()));
             });
         }
     }
@@ -4462,7 +3545,7 @@ impl ShareStarting {
     }
 
     /// Let it go once the window has the start's outcome (queued after it).
-    fn release(self, qt: &cxx_qt::CxxQtThread<qobject::Backend>) {
+    fn release(self, qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>) {
         let _ = qt.queue(move |_| drop(self));
     }
 }
@@ -4481,7 +3564,7 @@ impl Drop for ShareStarting {
 /// resume). The hold moves a 1:1 call to Teams' mixer in a new media
 /// session, which has no share: one gone that way is ended here as well,
 /// so the window doesn't go on showing a share nothing is sent of.
-fn spawn_share_watch(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
+fn spawn_share_watch(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>) {
     runtime().spawn(async move {
         // A hold already on when the share started (the other side's:
         // ours disables Share) isn't a reason to end it; one from now on is.
@@ -4538,7 +3621,10 @@ fn spawn_share_watch(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
 /// roster, or `peer_held` (their last offer). Not the media's held flag,
 /// which also means "Don't use audio" or phone audio in a meeting (Codex
 /// on #239).
-async fn call_on_hold(qt: &cxx_qt::CxxQtThread<qobject::Backend>, peer_held: bool) -> (bool, bool) {
+async fn call_on_hold(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    peer_held: bool,
+) -> (bool, bool) {
     let (tx, rx) = tokio::sync::oneshot::channel();
     let _ = qt.queue(move |_| {
         let _ = tx.send((calling::call_held(), calling::call_held_by_peer()));
@@ -5009,7 +4095,7 @@ fn stop_stream_proxy() {
 fn update_stream(
     choice: Option<teams_cli::calling::live_stream::StreamChoice>,
     lobby: bool,
-    qt: cxx_qt::CxxQtThread<qobject::Backend>,
+    qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
 ) {
     runtime().spawn(async move {
         let first = choice.as_ref().and_then(|c| c.url().map(str::to_string)).unwrap_or_default();
@@ -5137,7 +4223,7 @@ fn dispose_preheat(mut p: Preheat) {
 /// conferencing. The call stays until Join now or Cancel, or a minute
 /// (Teams then leaves it).
 async fn preheat_for_prejoin(
-    qt: cxx_qt::CxxQtThread<qobject::Backend>,
+    qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     url: String,
     link: outgoing::MeetingLink,
 ) {
@@ -5696,7 +4782,7 @@ fn media_call_id(call: &MediaCall<'_>) -> Option<String> {
 /// action is dropped if, by the time it's prepared, the call shown is
 /// another ([`is_expected`]); a token refresh or the share picker can be
 /// awaited before then.
-fn shown_call_id(rust: &BackendRust) -> Option<String> {
+fn shown_call_id(rust: &calling::CallRust) -> Option<String> {
     rust.call_ids
         .answered
         .clone()
@@ -5829,7 +4915,7 @@ fn last_call_ids() -> &'static std::sync::Mutex<CallIds> {
     LAST.get_or_init(Default::default)
 }
 
-/// Mirror the calls' ids on the Backend (Qt thread), when they changed.
+/// Mirror the calls' ids on the call's object (Qt thread), when they changed.
 /// Queued in order with what the slot's holder queued before letting go.
 fn publish_call_ids(ids: CallIds) {
     {
@@ -5839,9 +4925,7 @@ fn publish_call_ids(ids: CallIds) {
         }
         *last = ids.clone();
     }
-    if let Some(qt) = QT_THREAD.get() {
-        let _ = qt.queue(move |mut this| this.as_mut().rust_mut().call_ids = ids);
-    }
+    CALL.queue(move |mut call| call.as_mut().rust_mut().call_ids = ids);
 }
 
 /// Publish a call that is joining (not in the slot yet) as the placed
@@ -6044,7 +5128,7 @@ fn rtt_outbox() -> &'static tokio::sync::mpsc::UnboundedSender<String> {
 /// allowed; a meeting's invitation joins as a meeting) or ring on the
 /// room's console for someone in the room to answer.
 async fn room_incoming(
-    qt: cxx_qt::CxxQtThread<qobject::Backend>,
+    qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     call_id: Option<String>,
     peer: String,
     peer_id: String,
@@ -6172,8 +5256,7 @@ async fn room_incoming(
         calling::set_call_group(false);
         this.as_mut().rust_mut().roster.clear();
         this.as_mut().rust_mut().room_auto_exit = auto_exit;
-        this.as_mut()
-            .set_room_meeting_end(QString::from(meeting_end.as_str()));
+        with_core(|b| b.set_room_meeting_end(QString::from(meeting_end.as_str())));
         // The meeting's chat: its calendar entry (end time) for Teams Rooms'
         // end-of-meeting auto exit.
         calling::set_call_thread_id(QString::from(thread.as_deref().unwrap_or_default()));
@@ -6292,7 +5375,7 @@ fn carried_mute(active: Option<bool>, outgoing: Option<bool>) -> bool {
 }
 
 async fn take_transfer(
-    qt: cxx_qt::CxxQtThread<qobject::Backend>,
+    qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     request: teams_cli::calling::incoming::TransferRequest,
 ) {
     let auth = match CallAuth::load().await {
@@ -6445,7 +5528,7 @@ async fn set_first_held_in(expected: Option<&str>, held: bool) -> anyhow::Result
 }
 
 /// Show the consult as it stands in the call window.
-fn publish_consult(qt: &cxx_qt::CxxQtThread<qobject::Backend>, slot: &CallSlot) {
+fn publish_consult(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, slot: &CallSlot) {
     let view = slot.consult_state.view();
     let text = if view.is_null() {
         String::new()
@@ -6461,7 +5544,7 @@ fn publish_consult(qt: &cxx_qt::CxxQtThread<qobject::Backend>, slot: &CallSlot) 
 /// does that with [`resume_first`] once it has let the slot go.
 #[must_use]
 fn consult_ended(
-    qt: &cxx_qt::CxxQtThread<qobject::Backend>,
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     slot: &mut CallSlot,
 ) -> Option<String> {
     use teams_cli::calling::consult::{Action, Event};
@@ -6483,7 +5566,7 @@ fn consult_ended(
 /// after its consult ended: only that call, only while it's still the one
 /// shown and no other consult holds it again (a token refresh may be
 /// awaited first).
-async fn resume_first(qt: &cxx_qt::CxxQtThread<qobject::Backend>, first: &str) {
+async fn resume_first(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, first: &str) {
     match resume_if_idle(first).await {
         None => {
             tracing::info!("resume after consult: the call changed or another consult began");
@@ -6893,7 +5976,7 @@ async fn odsp_ka_run(
     Ok(json!({ "resultJSON": out.to_string() }))
 }
 
-fn spawn_call_park_check(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
+fn spawn_call_park_check(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>) {
     runtime().spawn(async move {
         let park =
             async { api::preferences::call_park_available(&TeamsClient::new().await?).await }.await;
@@ -6907,7 +5990,7 @@ fn spawn_call_park_check(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
     });
 }
 
-fn spawn_call_stats_logger(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
+fn spawn_call_stats_logger(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>) {
     spawn_call_park_check(qt.clone());
     runtime().spawn(async move {
         let mut tick = 0u64;
@@ -10165,19 +9248,18 @@ pub fn machine_lock_changed(locked: bool) {
     if !locked || !LOCK_MEDIA_OFF.load(std::sync::atomic::Ordering::SeqCst) {
         return;
     }
-    let Some(qt) = QT_THREAD.get() else { return };
-    let _ = qt.queue(|mut this| {
-        if calling::call_state().to_string() != "connected" {
+    CALL.queue(|mut this| {
+        if this.call_state().to_string() != "connected" {
             return;
         }
         tracing::info!("screen locked in a call: camera, mic and sharing off");
-        if calling::call_sharing() {
+        if *this.call_sharing() {
             this.as_mut().toggle_share();
         }
-        if calling::call_camera_on() {
+        if *this.call_camera_on() {
             this.as_mut().toggle_camera();
         }
-        if !calling::call_muted() {
+        if !*this.call_muted() {
             this.as_mut().toggle_mute();
         }
     });
@@ -11647,7 +10729,7 @@ async fn localize_message(client: &TeamsClient, m: &mut api::messages::MessageVi
 static LOBBY_POLLS_ASKED: AtomicU64 = AtomicU64::new(0);
 static LOBBY_POLLS_SHOWN: AtomicU64 = AtomicU64::new(0);
 
-async fn refresh_lobby(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
+async fn refresh_lobby(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>) {
     // Polls go out without the call slot, so they can overlap: each is
     // numbered, and a list shows only if no later one (or a later roster
     // update, apply_roster) is shown already and the meeting that was
@@ -11738,7 +10820,7 @@ fn event_call_tag(json: &str) -> Option<String> {
 /// transferred, ended): nobody controls our screen from now on, the
 /// remote-desktop session stops at once, and the window stops sharing
 /// (its presenter state follows, `presenting_sharing_changed`).
-fn shared_call_gone(qt: &cxx_qt::CxxQtThread<qobject::Backend>) {
+fn shared_call_gone(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>) {
     presenting::set_control_granted(false);
     teams_cli::calling::meeting_media::clear_control_role();
     let _ = qt.queue(|_| {
@@ -11748,7 +10830,7 @@ fn shared_call_gone(qt: &cxx_qt::CxxQtThread<qobject::Backend>) {
     });
 }
 
-async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
+async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, json: &str) {
     // The event's callback tag, parsed once: which of our calls (the
     // consult, one we moved out of, the preheat, the kept or held main
     // meeting, the lobby return) it belongs to.
@@ -11962,8 +11044,10 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
     }
     if let Some(start) = teams_cli::calling::incoming::meeting_start(json) {
         tracing::info!(thread = %start.thread_id, "meeting started in a chat");
-        let qt2 = qt.clone();
-        let _ = qt.queue(move |mut this| this.as_mut().notify_meeting_start(start, qt2));
+        BACKEND.queue(move |b| {
+            let core = b.qt_thread();
+            b.notify_meeting_start(start, core);
+        });
         return;
     }
     // Meeting reactions: show them on the sender's tile.
@@ -12309,7 +11393,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                         tr("Your camera failed")
                     };
                     if camera || sharing {
-                        this.as_mut().set_status_text(QString::from(text.as_str()));
+                        core_status(QString::from(text.as_str()));
                     }
                 });
             }
@@ -12720,7 +11804,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
             note_live_roster(&delta);
             if !calling::call_meeting() {
                 // A 1:1 call: the roster tells when the other person holds.
-                let me = this.rust().user_mri.to_string().to_ascii_lowercase();
+                let me = core_user_mri().to_ascii_lowercase();
                 let changed: Vec<_> = delta
                     .iter()
                     .filter(|p| p.id != me && p.id.starts_with("8:"))
@@ -12753,7 +11837,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                 }
                 return;
             }
-            let me = this.rust().user_mri.to_string().to_ascii_lowercase();
+            let me = core_user_mri().to_ascii_lowercase();
             // Our own hand as the meeting sees it (also lowered by others).
             if let Some(p) = delta.iter().find(|p| p.id == me) {
                 let raised = p.hand.is_some();
@@ -13009,18 +12093,17 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
         // said in the status line.
         if call_waiting::restore(qt, &mut slot) {
             drop(slot);
-            let _ = qt.queue(move |mut this| {
+            let _ = qt.queue(move |_| {
                 let text = format!("{}: {code}", tr("Call is parked"));
-                this.as_mut().set_status_text(QString::from(text.as_str()));
+                core_status(QString::from(text.as_str()));
             });
             return;
         }
         drop(slot);
         // Teams keeps the call window on "Call is parked" with the code.
-        let _ = qt.queue(move |mut this| {
+        let _ = qt.queue(move |_| {
             calling::set_call_park_code(QString::from(code.as_str()));
-            this.as_mut()
-                .set_status_text(QString::from(tr("Call is parked")));
+            core_status(QString::from(tr("Call is parked")));
             calling::set_call_state(QString::from("parked"));
         });
         return;
@@ -13057,15 +12140,13 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                     });
                 }
                 if restored {
-                    let _ = qt.queue(|mut this| {
-                        this.as_mut()
-                            .set_status_text(QString::from(tr("Call has been transferred")));
+                    let _ = qt.queue(|_| {
+                        core_status(QString::from(tr("Call has been transferred")));
                     });
                     return;
                 }
                 let _ = qt.queue(|mut this| {
-                    this.as_mut()
-                        .set_status_text(QString::from(tr("Call has been transferred")));
+                    core_status(QString::from(tr("Call has been transferred")));
                     this.as_mut().end_call_ui();
                 });
             }
@@ -13079,10 +12160,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                     slot.consult_state = next;
                     publish_consult(qt, &slot);
                 }
-                let _ = qt.queue(move |mut this| {
-                    this.as_mut()
-                        .set_status_text(QString::from(tr("Transfer failed").as_str()))
-                });
+                let _ =
+                    qt.queue(move |_| core_status(QString::from(tr("Transfer failed").as_str())));
             }
         }
         return;
@@ -13276,7 +12355,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
 /// Read (and with `changes`, first save) the meeting's options for Teams'
 /// Controls menu, into call_controls_json.
 async fn load_controls(
-    qt: cxx_qt::CxxQtThread<qobject::Backend>,
+    qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     link: teams_cli::calling::outgoing::MeetingLink,
     changes: Vec<(String, serde_json::Value)>,
 ) {
@@ -13434,7 +12513,10 @@ async fn members_with_presence(thread: &str) -> anyhow::Result<String> {
 
 /// A resumed meeting's people: who's in it now (its join-time roster is
 /// stale), then you as it knew you before the hold (your role).
-async fn resume_roster(qt: &cxx_qt::CxxQtThread<qobject::Backend>, call: &outgoing::OutgoingCall) {
+async fn resume_roster(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    call: &outgoing::OutgoingCall,
+) {
     let people = call.participants().await.unwrap_or_else(|e| {
         tracing::info!("participants: {}", short_error(&e));
         Vec::new()
@@ -13520,7 +12602,7 @@ mod meeting_mute_turn_tests {
 /// One that comes while we are still joining (no call in the slot yet,
 /// such as the service muting us as we join after Mute all) is kept and
 /// applied once the join shows (`replay_early_rosters`).
-async fn own_server_mute(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
+async fn own_server_mute(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, json: &str) {
     let mut slot = call_slot().lock().await;
     let Some(call) = slot.outgoing.as_ref() else {
         // Only a placed call's (tagged) updates: the replay matches them
@@ -13601,7 +12683,7 @@ const EARLY_ROSTER_MAX_AGE: std::time::Duration = std::time::Duration::from_secs
 /// mute once the join shows: only the joined call's (its callback tag),
 /// never those of a join that failed or was withdrawn (the endpoint id is
 /// the same from call to call).
-async fn replay_early_rosters(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
+async fn replay_early_rosters(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>) {
     let (early, tag) = {
         let mut slot = call_slot().lock().await;
         let tag = slot.outgoing.as_ref().map(|c| c.call_tag().to_string());
@@ -13618,7 +12700,10 @@ async fn replay_early_rosters(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
     }
 }
 
-fn seed_roster(qt: &cxx_qt::CxxQtThread<qobject::Backend>, call: &outgoing::OutgoingCall) {
+fn seed_roster(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    call: &outgoing::OutgoingCall,
+) {
     // The joined call's ids reach the window before its roster (content
     // already shared there builds its frame from them), ahead of the
     // call being stored.

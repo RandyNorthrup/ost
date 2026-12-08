@@ -60,12 +60,12 @@ Item {
     // formats it then); what Call me would do.
     function typeForTest(t) { numberBox.text = t; numberBox.forceActiveFocus() }
     function blurForTest() { numberBox.focus = false; card.forceActiveFocus() }
-    function stateForTest() { return JSON.stringify({ view: view, header: header, subheader: subheader, number: numberBox.text, callMe: JSON.parse(backend.phoneNumberCheck(numberBox.text)).enabled, favorites: favorites.length }) }
+    function stateForTest() { return JSON.stringify({ view: view, header: header, subheader: subheader, number: numberBox.text, callMe: JSON.parse(callBackend.phoneNumberCheck(numberBox.text)).enabled, favorites: favorites.length }) }
     function callMe() {
-        const check = JSON.parse(backend.phoneNumberCheck(numberBox.text))
+        const check = JSON.parse(callBackend.phoneNumberCheck(numberBox.text))
         if (!check.enabled) return
         saveFavorite(check.display)
-        backend.callMeBack(numberBox.text)
+        callBackend.callMeBack(numberBox.text)
     }
     // Teams keeps up to ten numbers you had it call (pstn_favorite_numbers).
     readonly property var favorites: {
@@ -163,7 +163,7 @@ Item {
                         selectByMouse: true
                         clip: true
                         // Teams formats the number once the box loses focus.
-                        onActiveFocusChanged: if (!activeFocus && text.length > 0) text = JSON.parse(backend.phoneNumberCheck(text)).display
+                        onActiveFocusChanged: if (!activeFocus && text.length > 0) text = JSON.parse(callBackend.phoneNumberCheck(text)).display
                         onAccepted: root.callMe()
                         Keys.onEscapePressed: root.close()
                         Text {
@@ -192,7 +192,7 @@ Item {
                 Item { width: 1; height: 20 }
                 Rectangle {
                     id: callMeButton
-                    readonly property bool usable: JSON.parse(backend.phoneNumberCheck(numberBox.text)).enabled
+                    readonly property bool usable: JSON.parse(callBackend.phoneNumberCheck(numberBox.text)).enabled
                     width: parent.width; height: 32; radius: 4
                     color: !usable ? theme.bgDisabled : cmHover.hovered ? theme.brandHover : theme.brandFill
                     Text {
@@ -354,7 +354,7 @@ Item {
                         border.color: theme.stroke; border.width: 1
                         Text { id: discText; anchors.centerIn: parent; text: qsTr("Disconnect"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, theme.text) }
                         HoverHandler { id: discHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: { backend.disconnectPhoneAudio(); root.close() } }
+                        TapHandler { onTapped: { callBackend.disconnectPhoneAudio(); root.close() } }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Disconnect")
                     }

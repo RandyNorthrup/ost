@@ -202,7 +202,7 @@ Item {
     /// Call the call's person: a phone number is dialled as the dial pad
     /// dials it, a Teams user rung from your 1:1 chat with them.
     function callBack(c) {
-        if (isPstn(c)) backend.callPhoneNumber(String(c.peer_mri).slice(2))
+        if (isPstn(c)) callBackend.callPhoneNumber(String(c.peer_mri).slice(2))
         else root.callPerson(oidOf(c.peer_mri), c.peer_name)
     }
     /// The numbers and people you blocked (Teams' block list, as Settings ▸
@@ -250,7 +250,7 @@ Item {
     }
     function openDetails(c) {
         root.selectedId = c.message_id
-        if (c.unread && c.activity_id) backend.markCallRead(c.activity_id)
+        if (c.unread && c.activity_id) callBackend.markCallRead(c.activity_id)
     }
     // The row's ··· menu (Teams' call history row menu jt, 26304): a 1:1
     // row has Call back, Chat, Remove from view, Add to speed dial, Add
@@ -276,7 +276,7 @@ Item {
         const t = chatTarget(c)
         if (key === "callback") { if (isPstn(c)) callBack(c); else root.startCall(t.mri, t.name, t.thread, false) }
         else if (key === "chat") root.openChat(t.mri, t.name, t.thread, t.people)
-        else if (key === "remove") { if (root.selectedId === c.message_id) root.selectedId = ""; backend.removeCall(c.message_id) }
+        else if (key === "remove") { if (root.selectedId === c.message_id) root.selectedId = ""; callBackend.removeCall(c.message_id) }
         else if (key === "speeddial") root.saveSpeedDial(root.speedDial.concat([{ id: oidOf(c.peer_mri), name: c.peer_name }]))
         // (a phone number: a new contact with that number, as Teams' editor
         // opens for one)
@@ -912,7 +912,7 @@ Item {
                     root.quickMessage(target.mri, target.name, target.thread, t)
                 }
                 Connections {
-                    target: backend
+                    target: callBackend
                     function onCallActionDone(op, ok) {
                         if (op !== "quick" || !quickSend.sending) return
                         const s = quickSend.sending
@@ -1077,7 +1077,7 @@ Item {
                             TapHandler {
                                 // (a phone number from the history is dialled)
                                 onTapped: parent.modelData.icon !== "call-20" ? root.saveSpeedDial(root.speedDial.filter(s => s.id !== sd.modelData.id))
-                                    : String(sd.modelData.id).startsWith("4:") ? backend.callPhoneNumber(String(sd.modelData.id).slice(2))
+                                    : String(sd.modelData.id).startsWith("4:") ? callBackend.callPhoneNumber(String(sd.modelData.id).slice(2))
                                     : root.callPerson(sd.modelData.id, sd.modelData.name)
                             }
                             Accessible.role: Accessible.Button
@@ -1161,7 +1161,7 @@ Item {
         background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
         Overlay.modal: Rectangle { color: theme.hc("#66000000", "#000000") }
         Connections {
-            target: backend
+            target: callBackend
             function onCallActionDone(op, ok) {
                 if (op !== "report" || !reportDialog.sending) return
                 const mine = reportDialog.opened && !!reportDialog.call && reportDialog.call.message_id === reportDialog.sentFor
@@ -1317,7 +1317,7 @@ Item {
                             reportDialog.sending = true; reportDialog.failed = false; reportDialog.sentFor = c.message_id
                             reportDialog.blockFor = reportDialog.offersBlock && reportDialog.blockCaller ? c.peer_mri : ""
                             // Teams names the other person, none on a group call.
-                            backend.reportCall(c.message_id, c.is_group ? "" : (c.peer_mri || ""), why.text)
+                            callBackend.reportCall(c.message_id, c.is_group ? "" : (c.peer_mri || ""), why.text)
                         }
                     }
                     Accessible.role: Accessible.Button

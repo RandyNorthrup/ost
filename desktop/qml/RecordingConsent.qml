@@ -17,7 +17,7 @@ import QtQuick.Effects
 //   32, the 20/28 semibold title at 27, the text at 60, No / Yes 96 x 33,
 //   8 apart, 20 below the text, 32 above the bottom). Yes sends our
 //   agreement and then does what we asked; No sends our refusal and
-//   leaves us view-only (backend.recordingConsent).
+//   leaves us view-only (callBackend.recordingConsent).
 // - Whoever starts a recording or transcript is told first "First we'll
 //   need everyone to agree" (Cancel / Continue), then the start dialog.
 // The parent places it at the top of the stage, as its other alerts.
@@ -203,8 +203,8 @@ Item {
         confirmText: qsTr("Yes")
         cancelText: qsTr("No")
         cancelName: qsTr("No. Reject to be recorded and transcribed.")
-        onConfirmed: backend.recordingConsent(true, root.pendingAction)
-        onCancelled: backend.recordingConsent(false, "")
+        onConfirmed: callBackend.recordingConsent(true, root.pendingAction)
+        onCancelled: callBackend.recordingConsent(false, "")
     }
 
     ConsentDialog {
@@ -219,7 +219,7 @@ Item {
     }
 
     Connections {
-        target: backend
+        target: callBackend
         function onRecordingConsentAsked(action) {
             root.pendingAction = action
             root.failure = null

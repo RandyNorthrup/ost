@@ -25,9 +25,9 @@ use std::time::{Duration, Instant};
 use teams_cli::api::better_together::{self as bt, Endpoint, Message, PairedDevice, command};
 use teams_cli::api::client::TeamsClient;
 
-use crate::backend::{qobject, runtime};
+use crate::backend::{calling::qobject, runtime};
 
-type Qt = cxx_qt::CxxQtThread<qobject::Backend>;
+type Qt = cxx_qt::CxxQtThread<qobject::CallBackend>;
 
 /// Teams' local storage key for the list.
 const STORE_KEY: &str = "BTPairedDevices";

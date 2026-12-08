@@ -12,9 +12,9 @@
 
 use super::*;
 
-impl qobject::Backend {
+impl calling::qobject::CallBackend {
     pub fn refresh_other_device_calls(mut self: Pin<&mut Self>) {
-        if !self.rust().signed_in || self.rust().other_device_reading {
+        if !core_signed_in() || self.rust().other_device_reading {
             return;
         }
         self.as_mut().rust_mut().other_device_reading = true;

@@ -62,7 +62,7 @@ Window {
     onExpandedChanged: place()
     function place() {
         if (!visible || !layered) return
-        backend.placeSharingBar(dragX >= 0 ? Math.round(dragX) : -1, Math.round(dragY >= 0 ? dragY : (expanded ? 8 : 5)))
+        callBackend.placeSharingBar(dragX >= 0 ? Math.round(dragX) : -1, Math.round(dragY >= 0 ? dragY : (expanded ? 8 : 5)))
     }
     property bool layered: false
     onVisibleChanged: {
@@ -74,7 +74,7 @@ Window {
     }
     // Made a layer-shell surface before it first shows (Wayland), then
     // shown (Teams fades it in after 150 ms).
-    Component.onCompleted: { layered = backend.prepareSharingBar(); showTimer.start() }
+    Component.onCompleted: { layered = callBackend.prepareSharingBar(); showTimer.start() }
     Timer { id: showTimer; interval: 150; onTriggered: bar.visible = true }
     // Teams' draggablePresenterToolbarTimeoutInMs.
     Timer {

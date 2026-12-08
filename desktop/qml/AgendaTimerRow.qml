@@ -102,7 +102,7 @@ Item {
         announce(qsTr("Time has elapsed for final section: %1. The meeting elapsed time is over.").arg(sections[sections.length - 1].title))
 
     function edit(action, args) {
-        const r = backend.agendaEdit(action, JSON.stringify(args || {}))
+        const r = callBackend.agendaEdit(action, JSON.stringify(args || {}))
         if (!r) return null
         const v = JSON.parse(r)
         return v

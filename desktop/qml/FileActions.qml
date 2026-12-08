@@ -58,7 +58,7 @@ Item {
     /// Copy link's first step (the file's sharing information) asked for
     /// ahead, when its menu opens or it is selected, so Copy link takes one
     /// round trip (TASK-0511). No link is made until you ask.
-    function prefetchSharing(it) { if (it && it.sp_item) backend.shareAction("odprefetch:prefetch_info", JSON.stringify(ref(it)), "{}") }
+    function prefetchSharing(it) { if (it && it.sp_item) filesBackend.shareAction("odprefetch:prefetch_info", JSON.stringify(ref(it)), "{}") }
     /// One of your favorites (by its Graph id or its SharePoint id, as
     /// OneDrive's favorites list it).
     function isFavorite(it) {
@@ -631,10 +631,10 @@ Item {
         function search(q) {
             query = q
             if (q.trim().length < 1) { found = []; return }
-            backend.shareAction(root.tag + "frpeople", JSON.stringify(root.ref(target)), JSON.stringify({ query: q }))
+            filesBackend.shareAction(root.tag + "frpeople", JSON.stringify(root.ref(target)), JSON.stringify({ query: q }))
         }
         Connections {
-            target: backend
+            target: filesBackend
             function onShareDone(op, result, error) {
                 if (op !== root.tag + "frpeople" || error) return
                 const v = JSON.parse(result)
@@ -1154,10 +1154,10 @@ Item {
         function start(it) {
             target = it; url = ""; copied = false; busy = true
             if (!it.sp_item) { url = it.web_url; sentence = qsTr("People with existing access can use the link"); busy = false; show(); return }
-            backend.shareAction(root.tag + "info", JSON.stringify(root.ref(it)), "{}")
+            filesBackend.shareAction(root.tag + "info", JSON.stringify(root.ref(it)), "{}")
         }
         Connections {
-            target: backend
+            target: filesBackend
             function onShareDone(op, result, error) {
                 if (!op.startsWith(root.tag) || !copyLink.target) return
                 const kind = op.slice(root.tag.length)
@@ -1175,7 +1175,7 @@ Item {
                         : v.default_scope === 1 ? (edit ? qsTr("People in %1 with the link can edit") : qsTr("People in %1 with the link can view")).arg(v.tenant)
                         : (edit ? qsTr("Only the people you specified can edit") : qsTr("Only the people you specified can view"))
                     copyLink.kind = v.default_scope === 0 ? (v.default_edit ? 5 : 4) : v.default_scope === 1 ? (v.default_edit ? 3 : 2) : 6
-                    backend.shareAction(root.tag + "link", JSON.stringify(root.ref(copyLink.target)), JSON.stringify({ scope: v.default_scope, edit: v.default_edit }))
+                    filesBackend.shareAction(root.tag + "link", JSON.stringify(root.ref(copyLink.target)), JSON.stringify({ scope: v.default_scope, edit: v.default_edit }))
                 } else if (kind === "link") {
                     copyLink.url = v.url; copyLink.shareId = v.share_id || ""; copyLink.busy = false; copyLink.show()
                 }

@@ -55,7 +55,7 @@ Popup {
         const c = call
         const state = { networkStrength: c.networkStrength, isVideoOn: !!c.cameraOn, isIncomingVideoOn: !c.incomingVideoOff, wired: !!c.wired, participantsCount: (c.roster || []).length }
         close()
-        root.feedbackReport("The network indicator wasn't accurate: " + c.networkHeading, backend.nsiFeedbackDetails(JSON.stringify(state)))
+        root.feedbackReport("The network indicator wasn't accurate: " + c.networkHeading, callBackend.nsiFeedbackDetails(JSON.stringify(state)))
     }
     function answerForTest(accurate) { answer(accurate) }
 

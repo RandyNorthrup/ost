@@ -55,7 +55,7 @@ Flickable {
     function startCall() {
         if (!canCall) return
         if (chosen) root.callPerson(chosen.id, chosen.name)
-        else backend.callPhoneNumber(nameField.text)
+        else callBackend.callPhoneNumber(nameField.text)
         chosen = null
         nameField.text = ""
     }
@@ -79,10 +79,10 @@ Flickable {
 
     // Your dial plan, once signed in (Teams normalizes dialed numbers by
     // it); a call retries it if it hasn't loaded.
-    Component.onCompleted: if (backend.signedIn) backend.prepareDialPad()
+    Component.onCompleted: if (backend.signedIn) callBackend.prepareDialPad()
     Connections {
         target: backend
-        function onSignedInChanged() { if (backend.signedIn) backend.prepareDialPad() }
+        function onSignedInChanged() { if (backend.signedIn) callBackend.prepareDialPad() }
     }
 
     Rectangle {
@@ -255,7 +255,7 @@ Flickable {
     readonly property string currentKey: cf.isEnabled === true ? ((cf.targetType === "SingleTarget" && cf.target) ? cf.target : (cf.targetType || "DoNothing")) : "DoNothing"
     readonly property var names: backend.peopleNamesJson ? JSON.parse(backend.peopleNamesJson) : ({})
     function targetName(t) {
-        if ((t || "").startsWith("4:")) return JSON.parse(backend.phoneNumberCheck(t.slice(2))).display || t.slice(2)
+        if ((t || "").startsWith("4:")) return JSON.parse(callBackend.phoneNumberCheck(t.slice(2))).display || t.slice(2)
         return names[t] || ""
     }
     readonly property var forwardOptions: {

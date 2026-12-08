@@ -145,7 +145,7 @@ Item {
         go("share-link", () => fa.actForTest(find("data-003.json"), "Copy link"), () => !!fa.linkForTest().share_id)
         go(null, () => {
             const l = fa.linkForTest(); fa.closeAllForTest()
-            if (l.share_id) backend.shareAction("unlink", JSON.stringify(l.ref), JSON.stringify({ kind: l.kind, share_id: l.share_id }))
+            if (l.share_id) filesBackend.shareAction("unlink", JSON.stringify(l.ref), JSON.stringify({ kind: l.kind, share_id: l.share_id }))
         })
         // Uploads (deleted again) and the 100 MB download.
         if (files) {

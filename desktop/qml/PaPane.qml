@@ -73,7 +73,7 @@ Item {
             const then = root.enabling
             root.enabling = ""
             root.markCompleted()
-            if (then === "test") backend.callPersonalAttendant()
+            if (then === "test") callBackend.callPersonalAttendant()
             root.step = then === "confirm" ? "confirm" : "congrats"
         }
         function onSettingFailed(name, value) {
