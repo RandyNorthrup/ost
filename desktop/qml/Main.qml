@@ -1029,7 +1029,16 @@ Window {
         // (Set, never bound: once made it stays, and making it doesn't
         // re-enter a binding.)
         active: false
-        onShownChanged: if (shown) active = true
+        /// Made just after the change that shows it has been handled
+        /// (Qt.callLater), not inside it: the call window, which a call's
+        /// start shows before the backend starts connecting, so the call
+        /// connects while the window is made (TASK-0492).
+        property bool deferShow: false
+        onShownChanged: {
+            if (!shown) return
+            if (deferShow) Qt.callLater(() => { if (shown) active = true })
+            else active = true
+        }
         // (Checked once the window is made: the backend's start, which
         // runs as it completes, can still change what is shown, e.g. the
         // sign-in once credentials are found.)
@@ -1635,6 +1644,7 @@ Window {
     LazyView {
         id: callWindowHolder
         shown: ["calling", "connecting", "connected", "ended", "parked"].indexOf(backend.callState) >= 0
+        deferShow: true
         sourceComponent: Component {
             CallWindow {
                 id: callWindowSelf
