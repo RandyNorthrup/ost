@@ -511,7 +511,13 @@ async fn an_unauthorized_send_goes_again_with_a_renewed_token() {
         &server,
         crate::auth::oauth::net_tests::WORK_TOKEN,
     );
-    crate::auth::oauth::net_tests::authz(&server);
+    // (A renewed Skype token, the region as it was.)
+    server.json(
+        "POST",
+        "https://teams.microsoft.com/api/authsvc/v1.0/authz",
+        200,
+        json!({"tokens": {"skypeToken": "new-skype", "expiresIn": 86399}}),
+    );
     let conv = "19:ob401renew@thread.v2";
     server.sequence(
         "POST",
