@@ -22,8 +22,8 @@ Rectangle {
     property string camera: ""
     property bool noise: settingsBackend.setting("noiseSuppression") !== "off"
     function reload() {
-        audio = JSON.parse(backend.audioDevices())
-        try { const v = JSON.parse(backend.videoDevices()); cameras = v.devices || []; camera = v.current || "" } catch (e) { cameras = [] }
+        audio = JSON.parse(callBackend.audioDevices())
+        try { const v = JSON.parse(callBackend.videoDevices()); cameras = v.devices || []; camera = v.current || "" } catch (e) { cameras = [] }
     }
     onVisibleChanged: if (visible) reload()
 
@@ -91,7 +91,7 @@ Rectangle {
     }
     SwitchLine {
         y: 258.3; label: qsTr("Noise suppression"); on: pane.noise
-        onToggled: v => { pane.noise = v; backend.setNoiseSuppression(v) }
+        onToggled: v => { pane.noise = v; callBackend.setNoiseSuppression(v) }
     }
     SettingsParts.RadioRow {
         x: 22.7; y: 294.3; width: 308.1
@@ -113,7 +113,7 @@ Rectangle {
         options: pane.cameras.map(c => ({ label: c.name }))
         current: Math.max(0, pane.cameras.findIndex(c => c.path === pane.camera))
         accessibleName: qsTr("Camera")
-        onPicked: i => { const c = pane.cameras[i]; if (c) { pane.camera = c.path; backend.setCameraDevice(c.path) } }
+        onPicked: i => { const c = pane.cameras[i]; if (c) { pane.camera = c.path; callBackend.setCameraDevice(c.path) } }
     }
     SwitchLine { y: 487.3; label: qsTr("Mirror my video"); on: videoEffects.mirror; onToggled: v => videoEffects.setMirror(v) }
     SwitchLine { y: 539.3; label: qsTr("Adjust brightness"); on: videoEffects.brightness; onToggled: v => videoEffects.setBrightness(v) }

@@ -32,17 +32,17 @@ QtObject {
         .sort((a, b) => quickFilterIds.indexOf(a.id) - quickFilterIds.indexOf(b.id))
 
     function load() {
-        if (catalog.length === 0) catalog = JSON.parse(backend.videoBackgrounds())
-        uploads = JSON.parse(backend.videoUploads())
-        if (!filters.url) filters = JSON.parse(backend.videoFilters())
+        if (catalog.length === 0) catalog = JSON.parse(callBackend.videoBackgrounds())
+        uploads = JSON.parse(callBackend.videoUploads())
+        if (!filters.url) filters = JSON.parse(callBackend.videoFilters())
     }
     property Connections watch: Connections {
-        target: backend
-        function onVideoBackgroundsReady() { fx.catalog = JSON.parse(backend.videoBackgrounds()) }
-        function onVideoFiltersReady() { fx.filters = JSON.parse(backend.videoFilters()) }
+        target: callBackend
+        function onVideoBackgroundsReady() { fx.catalog = JSON.parse(callBackend.videoBackgrounds()) }
+        function onVideoFiltersReady() { fx.filters = JSON.parse(callBackend.videoFilters()) }
     }
     // A filter chosen in an earlier run needs the app's page.
-    Component.onCompleted: if (filter.length > 0) filters = JSON.parse(backend.videoFilters())
+    Component.onCompleted: if (filter.length > 0) filters = JSON.parse(callBackend.videoFilters())
     function setFilter(id) {
         filter = id
         settingsBackend.setSetting("videoFilter", id)
@@ -75,7 +75,7 @@ QtObject {
         const path = decodeURIComponent(String(url).replace(/^file:\/\//, ""))
         const tag = "videoBackgroundAdd:" + (++addSeq)
         addPending[tag] = done || null
-        backend.addVideoBackground(path, tag)
+        callBackend.addVideoBackground(path, tag)
     }
     property int addSeq: 0
     property var addPending: Object.create(null)
@@ -89,7 +89,7 @@ QtObject {
             try { r = JSON.parse(json) } catch (e) { r = { error: qsTr("Couldn't add background.") } }
             let msg = r.error || ""
             if (!r.error) {
-                fx.uploads = JSON.parse(backend.videoUploads())
+                fx.uploads = JSON.parse(callBackend.videoUploads())
                 fx.setBackground(r.id)
                 msg = qsTr("Background added.")
             }
@@ -97,8 +97,8 @@ QtObject {
         }
     }
     function removeUpload(id) {
-        if (!backend.removeVideoBackground(id)) return qsTr("Couldn't remove background.")
-        uploads = JSON.parse(backend.videoUploads())
+        if (!callBackend.removeVideoBackground(id)) return qsTr("Couldn't remove background.")
+        uploads = JSON.parse(callBackend.videoUploads())
         if (background === id) setBackground("none")
         return qsTr("Background removed.")
     }
@@ -133,7 +133,7 @@ QtObject {
     function setAvatarCamera(on) {
         // The backend first: views that start a preview on this change
         // must get the avatar (never your camera) as the camera.
-        backend.setAvatarCamera(on)
+        callBackend.setAvatarCamera(on)
         avatarCamera = on
         if (on) avatarHost.select(avatarId, avatarBackground)
     }

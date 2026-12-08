@@ -228,7 +228,7 @@ Rectangle {
     signal recognitionRequested(string kind)
     function startRecognition(kind) {
         recognitionRequested(kind)
-        const st = backend.recognitionJson ? JSON.parse(backend.recognitionJson) : ({})
+        const st = callBackend.recognitionJson ? JSON.parse(callBackend.recognitionJson) : ({})
         if (kind === "face") { faceDialog.voiceEnrolled = !!st.voice; faceDialog.show() }
         else { voiceDialog.faceEnrolled = !!st.face; voiceDialog.show() }
     }
@@ -3426,7 +3426,7 @@ Rectangle {
                 id: devices
                 visible: root.page === "devices" && !root.subPage
                 icon: "speaker-settings-20"; title: qsTr("Audio settings")
-                readonly property var list: root.page === "devices" ? JSON.parse(backend.audioDevices()) : { inputs: [], outputs: [] }
+                readonly property var list: root.page === "devices" ? JSON.parse(callBackend.audioDevices()) : { inputs: [], outputs: [] }
                 property bool noise: root.local("noiseSuppression", "on") !== "off"
                 SettingsParts.SubHeading { text: qsTr("Speaker", "calling:kp3u3qpn") }
                 SettingsParts.Gap { size: 10.7 }
@@ -3528,7 +3528,7 @@ Rectangle {
                 SettingsParts.SwitchRow {
                     label: qsTr("Noise suppression")
                     on: devices.noise
-                    onToggled: v => { devices.noise = v; backend.setNoiseSuppression(v) }
+                    onToggled: v => { devices.noise = v; callBackend.setNoiseSuppression(v) }
                 }
                 // Teams' choice (358966 re): Voice isolation needs a voice
                 // profile (Recognition); the choice is kept on the device
@@ -3573,7 +3573,7 @@ Rectangle {
                     }
                     SettingsParts.SwitchRow {
                         id: spatialRow
-                        readonly property bool capable: root.page === "devices" && backend.spatialAudioCapable()
+                        readonly property bool capable: root.page === "devices" && callBackend.spatialAudioCapable()
                         readonly property bool inOneToOne: backend.callState === "connected" && !(callWindow && callWindow.meeting)
                         label: qsTr("Spatial audio")
                         sublabel: qsTr("Voices will sound like they're coming from where each person is positioned on your screen. Not yet available with wireless headphones. ") + qsTr("Available with Together mode, Gallery and Speaker view.")
@@ -3641,17 +3641,17 @@ Rectangle {
                 function autoCamera() {
                     const chosen = root.local("autoCameraControls", "")
                     if (chosen !== "") return chosen === "true"
-                    return currentCamera !== "" && backend.cameraAutoControls(currentCamera) === "true"
+                    return currentCamera !== "" && callBackend.cameraAutoControls(currentCamera) === "true"
                 }
                 onShowingChanged: {
                     if (showing) {
-                        const d = JSON.parse(backend.videoDevices())
+                        const d = JSON.parse(callBackend.videoDevices())
                         cameras = d.devices || []
                         currentCamera = d.opens || ""
-                        previewing = backend.callState !== "connected" && cameras.length > 0 && backend.setCameraPreview(true)
+                        previewing = backend.callState !== "connected" && cameras.length > 0 && callBackend.setCameraPreview(true)
                     } else {
                         if (picking) { picking = false; backend.setGreenScreenPicking(false) }
-                        if (previewing) { previewing = false; backend.setCameraPreview(false) }
+                        if (previewing) { previewing = false; callBackend.setCameraPreview(false) }
                     }
                 }
                 // A call takes the camera (Make a test call starts one from
@@ -3661,9 +3661,9 @@ Rectangle {
                     target: backend
                     function onCallStateChanged() {
                         const inCall = backend.callState !== "" && backend.callState !== "ended"
-                        if (inCall && videoCard.previewing) { videoCard.previewing = false; backend.setCameraPreview(false) }
+                        if (inCall && videoCard.previewing) { videoCard.previewing = false; callBackend.setCameraPreview(false) }
                         else if (backend.callState === "" && videoCard.showing && !videoCard.previewing && videoCard.cameras.length > 0)
-                            videoCard.previewing = backend.setCameraPreview(true)
+                            videoCard.previewing = callBackend.setCameraPreview(true)
                     }
                 }
                 // No camera yet (the camera portal still asking, or none
@@ -3672,11 +3672,11 @@ Rectangle {
                     interval: 1000; repeat: true
                     running: videoCard.showing && videoCard.cameras.length === 0
                     onTriggered: {
-                        const d = JSON.parse(backend.videoDevices())
+                        const d = JSON.parse(callBackend.videoDevices())
                         if (!(d.devices || []).length) return
                         videoCard.cameras = d.devices
                         videoCard.currentCamera = d.opens || ""
-                        videoCard.previewing = backend.callState !== "connected" && backend.setCameraPreview(true)
+                        videoCard.previewing = backend.callState !== "connected" && callBackend.setCameraPreview(true)
                     }
                 }
                 // A camera plugged in or removed while the page shows: the
@@ -3688,7 +3688,7 @@ Rectangle {
                     interval: 2000; repeat: true
                     running: videoCard.showing && videoCard.cameras.length > 0
                     onTriggered: {
-                        const d = JSON.parse(backend.videoDevices())
+                        const d = JSON.parse(callBackend.videoDevices())
                         const list = d.devices || []
                         if (JSON.stringify(list) !== JSON.stringify(videoCard.cameras) || (d.opens || "") !== videoCard.currentCamera) {
                             videoCard.cameras = list
@@ -3696,12 +3696,12 @@ Rectangle {
                         }
                         // (A call being set up or under way has the camera.)
                         if ((backend.callState !== "" && backend.callState !== "ended") || !list.length) return
-                        if (videoCard.previewing && !backend.cameraPreviewRunning()) {
+                        if (videoCard.previewing && !callBackend.cameraPreviewRunning()) {
                             videoCard.previewing = false
-                            backend.setCameraPreview(false)
+                            callBackend.setCameraPreview(false)
                         }
-                        if (!videoCard.previewing && (d.opens || "") !== "" && !backend.cameraPreviewRunning())
-                            videoCard.previewing = backend.setCameraPreview(true)
+                        if (!videoCard.previewing && (d.opens || "") !== "" && !callBackend.cameraPreviewRunning())
+                            videoCard.previewing = callBackend.setCameraPreview(true)
                     }
                 }
                 // Green Screen's detected backdrop until you pick one.
@@ -3795,8 +3795,8 @@ Rectangle {
                         const c = videoCard.cameras[i]
                         if (!c || c.path === videoCard.currentCamera) return
                         videoCard.currentCamera = c.path
-                        backend.setCameraDevice(c.path)
-                        if (videoCard.previewing) { backend.setCameraPreview(false); backend.setCameraPreview(true) }
+                        callBackend.setCameraDevice(c.path)
+                        if (videoCard.previewing) { callBackend.setCameraPreview(false); callBackend.setCameraPreview(true) }
                         autoCamRow.on = videoCard.autoCamera()
                     }
                 }
@@ -3814,7 +3814,7 @@ Rectangle {
                     label: qsTr("Automatically adjust camera controls")
                     rowHeight: on ? 66 : 36
                     on: videoCard.showing && videoCard.autoCamera()
-                    onToggled: v => { backend.setCameraAutoControls(videoCard.currentCamera, v); on = v }
+                    onToggled: v => { callBackend.setCameraAutoControls(videoCard.currentCamera, v); on = v }
                 }
                 SettingsParts.Link {
                     visible: !autoCamRow.on
@@ -5364,9 +5364,9 @@ Rectangle {
                 width: parent ? parent.width : 790
                 topPadding: 8
                 spacing: 35
-                readonly property var st: backend.recognitionJson ? JSON.parse(backend.recognitionJson) : ({})
+                readonly property var st: callBackend.recognitionJson ? JSON.parse(callBackend.recognitionJson) : ({})
                 readonly property bool inCall: backend.callState !== "" && backend.callState !== "ended"
-                onVisibleChanged: if (visible) backend.loadRecognition()
+                onVisibleChanged: if (visible) callBackend.loadRecognition()
                 // Teams: "You are currently in a meeting…" and no changes.
                 Rectangle {
                     visible: recognition.inCall
@@ -5411,9 +5411,9 @@ Rectangle {
                     rowButtons: enrolled ? [{ label: qsTr("Export"), x: 533.3, act: "export" }, { label: qsTr("Update"), x: 639.3, act: "capture" }]
                                          : [{ label: qsTr("Create"), x: 639.3, act: "capture" }]
                     onAct: what => {
-                        if (what === "optin") backend.recognitionPassiveVoice(true)
-                        else if (what === "optout") { if (joined) backend.recognitionPassiveVoice(false); else backend.recognitionRemoveVoice() }
-                        else if (what === "export") backend.recognitionExport("voice")
+                        if (what === "optin") callBackend.recognitionPassiveVoice(true)
+                        else if (what === "optout") { if (joined) callBackend.recognitionPassiveVoice(false); else callBackend.recognitionRemoveVoice() }
+                        else if (what === "export") callBackend.recognitionExport("voice")
                         else root.startRecognition("voice")
                     }
                 }
@@ -5433,8 +5433,8 @@ Rectangle {
                     rowButtons: enrolled ? [{ label: qsTr("Export"), x: 528.3, act: "export" }, { label: qsTr("Update"), x: 639.3, act: "capture" }]
                                          : [{ label: qsTr("Start face capture"), x: 597.9, act: "capture" }]
                     onAct: what => {
-                        if (what === "optout") backend.recognitionRemoveFace()
-                        else if (what === "export") backend.recognitionExport("face")
+                        if (what === "optout") callBackend.recognitionRemoveFace()
+                        else if (what === "export") callBackend.recognitionExport("face")
                         else root.startRecognition("face")
                     }
                 }

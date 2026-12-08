@@ -47,16 +47,16 @@ Popup {
     readonly property bool showEffects: mode === ""
     property bool spatialOn: false
     onOpened: {
-        spatialCapable = backend.spatialAudioCapable()
+        spatialCapable = callBackend.spatialAudioCapable()
         spatialOn = settingsBackend.setting("spatialAudio") === "true"
         musicMode = settingsBackend.setting("musicMode") === "on"
         musicInFlyout = settingsBackend.setting("musicModeInFlyout") === "on"
         noiseSuppression = settingsBackend.setting("noiseSuppression") !== "off"
-        devices = JSON.parse(backend.audioDevices())
+        devices = JSON.parse(callBackend.audioDevices())
         // A saved device that isn't connected: the default is in use.
         mic = (devices.inputs || []).indexOf(settingsBackend.setting("micDevice")) >= 0 ? settingsBackend.setting("micDevice") : ""
         speaker = (devices.outputs || []).indexOf(settingsBackend.setting("speakerDevice")) >= 0 ? settingsBackend.setting("speakerDevice") : ""
-        volume = backend.speakerVolume()
+        volume = callBackend.speakerVolume()
         flick.contentY = 0
     }
     function spatialRowForTest() {
@@ -71,7 +71,7 @@ Popup {
         settingsBackend.setSetting("spatialAudio", root.spatialOn ? "true" : "false")
     }
     // The meter follows the microphone while the flyout is open.
-    Timer { running: root.opened; interval: 100; repeat: true; onTriggered: root.level = root.muted ? 0 : backend.micLevel() }
+    Timer { running: root.opened; interval: 100; repeat: true; onTriggered: root.level = root.muted ? 0 : callBackend.micLevel() }
 
     Flickable {
         id: flick
@@ -105,7 +105,7 @@ Popup {
                     color: spkHover.hovered ? theme.menuHover : "transparent"
                     FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "flyout-speaker-20"; size: 20; color: theme.onFill(hcFill1, theme.textStrong) }
                     HoverHandler { id: spkHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { root.volume = root.volume > 0 ? 0 : 100; backend.setSpeakerVolume(root.volume) } }
+                    TapHandler { onTapped: { root.volume = root.volume > 0 ? 0 : 100; callBackend.setSpeakerVolume(root.volume) } }
                     Accessible.role: Accessible.Button
                     Accessible.name: root.volume > 0 ? qsTr("Mute speaker") : qsTr("Unmute speaker")
                 }
@@ -126,7 +126,7 @@ Popup {
                         cursorShape: Qt.PointingHandCursor
                         function setFrom(mx) {
                             root.volume = Math.round(Math.max(0, Math.min(1, (mx - slider.trackX) / slider.trackW)) * 100)
-                            backend.setSpeakerVolume(root.volume)
+                            callBackend.setSpeakerVolume(root.volume)
                         }
                         onPressed: m => setFrom(m.x)
                         onPositionChanged: m => { if (pressed) setFrom(m.x) }
@@ -258,7 +258,7 @@ Popup {
                 TapHandler {
                     onTapped: {
                         root.noiseSuppression = !root.noiseSuppression
-                        backend.setNoiseSuppression(root.noiseSuppression)
+                        callBackend.setNoiseSuppression(root.noiseSuppression)
                     }
                 }
                 Accessible.role: Accessible.CheckBox
@@ -302,10 +302,10 @@ Popup {
                             // As the pane: music mode on turns noise
                             // suppression off; off brings it back.
                             const on = !root.musicMode
-                            if (on) { settingsBackend.setSetting("noiseSuppressionBeforeMusic", root.noiseSuppression ? "on" : "off"); root.noiseSuppression = false; backend.setNoiseSuppression(false) }
+                            if (on) { settingsBackend.setSetting("noiseSuppressionBeforeMusic", root.noiseSuppression ? "on" : "off"); root.noiseSuppression = false; callBackend.setNoiseSuppression(false) }
                             root.musicMode = on
-                            backend.setMusicMode(on, settingsBackend.setting("musicModeEcho") !== "off")
-                            if (!on) { root.noiseSuppression = settingsBackend.setting("noiseSuppressionBeforeMusic") !== "off"; backend.setNoiseSuppression(root.noiseSuppression) }
+                            callBackend.setMusicMode(on, settingsBackend.setting("musicModeEcho") !== "off")
+                            if (!on) { root.noiseSuppression = settingsBackend.setting("noiseSuppressionBeforeMusic") !== "off"; callBackend.setNoiseSuppression(root.noiseSuppression) }
                         }
                     }
                     Accessible.role: Accessible.CheckBox

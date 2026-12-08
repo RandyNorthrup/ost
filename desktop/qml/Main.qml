@@ -157,12 +157,15 @@ Window {
         z: -100
         Connections {
             target: backend
-            function onAvatarsAppReady() { avatarHost.app = JSON.parse(backend.avatarsApp()) }
             // Teams offers avatars once it has the app's definition.
-            function onSignedInChanged() { if (backend.signedIn && !avatarHost.app.url) avatarHost.app = JSON.parse(backend.avatarsApp()) }
+            function onSignedInChanged() { if (backend.signedIn && !avatarHost.app.url) avatarHost.app = JSON.parse(callBackend.avatarsApp()) }
         }
-        Component.onCompleted: if (backend.signedIn) app = JSON.parse(backend.avatarsApp())
-        onWantedChanged: if (wanted && !app.url) app = JSON.parse(backend.avatarsApp())
+        Connections {
+            target: callBackend
+            function onAvatarsAppReady() { avatarHost.app = JSON.parse(callBackend.avatarsApp()) }
+        }
+        Component.onCompleted: if (backend.signedIn) app = JSON.parse(callBackend.avatarsApp())
+        onWantedChanged: if (wanted && !app.url) app = JSON.parse(callBackend.avatarsApp())
         // Teams runs it while avatars are shown or the avatar is the
         // camera, and lets it go 10 s after that ends.
         readonly property bool inUse: videoEffects.avatarViews > 0 || videoEffects.avatarCamera
@@ -286,7 +289,7 @@ Window {
     readonly property bool zoomShortcuts: shortcutProfile === "meetings_alt" || shortcutProfile === "chats_meetings_alt"
     Connections { target: backend; function onSignedInChanged() { if (backend.signedIn) { settingsBackend.loadSettings(); settingsBackend.loadUrlPreviewPolicy(); backend.loadWorkLocationPolicy(); backend.loadPremium(); backend.loadVoiceIsolation() } } }
     // A voice profile made or removed (Recognition) changes Voice isolation.
-    Connections { target: backend; function onRecognitionJsonChanged() { if (backend.signedIn) backend.loadVoiceIsolation() } }
+    Connections { target: callBackend; function onRecognitionJsonChanged() { if (backend.signedIn) backend.loadVoiceIsolation() } }
     // Settings ▸ General ▸ Starting chats (Teams' synced
     // userPersonalSettings.messagingSettings.alwaysPopOutNewChat): a new
     // chat in the main window, or in Teams' "New Message" window; once
@@ -910,6 +913,7 @@ Window {
         id: chatBackend
         onRemindersRequested: { rail.current = "chat"; chatList.openQuick("reminders") }
     }
+    CallBackend { id: callBackend }
 
     Backend {
         id: backend
@@ -1159,7 +1163,7 @@ Window {
         onAcceptWaitingCall: video => window.acceptWaitingCall(video)
         onDeclineWaitingCall: backend.declineWaitingCall()
         // Ignore: stop ringing here; the call isn't declined.
-        onIgnoreCall: backend.setRinger(false)
+        onIgnoreCall: callBackend.setRinger(false)
     }
     Connections { target: backend; function onBannerRequested(json) { banners.add(json) } }
     // Teams' ringtone while a call rings (Settings ▸ Calls ▸ Choose a
@@ -1202,9 +1206,9 @@ Window {
         }
     }
     Connections {
-        target: backend
+        target: callBackend
         function onRingerOnChanged() {
-            if (backend.ringerOn) {
+            if (callBackend.ringerOn) {
                 ringers.active = true
                 const r = ringers.item
                 r.ringer.play()
@@ -1234,7 +1238,7 @@ Window {
         else banners.dismiss("waiting")
         // It rings as Teams' second call does (the ringtone), until it's
         // answered, declined, ignored or gone.
-        backend.setRinger(!!waitingCall || backend.callState === "ringing")
+        callBackend.setRinger(!!waitingCall || backend.callState === "ringing")
     }
     // A video call is often known only after it starts ringing.
     Connections {
@@ -1618,7 +1622,7 @@ Window {
     // Ring while a call is incoming.
     Connections {
         target: backend
-        function onCallStateChanged() { backend.setRinger(backend.callState === "ringing") }
+        function onCallStateChanged() { callBackend.setRinger(backend.callState === "ringing") }
     }
 
     // "Call ended" shows briefly, then the call window closes.

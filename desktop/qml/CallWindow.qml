@@ -308,7 +308,7 @@ Window {
         return meOverlayShown && id !== "me" && (others[0] || {}).id === id
     }
     function setFitted(id, on) { const c = Object.assign({}, scaleChoices); c[id] = on ? "fit" : "fill"; scaleChoices = c }
-    function cameraCount() { try { return (JSON.parse(backend.videoDevices()).devices || []).length } catch (e) { return 0 } }
+    function cameraCount() { try { return (JSON.parse(callBackend.videoDevices()).devices || []).length } catch (e) { return 0 } }
     /// Open a tile's ··· menu (from its name tag's button), or the same
     /// menu where the tile was right-clicked.
     function openTileMenu(button, person) { tileMenu.openFor(button, person) }
@@ -334,9 +334,9 @@ Window {
         else if (action === "meInGallery") meInGallery = !meInGallery
         else if (action === "lowerMyHand") toggleHand()
         else if (action === "switchCamera") {
-            const d = JSON.parse(backend.videoDevices() || "{}"), list = d.devices || []
+            const d = JSON.parse(callBackend.videoDevices() || "{}"), list = d.devices || []
             const i = list.findIndex(c => c.path === d.current)
-            if (list.length > 1) backend.setCameraDevice(list[(i + 1) % list.length].path)
+            if (list.length > 1) callBackend.setCameraDevice(list[(i + 1) % list.length].path)
         }
         else if (action === "controlRoom") openRoomRemote(p.id, p.name || "")
         else if (action === "report") openPersonReport(p.id, p.name || "")
@@ -446,9 +446,9 @@ Window {
             const key = win.spatialLayout + JSON.stringify(t)
             if (key === last) return
             last = key
-            backend.setSpatialState(win.spatialLayout, JSON.stringify(t))
+            callBackend.setSpatialState(win.spatialLayout, JSON.stringify(t))
         }
-        onRunningChanged: if (!running) { last = ""; backend.setSpatialState(false, "[]") }
+        onRunningChanged: if (!running) { last = ""; callBackend.setSpatialState(false, "[]") }
     }
     // Teams shows Controls and Rooms to the meeting's organizer only.
     readonly property bool organizer: ((roster.find(p => p.id === selfId) || {}).role || "").toLowerCase() === "organizer"

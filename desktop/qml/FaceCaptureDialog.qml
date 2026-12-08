@@ -52,7 +52,7 @@ Popup {
     }
     onClosed: {
         countdown.stop()
-        if (started && !finished) backend.faceCaptureCancel()
+        if (started && !finished) callBackend.faceCaptureCancel()
         started = false
     }
     Keys.onEscapePressed: close()
@@ -73,7 +73,7 @@ Popup {
     /// The camera picked here (its ID), "" for Settings'.
     property string pickedId: ""
     function loadCameras() {
-        const d = JSON.parse(backend.videoDevices())
+        const d = JSON.parse(callBackend.videoDevices())
         cameras = d.devices || []
     }
     /// What opens: the picked camera, or "" for Settings > Devices' one.
@@ -107,7 +107,7 @@ Popup {
         if (!feed.saveFrame(path)) { console.warn("FACE capture: no picture"); root.error = "UnspecifiedFailure"; root.learning = false; countdown.restartPose(); return }
         root.capturedSource = "file://" + path
         root.learning = true
-        backend.faceCaptureSubmit(path, root.pose)
+        callBackend.faceCaptureSubmit(path, root.pose)
     }
     /// For the harness: submit this photo instead of the camera's.
     property string testPhoto: ""
@@ -115,7 +115,7 @@ Popup {
     function cameraForTest(photo) { return { cameras: cameras.map(c => c.name), chosen: cameraId, open: feed.camera, running: feed.running, photo: !!photo && feed.saveFrame(photo) } }
 
     Connections {
-        target: backend
+        target: callBackend
         enabled: root.opened && root.started
         function onFaceCaptureResult(result) {
             root.learning = false
@@ -147,7 +147,7 @@ Popup {
             stop()
             if (root.testPhoto) {
                 root.learning = true
-                backend.faceCaptureSubmit(root.testPhoto, root.pose)
+                callBackend.faceCaptureSubmit(root.testPhoto, root.pose)
             } else {
                 root.shoot()
             }
