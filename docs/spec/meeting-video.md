@@ -155,7 +155,7 @@ Code: `src/calling/datachannel.rs` (SCTP and DCEP), `src/calling/mcp.rs` (framin
   - Rows are centred, the last one too. You are the first tile ("myself-video").
   - The stage is inset 2.67. The tile content is inset 2: radius 6, #F5F5F5, a 0.67 px rgba(0,0,0,.1) border.
   - Name tag: 24 tall, rgba(0,0,0,.5), radius 4, 6 px padding, 14 px white, 8 px from the bottom-left.
-  - Speaking ("voice-level-stream-outline"): 4 px #5B5FC7, radius 6, with a 0.67 px #F5F5F5 line 4 px in (radius 3).
+  - Speaking ("voice-level-stream-outline"): its ::before is a 4 px ring, radius 6, in brand: #5B5FC7 in Light, #7F85F5 in a dark meeting, #1AEBFF in High contrast. Its ::after (inset 4, radius 3) has a 1 px outline of the call screen's colour (#F5F5F5, #1F1F1F, #000000), which covers the ring's inner pixel. (winpc, at 150 %, reported it as 0.67 px: one device pixel. Measured on testpc2 at 100 % in all three themes, 2026-12-08, TASK-0596.)
   - Avatar: 124 px at a 249 px tile height.
 - **Gallery pages** (measured on winpc 2026-11-08: gallery size 4, five people, a 1260.66×576 stage):
   - The gallery shows the gallery size's worth of people per page. The tiles fill `only-videos-wrapper` (1260.66×540), laid out by the same fitting. The last page holds the rest; one person alone gets one large tile.

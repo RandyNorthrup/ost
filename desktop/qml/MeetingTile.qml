@@ -177,38 +177,42 @@ Item {
             Accessible.role: Accessible.Graphic
             Accessible.name: ToolTip.text
         }
-        // Speaking: Teams' voice-level outline; a signer actively signing
-        // gets it too (Teams' isActivelySigning; on your own tile,
-        // signingParticipantStreamOutline, with your video on).
-        Rectangle {
+        // Teams' stream outlines (measured on testpc2 2026-12-08): a 4 px
+        // ring, radius 6, and over its inner pixel a 1 px line of the call
+        // screen's colour (its ::after, inset 4 with radius 3, outlined).
+        component StreamOutline: Rectangle {
             anchors.fill: parent
-            visible: !!mt.call && (!mt.self && mt.call.speakingIds.indexOf(mt.person.id) >= 0
-                                   || mt.signing && (!mt.self || video.visible))
             radius: 6; color: "transparent"
-            border.width: 4; border.color: theme.hc("#5B5FC7", "#FFFFFF")
+            border.width: 4
             Rectangle {
-                anchors { fill: parent; margins: 4 }
-                radius: 3; color: "transparent"
-                border.width: 0.67; border.color: theme.hc("#F5F5F5", "#FFFFFF")
+                anchors { fill: parent; margins: 3 }
+                radius: 4; color: "transparent"
+                border.width: 1; border.color: theme.callBackground
             }
         }
+        // Speaking: Teams' voice-level outline (brand: #5B5FC7, #7F85F5 in
+        // the dark, #1AEBFF in High contrast); a signer actively signing
+        // gets it too (Teams' isActivelySigning; on your own tile,
+        // signingParticipantStreamOutline, with your video on).
+        StreamOutline {
+            visible: !!mt.call && (!mt.self && mt.call.speakingIds.indexOf(mt.person.id) >= 0
+                                   || mt.signing && (!mt.self || video.visible))
+            border.color: theme.brand
+        }
         // A raised hand: Teams' gold outline and "1 ✋" badge.
-        Rectangle {
-            anchors.fill: parent
+        StreamOutline {
             visible: mt.handAt >= 0
-            radius: 6; color: "transparent"
             border.width: theme.handRaisedWidth; border.color: theme.handRaised
         }
-        // (Black in High contrast, so the count keeps its white.)
         Rectangle {
             visible: mt.handAt >= 0
             anchors { left: parent.left; top: parent.top; margins: 10 }
-            width: handRow.implicitWidth + 12; height: 28; radius: 14
+            width: handRow.implicitWidth + 12; height: 27; radius: height / 2
             color: theme.handBadge; border.color: theme.handBadgeBorder
             Row {
                 id: handRow
                 anchors.centerIn: parent; spacing: 4
-                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: mt.handAt + 1; font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.text }
+                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: mt.handAt + 1; font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.handBadgeText }
                 Text { anchors.verticalCenter: parent.verticalCenter; text: "\u270B"; font.pixelSize: 16 }
             }
             Accessible.role: Accessible.StaticText
