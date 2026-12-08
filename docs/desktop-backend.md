@@ -96,6 +96,7 @@ built. Seconds, median of the three (min–max).
 |---|---|---|---|
 | Before: a property on `Backend` (main `016be461`) | 396 (395–416) | 284.5 (281.2–300.5) | 111.3 (108.0–112.6) |
 | After: a property on `CalendarBackend` | 380 (379–387) | 271.8 (271.6–275.3) | 104.8 (104.5–108.0) |
+| main with the qmlcachegen change (below): a property on `Backend` | 240 (238–243) | 125.2 (125.2–127.0) | 112.6 (108.4–112.7) |
 
 ## Findings
 
@@ -122,7 +123,12 @@ time the build script runs. Its output can't depend on the Rust objects:
 desktop/build.rs deletes the previous plugin.qmltypes first, so the QML is
 always compiled without the backend's types. A Backend change therefore
 spends about three minutes compiling QML that is byte for byte the same.
-Skipping qmlcachegen when no QML, JS or qmldir input changed, and running it
-in parallel when one did, is a build change of its own (a follow-up PR in
-this task); it takes those three minutes off every Rust-side change,
-whichever domain it is in.
+**The build change.** qt-build-utils is vendored (vendor/qt-build-utils,
+the root Cargo.toml says why) with its QML step changed: one qmlcachegen
+check instead of one per file, the outputs kept when a fingerprint of
+qmlcachegen's inputs (the tool, the qmldir and the type information beside
+it, the module's resource list, every QML/JS file) is unchanged, and the
+files compiled on cargo's jobs at once when it isn't. A Rust-side change of
+any domain, Backend included, now rebuilds in 240 s instead of 396 s (−39%;
+the build script 125 s instead of 285 s). A QML change compiles all of the
+QML again, but in parallel.
