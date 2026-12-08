@@ -182,6 +182,14 @@ exclude = ["vendor"]
 # submodules (and a test symlink loop that stops flatpak-cargo-generator),
 # and deny.toml keeps the sources to crates.io. Drop each when its crate
 # releases on zbus 6.
+#
+# qt-build-utils (TASK-0589, docs/desktop-backend.md): 0.10.0 as published,
+# with its QML module step changed so a build script rerun that changes no
+# QML (any change to a Rust QObject's bridge) doesn't compile all of OST's
+# QML again: qmlcachegen runs only when a QML/JS file, the qmldir or the tool
+# changed since its last run, and then on all of cargo's jobs at once; one
+# qmlcachegen check instead of one per file. Its manifest says what changed.
 [patch.crates-io]
 ksni = { path = "vendor/ksni" }
+qt-build-utils = { path = "vendor/qt-build-utils" }
 zbus-secret-service-keyring-store = { path = "vendor/zbus-secret-service-keyring-store" }

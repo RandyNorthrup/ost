@@ -58,7 +58,8 @@ allow-wildcard-paths = true
 [sources]
 # crates.io only: no other registries and no git dependencies. (The zbus 6
 # ports of ksni and keyring's Secret Service store are copies in vendor/,
-# TASK-0516.)
+# TASK-0516; so is qt-build-utils with its QML compile step changed,
+# TASK-0589.)
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
