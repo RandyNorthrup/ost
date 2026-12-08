@@ -10954,7 +10954,7 @@ impl qobject::Backend {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = members_with_presence(&thread).await;
-            let _ = qt.queue(move |_| {
+            let _ = qt.queue(move |this| {
                 if calling::call_thread_id().to_string() != thread {
                     return;
                 }
