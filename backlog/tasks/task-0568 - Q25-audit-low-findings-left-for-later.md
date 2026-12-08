@@ -1,11 +1,11 @@
 ---
 id: TASK-0568
 title: 'Q25 audit: low findings left for later'
-status: In Progress
+status: Done
 assignee:
   - '@claude-q25'
 created_date: '2026-12-05T22:47:00Z'
-updated_date: '2026-12-08T03:06:00Z'
+updated_date: '2026-12-08T03:12:00Z'
 labels:
   - security
 dependencies: []
@@ -62,10 +62,10 @@ Low-severity findings from the Q25 pre-0.5.0 security re-audit that weren't fixe
 - [x] #40 data: pictures are checked by their decoded bytes, not only the declared type, before Qt loads them (release candidate 1 #4, release candidate 3 H-5)
 - [x] #41 The GIF cache doesn't evict another download's temporary file, and a profile's fun-media folder goes with its sign-out (release candidate 2 M-2/M-3)
 - [x] #42 The remaining QML string edits of HTML (PersonalEventPage details, Theme.messageHtml and markTerms, visitor badges) work on text or parsed tags (release candidate 3 L-5)
-- [ ] #43 In a call's People picker, a typed name's person (not the number its letters spell) is highlighted first, unless Teams' own picker shows otherwise (diff pass #2)
-- [ ] #44 A dialed number rings only a work account (8:orgid) the lookup returns, never yourself or the 1:1 peer, and the picker or chat shows who it resolved to as Teams does (diff pass #3)
-- [ ] #45 A 4: id is a number's characters only (+, digits, * and #, an optional ;ext=digits, a length cap) wherever one is built or accepted (diff pass #4)
-- [ ] #46 A bot's Settings is offered only for bots installed in the team or chat, as Teams (diff pass #5)
+- [x] #43 In a call's People picker, a typed name's person (not the number its letters spell) is highlighted first, unless Teams' own picker shows otherwise (diff pass #2)
+- [x] #44 A dialed number rings only a work account (8:orgid) the lookup returns, never yourself or the 1:1 peer, and the picker or chat shows who it resolved to as Teams does (diff pass #3)
+- [x] #45 A 4: id is a number's characters only (+, digits, * and #, an optional ;ext=digits, a length cap) wherever one is built or accepted (diff pass #4)
+- [x] #46 A bot's Settings is offered only for bots installed in the team or chat, as Teams (diff pass #5)
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -110,4 +110,38 @@ Low-severity findings from the Q25 pre-0.5.0 security re-audit that weren't fixe
 - CI on #299: Lint needed clang-format's include order and one fewer unqualified QML access (the ODSP pane's two source requests share askSource); Clippy wanted the SAFETY comment on its statement. Build and test (full suite) passed.
 
 - Built so far: every AC but #43-#46 is met (#299 for the engine and QML batch; earlier PRs as noted above). #43-#46 (call People picker dial row, 4: ids, bot Settings) are in their own PR on branch task-0568-dial-row, which finishes the task.
+
+- #43 (#296): Teams on the web (ost-test1 in a 1:1 call with OST Test 2, 2026-12-07; testpc1's Teams was in another agent's CDP session): typing "OST Test 3" in "Invite someone or dial a number" puts the number row (+167883783) first as the active option (aria-activedescendant), so Enter picks it, but it is drawn with no fill or ring; ArrowDown makes OST Test 3 active and only then draws it. OST matches: Enter still picks the first option, the fill and outline show only after Up/Down (people_picker.mjs). Enter was never pressed on a number.
+- #44 (#296): Teams 26304 (869978 pstnLookupHelper, 149526 people picker) asks whose a typed number is while you type and shows that user in its place, picked and rung as a person (so they join the chat like any invitee); an unknown number keeps the number row; you and those in the call are left out. OST does the same (directory::phone_person, pickerNumberPerson, numberRow waits for the lookup); only work accounts count (teams_identity_mri); a number resolved at invite time never rings you or the 1:1 peer (dialed_number_invitee); a 1:1 call keeps its other person as callPeerId and the picker leaves them out. Not dialed end to end: no test account has its own number (TASK-0354).
+- #45 (#296): identity::is_phone_mri: +, digits, * and #, an optional ;ext= and digits, at most 64 characters; enforced in is_phone_invitee, call_phone, call_me_back_op and group_chat_body. The picker still shows Teams' row for any text ("john.doe" is 4:5646.363), but such a row rings nobody.
+- #46 (#296): rejected as stated: Teams offers Settings for a bot whatever its installation state (930187 `In` has no state check; ECS enableBotConfiguration, the scope and the bot's configuration decide). Live: SurveyMonkey, not installed in OST Test Team, opened its command menu there. OST matches; bot_menu.test.mjs records it.
+- Live OST check for #296 (linuxlt, spatest = ost-test1, OST Test 2 answering in a headless Chrome): the picker showed "+1 6788378" first and not highlighted, then OST Test 3 and OST Test Room, OST Test 2 left out; nothing picked, nobody rung.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Q25 audit low findings left for later: each fixed with a regression test or rejected with a reason.
+
+Earlier PRs: #267 (TASK-0571), #269 (TASK-0572), #274 (TASK-0579, the release environment), #276 (TASK-0578), #281 (TASK-0584), #297 (TASK-0574, tab and stage-view first addresses).
+
+#299 (engine and QML hardening):
+- Origin and token resource checks refuse user info.
+- The message cleaner keeps a tag stack (no stray closing tag lowers its nesting; balanced output); emoji and emoticon markers come only from an <img>'s own src.
+- Draft GIF stand-ins go and come back only as an <img>'s src, from Giphy addresses as Qt reads them.
+- data: pictures are judged by their decoded bytes.
+- GIF cache: another download's temporary file is never evicted; a profile's GIF folder goes with its sign-out.
+- Card JSON nesting bounded (messages, bot invoke, link unfurl).
+- Copy join info copies sanitized HTML; HTML pasted, middle-click pasted or dropped into a rich editor goes through the engine's sanitizer (OST's own copies unchanged). Checked live on linuxlt.
+- The OneDrive Copilot pane's console prefix comes from the OS random source.
+- QML edits of sanitized HTML work on whole tags or text (html_text.mjs).
+
+#296 (call People picker and bots):
+- The number row comes first but is drawn only after the arrow keys, as Teams; a typed number that is a work user's shows that user, rung as a person; never yourself or the 1:1 peer.
+- 4: ids are a number's characters only, wherever built or accepted.
+- Bot Settings for a bot not installed: kept, as Teams offers it.
+
+Tests: Rust unit tests for each item (teams-cli lib and ost-desktop bins), Node tests (html_text, qml_nonces, people_picker, bot_menu), full CI on both PRs.
+
+Not verified end to end: dialing a number that belongs to a Teams user (no test account has its own number, TASK-0354); middle-click paste and drag-and-drop of HTML (same code path as the paste keys).
+<!-- SECTION:FINAL_SUMMARY:END -->
