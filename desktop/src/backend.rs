@@ -2930,6 +2930,17 @@ pub mod qobject {
     impl cxx_qt::Constructor<()> for Backend {}
 }
 
+// Match a MediaCall (below) either way: the domains use it too, so it is
+// defined before their modules.
+macro_rules! either {
+    ($self:expr, $c:ident => $e:expr) => {
+        match $self {
+            MediaCall::Answered($c) => $e,
+            MediaCall::Placed($c) => $e,
+        }
+    };
+}
+
 // The Backend's domain QObjects (docs/desktop-backend.md): each is a QML
 // object of its own (Main.qml), registered in its slot when made.
 #[path = "backend_app_host.rs"]
@@ -3573,15 +3584,6 @@ const PREHEAT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 enum MediaCall<'a> {
     Answered(&'a mut ActiveCall),
     Placed(&'a mut OutgoingCall),
-}
-
-macro_rules! either {
-    ($self:expr, $c:ident => $e:expr) => {
-        match $self {
-            MediaCall::Answered($c) => $e,
-            MediaCall::Placed($c) => $e,
-        }
-    };
 }
 
 impl MediaCall<'_> {

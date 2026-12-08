@@ -1425,13 +1425,13 @@ impl qobject::CallBackend {
                     serde_json::json!({ "error": e.message() })
                 }
             };
-            let _ = qt.queue(move |mut this| {
+            let _ = qt.queue(move |_| {
                 with_core(|b| {
                     b.events_reply(
                         QString::from(tag.as_str()),
                         QString::from(out.to_string().as_str()),
                     )
-                })
+                });
             });
         });
     }
@@ -1598,20 +1598,16 @@ impl qobject::CallBackend {
     pub fn set_spatial_state(self: Pin<&mut Self>, valid: bool, positions: &QString) {
         let list: Vec<serde_json::Value> =
             serde_json::from_str(&positions.to_string()).unwrap_or_default();
-        let placed: Vec<(u32, f32, f32)> = list
-            .iter()
-            .filter_map(|p| {
-                let id = p.get("id")?.as_str()?;
-                let source = self
-                    .rust()
-                    .roster
-                    .iter()
-                    .find(|r| r.id == id)?
-                    .audio_source?;
-                let num = |k: &str| p.get(k).and_then(|v| v.as_f64()).map(|v| v as f32);
-                Some((u32::try_from(source).ok()?, num("x")?, num("y")?))
-            })
-            .collect();
+        let placed: Vec<(u32, f32, f32)> = core_get(|b| {
+            list.iter()
+                .filter_map(|p| {
+                    let id = p.get("id")?.as_str()?;
+                    let source = b.rust().roster.iter().find(|r| r.id == id)?.audio_source?;
+                    let num = |k: &str| p.get(k).and_then(|v| v.as_f64()).map(|v| v as f32);
+                    Some((u32::try_from(source).ok()?, num("x")?, num("y")?))
+                })
+                .collect()
+        });
         let capable = spatial_capable();
         teams_cli::calling::spatial::set_capable(capable);
         let valid = valid && capable;
