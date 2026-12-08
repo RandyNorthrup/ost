@@ -913,15 +913,15 @@ impl qobject::Backend {
         // (Unless the organization's policy turns them off: then they
         // don't listen at all.)
         let policy = teams_cli::policy::current();
-        if policy.better_together_allowed() {
-            if let Some(call) = CALL.thread() {
-                crate::better_together::start(call);
-            }
+        if policy.better_together_allowed()
+            && let Some(call) = CALL.thread()
+        {
+            crate::better_together::start(call);
         }
-        if policy.teams_rooms_allowed() {
-            if let Some(call) = CALL.thread() {
-                crate::room_remote::start(call);
-            }
+        if policy.teams_rooms_allowed()
+            && let Some(call) = CALL.thread()
+        {
+            crate::room_remote::start(call);
         }
         self.as_mut().load_recent_reactions();
         // The outbox: redraw the open chat whenever a send changes state, and
