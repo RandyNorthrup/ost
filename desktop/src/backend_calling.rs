@@ -549,21 +549,19 @@ pub(crate) fn set_call_video_offered(v: bool) {
     CALL.with(|o| o.set_call_video_offered(v));
 }
 pub(crate) fn call_can_video() -> bool {
-    CALL.with(|o| o.call_can_video().clone())
-        .unwrap_or_default()
+    CALL.with(|o| *o.call_can_video()).unwrap_or_default()
 }
 pub(crate) fn set_call_can_video(v: bool) {
     CALL.with(|o| o.set_call_can_video(v));
 }
 pub(crate) fn call_camera_on() -> bool {
-    CALL.with(|o| o.call_camera_on().clone())
-        .unwrap_or_default()
+    CALL.with(|o| *o.call_camera_on()).unwrap_or_default()
 }
 pub(crate) fn set_call_camera_on(v: bool) {
     CALL.with(|o| o.set_call_camera_on(v));
 }
 pub(crate) fn call_meeting() -> bool {
-    CALL.with(|o| o.call_meeting().clone()).unwrap_or_default()
+    CALL.with(|o| *o.call_meeting()).unwrap_or_default()
 }
 pub(crate) fn set_call_meeting(v: bool) {
     CALL.with(|o| o.set_call_meeting(v));
@@ -596,7 +594,7 @@ pub(crate) fn set_call_signing_json(v: QString) {
     CALL.with(|o| o.set_call_signing_json(v));
 }
 pub(crate) fn call_muted_by_meeting() -> bool {
-    CALL.with(|o| o.call_muted_by_meeting().clone())
+    CALL.with(|o| *o.call_muted_by_meeting())
         .unwrap_or_default()
 }
 pub(crate) fn set_call_muted_by_meeting(v: bool) {
@@ -609,8 +607,7 @@ pub(crate) fn set_chat_live_roster_json(v: QString) {
     CALL.with(|o| o.set_chat_live_roster_json(v));
 }
 pub(crate) fn call_muted_remotely() -> i32 {
-    CALL.with(|o| o.call_muted_remotely().clone())
-        .unwrap_or_default()
+    CALL.with(|o| *o.call_muted_remotely()).unwrap_or_default()
 }
 pub(crate) fn set_call_muted_remotely(v: i32) {
     CALL.with(|o| o.set_call_muted_remotely(v));
@@ -623,34 +620,31 @@ pub(crate) fn set_call_network_strength(v: QString) {
     CALL.with(|o| o.set_call_network_strength(v));
 }
 pub(crate) fn call_meeting_locked() -> bool {
-    CALL.with(|o| o.call_meeting_locked().clone())
-        .unwrap_or_default()
+    CALL.with(|o| *o.call_meeting_locked()).unwrap_or_default()
 }
 pub(crate) fn set_call_meeting_locked(v: bool) {
     CALL.with(|o| o.set_call_meeting_locked(v));
 }
 pub(crate) fn call_scheduled() -> bool {
-    CALL.with(|o| o.call_scheduled().clone())
-        .unwrap_or_default()
+    CALL.with(|o| *o.call_scheduled()).unwrap_or_default()
 }
 pub(crate) fn set_call_scheduled(v: bool) {
     CALL.with(|o| o.set_call_scheduled(v));
 }
 pub(crate) fn call_adhoc_meeting() -> bool {
-    CALL.with(|o| o.call_adhoc_meeting().clone())
-        .unwrap_or_default()
+    CALL.with(|o| *o.call_adhoc_meeting()).unwrap_or_default()
 }
 pub(crate) fn set_call_adhoc_meeting(v: bool) {
     CALL.with(|o| o.set_call_adhoc_meeting(v));
 }
 pub(crate) fn call_meet_now() -> bool {
-    CALL.with(|o| o.call_meet_now().clone()).unwrap_or_default()
+    CALL.with(|o| *o.call_meet_now()).unwrap_or_default()
 }
 pub(crate) fn set_call_meet_now(v: bool) {
     CALL.with(|o| o.set_call_meet_now(v));
 }
 pub(crate) fn call_group() -> bool {
-    CALL.with(|o| o.call_group().clone()).unwrap_or_default()
+    CALL.with(|o| *o.call_group()).unwrap_or_default()
 }
 pub(crate) fn set_call_group(v: bool) {
     CALL.with(|o| o.set_call_group(v));
@@ -666,14 +660,14 @@ pub(crate) fn set_call_lobby_presenter(v: bool) {
     CALL.with(|o| o.set_call_lobby_presenter(v));
 }
 pub(crate) fn call_attendee_restrictions() -> i32 {
-    CALL.with(|o| o.call_attendee_restrictions().clone())
+    CALL.with(|o| *o.call_attendee_restrictions())
         .unwrap_or_default()
 }
 pub(crate) fn set_call_attendee_restrictions(v: i32) {
     CALL.with(|o| o.set_call_attendee_restrictions(v));
 }
 pub(crate) fn call_test() -> bool {
-    CALL.with(|o| o.call_test().clone()).unwrap_or_default()
+    CALL.with(|o| *o.call_test()).unwrap_or_default()
 }
 pub(crate) fn set_call_test(v: bool) {
     CALL.with(|o| o.set_call_test(v));
@@ -706,49 +700,45 @@ pub(crate) fn set_call_ai_indicator(v: bool) {
     CALL.with(|o| o.set_call_ai_indicator(v));
 }
 pub(crate) fn call_ai_available() -> bool {
-    CALL.with(|o| o.call_ai_available().clone())
-        .unwrap_or_default()
+    CALL.with(|o| *o.call_ai_available()).unwrap_or_default()
 }
 pub(crate) fn set_call_ai_available(v: bool) {
     CALL.with(|o| o.set_call_ai_available(v));
 }
 pub(crate) fn call_copilot_only() -> bool {
-    CALL.with(|o| o.call_copilot_only().clone())
-        .unwrap_or_default()
+    CALL.with(|o| *o.call_copilot_only()).unwrap_or_default()
 }
 pub(crate) fn set_call_copilot_only(v: bool) {
     CALL.with(|o| o.set_call_copilot_only(v));
 }
 pub(crate) fn call_copilot_running() -> bool {
-    CALL.with(|o| o.call_copilot_running().clone())
-        .unwrap_or_default()
+    CALL.with(|o| *o.call_copilot_running()).unwrap_or_default()
 }
 pub(crate) fn set_call_copilot_running(v: bool) {
     CALL.with(|o| o.set_call_copilot_running(v));
 }
 pub(crate) fn call_ai_facilitator() -> bool {
-    CALL.with(|o| o.call_ai_facilitator().clone())
-        .unwrap_or_default()
+    CALL.with(|o| *o.call_ai_facilitator()).unwrap_or_default()
 }
 pub(crate) fn set_call_ai_facilitator(v: bool) {
     CALL.with(|o| o.set_call_ai_facilitator(v));
 }
 pub(crate) fn call_ai_facilitator_voice() -> bool {
-    CALL.with(|o| o.call_ai_facilitator_voice().clone())
+    CALL.with(|o| *o.call_ai_facilitator_voice())
         .unwrap_or_default()
 }
 pub(crate) fn set_call_ai_facilitator_voice(v: bool) {
     CALL.with(|o| o.set_call_ai_facilitator_voice(v));
 }
 pub(crate) fn call_everyone_presents() -> bool {
-    CALL.with(|o| o.call_everyone_presents().clone())
+    CALL.with(|o| *o.call_everyone_presents())
         .unwrap_or_default()
 }
 pub(crate) fn set_call_everyone_presents(v: bool) {
     CALL.with(|o| o.set_call_everyone_presents(v));
 }
 pub(crate) fn call_ai_on() -> bool {
-    CALL.with(|o| o.call_ai_on().clone()).unwrap_or_default()
+    CALL.with(|o| *o.call_ai_on()).unwrap_or_default()
 }
 pub(crate) fn set_call_ai_on(v: bool) {
     CALL.with(|o| o.set_call_ai_on(v));
@@ -782,14 +772,14 @@ pub(crate) fn set_call_recording_notice(v: QString) {
     CALL.with(|o| o.set_call_recording_notice(v));
 }
 pub(crate) fn call_recording_consent_required() -> bool {
-    CALL.with(|o| o.call_recording_consent_required().clone())
+    CALL.with(|o| *o.call_recording_consent_required())
         .unwrap_or_default()
 }
 pub(crate) fn set_call_recording_consent_required(v: bool) {
     CALL.with(|o| o.set_call_recording_consent_required(v));
 }
 pub(crate) fn call_recording_consent_enabled() -> bool {
-    CALL.with(|o| o.call_recording_consent_enabled().clone())
+    CALL.with(|o| *o.call_recording_consent_enabled())
         .unwrap_or_default()
 }
 pub(crate) fn set_call_recording_consent_enabled(v: bool) {
@@ -864,8 +854,7 @@ pub(crate) fn set_call_captions_json(v: QString) {
     CALL.with(|o| o.set_call_captions_json(v));
 }
 pub(crate) fn call_captions_on() -> bool {
-    CALL.with(|o| o.call_captions_on().clone())
-        .unwrap_or_default()
+    CALL.with(|o| *o.call_captions_on()).unwrap_or_default()
 }
 pub(crate) fn set_call_captions_on(v: bool) {
     CALL.with(|o| o.set_call_captions_on(v));
@@ -885,7 +874,7 @@ pub(crate) fn set_call_timer_json(v: QString) {
     CALL.with(|o| o.set_call_timer_json(v));
 }
 pub(crate) fn call_rtt_on() -> bool {
-    CALL.with(|o| o.call_rtt_on().clone()).unwrap_or_default()
+    CALL.with(|o| *o.call_rtt_on()).unwrap_or_default()
 }
 pub(crate) fn set_call_rtt_on(v: bool) {
     CALL.with(|o| o.set_call_rtt_on(v));
@@ -911,22 +900,21 @@ pub(crate) fn set_call_accessibility_json(v: QString) {
     CALL.with(|o| o.set_call_accessibility_json(v));
 }
 pub(crate) fn call_notifications_muted() -> bool {
-    CALL.with(|o| o.call_notifications_muted().clone())
+    CALL.with(|o| *o.call_notifications_muted())
         .unwrap_or_default()
 }
 pub(crate) fn set_call_notifications_muted(v: bool) {
     CALL.with(|o| o.set_call_notifications_muted(v));
 }
 pub(crate) fn call_chat_bubbles_suppressed() -> bool {
-    CALL.with(|o| o.call_chat_bubbles_suppressed().clone())
+    CALL.with(|o| *o.call_chat_bubbles_suppressed())
         .unwrap_or_default()
 }
 pub(crate) fn set_call_chat_bubbles_suppressed(v: bool) {
     CALL.with(|o| o.set_call_chat_bubbles_suppressed(v));
 }
 pub(crate) fn call_lock_notices() -> i32 {
-    CALL.with(|o| o.call_lock_notices().clone())
-        .unwrap_or_default()
+    CALL.with(|o| *o.call_lock_notices()).unwrap_or_default()
 }
 pub(crate) fn set_call_lock_notices(v: i32) {
     CALL.with(|o| o.set_call_lock_notices(v));
@@ -953,20 +941,19 @@ pub(crate) fn set_call_thread_id(v: QString) {
     CALL.with(|o| o.set_call_thread_id(v));
 }
 pub(crate) fn call_muted() -> bool {
-    CALL.with(|o| o.call_muted().clone()).unwrap_or_default()
+    CALL.with(|o| *o.call_muted()).unwrap_or_default()
 }
 pub(crate) fn set_call_muted(v: bool) {
     CALL.with(|o| o.set_call_muted(v));
 }
 pub(crate) fn call_held() -> bool {
-    CALL.with(|o| o.call_held().clone()).unwrap_or_default()
+    CALL.with(|o| *o.call_held()).unwrap_or_default()
 }
 pub(crate) fn set_call_held(v: bool) {
     CALL.with(|o| o.set_call_held(v));
 }
 pub(crate) fn call_held_by_peer() -> bool {
-    CALL.with(|o| o.call_held_by_peer().clone())
-        .unwrap_or_default()
+    CALL.with(|o| *o.call_held_by_peer()).unwrap_or_default()
 }
 pub(crate) fn set_call_held_by_peer(v: bool) {
     CALL.with(|o| o.set_call_held_by_peer(v));
@@ -1006,27 +993,25 @@ pub(crate) fn set_call_consult_json(v: QString) {
     CALL.with(|o| o.set_call_consult_json(v));
 }
 pub(crate) fn call_can_dtmf() -> bool {
-    CALL.with(|o| o.call_can_dtmf().clone()).unwrap_or_default()
+    CALL.with(|o| *o.call_can_dtmf()).unwrap_or_default()
 }
 pub(crate) fn set_call_can_dtmf(v: bool) {
     CALL.with(|o| o.set_call_can_dtmf(v));
 }
 pub(crate) fn call_can_share() -> bool {
-    CALL.with(|o| o.call_can_share().clone())
-        .unwrap_or_default()
+    CALL.with(|o| *o.call_can_share()).unwrap_or_default()
 }
 pub(crate) fn set_call_can_share(v: bool) {
     CALL.with(|o| o.set_call_can_share(v));
 }
 pub(crate) fn call_sharing() -> bool {
-    CALL.with(|o| o.call_sharing().clone()).unwrap_or_default()
+    CALL.with(|o| *o.call_sharing()).unwrap_or_default()
 }
 pub(crate) fn set_call_sharing(v: bool) {
     CALL.with(|o| o.set_call_sharing(v));
 }
 pub(crate) fn call_hand_raised() -> bool {
-    CALL.with(|o| o.call_hand_raised().clone())
-        .unwrap_or_default()
+    CALL.with(|o| *o.call_hand_raised()).unwrap_or_default()
 }
 pub(crate) fn set_call_hand_raised(v: bool) {
     CALL.with(|o| o.set_call_hand_raised(v));
@@ -1045,8 +1030,7 @@ pub(crate) fn set_call_invite_url(v: QString) {
     CALL.with(|o| o.set_call_invite_url(v));
 }
 pub(crate) fn call_has_audio() -> bool {
-    CALL.with(|o| o.call_has_audio().clone())
-        .unwrap_or_default()
+    CALL.with(|o| *o.call_has_audio()).unwrap_or_default()
 }
 pub(crate) fn set_call_has_audio(v: bool) {
     CALL.with(|o| o.set_call_has_audio(v));
@@ -1059,12 +1043,10 @@ pub(crate) fn set_room_remote_json(v: QString) {
     CALL.with(|o| o.set_room_remote_json(v));
 }
 pub(crate) fn room_remote_content() -> bool {
-    CALL.with(|o| o.room_remote_content().clone())
-        .unwrap_or_default()
+    CALL.with(|o| *o.room_remote_content()).unwrap_or_default()
 }
 pub(crate) fn header_call_video() -> bool {
-    CALL.with(|o| o.header_call_video().clone())
-        .unwrap_or_default()
+    CALL.with(|o| *o.header_call_video()).unwrap_or_default()
 }
 pub(crate) fn set_header_call_video(v: bool) {
     CALL.with(|o| o.set_header_call_video(v));
