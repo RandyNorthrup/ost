@@ -1,7 +1,7 @@
 ---
 id: TASK-0569
 title: 'Q25 audit: overall-pass correctness findings'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-05T23:10:00Z'
 updated_date: '2026-12-08T03:32:00Z'
