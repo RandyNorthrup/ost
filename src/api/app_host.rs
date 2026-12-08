@@ -312,7 +312,10 @@ pub fn origin_valid_for_app(origin: &str, valid_domains: &[String]) -> bool {
     let Ok(u) = url::Url::parse(origin) else {
         return false;
     };
-    if u.scheme() != "https" {
+    // (No user info: Teams' regex runs on the whole address, where
+    // `https://allowed.example@other.example/` could read as the allowed
+    // host to one parser and the other host to another.)
+    if u.scheme() != "https" || !u.username().is_empty() || u.password().is_some() {
         return false;
     }
     let href = u.as_str().to_ascii_lowercase();
@@ -402,9 +405,11 @@ pub fn sso_origin_allowed(
 /// Whether a token resource belongs to the asking page (Teams' check for
 /// an app's own webApplicationInfo resource, module 434318 `A`): the
 /// origin itself, or `https://` / `api://` with the origin's host (and
-/// port) followed by nothing, `:` or `/`.
+/// port) followed by nothing, `:` or `/`. Neither may carry user info
+/// (`https://app.contoso.com:x@other.example` names another host).
 pub fn resource_matches_origin(resource: &str, origin: &str) -> bool {
-    if resource.is_empty() || origin.is_empty() {
+    if resource.is_empty() || origin.is_empty() || has_user_info(resource) || has_user_info(origin)
+    {
         return false;
     }
     if resource == origin {
@@ -421,6 +426,15 @@ pub fn resource_matches_origin(resource: &str, origin: &str) -> bool {
     };
     let pattern = format!("(?i)^((https|api)://{}([:/].*)?)$", regex::escape(&host));
     regex::Regex::new(&pattern).is_ok_and(|r| r.is_match(resource))
+}
+
+/// Whether an address's authority (after `scheme://`, up to the path,
+/// query or fragment) holds user info (`@`), or the address has a
+/// backslash, which some parsers read as the path's start.
+fn has_user_info(address: &str) -> bool {
+    let rest = address.split_once("://").map_or(address, |(_, r)| r);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    authority.contains('@') || address.contains('\\')
 }
 
 /// The resources a full-trust Microsoft app may have a token for when
@@ -1851,6 +1865,15 @@ mod tests {
         ));
         assert!(!origin_valid_for_app("https://wwwxmicrosoft365.com", &d));
         assert!(!origin_valid_for_app("not a url", &d));
+        // No user info, even with an allowed host on either side of it
+        // (round 6 M-02).
+        for o in [
+            "https://x@www.microsoft365.com",
+            "https://x:y@oauth.officeapps.live.com/",
+            "https://www.microsoft365.com@evil.example",
+        ] {
+            assert!(!origin_valid_for_app(o, &d), "{o}");
+        }
     }
 
     #[test]
@@ -1991,6 +2014,27 @@ mod tests {
             "https://app.contoso.com"
         ));
         assert!(!resource_matches_origin("", "https://app.contoso.com"));
+        // User info would name another host (round 6 M-02).
+        for r in [
+            "https://app.contoso.com:x@evil.example",
+            "https://app.contoso.com:443@evil.example/",
+            "api://app.contoso.com:x@evil.example/1234",
+            "https://app.contoso.com\\@evil.example",
+        ] {
+            assert!(
+                !resource_matches_origin(r, "https://app.contoso.com"),
+                "{r}"
+            );
+        }
+        assert!(!resource_matches_origin(
+            "https://u@app.contoso.com",
+            "https://u@app.contoso.com"
+        ));
+        // An @ after the host (in the path) is no user info.
+        assert!(resource_matches_origin(
+            "api://app.contoso.com/a@b",
+            "https://app.contoso.com"
+        ));
     }
 
     #[test]

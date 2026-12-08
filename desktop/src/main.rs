@@ -106,6 +106,88 @@ fn net_guard_roots() -> std::ffi::CString {
     std::ffi::CString::new(joined).unwrap_or_default()
 }
 
+/// HTML pasted or dropped into a rich editor (src/netguard.cpp), as OST's
+/// sanitizer leaves it (`teams_cli::html_safe::sanitize`: no pictures
+/// from elsewhere, scripts, styles sheets, handlers or unsafe links),
+/// written to `out` in UTF-8; its length is returned (larger than `cap`:
+/// nothing was written, call again with that much room).
+///
+/// # Safety
+/// `html` is null or NUL-terminated; `out` has `cap` writable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ost_sanitize_pasted_html(
+    html: *const core::ffi::c_char,
+    out: *mut core::ffi::c_char,
+    cap: usize,
+) -> usize {
+    ffi::guard("ost_sanitize_pasted_html", 0, || {
+        if html.is_null() {
+            return 0;
+        }
+        // SAFETY: the caller's contract: non-null (checked), NUL-terminated
+        // and alive for the call.
+        let html = unsafe { std::ffi::CStr::from_ptr(html) }.to_string_lossy();
+        let clean = teams_cli::html_safe::sanitize(&html);
+        if clean.len() <= cap && !out.is_null() {
+            // SAFETY: `out` has `cap` writable bytes (the caller's
+            // contract) and `clean` fits; the two don't overlap (`clean` is
+            // ours).
+            unsafe {
+                std::ptr::copy_nonoverlapping(clean.as_ptr(), out.cast::<u8>(), clean.len());
+            }
+        }
+        clean.len()
+    })
+}
+
+#[cfg(test)]
+mod paste_tests {
+    fn sanitized(html: &str, cap: usize) -> (usize, String) {
+        let c = std::ffi::CString::new(html).unwrap();
+        let mut out = vec![0u8; cap];
+        // SAFETY: a NUL-terminated string and `cap` writable bytes, alive
+        // for the call.
+        let n =
+            unsafe { super::ost_sanitize_pasted_html(c.as_ptr(), out.as_mut_ptr().cast(), cap) };
+        out.truncate(n.min(cap));
+        (n, String::from_utf8(out).unwrap())
+    }
+
+    /// Pasted HTML keeps its text, formatting and links, but no picture
+    /// from elsewhere, script or handler (Q25 round 5 #9).
+    #[test]
+    fn pasted_html_goes_through_the_sanitizer() {
+        let html = r#"<html><head><style>p{}</style></head><body><!--StartFragment--><p onclick="x()"><b>Hi</b> <a href="https://example.com/">there</a><img src="https://tracker.example/p.png" alt="logo"><img src="file:///etc/passwd"><script>evil()</script></p><!--EndFragment--></body></html>"#;
+        let (n, out) = sanitized(html, 4096);
+        assert_eq!(n, out.len());
+        assert!(out.contains("<b>Hi</b>"), "{out}");
+        assert!(
+            out.contains(r#"<a href="https://example.com/">there</a>"#),
+            "{out}"
+        );
+        for gone in [
+            "tracker.example",
+            "file:",
+            "onclick",
+            "evil",
+            "<style",
+            "<script",
+        ] {
+            assert!(!out.contains(gone), "{gone}: {out}");
+        }
+        // Too little room: the length to ask with, nothing written.
+        let (needed, short) = sanitized(html, 4);
+        assert_eq!(needed, n);
+        assert!(short.bytes().all(|b| b == 0));
+        // No HTML at all.
+        // SAFETY: a null pointer is allowed and writes nothing.
+        assert_eq!(
+            unsafe { super::ost_sanitize_pasted_html(std::ptr::null(), std::ptr::null_mut(), 0) },
+            0
+        );
+    }
+}
+
 #[cfg(test)]
 mod net_guard_tests {
     fn verdict(url: &str) -> i32 {

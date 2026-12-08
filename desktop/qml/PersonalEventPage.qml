@@ -1,4 +1,5 @@
 import QtQuick
+import "html_text.mjs" as HtmlText
 import QtQuick.Controls.Basic
 
 // A personal account's meeting event page, as Teams for personal use draws
@@ -91,7 +92,8 @@ Item {
         let h = String(html || "")
         const cut = h.search(/<div[^>]*>\s*<span[^>]*white-space:\s*nowrap[^>]*>_{10,}/i)
         if (cut >= 0) h = h.slice(0, cut)
-        else { const u = h.indexOf("________"); if (u >= 0) h = h.slice(0, u) }
+        // (The separator in the text, never in a link or another tag.)
+        else { const u = HtmlText.indexInText(h, "________"); if (u >= 0) h = h.slice(0, u) }
         // (Teams' empty lines before the separator.)
         return h.replace(/(<br\s*\/?>|\s|<div>\s*<\/div>)+$/i, "").replace(/(<div>)+$/i, "").trim()
     }

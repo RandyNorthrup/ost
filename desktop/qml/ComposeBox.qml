@@ -1986,6 +1986,16 @@ Item {
                         if (c && input.selectedText.length === 0) root.openEditorCard(c)
                     }
                 }
+                // A paste with HTML on the clipboard is sanitized and
+                // inserted by src/netguard.cpp, which asks this first, as
+                // Ctrl+V below does for other pastes: a picture goes in as
+                // a picture (true: taken), else what's pasted gets its
+                // links.
+                function ostBeforePaste() {
+                    if (!root.textOnly && root.picturesAllowed && !root.editing && root.pastePicture()) return true
+                    root.pasteFrom = input.selectionStart; Qt.callLater(root.autoLinkPaste)
+                    return false
+                }
                 onLineCountChanged: if (lineCount > 1) root.grown = true
                 onActiveFocusChanged: if (activeFocus) root.enterKey = backend.setting("enterKey") || "send"
                 Keys.onPressed: event => {

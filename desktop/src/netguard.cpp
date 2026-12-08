@@ -21,7 +21,13 @@
 //   (QTextDocument asks its parent first, and reads no file itself when the
 //   parent is a QTextDocument) answers an empty picture for any other file
 //   and hands everything else to the item, as before.
+//
+// And HTML pasted or dropped into an editable rich TextEdit (the compose
+// box, a meeting's details, a status note) goes in only as OST's HTML
+// sanitizer leaves it (Q25 round 5 #9): Qt would otherwise insert the
+// clipboard's HTML as it is, pictures and all.
 #include <QtCore/QCoreApplication>
+#include <QtCore/QMimeData>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
@@ -32,7 +38,12 @@
 #include <QtCore/QSet>
 #include <QtCore/QStringList>
 #include <QtCore/QUrl>
+#include <QtGui/QClipboard>
+#include <QtGui/QDropEvent>
+#include <QtGui/QGuiApplication>
 #include <QtGui/QImage>
+#include <QtGui/QKeyEvent>
+#include <QtGui/QMouseEvent>
 #include <QtGui/QTextDocument>
 #include <QtNetwork/QHostAddress>
 #include <QtNetwork/QNetworkAccessManager>
@@ -42,7 +53,13 @@
 #include <QtQml/QQmlNetworkAccessManagerFactory>
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
+
+// OST's HTML sanitizer for pasted HTML (desktop/src/main.rs): the result
+// in UTF-8 written to `out`, its length returned (larger than `cap`: call
+// again with that much room).
+extern "C" std::size_t ost_sanitize_pasted_html(const char *html, char *out, std::size_t cap) noexcept;
 
 Q_LOGGING_CATEGORY(lcOstNet, "ost.net", QtInfoMsg)
 
@@ -232,15 +249,123 @@ private:
     QPointer<QObject> m_item;
 };
 
+// `html` as OST's sanitizer leaves it.
+QString sanitizedHtml(const QString &html)
+{
+    const QByteArray in = html.toUtf8();
+    QByteArray out(in.size() + 256, Qt::Uninitialized);
+    std::size_t n = ost_sanitize_pasted_html(in.constData(), out.data(), std::size_t(out.size()));
+    if (n > std::size_t(out.size())) {
+        out.resize(qsizetype(n));
+        n = ost_sanitize_pasted_html(in.constData(), out.data(), std::size_t(out.size()));
+        if (n > std::size_t(out.size()))
+            return QString();
+    }
+    out.truncate(qsizetype(n));
+    return QString::fromUtf8(out);
+}
+
+// Whether `o` is a TextEdit that takes rich text from a paste or a drop:
+// editable, and not plain text only.
+bool editableRichText(QObject *o)
+{
+    return o->inherits("QQuickTextEdit") && !o->property("readOnly").toBool()
+            && o->property("textFormat").toInt() != int(Qt::PlainText);
+}
+
+// Puts `mime`'s HTML into the TextEdit `edit` at `position` (-1: the
+// cursor, replacing the selection), sanitized; false when there is no HTML
+// (Qt's own handling stays).
+bool insertSanitized(QObject *edit, const QMimeData *mime, int position)
+{
+    if (!mime || !mime->hasHtml())
+        return false;
+    const QString html = sanitizedHtml(mime->html());
+    if (position < 0) {
+        const int from = edit->property("selectionStart").toInt();
+        const int to = edit->property("selectionEnd").toInt();
+        if (to > from)
+            QMetaObject::invokeMethod(edit, "remove", Qt::DirectConnection, Q_ARG(int, from), Q_ARG(int, to));
+        position = edit->property("cursorPosition").toInt();
+    }
+    if (!html.isEmpty())
+        QMetaObject::invokeMethod(edit, "insert", Qt::DirectConnection, Q_ARG(int, position), Q_ARG(QString, html));
+    return true;
+}
+
+// The character position under a point in the TextEdit.
+int positionAt(QObject *edit, const QPointF &p)
+{
+    int pos = -1;
+    QMetaObject::invokeMethod(edit, "positionAt", Qt::DirectConnection, Q_RETURN_ARG(int, pos), Q_ARG(qreal, p.x()),
+                              Q_ARG(qreal, p.y()));
+    return pos;
+}
+
+// A paste (the keys), a middle-click paste or a drop with HTML into an
+// editable rich TextEdit: sanitized, then inserted as Qt would have. A
+// keyboard paste first asks the item's `ostBeforePaste()`, if it has one
+// (the compose box takes a picture itself, and links what's pasted).
+bool pastedIntoRichText(QObject *watched, QEvent *event)
+{
+    switch (event->type()) {
+    case QEvent::KeyPress: {
+        auto *key = static_cast<QKeyEvent *>(event);
+        if (!key->matches(QKeySequence::Paste) || !editableRichText(watched))
+            return false;
+        QClipboard *clipboard = QGuiApplication::clipboard();
+        // (What OST itself copied, mentions and emoji included, pastes as
+        // Qt pastes it.)
+        const QMimeData *mime = clipboard->mimeData(QClipboard::Clipboard);
+        if (!mime || !mime->hasHtml() || clipboard->ownsClipboard())
+            return false;
+        if (watched->metaObject()->indexOfMethod("ostBeforePaste()") >= 0) {
+            QVariant took;
+            QMetaObject::invokeMethod(watched, "ostBeforePaste", Qt::DirectConnection, Q_RETURN_ARG(QVariant, took));
+            if (took.toBool())
+                return true;
+        }
+        return insertSanitized(watched, mime, -1);
+    }
+    case QEvent::MouseButtonRelease: {
+        auto *mouse = static_cast<QMouseEvent *>(event);
+        if (mouse->button() != Qt::MiddleButton)
+            return false;
+        QClipboard *clipboard = QGuiApplication::clipboard();
+        if (!clipboard->supportsSelection() || clipboard->ownsSelection() || !editableRichText(watched))
+            return false;
+        const int at = positionAt(watched, mouse->position());
+        return at >= 0 && insertSanitized(watched, clipboard->mimeData(QClipboard::Selection), at);
+    }
+    case QEvent::Drop: {
+        auto *drop = static_cast<QDropEvent *>(event);
+        // (A drag within OST has a source; it drops as Qt drops it.)
+        if (drop->source() || !editableRichText(watched))
+            return false;
+        const int at = positionAt(watched, drop->position());
+        if (at < 0 || !insertSanitized(watched, drop->mimeData(), at))
+            return false;
+        drop->acceptProposedAction();
+        return true;
+    }
+    default:
+        return false;
+    }
+}
+
 // Sees each QTextDocument a Text or TextEdit makes, before any text is set
 // in it (Qt adds the document's image handler as its child right after
-// making it), and puts our resource loader above it.
+// making it), and puts our resource loader above it; and pastes into rich
+// TextEdits (`pastedIntoRichText`).
 class RichTextGuard : public QObject
 {
 public:
     bool eventFilter(QObject *watched, QEvent *event) override
     {
-        if (event->type() != QEvent::ChildAdded)
+        const QEvent::Type type = event->type();
+        if (type == QEvent::KeyPress || type == QEvent::MouseButtonRelease || type == QEvent::Drop)
+            return pastedIntoRichText(watched, event);
+        if (type != QEvent::ChildAdded)
             return false;
         auto *doc = qobject_cast<QTextDocument *>(watched);
         if (!doc)
