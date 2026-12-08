@@ -78,7 +78,11 @@ Item {
     /// Copy link straight to "Link copied" (a message's file card).
     function copyLinkNow(it) { copyLink.auto = true; copyLink.start(it) }
     function closeCopyLinkForTest() { copyLink.close() }
-    function copyLinkStateForTest() { return { open: copyLink.opened, copied: copyLink.copied, url: copyLink.url, sentence: copyLink.sentence, kind: copyLink.kind, shareId: copyLink.shareId } }
+    function copyLinkStateForTest() {
+        const t = sentenceText.mapToItem(copyLink.contentItem, 0, 0), b = settingsButton.mapToItem(copyLink.contentItem, 0, 0)
+        return { open: copyLink.opened, copied: copyLink.copied, url: copyLink.url, sentence: copyLink.sentence, kind: copyLink.kind, shareId: copyLink.shareId,
+                 height: copyLink.height, lines: sentenceText.lineCount, text: [t.x, t.y, sentenceText.contentWidth, hint.textHeight], settings: [b.x, b.y, settingsButton.width, settingsButton.height] }
+    }
     function itemsFor(it) {
         const sp = !!it.sp_item
         const fav = isFavorite(it)
@@ -1130,7 +1134,10 @@ Item {
 
     // Copy link: OneDrive makes the default link and shows it ("Link
     // created", 480 wide) with Copy; after Copy, "Link copied" and only
-    // what the link does, with Settings.
+    // what the link does, with Settings. Its sentence names no tenant
+    // ("People in your organization …", "People you specify …"; Teams
+    // desktop on testpc2, 2026-12-08) and wraps in its own column left of
+    // Settings, which stays centered on it; the sheet grows with it.
     Popup {
         id: copyLink
         property var target: null
@@ -1147,7 +1154,7 @@ Item {
         parent: Overlay.overlay
         anchors.centerIn: Overlay.overlay
         modal: true; focus: true; padding: 0
-        width: 480; height: copied ? 105.33 : 137.33
+        width: 480; height: hint.y + hint.height + 24
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
         background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
@@ -1172,8 +1179,8 @@ Item {
                         return
                     }
                     copyLink.sentence = v.default_scope === 0 ? (edit ? qsTr("Anyone with the link can edit") : qsTr("Anyone with the link can view"))
-                        : v.default_scope === 1 ? (edit ? qsTr("People in %1 with the link can edit") : qsTr("People in %1 with the link can view")).arg(v.tenant)
-                        : (edit ? qsTr("Only the people you specified can edit") : qsTr("Only the people you specified can view"))
+                        : v.default_scope === 1 ? (edit ? qsTr("People in %1 with the link can edit") : qsTr("People in %1 with the link can view")).arg(qsTr("your organization"))
+                        : (edit ? qsTr("People you specify can edit") : qsTr("People you specify can view"))
                     copyLink.kind = v.default_scope === 0 ? (v.default_edit ? 5 : 4) : v.default_scope === 1 ? (v.default_edit ? 3 : 2) : 6
                     filesBackend.shareAction(root.tag + "link", JSON.stringify(root.ref(copyLink.target)), JSON.stringify({ scope: v.default_scope, edit: v.default_edit }))
                 } else if (kind === "link") {
@@ -1235,13 +1242,33 @@ Item {
                 Accessible.name: qsTr("Copy")
             }
         }
+        // What the link does (14/16, wrapping in what Settings leaves) and
+        // Settings (an 18-tall button: 9, a 14 gear, 8, the label, 9).
         Item {
-            x: 24; y: copyLink.copied ? 64.67 : 96.67; width: 432; height: 17.33
-            Text { y: 0.67; textFormat: Text.PlainText; text: copyLink.sentence; font.family: theme.font; font.pixelSize: 14; color: root.ink }
-            Row {
-                anchors.right: parent.right; anchors.rightMargin: 4; spacing: 4
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "settings-16"; size: 14; color: root.accent }
-                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Settings"); font.family: theme.font; font.pixelSize: 14; color: root.accent }
+            id: hint
+            x: 24; y: copyLink.copied ? 64 : 96; width: 432
+            // Its lines are 16 apart (Qt's Text is taller than its lines:
+            // the last one keeps the font's full height).
+            readonly property real textHeight: Math.max(1, sentenceText.lineCount) * 16
+            height: Math.max(textHeight, settingsButton.height)
+            Text {
+                id: sentenceText
+                y: (parent.height - parent.textHeight) / 2
+                width: parent.width - settingsButton.width
+                wrapMode: Text.Wrap; textFormat: Text.PlainText
+                text: copyLink.sentence
+                font.family: theme.font; font.pixelSize: 14; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.ink
+            }
+            Item {
+                id: settingsButton
+                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                width: settingsRow.implicitWidth + 18; height: 18
+                Row {
+                    id: settingsRow
+                    x: 9; anchors.verticalCenter: parent.verticalCenter; spacing: 8
+                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "settings-16"; size: 14; color: root.accent }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Settings"); font.family: theme.font; font.pixelSize: 14; color: root.accent }
+                }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { copyLink.close(); share.openLinkSettingsFor(root.ref(copyLink.target), copyLink.target.name, copyLink.target.kind) } }
                 Accessible.role: Accessible.Button
