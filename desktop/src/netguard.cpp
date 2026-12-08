@@ -27,12 +27,12 @@
 // sanitizer leaves it (Q25 round 5 #9): Qt would otherwise insert the
 // clipboard's HTML as it is, pictures and all.
 #include <QtCore/QCoreApplication>
-#include <QtCore/QMimeData>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
 #include <QtCore/QLoggingCategory>
 #include <QtCore/QMetaObject>
+#include <QtCore/QMimeData>
 #include <QtCore/QMutex>
 #include <QtCore/QPointer>
 #include <QtCore/QSet>
