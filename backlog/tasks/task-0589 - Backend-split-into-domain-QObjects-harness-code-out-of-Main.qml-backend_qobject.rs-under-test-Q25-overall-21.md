@@ -52,4 +52,6 @@ Built so far: HarnessTimers.qml holds most harness timers and is compiled only i
 - Build (PR #311): qt-build-utils vendored with its QML step changed: one qmlcachegen check, outputs kept when a fingerprint of qmlcachegen's inputs is unchanged, compiled on NUM_JOBS threads otherwise. One-property change to Backend, testpc2 debug harness -j 6, median of 3: 396 s → 240 s whole (−39%), build script 284.5 → 125.2 s.
 
 - Settings domain: SettingsBackend (settingsBackend): settings, policies shown with them, theme, read receipts, translation and Editor settings, the update check; 546 QML references; logic (what a change touches, how it shows before the service answers) in backend_settings_logic.rs with tests.
+
+- Files domain: FilesBackend (filesBackend): OneDrive, channel files, downloads and Save as, opening files; logic in backend_files_logic.rs with tests.
 <!-- SECTION:NOTES:END -->
