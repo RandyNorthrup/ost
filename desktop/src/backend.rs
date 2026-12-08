@@ -1221,8 +1221,12 @@ mod calendar;
 mod calendar_logic;
 #[path = "backend_calling.rs"]
 pub(crate) mod calling;
+#[path = "backend_calling_logic.rs"]
+mod calling_logic;
 #[path = "backend_chat.rs"]
 mod chat;
+#[path = "backend_chat_logic.rs"]
+mod chat_logic;
 use chat::CHAT;
 #[path = "backend_files.rs"]
 mod files;
