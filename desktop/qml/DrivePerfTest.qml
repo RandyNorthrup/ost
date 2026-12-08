@@ -23,6 +23,8 @@ Item {
     id: perf
     visible: false
     property var win
+    // The window's views by name (HarnessTests.qml).
+    property var refs
     property var oneDrive
     property var rail
     property var conversation
@@ -182,7 +184,7 @@ Item {
         go("channel-files-warm", () => { if (channel) conversation.tab = "Shared" }, () => !channel || (cfSettled() && cf().trail.length === 1), () => "items=" + (cf() ? cf().items.length : 0))
         steps = s
     }
-    function chatList() { return win.kChatList ? win.kChatList.chats : [] }
+    function chatList() { return refs.kChatList ? refs.kChatList.chats : [] }
 
     Timer {
         interval: 20; repeat: true

@@ -15,6 +15,8 @@ import QtTest
 Item {
     id: root
     property var win
+    // The window's views by name (HarnessTests.qml).
+    property var refs
     property int step: 0
     property var fails: []
     property var log: []
@@ -251,41 +253,41 @@ Item {
             else if (s === 70) { k(Qt.Key_Tab) }
             else if (s === 71) {
                 root.check("Tab: closes, the focus goes on past the button", !bmenu.opened && !btn.activeFocus && !!w.activeFocusItem && !bmenu.owns(w.activeFocusItem))
-                if (!w.backendReady) { console.warn("MENUKEYS (not signed in: skipping the chat list's and the message menus)"); root.step = 150 }
+                if (!root.refs.backendReady) { console.warn("MENUKEYS (not signed in: skipping the chat list's and the message menus)"); root.step = 150 }
                 else root.step = 80
             }
             // The chat list's ··· More list options (signed in).
-            else if (s === 80) { t.mouseMove(w.contentItem, w.width / 2, w.height - 4); opener.forceActiveFocus(); w.kChatList.openListMenuForTest() }
+            else if (s === 80) { t.mouseMove(w.contentItem, w.width / 2, w.height - 4); opener.forceActiveFocus(); root.refs.kChatList.openListMenuForTest() }
             else if (s === 81) {
-                const m = w.kChatList.listMenuForTest()
+                const m = root.refs.kChatList.listMenuForTest()
                 root.check("More list options: open with the focus on Mark all as read", m.opened && m.current === 0 && m.owns(w.activeFocusItem))
                 k(Qt.Key_Down)
             }
             else if (s === 82) {
-                const m = w.kChatList.listMenuForTest(), it = m.items[0]
+                const m = root.refs.kChatList.listMenuForTest(), it = m.items[0]
                 root.check("More list options: Down", it.split ? root.at(m, 0, "chevron") : root.at(m, 1))
                 root.shot("chatlist-down")
                 if (it.split) k(Qt.Key_Right)
             }
             else if (s === 83) {
-                const m = w.kChatList.listMenuForTest()
+                const m = root.refs.kChatList.listMenuForTest()
                 if (m.items[0].split) root.check("More list options: Right opens Mark all as read's options", m.subMenu && m.subMenu.opened && root.at(m.subMenu, 0))
                 root.shot("chatlist-submenu")
                 k(Qt.Key_Escape)
             }
             else if (s === 84) { k(Qt.Key_Escape) }
             else if (s === 85) {
-                const m = w.kChatList.listMenuForTest()
+                const m = root.refs.kChatList.listMenuForTest()
                 root.check("More list options: Esc, Esc closes it, the focus on its ··· button (Teams; TASK-0370)", !m.opened && !!m.parent && m.parent.activeFocus && !opener.activeFocus)
                 // A chat's ··· menu: its Move to section submenu.
-                const id = w.kChatList.chats.map(c => c.id).find(i => !!w.kChatList.rowsForTest[i])
+                const id = root.refs.kChatList.chats.map(c => c.id).find(i => !!root.refs.kChatList.rowsForTest[i])
                 if (!id) { root.check("a chat row to open the menu of", false); root.step = 150; return }
                 root.rowId = id
                 opener.forceActiveFocus()
-                w.kChatList.openRowMenuForTest(id)
+                root.refs.kChatList.openRowMenuForTest(id)
             }
             else if (s === 86) {
-                const m = w.kChatList.rowsForTest[root.rowId].menu()
+                const m = root.refs.kChatList.rowsForTest[root.rowId].menu()
                 root.check("chat menu: open with the focus on its first row", m.opened && m.current === 0 && m.owns(w.activeFocusItem))
                 root.moveRow = m.items.findIndex(i => i.key === "move")
                 // Typeahead to Move to section: m goes from row to row
@@ -293,103 +295,103 @@ Item {
                 for (let n = 0; n < m.items.length && m.current !== root.moveRow; n++) k(Qt.Key_M)
             }
             else if (s === 87) {
-                const m = w.kChatList.rowsForTest[root.rowId].menu()
+                const m = root.refs.kChatList.rowsForTest[root.rowId].menu()
                 root.check("chat menu: M, M... reaches Move to section", m.current === root.moveRow && m.focusRing)
                 root.shot("chatrow-move")
                 k(Qt.Key_Right)
             }
             else if (s === 88) {
-                const m = w.kChatList.rowsForTest[root.rowId].menu()
+                const m = root.refs.kChatList.rowsForTest[root.rowId].menu()
                 root.check("chat menu: Right opens Move to section on its first row", !!m.subMenu && m.subMenu.opened && root.at(m.subMenu, 0) && m.subMenu.owns(w.activeFocusItem) && !m.keysHere)
                 root.shot("chatrow-submenu")
                 k(Qt.Key_Left)
             }
             else if (s === 89) {
-                const m = w.kChatList.rowsForTest[root.rowId].menu()
+                const m = root.refs.kChatList.rowsForTest[root.rowId].menu()
                 root.check("chat menu: Left back on Move to section", !m.subMenu.opened && m.opened && m.current === root.moveRow && m.keysHere)
                 k(Qt.Key_Escape)
             }
             else if (s === 90) {
-                const m = w.kChatList.rowsForTest[root.rowId].menu()
+                const m = root.refs.kChatList.rowsForTest[root.rowId].menu()
                 root.check("chat menu: Esc closes it, the focus back", !m.opened && opener.activeFocus)
                 // --open-chat=<id>, or a one-on-one chat (has messages).
-                const one = w.kChatList.chats.find(c => !!c.peerMri && !c.isSelf)
+                const one = root.refs.kChatList.chats.find(c => !!c.peerMri && !c.isSelf)
                 const want = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12) || (one ? one.id : root.rowId)
-                if (backend.currentChatId !== want) backend.selectChat(want, (w.kChatList.chats.find(c => c.id === want) || { name: "" }).name)
+                if (backend.currentChatId !== want) backend.selectChat(want, (root.refs.kChatList.chats.find(c => c.id === want) || { name: "" }).name)
                 root.waits = 0
             }
             // A chat message's right-click menu: its reactions in the loop.
             else if (s === 91) {
                 const msgs = JSON.parse(backend.messagesJson || "[]").filter(m => m.kind === "message" && !m.deleted && !m.send_state && !m.scheduled_at)
                 const m = msgs.pop()
-                if (!m || !w.kConversation.hoverBarForTest(m.id)) {
+                if (!m || !root.refs.kConversation.hoverBarForTest(m.id)) {
                     if (++root.waits < 80) { root.step--; return }
                     root.check("a chat with a message to open the menu of", false); root.step = 150; return
                 }
                 root.msgId = m.id
-                w.kConversation.focusCompose()
-                w.kConversation.openMessageMenu(m, w.kConversation, true, 300, 200)
+                root.refs.kConversation.focusCompose()
+                root.refs.kConversation.openMessageMenu(m, root.refs.kConversation, true, 300, 200)
             }
             else if (s === 92) {
-                const mm = w.kConversation.messageMenuForTest(), hk = mm.headerKeys()
+                const mm = root.refs.kConversation.messageMenuForTest(), hk = mm.headerKeys()
                 root.check("message menu (right-click): opens on the first reaction (Teams: Like), no outline", mm.opened && root.at(mm, 0, "header") && hk.length >= 2 && w.activeFocusItem === hk[0] && !mm.focusRing)
                 k(Qt.Key_Up)
             }
             else if (s === 93) {
-                const mm = w.kConversation.messageMenuForTest()
+                const mm = root.refs.kConversation.messageMenuForTest()
                 root.check("message menu: Up from the first reaction wraps to More actions", root.at(mm, mm.items.length - 1) && mm.items[mm.current].key === "more")
                 k(Qt.Key_Down)
             }
             else if (s === 94) {
-                const mm = w.kConversation.messageMenuForTest()
+                const mm = root.refs.kConversation.messageMenuForTest()
                 root.check("message menu: Down from More actions, back on the first reaction", root.at(mm, 0, "header"))
                 for (let n = 1; n < mm.headerKeys().length; n++) k(Qt.Key_Down)
             }
             else if (s === 95) {
-                const mm = w.kConversation.messageMenuForTest(), hk = mm.headerKeys()
+                const mm = root.refs.kConversation.messageMenuForTest(), hk = mm.headerKeys()
                 root.check("message menu: Down through the reactions to More reactions, outlined", root.at(mm, hk.length - 1, "header") && w.activeFocusItem === hk[hk.length - 1] && hk[hk.length - 1].focusRingShown)
                 root.shot("message-menu-more-reactions")
             }
             else if (s === 96) { k(Qt.Key_Down) }
             else if (s === 97) {
-                const mm = w.kConversation.messageMenuForTest()
+                const mm = root.refs.kConversation.messageMenuForTest()
                 root.check("message menu: Down from More reactions: Reply with quote", mm.currentPart === "" && mm.items[mm.current] && mm.items[mm.current].key === "reply")
                 k(Qt.Key_Escape)
             }
             // Its ··· More options: Esc puts the focus on it, the bar up.
             else if (s === 98) {
-                root.check("message menu: Esc closes it", !w.kConversation.messageMenuForTest().opened)
-                w.kConversation.forceBarId = root.msgId
+                root.check("message menu: Esc closes it", !root.refs.kConversation.messageMenuForTest().opened)
+                root.refs.kConversation.forceBarId = root.msgId
             }
             else if (s === 99) {
-                const bar = w.kConversation.hoverBarForTest(root.msgId)
-                w.kConversation.focusCompose()
+                const bar = root.refs.kConversation.hoverBarForTest(root.msgId)
+                root.refs.kConversation.focusCompose()
                 t.mouseClick(bar.moreButtonForTest)
             }
             else if (s === 100) {
-                const mm = w.kConversation.messageMenuForTest()
+                const mm = root.refs.kConversation.messageMenuForTest()
                 root.check("··· opens the message menu, no reactions in it (Teams)", mm.opened && !mm.rightClick && mm.headerKeys().length === 0)
                 // Teams' Fluent placement (TASK-0404): its left edge at the
                 // button's, or its end at the button's end at the window's
                 // right; under the button, or above it.
-                const mb = w.kConversation.hoverBarForTest(root.msgId).moreButtonForTest
+                const mb = root.refs.kConversation.hoverBarForTest(root.msgId).moreButtonForTest
                 const b = mb.mapToItem(null, 0, 0), q = mm.contentItem.parent.mapToItem(null, 0, 0)
                 root.check("··· menu: start-aligned with its button (or end-aligned at the window's right), under or above it",
                            (Math.abs(q.x - b.x) <= 1 || Math.abs(q.x + mm.width - b.x - mb.width) <= 1)
                            && (Math.abs(q.y - b.y - mb.height) <= 1 || Math.abs(q.y + mm.height - b.y) <= 1 || q.y + mm.height >= w.contentItem.height - 9))
                 // The pointer leaves the bar; only the menu keeps it up.
-                w.kConversation.forceBarId = ""
+                root.refs.kConversation.forceBarId = ""
                 t.mouseMove(w.contentItem, 4, 4)
             }
             else if (s === 101) { k(Qt.Key_Escape) }
             else if (s === 102) {
-                const bar = w.kConversation.hoverBarForTest(root.msgId), mb = bar.moreButtonForTest
-                root.check("Esc: the focus on the message's ··· More options, outlined, its bar still up", !w.kConversation.messageMenuForTest().opened && mb.activeFocus && mb.focusRingShown && bar.visible)
+                const bar = root.refs.kConversation.hoverBarForTest(root.msgId), mb = bar.moreButtonForTest
+                root.check("Esc: the focus on the message's ··· More options, outlined, its bar still up", !root.refs.kConversation.messageMenuForTest().opened && mb.activeFocus && mb.focusRingShown && bar.visible)
                 root.shot("more-options-focus")
             }
             else if (s === 103) { k(Qt.Key_Escape) }
             else if (s === 104) {
-                const bar = w.kConversation.hoverBarForTest(root.msgId)
+                const bar = root.refs.kConversation.hoverBarForTest(root.msgId)
                 root.check("a second Esc leaves the bar, which hides", !bar.moreButtonForTest.activeFocus && !bar.visible)
                 root.step = 150
             }

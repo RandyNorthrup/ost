@@ -13,6 +13,8 @@ import QtQuick
 Item {
     id: root
     property var win
+    // The window's views by name (HarnessTests.qml).
+    property var refs
     readonly property var args: Qt.application.arguments
     function arg(k, d) { const a = args.find(x => x.startsWith("--" + k + "=")); return a ? a.slice(k.length + 3) : d }
     readonly property var ids: arg("open-perf", "").split(",").filter(s => s.length > 0)
@@ -113,7 +115,7 @@ Item {
             // Unread jump: the newest message from someone else marked unread (as
             // Teams' Mark as unread), another chat, then this one again
             // (its kept messages show first): it must land on "Last read".
-            root.win.kChatList.chatSelected(root.ids[0], "")
+            root.refs.kChatList.chatSelected(root.ids[0], "")
             kstep = 8; kAt = Date.now()
         } else if (kstep === 8) {
             if (c.chatId !== root.ids[0] || be.messagesCached || Date.now() - kAt < 4000) return
@@ -126,11 +128,11 @@ Item {
             kstep = 9; kAt = Date.now()
         } else if (kstep === 9) {
             if (Date.now() - kAt < 4000) return
-            root.win.kChatList.chatSelected(root.ids[1], "")
+            root.refs.kChatList.chatSelected(root.ids[1], "")
             kstep = 10; kAt = Date.now()
         } else if (kstep === 10) {
             if (c.chatId !== root.ids[1] || be.messagesCached || Date.now() - kAt < 4000) return
-            root.win.kChatList.chatSelected(root.ids[0], "")
+            root.refs.kChatList.chatSelected(root.ids[0], "")
             kstep = 11; kAt = Date.now()
         } else if (kstep === 11) {
             if (c.chatId !== root.ids[0] || be.messagesCached || Date.now() - kAt < 3000) return
@@ -180,7 +182,7 @@ Item {
             root.sLastTick = now
             const w = root.win
             if (!w) return
-            if (root.sPhase === 1 && w.kBackend.signedIn && w.kChatList.chats.length > 0) root.sPhase = 11
+            if (root.sPhase === 1 && root.refs.kBackend.signedIn && root.refs.kChatList.chats.length > 0) root.sPhase = 11
             else if (root.sPhase === 3 && now - Math.max(root.sStallEnd, root.sInteractive) >= 3000) {
                 console.warn("OPENPERF startup busy", root.sStallMax, "quiet", Math.max(root.sStallEnd, root.sInteractive) - root.t0)
                 root.sPhase = 4
@@ -197,19 +199,19 @@ Item {
                 console.warn("OPENPERF startup first_frame", now - root.t0)
                 root.sPhase = 1
             } else if (root.sPhase === 11) {
-                console.warn("OPENPERF startup chatlist", now - root.t0, "chats", w.kChatList.chats.length)
-                root.sChat = w.kBackend.currentChatId || ""
+                console.warn("OPENPERF startup chatlist", now - root.t0, "chats", root.refs.kChatList.chats.length)
+                root.sChat = root.refs.kBackend.currentChatId || ""
                 root.sOpenAtStart = root.sChat !== ""
                 if (!root.sChat) {
-                    const first = w.kChatList.chats.find(c => c.id !== "48:notes") || w.kChatList.chats[0]
+                    const first = root.refs.kChatList.chats.find(c => c.id !== "48:notes") || root.refs.kChatList.chats[0]
                     root.sChat = root.ids.length ? root.ids[0] : first.id
-                    w.kRail.current = "chat"
-                    w.kChatList.chatSelected(root.sChat, "")
+                    root.refs.kRail.current = "chat"
+                    root.refs.kChatList.chatSelected(root.sChat, "")
                 }
                 root.sPhase = 2
-            } else if (root.sPhase === 2 && w.kConversation.chatId === root.sChat && w.kConversation.messages.length > 0) {
+            } else if (root.sPhase === 2 && root.refs.kConversation.chatId === root.sChat && root.refs.kConversation.messages.length > 0) {
                 root.sInteractive = now
-                console.warn("OPENPERF startup interactive", now - root.t0, "open_at_start", root.sOpenAtStart ? 1 : 0, "messages", w.kConversation.messages.length)
+                console.warn("OPENPERF startup interactive", now - root.t0, "open_at_start", root.sOpenAtStart ? 1 : 0, "messages", root.refs.kConversation.messages.length)
                 root.sPhase = 3
             }
         }
@@ -221,7 +223,7 @@ Item {
         target: root.win
         ignoreUnknownSignals: true
         function onFrameSwapped() {
-            const c = root.win.kConversation
+            const c = root.refs.kConversation
             if (root.phase === 1 && c.messages.length > 0 && c.chatId === root.ids[root.at]) {
                 root.shownAt = Date.now()
                 root.shownCount = c.messages.length
@@ -236,13 +238,13 @@ Item {
     }
 
     Timer {
-        running: root.win && root.win.backendReady && root.phase !== 4 && root.startupDone
+        running: root.win && root.refs.backendReady && root.phase !== 4 && root.startupDone
         interval: 250; repeat: true
         onTriggered: {
-            const be = root.win.kBackend, c = root.win.kConversation
+            const be = root.refs.kBackend, c = root.refs.kConversation
             if (root.ids.length === 0) {
                 if (root.startup) return
-                const chats = root.win.kChatList.chats
+                const chats = root.refs.kChatList.chats
                 for (let i = 0; i < chats.length; i++) console.warn("OPENPERF chat", i, chats[i].id, chats[i].kind || "", chats[i].isGroup ? "group" : "")
                 const teams = be.teamsJson ? JSON.parse(be.teamsJson) : []
                 for (const t of teams) for (const ch of (t.channels || [])) console.warn("OPENPERF channel", ch.id, ch.layout || "")
@@ -252,12 +254,12 @@ Item {
             }
             if (root.phase === 0) {
                 const id = root.ids[root.at]
-                const cc = root.win.kChatList.chats.find(c => c.id === id)
-                root.win.kRail.current = "chat"
+                const cc = root.refs.kChatList.chats.find(c => c.id === id)
+                root.refs.kRail.current = "chat"
                 root.pickedAt = Date.now()
                 root.lastCount = -1; root.lastJson = ""
                 // As a click on its row does (the chat list's signal).
-                root.win.kChatList.chatSelected(id, cc ? cc.name : "")
+                root.refs.kChatList.chatSelected(id, cc ? cc.name : "")
                 root.phase = 1
             } else if (root.phase === 1) {
                 if (Date.now() - root.pickedAt > 60000) { console.warn("OPENPERF timeout", "round", root.round, "chat", root.at); root.phase = 2 }

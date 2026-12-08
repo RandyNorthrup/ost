@@ -73,6 +73,8 @@ import QtQuick
 Item {
     id: perf
     property var win
+    // The window's views by name (HarnessTests.qml).
+    property var refs
     visible: false
 
     function arg(name, dflt) {
@@ -155,9 +157,9 @@ Item {
     property int firstFrame: -1
 
     // ---- Helpers ----
-    readonly property var be: win ? win.kBackend : null
+    readonly property var be: refs ? refs.kBackend : null
     function messages() { try { return JSON.parse(be.messagesJson || "[]") } catch (e) { return [] } }
-    function chats() { return win.kChatList.chats }
+    function chats() { return refs.kChatList.chats }
     function findChat(n) {
         const cs = chats()
         return cs.find(c => c.name === n) || cs.find(c => (c.name || "").indexOf(n) >= 0) || null
@@ -185,14 +187,14 @@ Item {
     function shownFor(id) { return () => be.currentChatId === id && (be.messagesJson || "[]").length > 2 }
     // Open a chat or channel: cb(ms, ok) once its messages are shown.
     function openTimed(id, name, cb) {
-        if (win.kRail.current !== "chat") win.kRail.pickNow("chat")
+        if (refs.kRail.current !== "chat") refs.kRail.pickNow("chat")
         const start = Date.now()
         be.selectChat(id, name)
         timed(start, shownFor(id), 60000, cb)
     }
     // Leave the open chat, so the next open isn't a no-op.
     function neutral(cb) {
-        if (win.kRail.current !== "chat") win.kRail.pickNow("chat")
+        if (refs.kRail.current !== "chat") refs.kRail.pickNow("chat")
         later(1500, cb)
     }
     // The flickables under an item (depth first).
@@ -254,7 +256,7 @@ Item {
     }
 
     function step_scroll(done) {
-        const fl = flickables(win.kChatList, []).sort((a, b) => b.contentHeight - a.contentHeight)[0]
+        const fl = flickables(refs.kChatList, []).sort((a, b) => b.contentHeight - a.contentHeight)[0]
         if (!fl || fl.contentHeight <= fl.height) { log("chatlist_scroll none"); done(); return }
         const top = fl.originY, bottom = fl.originY + fl.contentHeight - fl.height
         const speed = 4.0  // px per ms
@@ -325,7 +327,7 @@ Item {
         openTimed(c.id, c.name, (openMs, opened) => {
             if (!opened) { log("convscroll timeout"); done(); return }
             later(1500, () => {
-                const list = flickables(win.kConversation, []).filter(l => l.positionViewAtEnd !== undefined)
+                const list = flickables(refs.kConversation, []).filter(l => l.positionViewAtEnd !== undefined)
                     .sort((a, b) => b.count - a.count)[0]
                 if (!list) { log("convscroll nolist"); done(); return }
                 const start = Date.now()
@@ -378,7 +380,7 @@ Item {
             // A chat whose messages never loaded has nothing to scroll back.
             if (!opened) { log("scrollback_200 timeout", "open failed"); done(); return }
             later(1500, () => {
-                const lists = flickables(win.kConversation, []).filter(l => l.positionViewAtEnd !== undefined)
+                const lists = flickables(refs.kConversation, []).filter(l => l.positionViewAtEnd !== undefined)
                     .sort((a, b) => b.count - a.count)
                 const list = lists[0]
                 if (!list) { log("scrollback_200 nolist"); done(); return }
@@ -509,12 +511,12 @@ Item {
     // channels shown, --perf-switch-runs (5) times. In the separate
     // layout: the Teams app picked to its team list.
     function step_teams(done) {
-        if (win.kRail.split) {
+        if (refs.kRail.split) {
             const start = Date.now()
-            win.kRail.pickNow("teams")
+            refs.kRail.pickNow("teams")
             timed(start, () => win.collabPane === "teams" && (be.teamsJson || "[]").length > 2, 30000, (ms, ok) => {
                 log("switch_teams", ok ? ms : "timeout", "split")
-                win.kRail.pickNow("chat")
+                refs.kRail.pickNow("chat")
                 done()
             })
             return
@@ -524,7 +526,7 @@ Item {
         let teams = []
         try { teams = JSON.parse(be.teamsJson || "[]") } catch (e) {}
         const team = teams.find(t => t.name === name) || teams.find(t => (t.channels || []).length > 0)
-        const header = team ? win.kChatList.rowsForTest["team:" + team.id] : null
+        const header = team ? refs.kChatList.rowsForTest["team:" + team.id] : null
         const rows = header ? header.parent : null
         if (!rows || !(team.channels || []).length) { log("switch_teams noteam", JSON.stringify(name)); done(); return }
         const wasOpen = rows.userOpen
@@ -562,10 +564,10 @@ Item {
                     return k && all[k].length > 1
                 }
                 const start = Date.now()
-                win.kConversation.openPostView(root)
+                refs.kConversation.openPostView(root)
                 timed(start, has, 30000, (t, ok) => {
                     log("open_thread", ok ? t : "timeout", "replies", counts[root])
-                    win.kConversation.postViewRoot = ""
+                    refs.kConversation.postViewRoot = ""
                     done()
                 })
             })
@@ -573,7 +575,7 @@ Item {
     }
 
     function step_search(done) {
-        const tb = win.kTitleBar
+        const tb = refs.kTitleBar
         const q = arg("--perf-search", "ost te")
         tb.searchStepForTest("esc")
         tb.searchStepForTest("focus")
@@ -599,7 +601,7 @@ Item {
                 timed(s2, hits, 30000, (ms2, ok2) => {
                     log("search_messages", ok2 ? ms2 : "timeout")
                     tb.searchStepForTest("esc")
-                    win.kRail.pickNow("chat")
+                    refs.kRail.pickNow("chat")
                     done()
                 })
             })
@@ -610,32 +612,32 @@ Item {
         // The week's events, loaded now or (preloaded) already there.
         const preloaded = (be.calendarJson || "").length > 2
         const start = Date.now()
-        win.kRail.pickNow("calendar")
-        timed(start, () => win.kCalendar.visible && (be.calendarJson || "").length > 2, 30000, (ms, ok) => {
+        refs.kRail.pickNow("calendar")
+        timed(start, () => refs.kCalendar.visible && (be.calendarJson || "").length > 2, 30000, (ms, ok) => {
             log("calendar_week", ok ? ms : "timeout", "preloaded", preloaded ? 1 : 0)
-            win.kRail.pickNow("chat")
+            refs.kRail.pickNow("chat")
             done()
         })
     }
 
-    function driveItems() { return ((win.kOneDrive || {}).driveData || {}).items || [] }
+    function driveItems() { return ((refs.kOneDrive || {}).driveData || {}).items || [] }
     function step_onedrive(done) {
         const start = Date.now()
-        win.kRail.pickNow("onedrive")
+        refs.kRail.pickNow("onedrive")
         // (OneDrive is made when first opened: its making is timed too.)
-        const od = win.kOneDrive
+        const od = refs.kOneDrive
         od.open("myfiles")
         timed(start, () => !be.driveBusy && driveItems().length > 0, 30000, (ms, ok) => {
             log("onedrive_root", ok ? ms : "timeout", "items", driveItems().length)
             const f = driveItems().find(i => i.name === "OST perf 300")
-            if (!f) { log("onedrive_folder300 nofolder"); win.kRail.pickNow("chat"); done(); return }
+            if (!f) { log("onedrive_folder300 nofolder"); refs.kRail.pickNow("chat"); done(); return }
             later(1500, () => {
                 const s2 = Date.now()
                 od.openFolder(f.name, f.drive_id, f.id)
                 // Its first screen (OST lists 200 a page, Teams fewer).
                 timed(s2, () => !be.driveBusy && driveItems().some(i => (i.name || "").startsWith("perf-")), 60000, (ms2, ok2) => {
                     log("onedrive_folder300", ok2 ? ms2 : "timeout", "items", driveItems().length)
-                    win.kRail.pickNow("chat")
+                    refs.kRail.pickNow("chat")
                     done()
                 })
             })
@@ -667,8 +669,8 @@ Item {
     }
 
     function step_seed300(done) {
-        win.kRail.pickNow("onedrive")
-        const od = win.kOneDrive
+        refs.kRail.pickNow("onedrive")
+        const od = refs.kOneDrive
         od.open("myfiles")
         waitFor(() => !be.driveBusy && driveItems().length > 0, 30000, () => {
             const make = () => {
@@ -705,8 +707,8 @@ Item {
     }
 
     function step_unseed300(done) {
-        win.kRail.pickNow("onedrive")
-        const od = win.kOneDrive
+        refs.kRail.pickNow("onedrive")
+        const od = refs.kOneDrive
         od.open("myfiles")
         waitFor(() => !be.driveBusy && driveItems().length > 0, 30000, () => {
             log("unseed300_deleted", od.deleteForTest("OST perf 300"))
@@ -716,7 +718,7 @@ Item {
                     const ids = ((od.driveData || {}).deleted || []).filter(d => d.name === "OST perf 300").map(d => d.id)
                     if (ids.length) od.purge(ids.join(","))
                     log("unseed300_purged", ids.length)
-                    later(5000, () => { win.kRail.pickNow("chat"); done() })
+                    later(5000, () => { refs.kRail.pickNow("chat"); done() })
                 })
             })
         })
@@ -731,8 +733,8 @@ Item {
             try { evs = JSON.parse(be.calendarJson || "[]") } catch (e) {}
             return evs.find(e => e.subject === subject && e.join_url) || null
         }
-        const finish = ev => { log("meeting_url", ev ? ev.join_url : "none"); later(2000, () => { win.kRail.pickNow("chat"); done() }) }
-        win.kRail.pickNow("calendar")
+        const finish = ev => { log("meeting_url", ev ? ev.join_url : "none"); later(2000, () => { refs.kRail.pickNow("chat"); done() }) }
+        refs.kRail.pickNow("calendar")
         waitFor(() => (be.calendarJson || "").length > 2, 30000, () => {
             if (find()) { finish(find()); return }
             const start = new Date(Date.now() + 5 * 60000)
@@ -746,14 +748,14 @@ Item {
     // perf meeting") from this week's calendar, once no run needs it.
     function step_unmeeting(done) {
         const subject = arg("--perf-meeting-subject", "OST perf meeting")
-        win.kRail.pickNow("calendar")
+        refs.kRail.pickNow("calendar")
         waitFor(() => (be.calendarJson || "").length > 2, 30000, () => {
             let evs = []
             try { evs = JSON.parse(be.calendarJson) } catch (e) {}
             const mine = evs.filter(e => e.subject === subject)
             for (const e of mine) be.deleteEvent(e.id)
             log("unmeeting_deleted", mine.length)
-            later(5000, () => { win.kRail.pickNow("chat"); done() })
+            later(5000, () => { refs.kRail.pickNow("chat"); done() })
         })
     }
 
@@ -790,7 +792,7 @@ Item {
         timed(start, () => be.callState === "connected", 60000, (ms, ok) => {
             log("call_connect", ok ? ms : "timeout")
             // (The call window is made on first use, TASK-0505: it shows.)
-            log("call_window", win.kCallWindow ? (win.kCallWindow.visible ? "shown" : "hidden") : "none")
+            log("call_window", refs.kCallWindow ? (refs.kCallWindow.visible ? "shown" : "hidden") : "none")
             if (!ok) { endCall(done); return }
             later(2000, () => {
                 log("call_cpu_start")
@@ -837,7 +839,7 @@ Item {
         openTimed(c.id, c.name, (openMs, opened) => {
             if (!opened) { log("gifs timeout"); done(); return }
             later(1500, () => {
-                const list = flickables(win.kConversation, []).filter(l => l.positionViewAtEnd !== undefined)
+                const list = flickables(refs.kConversation, []).filter(l => l.positionViewAtEnd !== undefined)
                     .sort((a, b) => b.count - a.count)[0]
                 if (!list) { log("gifs nolist"); done(); return }
                 const seen = new Set()
@@ -927,18 +929,18 @@ Item {
             const w = perf.win
             // (Its rows on screen: the list kept from the last run counts, as
             // Teams' cached list does, before the sign-in's check is back.)
-            if (w.kChatList.chats.length === 0 || !w.kChatList.visible) return
+            if (perf.refs.kChatList.chats.length === 0 || !perf.refs.kChatList.visible) return
             perf.started = true
             perf.afterFrame(presented => {
-                perf.log("chatlist", presented ? perf.since() : "noframe", "chats", w.kChatList.chats.length)
+                perf.log("chatlist", presented ? perf.since() : "noframe", "chats", perf.refs.kChatList.chats.length)
                 // (Which of the views made on first use exist by now: none.)
                 if (w.lazyViewsMade) perf.log("lazy_made", JSON.stringify(w.lazyViewsMade()))
-                const open = w.kBackend.currentChatId
-                perf.timed(perf.t0, () => !open || w.kBackend.currentChatId !== open || (w.kBackend.messagesJson || "[]").length > 2, 60000, (ms, ok) => {
+                const open = perf.refs.kBackend.currentChatId
+                perf.timed(perf.t0, () => !open || perf.refs.kBackend.currentChatId !== open || (perf.refs.kBackend.messagesJson || "[]").length > 2, 60000, (ms, ok) => {
                     perf.log("interactive", ok ? perf.since() : "timeout", "open_at_start", open ? 1 : 0)
                     // (The steps pick their chats from the service's list, not
                     // the one kept from the last run: once signed in.)
-                    perf.waitFor(() => w.kBackend.signedIn, 120000, () => {
+                    perf.waitFor(() => perf.refs.kBackend.signedIn, 120000, () => {
                         perf.steps = perf.arg("--perf-suite", "chats,channel").split(",").filter(s => s.length > 0)
                         perf.next()
                     })
