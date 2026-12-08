@@ -254,6 +254,7 @@ pub struct ChatRust {
     reminders_saving: HashMap<String, bool>,
     activity_json: QString,
     activity_unread: i32,
+    reminders_set_at: HashMap<String, i64>,
 }
 
 impl Drop for ChatRust {
@@ -1216,7 +1217,7 @@ impl qobject::ChatBackend {
     }
 
     pub fn remove_message_reminder(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         message_id: &QString,
         reply_chain: &QString,
     ) {
@@ -1397,8 +1398,7 @@ impl qobject::ChatBackend {
                     "sound": prefs.sound_file,
                 });
                 if banners_available() {
-                    self.as_mut()
-                        .banner_requested(QString::from(banner.to_string().as_str()));
+                    with_core(|b| b.banner_requested(QString::from(banner.to_string().as_str())));
                 } else {
                     // No banner window here (GNOME Wayland, or
                     // OST_SYSTEM_NOTIFICATIONS=1): the desktop's notification,
@@ -1600,7 +1600,7 @@ impl qobject::ChatBackend {
     }
 
     pub fn remove_reminder_at(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         thread_id: &QString,
         message_id: &QString,
         reply_chain: &QString,
@@ -1711,7 +1711,7 @@ impl qobject::ChatBackend {
             match result {
                 // (Quick views ▸ Mentions reads its records again.)
                 Ok(true) => {
-                    let _ = qt.queue(|mut this| {
+                    let _ = qt.queue(|_| {
                         with_core(|mut b| {
                             let v = b.rust().quick_views_version.wrapping_add(1);
                             b.as_mut().set_quick_views_version(v);
