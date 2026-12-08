@@ -73,7 +73,7 @@ The scoreboard's idle RAM row (above) was OST's one lost row: 652 MB working set
 
 ### Where the memory was (main `1faa910e`, 2.5 min idle)
 
-- **The QML tree:** an LD_PRELOAD probe (`tools/perf/memprobe.cpp`) walked it: 55,247 objects. 36,085 of 55,445 (65%, each counted once, in a rerun: `base-pop2.probe`) were inside closed popups (pickers, share dialogs, menus, dropdown lists); more were in whole views nobody had opened.
+- **The QML tree:** an LD_PRELOAD probe (`tools/perf/memprobe.cpp`) walked it: 59,798 objects in all of OST's windows, each counted once (`base-pop3.probe`, on 2026-12-08 with the same build). 36,115 of them (60%) were inside closed popups (pickers, share dialogs, menus, dropdown lists); more were in whole views nobody had opened.
 - **What each part really held:** the probe deleted the main window's subtrees one at a time and read the allocator's counters (mallinfo2) after a GC and `malloc_trim`:
 
 | Subtree | Objects | Heap held (MB) |
@@ -101,7 +101,7 @@ The scoreboard's idle RAM row (above) was OST's one lost row: 652 MB working set
   - closed dialogs made on first open (`LazyObject`): the profile card, app details, Premium, keyboard shortcuts, app share, create team, the conversation's file share, the channel and team menus' dialogs, the chat list's new channel and meeting report; FileActions' Move to / Copy to and playlist pickers;
   - rows made when shown: dropdown lists and wrapped menus on first open; the quick lists', Activity's, Mentions' and the app flyout's rows while visible;
   - Fluent icons drawn at the screen's pixel ratio times the zoom, not always at twice their size.
-  - Objects at idle: 55,247 → 17,859 (debug harness build; the preloaded Calendar is in both counts).
+  - Objects at idle, the main window's subtrees (the probe's TOTAL, which leaves out its content item's own non-visual children; the same count both times): 55,247 → 17,859 (the after count from a debug harness build; the preloaded Calendar is in both).
 - **#301, the native side:**
   - once nobody has used OST for 5 minutes (no key, click or pointer movement in its windows) and no call is on, and when its window is hidden or minimized: `malloc_trim`, then `MADV_DONTNEED` on the clean pages of the program's and its libraries' read-only mappings (never a page OST wrote to). They stay in the page cache; a page used again comes back with a minor fault, not a disk read;
   - packed relative relocations (`-z pack-relative-relocs`): `.rela.dyn` 11 MB → 1 MB plus a 95 KB `.relr.dyn`.

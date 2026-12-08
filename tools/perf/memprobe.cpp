@@ -271,6 +271,18 @@ void probe()
         }
     }
     std::sort(tops.begin(), tops.end(), [](auto &a, auto &b) { return a.first > b.first; });
+    // ALL: every object of every top-level window, each counted once (one
+    // visited set; windows made inside another window's tree count once).
+    // TOTAL: what the TOP rows below add up to, the main window's children
+    // and content items; it leaves out the content item's own non-visual
+    // children, so it is lower.
+    {
+        QSet<QObject *> everything;
+        int all = 0;
+        for (QWindow *w : QGuiApplication::topLevelWindows())
+            walk(w, everything, all, nullptr);
+        say(QString("ALL objects=%1 (every window, each counted once)").arg(all));
+    }
     say(QString("TOTAL objects=%1 firsts=%2").arg(total).arg(tops.size()));
     for (auto &t : tops)
         if (t.first >= 20)

@@ -18,7 +18,7 @@ OST runs:
 Teams desktop (testpc1): `teams-idle.jsonl`, `tools/perf/teams_desktop.sh idle`.
 
 Profiles of `main 1faa910e` (2-2.5 minutes idle unless noted):
-- `base-count.probe`, `base-drill.probe`, `base-pop.probe`: `tools/perf/memprobe.cpp`'s object counts by subtree, the large subtrees' insides, and the closed popups. `base-pop.probe`'s total adds up each popup's subtree, so popups inside closed popups count twice (42,215); `base-pop2.probe`, a rerun with the fixed probe, counts each object once (36,085 of 55,445).
+- `base-count.probe`, `base-drill.probe`, `base-pop.probe`: `tools/perf/memprobe.cpp`'s object counts by subtree, the large subtrees' insides, and the closed popups. `base-pop.probe`'s total adds up each popup's subtree, so popups inside closed popups count twice (42,215); `base-pop2.probe` counts the popups' objects once (36,085) but its TOTAL (55,445), the sum of the TOP rows, leaves out the content item's own non-visual children. `base-pop3.probe` (2026-12-08, the same build rebuilt) adds ALL, every window's objects counted once: 59,798, of which 36,115 in closed popups.
 - `base-kill.probe`: what each subtree held (heap, RSS, anonymous), deleted one at a time.
 - `base-trim.probe`: the clean read-only file pages dropped, and RSS every 10 s after.
 - `base-tc.probe`: `trimComponentCache()`.

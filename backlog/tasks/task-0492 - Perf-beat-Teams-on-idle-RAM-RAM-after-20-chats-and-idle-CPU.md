@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@idle-ram-agent'
 created_date: '2026-12-03T12:07:00Z'
-updated_date: '2026-12-08T10:28:00Z'
+updated_date: '2026-12-08T11:10:00Z'
 labels:
   - perf
 dependencies: []
@@ -95,10 +95,10 @@ Built so far (#301, the native side): the working set goes back to the system wh
 ## TASK-0492 part 4 (idle-ram agent, 2026-12-07): #300, #301, results PR
 
 - Profile of main `1faa910e` (release harness build, linuxlt, ost-test1/spatest; details in docs/perf/benchmarks.md "Idle memory against Teams desktop: 2026-12-07" and docs/perf/results/2026-12-07-task0492/):
-  - QML tree: 55,247 objects; 36,085 of 55,445 (each counted once, in a rerun) inside closed popups. The idle preload's call window (26.6 MB), Calendar (28.5 MB) and pre-join (10.2 MB), and hidden eager views (OneDrive 14.1 MB and others) held most of the heap.
+  - QML tree: 59,798 objects in all windows, each counted once; 36,115 (60%) inside closed popups (base-pop3.probe). The idle preload's call window (26.6 MB), Calendar (28.5 MB) and pre-join (10.2 MB), and hidden eager views (OneDrive 14.1 MB and others) held most of the heap.
   - heaptrack (SIGKILL at 150 s): 283 MB live; QML creation ~200 MB, type data 36 MB, icons at 2x 18 MB, scene graph 15 MB, Rust 15 MB.
   - Mappings: 273 MB of clean read-only file pages (binary code and constants 106 MB incl. 11 MB .rela.dyn, libLLVM 39, WebEngine 17, Qt) counted in RSS and private.
-- #300 (QML): views, dialogs and rows made when first shown; icons at the screen's scale; the call and pre-join windows no longer made ahead (the call window made just after the call's start); Calendar still preloaded but its meeting form lazy. Objects at idle 55,247 → 17,859.
+- #300 (QML): views, dialogs and rows made when first shown; icons at the screen's scale; the call and pre-join windows no longer made ahead (the call window made just after the call's start); Calendar still preloaded but its meeting form lazy. Objects at idle 55,247 → 17,859 (the main window's subtrees, counted the same way both times).
 - #301 (native): after 5 min without input and outside calls, and when hidden: malloc_trim + MADV_DONTNEED on clean read-only file pages of the binary and libraries (they stay in the page cache); packed relative relocations.
 - Tried and dropped: Calendar made on first use (−9.8 MB, but calendar_week 18 → 115 ms: speed for RAM); the call window from a file of its own (−3.8 MB type data, but +189 qmllint findings); a paced re-trim while away (trimmed every minute, sawtooth 205–247 MB; flatters the sample, dropped); 2 allocator arenas (no gain); releaseResources/trimComponentCache (nothing).
 
