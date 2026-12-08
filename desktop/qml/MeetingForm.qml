@@ -699,8 +699,10 @@ Item {
         if (!r || !r.pattern) return null
         const p = r.pattern, rg = r.range || {}
         const unit = ({ daily: "day", weekly: "week", absoluteMonthly: "month", relativeMonthly: "month", absoluteYearly: "year", relativeYearly: "year" })[p.type] || "week"
-        const days = (p.daysOfWeek || []).map(d => dayNames.map(n => n.toLowerCase()).indexOf(d)).filter(i => i >= 0)
-        const parse = t => { if (!t || t.startsWith("0001")) return null; const a = t.split("-"); return new Date(+a[0], +a[1] - 1, +a[2]) }
+        // Graph writes "monday"; any case is read, and a date with a time
+        // after it ("2026-11-27T00:00:00") by its date.
+        const days = (p.daysOfWeek || []).map(d => dayNames.map(n => n.toLowerCase()).indexOf(String(d).toLowerCase())).filter(i => i >= 0)
+        const parse = t => { if (!t || t.startsWith("0001")) return null; const a = String(t).slice(0, 10).split("-"); return new Date(+a[0], +a[1] - 1, +a[2]) }
         return makeRecurrence(unit, p.interval || 1, days.length ? days : [s.getDay()], parse(rg.startDate) || dayStart(s), rg.type === "endDate" ? parse(rg.endDate) : null)
     }
     function makeRecurrence(unit, interval, days, start, end) {

@@ -193,12 +193,14 @@ in calls) and pkg-config.
 
 ```bash
 # Arch (the AUR PKGBUILD's depends and makedepends)
-sudo pacman -S qt6-base qt6-declarative qt6-svg qt6-multimedia qt6-webengine qt6-webchannel qt6-wayland \
+sudo pacman -S rust qt6-base qt6-declarative qt6-svg qt6-multimedia qt6-webengine qt6-webchannel qt6-wayland \
   qt6-imageformats qt6-shadertools ffmpeg alsa-lib opus dbus cmake nasm clang lld pkgconf \
   pipewire xdg-desktop-portal openssl webrtc-audio-processing-1
-# Debian / Ubuntu (the Build-Depends in desktop/packaging/debian/control;
-# as root, `sh desktop/packaging/build-deb.sh --deps-only` installs them)
-sudo apt install cargo rustc clang lld cmake nasm pkgconf \
+# Debian / Ubuntu (the Build-Depends in desktop/packaging/debian/control,
+# a C++ compiler for the cc crate, and the Qt plugins and QML modules
+# ost-desktop's package depends on to run; as root,
+# `sh desktop/packaging/build-deb.sh --deps-only` installs the Build-Depends)
+sudo apt install build-essential cargo rustc clang lld cmake nasm pkgconf \
   qt6-base-dev qt6-base-dev-tools qt6-declarative-dev qt6-declarative-dev-tools \
   qt6-multimedia-dev qt6-webengine-dev qt6-pdf-dev qt6-svg-dev qt6-shader-baker \
   qml6-module-qtquick-controls qml6-module-qtquick-dialogs qml6-module-qtquick-effects \
@@ -206,7 +208,11 @@ sudo apt install cargo rustc clang lld cmake nasm pkgconf \
   qml6-module-qtwebengine qml6-module-qtwebchannel qml6-module-qtquick-pdf \
   libavcodec-dev libavfilter-dev libavformat-dev libavutil-dev libswscale-dev \
   libasound2-dev libpipewire-0.3-dev libssl-dev libopus-dev \
-  libwebrtc-audio-processing-dev libdbus-1-dev xdg-desktop-portal
+  libwebrtc-audio-processing-dev libdbus-1-dev xdg-desktop-portal \
+  qt6-qpa-plugins qt6-wayland qt6-svg-plugins qt6-image-formats-plugins \
+  qml6-module-qtqml qml6-module-qtqml-workerscript qml6-module-qtquick \
+  qml6-module-qtquick-templates qml6-module-qtquick-layouts qml6-module-qtcore \
+  qml6-module-qt-labs-platform
 
 cargo build --release -p ost-desktop
 ```

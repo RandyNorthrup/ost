@@ -1178,7 +1178,7 @@ Window {
                                 HoverHandler { id: jmiHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: { joinMenu.visible = false; if (parent.index === 0) win.joinNow(); else win.joinAsAttendee() } }
                                 Accessible.role: Accessible.MenuItem
-                                Accessible.name: parent.modelData
+                                Accessible.name: modelData
                             }
                         }
                     }

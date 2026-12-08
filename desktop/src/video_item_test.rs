@@ -11,6 +11,11 @@
 //! checked closely against the CPU's conversion. Each next step starts
 //! once the QML has grabbed the last one, so nothing depends on timing.
 //!
+//! With --video-item-test-rtl the same checks run in the right-to-left
+//! layout (Arabic, Hebrew, Persian): the tiles' places are mirrored with
+//! the rest of the window, and each picture still reads as it does left
+//! to right (as Teams shows video in those languages).
+//!
 //! The bench feeds `<tiles>` streams of moving test frames at 30 fps (as
 //! YUV, or RGBA with --video-item-bench-format=rgba) and prints
 //! VIDEOBENCH lines: the process's and each busy thread's CPU, how
@@ -42,6 +47,15 @@ pub fn start(args: &[String]) -> Option<Run> {
             .find_map(|a| a.strip_prefix(&format!("--{k}=")).map(str::to_string))
     };
     if let Some(dir) = value("video-item-test") {
+        if args.iter().any(|a| a == "--video-item-test-rtl") {
+            unsafe extern "C" {
+                fn ost_rtl_layout_for_test();
+            }
+            RTL.store(true, Ordering::Relaxed);
+            // SAFETY: plain Qt calls, on the GUI thread, after the
+            // application exists and before the QML engine.
+            unsafe { ost_rtl_layout_for_test() };
+        }
         let dir = PathBuf::from(dir);
         std::fs::create_dir_all(&dir).ok()?;
         for e in std::fs::read_dir(&dir).ok()?.flatten() {
@@ -212,6 +226,21 @@ fn feed_test(dir: &Path) {
 /// The test window's size.
 const WINDOW: (f64, f64) = (330.0, 220.0);
 
+/// The run is --video-item-test-rtl's.
+static RTL: AtomicBool = AtomicBool::new(false);
+
+/// Where a check's window x is in the right-to-left layout: the 100 px
+/// tiles (columns at 0, 110 and 220) move to the mirrored columns, with
+/// what they show unmirrored; anything between them is simply mirrored.
+fn rtl_x(x: u32) -> u32 {
+    let column = (x / 110).min(2) * 110;
+    if x - column < 100 {
+        (WINDOW.0 as u32 - column - 100) + (x - column)
+    } else {
+        WINDOW.0 as u32 - 1 - x
+    }
+}
+
 /// A pixel check: at (x, y) of the test window, `want` (each channel
 /// within 40).
 struct Want(&'static str, u32, u32, [u8; 3]);
@@ -310,6 +339,11 @@ fn check(dir: &Path) -> i32 {
                 .map(|w| (w, COLOUR_TOLERANCE)),
         );
         for (Want(what, x, y, want), tolerance) in checks {
+            let x = if RTL.load(Ordering::Relaxed) {
+                rtl_x(x)
+            } else {
+                x
+            };
             let (px_x, px_y) = (
                 ((x as f64 + 0.5) * sx) as usize,
                 ((y as f64 + 0.5) * sy) as usize,
@@ -321,9 +355,14 @@ fn check(dir: &Path) -> i32 {
                 .zip(want)
                 .all(|(g, w)| (*g as i32 - w as i32).abs() <= tolerance);
             println!(
-                "VIDEOTEST {} step {step} ({}) {what} at {x},{y}: got {got:?}, want {want:?}",
+                "VIDEOTEST {} step {step} ({}{}) {what} at {x},{y}: got {got:?}, want {want:?}",
                 if ok { "ok" } else { "FAIL" },
                 if rhi { "rhi" } else { "software" },
+                if RTL.load(Ordering::Relaxed) {
+                    ", right to left"
+                } else {
+                    ""
+                },
             );
             if !ok {
                 failed += 1;
@@ -664,6 +703,18 @@ pub fn finish(run: Run) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rtl_checks_move_with_their_tiles() {
+        // A tile's left edge stays its left edge, in the mirrored column.
+        assert_eq!(rtl_x(0), 230);
+        assert_eq!(rtl_x(25), 255);
+        assert_eq!(rtl_x(135), 145);
+        assert_eq!(rtl_x(245), 35);
+        assert_eq!(rtl_x(295), 85);
+        // Between tiles: mirrored.
+        assert_eq!(rtl_x(105), 224);
+    }
 
     #[test]
     fn halves_are_split_down_the_middle() {

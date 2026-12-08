@@ -389,6 +389,93 @@ mod tests {
 
     unsafe extern "C" {
         fn ost_rich_blocks_to_html(blocks_json: *const core::ffi::c_char) -> RichOwned;
+        fn ost_rich_test_apply(
+            text: *const core::ffi::c_char,
+            a: i32,
+            b: i32,
+            op: *const core::ffi::c_char,
+            arg: *const core::ffi::c_char,
+        ) -> RichOwned;
+    }
+
+    /// richtext.cpp's formatting command on a document of `text` (see
+    /// ost_rich_test_apply), then its regions read.
+    fn apply(text: &str, a: i32, b: i32, op: &str, arg: &str) -> serde_json::Value {
+        let (t, o, g) = (
+            CString::new(text).unwrap(),
+            CString::new(op).unwrap(),
+            CString::new(arg).unwrap(),
+        );
+        // SAFETY: NUL-terminated strings; the result is freed by `take`.
+        let out = take(unsafe { ost_rich_test_apply(t.as_ptr(), a, b, o.as_ptr(), g.as_ptr()) });
+        serde_json::from_str(&out.to_string()).unwrap()
+    }
+
+    /// (Called from exported_code_blocks: Qt's GUI parts on one thread.)
+    fn formatting_commands() {
+        // A stale selection past the end (the text shrank under QML's
+        // selection) formats the last paragraph, not the first.
+        let v = apply("first\nsecond", 1000, 1000, "heading", "1");
+        assert_eq!(v["blocks"][0]["heading"], 0, "{v}");
+        assert_eq!(v["blocks"][1]["heading"], 1, "{v}");
+        // Run by run: each run keeps its other formats, and an emoji's
+        // surrogate pair stays whole in its run.
+        let v = apply("a**b\u{1F600}c**d", 0, 6, "size", "20");
+        let runs: Vec<(String, i64, bool)> = v["runs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| {
+                (
+                    r["text"].as_str().unwrap().to_string(),
+                    r["size"].as_i64().unwrap(),
+                    r["bold"].as_bool().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            runs,
+            [
+                ("a".to_string(), 20, false),
+                ("b\u{1F600}c".to_string(), 20, true),
+                ("d".to_string(), 20, false),
+            ],
+            "{v}"
+        );
+        // Part of a run: only that part changes.
+        let v = apply("abcd", 1, 3, "code", "");
+        assert_eq!(v["runs"][0]["text"], "a", "{v}");
+        assert_eq!(v["runs"][1]["text"], "bc", "{v}");
+        assert_eq!(v["runs"][1]["code"], true, "{v}");
+        assert_eq!(v["runs"][2]["code"], false, "{v}");
+        // Clear all formatting over two paragraphs.
+        let v = apply("**ab**\n**cd**", 0, 5, "clear", "");
+        assert!(
+            v["runs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|r| r["bold"] == false),
+            "{v}"
+        );
+        // Reading the regions finds an auto-detected code block's language
+        // and gives it to every line, in the same undo step as the edit
+        // before it (not one more step per line).
+        let v = apply(
+            "```fn main() { let mut total = 0; println!(\"{}\", total); }\n```impl Drop for Thing { fn drop(&mut self) {} }",
+            0,
+            2,
+            "bold",
+            "",
+        );
+        let lang = v["blocks"][0]["lang"].as_str().unwrap().to_string();
+        assert_ne!(lang, "plaintext", "{v}");
+        assert_eq!(v["blocks"][1]["lang"], lang.as_str(), "{v}");
+        // One undo takes back the bold and the language on both lines.
+        for line in v["undone"].as_array().unwrap() {
+            assert_eq!(line["lang"], "plaintext", "{v}");
+            assert_eq!(line["bold"], false, "{v}");
+        }
     }
 
     /// compose_blocks' JSON through richtext.cpp's importer and exporter.
@@ -401,6 +488,7 @@ mod tests {
     #[test]
     fn exported_code_blocks() {
         // One test (one thread) for everything needing Qt's GUI parts.
+        formatting_commands();
         // A code block right before a table: the table follows the code
         // (its first cell isn't also sent as a paragraph).
         let html = blocks_to_html(

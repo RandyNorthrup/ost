@@ -30,10 +30,15 @@ Rectangle {
     readonly property var feed: !info ? [] : (info.details.activities || []).filter(a => !commentsOnly || a.kind === "comment")
     property bool notify: true
 
+    // Each load's answer is told by its number: only the newest load's
+    // counts, so a slow answer for the file selected before can't replace
+    // the one selected now.
+    property int loadSeq: 0
     function load() {
         loading = true; error = ""
-        if (item) backend.driveAction(tag + "details", JSON.stringify(item), "{}")
-        else if (folder) backend.driveAction(tag + "folder_details", "{}", JSON.stringify({ drive_id: folder.drive_id || "", item_id: folder.item_id || "" }))
+        const t = tag + (++loadSeq) + ":"
+        if (item) backend.driveAction(t + "details", JSON.stringify(item), "{}")
+        else if (folder) backend.driveAction(t + "folder_details", "{}", JSON.stringify({ drive_id: folder.drive_id || "", item_id: folder.item_id || "" }))
         else loading = false
     }
     onItemChanged: { info = null; load() }
@@ -42,7 +47,12 @@ Rectangle {
         target: backend
         function onDriveActionDone(op, result, err) {
             if (!op.startsWith(root.tag)) return
-            const kind = op.slice(root.tag.length)
+            let kind = op.slice(root.tag.length)
+            const at = kind.indexOf(":")
+            if (at >= 0) {
+                if (Number(kind.slice(0, at)) !== root.loadSeq) return
+                kind = kind.slice(at + 1)
+            }
             if (kind === "folder_details") {
                 root.loading = false; root.error = err || ""
                 root.info = err ? null : { details: { activities: JSON.parse(result).activities } }
@@ -433,7 +443,7 @@ Rectangle {
                                     }
                                     Text { x: 72; y: rText.y + rText.height + 4; textFormat: Text.PlainText; text: parent.modelData.edited ? qsTr("%1 \u2022 Edited").arg(parent.modelData.time) : parent.modelData.time; font.family: theme.font; font.pixelSize: 10; color: theme.onFill(hcFill5, root.strong) }
                                     Accessible.role: Accessible.ListItem
-                                    Accessible.name: qsTr("%1 replied: %2 %3").arg(parent.modelData.author).arg(parent.modelData.text).arg(parent.modelData.time)
+                                    Accessible.name: qsTr("%1 replied: %2 %3").arg(modelData.author).arg(modelData.text).arg(modelData.time)
                                 }
                             }
                             // The Reply box under each comment: 256 x 32 on

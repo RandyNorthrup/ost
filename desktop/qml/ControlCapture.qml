@@ -24,7 +24,11 @@ MouseArea {
     readonly property real px: (width - fw * pictureScale) / 2
     readonly property real py: (height - fh * pictureScale) / 2
     property real lastMove: 0
-    function nx(mx) { return (mx - px) / (fw * pictureScale) }
+    // A point over the picture, in the frame's own coordinates: the frame
+    // reads unmirrored in a right-to-left layout while this area is laid
+    // out mirrored, so its x runs the other way (src/i18n.cpp).
+    function fx(mx) { return frame ? area.mapToItem(frame, mx, 0).x : mx }
+    function nx(mx) { return (fx(mx) - px) / (fw * pictureScale) }
     function ny(my) { return (my - py) / (fh * pictureScale) }
     function inside(mx, my) { const x = nx(mx), y = ny(my); return x >= 0 && x < 1 && y >= 0 && y < 1 }
     function button(b) { return b === Qt.RightButton ? 1 : b === Qt.MiddleButton ? 2 : 0 }

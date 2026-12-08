@@ -16,7 +16,7 @@ import QtQuick.Controls.Basic
 //   Close, 32 apart and 16.7 from the right; the thread as a chat (its
 //   first message, "{N} replies", the replies) and the "Send to:" compose.
 Rectangle {
-    id: pane
+    id: threadsPane
     property string channelId: ""
     property string rootId: ""
     property string title: ""
@@ -32,7 +32,7 @@ Rectangle {
         return host.threadStarters(host.messages).filter(t => t.thread_replies > 0)
             .sort((a, b) => (b.thread_last || "").localeCompare(a.thread_last || ""))
     }
-    readonly property var rootMessage: host ? host.messages.find(m => m.id === pane.rootId) || null : null
+    readonly property var rootMessage: host ? host.messages.find(m => m.id === threadsPane.rootId) || null : null
     signal closed()
     /// The thread's bots' actions, agents' meetings and pictures, handled
     /// as the conversation's.
@@ -60,8 +60,8 @@ Rectangle {
     readonly property var copilotRequest: {
         if (!copilotOpen || !rootId) return null
         const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
-        const t = teams.find(t => t.id === pane.teamId) || teams.find(t => (t.channels || []).some(c => c.id === pane.channelId)) || {}
-        return { kind: "channel", thread: { teamId: t.thread_id || "", channelId: pane.channelId, replyChainId: pane.rootId, groupId: t.id || pane.teamId, tenantId: backend.tenantId() } }
+        const t = teams.find(t => t.id === threadsPane.teamId) || teams.find(t => (t.channels || []).some(c => c.id === threadsPane.channelId)) || {}
+        return { kind: "channel", thread: { teamId: t.thread_id || "", channelId: threadsPane.channelId, replyChainId: threadsPane.rootId, groupId: t.id || threadsPane.teamId, tenantId: backend.tenantId() } }
     }
     color: theme.surface
     // The header's 32 px icon buttons (the conversation header's).
@@ -113,7 +113,7 @@ Rectangle {
         id: suggestionTimer; interval: 150; repeat: true
         property int tries: 0
         onTriggered: {
-            if (thread && thread.visible && thread.composeReady()) { stop(); tries = 0; thread.applySuggestion(pane.pendingSuggestion); pane.pendingSuggestion = null }
+            if (thread && thread.visible && thread.composeReady()) { stop(); tries = 0; thread.applySuggestion(threadsPane.pendingSuggestion); threadsPane.pendingSuggestion = null }
             else if (++tries > 40) { stop(); tries = 0 }
         }
     }
@@ -122,51 +122,51 @@ Rectangle {
         title = m ? (m.text || "").split("\n")[0] : ""
         rootId = id
     }
-    Rectangle { z: 3; visible: !pane.copilotOpen; width: 0.67; height: parent.height; color: theme.pick("#E0E0E0", "#3D3D3D", "#000000") }
+    Rectangle { z: 3; visible: !threadsPane.copilotOpen; width: 0.67; height: parent.height; color: theme.pick("#E0E0E0", "#3D3D3D", "#000000") }
 
     // The thread's conversation, made the first time a thread opens (a
     // Conversation is thousands of objects; TASK-0484).
     readonly property var thread: threadLoader.item
     Loader {
         id: threadLoader
-        readonly property bool wanted: !!pane.rootId
+        readonly property bool wanted: !!threadsPane.rootId
         property bool made: false
         onWantedChanged: if (wanted) made = true
         visible: wanted
         active: made || wanted
         anchors.fill: parent
-        anchors.leftMargin: pane.copilotOpen ? 0 : 0.67
-        anchors.rightMargin: pane.copilotOpen ? copilot.width : 0
+        anchors.leftMargin: threadsPane.copilotOpen ? 0 : 0.67
+        anchors.rightMargin: threadsPane.copilotOpen ? copilot.width : 0
         sourceComponent: Component {
             Conversation {
                 id: thread
                 anchors.fill: parent
-                threadLastReadAfter: pane.threadLastReadAfter
+                threadLastReadAfter: threadsPane.threadLastReadAfter
                 pane: true
                 threadPane: true
                 paneTitle: ""
-                chatName: pane.title
-                chatId: pane.threadKey
-                threadRoot: pane.rootId
-                threadChannel: pane.channelId
+                chatName: threadsPane.title
+                chatId: threadsPane.threadKey
+                threadRoot: threadsPane.rootId
+                threadChannel: threadsPane.channelId
                 isGroup: true
-                teamId: pane.teamId; teamName: pane.teamName
-                myName: pane.myName
+                teamId: threadsPane.teamId; teamName: threadsPane.teamName
+                myName: threadsPane.myName
                 messages: {
                     const all = backend.threadWindowsJson ? JSON.parse(backend.threadWindowsJson) : {}
-                    return all[pane.threadKey] || []
+                    return all[threadsPane.threadKey] || []
                 }
-                onClosePane: pane.closed()
-                onSuggestedAction: (m, a) => pane.suggestedAction(m, a)
-                onAgentMeeting: (op, m, e, c) => pane.agentMeeting(op, m, e, c)
-                onOpenImageViewer: (l, i, m) => pane.openImageViewer(l, i, m)
+                onClosePane: threadsPane.closed()
+                onSuggestedAction: (m, a) => threadsPane.suggestedAction(m, a)
+                onAgentMeeting: (op, m, e, c) => threadsPane.agentMeeting(op, m, e, c)
+                onOpenImageViewer: (l, i, m) => threadsPane.openImageViewer(l, i, m)
                 onReact: (id, key, on) => backend.toggleReaction(id, key, on)
                 onDeleteMessage: id => backend.deleteMessage(id)
                 onEditMessage: (id, text) => backend.editMessage(id, text)
                 // Ask Copilot in the thread (Teams' channel L2: the thread's
                 // Copilot opens with the prompt, openThreadsCopilot).
-                askCopilotHere: pane.copilotAvailable && !!pane.rootId
-                onAskCopilotElsewhere: m => pane.askCopilot(m, thread.askableTextFor(m))
+                askCopilotHere: threadsPane.copilotAvailable && !!threadsPane.rootId
+                onAskCopilotElsewhere: m => threadsPane.askCopilot(m, thread.askableTextFor(m))
             }
         }
     }
@@ -176,9 +176,9 @@ Rectangle {
         const prompt = qsTr("Search for more context and explain this in more detail")
         const brief = text.split(/\s+/).filter(w => w).length <= 3 && text.length <= 40
         const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
-        const t = teams.find(t => t.id === pane.teamId) || teams.find(t => (t.channels || []).some(c => c.id === pane.channelId)) || {}
-        copilotAsk = { id: Date.now(), promptText: brief ? prompt + " \"" + text + "\"" : prompt, text: text, chatId: pane.channelId,
-                       channel: { channelId: pane.channelId, teamId: t.thread_id || "", groupId: t.id || pane.teamId, replyChainId: pane.rootId, tenantId: backend.tenantId() } }
+        const t = teams.find(t => t.id === threadsPane.teamId) || teams.find(t => (t.channels || []).some(c => c.id === threadsPane.channelId)) || {}
+        copilotAsk = { id: Date.now(), promptText: brief ? prompt + " \"" + text + "\"" : prompt, text: text, chatId: threadsPane.channelId,
+                       channel: { channelId: threadsPane.channelId, teamId: t.thread_id || "", groupId: t.id || threadsPane.teamId, replyChainId: threadsPane.rootId, tenantId: backend.tenantId() } }
         copilotOpen = true
         console.info("COPILOT ask on thread message", m.id)
     }
@@ -190,84 +190,84 @@ Rectangle {
         color: theme.surface
         // The list's.
         Text {
-            visible: !pane.rootId
+            visible: !threadsPane.rootId
             x: 25 - 0.67; anchors.verticalCenter: parent.verticalCenter
             text: qsTr("Threads")
             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
             Accessible.role: Accessible.Heading
         }
         PaneAction {
-            visible: !pane.rootId
+            visible: !threadsPane.rootId
             x: parent.width - 57.7 + 0.67; icon: "dismiss-20"; Accessible.name: qsTr("Close threads")
-            onClicked: pane.closed()
+            onClicked: threadsPane.closed()
         }
         // A thread's.
         Item {
             id: threadHead
-            visible: !!pane.rootId
+            visible: !!threadsPane.rootId
             anchors.fill: parent
-            readonly property bool following: !!pane.rootMessage && pane.rootMessage.following === true
+            readonly property bool following: !!threadsPane.rootMessage && threadsPane.rootMessage.following === true
             // (Copilot open: Back and "Thread: …" in the breadcrumb's place.)
             PaneAction {
-                visible: pane.copilotOpen
+                visible: threadsPane.copilotOpen
                 x: 20 - 0.67; height: 31.3
                 icon: "arrow-left-20"; Accessible.name: qsTr("Back")
-                onClicked: pane.copilotOpen = false
+                onClicked: threadsPane.copilotOpen = false
             }
             Text {
-                visible: pane.copilotOpen
+                visible: threadsPane.copilotOpen
                 x: 68.7 - 0.67; anchors.verticalCenter: parent.verticalCenter
                 width: followButton.x - x - 12; elide: Text.ElideRight
                 textFormat: Text.PlainText
-                text: qsTr("Thread: %1").arg(pane.title)
+                text: qsTr("Thread: %1").arg(threadsPane.title)
                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
                 Accessible.role: Accessible.Heading
             }
             Text {
-                visible: !pane.copilotOpen
+                visible: !threadsPane.copilotOpen
                 x: 20 - 0.67; anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("Threads")
                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: pane.rootId = "" }
+                TapHandler { onTapped: threadsPane.rootId = "" }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Go to thread list")
             }
-            FluentIcon { visible: !pane.copilotOpen; x: 80 - 0.67; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-16"; size: 16; color: theme.text }
+            FluentIcon { visible: !threadsPane.copilotOpen; x: 80 - 0.67; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-16"; size: 16; color: theme.text }
             Text {
-                visible: !pane.copilotOpen
+                visible: !threadsPane.copilotOpen
                 x: 100 - 0.67; anchors.verticalCenter: parent.verticalCenter
                 width: followButton.x - x - 12; elide: Text.ElideRight
                 textFormat: Text.PlainText
-                text: pane.title
+                text: threadsPane.title
                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
             }
             PaneAction {
                 id: followButton
-                x: pane.copilotOpen ? parent.width - 112 : parent.width - (pane.copilotAvailable ? 144.7 : 112.7) + 0.67; height: 31.3
+                x: threadsPane.copilotOpen ? parent.width - 112 : parent.width - (threadsPane.copilotAvailable ? 144.7 : 112.7) + 0.67; height: 31.3
                 icon: threadHead.following ? "chat-multiple-minus-20" : "chat-multiple-20"
                 Accessible.name: threadHead.following ? qsTr("Unfollow thread") : qsTr("Follow thread")
-                onClicked: backend.setThreadFollowing(pane.rootId, !threadHead.following)
+                onClicked: backend.setThreadFollowing(threadsPane.rootId, !threadHead.following)
                 ToolTip.visible: followHover.hovered; ToolTip.delay: 500
                 ToolTip.text: Accessible.name
                 HoverHandler { id: followHover }
             }
             PaneAction {
                 id: copilotButton
-                visible: pane.copilotAvailable
-                x: pane.copilotOpen ? parent.width - 80 : parent.width - 112.7 + 0.67; height: 31.3
-                icon: pane.copilotOpen ? "copilot-filled-48" : "ai-copilot"
-                iconColor: pane.copilotOpen ? theme.brand : theme.textStrong
-                Accessible.name: pane.copilotOpen ? qsTr("Close Copilot") : qsTr("Open Copilot")
-                onClicked: { pane.copilotOpen = !pane.copilotOpen; console.info("COPILOT thread pane", pane.copilotOpen) }
+                visible: threadsPane.copilotAvailable
+                x: threadsPane.copilotOpen ? parent.width - 80 : parent.width - 112.7 + 0.67; height: 31.3
+                icon: threadsPane.copilotOpen ? "copilot-filled-48" : "ai-copilot"
+                iconColor: threadsPane.copilotOpen ? theme.brand : theme.textStrong
+                Accessible.name: threadsPane.copilotOpen ? qsTr("Close Copilot") : qsTr("Open Copilot")
+                onClicked: { threadsPane.copilotOpen = !threadsPane.copilotOpen; console.info("COPILOT thread pane", threadsPane.copilotOpen) }
                 ToolTip.visible: copilotHover.hovered; ToolTip.delay: 500
                 ToolTip.text: Accessible.name + " (Alt+C)"
                 HoverHandler { id: copilotHover }
             }
-            Shortcut { sequence: "Alt+C"; enabled: pane.visible && pane.copilotAvailable && !!pane.rootId; onActivated: copilotButton.clicked() }
+            Shortcut { sequence: "Alt+C"; enabled: threadsPane.visible && threadsPane.copilotAvailable && !!threadsPane.rootId; onActivated: copilotButton.clicked() }
             PaneAction {
                 id: threadMore
-                x: pane.copilotOpen ? parent.width - 48 : parent.width - 80.7 + 0.67; height: 31.3
+                x: threadsPane.copilotOpen ? parent.width - 48 : parent.width - 80.7 + 0.67; height: 31.3
                 icon: "more-horizontal-20"
                 iconColor: threadMenu.opened ? theme.brand : theme.textStrong
                 Accessible.name: qsTr("More thread options")
@@ -282,44 +282,44 @@ Rectangle {
                         { key: "window", label: qsTr("Open thread in new window"), icon: "window-new-20" }
                     ]
                     onPicked: i => {
-                        const k = items[i].key, m = pane.rootMessage
-                        const t = pane.threads.find(t => t.id === pane.rootId)
-                        if (k === "unread") { if (t && t.thread_last_id) backend.setThreadRead(pane.rootId, "unread", t.thread_last_id) }
-                        else if (k === "link" && m) backend.copyMessageLink(JSON.stringify({ id: m.id, sender: m.sender || "", text: m.text || "", root_id: m.id }), JSON.stringify({ team_id: pane.teamId, team_name: pane.teamName, channel_name: pane.host ? pane.host.chatName : "" }))
-                        else if (k === "jump") pane.jumpTo(pane.rootId)
-                        else if (k === "window") pane.popOut(pane.rootId)
+                        const k = items[i].key, m = threadsPane.rootMessage
+                        const t = threadsPane.threads.find(t => t.id === threadsPane.rootId)
+                        if (k === "unread") { if (t && t.thread_last_id) backend.setThreadRead(threadsPane.rootId, "unread", t.thread_last_id) }
+                        else if (k === "link" && m) backend.copyMessageLink(JSON.stringify({ id: m.id, sender: m.sender || "", text: m.text || "", root_id: m.id }), JSON.stringify({ team_id: threadsPane.teamId, team_name: threadsPane.teamName, channel_name: threadsPane.host ? threadsPane.host.chatName : "" }))
+                        else if (k === "jump") threadsPane.jumpTo(threadsPane.rootId)
+                        else if (k === "window") threadsPane.popOut(threadsPane.rootId)
                     }
                 }
             }
             PaneAction {
-                visible: !pane.copilotOpen
+                visible: !threadsPane.copilotOpen
                 x: parent.width - 48.7 + 0.67; height: 31.3
                 icon: "dismiss-20"; Accessible.name: qsTr("Close threads")
-                onClicked: pane.closed()
+                onClicked: threadsPane.closed()
             }
         }
-        Rectangle { visible: pane.copilotOpen; anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
+        Rectangle { visible: threadsPane.copilotOpen; anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
     }
     CopilotPane {
         id: copilot
         z: 1
-        open: pane.copilotOpen && !!pane.rootId
-        request: pane.copilotRequest
-        ask: pane.copilotAsk
+        open: threadsPane.copilotOpen && !!threadsPane.rootId
+        request: threadsPane.copilotRequest
+        ask: threadsPane.copilotAsk
         x: parent.width - width; y: theme.headerHeight
         width: open ? 360 : 0; height: parent.height - y
-        onClosed: pane.copilotOpen = false
-        onOpenLink: url => pane.openLink(url)
+        onClosed: threadsPane.copilotOpen = false
+        onOpenLink: url => threadsPane.openLink(url)
     }
 
     // The list.
     ListView {
         id: list
-        visible: !pane.rootId
+        visible: !threadsPane.rootId
         x: 2; y: theme.headerHeight + 4
         width: parent.width - 4; height: parent.height - y
         clip: true
-        model: pane.threads
+        model: threadsPane.threads
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
         delegate: Rectangle {
@@ -349,7 +349,7 @@ Rectangle {
                 anchors.right: parent.right; anchors.rightMargin: 12; y: 10; height: 16
                 verticalAlignment: Text.AlignVCenter
                 textFormat: Text.PlainText
-                text: pane.host ? pane.host.stamp(row.modelData.thread_last) : ""
+                text: threadsPane.host ? threadsPane.host.stamp(row.modelData.thread_last) : ""
                 font.family: theme.font; font.pixelSize: 12; color: theme.onFill(row, theme.textStrong)
             }
             Text {
@@ -385,7 +385,7 @@ Rectangle {
                 y: 55.3; name: "chat-multiple-checkmark-20-filled"; size: 14; color: theme.onFill(row, theme.brand)
             }
             HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: pane.openThread(row.modelData.id) }
+            TapHandler { onTapped: threadsPane.openThread(row.modelData.id) }
             Accessible.role: Accessible.ListItem
             Accessible.name: (row.modelData.text || "") + ", " + qsTr("%n replies", "", row.modelData.thread_replies) + (row.modelData.following === true ? ", " + qsTr("Followed", "simpleCollab:k4vha2p5n") : "")
         }

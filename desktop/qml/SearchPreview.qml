@@ -12,7 +12,7 @@ import QtQuick.Controls.Basic
 //   the post's subject (12), Go to channel, Open in new window, ··· and
 //   Close; the post's thread under it with "Send to: thread only".
 Rectangle {
-    id: pane
+    id: searchPreview
     property var hit: null
     property var terms: []
     /// Where it was said (SearchView.channelOf), and the chat's name.
@@ -61,7 +61,7 @@ Rectangle {
     readonly property var conv: convLoader.item
     Loader {
         id: convLoader
-        readonly property bool wanted: !!pane.key
+        readonly property bool wanted: !!searchPreview.key
         property bool made: false
         onWantedChanged: if (wanted) made = true
         active: made || wanted
@@ -72,18 +72,18 @@ Rectangle {
                 id: conv
                 anchors.fill: parent
                 pane: true
-                popout: !pane.channel
-                threadPane: pane.channel
+                popout: !searchPreview.channel
+                threadPane: searchPreview.channel
                 paneTitle: ""
-                chatName: pane.channel ? (pane.place ? pane.place.channel.name : "") : pane.chatName
-                chatId: pane.channel ? pane.key : pane.thread
-                threadRoot: pane.rootId
-                threadChannel: pane.channel ? pane.thread : ""
-                isGroup: pane.channel || pane.thread.endsWith("@thread.v2")
-                teamId: pane.place ? pane.place.team.id : ""; teamName: pane.place ? pane.place.team.name : ""
+                chatName: searchPreview.channel ? (searchPreview.place ? searchPreview.place.channel.name : "") : searchPreview.chatName
+                chatId: searchPreview.channel ? searchPreview.key : searchPreview.thread
+                threadRoot: searchPreview.rootId
+                threadChannel: searchPreview.channel ? searchPreview.thread : ""
+                isGroup: searchPreview.channel || searchPreview.thread.endsWith("@thread.v2")
+                teamId: searchPreview.place ? searchPreview.place.team.id : ""; teamName: searchPreview.place ? searchPreview.place.team.name : ""
                 myName: backend.userName
-                messages: pane.messages
-                onClosePane: pane.closed()
+                messages: searchPreview.messages
+                onClosePane: searchPreview.closed()
                 onReact: (id, key, on) => backend.toggleReaction(id, key, on)
                 onDeleteMessage: id => backend.deleteMessage(id)
                 onEditMessage: (id, text) => backend.editMessage(id, text)
@@ -99,10 +99,10 @@ Rectangle {
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.pick("#E0E0E0", "#3D3D3D", "#000000") }
         Avatar {
             x: 20.7 - 0.67; anchors.verticalCenter: parent.verticalCenter; size: 32
-            name: pane.channel ? (pane.place ? pane.place.team.name : "") : pane.chatName
-            square: pane.channel; squareRadius: 4
-            photoId: pane.channel ? (pane.place ? "team:" + pane.place.team.id : "") : (String(pane.thread).startsWith("48:") ? backend.userMri : "")
-            group: !pane.channel && pane.thread.endsWith("@thread.v2")
+            name: searchPreview.channel ? (searchPreview.place ? searchPreview.place.team.name : "") : searchPreview.chatName
+            square: searchPreview.channel; squareRadius: 4
+            photoId: searchPreview.channel ? (searchPreview.place ? "team:" + searchPreview.place.team.id : "") : (String(searchPreview.thread).startsWith("48:") ? backend.userMri : "")
+            group: !searchPreview.channel && searchPreview.thread.endsWith("@thread.v2")
         }
         Column {
             x: 64.7 - 0.67; anchors.verticalCenter: parent.verticalCenter
@@ -110,15 +110,15 @@ Rectangle {
             Text {
                 width: parent.width; elide: Text.ElideRight
                 textFormat: Text.PlainText
-                text: pane.channel ? (pane.place ? pane.place.channel.name : "") : pane.chatName
-                font.family: theme.font; font.pixelSize: pane.channel ? 14 : 18; font.weight: pane.channel ? Font.DemiBold : Font.Bold; color: theme.text
+                text: searchPreview.channel ? (searchPreview.place ? searchPreview.place.channel.name : "") : searchPreview.chatName
+                font.family: theme.font; font.pixelSize: searchPreview.channel ? 14 : 18; font.weight: searchPreview.channel ? Font.DemiBold : Font.Bold; color: theme.text
                 Accessible.role: Accessible.Heading
             }
             Text {
-                visible: pane.channel
+                visible: searchPreview.channel
                 width: parent.width; elide: Text.ElideRight
                 textFormat: Text.PlainText
-                text: pane.hit ? (pane.hit.subject || pane.hit.text || "") : ""
+                text: searchPreview.hit ? (searchPreview.hit.subject || searchPreview.hit.text || "") : ""
                 font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
             }
         }
@@ -128,12 +128,12 @@ Rectangle {
             spacing: 8
             Rectangle {
                 id: hcFill1
-                visible: pane.channel
+                visible: searchPreview.channel
                 width: gtText.implicitWidth + 24; height: 32; radius: 4
                 color: gth.hovered ? theme.hover : "transparent"
                 Text { id: gtText; anchors.centerIn: parent; text: qsTr("Go to channel"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, theme.text) }
                 HoverHandler { id: gth; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: pane.goTo() }
+                TapHandler { onTapped: searchPreview.goTo() }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Go to channel")
             }
@@ -151,30 +151,30 @@ Rectangle {
                 Accessible.role: Accessible.Button
                 Accessible.name: hb.label
             }
-            HeadButton { visible: pane.channel; icon: "open-window-20"; label: qsTr("Open in new window"); onClicked: pane.popOut() }
+            HeadButton { visible: searchPreview.channel; icon: "open-window-20"; label: qsTr("Open in new window"); onClicked: searchPreview.popOut() }
             HeadButton {
                 id: moreButton
-                icon: "more-horizontal-20"; label: pane.channel ? qsTr("More options") : qsTr("More chat options")
+                icon: "more-horizontal-20"; label: searchPreview.channel ? qsTr("More options") : qsTr("More chat options")
                 onClicked: moreMenu.open()
                 MenuPopup {
                     id: moreMenu
                     x: parent.width - width; y: parent.height + 4
-                    items: pane.channel
+                    items: searchPreview.channel
                         ? [{ act: "goto", label: qsTr("Go to channel"), icon: "channel-20" }, { act: "popout", label: qsTr("Open in new window"), icon: "open-window-20" }, { act: "copy", label: qsTr("Copy link"), icon: "link-20" }]
                         : [{ act: "goto", label: qsTr("Go to chat"), icon: "chat-20" }, { act: "popout", label: qsTr("Open in new window"), icon: "open-window-20", keys: "Ctrl+O" }, { act: "unread", label: qsTr("Mark as unread"), icon: "mail-unread-20" }, { separator: true }, { act: "copy", label: qsTr("Copy link"), icon: "link-20" }]
                     onPicked: i => {
                         close()
                         const l = items[i].act
-                        if (l === "goto") pane.goTo()
-                        else if (l === "popout") pane.popOut()
-                        else if (l === "unread") backend.setChatUnread(pane.thread, true)
-                        else if (l === "copy") backend.copyText(pane.channel
-                            ? "https://teams.microsoft.com/l/message/" + encodeURIComponent(pane.thread) + "/" + pane.hit.id + "?parentMessageId=" + pane.rootId
-                            : "https://teams.microsoft.com/l/message/" + encodeURIComponent(pane.thread) + "/" + pane.hit.id + "?context=%7B%22contextType%22%3A%22chat%22%7D")
+                        if (l === "goto") searchPreview.goTo()
+                        else if (l === "popout") searchPreview.popOut()
+                        else if (l === "unread") backend.setChatUnread(searchPreview.thread, true)
+                        else if (l === "copy") backend.copyText(searchPreview.channel
+                            ? "https://teams.microsoft.com/l/message/" + encodeURIComponent(searchPreview.thread) + "/" + searchPreview.hit.id + "?parentMessageId=" + searchPreview.rootId
+                            : "https://teams.microsoft.com/l/message/" + encodeURIComponent(searchPreview.thread) + "/" + searchPreview.hit.id + "?context=%7B%22contextType%22%3A%22chat%22%7D")
                     }
                 }
             }
-            HeadButton { icon: "dismiss-20"; label: qsTr("Close"); onClicked: pane.closed() }
+            HeadButton { icon: "dismiss-20"; label: qsTr("Close"); onClicked: searchPreview.closed() }
         }
     }
 }

@@ -47,6 +47,13 @@ for i in 1 2 3; do
     cat "$T/run$i.log"
     exit 1
   fi
+  # It quits on its own once timed (exit 0): a crash or a hang on the way
+  # out (139, 134, timeout's 124) fails too, even after its timings.
+  if [ "$status" -ne 0 ]; then
+    echo "::error::ost-desktop --perf-test --perf-startup exited $status (run $i); its output:"
+    cat "$T/run$i.log"
+    exit 1
+  fi
   qml="$qml $q"
   frame="$frame $f"
 done

@@ -73,7 +73,11 @@ public:
 // content is mirrored about the window's centre line (a Scale of -1),
 // and then each item that draws text, a picture, video or a web page is
 // mirrored back about its own centre, so it reads normally where the
-// mirrored layout puts it. Text left-aligned to its block becomes
+// mirrored layout puts it. Video (VideoFrame: a call's cameras and shared
+// screens) is one of those, as Teams' RTL layout leaves video unmirrored
+// (only your own camera's preview mirrors, by its own setting). What is
+// laid over a video (remote control's pointer area) maps its points into
+// the video's own coordinates. Text left-aligned to its block becomes
 // right-aligned (and right becomes left), unless the item sets
 // `ostAutoDirection` (it follows its content). Pictures are mirrored back
 // with Image.mirror, unless the item sets `ostMirrorsItself` (FluentIcon:
@@ -213,7 +217,10 @@ private:
             if (qstrcmp(n, "QQuickImage") == 0)
                 return Image;
             if (qstrcmp(n, "QQuickPaintedItem") == 0 || qstrcmp(n, "QQuickCanvasItem") == 0
-                || qstrcmp(n, "QQuickVideoOutput") == 0 || qstrcmp(n, "QQuickWebEngineView") == 0)
+                || qstrcmp(n, "QQuickVideoOutput") == 0
+                || qstrcmp(n, "QQuickWebEngineView") == 0
+                // OST's own video item (src/video_item.rs).
+                || qstrcmp(n, "VideoFrame") == 0)
                 return Opaque;
             if (qstrcmp(n, "QQuickItem") == 0)
                 return Other;
@@ -240,3 +247,14 @@ extern "C" void ost_install_translator(const char *culture, bool rtl) noexcept
     t->setParent(QCoreApplication::instance());
     QCoreApplication::installTranslator(t);
 }
+
+#ifdef OST_TEST_HARNESS
+// --video-item-test-rtl (test harness): the right-to-left layout alone,
+// without a language's catalogue (which comes from Teams' CDN), so the
+// video tiles' test can check that video reads unmirrored in it.
+extern "C" void ost_rtl_layout_for_test() noexcept
+{
+    QGuiApplication::setLayoutDirection(Qt::RightToLeft);
+    new RtlLayout(QCoreApplication::instance());
+}
+#endif

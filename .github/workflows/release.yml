@@ -591,6 +591,11 @@ jobs:
       # attestations.
       id-token: write
       attestations: write
+    outputs:
+      # The release is published (this job created it and published it):
+      # the AUR's packages download its files from their public addresses,
+      # which a draft doesn't have yet.
+      published: ${{ steps.attach.outputs.published }}
     env:
       V: ${{ needs.version.outputs.version }}
       PRERELEASE: ${{ needs.version.outputs.prerelease }}
@@ -750,6 +755,7 @@ jobs:
           retention-days: 7
           compression-level: 0
       - if: needs.version.outputs.dry_run != 'true'
+        id: attach
         name: Attach to the release (created when the tag has none yet)
         run: |
           # A release this job creates starts as a draft and is published
@@ -769,13 +775,20 @@ jobs:
               --notes "OST $V. Packages: see [Installation](https://github.com/RandyNorthrup/ost/wiki/Installation). Checksums are in SHA256SUMS and SHA512SUMS; SHA512SUMS and the CBOM carry post-quantum ML-DSA-87 signatures (\`*.mldsa87.sig\`, key ost-release-mldsa87.pub.pem, fingerprint dec8d6e10c462bd18e7ad2dc7c0d0c4dd1fc56a41af4c9d377ff8a5b9aa36088; check with [tools/verify-release.sh](https://github.com/RandyNorthrup/ost/blob/main/tools/verify-release.sh)); every file has a build-provenance attestation: \`gh attestation verify <file> -R RandyNorthrup/ost\` ([Verifying downloads](https://github.com/RandyNorthrup/ost/wiki/Installation#verifying-downloads)), and ost-$V.intoto.jsonl holds the signed attestations for offline checks. Software bills of materials (CycloneDX): ost-desktop-$V.cdx.json and teams-cli-$V.cdx.json list the crates compiled in, ost-$V-bundled-libraries.cdx.json the libraries the AppImage bundles, and ost-$V.cbom.cdx.json (a CBOM) the cryptography OST uses. The complete source of the libraries the AppImage, the tarball and AUR ost-bin bundle (Ubuntu's source packages at the versions in BUNDLED-LIBRARIES.md) is ost-$V-bundled-libraries-source.tar. ost-$V-source.tar.gz is the tagged source (AUR's ost package builds from it)."
           fi
           gh release upload "$GITHUB_REF_NAME" --clobber dist/*
-          if [ "$created" = true ]; then gh release edit "$GITHUB_REF_NAME" --draft=false; fi
+          if [ "$created" = true ]; then
+            gh release edit "$GITHUB_REF_NAME" --draft=false
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::$GITHUB_REF_NAME's draft has its files and stays a draft: the AUR packages are not updated. Once it is published, update them with desktop/packaging/update-aur.sh $V."
+          fi
 
   aur:
-    # Runs once the release has its files (ost-bin downloads them).
+    # Runs once the release has its files and is published (ost-bin and
+    # updpkgsums download them from the release's public addresses; a
+    # draft's aren't public yet).
     needs: [version, release]
     runs-on: ubuntu-latest
-    if: needs.version.outputs.prerelease == 'false' && needs.version.outputs.dry_run != 'true'
+    if: needs.version.outputs.prerelease == 'false' && needs.version.outputs.dry_run != 'true' && needs.release.outputs.published == 'true'
     # An AUR_SSH_KEY goes in the "release" environment (v* tags only; none
     # is set today); this job runs only for a real release, always a tag.
     environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
@@ -792,8 +805,10 @@ jobs:
         env:
           HAS_KEY: ${{ secrets.AUR_SSH_KEY != '' }}
         run: '[ "$HAS_KEY" = true ] && echo "yes=true" >> "$GITHUB_OUTPUT" || echo "::notice::AUR_SSH_KEY is not set: the AUR packages were not updated"'
+      # One full upgrade with every package the job needs (Arch doesn't
+      # support partial upgrades: -Sy without -u).
       - if: steps.key.outputs.yes == 'true'
-        run: pacman -Sy --noconfirm --needed git
+        run: pacman -Syu --noconfirm --needed git github-cli
       - if: steps.key.outputs.yes == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -805,7 +820,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          pacman -S --noconfirm --needed github-cli
           gh release download "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" -p SHA256SUMS -D "$RUNNER_TEMP/release"
           # Made by this workflow for this tag, not just anywhere in the
           # repository.

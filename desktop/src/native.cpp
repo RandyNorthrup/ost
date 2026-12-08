@@ -191,7 +191,9 @@ extern "C" void ost_set_taskbar_badge(int count, const char *kind) noexcept
     QGuiApplication::setWindowIcon(icon);
     for (QWindow *w : QGuiApplication::topLevelWindows())
         w->setIcon(icon);
-    // OST_DUMP_BADGE=<dir>: save the 24 and 64 px icons (diagnostics).
+#ifdef OST_TEST_HARNESS
+    // OST_DUMP_BADGE=<dir> (test-harness builds): save the 24 and 64 px
+    // icons (diagnostics).
     const QByteArray dump = qgetenv("OST_DUMP_BADGE");
     if (!dump.isEmpty()) {
         for (int size : {24, 64})
@@ -202,6 +204,7 @@ extern "C" void ost_set_taskbar_badge(int count, const char *kind) noexcept
                                   .arg(k)
                                   .arg(size));
     }
+#endif
 }
 
 #include <QtCore/QStringList>
@@ -309,8 +312,21 @@ struct LayerShell
     void (*setScope)(void *, const QString &);
 };
 
+// GNOME's compositor has no layer shell.
+bool gnome_family()
+{
+    const QByteArray d = qgetenv("XDG_CURRENT_DESKTOP").toLower();
+    return d.contains("gnome") || d.contains("unity") || d.contains("pantheon");
+}
+
+// LayerShellQt, where the compositor has a layer shell: never on GNOME
+// (and its relatives), even with the library installed, or every window
+// made a layer-shell surface (the banner, Sharing control bar, Annotate)
+// would never show there.
 const LayerShell *layer_shell()
 {
+    if (gnome_family())
+        return nullptr;
     static LayerShell ls {};
     static const bool ok = [] {
         void *lib = dlopen("libLayerShellQtInterface.so.6", RTLD_NOW | RTLD_GLOBAL);
@@ -346,12 +362,6 @@ QWindow *window_titled(const char *title)
     return nullptr;
 }
 
-// GNOME's compositor has no layer shell.
-bool gnome_family()
-{
-    const QByteArray d = qgetenv("XDG_CURRENT_DESKTOP").toLower();
-    return d.contains("gnome") || d.contains("unity") || d.contains("pantheon");
-}
 } // namespace
 
 // How OST can place its banner window: 2 on X11 (it moves it), 1 on
