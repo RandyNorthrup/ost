@@ -867,12 +867,12 @@ Rectangle {
         root.pendingFiles = files ? (p.files || []) : []
         cloudAttach.pending = files ? (p.cloud || []) : []
         if (p.clip && files) {
-            compose.clip = Object.assign({}, p.clip, { uploading: true, id: "", url: "", rendering: !!p.clip.spec && !p.clip.path })
+            compose.videoClip = Object.assign({}, p.clip, { uploading: true, id: "", url: "", rendering: !!p.clip.spec && !p.clip.path })
             root.sendAfterClip = true
             // (Its result finds this box even after a recording for another.)
             clips.clipWaitingFor(compose)
-            if (compose.clip.rendering) backend.renderClip(JSON.stringify(compose.clip.spec))
-            else backend.videoClipUpload(root.clipChat, compose.clip.path, compose.clip.thumb)
+            if (compose.videoClip.rendering) backend.renderClip(JSON.stringify(compose.videoClip.spec))
+            else backend.videoClipUpload(root.clipChat, compose.videoClip.path, compose.videoClip.thumb)
             return
         }
         root.sendCompose()
@@ -880,7 +880,7 @@ Rectangle {
     function sendAfterClipForTest() { return root.sendAfterClip }
     /// The compose box holds nothing you're writing.
     function boxEmpty() {
-        return !compose.plainText().trim() && compose.mediaInUse().length === 0 && !compose.clip && !compose.loop
+        return !compose.plainText().trim() && compose.mediaInUse().length === 0 && !compose.videoClip && !compose.loop
             && !compose.appCard && !compose.quote && root.pendingFiles.length === 0 && cloudAttach.pending.length === 0
     }
     /// Send a kept first message (Main's first-message queue) from the
@@ -3720,7 +3720,7 @@ Rectangle {
                                 x: 2; y: part.gap
                                 active: part.isVideo
                                 sourceComponent: VideoClipCard {
-                                    clip: part.modelData.flowVideo
+                                    videoClip: part.modelData.flowVideo
                                     maxWidth: msg.maxBubble - 2 * bubble.pad - 2
                                     background: bubble.bare ? root.color : bubble.color
                                     canReply: root.canRecordClips
@@ -4141,7 +4141,7 @@ Rectangle {
                                         oneDrive: true
                                         maxWidth: videoBox.width
                                         background: bubble.color
-                                        clip: ({ id: "pv-" + Qt.md5(fc.modelData.share_url || ""), url: fc.modelData.share_url || "", name: fc.modelData.name || "",
+                                        videoClip: ({ id: "pv-" + Qt.md5(fc.modelData.share_url || ""), url: fc.modelData.share_url || "", name: fc.modelData.name || "",
                                                  thumb_local: fc.modelData.preview_local || "", width: 364, height: 205 })
                                         onOpenInBrowser: backend.openExternal(fc.modelData.share_url || fc.modelData.object_url)
                                     }
@@ -4174,15 +4174,15 @@ Rectangle {
                                 readonly property real ph: fc.modelData.preview_height || photoPic.implicitHeight || 180
                                 // Its share of the bubble when the files sit side by side.
                                 readonly property real cell: (msg.maxBubble - 2 * bubble.pad - 8 * (fileGrid.columns - 1)) / Math.max(1, fileGrid.columns)
-                                readonly property real scale: Math.min(1, 180 / ph, cell / pw)
-                                width: Math.min(cell, Math.max(180, pw * scale)); height: 180
+                                readonly property real fit: Math.min(1, 180 / ph, cell / pw)
+                                width: Math.min(cell, Math.max(180, pw * fit)); height: 180
                                 radius: 4
                                 color: theme.pick("#F0F0F0", "#292929", "#000000")
                                 clip: true
                                 Image {
                                     id: photoPic
                                     anchors.centerIn: parent
-                                    width: photoBox.pw * photoBox.scale; height: photoBox.ph * photoBox.scale
+                                    width: photoBox.pw * photoBox.fit; height: photoBox.ph * photoBox.fit
                                     source: fc.photo ? fc.modelData.preview_local || "" : ""
                                     fillMode: Image.PreserveAspectFit
                                     asynchronous: true
@@ -6295,7 +6295,7 @@ Rectangle {
         }
         // A recorded clip goes once it is stored (Teams shows
         // "Processing..." until then).
-        if (compose.clip && !compose.clip.id) return
+        if (compose.videoClip && !compose.videoClip.id) return
         // Teams' tracked action: a message sent in a threads channel's main
         // view (it ends the threads-layout banner).
         if (root.threadsLayout && !root.pane) backend.recordEngagementAction("ThreadedChannelInteraction")
@@ -6307,10 +6307,10 @@ Rectangle {
         // A new channel post: Teams' subject, headline and banner colour.
         backend.setNextPost(compose.post && !root.hasFiles
             ? compose.postFields() : root.threadsLayout ? JSON.stringify({ threads: true, subject: compose.formatting ? compose.subject : "" }) : "")
-        if (compose.clip) {
-            const c = compose.clip
+        if (compose.videoClip) {
+            const c = compose.videoClip
             backend.sendWithClip(JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height }), input.getFormattedText(0, input.length), JSON.stringify(compose.mediaInUse()))
-            compose.clip = null
+            compose.videoClip = null
         } else if (root.hasFiles) {
             // Formatted text (or a mention) goes with the files as Teams
             // HTML, as without files.

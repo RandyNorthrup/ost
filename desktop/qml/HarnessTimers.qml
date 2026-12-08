@@ -433,7 +433,7 @@ QtObject {
                 ["spaces", () => c.editor.insert(0, "&nbsp; &nbsp;")],
                 ["too-large", () => c.insertText("OST presend " + "x".repeat(91000))],
                 ["schedule-past", () => { c.insertText("OST presend past"); c.scheduleAt = Date.now() - 60000 }],
-                ["clip-uploading", () => { c.insertText("OST presend clip"); c.clip = { uploading: true, path: "", thumb: "", width: 1280, height: 720, duration: 3 } }],
+                ["clip-uploading", () => { c.insertText("OST presend clip"); c.videoClip = { uploading: true, path: "", thumb: "", width: 1280, height: 720, duration: 3 } }],
                 ["bot-mention", () => { c.sendTo = "channel"; c.insertText("OST presend "); c.editor.insert(c.editor.cursorPosition, '<a href="mention:28:00000000-0000-0000-0000-000000000000">Bot</a>&nbsp;') }],
                 ["fine", () => c.insertText("OST presend fine")]
             ]
@@ -445,11 +445,11 @@ QtObject {
             }
             const i = Math.floor((step - 1) / 2)
             if (i >= cases.length) {
-                c.dryRun = false; c.clear(); c.scheduleAt = 0; c.clip = null; c.sendTo = ""
+                c.dryRun = false; c.clear(); c.scheduleAt = 0; c.videoClip = null; c.sendTo = ""
                 backend.setDraft(chat.id, ""); Qt.quit(); return
             }
             if ((step - 1) % 2 === 0) {
-                c.dryRun = true; c.clear(); c.scheduleAt = 0; c.clip = null; c.sendTo = ""; c.bannerText = ""
+                c.dryRun = true; c.clear(); c.scheduleAt = 0; c.videoClip = null; c.sendTo = ""; c.bannerText = ""
                 cases[i][1]()
                 c.trySubmit()
                 console.warn("PRESEND", cases[i][0], JSON.stringify(c.bannerText), "kept", c.plainText().length)
@@ -5149,7 +5149,7 @@ QtObject {
             case 2: log("files", v.messages.reduce((a, m) => a.concat((m.files || []).map(f => ({ name: f.name, poster: !!f.preview_local }))), [])); if (!sendPaths.length) { step = 6; return } v.attachForTest(sendPaths); break
             case 3: cap("video-compose"); v.sendForTest(); break
             case 4: if (backend.busy && waited++ < 40) return; waited = 0; log("sent; status", backend.statusText); break
-            case 7: { const vs = videos(); log("video cards", vs.length, vs.map(k => v.videoCardsForTest[k].playerForTest().clip.thumb_local ? "poster" : "no poster")); cap("video-card"); break }
+            case 7: { const vs = videos(); log("video cards", vs.length, vs.map(k => v.videoCardsForTest[k].playerForTest().videoClip.thumb_local ? "poster" : "no poster")); cap("video-card"); break }
             case 8: { const vs = videos(); if (!vs.length) { step = 12; return } v.videoCardsForTest[vs[vs.length - 1]].playerForTest().play(); break }
             case 11: { const vs = videos(); const p = v.videoCardsForTest[vs[vs.length - 1]].playerForTest(); log("player", p.state_, p.error); cap("video-playing"); break }
             case 13: v.tab = "Files"; break
@@ -5368,7 +5368,7 @@ QtObject {
                 if (!sendArg) { step = 99; return }
                 rec.continueForTest(); break
             case 32: {
-                const c = conversation.composeForTest().clip
+                const c = conversation.composeForTest().videoClip
                 log("compose", c ? { rendering: c.rendering, uploading: c.uploading, path: c.path, id: c.id, error: c.error } : null)
                 if (!c || !c.id) { if (c && c.error) { log("failed", c.error); Qt.quit(); return } if (waited++ < 60) return; log("timeout"); Qt.quit(); return }
                 cap("stored")
@@ -5448,9 +5448,9 @@ QtObject {
             else if (step === 19) rec.stopAndReview()
             else if (step === 21) { log("review", rec.stateForTest()); cap("review") }
             else if (step === 22) { if (sendArg) rec.continueForTest(); else rec.confirmClose = true }
-            else if (step === 23) { if (!sendArg) { cap("confirm"); step = 99; return } log("compose", conversation.composeForTest().clip); cap("compose") }
+            else if (step === 23) { if (!sendArg) { cap("confirm"); step = 99; return } log("compose", conversation.composeForTest().videoClip); cap("compose") }
             else if (step === 24) {
-                const c = conversation.composeForTest().clip
+                const c = conversation.composeForTest().videoClip
                 if (!c || !c.id) { if (c && c.error) { log("upload failed", c.error); Qt.quit(); return } if (waited++ < 30) return; log("upload timeout"); Qt.quit(); return }
                 log("stored", c); cap("stored")
                 const text = sendArg.indexOf("=") > 0 ? decodeURIComponent(sendArg.slice(sendArg.indexOf("=") + 1)) : ""
@@ -5643,7 +5643,7 @@ QtObject {
             else if (step === 25) { card.closeMenusForTest(); card.seekForTest(0.95); card.resumeForTest() }
             else if (step === 28) { log("end", card.stateForTest()); cap("ended") }
             // --videoclip-download: the ··· menu's Download video too.
-            else if (step === 29 && Qt.application.arguments.indexOf("--videoclip-download") >= 0) backend.videoClipDownload(card.clip.url)
+            else if (step === 29 && Qt.application.arguments.indexOf("--videoclip-download") >= 0) backend.videoClipDownload(card.videoClip.url)
             else if (step === 32) { log("status", backend.statusText); Qt.quit() }
             step++
         }
@@ -8646,12 +8646,12 @@ QtObject {
                 } else if (at === 2) {
                     if (!onTestCam() || !rec.micId) { log("not on the test camera and virtual mic"); rec.cameraOn = false; Qt.quit(); return }
                     log("recording on", testCam().name); rec.startRecording()
-                } else if (!sentAt && rec.stage !== "review" && !b.clip) {
+                } else if (!sentAt && rec.stage !== "review" && !b.videoClip) {
                     if (rec.stage === "recording" && waited++ >= 3) { rec.stopAndReview(); waited = 0 }
                     else if (waited > 60) { log("stuck", rec.stateForTest()); Qt.quit() }
                 } else if (!sentAt && rec.stage === "review") { log("review", rec.stateForTest().recordedMs); rec.continueForTest(); waited = 0 }
                 else if (!sentAt) {
-                    const c = b.clip
+                    const c = b.videoClip
                     if (!c || !c.id) { if (c && c.error) { log("upload failed", c.error); Qt.quit(); return } if (waited++ > 40) { log("upload timeout", c); Qt.quit() } ; return }
                     log("stored", c); b.insertText(text); shot("clip"); sentAt = String(Date.now()); waited = 0
                     Qt.callLater(() => b.trySubmit())
@@ -15758,7 +15758,7 @@ QtObject {
                 log("review", rec.stateForTest()); rec.continueForTest(); waited = 0; step++; return
             }
             if (step === 9) {
-                const c = b.clip
+                const c = b.videoClip
                 if (!c || !c.id) { if (c && c.error) { stop("upload failed " + c.error); return } if (waited++ < 40) return; stop("upload timeout " + JSON.stringify(c)); return }
                 log("stored", { id: c.id, path: c.path, duration: c.duration, w: c.width, h: c.height })
                 console.warn("CWCLIP file", c.path)
@@ -15776,7 +15776,7 @@ QtObject {
                 }
                 const m = r[r.length - 1]
                 sentId = m.id
-                console.warn("SENT", JSON.stringify({ id: m.id, root: m.root_id || "", post: mode === "reply" ? post : "", text: m.text, videos: m.videos, box: b ? !!b.clip : "closed" }))
+                console.warn("SENT", JSON.stringify({ id: m.id, root: m.root_id || "", post: mode === "reply" ? post : "", text: m.text, videos: m.videos, box: b ? !!b.videoClip : "closed" }))
                 shot(mode + "-sent")
                 if (args.indexOf("--clip-delete") < 0) { Qt.quit(); return }
                 backend.deleteMessage(sentId)
@@ -18053,7 +18053,7 @@ QtObject {
                     f.close(); box.insertLoop()
                 } else if (phase === "clip") {
                     conversation.clipBox = box
-                    box.clip = { path: clipArg[0], thumb: clipArg[1], duration: Number(clipArg[2] || 3000), width: 1280, height: 720, uploading: true, id: "", url: "" }
+                    box.videoClip = { path: clipArg[0], thumb: clipArg[1], duration: Number(clipArg[2] || 3000), width: 1280, height: 720, uploading: true, id: "", url: "" }
                     backend.videoClipUpload(conversation.chatId, clipArg[0], clipArg[1])
                 }
             } else if (step === 4) {
@@ -18070,9 +18070,9 @@ QtObject {
                     shot("loop")
                     if (box) box.trySubmit()
                 } else if (phase === "clip") {
-                    if (!(box && box.clip && box.clip.id) && waited++ < 40) return
+                    if (!(box && box.videoClip && box.videoClip.id) && waited++ < 40) return
                     waited = 0
-                    log("clip", box ? box.clip : null)
+                    log("clip", box ? box.videoClip : null)
                     shot("clip")
                     if (box) { log("extras", JSON.parse(box.editExtras())); box.trySubmit() }
                 } else {
@@ -18377,7 +18377,7 @@ QtObject {
                     log("edit box", geo(box), "clip", box.editClip ? box.editClip.id : null, "loop", box.editLoop)
                 } else if (step === 6) {
                     const card = find(box, c => c.mode === "edit" && c.componentUrl !== undefined)
-                    const clipCard = find(box, c => c.removable === true && c.clip !== undefined)
+                    const clipCard = find(box, c => c.removable === true && c.videoClip !== undefined)
                     log("loop", box.editLoop, "card", geo(card), "clip card", geo(clipCard), "named", named(box, []))
                     shot("existing")
                     if (clipCard) clipCard.removeRequested()

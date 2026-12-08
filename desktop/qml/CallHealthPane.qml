@@ -33,7 +33,7 @@ Rectangle {
         const v = health && health.values ? health.values[tid] : null
         return v && v.enabled && v.value ? v.value : "--"
     }
-    function enabled(tid) {
+    function metricOn(tid) {
         const v = health && health.values ? health.values[tid] : null
         return !v || v.enabled
     }
@@ -102,7 +102,7 @@ Rectangle {
     ]
     readonly property var current: categories.find(c => c.name === page) || null
     // A card is off when its first metric (what you send) is.
-    function categoryOff(c) { return c.off.length > 0 && !enabled(c.root[0][1]) }
+    function categoryOff(c) { return c.off.length > 0 && !metricOn(c.root[0][1]) }
 
     component IconButton: Rectangle {
         id: ib
@@ -270,7 +270,7 @@ Rectangle {
                 Rectangle {
                     id: tile
                     required property var modelData
-                    readonly property bool on: root.enabled(modelData[1])
+                    readonly property bool on: root.metricOn(modelData[1])
                     width: parent.width; height: 73.33
                     color: theme.pick("#F0F0F0", "#3D3D3D", "#000000")
                     Text {

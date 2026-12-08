@@ -66,7 +66,7 @@ Window {
     // Teams' order (held ones first).
     property var toasts: Object.create(null)
     property var order: ({ call: [], high: [], normal: [] })
-    property var active: []
+    property var onScreen: []
     property int rev: 0
     ListModel { id: shown }
 
@@ -134,21 +134,21 @@ Window {
     function regenerate(updated) {
         const all = order.call.concat(order.high, order.normal)
         let lastHeld = -1
-        for (let i = active.length - 1; i >= 0; i--)
-            if (toasts[active[i]] && toasts[active[i]].pinned) { lastHeld = i; break }
-        const keep = lastHeld < 0 ? [] : active.slice(0, lastHeld + 1).filter(id => toasts[id])
+        for (let i = onScreen.length - 1; i >= 0; i--)
+            if (toasts[onScreen[i]] && toasts[onScreen[i]].pinned) { lastHeld = i; break }
+        const keep = lastHeld < 0 ? [] : onScreen.slice(0, lastHeld + 1).filter(id => toasts[id])
         const rest = all.filter(id => keep.indexOf(id) < 0).slice(0, Math.max(0, 3 - keep.length))
         const next = keep.concat(rest)
-        for (const id of active)
+        for (const id of onScreen)
             if (next.indexOf(id) < 0 && toasts[id]) forget(id)
         const now = Date.now()
         for (const id of next) {
             const t = toasts[id]
-            if ((active.indexOf(id) < 0 || id === updated) && t.kind !== "call") {
+            if ((onScreen.indexOf(id) < 0 || id === updated) && t.kind !== "call") {
                 t.expires = now + t.duration; t.remaining = t.duration
             }
         }
-        active = next
+        onScreen = next
         // Nearest the corner first: the oldest at the bottom for bottom
         // corners.
         sync(corner.startsWith("B") ? next.slice().reverse() : next)

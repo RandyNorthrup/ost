@@ -112,7 +112,7 @@ Rectangle {
         if (!refused) return
         const m = root.message()
         askAgain(m)
-        if (m) { compose.clear(); compose.importance = ""; compose.clip = null; root.clearAttachments() }
+        if (m) { compose.clear(); compose.importance = ""; compose.videoClip = null; root.clearAttachments() }
     }
     /// Delete one refused message (the form is empty again with none left).
     function deleteRefused(i) {
@@ -176,7 +176,7 @@ Rectangle {
         const text = compose.plainText()
         const m = {
             text: text, html: text.trim() ? compose.formattedText() : "", media: compose.mediaInUse(),
-            importance: compose.importance, files: root.externalPicked ? [] : root.pendingFiles, cloud: root.externalPicked ? [] : cloudAttach.pending, clip: root.externalPicked ? null : compose.clip
+            importance: compose.importance, files: root.externalPicked ? [] : root.pendingFiles, cloud: root.externalPicked ? [] : cloudAttach.pending, clip: root.externalPicked ? null : compose.videoClip
         }
         const empty = !text.trim() && m.media.length === 0 && m.files.length === 0 && m.cloud.length === 0 && !m.clip
         return empty ? "" : JSON.stringify(m)
@@ -188,7 +188,7 @@ Rectangle {
         if (refused) root.askAgain(m)
         else if (picked.length === 1 && !nameField.text.trim()) root.chosen(picked[0].id, picked[0].name, m)
         else root.group(picked.map(p => p.id).join(","), nameField.text.trim(), m)
-        compose.clear(); compose.importance = ""; compose.clip = null; root.clearAttachments()
+        compose.clear(); compose.importance = ""; compose.videoClip = null; root.clearAttachments()
     }
 
     // ---- Attach and "+" (the conversation's own, before there is a chat) ----
@@ -215,7 +215,7 @@ Rectangle {
         id: clipRecorderLoader
         active: false
         sourceComponent: VideoClipRecorder {
-            onFinished: clip => compose.clip = Object.assign({}, clip, { uploading: false, id: "", url: "" })
+            onFinished: clip => compose.videoClip = Object.assign({}, clip, { uploading: false, id: "", url: "" })
         }
     }
     function attachForTest(paths) { root.pendingFiles = paths }
@@ -631,11 +631,11 @@ Rectangle {
         canRecordClip: !root.externalPicked
         onRecordClipRequested: { clipRecorderLoader.active = true; clipRecorderLoader.item.openFor("") }
         onClipRemoved: {
-            if (compose.clip) {
-                if (compose.clip.path) backend.removeRecorderFile(compose.clip.path)
-                if (compose.clip.spec) for (const sg of compose.clip.spec.segments) backend.removeRecorderFile(sg.path)
+            if (compose.videoClip) {
+                if (compose.videoClip.path) backend.removeRecorderFile(compose.videoClip.path)
+                if (compose.videoClip.spec) for (const sg of compose.videoClip.spec.segments) backend.removeRecorderFile(sg.path)
             }
-            compose.clip = null
+            compose.videoClip = null
         }
         onScheduleMeetingRequested: root.scheduleMeetingWith(root.picked.map(p => p.mail).filter(m => m).join(", "))
         onSubmit: root.submit()

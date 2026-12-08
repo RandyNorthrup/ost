@@ -17,6 +17,13 @@ bugs whatever the type information (duplicate ids, a property shadowing a
 signal, `==` coercion, comma expressions, unused imports) were fixed when
 the check was added and have no baseline.
 
+Some categories the baseline may never allow (NEVER): a finding of one
+fails with any qmllint version, and --update refuses to write it. One is
+`property-override` (Qt 6.11's qmllint on): a QML property or function that
+redeclares a property of its Qt base type (an Item's clip, state or
+enabled, a Window's active, a MediaPlayer's playing), which hides the base
+property from everything that reads it as the base type.
+
 Different Qt versions' qmllint report different findings. The baseline is
 made with the qmllint CI uses (Ubuntu 26.04's Qt); with another version the
 comparison is only a warning unless --strict is given. With --strict (CI
@@ -40,6 +47,8 @@ ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 QML = os.path.join(ROOT, "desktop", "qml")
 BASELINE = os.path.join(ROOT, "tools", "lint", "qmllint-baseline.json")
 QMLLINT = os.environ.get("QMLLINT", "/usr/lib/qt6/bin/qmllint")
+# Categories no baseline may allow (see the module comment).
+NEVER = frozenset({"property-override"})
 
 
 def qmllint_version():
@@ -106,7 +115,14 @@ def main():
         if c:
             counts[rel] = dict(sorted(c.items()))
 
+    never = [(rel, line, cat, msg) for rel, found, _ in results for cat, line, msg in found if cat in NEVER]
+    for rel, line, cat, msg in never:
+        print(f"::error file={rel},line={line}::qmllint: [{cat}] {msg} (no baseline may allow this category)")
+
     if args.update:
+        if never:
+            print("qmllint: baseline not written: fix the findings above first", file=sys.stderr)
+            return 1
         files_out = dict(baseline.get("files", {})) if args.files else {}
         for rel, _, _ in results:
             files_out.pop(rel, None)
@@ -124,7 +140,7 @@ def main():
     for rel, c in sorted(counts.items()):
         allowed = baseline["files"].get(rel, {})
         for cat, n in c.items():
-            if n > allowed.get(cat, 0):
+            if cat not in NEVER and n > allowed.get(cat, 0):
                 new.append((rel, cat, n, allowed.get(cat, 0)))
     for rel, allowed in sorted(baseline["files"].items()):
         if rel not in by_file:
@@ -159,7 +175,7 @@ def main():
             f"qmllint: the baseline was made with {baseline.get('qmllint')}; this is {version}, "
             "so new findings are only reported"
         )
-    return 1 if (new and strict) or errors else 0
+    return 1 if (new and strict) or errors or never else 0
 
 
 if __name__ == "__main__":
