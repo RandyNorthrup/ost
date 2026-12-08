@@ -32,7 +32,7 @@ Popup {
     background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
     Overlay.modal: Rectangle { color: theme.hc("#66000000", "#000000") }
 
-    readonly property var info: { const r = backend.appDetailsJson ? JSON.parse(backend.appDetailsJson) : null; return r && r.app === appId ? r : null }
+    readonly property var info: { const r = appHostBackend.appDetailsJson ? JSON.parse(appHostBackend.appDetailsJson) : null; return r && r.app === appId ? r : null }
     readonly property var d: info && info.details ? info.details : null
 
     readonly property var people: query.trim().length === 0 ? [] : (backend.peopleJson ? JSON.parse(backend.peopleJson) : []).filter(p => !picked.some(x => x.oid === p.id)).slice(0, 5)
@@ -68,7 +68,7 @@ Popup {
         appId = id; done = false; picked = []; query = ""; search.text = ""; showCard = true
         backend.shareState = ""
         note.text = qsTr("Take a look at this app.")
-        if (!d) backend.appDetailsLoad(id)
+        if (!d) appHostBackend.appDetailsLoad(id)
         open()
         search.forceActiveFocus()
     }

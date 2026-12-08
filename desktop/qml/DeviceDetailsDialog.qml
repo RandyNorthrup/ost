@@ -45,10 +45,10 @@ Popup {
     function show(d) {
         device = d; info = null; error = ""; quantity = 1
         open()
-        backend.storeRequest("device", call, JSON.stringify({ id: String(d.id) }))
+        appHostBackend.storeRequest("device", call, JSON.stringify({ id: String(d.id) }))
     }
     Connections {
-        target: backend
+        target: appHostBackend
         function onStoreReply(id, json) {
             if (id !== root.call) return
             const r = JSON.parse(json)

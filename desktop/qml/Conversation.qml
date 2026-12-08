@@ -283,8 +283,8 @@ Rectangle {
     // A chat's own tabs (its `tab::` thread properties, after Teams' built-in
     // ones) come the same way, keyed by the chat.
     readonly property var channelTabs: {
-        if (!backend.channelTabsJson) return []
-        const r = JSON.parse(backend.channelTabsJson)
+        if (!appHostBackend.channelTabsJson) return []
+        const r = JSON.parse(appHostBackend.channelTabsJson)
         if (r.channel !== chatId || !r.tabs) return []
         // Only a chat's own tabs in a chat, a channel's in a channel.
         if ((r.kind === "channel") !== isChannel) return []
@@ -312,7 +312,7 @@ Rectangle {
     // Screen readers hear Teams' "Grabbed …", "Moved after … and before …",
     // "Tab dropped" and "Cancelled".
     property var tabOrderPending: null
-    Connections { target: backend; function onChannelTabsJsonChanged() { root.tabOrderPending = null } }
+    Connections { target: appHostBackend; function onChannelTabsJsonChanged() { root.tabOrderPending = null } }
     property int tabDragFrom: -1
     property int tabDragOver: -1
     property bool tabDragAnimate: false
@@ -384,7 +384,7 @@ Rectangle {
             // The place among the channel's stored movable tabs (Teams'
             // stand-in Page isn't stored, so it doesn't count).
             const stored = ids.filter(id => { const t = channelTabs.find(x => x.id === id); return !!t && !!t.draggable && !t.lie })
-            backend.channelTabChange("to", teamId, chatId, moved, String(stored.indexOf(moved)))
+            appHostBackend.channelTabChange("to", teamId, chatId, moved, String(stored.indexOf(moved)))
         }
         tabDragFrom = -1; tabDragOver = -1
         tabAnnounce(qsTr("Tab dropped"))
@@ -721,10 +721,10 @@ Rectangle {
     // (By the id itself: while the conversation switches, isChannel can
     // still hold the last one's.)
     readonly property string tabsKey: chatId.endsWith("@thread.tacv2") && teamId ? teamId + "|" + chatId : ""
-    onTabsKeyChanged: if (tabsKey) backend.channelTabsLoad(teamId, chatId, chatName)
+    onTabsKeyChanged: if (tabsKey) appHostBackend.channelTabsLoad(teamId, chatId, chatName)
     // A chat's own tabs (Add a tab's): its thread properties.
     readonly property string chatTabsKey: !isChannel && !isSelf && !pane && !popout && chatId.indexOf("19:") === 0 ? chatId : ""
-    onChatTabsKeyChanged: if (chatTabsKey) backend.chatTabsLoad(chatId)
+    onChatTabsKeyChanged: if (chatTabsKey) appHostBackend.chatTabsLoad(chatId)
     /// Teams' "+" (Add a tab): chats, meeting chats and channels.
     readonly property bool canAddTab: !backend.personalAccount && !pane && (!popout || windowTabs) && !isSelf && chatId.indexOf("19:") === 0
     /// The channel's team thread (its General channel), for the picker.
@@ -764,11 +764,11 @@ Rectangle {
     // up; Existing page asks for the page's link; Apps opens the picker.
     function addTabChoice(key) {
         if (key === "apps") root.openTabPicker(root.chatId, "channel", root.teamThread)
-        else if (key === "newList" || key === "existingList") backend.addListTab(root.teamId, root.chatId, key === "existingList")
+        else if (key === "newList" || key === "existingList") appHostBackend.addListTab(root.teamId, root.chatId, key === "existingList")
         else if (key === "existingPage") existingPageDialog.start(root.teamId, root.chatId)
         // New page: Teams adds an "Untitled page" tab at once and opens it;
         // Loop's page container makes the page.
-        else if (key === "newPage") { root.pendingNewPage = true; backend.addNewPageTab(root.teamId, root.chatId) }
+        else if (key === "newPage") { root.pendingNewPage = true; appHostBackend.addNewPageTab(root.teamId, root.chatId) }
     }
     // A tab just added opens, as Teams opens it (not a website tab, which
     // opens in the browser).
@@ -3546,9 +3546,9 @@ Rectangle {
                                     mode: "message"
                                     width: bubble.cardW
                                     componentUrl: String((modelData.content || {}).componentUrl || "")
-                                    Component.onCompleted: backend.loopHostRequest("pageName", "msgloop:" + msg.modelData.id, JSON.stringify({ url: componentUrl }))
+                                    Component.onCompleted: appHostBackend.loopHostRequest("pageName", "msgloop:" + msg.modelData.id, JSON.stringify({ url: componentUrl }))
                                     Connections {
-                                        target: backend
+                                        target: appHostBackend
                                         function onLoopHostReply(id, json) {
                                             if (id !== "msgloop:" + msg.modelData.id) return
                                             let r = {}
@@ -3700,9 +3700,9 @@ Rectangle {
                                     width: msg.maxBubble - 2 * bubble.pad
                                     componentUrl: String(part.modelData.flowLoop || "")
                                     onPinRequested: backend.setMessagePinned(msg.modelData.id, true)
-                                    Component.onCompleted: backend.loopHostRequest("pageName", "embedloop:" + msg.modelData.id + ":" + part.index, JSON.stringify({ url: componentUrl }))
+                                    Component.onCompleted: appHostBackend.loopHostRequest("pageName", "embedloop:" + msg.modelData.id + ":" + part.index, JSON.stringify({ url: componentUrl }))
                                     Connections {
-                                        target: backend
+                                        target: appHostBackend
                                         function onLoopHostReply(id, json) {
                                             if (id !== "embedloop:" + msg.modelData.id + ":" + part.index) return
                                             let r = {}
@@ -4753,7 +4753,7 @@ Rectangle {
         console.info("COMPOSEAPP command", app.name, cmd ? cmd.id + " " + cmd.type : "(list)")
         if (!cmd || cmd.type === "query") { appPanel.openFor(app, cmd, anchor); return }
         root.appTask = { app: app, cmd: cmd, chat: root.chatId }
-        if (cmd.fetchTask) backend.composeAppRequest("invoke", root.nextAppReq(), JSON.stringify({ bot: app.botId, appId: app.id, kind: "fetchTask", command: cmd.id, args: {}, conversation: root.chatId }))
+        if (cmd.fetchTask) appHostBackend.composeAppRequest("invoke", root.nextAppReq(), JSON.stringify({ bot: app.botId, appId: app.id, kind: "fetchTask", command: cmd.id, args: {}, conversation: root.chatId }))
         else if (cmd.taskInfo && cmd.taskInfo.url) root.openAppTask(app, cmd, cmd.taskInfo)
     }
     function insertAppAttachment(app, a) {
@@ -4781,7 +4781,7 @@ Rectangle {
         }
     }
     Connections {
-        target: backend
+        target: appHostBackend
         function onComposeAppReply(id, json) {
             if (RequestIds.isAnswerTo(id, root.appReqId)) { root.appReqId = ""; root.appAnswer(json) }
             else if (RequestIds.isAnswerTo(id, root.botConfigReq)) { root.botConfigReq = ""; root.botConfigAnswer(json) }
@@ -4809,7 +4809,7 @@ Rectangle {
         const b = root.botConfig
         if (!b) return
         root.botConfigReq = root.appReqSeed + "config" + (++root.appReqSeq)
-        backend.composeAppRequest("invoke", root.botConfigReq, JSON.stringify({ bot: b.bot, appId: b.appId, kind: kind, command: "", args: args, conversation: b.thread }))
+        appHostBackend.composeAppRequest("invoke", root.botConfigReq, JSON.stringify({ bot: b.bot, appId: b.appId, kind: kind, command: "", args: args, conversation: b.thread }))
     }
     function botConfigAnswer(json) {
         let r = {}
@@ -4847,7 +4847,7 @@ Rectangle {
         d.finished.connect((callId, error, result) => {
             console.info("COMPOSEAPP task closed", error ? String(error) : "submitted")
             if (!error && result !== undefined && result !== null)
-                backend.composeAppRequest("invoke", root.nextAppReq(), JSON.stringify({ bot: app.botId, appId: app.id, kind: "submitAction", command: cmd.id, args: { data: result }, conversation: root.chatId }))
+                appHostBackend.composeAppRequest("invoke", root.nextAppReq(), JSON.stringify({ bot: app.botId, appId: app.id, kind: "submitAction", command: cmd.id, args: { data: result }, conversation: root.chatId }))
             Qt.callLater(() => d.destroy())
         })
         root.appTaskDialog = d
@@ -5119,14 +5119,14 @@ Rectangle {
         expandedAbout = null
         tabExpanded = true
         takeExpandedAbout()
-        if (t.app_id && !expandedAbout) backend.appAboutLoad(t.app_id)
+        if (t.app_id && !expandedAbout) appHostBackend.appAboutLoad(t.app_id)
     }
     function takeExpandedAbout() {
-        const r = backend.appAboutJson ? JSON.parse(backend.appAboutJson) : null
+        const r = appHostBackend.appAboutJson ? JSON.parse(appHostBackend.appAboutJson) : null
         if (r && root.expandedTab && r.app === root.expandedTab.app_id && r.about) root.expandedAbout = r.about
     }
     Connections {
-        target: backend
+        target: appHostBackend
         enabled: root.tabExpanded && !root.expandedAbout
         function onAppAboutJsonChanged() { root.takeExpandedAbout() }
     }
@@ -5344,7 +5344,7 @@ Rectangle {
     // docs/spec/app-host.md), filling the tab under the channel's header.
     // A chat's own app tabs (another app added with "+") too.
     readonly property var hostedTab: channelTabs.find(t => t.name === tab && (t.kind === "Extension" || t.kind === "OneNote") && !!t.content_template) || null
-    function reloadTabs() { if (isChannel) backend.channelTabsLoad(teamId, chatId, chatName); else backend.chatTabsLoad(chatId) }
+    function reloadTabs() { if (isChannel) appHostBackend.channelTabsLoad(teamId, chatId, chatName); else appHostBackend.chatTabsLoad(chatId) }
     function hostedTabForTest() { return hostedTabLoader.item }
     function messageHostForTest() { return msgHost }
     Loader {
@@ -5489,13 +5489,13 @@ Rectangle {
         onPicked: i => root.tabAction(entries[i].key, tab)
     }
     function tabAction(key, t) {
-        if (key === "copyLink") backend.copyTabLink(root.teamId, root.chatId, JSON.stringify(t))
+        if (key === "copyLink") appHostBackend.copyTabLink(root.teamId, root.chatId, JSON.stringify(t))
         else if (key === "goToWebsite") { if (t.website_url) backend.openExternal(t.website_url) }
         else if (key === "renameTab") renameDialog.start(t)
         else if (key === "updateTab") root.updateTabRequested(t)
         else if (key === "removeTab") removeDialog.start(t)
-        else if (key === "moveLeft") backend.channelTabChange("left", root.teamId, root.chatId, t.id, "")
-        else if (key === "moveRight") backend.channelTabChange("right", root.teamId, root.chatId, t.id, "")
+        else if (key === "moveLeft") appHostBackend.channelTabChange("left", root.teamId, root.chatId, t.id, "")
+        else if (key === "moveRight") appHostBackend.channelTabChange("right", root.teamId, root.chatId, t.id, "")
         else if (key === "reloadTab") root.reloadTabView(t)
         else if (key === "expandTab") root.expandTab(t)
         else if (key === "popOut" || key === "popOutChannelPage") root.popOutTab(t)
@@ -5581,7 +5581,7 @@ Rectangle {
         function save() {
             if (error || saving) return
             saving = true
-            backend.channelTabChange("rename", root.teamId, root.chatId, tab.id, renameField.text.trim())
+            appHostBackend.channelTabChange("rename", root.teamId, root.chatId, tab.id, renameField.text.trim())
         }
         onOpened: { renameField.forceActiveFocus(); renameField.cursorPosition = renameField.text.length }
         Item { width: 1; height: 20 }
@@ -5659,7 +5659,7 @@ Rectangle {
                 anchors.right: parent.right
                 label: removeDialog.removing ? qsTr("Removing") : qsTr("Remove")
                 enabled: !removeDialog.removing
-                onClicked: { removeDialog.removing = true; backend.channelTabChange("remove", root.teamId, root.chatId, removeDialog.tab.id, "") }
+                onClicked: { removeDialog.removing = true; appHostBackend.channelTabChange("remove", root.teamId, root.chatId, removeDialog.tab.id, "") }
             }
         }
     }
@@ -5670,9 +5670,9 @@ Rectangle {
     function existingPageDialogForTest() { return existingPageDialog }
     // A tab change's outcome: close its dialog, or show Teams' failure text.
     Connections {
-        target: backend
+        target: appHostBackend
         function onChannelTabResultChanged() {
-            const r = JSON.parse(backend.channelTabResult || "{}")
+            const r = JSON.parse(appHostBackend.channelTabResult || "{}")
             if (r.op === "rename" && renameDialog.tab && r.tab === renameDialog.tab.id) {
                 if (r.ok) { if (root.tab === renameDialog.tab.name) root.tab = renameField.text.trim(); renameDialog.close() }
                 else { renameDialog.saving = false; renameDialog.failure = qsTr("Unable to save %1 tab configuration.").arg(renameDialog.tab.name) }
@@ -5722,10 +5722,10 @@ Rectangle {
     function tabActionForTest(name, key) { const t = root.channelTabs.find(x => x.name === name); if (t) root.tabAction(key, t); return t ? JSON.stringify({ website: t.website_url || "" }) : "" }
     function tabAboutForTest(name) { const t = root.channelTabs.find(x => x.name === name); if (t) aboutDialog.start(t); return !!t }
     function tabAboutCloseForTest() { aboutDialog.close() }
-    function tabAboutStateForTest() { return JSON.stringify({ visible: aboutDialog.visible, opened: aboutDialog.opened, w: aboutDialog.width, h: aboutDialog.height, json: (backend.appAboutJson || "").slice(0, 120) }) }
+    function tabAboutStateForTest() { return JSON.stringify({ visible: aboutDialog.visible, opened: aboutDialog.opened, w: aboutDialog.width, h: aboutDialog.height, json: (appHostBackend.appAboutJson || "").slice(0, 120) }) }
     function tabDialogCloseForTest() { renameDialog.close(); removeDialog.close() }
     function tabDialogForTest(kind, name) { const t = root.channelTabs.find(x => x.name === name); if (!t) return false; if (kind === "rename") renameDialog.start(t); else removeDialog.start(t); return true }
-    function tabChangeForTest(op, name, arg) { const t = root.channelTabs.find(x => x.name === name); if (t) backend.channelTabChange(op, root.teamId, root.chatId, t.id, arg || ""); return !!t }
+    function tabChangeForTest(op, name, arg) { const t = root.channelTabs.find(x => x.name === name); if (t) appHostBackend.channelTabChange(op, root.teamId, root.chatId, t.id, arg || ""); return !!t }
 
     // Participants (Teams' roster flyout, measured on winpc): "People (n)",
     // you first with "You" under your name, each 48 tall with a 32 px

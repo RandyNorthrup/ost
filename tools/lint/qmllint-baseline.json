@@ -549,13 +549,13 @@
   "desktop/qml/LoopChromeBar.qml": {
    "import": 2,
    "missing-property": 3,
-   "unqualified": 50
+   "unqualified": 51
   },
   "desktop/qml/LoopPage.qml": {
    "import": 3
   },
   "desktop/qml/Main.qml": {
-   "import": 6,
+   "import": 7,
    "missing-property": 1
   },
   "desktop/qml/ManageAppsView.qml": {
@@ -659,7 +659,7 @@
    "unqualified": 10
   },
   "desktop/qml/OdspCopilotPane.qml": {
-   "unqualified": 55
+   "unqualified": 56
   },
   "desktop/qml/OneDriveShare.qml": {
    "import": 2,

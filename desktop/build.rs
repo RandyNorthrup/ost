@@ -543,6 +543,7 @@ fn main() {
         .file("src/backend_calendar.rs")
         .file("src/backend_settings.rs")
         .file("src/backend_files.rs")
+        .file("src/backend_app_host.rs")
         .file("src/video_item.rs")
         .file("src/key_typer.rs")
         .file("src/window_tool.rs")

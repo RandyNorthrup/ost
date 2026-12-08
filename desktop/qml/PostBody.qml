@@ -168,9 +168,9 @@ Column {
                     width: part.width
                     componentUrl: String(part.modelData.loop || "")
                     onPinRequested: backend.setMessagePinned(root.message.id, true)
-                    Component.onCompleted: backend.loopHostRequest("pageName", "postloop:" + root.message.id + ":" + part.index, JSON.stringify({ url: componentUrl }))
+                    Component.onCompleted: appHostBackend.loopHostRequest("pageName", "postloop:" + root.message.id + ":" + part.index, JSON.stringify({ url: componentUrl }))
                     Connections {
-                        target: backend
+                        target: appHostBackend
                         function onLoopHostReply(id, json) {
                             if (id !== "postloop:" + root.message.id + ":" + part.index) return
                             let r = {}
@@ -202,9 +202,9 @@ Column {
                     width: part.width
                     componentUrl: part.modelData.fluid || ""
                     onPinRequested: backend.setMessagePinned(root.message.id, true)
-                    Component.onCompleted: backend.loopHostRequest("pageName", "postfluid:" + root.message.id + ":" + part.index, JSON.stringify({ url: componentUrl }))
+                    Component.onCompleted: appHostBackend.loopHostRequest("pageName", "postfluid:" + root.message.id + ":" + part.index, JSON.stringify({ url: componentUrl }))
                     Connections {
-                        target: backend
+                        target: appHostBackend
                         function onLoopHostReply(id, json) {
                             if (id !== "postfluid:" + root.message.id + ":" + part.index) return
                             let r = {}

@@ -14,9 +14,9 @@ import QtQuick.Controls.Basic
 Popup {
     id: root
     property string appId: ""
-    readonly property var info: { const p = backend.appPermissionsJson ? JSON.parse(backend.appPermissionsJson) : null; return p && p.app === appId ? p : null }
+    readonly property var info: { const p = appHostBackend.appPermissionsJson ? JSON.parse(appHostBackend.appPermissionsJson) : null; return p && p.app === appId ? p : null }
     readonly property var icons: ({ media: "camera-20", geolocation: "location-20", notifications: "alert-20", midi: "music-note-2-20", openExternal: "open-20" })
-    function show(id) { appId = id; backend.appPermissionsLoad(id); open() }
+    function show(id) { appId = id; appHostBackend.appPermissionsLoad(id); open() }
     modal: true; focus: true
     width: 600; padding: 24
     anchors.centerIn: Overlay.overlay
@@ -72,7 +72,7 @@ Popup {
                     border.width: row.modelData.on ? 0 : 1; border.color: theme.textSecondary
                     Rectangle { width: 14; height: 14; radius: 7; anchors.verticalCenter: parent.verticalCenter; x: row.modelData.on ? parent.width - width - 3 : 3; color: row.modelData.on ? theme.hc("white", "#000000") : theme.textSecondary }
                     HoverHandler { id: swHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: backend.setAppPermission(root.appId, row.modelData.kind, !row.modelData.on) }
+                    TapHandler { onTapped: appHostBackend.setAppPermission(root.appId, row.modelData.kind, !row.modelData.on) }
                     Accessible.role: Accessible.CheckBox; Accessible.name: row.modelData.title; Accessible.checked: !!row.modelData.on
                 }
             }

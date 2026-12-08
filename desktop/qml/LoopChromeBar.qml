@@ -50,16 +50,10 @@ Item {
     }
     /// Read the component's name from its file (when `title` isn't given).
     property bool readName: false
-    onLinkChanged: if (readName && link) backend.loopHostRequest("pageName", tag + "name", JSON.stringify({ url: link }))
-    Component.onCompleted: if (readName && link) backend.loopHostRequest("pageName", tag + "name", JSON.stringify({ url: link }))
+    onLinkChanged: if (readName && link) appHostBackend.loopHostRequest("pageName", tag + "name", JSON.stringify({ url: link }))
+    Component.onCompleted: if (readName && link) appHostBackend.loopHostRequest("pageName", tag + "name", JSON.stringify({ url: link }))
     Connections {
         target: backend
-        function onLoopHostReply(id, json) {
-            if (id !== root.tag + "name") return
-            let r = {}
-            try { r = JSON.parse(json) } catch (e) {}
-            if (r.name) root.title = r.name
-        }
         function onEventsReply(id, json) {
             if (id !== root.tag + "places") return
             let v = {}
@@ -67,6 +61,15 @@ Item {
             root.places = v.places || []
             root.workspaceUrl = v.workspace || ""
             console.info("LOOPCHROME places", root.places.length)
+        }
+    }
+    Connections {
+        target: appHostBackend
+        function onLoopHostReply(id, json) {
+            if (id !== root.tag + "name") return
+            let r = {}
+            try { r = JSON.parse(json) } catch (e) {}
+            if (r.name) root.title = r.name
         }
     }
     // Teams' fallback title for a chat without a subject.

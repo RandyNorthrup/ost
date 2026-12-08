@@ -9,10 +9,10 @@ Popup {
     id: aboutDialog
     property var tab: null
     readonly property var about: {
-        const r = backend.appAboutJson ? JSON.parse(backend.appAboutJson) : null
+        const r = appHostBackend.appAboutJson ? JSON.parse(appHostBackend.appAboutJson) : null
         return r && tab && r.app === tab.app_id && r.about ? r.about : null
     }
-    function start(t) { tab = t; backend.appAboutLoad(t.app_id); open() }
+    function start(t) { tab = t; appHostBackend.appAboutLoad(t.app_id); open() }
     anchors.centerIn: Overlay.overlay
     modal: true; width: 600
     topPadding: 27; leftPadding: 32; rightPadding: 32; bottomPadding: 42

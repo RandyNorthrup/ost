@@ -69,7 +69,7 @@ Item {
     function start() {
         if (started || !channelJs || (!componentUrl && !create)) return
         started = true
-        backend.loopHostRequest("config", hostId + ":cfg", JSON.stringify({ kind: root.kind, mode: root.create ? "create" : "load", channel: root.channel, title: root.title }))
+        appHostBackend.loopHostRequest("config", hostId + ":cfg", JSON.stringify({ kind: root.kind, mode: root.create ? "create" : "load", channel: root.channel, title: root.title }))
     }
     function stateForTest() { return JSON.stringify({ state: root.state_, error: root.error, events: root.events, url: root.componentUrl.split("?")[0] }) }
     // The harness types into the page as a person would (real keys), at
@@ -149,7 +149,7 @@ Item {
         function request(kind, id, json) {
             // Only what the Loop host may ask.
             if (["token", "people"].indexOf(kind) < 0) return
-            backend.loopHostRequest(kind, root.hostId + ":" + id, json)
+            appHostBackend.loopHostRequest(kind, root.hostId + ":" + id, json)
         }
         function event(name, json) {
             root.events = root.events.concat([name])
@@ -171,7 +171,7 @@ Item {
     }
     WebChannel { id: channel; registeredObjects: [bridge] }
     Connections {
-        target: backend
+        target: appHostBackend
         function onLoopHostReply(id, json) {
             if (id === root.hostId + ":cfg") {
                 let c = {}
@@ -184,7 +184,7 @@ Item {
                 c.iframeTitle = root.kind === "compose" || root.kind === "message" ? qsTr("Loop component") : ""
                 bridge.config = JSON.stringify(c)
                 root.hostLoading = true
-                web.loadHtml(backend.loopHostPage(), "https://teams.cloud.microsoft/")
+                web.loadHtml(appHostBackend.loopHostPage(), "https://teams.cloud.microsoft/")
             } else if (id.indexOf(root.hostId + ":") === 0) {
                 bridge.reply(id.slice(root.hostId.length + 1), json)
             }
@@ -205,8 +205,8 @@ Item {
         onLoadingChanged: req => {
             if (!root.hostLoading || req.status !== WebEngineView.LoadSucceededStatus) return
             root.hostLoading = false
-            web.runJavaScript(root.channelJs + "\n" + backend.loopBridgeScript(), WebEngineScript.ApplicationWorld)
-            web.runJavaScript(backend.loopHostScript(), WebEngineScript.MainWorld)
+            web.runJavaScript(root.channelJs + "\n" + appHostBackend.loopBridgeScript(), WebEngineScript.ApplicationWorld)
+            web.runJavaScript(appHostBackend.loopHostScript(), WebEngineScript.MainWorld)
         }
         // The host page itself, then only the page's own frames (srcdoc,
         // https); links open in the browser.

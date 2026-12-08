@@ -190,7 +190,7 @@ Rectangle {
     onPageChanged: {
         subPage = ""
         if (page === "accounts") otherAccounts = JSON.parse(backend.otherAccountsJson())
-        if (page === "apppermissions") backend.loadPermissionApps(JSON.stringify((backend.teamsJson ? JSON.parse(backend.teamsJson) : []).map(t => t.thread_id).filter(t => !!t)))
+        if (page === "apppermissions") appHostBackend.loadPermissionApps(JSON.stringify((backend.teamsJson ? JSON.parse(backend.teamsJson) : []).map(t => t.thread_id).filter(t => !!t)))
     }
     // (Teams unmounts Settings when you leave it: Find in Settings starts
     // empty next time.)
@@ -5457,7 +5457,7 @@ Rectangle {
             Rectangle {
                 id: appPerms
                 visible: root.page === "apppermissions"
-                readonly property var data_: backend.permissionAppsJson ? JSON.parse(backend.permissionAppsJson) : ({ apps: [] })
+                readonly property var data_: appHostBackend.permissionAppsJson ? JSON.parse(appHostBackend.permissionAppsJson) : ({ apps: [] })
                 property string open: ""
                 property int rev: 0
                 width: parent ? parent.width : 790
@@ -5524,9 +5524,9 @@ Rectangle {
                                         Text { visible: !!permRow.modelData.subtitle; x: 70.7; y: 22.5; textFormat: Text.PlainText; text: permRow.modelData.subtitle; font.family: theme.font; font.pixelSize: 12; font.weight: Font.ExtraLight; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
                                         SettingsParts.Toggle {
                                             x: 640.1; y: 9.3
-                                                                    on: { appPerms.rev; return backend.appPermission(permAppRow.modelData.id, permRow.modelData.kind) }
+                                                                    on: { appPerms.rev; return appHostBackend.appPermission(permAppRow.modelData.id, permRow.modelData.kind) }
                                             accessibleName: qsTr("%1 for %2").arg(permRow.modelData.title).arg(permAppRow.modelData.name)
-                                            onToggled: v => { backend.setAppPermission(permAppRow.modelData.id, permRow.modelData.kind, v); appPerms.rev++ }
+                                            onToggled: v => { appHostBackend.setAppPermission(permAppRow.modelData.id, permRow.modelData.kind, v); appPerms.rev++ }
                                         }
                                     }
                                 }

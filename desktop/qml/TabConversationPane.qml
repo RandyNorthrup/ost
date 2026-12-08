@@ -45,9 +45,9 @@ Rectangle {
     onTabChanged: { starting = false; failed = false }
     Component.onDestruction: if (openedRoot) backend.closeThreadWindow(openedChannel, openedRoot)
     Connections {
-        target: backend
+        target: appHostBackend
         function onChannelTabResultChanged() {
-            const r = JSON.parse(backend.channelTabResult || "{}")
+            const r = JSON.parse(appHostBackend.channelTabResult || "{}")
             if (r.op !== "converse" || !tabConversation.tab || r.tab !== tabConversation.tab.id) return
             tabConversation.starting = false
             if (r.ok && r.root) { tabConversation.startedFor = r.tab; tabConversation.startedRoot = r.root } else tabConversation.failed = true
@@ -56,7 +56,7 @@ Rectangle {
     function start() {
         if (!tab || starting) return
         starting = true; failed = false
-        backend.channelTabChange("converse", teamId, channelId, tab.id, "")
+        appHostBackend.channelTabChange("converse", teamId, channelId, tab.id, "")
     }
     function startForTest() { start() }
     function conversationForTest() { return thread }

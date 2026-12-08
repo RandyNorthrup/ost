@@ -386,7 +386,7 @@ QtObject {
         onTriggered: {
             const d = needAppDetails()
             const grab = n => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-app-" + n + ".png")))
-            const log = n => console.warn("APPDETAILS", step, n, d.view, d.d ? JSON.stringify({ name: d.d.name, rating: d.d.rating, installs: d.d.installs, reviews: d.d.reviews_count, langs: d.d.languages.length, caps: d.d.capabilities.length, perms: d.d.permissions.length }) : backend.appDetailsJson.slice(0, 200), "similar", d.similar.map(a => a.name).join("|"), "reviews", d.revs ? d.revs.reviews.length + "/" + d.revs.count : "-")
+            const log = n => console.warn("APPDETAILS", step, n, d.view, d.d ? JSON.stringify({ name: d.d.name, rating: d.d.rating, installs: d.d.installs, reviews: d.d.reviews_count, langs: d.d.languages.length, caps: d.d.capabilities.length, perms: d.d.permissions.length }) : appHostBackend.appDetailsJson.slice(0, 200), "similar", d.similar.map(a => a.name).join("|"), "reviews", d.revs ? d.revs.reviews.length + "/" + d.revs.count : "-")
             const share = Qt.application.arguments.indexOf("--share-app") >= 0
             const plan = share ? {
                 0: () => { needAppShare().start(harness.appDetailsTest) },
@@ -14005,12 +14005,12 @@ QtObject {
                 return
             }
             if (step === 0 && conversation.tabNames.indexOf(name) < 0) return
-            const p = backend.appPermissionsJson ? JSON.parse(backend.appPermissionsJson) : null
+            const p = appHostBackend.appPermissionsJson ? JSON.parse(appHostBackend.appPermissionsJson) : null
             if (step === 0) conversation.tabActionForTest(name, "devicePermissions")
             else if (step === 2) { console.warn("TABPERMS", JSON.stringify(p)); window.contentItem.grabToImage(r => r.saveToFile(dir + "tabperms.png")); app = p ? p.app : "" }
-            else if (step === 3 && p && p.items && p.items.length) { backend.setAppPermission(app, p.items[0].kind, false); console.warn("TABPERMS off ->", backend.appPermission(app, p.items[0].kind)) }
+            else if (step === 3 && p && p.items && p.items.length) { appHostBackend.setAppPermission(app, p.items[0].kind, false); console.warn("TABPERMS off ->", appHostBackend.appPermission(app, p.items[0].kind)) }
             else if (step === 4) window.contentItem.grabToImage(r => r.saveToFile(dir + "tabperms-off.png"))
-            else if (step === 5 && p && p.items && p.items.length) { backend.setAppPermission(app, p.items[0].kind, true); console.warn("TABPERMS on ->", backend.appPermission(app, p.items[0].kind)) }
+            else if (step === 5 && p && p.items && p.items.length) { appHostBackend.setAppPermission(app, p.items[0].kind, true); console.warn("TABPERMS on ->", appHostBackend.appPermission(app, p.items[0].kind)) }
             else if (step === 6) Qt.quit()
             step++
         }
@@ -14039,7 +14039,7 @@ QtObject {
             if (!t) return
             if (step === 0) { conversation.tab = name; console.warn("TABWIN menu", JSON.stringify(t.menu.map(e => e.key))) }
             else if (step === 2 && t.menu.some(e => e.key === "expandTab")) conversation.tabActionForTest(name, "expandTab")
-            else if (step === 4) { console.warn("TABWIN about", (backend.appAboutJson || "").slice(0, 300)); console.warn("TABWIN expanded", conversation.tabExpanded, chatList.visible, conversation.x); window.contentItem.grabToImage(r => r.saveToFile(dir + "expanded.png")) }
+            else if (step === 4) { console.warn("TABWIN about", (appHostBackend.appAboutJson || "").slice(0, 300)); console.warn("TABWIN expanded", conversation.tabExpanded, chatList.visible, conversation.x); window.contentItem.grabToImage(r => r.saveToFile(dir + "expanded.png")) }
             else if (step === 5) conversation.tabExpanded = false
             else if (step === 6) { console.warn("TABWIN collapsed", conversation.tabExpanded, chatList.visible, conversation.x); window.contentItem.grabToImage(r => r.saveToFile(dir + "collapsed.png")); if (t.menu.some(e => e.key === "reloadTab")) conversation.tabActionForTest(name, "reloadTab") }
             else if (step === 8 && t.menu.some(e => e.key === "popOut")) { popout = conversation.popOutTab(t) }
@@ -14106,7 +14106,7 @@ QtObject {
             else if (step === 2) w.act("conversation")
             else if (step === 4) w.contentItem.grabToImage(r => r.saveToFile(dir + "start-empty.png"))
             else if (step === 5) w.startConversationForTest()
-            else if (step === 12) { console.warn("TABSTART after", t ? t.conversation : "", backend.channelTabResult); w.contentItem.grabToImage(r => r.saveToFile(dir + "start-done.png")) }
+            else if (step === 12) { console.warn("TABSTART after", t ? t.conversation : "", appHostBackend.channelTabResult); w.contentItem.grabToImage(r => r.saveToFile(dir + "start-done.png")) }
             else if (step === 13) w.close()
             else if (step === 14) Qt.quit()
             step++
@@ -15571,7 +15571,7 @@ QtObject {
             else if (step === 4) shot("td-over")
             else if (step === 5) conversation.tabDragForTest(a[2] === "drop" ? "drop" : "cancel")
             else if (step === 6) { console.warn("TD after", JSON.stringify(conversation.tabNames)); shot("td-after") }
-            else if (step === 9) { console.warn("TD reloaded", JSON.stringify(conversation.tabNames), backend.channelTabsJson.length); Qt.quit() }
+            else if (step === 9) { console.warn("TD reloaded", JSON.stringify(conversation.tabNames), appHostBackend.channelTabsJson.length); Qt.quit() }
             step++
         }
     },
@@ -15808,7 +15808,7 @@ QtObject {
                 if (Qt.application.arguments.indexOf("--remove-page") >= 0) {
                     const p = conversation.channelTabs.find(t => t.kind === "ChannelPage" && !t.lie)
                     console.warn("CHDR removing", p ? p.id : "none")
-                    if (p) backend.channelTabChange("remove", conversation.teamId, conversation.chatId, p.id, "")
+                    if (p) appHostBackend.channelTabChange("remove", conversation.teamId, conversation.chatId, p.id, "")
                     step = 30; return
                 }
                 if (Qt.application.arguments.indexOf("--open-page") < 0) { Qt.quit(); return }
@@ -16539,7 +16539,7 @@ QtObject {
             }
             else if (step === 15) shot("details")
             else if (step === 16) needAppDetails().addOrOpen()
-            else if (step === 20) { console.warn("AGENTADD result", backend.appAddedJson); shot("after") }
+            else if (step === 20) { console.warn("AGENTADD result", appHostBackend.appAddedJson); shot("after") }
             else if (step === 21) { aboutBot.close(); Qt.quit() }
             step++
         }
@@ -16610,8 +16610,8 @@ QtObject {
             else if (step === 22) { console.warn("ADDTAB valid", tabConfig.stateForTest()); shot("config-valid"); if (!url) { tabConfig.close(); Qt.quit(); return } }
             else if (step === 23) { if (has("--add-tab-nopost")) tabConfig.setPost(false); tabConfig.save() }
             else if (step === 27) {
-                console.warn("ADDTAB result", backend.channelTabResult)
-                const r = JSON.parse(backend.channelTabResult || "{}")
+                console.warn("ADDTAB result", appHostBackend.channelTabResult)
+                const r = JSON.parse(appHostBackend.channelTabResult || "{}")
                 added = r.ok ? r.tab : ""
                 console.warn("ADDTAB tabs after", JSON.stringify(conversation.tabNames), JSON.stringify(conversation.channelTabs.map(t => ({ id: t.id, name: t.name, kind: t.kind, menu: t.context_menu.map(m => m.key) }))))
                 shot("added")
@@ -16621,7 +16621,7 @@ QtObject {
             else if (step === 30) { conversation.tabMenuCloseForTest(); if (!has("--add-tab-remove") || !added) { Qt.quit(); return } const t = conversation.channelTabs.find(t => t.id === added); if (t) conversation.tabDialogForTest("remove", t.name) }
             else if (step === 31) shot("remove-dialog")
             else if (step === 32) { const t = conversation.channelTabs.find(t => t.id === added); if (t) conversation.tabChangeForTest("remove", t.name, "") }
-            else if (step === 35) { conversation.tabDialogCloseForTest(); console.warn("ADDTAB removed", backend.channelTabResult, JSON.stringify(conversation.tabNames)); shot("removed") }
+            else if (step === 35) { conversation.tabDialogCloseForTest(); console.warn("ADDTAB removed", appHostBackend.channelTabResult, JSON.stringify(conversation.tabNames)); shot("removed") }
             else if (step === 36) Qt.quit()
             step++
         }
@@ -16680,15 +16680,15 @@ QtObject {
             else if (step === 3 && which === "existingPage") { shot("page-dialog"); dlg.fillForTest(link); dlg.next() }
             else if (step === 5 && which === "existingPage") { console.warn("ADDTAB choice page", dlg.stateForTest()); shot("page-card"); dlg.next() }
             else if (step === 8) {
-                const r = JSON.parse(backend.channelTabResult || "{}")
+                const r = JSON.parse(appHostBackend.channelTabResult || "{}")
                 added = r.ok ? r.tab : ""
-                console.warn("ADDTAB choice result", backend.channelTabResult)
+                console.warn("ADDTAB choice result", appHostBackend.channelTabResult)
                 console.warn("ADDTAB choice tabs after", JSON.stringify(conversation.channelTabs.map(t => ({ id: t.id, name: t.name, kind: t.kind }))), "open", conversation.tab)
                 shot("added")
             }
             else if (step === 16) { const h = conversation.hostedTabForTest(); console.warn("ADDTAB choice host", h ? h.hostStateForTest() : "none"); shot("page-20s") }
             else if (step === 17) { if (has("--add-tab-stay")) return; if (!has("--add-tab-remove") || !added) { Qt.quit(); return } const t = conversation.channelTabs.find(t => t.id === added); if (t) conversation.tabChangeForTest("remove", t.name, "") }
-            else if (step === 20) { console.warn("ADDTAB choice removed", backend.channelTabResult, JSON.stringify(conversation.tabNames)); Qt.quit() }
+            else if (step === 20) { console.warn("ADDTAB choice removed", appHostBackend.channelTabResult, JSON.stringify(conversation.tabNames)); Qt.quit() }
             step++
         }
     },
@@ -16709,7 +16709,7 @@ QtObject {
             }
             if (step === 0) { step++; return }
             const left = names.filter(n => conversation.channelTabs.some(t => t.name === n))
-            console.warn("TABCLEANUP", backend.channelTabResult, "left", JSON.stringify(left))
+            console.warn("TABCLEANUP", appHostBackend.channelTabResult, "left", JSON.stringify(left))
             if (!left.length || step > 30) { Qt.quit(); return }
             conversation.tabChangeForTest("remove", left[0], "")
             step++
@@ -17164,7 +17164,7 @@ QtObject {
                 const s = state()
                 if (step % 2 === 0) console.warn("LOOPTEST state", conversation.tab, JSON.stringify(s))
                 if (which === "newpage" && !added) {
-                    const r = JSON.parse(backend.channelTabResult || "{}")
+                    const r = JSON.parse(appHostBackend.channelTabResult || "{}")
                     if (r.op === "add" && r.ok) { added = r.tab; console.warn("LOOPTEST tab added", r.tab) }
                 }
                 if (s.state === "ready" || s.state === "error" || step > 40) {
@@ -17282,7 +17282,7 @@ QtObject {
                     if (ev && ev.driveId && ev.itemId) { console.warn("LOOPTEST deleting the new page's file"); filesBackend.driveDelete(ev.driveId, ev.itemId) }
                 }
             } else if (readyAt >= 0 && step === readyAt + 29 + F + P) {
-                console.warn("LOOPTEST done", backend.channelTabResult)
+                console.warn("LOOPTEST done", appHostBackend.channelTabResult)
                 if (!has("--loop-stay")) Qt.quit()
             }
             step++

@@ -241,6 +241,9 @@ FluentSurface {
                          + "<style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:transparent}</style></head><body></body></html>",
                          pane.hostPageUrl())
         }
+    }
+    Connections {
+        target: appHostBackend
         function onAppHostReply(id, json) {
             if (id.indexOf(pane.tag + ":") !== 0) return
             const cid = id.slice(pane.tag.length + 1)
@@ -275,7 +278,7 @@ FluentSurface {
                         // Signed in to your OneDrive's host first, as Teams' frames
                         // are (its SPOIDCRL cookie), so chat.aspx comes with your
                         // page context; then the page.
-                        backend.appHostRequest("", "", "", "", "odspToken", pane.tag + ":spsignin", JSON.stringify({ type: "SharePoint", resource: "https://" + pane.mySite }))
+                        appHostBackend.appHostRequest("", "", "", "", "odspToken", pane.tag + ":spsignin", JSON.stringify({ type: "SharePoint", resource: "https://" + pane.mySite }))
                     } else if (r.status === WebEngineView.LoadFailedStatus && pane.state_ === "loading") pane.state_ = "failed"
                 }
                 onJavaScriptConsoleMessage: (level, message, line, sourceId) => {
@@ -308,7 +311,7 @@ FluentSurface {
                     } else if (m.event === "command") {
                         if (pane.commandsSeen.indexOf(m.command) < 0) { pane.commandsSeen = pane.commandsSeen.concat([m.command]); console.info("ODSPCHAT command " + m.command + (m.kind ? " " + m.kind : "")) }
                         if (m.command === "fetchAuthToken")
-                            backend.appHostRequest("", "", "", "", "odspToken", pane.tag + ":" + m.id, JSON.stringify({ type: m.kind, resource: m.resource }))
+                            appHostBackend.appHostRequest("", "", "", "", "odspToken", pane.tag + ":" + m.id, JSON.stringify({ type: m.kind, resource: m.resource }))
                         else if (m.command === "preProcessQuery" || m.command === "hydrateAadRefreshToken") return
                         else if (/close|dismiss/i.test(m.command)) { pane.reply(m.id, { result: "success" }); pane.close() }
                         else pane.reply(m.id, { result: "error", isExpected: true, error: { code: "unsupportedCommand", message: m.command } })

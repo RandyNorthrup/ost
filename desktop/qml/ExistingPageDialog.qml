@@ -44,21 +44,21 @@ Popup {
     function next() {
         if (busy || !field.text.trim()) return
         busy = true; failure = ""
-        if (!confirming) backend.resolvePageLink(field.text.trim())
-        else backend.addExistingPage(teamId, channelId, field.text.trim())
+        if (!confirming) appHostBackend.resolvePageLink(field.text.trim())
+        else appHostBackend.addExistingPage(teamId, channelId, field.text.trim())
     }
     Connections {
-        target: backend
+        target: appHostBackend
         enabled: root.opened && root.busy
         function onPageLinkJsonChanged() {
-            const r = JSON.parse(backend.pageLinkJson || "{}")
+            const r = JSON.parse(appHostBackend.pageLinkJson || "{}")
             if (r.link !== field.text.trim()) return
             root.busy = false
             if (r.page) root.page = r.page
             else root.failure = r.error || ""
         }
         function onChannelTabResultChanged() {
-            const r = JSON.parse(backend.channelTabResult || "{}")
+            const r = JSON.parse(appHostBackend.channelTabResult || "{}")
             if (r.op !== "add" || r.conversation !== root.channelId) return
             root.busy = false
             if (r.ok) root.close()

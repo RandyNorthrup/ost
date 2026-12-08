@@ -58,19 +58,19 @@ Popup {
     background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
     Overlay.modal: Rectangle { color: theme.hc("#66000000", "#000000") }
 
-    readonly property var store: { const s = backend.agentStoreJson ? JSON.parse(backend.agentStoreJson) : null; return s && s.conversation === conversationId && (s.mode || "agent") === mode ? s : null }
+    readonly property var store: { const s = appHostBackend.agentStoreJson ? JSON.parse(appHostBackend.agentStoreJson) : null; return s && s.conversation === conversationId && (s.mode || "agent") === mode ? s : null }
     readonly property var collections: store && store.collections ? store.collections : []
     readonly property var installed: store && store.installed ? store.installed : []
     /// The collection shown by See all, or null for the overview.
     property var seeAll: null
     /// The search shown (Teams' "Search results for" view).
     readonly property string query: search.text.trim()
-    readonly property var found: { const r = backend.agentSearchJson ? JSON.parse(backend.agentSearchJson) : null; return r && r.query === query && (r.mode || "agent") === mode ? r : null }
+    readonly property var found: { const r = appHostBackend.agentSearchJson ? JSON.parse(appHostBackend.agentSearchJson) : null; return r && r.query === query && (r.mode || "agent") === mode ? r : null }
     Timer {
         id: searchDelay; interval: 300
         onTriggered: if (root.query) {
-            if (root.tabs) backend.tabStoreSearch(root.conversationId, root.kind, root.query)
-            else backend.agentStoreSearch(root.conversationId, root.channel, root.query)
+            if (root.tabs) appHostBackend.tabStoreSearch(root.conversationId, root.kind, root.query)
+            else appHostBackend.agentStoreSearch(root.conversationId, root.channel, root.query)
         }
     }
     /// The grid shows everything (See all) or its first four.
@@ -88,7 +88,7 @@ Popup {
     function show(id, isChannel) {
         mode = "agent"
         conversationId = id; channel = isChannel; seeAll = null; search.text = ""; gridAll = false
-        backend.agentStoreLoad(id, isChannel)
+        appHostBackend.agentStoreLoad(id, isChannel)
         open(); search.forceActiveFocus()
     }
     /// Teams' Add a tab picker for a conversation: `k` "chat", "meeting" or
@@ -96,7 +96,7 @@ Popup {
     function showTabs(id, k, team) {
         mode = "tab"; kind = k; teamThread = team || ""
         conversationId = id; channel = k === "channel"; seeAll = null; search.text = ""; gridAll = false
-        backend.tabStoreLoad(id, teamThread, k)
+        appHostBackend.tabStoreLoad(id, teamThread, k)
         open(); search.forceActiveFocus()
     }
     /// Back from a tab's configuration: the picker as it was.

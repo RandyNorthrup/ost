@@ -46,7 +46,7 @@ env:
   # or the Qt thread with a signed-in account, each listed with its size
   # and reason in docs/testing/coverage.md. The run reports the figure
   # with nothing left out too.
-  COVERAGE_IGNORE: '(desktop/src/(backend_qobject|backend_calendar|backend_files|backend_settings|camera_feed|clip_mask|key_typer|lock_watch|video_item|window_tool)|src/calling/(audio|audio_test|call_test|camera|camera_controls|camera_pw|content_camera|hfp|hid_telephony|pw_defaults|remote_input|ringtone|screencast|system_sound))\.rs$'
+  COVERAGE_IGNORE: '(desktop/src/(backend_qobject|backend_app_host|backend_calendar|backend_files|backend_settings|camera_feed|clip_mask|key_typer|lock_watch|video_item|window_tool)|src/calling/(audio|audio_test|call_test|camera|camera_controls|camera_pw|content_camera|hfp|hid_telephony|pw_defaults|remote_input|ringtone|screencast|system_sound))\.rs$'
 
 jobs:
   coverage:
