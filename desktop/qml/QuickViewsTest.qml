@@ -12,9 +12,10 @@ import QtTest
 // the unread dot as the record's state; the first row's actions while the
 // list has the keyboard, the others' times; the chat list's count), Saved
 // (a group chat's merged picture, times), Followed threads (times), a
-// group chat whose member shares no read horizon (Release planning: Sent,
-// not Seen by everyone) and a received message's menu (Share to Outlook
-// and Mark as unread in the order of your usage).
+// group chat's receipt (Release planning: your newest message is Seen by
+// everyone exactly when Read by lists every other member, as Teams) and a
+// received message's menu (Share to Outlook and Mark as unread in the
+// order of your usage).
 // Nothing is changed, unless --quick-views-write: then the newest unread
 // mention is picked (read) and marked unread again, then its Activity item
 // marked read (which reads the mention too), each read back.
@@ -27,6 +28,7 @@ Item {
     property var refs
     property int step: 0
     property int waits: 0
+    property int readerWaits: 0
     property var fails: []
     property string usageBefore: ""
     property string switchTo: ""
@@ -188,8 +190,14 @@ Item {
                 root.step++
                 return
             }
-            // C-16: a group chat where a member shares no read horizon
-            // ("Release planning": 3 members, 2 horizons) says Sent.
+            // C-16: a group chat's newest message of yours says Seen by
+            // everyone only once every other member has read it, else Sent
+            // (Teams' rule: no Seen while a member shares no read horizon).
+            // Checked against the chat's Read by list, so it holds whatever
+            // the members have read since: "Release planning" had a member
+            // with no horizon when this was written (Sent), and on
+            // 2026-12-08 Teams web as OST Test 3 showed it Seen by everyone
+            // (TASK-0593).
             const group = cl.chats.find(c => c.name === "Release planning")
             if (s === 6) {
                 if (!group) { root.check("Release planning in the chat list (skipped)", true); root.step = 8; return }
@@ -203,8 +211,18 @@ Item {
                 if ((be.currentChatId !== group.id || !mine.length) && root.waits++ < 30) return
                 root.waits = 0
                 const last = mine[mine.length - 1]
-                console.warn("QUICKVIEWS receipt", last ? JSON.stringify({ id: last.id, seen: last.seen }) : "none", "seen ids", JSON.stringify(mine.filter(m => m.seen).map(m => m.id)))
-                root.check("Release planning: your newest message is Sent, not Seen by everyone (C-16)", !!last && !mine.some(m => m.seen))
+                if (!last) { root.check("Release planning: a message of yours (C-16)", false); root.step++; return }
+                // Read by (the chat's horizons, read now) for that message.
+                const rd = JSON.parse(be.messageReadersJson || "{}")
+                if (rd.message_id !== last.id) {
+                    if (root.readerWaits === 0) be.loadMessageReaders(last.id)
+                    if (root.readerWaits++ < 30) return
+                }
+                const everyone = rd.message_id === last.id && rd.total > 0 && (rd.readers || []).length === rd.total
+                // (The receipts land a moment after the chat's messages.)
+                if (!!last.seen !== everyone && root.readerWaits++ < 30) return
+                console.warn("QUICKVIEWS receipt", JSON.stringify({ id: last.id, seen: last.seen }), "read by", (rd.readers || []).length, "of", rd.total, "seen ids", JSON.stringify(mine.filter(m => m.seen).map(m => m.id)))
+                root.check("Release planning: your newest message is " + (everyone ? "Seen by everyone" : "Sent") + " as Read by lists " + (rd.readers || []).length + " of " + rd.total + " (C-16)", rd.message_id === last.id && !!last.seen === everyone)
                 root.shot("receipt")
                 root.step++
                 return
