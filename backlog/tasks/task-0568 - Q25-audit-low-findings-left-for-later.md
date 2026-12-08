@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude-q25'
 created_date: '2026-12-05T22:47:00Z'
-updated_date: '2026-12-08T00:11:00Z'
+updated_date: '2026-12-08T01:29:00Z'
 labels:
   - security
 dependencies: []
@@ -21,19 +21,19 @@ Low-severity findings from the Q25 pre-0.5.0 security re-audit that weren't fixe
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 Token clients never carry Teams' own auth headers (X-Skypetoken, Authentication) across a redirect to another host (security #5)
-- [ ] #2 The release and AUR secrets live in a protected GitHub environment limited to v* tags (security #9; a repository setting for Randy)
+- [x] #2 The release and AUR secrets live in a protected GitHub environment limited to v* tags (security #9; a repository setting for Randy)
 - [x] #3 Other local users can't read a headset call's caller name through ModemManager's GetManagedObjects (security #10)
-- [ ] #4 media_gate.js gates frames reached through window[n]/frames[n], and the Media permission opens the gate only in frames on the app's valid domains (security #13)
+- [x] #4 media_gate.js gates frames reached through window[n]/frames[n], and the Media permission opens the gate only in frames on the app's valid domains (security #13)
 - [x] #5 Card pictures decide SVG on the final address after redirects, and app and activity icons load through remote_image_file (security #16)
 - [x] #6 Calling, recording, middle-tier, AMS and zip-download token requests pass token_hosts::ensure as defence in depth (security #17)
-- [ ] #7 OdspCopilotPane's subframes navigate only to https, about: and blob: (security #19)
+- [x] #7 OdspCopilotPane's subframes navigate only to https, about: and blob: (security #19)
 - [x] #8 The AUR ost package's source archive is checked against a release-attested sum (security #26)
-- [ ] #9 The Flatpak's login1, NetworkManager, BlueZ, Downloads and PipeWire grants are reviewed and their manifest comments say what each allows (security #27)
-- [ ] #10 VideoFilterHost keeps its socket address out of the page's globals and the loopback servers check Origin (security #29)
-- [ ] #11 Custom emoji ids are validated before they reach a URL or HTML (security #30)
-- [ ] #12 Launchpad .dsc fallbacks are signature-checked and the signer container's base image is pinned by digest (security #31)
+- [x] #9 The Flatpak's login1, NetworkManager, BlueZ, Downloads and PipeWire grants are reviewed and their manifest comments say what each allows (security #27)
+- [x] #10 VideoFilterHost keeps its socket address out of the page's globals and the loopback servers check Origin (security #29)
+- [x] #11 Custom emoji ids are validated before they reach a URL or HTML (security #30)
+- [x] #12 Launchpad .dsc fallbacks are signature-checked and the signer container's base image is pinned by digest (security #31)
 - [x] #13 Off-path DTLS datagrams from addresses other than the ICE peer are dropped (overall #11.1)
-- [ ] #14 Trouter's session client uses the shared TLS 1.2 minimum (overall #35) and the ODSP console nonce comes from a CSPRNG (overall #17.2)
+- [x] #14 Trouter's session client uses the shared TLS 1.2 minimum (overall #35) and the ODSP console nonce comes from a CSPRNG (overall #17.2)
 - [x] #15 The remaining static caches (picture_cookie, ecs, chat_sync, link_unfurl entitlements) are keyed by or cleared with the sign-in (overall #3)
 - [ ] #16 Tab, task-module and stage-view addresses outside an app's valid domains get no TeamsJS answers or NAA tokens beyond what Teams gives them (round-2 preview #1)
 - [x] #17 A call's media starts muted or held when asked, instead of being muted just after its send loop starts (preview #4)
@@ -41,10 +41,10 @@ Low-severity findings from the Q25 pre-0.5.0 security re-audit that weren't fixe
 - [x] #19 Pre-authorized downloads (plain_client) refuse a redirect to http (preview #20)
 - [x] #20 Wi-Fi names and BSSIDs aren't written to the log file at the default level (preview #23)
 - [x] #21 teams-cli logout removes the timelines and web storage the desktop's sign-out removes, and biometric exports are written owner-only (preview #24)
-- [ ] #22 A page's own window.print() in a hosted app goes through the same gate as ostPrint (preview #19)
+- [x] #22 A page's own window.print() in a hosted app goes through the same gate as ostPrint (preview #19)
 - [x] #23 OST's local-path checks resolve paths before comparing them, and save_video_frame is test-harness only (preview #27)
-- [ ] #24 Message HTML and Adaptive Card nesting and zip/gzip/MSZIP inflation have limits (preview #29)
-- [ ] #25 The aur job's attestation check names the source ref and signer workflow, and fluid-loader.js has a recorded provenance (preview #30)
+- [x] #24 Message HTML and Adaptive Card nesting and zip/gzip/MSZIP inflation have limits (preview #29)
+- [x] #25 The aur job's attestation check names the source ref and signer workflow, and fluid-loader.js has a recorded provenance (preview #30)
 - [x] #26 loop_page clamps a service's expires_in (preview #13)
 - [x] #27 Signing out of the default profile removes its outbox, drafts and chat requests as an added profile's removal does (round 2 #5)
 - [x] #28 vfxplayer refuses or crops packed subsampled formats (UYYVYY411) by their real bytes per pixel (round 2 #7)
@@ -53,15 +53,15 @@ Low-severity findings from the Q25 pre-0.5.0 security re-audit that weren't fixe
 - [x] #31 sized_lines reads font sizes only from formatting and clamps the line height (round 2 #21)
 - [x] #32 App catalog icons that aren't https aren't handed to QML (round 2 #9)
 - [x] #33 Redaction covers HLS decryption keys, code_verifier and device_code; DTLS 1.2 minimum; TURN responses checked for MESSAGE-INTEGRITY and source (round 2 #23, #24)
-- [ ] #34 HTML pasted into OST's rich editors goes through the message sanitizer (no remote pictures), and Copy join info puts sanitized HTML on the clipboard (round 5 #9, round 6 M-03)
-- [ ] #35 Message marker rewriting (ost-emoticon:, ost-custom-emoji:) matches only inside the img tags OST wrote (round 6 M-04)
-- [ ] #36 resource_matches_origin and origin_valid_for_app refuse user info in what they compare (round 6 M-02)
+- [x] #34 HTML pasted into OST's rich editors goes through the message sanitizer (no remote pictures), and Copy join info puts sanitized HTML on the clipboard (round 5 #9, round 6 M-03)
+- [x] #35 Message marker rewriting (ost-emoticon:, ost-custom-emoji:) matches only inside the img tags OST wrote (round 6 M-04)
+- [x] #36 resource_matches_origin and origin_valid_for_app refuse user info in what they compare (round 6 M-02)
 - [x] #37 The release job refuses any symbolic link in an RPM, so no member can be written through one (release candidate 3 M-3; #278's prefix check misses ./ and spaces)
-- [ ] #38 The message cleaner keeps a tag stack, so unmatched closing tags can't lower its nesting depth, and ost-custom-emoji/ost-emoticon markers are read only from <img> src (release candidate 3 M-5)
-- [ ] #39 without_giphy restores GIFs with swap_img_src and qt_picture_url (release candidate 3 M-13)
-- [ ] #40 data: pictures are checked by their decoded bytes, not only the declared type, before Qt loads them (release candidate 1 #4, release candidate 3 H-5)
-- [ ] #41 The GIF cache doesn't evict another download's temporary file, and a profile's fun-media folder goes with its sign-out (release candidate 2 M-2/M-3)
-- [ ] #42 The remaining QML string edits of HTML (PersonalEventPage details, Theme.messageHtml and markTerms, visitor badges) work on text or parsed tags (release candidate 3 L-5)
+- [x] #38 The message cleaner keeps a tag stack, so unmatched closing tags can't lower its nesting depth, and ost-custom-emoji/ost-emoticon markers are read only from <img> src (release candidate 3 M-5)
+- [x] #39 without_giphy restores GIFs with swap_img_src and qt_picture_url (release candidate 3 M-13)
+- [x] #40 data: pictures are checked by their decoded bytes, not only the declared type, before Qt loads them (release candidate 1 #4, release candidate 3 H-5)
+- [x] #41 The GIF cache doesn't evict another download's temporary file, and a profile's fun-media folder goes with its sign-out (release candidate 2 M-2/M-3)
+- [x] #42 The remaining QML string edits of HTML (PersonalEventPage details, Theme.messageHtml and markTerms, visitor badges) work on text or parsed tags (release candidate 3 L-5)
 - [ ] #43 In a call's People picker, a typed name's person (not the number its letters spell) is highlighted first, unless Teams' own picker shows otherwise (diff pass #2)
 - [ ] #44 A dialed number rings only a work account (8:orgid) the lookup returns, never yourself or the 1:1 peer, and the picker or chat shows who it resolved to as Teams does (diff pass #3)
 - [ ] #45 A 4: id is a number's characters only (+, digits, * and #, an optional ;ext=digits, a length cap) wherever one is built or accepted (diff pass #4)
@@ -101,4 +101,8 @@ Low-severity findings from the Q25 pre-0.5.0 security re-audit that weren't fixe
   - #40: html_safe data_image and emoticons::raster_data_url also require the decoded bytes to start with a PNG/JPEG/GIF/WebP/BMP signature (emoticons::base64_raster decodes the first 24 characters); an SVG or cut-off header declared as PNG is refused. Fixtures with fake headers updated.
   - #41: make_room skips dot temp files (write_private's .name.pid.uuid.tmp) younger than 10 minutes, removes stale ones; emoticons::forget_fun_media removes this profile's GIF folder with the profile's state files (sign-out, teams-cli logout leftovers at start, added profile removal). Tests in emoticons.
   - #42: desktop/qml/html_text.mjs (rewriteTags, replaceInText, indexInText, afterNames): Theme.messageHtml rewrites only whole tags (with a fast path when none applies), markTerms marks text runs only (never inside an entity), PersonalEventPage cuts at the separator in text, visitor badges go after names found in the unescaped text. desktop/tests/html_text.test.mjs.
+
+- Tag stack detail: an element closed by an outer closing tag, or a list item/paragraph/row/cell closed by its next sibling, gets its closing tag written, and elements still open at the end are closed, so the cleaner's output is balanced (the first run showed a dropped nested table leaving two </table> unwritten). The nesting test measures the output's real depth.
+- Tests: teams-cli lib (app_host, messages, emoticons, html_safe, meeting_info, link_unfurl, bot_invoke: 252 passed) and ost-desktop bins (gif, paste_tests, net_guard, sign_out: 5 passed) on linuxlt via wslbuild; node --test desktop/tests (all pass, incl. new html_text and qml_nonces); qmllint of the changed QML; cargo fmt.
+- Live (linuxlt, OST harness build of this branch, profile test3, --paste-html-test): wl-copy put HTML from another app on the clipboard (a tracker picture, an SVG declared as PNG, a javascript: link, an onclick); Ctrl+V into the compose box gave `<p>OST paste check <b>bold</b> <a href="https://example.com/">link</a>logosvgjs</p>`: text, bold and the https link kept, both pictures their alt text, the script link its text. Nothing sent; the box was cleared.
 <!-- SECTION:NOTES:END -->
