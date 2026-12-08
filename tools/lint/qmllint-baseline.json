@@ -189,7 +189,7 @@
   "desktop/qml/CastWindow.qml": {
    "import": 2,
    "missing-property": 1,
-   "unqualified": 52
+   "unqualified": 53
   },
   "desktop/qml/ChannelAgentToast.qml": {
    "unqualified": 21
@@ -555,7 +555,7 @@
    "import": 3
   },
   "desktop/qml/Main.qml": {
-   "import": 3,
+   "import": 4,
    "missing-property": 1
   },
   "desktop/qml/ManageAppsView.qml": {

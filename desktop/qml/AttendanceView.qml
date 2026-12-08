@@ -40,14 +40,14 @@ Rectangle {
     /// Meetings with more attendees than this (More's filter).
     property int minAttendees: 0
 
-    readonly property var att: backend.attendanceJson ? JSON.parse(backend.attendanceJson) : ({})
+    readonly property var att: calendarBackend.attendanceJson ? JSON.parse(calendarBackend.attendanceJson) : ({})
     readonly property bool mine: att.key === thread + "|" + message
     readonly property var reports: mine ? (att.reports || []).filter(r => (r.attendeeCount || 0) > minAttendees) : []
     readonly property string callId: mine ? (att.callId || "") : ""
     readonly property var report: mine && att.report ? att.report : null
     readonly property var current: reports.find(r => r.callId === callId) || null
 
-    function load(call) { backend.loadAttendance(thread, organizer, message, call || "") }
+    function load(call) { calendarBackend.loadAttendance(thread, organizer, message, call || "") }
     Component.onCompleted: if (thread && organizer) load(initialCall)
 
     function time(iso) { return iso ? theme.time(new Date(iso)) : "" }
@@ -162,7 +162,7 @@ Rectangle {
                 Text { leftPadding: 5; text: qsTr("Download"); font.family: theme.font; font.pixelSize: 14; color: dlH.hovered ? theme.brand : theme.text; height: 20; verticalAlignment: Text.AlignVCenter }
             }
             HoverHandler { id: dlH; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: backend.downloadAttendanceReport(root.thread, root.organizer, root.callId) }
+            TapHandler { onTapped: calendarBackend.downloadAttendanceReport(root.thread, root.organizer, root.callId) }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Download")
         }

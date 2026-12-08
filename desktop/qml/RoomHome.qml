@@ -20,7 +20,7 @@ Rectangle {
     property string roomName
     // Rows of "0"/"1" QR modules.
     property string qr
-    // The calendar's events (backend.calendarJson).
+    // The calendar's events (calendarBackend.calendarJson).
     property var events: []
     // The ringing invitation: who invites the room, and whether it's a
     // meeting.

@@ -1033,7 +1033,7 @@ QtObject {
                 needCalendar().start = needCalendar().startFor(s)
                 backend.createEvent("OST calendar test: created from OST", s.toISOString().replace(/\.\d+Z$/, "Z"), e.toISOString().replace(/\.\d+Z$/, "Z"), "", true)
             } else if (step === 2) {
-                const evs = JSON.parse(backend.calendarJson || "[]")
+                const evs = JSON.parse(calendarBackend.calendarJson || "[]")
                 const ev = evs.find(e => e.subject === "OST calendar test: created from OST")
                 console.warn("CALENDAR created", !!ev, "teams link", !!(ev && ev.join_url), "status", backend.statusText)
                 window.contentItem.grabToImage(r => { r.saveToFile(window.shotPath.replace(".png", "-cal.png")); Qt.quit() })
@@ -2295,17 +2295,17 @@ QtObject {
                 const ends = msgs().filter(m => m.kind === "call" && m.call_id && m.call_state !== "started")
                 if (ends.length) conversation.openAttendance(ends[ends.length - 1].call_id)
             }
-            else if (step === 6) { const v = conversation.attendanceViewForTest(); console.warn("ATT view", conversation.tab, JSON.stringify(conversation.tabNames), v ? v.callId : "-", backend.attendanceJson.slice(0, 600)); shot("view") }
+            else if (step === 6) { const v = conversation.attendanceViewForTest(); console.warn("ATT view", conversation.tab, JSON.stringify(conversation.tabNames), v ? v.callId : "-", calendarBackend.attendanceJson.slice(0, 600)); shot("view") }
             else if (step === 7) { const v = conversation.attendanceViewForTest(); if (v) v.openPickerForTest() }
             else if (step === 8) shot("picker")
-            else if (step === 9) { const v = conversation.attendanceViewForTest(); if (v) { v.children.forEach(c => c.close && c.close()); backend.downloadAttendanceReport(v.thread, v.organizer, v.callId) } }
+            else if (step === 9) { const v = conversation.attendanceViewForTest(); if (v) { v.children.forEach(c => c.close && c.close()); calendarBackend.downloadAttendanceReport(v.thread, v.organizer, v.callId) } }
             else if (step === 11) console.warn("ATT download", backend.statusText)
             else if (step === 12) { if (chan.length === 2) backend.selectChat(chan[0], "General"); else Qt.quit() }
             else if (step === 15) conversation.openPostView(chan[1])
             else if (step === 18) shot("post")
             else if (step === 19) { const pv = conversation.postViewForTest ? conversation.postViewForTest() : null; console.warn("ATT post view", !!pv) }
             else if (step === 20) conversation.channelAttendance = { organizer: backend.userOid, message: chan[1], call: "" }
-            else if (step === 22) { console.warn("ATT channel", backend.attendanceJson.slice(0, 400)); shot("channel") }
+            else if (step === 22) { console.warn("ATT channel", calendarBackend.attendanceJson.slice(0, 400)); shot("channel") }
             else if (step === 23) Qt.quit()
             step++
         }
@@ -2858,7 +2858,7 @@ QtObject {
 
     Timer {
         running: Qt.application.arguments.indexOf("--join-test") >= 0 && backend.signedIn
-                 && (harness.joinUrl.length > 0 || backend.calendarJson.indexOf(harness.joinSubject) >= 0)
+                 && (harness.joinUrl.length > 0 || calendarBackend.calendarJson.indexOf(harness.joinSubject) >= 0)
         interval: 2000; repeat: true
         property int step: 0
         onTriggered: {
@@ -2874,7 +2874,7 @@ QtObject {
             } else if (step === 0) {
                 const ev = harness.joinUrl.length > 0
                     ? { join_url: harness.joinUrl, subject: "OST calendar test: created from OST" }
-                    : JSON.parse(backend.calendarJson).find(e => e.subject.indexOf(harness.joinSubject) === 0 && e.join_url)
+                    : JSON.parse(calendarBackend.calendarJson).find(e => e.subject.indexOf(harness.joinSubject) === 0 && e.join_url)
                 console.warn("JOIN event found", !!ev)
                 // A short link (teams.microsoft.com/meet/<ID>?p=<passcode>):
                 // Join with an ID, as Teams resolves it.
@@ -4037,11 +4037,11 @@ QtObject {
     // --event-card-test: capture the test meeting's card; then create
     // "OST event test", edit it (title and start) and delete it.
     Timer {
-        running: Qt.application.arguments.indexOf("--event-card-test") >= 0 && backend.signedIn && backend.calendarJson.indexOf("OST calendar test") >= 0
+        running: Qt.application.arguments.indexOf("--event-card-test") >= 0 && backend.signedIn && calendarBackend.calendarJson.indexOf("OST calendar test") >= 0
         interval: 2500; repeat: true
         property int step: 0
         onTriggered: {
-            const has = t => backend.calendarJson.indexOf(t) >= 0
+            const has = t => calendarBackend.calendarJson.indexOf(t) >= 0
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             if (step === 0) { rail.current = "calendar"; const s = new Date(); s.setDate(s.getDate() + 1); needCalendar().start = needCalendar().startFor(s) }
             else if (step === 1) console.warn("CARD shown", needCalendar().cardForTest("OST calendar test: created from OST"))
@@ -4053,7 +4053,7 @@ QtObject {
             else if (step === 6) { needCalendar().editForTest("OST event test (edited)") }
             else if (step === 7) { cap("edit"); needCalendar().saveForTest() }
             else if (step === 9) {
-                const ev = JSON.parse(backend.calendarJson).find(e => e.subject === "OST event test (edited)")
+                const ev = JSON.parse(calendarBackend.calendarJson).find(e => e.subject === "OST event test (edited)")
                 console.warn("CARD edited", !!ev, ev ? new Date(ev.start_utc).getHours() + ":" + new Date(ev.start_utc).getMinutes() : "")
                 needCalendar().cardForTest("OST event test (edited)")
             } else if (step === 10) { needCalendar().deleteForTest() }
@@ -4072,20 +4072,20 @@ QtObject {
         // "~" stands for a space (handy over ssh).
         function arg(k, d) { const a = args.find(x => x.startsWith("--" + k + "=")); return a ? a.slice(k.length + 3).replace(/~/g, " ") : (d === undefined ? "" : d) }
         readonly property string dir: arg("shots", "/tmp/act") + "/"
-        running: args.indexOf("--cal-test") >= 0 && backend.signedIn && (step > 0 || backend.calendarJson.length >= 2)
+        running: args.indexOf("--cal-test") >= 0 && backend.signedIn && (step > 0 || calendarBackend.calendarJson.length >= 2)
         interval: 3000; repeat: true
         property int step: 0
         onRunningChanged: console.warn("CALTEST running", running)
-        Component.onCompleted: console.warn("CALTEST ready", args.indexOf("--cal-test"), backend.signedIn, backend.calendarJson.length)
+        Component.onCompleted: console.warn("CALTEST ready", args.indexOf("--cal-test"), backend.signedIn, calendarBackend.calendarJson.length)
         property string done: ""
         property int deletedAt: 0
         property bool liveDialogShot: false
         property int liveOpenedAt: 0
         property string splitSaved: ""
         function cap(tag) { window.contentItem.grabToImage(r => r.saveToFile(dir + "cal-" + tag + ".png")); console.warn("CALTEST shot", tag) }
-        function ev(subject) { return JSON.parse(backend.calendarJson).find(e => e.subject === subject) }
+        function ev(subject) { return JSON.parse(calendarBackend.calendarJson).find(e => e.subject === subject) }
         property var conn: Connections {
-            target: backend
+            target: calendarBackend
             // (Only for --cal-test: a calendar action's reply holds
             // people's addresses and events.)
             enabled: Qt.application.arguments.indexOf("--cal-test") >= 0
@@ -4111,12 +4111,12 @@ QtObject {
             // (a series as a whole) once the calendar has loaded them (up to
             // a minute), then reports what is left (test clean-up).
             else if (arg("cal-delete") && step >= 2 && !calTest.deletedAt) {
-                const mine = JSON.parse(backend.calendarJson).filter(e => e.subject === arg("cal-delete"))
+                const mine = JSON.parse(calendarBackend.calendarJson).filter(e => e.subject === arg("cal-delete"))
                 if (!mine.length && step < 20) return void step++
                 const ids = [...new Set(mine.map(e => e.series_master_id || e.id))]
                 console.warn("CALTEST delete", mine.length, ids.length); for (const id of ids) backend.deleteEvent(id)
                 calTest.deletedAt = step
-            } else if (arg("cal-delete") && step === calTest.deletedAt + 6) { console.warn("CALTEST deleted, left", JSON.parse(backend.calendarJson).filter(e => e.subject === arg("cal-delete")).length); Qt.quit() }
+            } else if (arg("cal-delete") && step === calTest.deletedAt + 6) { console.warn("CALTEST deleted, left", JSON.parse(calendarBackend.calendarJson).filter(e => e.subject === arg("cal-delete")).length); Qt.quit() }
             else if (arg("cal-schedule") && step === 2) {
                 // --cal-schedule=<title> with --cal-attendee, --cal-channel=Team/Channel,
                 // --cal-start=<ISO>, --cal-minutes, --cal-repeat=<index> --cal-until=<date>,
@@ -4156,7 +4156,7 @@ QtObject {
                 console.warn("CALTEST card-cancel compose layout", JSON.stringify(needCalendar().cardLayoutForTest()))
                 cap("cardcancel-compose")
             } else if (arg("cal-card-cancel") && step === 10) { if (args.indexOf("--cal-no-send") < 0) needCalendar().sendCancelForTest(); else needCalendar().detailsForTest.close() }
-            else if (arg("cal-card-cancel") && step === 15) { const s = arg("cal-card-cancel").split("|")[0]; console.warn("CALTEST card-cancel done", calTest.done, JSON.stringify(JSON.parse(backend.calendarJson).filter(e => e.subject === s).map(e => e.start_utc + (e.is_cancelled ? " cancelled" : "")))); Qt.quit() }
+            else if (arg("cal-card-cancel") && step === 15) { const s = arg("cal-card-cancel").split("|")[0]; console.warn("CALTEST card-cancel done", calTest.done, JSON.stringify(JSON.parse(calendarBackend.calendarJson).filter(e => e.subject === s).map(e => e.start_utc + (e.is_cancelled ? " cancelled" : "")))); Qt.quit() }
             // --cal-page-cancel=<subject>|<scope>|<message>: the event page's
             // Cancel meeting (a series' ▾), Outlook's dialog, Send.
             // --cal-page=<subject>|<scope>: your event's or an invitation's
@@ -4208,7 +4208,7 @@ QtObject {
             else if (arg("cal-page-cancel") && step === 7) { const f = needCalendar().pageFormForTest(); console.warn("CALTEST page-cancel menu", f.seriesScoped, JSON.stringify(f.pageCancelItemsForTest())); f.openCancelForTest(arg("cal-page-cancel").split("|")[1]) }
             else if (arg("cal-page-cancel") && step === 8) { console.warn("CALTEST page-cancel dialog", needCalendar().pageFormForTest().cancelOpenForTest); cap("pagecancel-dialog") }
             else if (arg("cal-page-cancel") && step === 9) { if (args.indexOf("--cal-no-send") < 0) needCalendar().pageFormForTest().confirmCancelForTest(arg("cal-page-cancel").split("|")[2] || ""); else Qt.quit() }
-            else if (arg("cal-page-cancel") && step === 14) { const s = arg("cal-page-cancel").split("|")[0]; console.warn("CALTEST page-cancel done", calTest.done, JSON.stringify(JSON.parse(backend.calendarJson).filter(e => e.subject === s).map(e => e.start_utc))); Qt.quit() }
+            else if (arg("cal-page-cancel") && step === 14) { const s = arg("cal-page-cancel").split("|")[0]; console.warn("CALTEST page-cancel done", calTest.done, JSON.stringify(JSON.parse(calendarBackend.calendarJson).filter(e => e.subject === s).map(e => e.start_utc))); Qt.quit() }
             else if (arg("cal-cancel") && step === 2) {
                 // --cal-cancel=<subject> [--cal-cancel-note=<text>]: the event page's Cancel meeting.
                 console.warn("CALTEST cancel page", needCalendar().pageForTest(arg("cal-cancel")))
@@ -4235,7 +4235,7 @@ QtObject {
             else if (arg("cal-edit") && step === 2) console.warn("CALTEST edit page", needCalendar().pageForTest(arg("cal-edit").split("|")[0], arg("cal-edit").split("|")[2] || ""))
             else if (arg("cal-edit") && step === 4) needCalendar().pageFormForTest().typeTitleForTest(arg("cal-edit").split("|")[1])
             else if (arg("cal-edit") && step === 5) { cap("edit"); needCalendar().pageFormForTest().submitForTest() }
-            else if (arg("cal-edit") && step === 11) { const t = arg("cal-edit").split("|")[1]; console.warn("CALTEST edited", !!ev(t), JSON.stringify(JSON.parse(backend.calendarJson).filter(e => e.subject === t).map(e => e.start_utc))); Qt.quit() }
+            else if (arg("cal-edit") && step === 11) { const t = arg("cal-edit").split("|")[1]; console.warn("CALTEST edited", !!ev(t), JSON.stringify(JSON.parse(calendarBackend.calendarJson).filter(e => e.subject === t).map(e => e.start_utc))); Qt.quit() }
             // --cal-buttons=<subject>: the event page's primary button as it
             // opens, once changed, and on a new form before and after an
             // attendee (nothing sent).
@@ -4291,14 +4291,14 @@ QtObject {
             // --cal-live (with --cal-wait=<seconds>): stay for a meeting to
             // start, capturing its start notification and the join bar.
             else if (args.indexOf("--cal-live") >= 0) {
-                if (step % 5 === 0) console.warn("CALTEST live", backend.liveMeetingsJson)
-                if (step % 5 === 0 && backend.liveMeetingsJson.length > 2) cap("live-" + step)
+                if (step % 5 === 0) console.warn("CALTEST live", calendarBackend.liveMeetingsJson)
+                if (step % 5 === 0 && calendarBackend.liveMeetingsJson.length > 2) cap("live-" + step)
                 // Several live: "View meetings" ▸ the Live meetings dialog, once.
                 // --cal-live-one: the dialog with one live meeting too (to see
                 // its roster); it's captured once the roster has come.
                 if (window.liveMeetings.length > (args.indexOf("--cal-live-one") >= 0 ? 0 : 1) && !calTest.liveDialogShot) {
                     if (!liveMeetingsDialog.visible) { liveMeetingsDialog.open(); calTest.liveOpenedAt = step }
-                    else if (step - calTest.liveOpenedAt >= 4) { cap("live-dialog"); calTest.liveDialogShot = true; console.warn("CALTEST live dialog", window.liveMeetings.length, backend.liveMeetingRostersJson) }
+                    else if (step - calTest.liveOpenedAt >= 4) { cap("live-dialog"); calTest.liveDialogShot = true; console.warn("CALTEST live dialog", window.liveMeetings.length, calendarBackend.liveMeetingRostersJson) }
                 } else if (calTest.liveDialogShot && liveMeetingsDialog.visible && step % 5 === 2) liveMeetingsDialog.close()
                 if (step * 3 >= parseInt(arg("cal-wait", "300"))) Qt.quit()
             }
@@ -4335,7 +4335,7 @@ QtObject {
                 else if (step === 10 && args.indexOf("--cal-popout") >= 0) needCalendar().popOutCompose({})
                 else if (step === 18 && args.indexOf("--cal-popout") >= 0) { const w = needCalendar().popoutForTest; console.warn("CALTEST popout", !!w && w.visible, w ? w.width + "x" + w.height : ""); if (w) w.contentItem.grabToImage(r => r.saveToFile(calTest.dir + "cal-popout.png")) }
                 else if (step === 24 && args.indexOf("--cal-popout") >= 0) { const w = needCalendar().popoutForTest; if (w) w.close() }
-                else if (step * 3 >= parseInt(arg("cal-wait", "180"))) { cap("event-form-end"); console.warn("CALTEST events", JSON.stringify(JSON.parse(backend.calendarJson).map(e => e.subject))); Qt.quit() }
+                else if (step * 3 >= parseInt(arg("cal-wait", "180"))) { cap("event-form-end"); console.warn("CALTEST events", JSON.stringify(JSON.parse(calendarBackend.calendarJson).map(e => e.subject))); Qt.quit() }
             }
             else if (arg("cal-more")) {
                 // TASK-0220 follow-ups. --cal-more=menus: the toolbar's "…"
@@ -9781,7 +9781,7 @@ QtObject {
                 waited = 0
                 // In a call: Calendar's Meet now (a meeting of your own,
                 // nobody invited); else a pre-join that is never joined.
-                if (inCall) backend.calendarAction("meetNow", JSON.stringify({ subject: "OST avatar test" }))
+                if (inCall) calendarBackend.calendarAction("meetNow", JSON.stringify({ subject: "OST avatar test" }))
                 else needPreJoin().openMeetNow("", "OST avatar test")
                 break
             case 1:
@@ -12351,11 +12351,11 @@ QtObject {
             case 12: cap("save"); ev.confirmSaveForTest(); break
             case 16: log("saved"); cap("draft"); break
             case 17: ev.cancelCurrentForTest(); break
-            case 19: log("cancelled"); ev.openTab("manage"); backend.loadCalendar(new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 19) + "Z", new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 19) + "Z"); break
+            case 19: log("cancelled"); ev.openTab("manage"); calendarBackend.loadCalendar(new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 19) + "Z", new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 19) + "Z"); break
             case 22: log("manage after"); cap("manage-after"); break
             // Test cleanup: a cancelled event stays in your calendar as
             // "Canceled: <title>" (as in Teams); the test's are removed.
-            case 23: for (const c of (backend.calendarJson ? JSON.parse(backend.calendarJson) : []).filter(c => /^Canceled: OST TEST (209|184 town hall draft)/.test(c.subject))) { console.warn("EVENTS removing", c.subject); backend.deleteEvent(c.id) } break
+            case 23: for (const c of (calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : []).filter(c => /^Canceled: OST TEST (209|184 town hall draft)/.test(c.subject))) { console.warn("EVENTS removing", c.subject); backend.deleteEvent(c.id) } break
             case 25: if (Qt.application.arguments.indexOf("--events-stay") < 0) Qt.quit(); break
             }
             step++
@@ -12564,8 +12564,8 @@ QtObject {
                 break
             }
             case 84: for (const t of (ev.savedTemplates || []).filter(t => /^OST TEST 212 OST/.test(t.name))) backend.eventsRequest("deleteTemplate", "cleanup-t", JSON.stringify({ id: t.id })); break
-            case 86: ev.loadTemplates(); backend.loadCalendar(new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 19) + "Z", new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 19) + "Z"); break
-            case 89: for (const c of (backend.calendarJson ? JSON.parse(backend.calendarJson) : []).filter(c => /^Canceled: OST TEST 212 OST/.test(c.subject))) { console.warn("EVENTS removing", c.subject); backend.deleteEvent(c.id) }
+            case 86: ev.loadTemplates(); calendarBackend.loadCalendar(new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 19) + "Z", new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 19) + "Z"); break
+            case 89: for (const c of (calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : []).filter(c => /^Canceled: OST TEST 212 OST/.test(c.subject))) { console.warn("EVENTS removing", c.subject); backend.deleteEvent(c.id) }
                      log("cleaned"); break
             case 91: if (Qt.application.arguments.indexOf("--events-stay") < 0) Qt.quit(); break
             }
@@ -12646,7 +12646,7 @@ QtObject {
                         console.warn("RECAPS home attendance", "main:", rail.current, backend.currentChatId, "window:", pop ? pop.stateForTest() : "none")
                         if (pop) pop.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-recaps-home-attendance.png")))
                     } else if (step === 417) {
-                        console.warn("RECAPS home attendance report", pop ? pop.stateForTest() : "none", backend.attendanceJson.slice(0, 300))
+                        console.warn("RECAPS home attendance report", pop ? pop.stateForTest() : "none", calendarBackend.attendanceJson.slice(0, 300))
                         if (pop) pop.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-recaps-home-attendance-report.png")))
                         const before = Object.keys(window.chatWindows).length
                         conversation.lastRecapWindow.openAttendance()
@@ -12786,7 +12786,7 @@ QtObject {
             if (step === 0) {
                 controlsBefore = backend.setting("newMeetingControls")
                 backend.setSetting("newMeetingControls", "true"); needCallWindow().newControls = true
-                backend.calendarAction("meetNow", JSON.stringify({ subject: "OST TEST 356 meet now " + round, start: true }))
+                calendarBackend.calendarAction("meetNow", JSON.stringify({ subject: "OST TEST 356 meet now " + round, start: true }))
             }
             else if (step === 3) log("prejoin", needPreJoin().visible, "meetNow", needPreJoin().meetNow, "url", needPreJoin().joinUrl !== "", "phone", JSON.stringify(needPreJoin().phoneState))
             else if (step === 4) { shot(needPreJoin(), "prejoin"); needPreJoin().audio = "phone"; }
@@ -12859,7 +12859,7 @@ QtObject {
                 else if (n === 4) { log(tag, "loop", JSON.stringify(box.loop)); shot(w, tag + "-loop") }
                 else if (n === 5) { c.insertTextForTest("OST TEST 400 Loop from the " + tag); c.sendForTest() }
             }
-            if (step === 0) backend.calendarAction("meetNow", JSON.stringify({ subject: subject, start: true }))
+            if (step === 0) calendarBackend.calendarAction("meetNow", JSON.stringify({ subject: subject, start: true }))
             else if (step === 3) { log("prejoin", needPreJoin().visible, "meetNow", needPreJoin().meetNow); needPreJoin().audio = "computer"; needPreJoin().micOn = false; needPreJoin().cameraOn = false }
             else if (step === 4) needPreJoin().joinNow()
             else if (step === 8) {
@@ -12906,7 +12906,7 @@ QtObject {
                 controlsBefore = backend.setting("newMeetingControls")
                 backend.setSetting("newMeetingControls", "true"); needCallWindow().newControls = true
                 window.zoomReset()
-                backend.calendarAction("meetNow", JSON.stringify({ subject: "OST TEST 399 meeting window", start: true }))
+                calendarBackend.calendarAction("meetNow", JSON.stringify({ subject: "OST TEST 399 meeting window", start: true }))
             }
             else if (step === 3) {
                 const t = needPreJoin().titleRowForTest
@@ -13106,7 +13106,7 @@ QtObject {
             if (step >= 1003 || (step >= 30 && joinedAt < 0)) { if (joinedAt < 0) log("never joined", backend.callState); Qt.quit(); return }
             if (step === 0) {
                 needCalendar().meetNowForTest.linkOnly = true; needCalendar().meetNowForTest.link = ""
-                backend.calendarAction("meetNow", JSON.stringify({ subject: "OST TEST 408 handoff" }))
+                calendarBackend.calendarAction("meetNow", JSON.stringify({ subject: "OST TEST 408 handoff" }))
             } else if (step >= 1 && step <= 10 && joinedAt < 0 && !seen) {
                 const link = needCalendar().meetNowForTest.link
                 if (!link) { step++; return }
@@ -13171,7 +13171,7 @@ QtObject {
             const stay = Qt.application.arguments.some(a => a === "--call-notes-stay" || a.startsWith("--call-notes-stay="))
             if (step === 0 && meetNow) {
                 needCalendar().meetNowForTest.linkOnly = true; needCalendar().meetNowForTest.link = ""
-                backend.calendarAction("meetNow", JSON.stringify({ subject: subject }))
+                calendarBackend.calendarAction("meetNow", JSON.stringify({ subject: subject }))
             } else if (step >= 1 && step <= 8 && !ev && meetNow) {
                 const link = needCalendar().meetNowForTest.link
                 if (!link) { step++; return }
@@ -13182,14 +13182,14 @@ QtObject {
                 step = 9; return
             } else if (step === 0) {
                 // One left from an earlier run is reused (and deleted after).
-                const old = (backend.calendarJson ? JSON.parse(backend.calendarJson) : []).find(x => x.subject === subject && x.join_url)
+                const old = (calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : []).find(x => x.subject === subject && x.join_url)
                 const s = new Date(); s.setSeconds(0, 0); const e = new Date(s.getTime() + 30 * 60000)
                 if (!old && Qt.application.arguments.indexOf("--call-notes-cleanup") < 0) backend.createEvent(subject, s.toISOString(), e.toISOString(), "", true)
             } else if (step >= 1 && step <= 8 && !ev) {
-                ev = (backend.calendarJson ? JSON.parse(backend.calendarJson) : []).find(x => x.subject === subject && x.join_url) || null
+                ev = (calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : []).find(x => x.subject === subject && x.join_url) || null
                 // The calendar's view may not hold today (a work week on a
                 // weekend): load the day around now.
-                if (!ev) { backend.loadCalendar(new Date(Date.now() - 86400000).toISOString().slice(0, 19) + "Z", new Date(Date.now() + 86400000).toISOString().slice(0, 19) + "Z"); step++; return }
+                if (!ev) { calendarBackend.loadCalendar(new Date(Date.now() - 86400000).toISOString().slice(0, 19) + "Z", new Date(Date.now() + 86400000).toISOString().slice(0, 19) + "Z"); step++; return }
                 // --call-notes-cleanup: only delete the meeting (made by an
                 // earlier --call-notes-keep run) and its notes.
                 if (Qt.application.arguments.indexOf("--call-notes-cleanup") >= 0) { console.warn("MEETINGNOTES cleanup only", ev.subject); step = 33; return }
@@ -13223,8 +13223,8 @@ QtObject {
             else if (step === 33 && Qt.application.arguments.indexOf("--call-notes-keep") >= 0) { console.warn("MEETINGNOTES after", backend.callState, "kept"); step = 36 }
             else if (step === 33) { console.warn("MEETINGNOTES after", backend.callState); if (ev && ev.id) backend.deleteEvent(ev.id) }
             else if (step === 35) backend.callNotesRequest("cleanup", "notescleanup", JSON.stringify({ prefix: subject.split(" ").slice(0, 3).join(" ") }))
-            else if (step === 34) backend.loadCalendar(new Date(Date.now() - 86400000).toISOString().slice(0, 19) + "Z", new Date(Date.now() + 86400000).toISOString().slice(0, 19) + "Z")
-            else if (step === 37) { console.warn("MEETINGNOTES event still there", (backend.calendarJson ? JSON.parse(backend.calendarJson) : []).some(x => x.subject === subject)); Qt.quit() }
+            else if (step === 34) calendarBackend.loadCalendar(new Date(Date.now() - 86400000).toISOString().slice(0, 19) + "Z", new Date(Date.now() + 86400000).toISOString().slice(0, 19) + "Z")
+            else if (step === 37) { console.warn("MEETINGNOTES event still there", (calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : []).some(x => x.subject === subject)); Qt.quit() }
             step++
         }
     },
@@ -13260,12 +13260,12 @@ QtObject {
             const dlg = () => needCallWindow().phoneDialogForTest()
             const log = tag => console.warn("PHONE", tag, backend.callState, backend.callPhoneJson, dlg().showing ? dlg().stateForTest() : "")
             if (step === 0) {
-                const old = (backend.calendarJson ? JSON.parse(backend.calendarJson) : []).find(x => x.subject === subject && x.join_url)
+                const old = (calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : []).find(x => x.subject === subject && x.join_url)
                 const s = new Date(); s.setSeconds(0, 0); const e = new Date(s.getTime() + 30 * 60000)
                 if (!old && !given) backend.createEvent(subject, s.toISOString(), e.toISOString(), "", true)
-                if (given) backend.loadCalendar(new Date(Date.now() - 86400000).toISOString().slice(0, 19) + "Z", new Date(Date.now() + 86400000).toISOString().slice(0, 19) + "Z")
+                if (given) calendarBackend.loadCalendar(new Date(Date.now() - 86400000).toISOString().slice(0, 19) + "Z", new Date(Date.now() + 86400000).toISOString().slice(0, 19) + "Z")
             } else if (step >= 1 && step <= 8 && !ev) {
-                ev = (backend.calendarJson ? JSON.parse(backend.calendarJson) : []).find(x => x.subject === subject && x.join_url) || null
+                ev = (calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : []).find(x => x.subject === subject && x.join_url) || null
                 if (!ev) { step++; return }
                 console.warn("PHONE event", subject, given ? "(kept)" : "(made)")
                 needPreJoin().openFor(ev.join_url, subject, ev.start_utc, ev.end_utc)
@@ -13295,8 +13295,8 @@ QtObject {
             else if (step === 49 && facilitator) { capCall("facilitator-off"); needCallWindow().closeMoreForTest() }
             else if (step === 50) { log("leaving"); dlg().close(); backend.hangUp() }
             else if (step === 52) { console.warn("PHONE after", backend.callState); if (ev && ev.id && !given) backend.deleteEvent(ev.id) }
-            else if (step === 53) backend.loadCalendar(new Date(Date.now() - 86400000).toISOString().slice(0, 19) + "Z", new Date(Date.now() + 86400000).toISOString().slice(0, 19) + "Z")
-            else if (step === 55) { console.warn("PHONE event still there", (backend.calendarJson ? JSON.parse(backend.calendarJson) : []).some(x => x.subject === subject)); Qt.quit() }
+            else if (step === 53) calendarBackend.loadCalendar(new Date(Date.now() - 86400000).toISOString().slice(0, 19) + "Z", new Date(Date.now() + 86400000).toISOString().slice(0, 19) + "Z")
+            else if (step === 55) { console.warn("PHONE event still there", (calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : []).some(x => x.subject === subject)); Qt.quit() }
             step++
         }
     },
@@ -13352,7 +13352,7 @@ QtObject {
                     backend.createEvent(subject, s.toISOString(), e.toISOString(), "", true)
                 }
             } else if (!ev && step <= harness.preheatEventAt + 8) {
-                const found = (backend.calendarJson ? JSON.parse(backend.calendarJson) : []).find(x => x.subject === subject && x.join_url)
+                const found = (calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : []).find(x => x.subject === subject && x.join_url)
                 if (found) { ev = found; log("event made", subject) }
                 if (step === harness.preheatEventAt + 8 && !ev) { log("no event"); Qt.quit() }
                 step++; return
@@ -13398,8 +13398,8 @@ QtObject {
                 const t = step - doneAt - inCallSteps
                 if (t === 3) log("after", "state", JSON.stringify(backend.callState), "prejoin visible", needPreJoin().visible)
                 if (t === 4 && ev && ev.id && !given) backend.deleteEvent(ev.id)
-                if (t === 6) backend.loadCalendar(new Date(Date.now() - 86400000).toISOString().slice(0, 19) + "Z", new Date(Date.now() + 86400000).toISOString().slice(0, 19) + "Z")
-                if (t === 8) { if (!given) log("event still there", (backend.calendarJson ? JSON.parse(backend.calendarJson) : []).some(x => x.subject === subject)); Qt.quit() }
+                if (t === 6) calendarBackend.loadCalendar(new Date(Date.now() - 86400000).toISOString().slice(0, 19) + "Z", new Date(Date.now() + 86400000).toISOString().slice(0, 19) + "Z")
+                if (t === 8) { if (!given) log("event still there", (calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : []).some(x => x.subject === subject)); Qt.quit() }
             }
             step++
         }
@@ -13456,7 +13456,7 @@ QtObject {
             const cap = tag => { if (window.shotPath) needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-pjcam-" + round + "-" + tag + ".png"))) }
             const t = step - at
             const failed = backend.statusText === qsTr("Your camera failed")
-            const mine = () => (backend.calendarJson ? JSON.parse(backend.calendarJson) : []).filter(x => x.subject === subject && x.join_url)
+            const mine = () => (calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : []).filter(x => x.subject === subject && x.join_url)
             if (phase === "event") {
                 if (t === 0) {
                     if (given) { ev = { join_url: given, subject: subject, id: "" }; go("open") }
@@ -13467,7 +13467,7 @@ QtObject {
                         backend.createEvent(subject, s.toISOString(), e.toISOString(), "", true)
                     }
                 } else {
-                    const found = (backend.calendarJson ? JSON.parse(backend.calendarJson) : []).find(x => x.subject === subject && x.join_url)
+                    const found = (calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : []).find(x => x.subject === subject && x.join_url)
                     if (found) { ev = found; log("event made"); go("open") }
                     else if (t > 20) { log("no event"); Qt.quit() }
                 }
@@ -13513,7 +13513,7 @@ QtObject {
                 } else if (t % 5 === 4) { log("still in the call", backend.callState, "- leaving"); backend.hangUp() }
             } else if (phase === "cleanup") {
                 if (t === 1 && !given) { for (const e of mine()) { if (e.id) backend.deleteEvent(e.id) } }
-                else if (t === 3) backend.loadCalendar(new Date(Date.now() - 86400000).toISOString().slice(0, 19) + "Z", new Date(Date.now() + 86400000).toISOString().slice(0, 19) + "Z")
+                else if (t === 3) calendarBackend.loadCalendar(new Date(Date.now() - 86400000).toISOString().slice(0, 19) + "Z", new Date(Date.now() + 86400000).toISOString().slice(0, 19) + "Z")
                 else if (t === 6) { if (!given) log("event still there", mine().length > 0); log("done"); Qt.quit() }
             }
             step++
@@ -17931,7 +17931,7 @@ QtObject {
             step++
             if (step === 3) { rail.current = "meet"; log("links", needMeet().links.length) }
             else if (step === 5) { log("links", JSON.stringify(needMeet().links.map(l => l.title))); shot("meet") }
-            else if (step === 6) backend.calendarAction("meetLink", JSON.stringify({ subject: "OST TEST 299 link " + new Date().toISOString().slice(11, 16), start: false }))
+            else if (step === 6) calendarBackend.calendarAction("meetLink", JSON.stringify({ subject: "OST TEST 299 link " + new Date().toISOString().slice(11, 16), start: false }))
             else if (step === 10) { log("links after", JSON.stringify(needMeet().links.map(l => [l.title, l.join_url.slice(0, 32)]))); shot("meet-created") }
             else if (step === 11) rail.current = "calendar"
             else if (step === 13) { log("calendar", needCalendar().events.length); shot("calendar") }
@@ -17970,14 +17970,14 @@ QtObject {
             else if (step === 26) { const o = f.meetingOptionsForTest; o.change("AutoAdmittedUsers", "Everyone"); o.tryApply() }
             else if (step === 29) { const o = f.meetingOptionsForTest; log("applied", (o.options.AutoAdmittedUsers || {}).currentValue); o.close() }
             else if (step === 30) { shot("form"); f.primaryAction() }
-            else if (step === 35) { log("saved, form open", needCalendar().formOpen); backend.loadCalendar(needCalendar().iso(needCalendar().start), needCalendar().iso(new Date(needCalendar().start.getTime() + 7 * 86400000))) }
+            else if (step === 35) { log("saved, form open", needCalendar().formOpen); calendarBackend.loadCalendar(needCalendar().iso(needCalendar().start), needCalendar().iso(new Date(needCalendar().start.getTime() + 7 * 86400000))) }
             else if (step === 38) { log("page", needCalendar().pageForTest(subject)) }
             else if (step === 41) { shot("page"); f.prefill(subject + " edited", ""); f.primaryAction() }
-            else if (step === 46) { backend.loadCalendar(needCalendar().iso(needCalendar().start), needCalendar().iso(new Date(needCalendar().start.getTime() + 7 * 86400000))) }
+            else if (step === 46) { calendarBackend.loadCalendar(needCalendar().iso(needCalendar().start), needCalendar().iso(new Date(needCalendar().start.getTime() + 7 * 86400000))) }
             else if (step === 49) { log("edited found", needCalendar().events.some(e => e.subject === subject + " edited")); log("page2", needCalendar().pageForTest(subject + " edited")) }
             else if (step === 52) { f.openCancelForTest(""); shot("cancel") }
             else if (step === 53) f.confirmCancelForTest("")
-            else if (step === 58) { backend.loadCalendar(needCalendar().iso(needCalendar().start), needCalendar().iso(new Date(needCalendar().start.getTime() + 7 * 86400000))) }
+            else if (step === 58) { calendarBackend.loadCalendar(needCalendar().iso(needCalendar().start), needCalendar().iso(new Date(needCalendar().start.getTime() + 7 * 86400000))) }
             else if (step === 61) { log("cancelled gone", !needCalendar().events.some(e => (e.subject || "").indexOf(subject) === 0)); Qt.quit() }
         }
     },
@@ -17997,7 +17997,7 @@ QtObject {
             const shot = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const log = (...a) => console.warn("PEVENT", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const page = () => needCalendar().personalPageForTest()
-            const reload = () => backend.loadCalendar(needCalendar().iso(needCalendar().start), needCalendar().iso(new Date(needCalendar().start.getTime() + 7 * 86400000)))
+            const reload = () => calendarBackend.loadCalendar(needCalendar().iso(needCalendar().start), needCalendar().iso(new Date(needCalendar().start.getTime() + 7 * 86400000)))
             step++
             // (This week from Sunday: a work week starting tomorrow would miss today.)
             if (step === 3) { rail.current = "calendar"; needCalendar().view = "week"; needCalendar().start = needCalendar().startFor(new Date()); reload() }
@@ -18612,7 +18612,7 @@ QtObject {
         property var target: null
         property string done: ""
         property Connections doneWatch: Connections {
-            target: backend
+            target: calendarBackend
             function onCalendarActionDone(op, result, error) {
                 if (!meetPostTest.phase || (op !== "schedule" && op !== "cancel")) return
                 meetPostTest.done = op + (error ? " ERROR " + error : " ok")
@@ -18641,7 +18641,7 @@ QtObject {
                                    showAs: "Busy", editingId: "", sendPersonalInvites: false, timeZone: needCalendar().mtTimeZone, templateId: "", guests: [],
                                    bodyChanged: true, recurrenceChanged: false, targetAudience: 0, scope: "" }
                     log("schedule", { subject: form.subject, start: form.start, end: form.end, channel: channel.name })
-                    backend.calendarAction("schedule", JSON.stringify({ form: form }))
+                    calendarBackend.calendarAction("schedule", JSON.stringify({ form: form }))
                 } else if (!done && waited++ < 30) return
                 else { log("done", done); Qt.quit(); return }
             } else if (phase === "show") {
@@ -18763,7 +18763,7 @@ QtObject {
                     waited = 0
                     log("cancel", { subject: ev.subject, start: ev.start_utc })
                     const e = needCalendar().withTeam(ev)
-                    backend.calendarAction("cancel", JSON.stringify({ event: e, teamId: e.team_id || team.id, note: "" }))
+                    calendarBackend.calendarAction("cancel", JSON.stringify({ event: e, teamId: e.team_id || team.id, note: "" }))
                 } else if (step === 3) {
                     if (!done && waited++ < 30) return
                     waited = 0
@@ -19313,7 +19313,7 @@ QtObject {
             const shot = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const log = (...a) => console.warn("PRSVP", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const page = () => needCalendar().personalPageForTest()
-            const reload = () => backend.loadCalendar(needCalendar().iso(needCalendar().start), needCalendar().iso(new Date(needCalendar().start.getTime() + 7 * 86400000)))
+            const reload = () => calendarBackend.loadCalendar(needCalendar().iso(needCalendar().start), needCalendar().iso(new Date(needCalendar().start.getTime() + 7 * 86400000)))
             const ev = () => needCalendar().eventBySubject(subject) || needCalendar().events.find(e => (e.subject || "").endsWith(subject))
             tick++
             if (tick === 2) { rail.current = "calendar"; needCalendar().view = "week"; needCalendar().start = needCalendar().startFor(new Date()); reload(); return }
@@ -19505,7 +19505,7 @@ QtObject {
         function shot(n) { needPreJoin().contentItem.grabToImage(r => r.saveToFile("/tmp/act/rooms-" + n + ".png")) }
         onTriggered: {
             if (meetingMin > 0 && !ev) {
-                const evs = backend.calendarJson ? JSON.parse(backend.calendarJson) : []
+                const evs = calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : []
                 if (!subject) {
                     subject = "OST TEST 226 room " + Qt.formatTime(new Date(), "hh:mm")
                     const s = new Date(); const e = new Date(s.getTime() + meetingMin * 60000)
@@ -19911,11 +19911,11 @@ QtObject {
             return [
                 [() => { rail.current = "calendar"; openCalendar() }, null],
                 [() => { log("calendar window toolbar", JSON.parse(cv().narrowStateForTest())); cap("calendar-window", cw) }, () => !!cv() && cw.calendarEvents.length > 0],
-                [() => { log("main before", { start: needCalendar().rangeStartIso, events: JSON.parse(backend.calendarJson || "[]").length }); snapshot = JSON.stringify(cw.calendarEvents); cv().shift(-1) }, null],
+                [() => { log("main before", { start: needCalendar().rangeStartIso, events: JSON.parse(calendarBackend.calendarJson || "[]").length }); snapshot = JSON.stringify(cw.calendarEvents); cv().shift(-1) }, null],
                 [() => {
-                    const keys = Object.keys(JSON.parse(backend.calendarWindowsJson || "{}"))
+                    const keys = Object.keys(JSON.parse(calendarBackend.calendarWindowsJson || "{}"))
                     log("apart", { main: needCalendar().rangeStartIso, window: cv().rangeStartIso, mainEvents: needCalendar().events.length, windowEvents: cv().events.length, windows: keys,
-                                   mainShown: JSON.parse(backend.calendarJson || "[]").map(e => e.start_utc.slice(0, 10)).filter((x, i, a) => a.indexOf(x) === i).sort(),
+                                   mainShown: JSON.parse(calendarBackend.calendarJson || "[]").map(e => e.start_utc.slice(0, 10)).filter((x, i, a) => a.indexOf(x) === i).sort(),
                                    windowShown: cw.calendarEvents.map(e => e.start_utc.slice(0, 10)).filter((x, i, a) => a.indexOf(x) === i).sort() })
                     cap("calendar-window-prev", cw)
                 }, () => JSON.stringify(cw.calendarEvents) !== snapshot && cv().rangeStartIso !== needCalendar().rangeStartIso],
@@ -19924,7 +19924,7 @@ QtObject {
                 [() => { cv().formLayerForTest.visible = false; const e = cw.calendarEvents.find(x => !x.is_all_day && x.join_url); log("card", e ? { subject: e.subject, shown: cv().cardForTest(e.subject) } : "no meeting this week") }, null],
                 [() => { cap("calendar-window-card", cw); cv().detailsForTest.close() }, null],
                 [() => { log("prefs", { window: cv().prefsLoaded, timeScale: cv().timeScale }); cw.close() }, null],
-                [() => log("closed", { windows: Object.keys(JSON.parse(backend.calendarWindowsJson || "{}")), main: needCalendar().rangeStartIso }), null]
+                [() => log("closed", { windows: Object.keys(JSON.parse(calendarBackend.calendarWindowsJson || "{}")), main: needCalendar().rangeStartIso }), null]
             ]
         }
         function buildPlan() {
@@ -19989,11 +19989,11 @@ QtObject {
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-events-" + mode + "-" + tag + ".png")))
             const ev = eventsView.item
             const log = (tag, extra) => console.warn("EVENTS", mode, tag, ev ? ev.stateForTest() : "no view", extra !== undefined ? JSON.stringify(extra) : "")
-            const range = () => backend.loadCalendar(new Date(Date.now() - 3 * 86400000).toISOString().slice(0, 19) + "Z", new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 19) + "Z")
+            const range = () => calendarBackend.loadCalendar(new Date(Date.now() - 3 * 86400000).toISOString().slice(0, 19) + "Z", new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 19) + "Z")
             if (mode === "calclean") {
                 if (step === 0) range()
                 else if (step === 3) {
-                    const old = (backend.calendarJson ? JSON.parse(backend.calendarJson) : []).filter(c => /^(Canceled: (Recording of )?OST TEST 212|OST TEST 212 notes)/.test(c.subject))
+                    const old = (calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : []).filter(c => /^(Canceled: (Recording of )?OST TEST 212|OST TEST 212 notes)/.test(c.subject))
                     console.warn("EVENTS calclean", old.length, JSON.stringify(old.map(c => c.subject)))
                     queue = old.map(c => c.id)
                 } else if (step === 4 && queue.length) {
@@ -20001,7 +20001,7 @@ QtObject {
                     backend.deleteEvent(queue.shift()); return
                 } else if (step === 6) range()
                 else if (step === 9) {
-                    console.warn("EVENTS calclean left", JSON.stringify((backend.calendarJson ? JSON.parse(backend.calendarJson) : []).filter(c => /OST TEST 212/.test(c.subject)).map(c => c.subject)))
+                    console.warn("EVENTS calclean left", JSON.stringify((calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : []).filter(c => /OST TEST 212/.test(c.subject)).map(c => c.subject)))
                     Qt.quit()
                 }
                 step++; return
@@ -20050,7 +20050,7 @@ QtObject {
             case 12:
                 if (mode === "invite") { if (!ev.current && waited++ < 20) return; waited = 0; log("saved"); ev.publishCurrentForTest() }
                 else if (mode === "uninvite") {
-                    for (const c of (backend.calendarJson ? JSON.parse(backend.calendarJson) : []).filter(c => /^Canceled: (Recording of )?OST TEST 212/.test(c.subject))) { console.warn("EVENTS removing", c.subject); backend.deleteEvent(c.id) }
+                    for (const c of (calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : []).filter(c => /^Canceled: (Recording of )?OST TEST 212/.test(c.subject))) { console.warn("EVENTS removing", c.subject); backend.deleteEvent(c.id) }
                     // --events-unpin: Events off the app bar again (the save
                     // dialog's "Pin the Events app" pinned it).
                     if (Qt.application.arguments.indexOf("--events-unpin") >= 0 && ev.pinned) { ev.setPinned(false); console.warn("EVENTS unpinned") }
@@ -20153,7 +20153,7 @@ QtObject {
         function onEventsReply(id, json) { if (id === "recapsclean") console.warn("RECAPS cleanup", json) }
     },
     Connections {
-        target: backend
+        target: calendarBackend
         enabled: Qt.application.arguments.indexOf("--meetnow-parity-test") >= 0
         function onCalendarActionDone(op, result, error) {
             if (op !== "meetNow") return
@@ -20164,7 +20164,7 @@ QtObject {
         }
     },
     Connections {
-        target: backend
+        target: calendarBackend
         enabled: Qt.application.arguments.indexOf("--meeting-chat-parity-test") >= 0
         function onCalendarActionDone(op, result, error) {
             if (op !== "meetNow") return
@@ -20175,7 +20175,7 @@ QtObject {
         }
     },
     Connections {
-        target: backend
+        target: calendarBackend
         enabled: Qt.application.arguments.indexOf("--meeting-window-test") >= 0
         function onCalendarActionDone(op, result, error) {
             if (op !== "meetNow") return

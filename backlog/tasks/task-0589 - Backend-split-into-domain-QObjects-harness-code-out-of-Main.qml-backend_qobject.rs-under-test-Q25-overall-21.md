@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-08T00:05:00Z'
-updated_date: '2026-12-08T15:08:00Z'
+updated_date: '2026-12-08T15:10:00Z'
 labels:
   - maintainability
   - testing
@@ -30,9 +30,22 @@ Built so far: HarnessTimers.qml holds most harness timers and is compiled only i
 - [x] #3 Main.qml's remaining test-harness blocks and *ForTest helpers move to HarnessTimers.qml (or another harness-only file), so a release build instantiates none of them; startup time measured before and after
 <!-- AC:END -->
 
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Baseline: QML rebuild after a one-property Backend change (testpc2, debug harness, -j 6), startup and idle RAM (docs/perf/benchmarks.md).
+2. AC #3 (PR #309): Main.qml harness blocks and *ForTest helpers into harness-only QML; startup before/after.
+3. AC #1: design note docs/desktop-backend.md; one domain QObject per PR (calendar, settings, files, app host, chat, calling; account stays on Backend as the core), each reached by its own QML id (no per-binding hop), slots in backend_domain.rs for cross-domain calls.
+4. AC #2: each domain PR moves its non-glue logic into backend_<domain>_logic.rs with unit tests; the glue files are listed in COVERAGE_IGNORE with reasons in docs/testing/coverage.md; backend_qobject.rs leaves the list once empty.
+5. Rebuild time: measured after the calendar move (4% less); qmlcachegen is ~60% of the build script and independent of the backend, so a build PR skips it when no QML changed.
+<!-- SECTION:PLAN:END -->
+
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 - AC #3 (PR #309): Main.qml's remaining harness blocks (73 objects), *ForTest helpers and k* aliases moved to HarnessTimers.qml and a new harness-only HarnessTests.qml; main_qml_harness.test.mjs guards it; CI's release check looks for the harness files. Release builds create none of them.
 - Startup (linuxlt, release+harness, ost_bench --suite chats, 5 cold + 5 warm, alternating): cold chat list 1858 → 1844 ms, cold interactive 1908 → 1910 ms, warm chat list 1112 → 1097 ms, warm interactive 1178 → 1163 ms (noise); Main.qml created 170–200 ms sooner (qml_ready cold 1508 → 1310, warm 851 → 680 ms); QML objects at idle 18,251 → 18,171.
+
+- Calendar domain (PR 2/n): CalendarBackend (calendarBackend) with the calendar's 6 properties, 7 invokables and 1 signal; slots for cross-domain calls (backend_domain.rs); calendar logic tested in backend_calendar_logic.rs.
+- Rebuild after a one-property change (testpc2, debug harness, -j 6, median of 3): before (Backend) 396 s whole, 284.5 s build script, 111.3 s rustc; after (CalendarBackend) 380 s, 271.8 s, 104.8 s. qmlcachegen is 169–187 s of the build script (741 runs, sequential).
 <!-- SECTION:NOTES:END -->

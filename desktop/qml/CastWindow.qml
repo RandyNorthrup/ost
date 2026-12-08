@@ -71,7 +71,7 @@ Window {
         step = "rooms"; room = null; meeting = null; content = null; includeSound = false; meetings = []; started = false
         searching = true; searchTimer.restart()
         refresh()
-        backend.calendarAction("castMeetings", "{}")
+        calendarBackend.calendarAction("castMeetings", "{}")
         backend.contentRecentLoad()
         show(); raise(); requestActivate()
     }
@@ -104,11 +104,14 @@ Window {
     Timer { interval: 1000; repeat: true; running: win.visible && win.step === "rooms"; onTriggered: win.refresh() }
     Connections {
         target: backend
+        function onCallContentJsonChanged() { win.loadRecent() }
+    }
+    Connections {
+        target: calendarBackend
         function onCalendarActionDone(op, result, error) {
             if (op !== "castMeetings" || error) return
             try { win.meetings = JSON.parse(result).meetings || [] } catch (e) {}
         }
-        function onCallContentJsonChanged() { win.loadRecent() }
     }
     function loadRecent() {
         try { const c = JSON.parse(backend.callContentJson || "{}"); pptFiles = ((c || {}).recent || {}).ppt || [] } catch (e) {}

@@ -784,23 +784,6 @@ pub mod qobject {
         #[qproperty(bool, read_receipts)]
         /// Calls history as JSON (newest first).
         #[qproperty(QString, calls_json)]
-        /// Calendar events for the shown range, as JSON.
-        #[qproperty(QString, calendar_json)]
-        /// Calendar events of the calendars in windows of their own (the
-        /// app bar's Open in new window on Calendar), by window key:
-        /// {key: [events]}. Each keeps its own range, apart from the main
-        /// window's calendar_json (TASK-0414).
-        #[qproperty(QString, calendar_windows_json)]
-        /// While calendar_action_done is being delivered: the calendar that
-        /// asked for that action (its args' "_from", e.g. a Calendar
-        /// window's key), "" for the main window's calendar (TASK-0414).
-        #[qproperty(QString, calendar_action_from)]
-        /// Scheduled meetings that started (Teams' live meeting join bar):
-        /// [{threadId, callId, subject, joinUrl, start, end}].
-        #[qproperty(QString, live_meetings_json)]
-        /// Who is in each live meeting's call while the Live meetings
-        /// dialog shows them: {threadId: [{id, name}]}.
-        #[qproperty(QString, live_meeting_rosters_json)]
         /// People search results for the new-chat picker, as JSON.
         #[qproperty(QString, people_json)]
         /// The status message's @ people (note_mention_people): {query,
@@ -829,10 +812,6 @@ pub mod qobject {
         /// cancelled, start, end, organizer_id, co_organizer_ids,
         /// meeting_type}, or "" for other chats.
         #[qproperty(QString, chat_meeting_json)]
-        /// Teams' Attendance view: {key, reports: [{callId, startTimeUtc,
-        /// endTimeUtc, attendeeCount}], callId, report: {summary,
-        /// participants}, loading, error}.
-        #[qproperty(QString, attendance_json)]
         /// The meeting's lobby chat thread (Teams' organizers messaging
         /// people in the lobby), once opened; "" otherwise.
         #[qproperty(QString, call_lobby_thread)]
@@ -1581,10 +1560,6 @@ pub mod qobject {
             conversation_url: &QString,
             call_id: &QString,
         );
-        /// Watch the calls of these live meetings ([{threadId, callId}];
-        /// [] stops), as Teams' Live meetings dialog does, for their people.
-        #[qinvokable]
-        fn watch_live_meetings(self: Pin<&mut Backend>, meetings_json: &QString);
 
         /// Join the Teams meeting with this join link; `title` is shown in
         /// the call window.
@@ -1682,17 +1657,6 @@ pub mod qobject {
         /// attendance list).
         #[qinvokable]
         fn download_attendance_list(self: Pin<&mut Backend>);
-        /// Teams' Attendance view: the meeting's reports (history) and one
-        /// report into attendance_json (`call_id` empty: the newest).
-        /// `message` is a channel meeting's post id, else empty.
-        #[qinvokable]
-        fn load_attendance(
-            self: Pin<&mut Backend>,
-            thread: &QString,
-            organizer: &QString,
-            message: &QString,
-            call_id: &QString,
-        );
         /// Teams' lobby chat: get (or create) the meeting's lobby chat
         /// thread into call_lobby_thread.
         #[qinvokable]
@@ -1946,15 +1910,6 @@ pub mod qobject {
             name: &QString,
             value: &QString,
         );
-        /// Teams' Download in the Attendance view: save the report file
-        /// (the service's name) to Downloads.
-        #[qinvokable]
-        fn download_attendance_report(
-            self: Pin<&mut Backend>,
-            thread: &QString,
-            organizer: &QString,
-            call_id: &QString,
-        );
         /// Teams' Record and transcribe: "startTranscription",
         /// "stopTranscription", "startRecording" (recording only when the
         /// transcript runs) or "stopRecording", in `language` ("en-us"),
@@ -2084,25 +2039,6 @@ pub mod qobject {
         /// Send a meeting reaction: like, heart, applause, laugh, surprised.
         #[qinvokable]
         fn send_reaction(self: Pin<&mut Backend>, name: &QString);
-
-        /// Load calendar events between two UTC instants (ISO 8601).
-        #[qinvokable]
-        fn load_calendar(self: Pin<&mut Backend>, start_utc: &QString, end_utc: &QString);
-
-        /// Load a calendar window's events between two UTC instants into
-        /// calendar_windows_json under `key`; it stays the window's range
-        /// (refreshed after scheduling) until close_calendar_window.
-        #[qinvokable]
-        fn load_calendar_window(
-            self: Pin<&mut Backend>,
-            key: &QString,
-            start_utc: &QString,
-            end_utc: &QString,
-        );
-
-        /// A calendar window closed: its range and events go.
-        #[qinvokable]
-        fn close_calendar_window(self: Pin<&mut Backend>, key: &QString);
 
         /// The window gained focus: mark the open chat read.
         #[qinvokable]
@@ -2809,15 +2745,6 @@ pub mod qobject {
         /// A suggested_invoke finished (its message; an error or "").
         #[qsignal]
         fn suggested_invoke_done(self: Pin<&mut Backend>, message_id: QString, error: QString);
-
-        /// A calendar_action finished: its op, its result (JSON) and an error.
-        #[qsignal]
-        fn calendar_action_done(
-            self: Pin<&mut Backend>,
-            op: QString,
-            result: QString,
-            error: QString,
-        );
 
         /// Open the pre-join for a meeting (a meeting-start notification's Join).
         #[qsignal]
@@ -3911,14 +3838,6 @@ pub mod qobject {
         #[qinvokable]
         fn delete_event(self: Pin<&mut Backend>, id: &QString);
 
-        /// The calendar's actions, as Teams' calendar does them (src/api/calendar.rs):
-        /// "detail" {id}, "respond" {id, response, send, note}, "schedule"
-        /// {form}, "update" {id, form}, "cancel" {event, teamId, note, scope},
-        /// "availability" {people: [[mail, name]], start, end}. The answer
-        /// comes back in calendar_action_done.
-        #[qinvokable]
-        fn calendar_action(self: Pin<&mut Backend>, op: &QString, args_json: &QString);
-
         /// Create a calendar event (UTC times); optionally a Teams meeting.
         /// Attendees: comma- or semicolon-separated e-mail addresses.
         #[qinvokable]
@@ -4311,6 +4230,55 @@ pub mod qobject {
     }
 
     impl cxx_qt::Threading for Backend {}
+    impl cxx_qt::Constructor<()> for Backend {}
+}
+
+// The Backend's domain QObjects (docs/desktop-backend.md): each is a QML
+// object of its own (Main.qml), registered in its slot when made.
+#[path = "backend_calendar.rs"]
+mod calendar;
+#[path = "backend_calendar_logic.rs"]
+mod calendar_logic;
+#[path = "backend_domain.rs"]
+pub(crate) mod domain;
+use calendar::CALENDAR;
+
+domain::domain_slot!(BACKEND, qobject::Backend);
+
+impl cxx_qt::Constructor<()> for qobject::Backend {
+    type BaseArguments = ();
+    type InitializeArguments = ();
+    type NewArguments = ();
+
+    fn route_arguments(_: ()) -> ((), (), ()) {
+        ((), (), ())
+    }
+
+    fn new(_: ()) -> BackendRust {
+        BackendRust::default()
+    }
+
+    fn initialize(self: Pin<&mut Self>, _: ()) {
+        BACKEND.register(self);
+    }
+}
+
+impl Drop for BackendRust {
+    fn drop(&mut self) {
+        BACKEND.unregister();
+    }
+}
+
+/// Run `f` on the core Backend from a domain's code (Qt thread); None
+/// before it's made or after it's gone.
+pub(crate) fn with_core<R>(f: impl FnOnce(Pin<&mut qobject::Backend>) -> R) -> Option<R> {
+    BACKEND.with(f)
+}
+
+/// The status line (the core Backend's status_text), from a domain's code
+/// on the Qt thread.
+pub(crate) fn set_status(text: &str) {
+    with_core(|b| b.set_status_text(QString::from(text)));
 }
 
 /// A download waiting for "Always ask where to save downloaded file".
@@ -4754,11 +4722,6 @@ pub struct BackendRust {
     theme_mode: QString,
     read_receipts: bool,
     calls_json: QString,
-    calendar_json: QString,
-    calendar_windows_json: QString,
-    calendar_action_from: QString,
-    live_meetings_json: QString,
-    live_meeting_rosters_json: QString,
     people_json: QString,
     note_people_json: QString,
     note_people_generation: u64,
@@ -4773,7 +4736,6 @@ pub struct BackendRust {
     chat_members_json: QString,
     call_chat_members_json: QString,
     chat_meeting_json: QString,
-    attendance_json: QString,
     call_lobby_thread: QString,
     call_breakout_json: QString,
     call_breakout_rooms_json: QString,
@@ -4855,11 +4817,6 @@ pub struct BackendRust {
     /// and those downloading.
     thumbnails: HashMap<String, Option<String>>,
     thumbnail_fetching: HashSet<String>,
-    /// The calendar range last shown (UTC start, end), for refreshing.
-    calendar_range: Option<(String, String)>,
-    /// The calendar windows' ranges by window key, and their events.
-    calendar_window_ranges: HashMap<String, (String, String)>,
-    calendar_window_events: HashMap<String, serde_json::Value>,
     /// Unsent drafts by chat id.
     drafts: Option<HashMap<String, Draft>>,
     /// Call waiting: the held call's content sharing, for when the window
@@ -13429,10 +13386,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
         }
         if changed {
             let out = meeting_rosters_json(&map);
-            let _ = qt.queue(move |mut this| {
-                this.as_mut()
-                    .set_live_meeting_rosters_json(QString::from(out.as_str()))
-            });
+            CALENDAR.queue(move |c| c.set_live_meeting_rosters_json(QString::from(out.as_str())));
         }
         if map.values().any(|s| s.owns(json)) {
             return;

@@ -69,7 +69,7 @@ impl qobject::Backend {
         let (thread, message) = match outgoing::MeetingLink::parse(&url) {
             Some(link) if !link.thread_id.is_empty() => (link.thread_id, link.message_id),
             _ => {
-                let events = serde_json::from_str(&self.rust().calendar_json.to_string())
+                let events = serde_json::from_str(&calendar::events_json())
                     .unwrap_or(serde_json::Value::Null);
                 match api::active_calls::chat_of_link(&events, &url) {
                     Some(chat) => (chat, "0".to_string()),

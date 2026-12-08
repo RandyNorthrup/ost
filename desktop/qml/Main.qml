@@ -206,7 +206,7 @@ Window {
             if (inCall) backend.startShare("window")
             else {
                 window.presentAfterJoin = true
-                backend.calendarAction("meetNow", JSON.stringify({ subject: "Meeting with " + backend.userName, start: true }))
+                calendarBackend.calendarAction("meetNow", JSON.stringify({ subject: "Meeting with " + backend.userName, start: true }))
             }
         }
     }
@@ -900,6 +900,10 @@ Window {
         readonly property var byId: { const m = ({}); for (const c of list) m[c.id] = c; return m }
     }
 
+    // The Backend's domain objects (docs/desktop-backend.md), each reached
+    // by its id as `backend` is.
+    CalendarBackend { id: calendarBackend }
+
     Backend {
         id: backend
         // --assume-focused: captures run offscreen, where nothing has focus.
@@ -953,7 +957,7 @@ Window {
             const key = u => { try { const m = /\/meetup-join\/([^/?#]+)\/([^/?#]+)/.exec(u); return m ? decodeURIComponent(m[1]) + "/" + m[2] : "" } catch (e) { return "" } }
             const want = key(l.url)
             const thread = want.split("/")[0]
-            const ev = (backend.calendarJson ? JSON.parse(backend.calendarJson) : []).find(e => e.join_url && want && key(e.join_url) === want)
+            const ev = (calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : []).find(e => e.join_url && want && key(e.join_url) === want)
             needPreJoin().openFor(l.url, ev ? ev.subject : (nameOf(thread) || qsTr("Microsoft Teams meeting")), ev ? ev.start_utc : "", ev ? ev.end_utc : "")
             needPreJoin().titleFromDetails = !ev
             return true
@@ -1055,9 +1059,9 @@ Window {
     /// Join with an ID dialog isn't open to tell it).
     property bool linkJoinById: false
     Connections {
-        target: backend
+        target: calendarBackend
         function onCalendarActionDone(op, result, error) {
-            if (op !== "joinById" || !window.linkJoinById || backend.calendarActionFrom) return
+            if (op !== "joinById" || !window.linkJoinById || calendarBackend.calendarActionFrom) return
             window.linkJoinById = false
             if (error) window.showToast({ text: error, intent: "error", duration: 8000 })
             // Its pre-join (opened by the calendar's handler) takes the
@@ -1967,7 +1971,7 @@ Window {
         }
         onShowContactCard: mri => needProfileCard().show(mri)
         onJoinMeeting: (url, subject) => {
-            const ev = (backend.calendarJson ? JSON.parse(backend.calendarJson) : []).find(e => e.join_url === url)
+            const ev = (calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : []).find(e => e.join_url === url)
             needPreJoin().openFor(url, subject, ev ? ev.start_utc : "", ev ? ev.end_utc : "")
         }
         onOpenMeetingRecap: (thread, subject, uid, start, end) => conversation.openRecapRef({ thread_id: thread, subject: subject, ical_uid: uid, start_ms: new Date(start).getTime() || 0, end_ms: new Date(end).getTime() || 0 }, "")
@@ -2065,18 +2069,10 @@ Window {
         needCallWindow().castJoin = true
         window.muteOnJoin = true; window.noAudioOnJoin = true; window.cameraOnJoin = false
         if (spec.meeting && spec.meeting.joinUrl) backend.joinMeeting(spec.meeting.joinUrl, spec.room.name)
-        else backend.calendarAction("castMeetNow", JSON.stringify({ subject: spec.room.name }))
+        else calendarBackend.calendarAction("castMeetNow", JSON.stringify({ subject: spec.room.name }))
     }
     Connections {
         target: backend
-        function onCalendarActionDone(op, result, error) {
-            if (op !== "castMeetNow" || !window.castPending) return
-            let r = {}
-            try { r = JSON.parse(result) } catch (e) {}
-            if (error || !r.joinUrl) { console.warn("CAST meet now failed", error); window.castPending = null; return }
-            console.warn("CAST meet now made")
-            backend.joinMeeting(r.joinUrl, window.castPending.room.name)
-        }
         function onCallStateChanged() {
             const c = window.castPending
             if (!c) return
@@ -2085,6 +2081,17 @@ Window {
             window.castPending = null
             castShareTimer.cast = c
             castShareTimer.restart()
+        }
+    }
+    Connections {
+        target: calendarBackend
+        function onCalendarActionDone(op, result, error) {
+            if (op !== "castMeetNow" || !window.castPending) return
+            let r = {}
+            try { r = JSON.parse(result) } catch (e) {}
+            if (error || !r.joinUrl) { console.warn("CAST meet now failed", error); window.castPending = null; return }
+            console.warn("CAST meet now made")
+            backend.joinMeeting(r.joinUrl, window.castPending.room.name)
         }
     }
     // Once in (a second for the call's media to settle): the content, then
@@ -2249,8 +2256,8 @@ Window {
     // one meeting, "View meetings" (the "Live meetings" dialog) for several.
     property var liveMeetingsDismissed: []
     property date liveNow: new Date()
-    Timer { interval: 30000; running: backend.liveMeetingsJson.length > 2; repeat: true; onTriggered: window.liveNow = new Date() }
-    readonly property var liveMeetings: (backend.liveMeetingsJson ? JSON.parse(backend.liveMeetingsJson) : []).filter(m =>
+    Timer { interval: 30000; running: calendarBackend.liveMeetingsJson.length > 2; repeat: true; onTriggered: window.liveNow = new Date() }
+    readonly property var liveMeetings: (calendarBackend.liveMeetingsJson ? JSON.parse(calendarBackend.liveMeetingsJson) : []).filter(m =>
         window.liveMeetingsDismissed.indexOf(m.callId) < 0
         && !(backend.callState !== "" && backend.callThreadId === m.threadId)
         && (!m.end || window.liveNow < new Date(new Date(m.end).getTime() + 5 * 60000)))
@@ -2930,12 +2937,12 @@ Window {
     function needCalls() { return callsHolder.get() }
 
     Connections {
-        target: backend
+        target: calendarBackend
         function onCalendarActionDone(op, result, error) {
             // An agent's meeting: the agent hears it was scheduled (Teams'
             // executeBotStatement {eventId, meetingStatus}).
             // (Which calendar asked: a Calendar window names itself.)
-            const from = backend.calendarActionFrom
+            const from = calendarBackend.calendarActionFrom
             if (op === "schedule" && window.agentMeetingPending && !from) {
                 const p = window.agentMeetingPending
                 window.agentMeetingPending = null
@@ -3029,7 +3036,7 @@ Window {
                 id: meetViewSelf
                 myName: backend.userName
                 meetingChats: chatList.chats.filter(c => c.meeting && c.isCreator).map(c => c.id)
-                onCalendarAction: (op, args) => backend.calendarAction(op, args)
+                onCalendarAction: (op, args) => calendarBackend.calendarAction(op, args)
                 onJoinLink: (url, title) => {
                     const m = /\/meet\/(\d+)(?:\?(?:.*&)?p=([^&#]*))?/.exec(url)
                     if (m) { window.linkJoinById = true; needCalendar().joinWithId(m[1], m[2] ? decodeURIComponent(m[2]) : "") }
@@ -3087,22 +3094,22 @@ Window {
                 // the meeting apps first); the tab goes on the meeting's post.
                 onAddMeetingTab: (home, teamId) => window.openMeetingTabPicker(home, calendarSelf)
                 onUpdateMeetingTab: (t, home, team) => { tabConfig.meetingCalendar = calendarSelf; tabConfig.meetingTeamThread = team; tabConfig.startUpdate(t, home, "", false) }
-                events: backend.calendarJson ? JSON.parse(backend.calendarJson) : []
+                events: calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : []
                 teams: backend.teamsJson ? JSON.parse(backend.teamsJson) : []
                 people: backend.peopleJson ? JSON.parse(backend.peopleJson) : []
                 me: ({ name: backend.userName, mail: backend.userMail, mri: backend.userMri })
-                onCalendarAction: (op, args) => backend.calendarAction(op, args)
+                onCalendarAction: (op, args) => calendarBackend.calendarAction(op, args)
                 onSearchPeople: q => backend.searchPeople(q)
                 // Join with an ID: Teams' meeting link for the ID and passcode.
-                onJoinWithId: (id, pass) => backend.calendarAction("joinById", JSON.stringify({ meetingId: id, passcode: pass }))
-                onRangeChanged: (s, e) => backend.loadCalendar(s, e)
+                onJoinWithId: (id, pass) => calendarBackend.calendarAction("joinById", JSON.stringify({ meetingId: id, passcode: pass }))
+                onRangeChanged: (s, e) => calendarBackend.loadCalendar(s, e)
                 onCreateEvent: (subject, s, e, who, teams) => backend.createEvent(subject, s, e, who, teams)
                 onDeleteEvent: id => backend.deleteEvent(id)
                 onUpdateEvent: (id, subject, s, e) => backend.updateEvent(id, subject, s, e)
                 // Chat: the meeting's chat thread (from its join link).
-                onOpenMeetingChat: (url, subject) => window.calendarMeetingChat(url, subject, backend.calendarJson ? JSON.parse(backend.calendarJson) : [])
+                onOpenMeetingChat: (url, subject) => window.calendarMeetingChat(url, subject, calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : [])
                 // Join: Teams' pre-join window first, then the meeting.
-                onJoinMeeting: (url, subject) => window.calendarJoin(url, subject, backend.calendarJson ? JSON.parse(backend.calendarJson) : [])
+                onJoinMeeting: (url, subject) => window.calendarJoin(url, subject, calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : [])
                 onStartMeetNow: (url, subject) => needPreJoin().openMeetNowLink(url, subject)
             }
         }
@@ -4355,7 +4362,7 @@ Window {
         const s = new Date(c.start), end = new Date(s.getTime() + (c.duration || 30) * 60000)
         const iso = d => { const z = -d.getTimezoneOffset(), p = n => (n < 10 ? "0" : "") + n; return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "T" + p(d.getHours()) + ":" + p(d.getMinutes()) + ":00" + (z >= 0 ? "+" : "-") + p(Math.floor(Math.abs(z) / 60)) + ":" + p(Math.abs(z) % 60) }
         window.agentMeetingPending = { m: m, e: e }
-        backend.calendarAction("schedule", JSON.stringify({ form: { subject: c.subject || "", start: iso(s), end: iso(end), allDay: false, attendees: [], location: c.location || "", bodyHtml: c.body ? "<p>" + theme.esc(c.body) + "</p>" : "", online: true, channel: channel, showAs: "Busy", editingId: "", sendPersonalInvites: false, timeZone: "", templateId: "", guests: [] } }))
+        calendarBackend.calendarAction("schedule", JSON.stringify({ form: { subject: c.subject || "", start: iso(s), end: iso(end), allDay: false, attendees: [], location: c.location || "", bodyHtml: c.body ? "<p>" + theme.esc(c.body) + "</p>" : "", online: true, channel: channel, showAs: "Busy", editingId: "", sendPersonalInvites: false, timeZone: "", templateId: "", guests: [] } }))
     }
     /// The post an Activity item opens, or null (a chat's item, or a
     /// channel OST doesn't list: the conversation opens instead).
@@ -5125,7 +5132,7 @@ Window {
         visible: backend.roomMode && backend.signedIn
         roomName: backend.roomName
         qr: backend.roomQr
-        events: { try { return JSON.parse(backend.calendarJson || "[]") } catch (e) { return [] } }
+        events: { try { return JSON.parse(calendarBackend.calendarJson || "[]") } catch (e) { return [] } }
         ringing: backend.callState === "ringing"
         caller: backend.callPeer
         meeting: backend.callMeeting
@@ -5133,6 +5140,6 @@ Window {
         onDecline: backend.declineCall()
         // Teams Rooms joins a meeting from its calendar at once (no pre-join).
         onJoin: (url, title) => backend.joinMeeting(url, title)
-        onRefreshCalendar: (s, e) => { if (backend.roomMode) backend.loadCalendar(s, e) }
+        onRefreshCalendar: (s, e) => { if (backend.roomMode) calendarBackend.loadCalendar(s, e) }
     }
 }
