@@ -5395,7 +5395,7 @@ impl qobject::CallBackend {
             .find(|p| p.role.eq_ignore_ascii_case("organizer"))
             .map(|p| p.name.clone())
             .filter(|n| !n.is_empty())
-            .unwrap_or_else(|| core_user_name());
+            .unwrap_or_else(core_user_name);
         let language = language.to_string();
         let qt = self.qt_thread();
         runtime().spawn(async move {
@@ -5721,7 +5721,7 @@ impl qobject::CallBackend {
             .find(|p| p.role.eq_ignore_ascii_case("organizer"))
             .map(|p| p.name.clone())
             .filter(|n| !n.is_empty())
-            .unwrap_or_else(|| core_user_name());
+            .unwrap_or_else(core_user_name);
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = if !on {
