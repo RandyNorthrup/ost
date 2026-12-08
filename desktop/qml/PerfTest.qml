@@ -158,6 +158,7 @@ Item {
 
     // ---- Helpers ----
     readonly property var be: refs ? refs.kBackend : null
+    readonly property var cal: refs ? refs.kCalendarBackend : null
     function messages() { try { return JSON.parse(be.messagesJson || "[]") } catch (e) { return [] } }
     function chats() { return refs.kChatList.chats }
     function findChat(n) {
@@ -610,10 +611,10 @@ Item {
 
     function step_calendar(done) {
         // The week's events, loaded now or (preloaded) already there.
-        const preloaded = (be.calendarJson || "").length > 2
+        const preloaded = (cal.calendarJson || "").length > 2
         const start = Date.now()
         refs.kRail.pickNow("calendar")
-        timed(start, () => refs.kCalendar.visible && (be.calendarJson || "").length > 2, 30000, (ms, ok) => {
+        timed(start, () => refs.kCalendar.visible && (cal.calendarJson || "").length > 2, 30000, (ms, ok) => {
             log("calendar_week", ok ? ms : "timeout", "preloaded", preloaded ? 1 : 0)
             refs.kRail.pickNow("chat")
             done()
@@ -730,12 +731,12 @@ Item {
         const subject = arg("--perf-meeting-subject", "OST perf meeting")
         const find = () => {
             let evs = []
-            try { evs = JSON.parse(be.calendarJson || "[]") } catch (e) {}
+            try { evs = JSON.parse(cal.calendarJson || "[]") } catch (e) {}
             return evs.find(e => e.subject === subject && e.join_url) || null
         }
         const finish = ev => { log("meeting_url", ev ? ev.join_url : "none"); later(2000, () => { refs.kRail.pickNow("chat"); done() }) }
         refs.kRail.pickNow("calendar")
-        waitFor(() => (be.calendarJson || "").length > 2, 30000, () => {
+        waitFor(() => (cal.calendarJson || "").length > 2, 30000, () => {
             if (find()) { finish(find()); return }
             const start = new Date(Date.now() + 5 * 60000)
             be.createEvent(subject, start.toISOString(), new Date(start.getTime() + 3600000).toISOString(), "", true)
@@ -749,9 +750,9 @@ Item {
     function step_unmeeting(done) {
         const subject = arg("--perf-meeting-subject", "OST perf meeting")
         refs.kRail.pickNow("calendar")
-        waitFor(() => (be.calendarJson || "").length > 2, 30000, () => {
+        waitFor(() => (cal.calendarJson || "").length > 2, 30000, () => {
             let evs = []
-            try { evs = JSON.parse(be.calendarJson) } catch (e) {}
+            try { evs = JSON.parse(cal.calendarJson) } catch (e) {}
             const mine = evs.filter(e => e.subject === subject)
             for (const e of mine) be.deleteEvent(e.id)
             log("unmeeting_deleted", mine.length)

@@ -1756,78 +1756,6 @@ impl qobject::Backend {
         });
     }
 
-    pub fn watch_live_meetings(self: Pin<&mut Self>, meetings_json: &QString) {
-        let wanted: Vec<(String, String)> =
-            serde_json::from_str::<Vec<serde_json::Value>>(&meetings_json.to_string())
-                .unwrap_or_default()
-                .iter()
-                .filter_map(|m| {
-                    Some((
-                        m["threadId"].as_str()?.to_string(),
-                        m["callId"].as_str().unwrap_or_default().to_string(),
-                    ))
-                })
-                .collect();
-        let qt = self.qt_thread();
-        runtime().spawn(async move {
-            let mut map = watched_meetings().lock().await;
-            // Leave the calls no longer shown.
-            let gone: Vec<String> = map
-                .keys()
-                .filter(|t| !wanted.iter().any(|(w, _)| w == *t))
-                .cloned()
-                .collect();
-            for t in gone {
-                if let Some(sub) = map.remove(&t) {
-                    sub.leave().await;
-                }
-            }
-            if let Ok(client) = TeamsClient::new().await {
-                for (thread, call_id) in &wanted {
-                    if map.contains_key(thread) {
-                        continue;
-                    }
-                    // The call's conversation, from the meeting chat's
-                    // liveness entry (as the chat header's live roster).
-                    let live = match api::thread_live_call(&client, thread).await {
-                        Ok(Some(l)) => l,
-                        Ok(None) => continue,
-                        Err(e) => {
-                            tracing::warn!("live meeting call: {}", short_error(&e));
-                            continue;
-                        }
-                    };
-                    let id = if live.call_id.is_empty() {
-                        call_id.clone()
-                    } else {
-                        live.call_id.clone()
-                    };
-                    match teams_cli::calling::live_roster::LiveRoster::subscribe_tagged(
-                        thread,
-                        &live.conversation_url,
-                        &id,
-                    )
-                    .await
-                    {
-                        Ok(sub) => {
-                            tracing::info!(
-                                people = sub.roster.len(),
-                                "watching a live meeting's call"
-                            );
-                            map.insert(thread.clone(), sub);
-                        }
-                        Err(e) => tracing::warn!("live meeting roster: {}", short_error(&e)),
-                    }
-                }
-            }
-            let out = meeting_rosters_json(&map);
-            let _ = qt.queue(move |mut this| {
-                this.as_mut()
-                    .set_live_meeting_rosters_json(QString::from(out.as_str()))
-            });
-        });
-    }
-
     pub fn join_group_call(self: Pin<&mut Self>) {
         let chat_id = self.rust().current_chat_id.to_string();
         let title = self.rust().current_chat_name.clone();
@@ -6151,19 +6079,18 @@ impl qobject::Backend {
         }
         // A link OST can't join (not a meetup-join link): the meeting's
         // invitation in your calendar says whether it has dial-in.
-        let event_id =
-            serde_json::from_str::<serde_json::Value>(&self.rust().calendar_json.to_string())
-                .ok()
-                .and_then(|v| {
-                    v.as_array()?
-                        .iter()
-                        .find(|e| {
-                            e["join_url"]
-                                .as_str()
-                                .is_some_and(|u| !u.is_empty() && u == url)
-                        })
-                        .and_then(|e| e["id"].as_str().map(str::to_string))
-                });
+        let event_id = serde_json::from_str::<serde_json::Value>(&calendar::events_json())
+            .ok()
+            .and_then(|v| {
+                v.as_array()?
+                    .iter()
+                    .find(|e| {
+                        e["join_url"]
+                            .as_str()
+                            .is_some_and(|u| !u.is_empty() && u == url)
+                    })
+                    .and_then(|e| e["id"].as_str().map(str::to_string))
+            });
         tracing::info!(
             found = event_id.is_some(),
             "pre-join phone audio: the meeting's calendar event"
@@ -6451,129 +6378,6 @@ impl qobject::Backend {
                 }
             };
         self.as_mut().set_status_text(QString::from(msg.as_str()));
-    }
-
-    pub fn load_attendance(
-        mut self: Pin<&mut Self>,
-        thread: &QString,
-        organizer: &QString,
-        message: &QString,
-        call_id: &QString,
-    ) {
-        let (thread, organizer, message, call) = (
-            thread.to_string(),
-            organizer.to_string(),
-            message.to_string(),
-            call_id.to_string(),
-        );
-        let key = format!("{thread}|{message}");
-        // Keep the history while another report loads.
-        let mut state: serde_json::Value =
-            serde_json::from_str(&self.rust().attendance_json.to_string()).unwrap_or(json!({}));
-        if state["key"] != json!(key) {
-            state = json!({ "key": key, "reports": [] });
-        }
-        state["loading"] = json!(true);
-        state["error"] = json!("");
-        state["callId"] = json!(call);
-        self.as_mut()
-            .set_attendance_json(QString::from(state.to_string().as_str()));
-        let qt = self.qt_thread();
-        runtime().spawn(async move {
-            let message = (!message.is_empty()).then_some(message);
-            let result = async {
-                let client = TeamsClient::new().await?;
-                let reports =
-                    api::attendance::history(&client, &thread, &organizer, message.as_deref())
-                        .await?;
-                // A chat's call-ended message names the call by its
-                // ngcCallId; the reports go by their own callId.
-                let call = if call.is_empty() {
-                    reports
-                        .first()
-                        .and_then(|r| r["callId"].as_str())
-                        .unwrap_or_default()
-                        .to_string()
-                } else {
-                    reports
-                        .iter()
-                        .find(|r| {
-                            r["callId"].as_str() == Some(&call)
-                                || r["ngcCallId"].as_str() == Some(&call)
-                        })
-                        .and_then(|r| r["callId"].as_str())
-                        .map(str::to_string)
-                        .unwrap_or(call)
-                };
-                let report = if call.is_empty() {
-                    serde_json::Value::Null
-                } else {
-                    api::attendance::report(&client, &thread, &call, &organizer, message.as_deref())
-                        .await?
-                };
-                anyhow::Ok((reports, call, report))
-            }
-            .await;
-            let _ = qt.queue(move |mut this| {
-                let mut state: serde_json::Value =
-                    serde_json::from_str(&this.rust().attendance_json.to_string())
-                        .unwrap_or(json!({}));
-                if state["key"] != json!(key) {
-                    return;
-                }
-                state["loading"] = json!(false);
-                match result {
-                    Ok((reports, call, report)) => {
-                        state["reports"] = json!(reports);
-                        state["callId"] = json!(call);
-                        state["report"] = report;
-                    }
-                    Err(e) => {
-                        tracing::warn!("attendance: {}", short_error(&e));
-                        state["error"] = json!(short_error(&e));
-                    }
-                }
-                this.as_mut()
-                    .set_attendance_json(QString::from(state.to_string().as_str()));
-            });
-        });
-    }
-
-    pub fn download_attendance_report(
-        self: Pin<&mut Self>,
-        thread: &QString,
-        organizer: &QString,
-        call_id: &QString,
-    ) {
-        let Some(dir) = download_dir() else { return };
-        let (thread, organizer, call) = (
-            thread.to_string(),
-            organizer.to_string(),
-            call_id.to_string(),
-        );
-        let qt = self.qt_thread();
-        runtime().spawn(async move {
-            let result = async {
-                let client = TeamsClient::new().await?;
-                let (name, bytes) =
-                    api::attendance::file(&client, &thread, &call, &organizer).await?;
-                let name = name.unwrap_or_else(|| "Attendance report.csv".to_string());
-                api::files::save_unique(&dir, &name, &bytes)
-            }
-            .await;
-            let msg = match result {
-                Ok(path) => {
-                    tracing::info!(path = %path.display(), "attendance report saved");
-                    file_downloaded(true)
-                }
-                Err(e) => {
-                    tracing::warn!("attendance report: {}", short_error(&e));
-                    teams_cli::i18n::tr_id("The file didn't download.", "calling:k7tmqi8qv")
-                }
-            };
-            let _ = qt
-                .queue(move |mut this| this.as_mut().set_status_text(QString::from(msg.as_str())));
-        });
     }
 
     pub fn end_meeting(mut self: Pin<&mut Self>) {
@@ -8934,7 +8738,7 @@ impl qobject::Backend {
         let mut looked_up: Option<Option<serde_json::Value>> = None;
         if start.scheduled {
             let calendar: Vec<serde_json::Value> =
-                serde_json::from_str(&self.rust().calendar_json.to_string()).unwrap_or_default();
+                serde_json::from_str(&calendar::events_json()).unwrap_or_default();
             if !calendar.iter().any(in_calendar) {
                 let known = LOOKED_UP
                     .get_or_init(Default::default)
@@ -8974,7 +8778,7 @@ impl qobject::Backend {
                             let _ = qt2.queue(move |mut this| {
                                 // The calendar shown hasn't got it yet: reload it.
                                 if found {
-                                    this.as_mut().refresh_calendar();
+                                    calendar::refresh();
                                 }
                                 this.as_mut().notify_meeting_start(start, qt3)
                             });
@@ -9011,7 +8815,7 @@ impl qobject::Backend {
             // (by its thread), from 15 minutes before its start to 5 after
             // its end, and you didn't decline it.
             let calendar: Vec<serde_json::Value> =
-                serde_json::from_str(&self.rust().calendar_json.to_string()).unwrap_or_default();
+                serde_json::from_str(&calendar::events_json()).unwrap_or_default();
             let now = jiff::Timestamp::now();
             let fetched = looked_up.clone().flatten();
             // Not found by the lookup (null): not in your calendar.
@@ -9044,8 +8848,7 @@ impl qobject::Backend {
             // The live meeting join bar (Show meeting join bar).
             if prefs.join_bar && !in_it && !mine {
                 let mut live: Vec<serde_json::Value> =
-                    serde_json::from_str(&self.rust().live_meetings_json.to_string())
-                        .unwrap_or_default();
+                    serde_json::from_str(&calendar::live_meetings_json()).unwrap_or_default();
                 live.retain(|m| m["threadId"].as_str() != Some(start.thread_id.as_str()));
                 live.push(serde_json::json!({
                     "threadId": start.thread_id, "callId": start.call_id,
@@ -9064,9 +8867,8 @@ impl qobject::Backend {
                     "startedAt": teams_cli::clock::rfc3339(now),
                     "initiator": start.initiator, "initiatorName": start.initiator_name,
                 }));
-                self.as_mut().set_live_meetings_json(QString::from(
-                    serde_json::Value::Array(live).to_string().as_str(),
-                ));
+                let live = serde_json::Value::Array(live).to_string();
+                CALENDAR.with(|c| c.set_live_meetings_json(QString::from(live.as_str())));
             }
         }
         let muted = chat_muted(&self.rust().chats, &start.thread_id);
@@ -9331,127 +9133,6 @@ impl qobject::Backend {
                     this.as_mut().refresh_typing();
                 }
             });
-        });
-    }
-
-    /// Reload the calendar range last shown (after scheduling something),
-    /// and each calendar window's.
-    pub(super) fn refresh_calendar(mut self: Pin<&mut Self>) {
-        if let Some((a, b)) = self.rust().calendar_range.clone() {
-            self.as_mut()
-                .load_calendar(&QString::from(a.as_str()), &QString::from(b.as_str()));
-        }
-        let windows: Vec<(String, (String, String))> = self
-            .rust()
-            .calendar_window_ranges
-            .iter()
-            .map(|(k, r)| (k.clone(), r.clone()))
-            .collect();
-        for (key, (a, b)) in windows {
-            self.as_mut().load_calendar_window(
-                &QString::from(key.as_str()),
-                &QString::from(a.as_str()),
-                &QString::from(b.as_str()),
-            );
-        }
-    }
-
-    pub fn load_calendar_window(
-        mut self: Pin<&mut Self>,
-        key: &QString,
-        start_utc: &QString,
-        end_utc: &QString,
-    ) {
-        let (key, start, end) = (key.to_string(), start_utc.to_string(), end_utc.to_string());
-        if key.is_empty() {
-            return;
-        }
-        let range = (start.clone(), end.clone());
-        self.as_mut()
-            .rust_mut()
-            .calendar_window_ranges
-            .insert(key.clone(), range.clone());
-        let qt = self.qt_thread();
-        runtime().spawn(async move {
-            let result = async {
-                let client = TeamsClient::new().await?;
-                api::calendar::calendar_view(&client, &start, &end).await
-            }
-            .await;
-            match result {
-                Ok(events) => {
-                    tracing::info!(events = events.len(), %start, %end, "calendar window loaded");
-                    let events = serde_json::to_value(&events).unwrap_or_default();
-                    let _ = qt.queue(move |mut this| {
-                        // A range shown since in that window wins, and a
-                        // closed window takes nothing.
-                        if this.rust().calendar_window_ranges.get(&key) != Some(&range) {
-                            return;
-                        }
-                        this.as_mut()
-                            .rust_mut()
-                            .calendar_window_events
-                            .insert(key, events);
-                        this.as_mut().publish_calendar_windows();
-                    });
-                }
-                Err(e) => tracing::warn!("calendar window failed: {}", short_error(&e)),
-            }
-        });
-    }
-
-    pub fn close_calendar_window(mut self: Pin<&mut Self>, key: &QString) {
-        let key = key.to_string();
-        self.as_mut().rust_mut().calendar_window_ranges.remove(&key);
-        if self
-            .as_mut()
-            .rust_mut()
-            .calendar_window_events
-            .remove(&key)
-            .is_some()
-        {
-            self.as_mut().publish_calendar_windows();
-        }
-    }
-
-    pub(super) fn publish_calendar_windows(mut self: Pin<&mut Self>) {
-        let all: serde_json::Map<String, serde_json::Value> = self
-            .rust()
-            .calendar_window_events
-            .iter()
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect();
-        let text = serde_json::Value::Object(all).to_string();
-        self.as_mut()
-            .set_calendar_windows_json(QString::from(text.as_str()));
-    }
-
-    pub fn load_calendar(mut self: Pin<&mut Self>, start_utc: &QString, end_utc: &QString) {
-        let (start, end) = (start_utc.to_string(), end_utc.to_string());
-        self.as_mut().rust_mut().calendar_range = Some((start.clone(), end.clone()));
-        let qt = self.qt_thread();
-        runtime().spawn(async move {
-            let result = async {
-                let client = TeamsClient::new().await?;
-                api::calendar::calendar_view(&client, &start, &end).await
-            }
-            .await;
-            match result {
-                Ok(events) => {
-                    tracing::info!(events = events.len(), %start, %end, "calendar loaded");
-                    let text = serde_json::to_string(&events).unwrap_or_else(|_| "[]".into());
-                    let range = (start.clone(), end.clone());
-                    let _ = qt.queue(move |mut this| {
-                        // A range shown since (switching views) wins over this one.
-                        if this.rust().calendar_range.as_ref() != Some(&range) {
-                            return;
-                        }
-                        this.as_mut()
-                            .set_calendar_json(QString::from(text.as_str()))
-                    });
-                }
-                Err(e) => tracing::warn!("calendar failed: {}", short_error(&e)),
-            }
         });
     }
 
@@ -23264,7 +22945,7 @@ impl qobject::Backend {
             let _ = qt.queue(move |mut this| match result {
                 Ok(()) => {
                     this.as_mut().set_status_text(QString::default());
-                    this.as_mut().refresh_calendar();
+                    calendar::refresh();
                 }
                 Err(e) => this
                     .as_mut()
@@ -23287,459 +22968,11 @@ impl qobject::Backend {
             let _ = qt.queue(move |mut this| match result {
                 Ok(()) => {
                     this.as_mut().set_status_text(QString::default());
-                    this.as_mut().refresh_calendar();
+                    calendar::refresh();
                 }
                 Err(e) => this
                     .as_mut()
                     .set_status_text(QString::from(short_error(&e).as_str())),
-            });
-        });
-    }
-
-    pub fn calendar_action(mut self: Pin<&mut Self>, op: &QString, args_json: &QString) {
-        let op = op.to_string();
-        let mut args: serde_json::Value =
-            serde_json::from_str(&args_json.to_string()).unwrap_or(json!({}));
-        // Which calendar asked (a Calendar window's key; none for the main
-        // window's): taken out of the args, named again with the answer.
-        let from = args
-            .as_object_mut()
-            .and_then(|o| o.remove("_from"))
-            .and_then(|v| v.as_str().map(str::to_string))
-            .unwrap_or_default();
-        let me = api::calendar::Me {
-            name: self.rust().user_name.to_string(),
-            mail: self.rust().user_mail.to_string(),
-            mri: self.rust().my_mri.clone().unwrap_or_default(),
-        };
-        let busy = match op.as_str() {
-            "respond" => tr("Sending your response…"),
-            "addToMyCalendar" => tr("Adding to your calendar…"),
-            "schedule" => tr("Scheduling..."),
-            "update" => tr("Sending update…"),
-            "cancel" => tr("Cancelling…"),
-            "forward" => tr("Forwarding…"),
-            "propose" => tr("Sending your proposal…"),
-            _ => String::new(),
-        };
-        if !busy.is_empty() {
-            self.as_mut().set_status_text(QString::from(busy.as_str()));
-        }
-        let qt = self.qt_thread();
-        let op2 = op.clone();
-        runtime().spawn(async move {
-            let s = |k: &str| args[k].as_str().unwrap_or_default().to_string();
-            let result: anyhow::Result<serde_json::Value> = async {
-                let client = TeamsClient::new().await?;
-                match op.as_str() {
-                    "detail" => api::calendar::event_detail(&client, &s("calendar"), &s("id")).await,
-                    // A channel meeting: is it in your calendar? {ical, start, end}.
-                    // A team calendar's meeting into yours: {group, id}.
-                    "addToMyCalendar" => api::channel_meetings::add_to_my_calendar(&client, &s("group"), &s("id")).await.map(|_| json!({ "id": s("id") })),
-                    // Outlook's event form: what it reads of the event
-                    // beyond Graph, its time suggestions, and what it saves
-                    // at once (email reminders, a new category,
-                    // attachments).
-                    "outlookEvent" => {
-                        let mut v = api::event_form::outlook_event(&s("id")).await?;
-                        v["id"] = s("id").into();
-                        Ok(v)
-                    }
-                    "findTimes" => {
-                        let mut v = api::event_form::find_meeting_times(&args).await?;
-                        v["key"] = args["key"].clone();
-                        Ok(v)
-                    }
-                    "emailReminders" => {
-                        let list = args["reminders"].as_array().cloned().unwrap_or_default();
-                        let field = api::event_form::set_field("InboxReminders", api::event_form::inbox_reminders(&list));
-                        api::event_form::save_now(&s("id"), vec![field]).await?;
-                        Ok(json!({}))
-                    }
-                    "newCategory" => {
-                        api::event_form::add_master_category(&s("name"), args["color"].as_i64().unwrap_or(-1)).await?;
-                        let cats = args["categories"].clone();
-                        api::event_form::save_now(&s("id"), vec![api::event_form::set_field("Categories", cats)]).await?;
-                        Ok(json!({ "name": s("name") }))
-                    }
-                    "attachFile" => {
-                        let path = s("path");
-                        // (QML hands a local path, decoded.)
-                        let path = crate::link_gate::file_url_to_path(&path);
-                        api::event_form::attach_file(&s("id"), &path).await
-                    }
-                    "deleteAttachment" => {
-                        api::event_form::delete_attachment(&s("id"), &s("attachmentId")).await?;
-                        Ok(json!({ "attachmentId": s("attachmentId") }))
-                    }
-                    // A personal account's New meeting ▸ Meeting options
-                    // (Teams for personal use): the meeting is made when
-                    // they first open (`meeting`, the scheduling service's
-                    // answer, comes back for Save to book), then its options
-                    // are read or saved by its ID.
-                    "personalMeetingOptions" | "setPersonalMeetingOptions" => {
-                        let meeting = match args.get("meeting").filter(|m| m.is_object()) {
-                            Some(m) => m.clone(),
-                            None => api::calendar::personal_meeting_create(&client).await?,
-                        };
-                        let link = meeting.pointer("/links/join").and_then(|j| j.as_str()).unwrap_or_default();
-                        let id = api::meeting_options::personal_meeting_id(link)
-                            .ok_or_else(|| anyhow::anyhow!("Not a personal meeting"))?;
-                        let o = if op == "setPersonalMeetingOptions" {
-                            let changes: Vec<(String, serde_json::Value)> = args["changes"].as_object().map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
-                            let c: Vec<(&str, serde_json::Value)> = changes.iter().map(|(n, v)| (n.as_str(), v.clone())).collect();
-                            api::meeting_options::personal_set(&client, &id, &c).await?
-                        } else {
-                            api::meeting_options::personal_get(&client, &id).await?
-                        };
-                        // (`draft`: the form's, so a later draft ignores this answer.)
-                        Ok(json!({ "meeting": meeting, "options": o.options, "translations": o.translations, "draft": args["draft"] }))
-                    }
-                    // The Teams meeting row's Options (the meeting's
-                    // options dialog) and Facilitator's Turn on, for the
-                    // event's meeting (its join link).
-                    "eventOptions" | "setEventOptions" | "eventFacilitator" => {
-                        let link = outgoing::MeetingLink::parse(&s("joinUrl"))
-                            .filter(|l| l.tenant_id.is_some() && l.organizer_id.is_some())
-                            .ok_or_else(|| anyhow::anyhow!("Not a Teams meeting"))?;
-                        let (tenant, organizer) = (link.tenant_id.clone().unwrap_or_default(), link.organizer_id.clone().unwrap_or_default());
-                        if op == "eventFacilitator" {
-                            let on = api::meeting_options::set_facilitator(&client, &tenant, &organizer, &link.thread_id, &link.message_id, args["on"].as_bool().unwrap_or(true)).await?;
-                            return Ok(json!({ "facilitator": on, "joinUrl": s("joinUrl") }));
-                        }
-                        let o = if op == "setEventOptions" {
-                            let changes: Vec<(String, serde_json::Value)> = args["changes"].as_object().map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
-                            let c: Vec<(&str, serde_json::Value)> = changes.iter().map(|(n, v)| (n.as_str(), v.clone())).collect();
-                            api::meeting_options::set(&client, &tenant, &organizer, &link.thread_id, &link.message_id, &c).await?
-                        } else {
-                            api::meeting_options::get(&client, &tenant, &organizer, &link.thread_id, &link.message_id).await?
-                        };
-                        let (people, organizer_person) = picker_people(&o, &tenant, &organizer).await;
-                        let facilitator = o.options.iter().find(|x| x["name"] == "IsGroupCopilotEnabled").and_then(|x| x["currentValue"].as_bool());
-                        Ok(json!({
-                            "options": o.options, "invitees": o.invitees, "people": people, "organizer": organizer_person,
-                            "tenantId": tenant, "translations": o.translations, "facilitator": facilitator, "joinUrl": s("joinUrl"),
-                        }))
-                    }
-                    // Attach ▸ OneDrive (Share link) and Upload and share:
-                    // the file's link for the body.
-                    "shareLink" => {
-                        let url = api::event_form::share_link(&client, &s("driveId"), &s("itemId")).await?;
-                        Ok(json!({ "url": url, "name": s("name"), "icon": api::event_form::file_type_icon(&s("name")) }))
-                    }
-                    "uploadShare" => {
-                        let path = s("path");
-                        let mut v = api::event_form::upload_and_share(&client, &crate::link_gate::file_url_to_path(&path), &s("folderId")).await?;
-                        v["icon"] = api::event_form::file_type_icon(v["name"].as_str().unwrap_or_default()).into();
-                        Ok(v)
-                    }
-                    // "Upload to" ▸ Change location: a folder's folders, and
-                    // Create new folder.
-                    "driveFolders" => api::event_form::drive_folders(&client, &s("folderId")).await,
-                    "createFolder" => api::event_form::create_drive_folder(&client, &s("parentId"), &s("name")).await,
-                    // The body's Editor button: Microsoft Editor Settings,
-                    // kept in your Outlook options as Outlook keeps them.
-                    "editorOptions" => api::event_form::editor_options().await,
-                    "setEditorOptions" => api::event_form::set_editor_options(&args["options"]).await,
-                    // The Graphics pane's Stock images and Stickers, and a
-                    // picked one's local copy.
-                    "graphics" => {
-                        let mut v = api::event_form::graphics(&s("pivot"), &s("search"), args["top"].as_u64().unwrap_or(30) as u32, &s("category")).await?;
-                        v["key"] = args["key"].clone();
-                        Ok(v)
-                    }
-                    "graphicsThemes" => api::event_form::graphics_themes(&s("kind")).await,
-                    "graphicsFile" => {
-                        let path = api::event_form::graphics_file(&s("url")).await?;
-                        let sticker = args["sticker"].as_bool().unwrap_or(false);
-                        let (data, width, height) = tokio::task::spawn_blocking({
-                            let path = path.clone();
-                            move || graphics_data_uri(&path, sticker)
-                        })
-                        .await??;
-                        Ok(json!({ "path": path.display().to_string(), "url": s("url"), "alt": s("alt"), "dataUri": data, "width": width, "height": height, "sticker": sticker }))
-                    }
-                    // An attachment's Preview (opened) and Download (saved
-                    // in Downloads).
-                    "attachmentFile" => {
-                        let download = args["download"].as_bool().unwrap_or(false);
-                        // Preview opens it in the desktop's app for it only
-                        // under chat files' rules (Office files) or for a
-                        // viewer's kind (PDF, pictures, text); anything else
-                        // (a program, a script, a page) is only downloaded.
-                        if !download && !crate::link_gate::previewable_locally(&s("name")) {
-                            anyhow::bail!(tr("This file can't be previewed. Download it to open it."));
-                        }
-                        let bytes = api::event_form::attachment_bytes(&client, &s("id"), &s("attachmentId")).await?;
-                        let dir = if download {
-                            download_dir().ok_or_else(|| anyhow::anyhow!("No Downloads folder"))?
-                        } else {
-                            // Opened in its app: kept in OST's cache, one of the
-                            // folders open_local_path opens.
-                            let d = ost_cache_dir().join("attachments");
-                            std::fs::create_dir_all(&d)?;
-                            d
-                        };
-                        let path = teams_cli::api::files::save_unique(&dir, &s("name"), &bytes)?;
-                        Ok(json!({ "path": path.display().to_string(), "download": download }))
-                    }
-                    // Tracking's Download as CSV (Outlook's event form): the
-                    // rows as a CSV file in Downloads.
-                    "saveCsv" => {
-                        let rows: Vec<Vec<String>> = serde_json::from_value(args["rows"].clone()).unwrap_or_default();
-                        let csv = rows
-                            .iter()
-                            .map(|r| r.iter().map(|c| format!("\"{}\"", c.replace('"', "\"\""))).collect::<Vec<_>>().join(","))
-                            .collect::<Vec<_>>()
-                            .join("\r\n");
-                        let dir = download_dir().ok_or_else(|| anyhow::anyhow!("No Downloads folder"))?;
-                        let path = teams_cli::api::files::save_unique(&dir, &s("name"), csv.as_bytes())?;
-                        Ok(json!({ "path": path.display().to_string() }))
-                    }
-                    // Teams' calendar settings: Time scale, the day count,
-                    // the Filter menu, Saved views, categories.
-                    "prefs" => api::calendar::calendar_prefs(&client).await,
-                    // Your other calendars (the pane's My calendars and
-                    // Groups) and their events, for Split view.
-                    "calendars" => Ok(json!({ "calendars": api::calendar::calendars(&client).await? })),
-                    // The mini month's chevron: one or two months (roaming).
-                    "setMiniMonths" => {
-                        api::calendar::set_mini_month_count(args["count"].as_u64().unwrap_or(1).min(2) as u8).await?;
-                        Ok(json!({}))
-                    }
-                    // The tile's menu: Charm, Show as, Categorize, Private.
-                    "charm" => {
-                        api::calendar::set_charm(&s("id"), args["charm"].as_i64().unwrap_or(0)).await?;
-                        Ok(json!({}))
-                    }
-                    "patchEvent" => {
-                        api::calendar::patch_event(&client, &s("id"), &args["patch"]).await?;
-                        Ok(json!({}))
-                    }
-                    "calendarEvents" => {
-                        let mut all = Vec::new();
-                        for c in args["calendars"].as_array().into_iter().flatten().filter_map(|c| c.as_str()) {
-                            match api::calendar::calendar_view_of(&client, c, &s("start"), &s("end")).await {
-                                Ok(mut e) => all.append(&mut e),
-                                Err(e) => tracing::warn!("calendar view: {}", short_error(&e)),
-                            }
-                        }
-                        Ok(json!({ "events": all, "start": s("start") }))
-                    }
-                    "setFilters" => {
-                        api::calendar::set_calendar_filters(&args["filters"]).await?;
-                        Ok(json!({}))
-                    }
-                    "setSurface" => {
-                        api::calendar::set_surface_options(&args).await?;
-                        Ok(json!({}))
-                    }
-                    "saveView" => Ok(json!({ "view": api::calendar::save_calendar_view(&args["view"]).await? })),
-                    "deleteView" => {
-                        api::calendar::delete_calendar_view(&s("id")).await?;
-                        Ok(json!({ "id": s("id") }))
-                    }
-                    // Tentative / Decline and propose new time.
-                    "propose" => {
-                        let target: api::calendar::RsvpTarget = serde_json::from_value(args["event"].clone()).unwrap_or_default();
-                        api::calendar::propose_new_time(&client, &target, &s("response"), &s("start"), &s("end"), args["send"].as_bool().unwrap_or(true), &s("note")).await?;
-                        Ok(json!({}))
-                    }
-                    // "start": Start meeting (joined now) rather than Get a
-                    // link to share.
-                    "meetNow" => {
-                        let link = api::calendar::meet_now(&client, &s("subject")).await?;
-                        update_instant_meeting(link.clone(), s("subject"), args["start"].as_bool().unwrap_or(true));
-                        Ok(json!({ "joinUrl": link, "subject": s("subject") }))
-                    }
-                    // Meet ▸ Create a meeting link (Teams for personal use):
-                    // a Meet now to share, its chat named.
-                    "meetLink" => {
-                        let link = api::calendar::meet_now(&client, &s("subject")).await?;
-                        update_instant_meeting(link.clone(), s("subject"), false);
-                        Ok(json!({ "joinUrl": link, "subject": s("subject") }))
-                    }
-                    // Meet ▸ Meeting links (Teams for personal use): your
-                    // Meet now chats with their links.
-                    "meetingLinks" => {
-                        let threads: Vec<String> = args["threads"]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .filter_map(|t| t.as_str().map(str::to_string))
-                            .collect();
-                        let links = api::calendar::meeting_links(&client, &threads).await?;
-                        Ok(json!({ "links": links }))
-                    }
-                    // Cast's meetings step: your Teams meetings from an hour
-                    // ago to an hour ahead (Teams' cast wizard).
-                    "castMeetings" => {
-                        let now = jiff::Timestamp::now();
-                        let from = teams_cli::clock::iso_secs(now - jiff::SignedDuration::from_mins(60));
-                        let to = teams_cli::clock::iso_secs(now + jiff::SignedDuration::from_mins(60));
-                        let events = api::calendar::calendar_view(&client, &from, &to).await?;
-                        let list: Vec<serde_json::Value> = api::calendar::cast_meetings(&events, now)
-                            .into_iter()
-                            .map(|e| json!({ "subject": e.subject, "start": e.start_utc, "end": e.end_utc, "allDay": e.is_all_day, "joinUrl": e.join_url }))
-                            .collect();
-                        Ok(json!({ "meetings": list }))
-                    }
-                    // Cast's "Just cast": an instant meeting (Teams'
-                    // createAndGetInstantMeetingEventJoinInfo, a Meet now).
-                    "castMeetNow" => {
-                        let link = api::calendar::meet_now(&client, &s("subject")).await?;
-                        update_instant_meeting(link.clone(), s("subject"), true);
-                        Ok(json!({ "joinUrl": link, "subject": s("subject") }))
-                    }
-                    // As Teams: the calling service finds the meeting from
-                    // its ID and passcode (meetingData); then its join link.
-                    "joinById" => {
-                        let (link, subject) = teams_cli::calling::outgoing::resolve_meeting_id(&s("meetingId"), &s("passcode"))
-                            .await
-                            .map_err(|e| {
-                                tracing::warn!("join with an ID: {e:#}");
-                                anyhow::anyhow!("We couldn't find a meeting with that ID and passcode.")
-                            })?;
-                        // The lobby holds us, so no thread yet: joined by
-                        // the meeting's ID (its short link), as Teams does.
-                        if link.thread_id.is_empty() {
-                            let url = link.meeting_data.as_ref().and_then(|d| d["meetingUrl"].as_str()).unwrap_or_default().to_string();
-                            return Ok(json!({ "joinUrl": url, "subject": if subject.is_empty() { "Meeting".to_string() } else { subject } }));
-                        }
-                        let enc = |t: &str| t.replace(':', "%3a").replace('@', "%40");
-                        let ctx = match (&link.tenant_id, &link.organizer_id) {
-                            (Some(t), Some(o)) => format!("?context=%7b%22Tid%22%3a%22{t}%22%2c%22Oid%22%3a%22{o}%22%7d"),
-                            _ => String::new(),
-                        };
-                        Ok(json!({ "joinUrl": format!("https://teams.microsoft.com/l/meetup-join/{}/0{ctx}", enc(&link.thread_id)), "subject": if subject.is_empty() { "Meeting".to_string() } else { subject } }))
-                    }
-                    "respond" => {
-                        // {event: {id, ical_uid, event_type, start_utc}, series}: a
-                        // series answer is about its series (id, iCalUId, start).
-                        let mut target: api::calendar::RsvpTarget = serde_json::from_value(args["event"].clone()).unwrap_or_default();
-                        if target.id.is_empty() {
-                            target.id = s("id");
-                        }
-                        if args["series"].as_bool() == Some(true)
-                            && let Some(master) = args["event"]["series_master_id"].as_str().filter(|m| !m.is_empty()) {
-                                target.id = master.to_string();
-                                target.event_type = "seriesMaster".into();
-                                if let Ok(r) = client.graph_get(&format!("/me/events/{master}?$select=iCalUId,start")).await {
-                                    let v: serde_json::Value = r.json().await.unwrap_or_default();
-                                    target.ical_uid = v["iCalUId"].as_str().unwrap_or_default().to_string();
-                                    if let Some(t) = v.pointer("/start/dateTime").and_then(|t| t.as_str()) {
-                                        target.start_utc = format!("{}Z", t.split('.').next().unwrap_or(t));
-                                    }
-                                }
-                            }
-                        api::calendar::respond(&client, &target, &s("response"), args["send"].as_bool().unwrap_or(true), &s("note")).await?;
-                        Ok(json!({}))
-                    }
-                    "schedule" => {
-                        let form: api::calendar::MeetingForm = serde_json::from_value(args["form"].clone())?;
-                        api::calendar::schedule(&client, &form, &me).await
-                    }
-                    "update" => {
-                        let form: api::calendar::MeetingForm = serde_json::from_value(args["form"].clone())?;
-                        // Your own events, Teams meetings too, go through
-                        // Outlook, as Teams' event page sends them (captured
-                        // 2026-11-23); a channel meeting through the middle
-                        // tier.
-                        // (A channel meeting goes to its team's calendar, as
-                        // Teams' form sends a team event's update.)
-                        match &form.channel {
-                            None => api::calendar::send_event_update(&client, &s("id"), &form).await?,
-                            Some(c) if !s("icalUid").is_empty() => {
-                                let mut team_event = api::calendar::TeamEventRef {
-                                    team_id: c.team_id.clone(),
-                                    ical_uid: s("icalUid"),
-                                    start_utc: s("startUtc"),
-                                    event_type: s("eventType"),
-                                };
-                                // (Teams' team events edit one event or the series.)
-                                anyhow::ensure!(form.scope != "following", "A channel meeting's series is edited as a whole or one event at a time");
-                                // Edit series: the series master (its iCalUId and start; in its
-                                // team's calendar for a page read from there).
-                                if form.scope == "series"
-                                    && let Some(master) = args["seriesMasterId"].as_str().filter(|m| !m.is_empty() && !m.contains(['/', '?', '#']))
-                                {
-                                    let v: serde_json::Value = client.graph_get(&format!("{}?$select=iCalUId,start", api::calendar::event_path_in(&s("calendar"), master)?)).await?.json().await?;
-                                    team_event.ical_uid = v["iCalUId"].as_str().unwrap_or_default().to_string();
-                                    team_event.start_utc = v.pointer("/start/dateTime").and_then(|t| t.as_str()).map(|t| format!("{}Z", t.split('.').next().unwrap_or(t))).unwrap_or_default();
-                                    team_event.event_type = "seriesMaster".into();
-                                }
-                                api::calendar::update_team_meeting(&client, &team_event, &form, &me).await?
-                            }
-                            Some(_) => api::calendar::update_meeting(&client, &s("id"), &form, &me, &s("joinUrl"), &s("eventType")).await?,
-                        }
-                        Ok(json!({}))
-                    }
-                    // A channel meeting's Forward: {team (its team's
-                    // calendar's event, else yours), id, people, note}.
-                    "forward" => {
-                        let people: Vec<api::calendar::ForwardTo> = serde_json::from_value(args["people"].clone()).unwrap_or_default();
-                        api::calendar::forward_meeting(&client, &s("team"), &s("id"), &people, &s("note")).await?;
-                        Ok(json!({ "id": s("id") }))
-                    }
-                    "cancel" => {
-                        api::calendar::cancel_meeting(&client, &args["event"], &s("teamId"), &s("note"), &s("scope")).await?;
-                        Ok(json!({}))
-                    }
-                    // A channel meeting's added tabs ({home: "<channel>;messageid=<post>"}),
-                    // its post's tab properties, as Teams' meeting page lists them.
-                    "meetingTabs" => {
-                        let home = s("home");
-                        anyhow::ensure!(api::tab_add::meeting_post(&home).is_some(), "Not a channel meeting");
-                        let tabs = api::tab_add::chat_tabs(&client, &home).await?;
-                        Ok(json!({ "home": home, "tabs": tabs }))
-                    }
-                    // A personal account's Remove from calendar (an
-                    // invitee's cancelled meeting): from the event page by
-                    // its iCalUID, from the card by its objectId (Teams
-                    // free's, {card}).
-                    "personalRemove" => {
-                        let card = args["card"].as_bool() == Some(true);
-                        api::calendar::personal_remove_from_calendar(&client, &s(if card { "id" } else { "icalUid" })).await?;
-                        Ok(json!({ "id": s("id"), "card": card }))
-                    }
-                    "availability" => {
-                        let people: Vec<(String, String)> = args["people"]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .filter_map(|p| Some((p[0].as_str()?.to_string(), p[1].as_str().unwrap_or_default().to_string())))
-                            .collect();
-                        let (map, tz) = api::calendar::availability(&client, &me, &people, &s("start"), &s("end")).await?;
-                        Ok(json!({ "freeBusy": map, "timeZone": tz }))
-                    }
-                    other => anyhow::bail!("Unknown calendar action {other}"),
-                }
-            }
-            .await;
-            let _ = qt.queue(move |mut this| {
-                let (text, error) = match result {
-                    Ok(v) => (v.to_string(), String::new()),
-                    Err(e) => {
-                        tracing::warn!(op = %op2, "calendar action failed: {}", short_error(&e));
-                        (String::new(), short_error(&e))
-                    }
-                };
-                if ["respond", "addToMyCalendar", "schedule", "update", "cancel", "forward", "propose", "charm", "patchEvent", "emailReminders", "newCategory", "personalRemove"].contains(&op2.as_str()) {
-                    this.as_mut().set_status_text(QString::from(error.as_str()));
-                    if error.is_empty() {
-                        this.as_mut().refresh_calendar();
-                    }
-                }
-                // Teams for personal use's toast after the event page's
-                // Remove from calendar (the card's has none).
-                if op2 == "personalRemove" && error.is_empty() && !text.contains("\"card\":true") {
-                    this.as_mut().toast(&tr("Event was successfully removed"), "success");
-                }
-                tracing::info!(op = %op2, ok = error.is_empty(), "calendar action");
-                this.as_mut()
-                    .set_calendar_action_from(QString::from(from.as_str()));
-                this.as_mut().calendar_action_done(QString::from(op2.as_str()), QString::from(text.as_str()), QString::from(error.as_str()));
-                this.as_mut().set_calendar_action_from(QString::default());
             });
         });
     }
@@ -23785,7 +23018,7 @@ impl qobject::Backend {
                     this.as_mut().set_status_text(QString::from(
                         tr("Scheduled %1").replace("%1", &ev.subject).as_str(),
                     ));
-                    this.as_mut().refresh_calendar();
+                    calendar::refresh();
                 }
                 Err(e) => this
                     .as_mut()

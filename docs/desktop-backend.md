@@ -1,0 +1,128 @@
+# The desktop backend's domain objects (TASK-0589)
+
+The QML-facing backend was one cxx-qt QObject, `Backend` (desktop/src/backend.rs
+for its bridge and helpers, backend_qobject.rs for its invokables), with every
+property, invokable and signal of the app on it: about 240 properties, 590
+invokables and 80 signals in 45,000 lines. This note says how it is split, in
+what order, and what the split does and doesn't buy.
+
+## Design
+
+**One QObject per domain, each a QML object of its own in Main.qml, reached by
+its id as `backend` is.**
+
+```qml
+CalendarBackend { id: calendarBackend }
+Backend { id: backend; … }
+```
+
+QML reads `calendarBackend.calendarJson` where it read `backend.calendarJson`.
+
+- **Why separate ids, not `backend.calendar.x`:** a sub-object property adds a
+  property read to every binding and call that goes through it. Chat-list rows,
+  message delegates and the call window's controls evaluate such bindings
+  constantly. A sibling id costs the same lookup as `backend` does today: the
+  view files reach both through Main.qml's context.
+- **Names:** `<domain>Backend`, a name no QML file used before. A delegate's
+  `calendar` or `settings` property can't shadow it.
+- **Rust:** each domain is a `#[cxx_qt::bridge]` file,
+  desktop/src/backend_<domain>.rs, listed in desktop/build.rs (cxx-qt-build
+  takes a QML module's bridges from one folder only, so they sit beside
+  backend.rs), with its tested logic in backend_<domain>_logic.rs. It holds
+  its properties, invokables and signals, the private state only it uses,
+  and its invokables' code. It is a child module of `backend`, so it shares the
+  engine helpers (`runtime()`, the HTTP client, the caches) as the invokables
+  did.
+- **Reaching another domain** (backend_domain.rs): each object registers
+  itself in a slot when QML makes it (its cxx-qt constructor) and leaves it in
+  its Rust half's `Drop`.
+  - `CALENDAR.with(|c| …)` runs code on the object, on the Qt thread.
+  - `CALENDAR.queue(move |c| …)` queues code to it from any thread, as the
+    domain's own async calls do with `qt_thread()`.
+  - The core `Backend` has a slot too (`with_core`, `set_status`).
+  - The objects are opaque C++ types, so a `Pin<&mut T>` from a slot overlaps
+    no Rust memory. A domain's Rust struct is borrowed (`rust()`,
+    `rust_mut()`) only for a statement at a time, never across a call into
+    another domain.
+- **What stays on `Backend`: the account and the app's core.** Who is signed
+  in (`signedIn`, the user, the organization, a personal account), the
+  sign-in and its renewal, start-up and refresh, the window, the status line
+  and toasts. Every other domain depends on these, so they stay on the one
+  object the others reach with `with_core`, and the 400 QML reads of
+  `backend.signedIn` stay as they are. Also on it: the generic request
+  channel (`eventsRequest`/`eventsReply`, which every domain's pages use) and
+  the security-checked calls QML is held to by tests (`picture`,
+  `appPicture`, `cardImage`, `funImage`, `photoFor`, `emoticonUrl`,
+  `fileThumbnail`, `linkHref`, `safeCardHtml`, `safeRichHtml`,
+  `randomToken`; desktop/tests/qml_*). Code that is security-sensitive (the
+  app host, the sanitizer, tokens) moves as it is, checks included.
+- **Native code** that calls Backend by method name (src/native.cpp's link
+  handler: `openWebLink`, `refuseLink`) keeps calling the core object.
+
+## Order
+
+One domain per PR, each built, tested and checked live on its own. The smallest
+and least shared domains go first, so the pattern settles before the big ones:
+
+1. **Calendar** (`calendarBackend`): the calendar's events and windows, its
+   actions, live meetings, attendance reports.
+2. **Settings** (`settingsBackend`): this device's and the account's
+   settings, policies shown with them, theme, read receipts, translation and
+   Editor settings, the update check.
+3. **Files** (`filesBackend`): OneDrive, channel files, downloads, Save as,
+   opening files.
+4. **App host** (`appHostBackend`): the TeamsJS and Loop hosts and their
+   scripts, the media gate, the Store, apps' details and permissions, tabs.
+5. **Chat** (`chatBackend`): chats, messages, compose, channels and teams,
+   activity, search, people.
+6. **Calling** (`callBackend`): calls and meetings, the pre-join, devices,
+   captions, rooms. The largest (about 120 properties and 160 invokables),
+   so it may take two PRs.
+
+**Account** is what stays on `Backend` (above).
+
+Each domain PR also moves the logic in its invokables that isn't Qt glue into
+plain functions with unit tests (`backend_<domain>_logic.rs`; AC #2, see
+docs/testing/coverage.md).
+
+## What the split does to build time
+
+Measured on testpc2 (WSL, 12 threads, `-j 6`, sccache), a debug
+`test-harness` build of ost-desktop: one `bool` property added to the
+object (its bridge line and its field), built, removed, built, added again,
+built. Seconds, median of the three (min–max).
+
+| Change | Whole build | Build script (cxx-qt, Qt's tools, the C++) | rustc (ost-desktop) |
+|---|---|---|---|
+| Before: a property on `Backend` (main `016be461`) | 396 (395–416) | 284.5 (281.2–300.5) | 111.3 (108.0–112.6) |
+| After: a property on `CalendarBackend` | 380 (379–387) | 271.8 (271.6–275.3) | 104.8 (104.5–108.0) |
+
+## Findings
+
+**The split alone takes about 4% off.** A property on its own domain object
+recompiles a smaller generated QObject (cxx-qt's C++ for it and its moc
+output), so the build script and rustc each save a few seconds. Everything
+else still runs, because any bridge change reruns desktop/build.rs.
+
+**Most of the rebuild is qmlcachegen, which doesn't depend on the backend
+at all.** Timing Qt's tools during the same rebuild (a `QMAKE` wrapper that
+times each tool; two runs, the "after" tree):
+
+| Step | Runs | Seconds |
+|---|---|---|
+| qmlcachegen (every QML and JS file, one after another) | 741 | 169–187 |
+| rcc | 11 | 6.5–7.3 |
+| moc | 23 | 1.8–1.9 |
+| qmltyperegistrar | 3 | 0.0–0.1 |
+| The rest of the build script (cxx-qt's code generation, the C++ compile, mostly sccache hits) | | about 100 |
+| rustc, ost-desktop | | 104–113 |
+
+qt-build-utils reruns qmlcachegen over every QML file, one at a time, each
+time the build script runs. Its output can't depend on the Rust objects:
+desktop/build.rs deletes the previous plugin.qmltypes first, so the QML is
+always compiled without the backend's types. A Backend change therefore
+spends about three minutes compiling QML that is byte for byte the same.
+Skipping qmlcachegen when no QML, JS or qmldir input changed, and running it
+in parallel when one did, is a build change of its own (a follow-up PR in
+this task); it takes those three minutes off every Rust-side change,
+whichever domain it is in.

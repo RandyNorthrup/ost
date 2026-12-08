@@ -20,6 +20,7 @@ QtObject {
     readonly property var kQuickView: quickView
     readonly property var kConversation: conversation
     readonly property var kBackend: backend
+    readonly property var kCalendarBackend: calendarBackend
     readonly property var kCallWindow: callWindowHolder.item
     readonly property var kTitleBar: titleBar
     readonly property var kCalendar: calendarHolder.item

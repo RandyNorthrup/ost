@@ -4351,7 +4351,7 @@ Window {
         readonly property var entry: {
             if (!backend.roomMode || !backend.callThreadId) return null
             let evs = []
-            try { evs = JSON.parse(backend.calendarJson || "[]") } catch (e) {}
+            try { evs = JSON.parse(calendarBackend.calendarJson || "[]") } catch (e) {}
             return evs.find(ev => ev.join_url && decodeURIComponent(ev.join_url).indexOf(backend.callThreadId) >= 0) || null
         }
         active: backend.roomMode && win.meeting && backend.callState === "connected"

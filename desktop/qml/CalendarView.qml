@@ -408,7 +408,7 @@ Item {
     signal openMeetingChat(string joinUrl, string subject)
     signal deleteEvent(string id)
     signal updateEvent(string id, string subject, string startUtc, string endUtc)
-    /// backend.calendarAction(op, argsJson).
+    /// calendarBackend.calendarAction(op, argsJson).
     signal calendarAction(string op, string argsJson)
     /// A channel meeting's "+" (Add a tab): its tabs' home
     /// ("<channel>;messageid=<post>") and its team.
@@ -599,7 +599,7 @@ Item {
         }
         return ev
     }
-    /// backend.calendarActionDone.
+    /// calendarBackend.calendarActionDone.
     property string mtTimeZone: ""
     function actionDone(op, result, error) {
         const r = result ? JSON.parse(result) : {}
@@ -1032,7 +1032,7 @@ Item {
     }
     function joinable(e) { return !!e.join_url && now >= new Date(evStart(e) - 5 * 60000) && now < evEnd(e) }
     /// Meetings whose call is going on (the join bar's list, and yours).
-    readonly property var liveThreads: (backend.liveMeetingsJson ? JSON.parse(backend.liveMeetingsJson) : []).map(m => (m.threadId || "").toLowerCase())
+    readonly property var liveThreads: (calendarBackend.liveMeetingsJson ? JSON.parse(calendarBackend.liveMeetingsJson) : []).map(m => (m.threadId || "").toLowerCase())
         .concat(backend.callState !== "" && backend.callThreadId ? [backend.callThreadId.toLowerCase()] : [])
     function isLive(e) {
         if (!e.join_url || !liveThreads.length) return false

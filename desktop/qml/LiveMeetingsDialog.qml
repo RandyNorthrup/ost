@@ -27,10 +27,10 @@ Popup {
     property var meetings: []
     // Who is in each call: Teams watches each live meeting's call while the
     // dialog shows (subscribedCallChangedEvent, joined without media).
-    readonly property var rosters: backend.liveMeetingRostersJson ? JSON.parse(backend.liveMeetingRostersJson) : ({})
-    onOpened: backend.watchLiveMeetings(JSON.stringify(meetings.map(m => ({ threadId: m.threadId, callId: m.callId || "" }))))
-    onClosed: backend.watchLiveMeetings("[]")
-    onMeetingsChanged: if (visible) backend.watchLiveMeetings(JSON.stringify(meetings.map(m => ({ threadId: m.threadId, callId: m.callId || "" }))))
+    readonly property var rosters: calendarBackend.liveMeetingRostersJson ? JSON.parse(calendarBackend.liveMeetingRostersJson) : ({})
+    onOpened: calendarBackend.watchLiveMeetings(JSON.stringify(meetings.map(m => ({ threadId: m.threadId, callId: m.callId || "" }))))
+    onClosed: calendarBackend.watchLiveMeetings("[]")
+    onMeetingsChanged: if (visible) calendarBackend.watchLiveMeetings(JSON.stringify(meetings.map(m => ({ threadId: m.threadId, callId: m.callId || "" }))))
     signal joinMeeting(var meeting)
     signal openChat(var meeting)
 

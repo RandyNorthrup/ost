@@ -74,11 +74,11 @@ Window {
     readonly property string calendarKey: CalPlace.windowKey(calendarToken)
     readonly property var calendarEvents: {
         if (app !== "calendar") return []
-        const all = backend.calendarWindowsJson ? JSON.parse(backend.calendarWindowsJson) : {}
+        const all = calendarBackend.calendarWindowsJson ? JSON.parse(calendarBackend.calendarWindowsJson) : {}
         return all[calendarKey] || []
     }
     /// An answer to one of this window's calendar actions (Main routes
-    /// backend.calendarActionDone here when calendar_place.mjs says so).
+    /// calendarBackend.calendarActionDone here when calendar_place.mjs says so).
     function calendarActionDone(op, result, error) {
         const v = calendarLoader.item
         if (v) v.actionDone(op, result, error)
@@ -92,7 +92,7 @@ Window {
     }
     onClosing: {
         closeShown()
-        if (calendarToken) backend.closeCalendarWindow(calendarKey)
+        if (calendarToken) calendarBackend.closeCalendarWindow(calendarKey)
     }
 
     readonly property Item titleRowForTest: titleRow
@@ -255,9 +255,9 @@ Window {
                 me: ({ name: backend.userName, mail: backend.userMail, mri: backend.userMri })
                 // Its actions are marked as this window's, so their answers
                 // come back here (calendar_place.mjs).
-                onCalendarAction: (op, args) => backend.calendarAction(op, CalPlace.tag(args, win.calendarKey))
-                onJoinWithId: (id, pass) => backend.calendarAction("joinById", CalPlace.tag(JSON.stringify({ meetingId: id, passcode: pass }), win.calendarKey))
-                onRangeChanged: (s, e) => backend.loadCalendarWindow(win.calendarKey, s, e)
+                onCalendarAction: (op, args) => calendarBackend.calendarAction(op, CalPlace.tag(args, win.calendarKey))
+                onJoinWithId: (id, pass) => calendarBackend.calendarAction("joinById", CalPlace.tag(JSON.stringify({ meetingId: id, passcode: pass }), win.calendarKey))
+                onRangeChanged: (s, e) => calendarBackend.loadCalendarWindow(win.calendarKey, s, e)
                 onSearchPeople: q => backend.searchPeople(q)
                 onCreateEvent: (subject, s, e, who, teams) => backend.createEvent(subject, s, e, who, teams)
                 onDeleteEvent: id => backend.deleteEvent(id)
