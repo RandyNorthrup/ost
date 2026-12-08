@@ -59,8 +59,10 @@ asan)
   # Copilot's code sandbox (ka_sandbox) is left out: its child caps its
   # data size and forbids most system calls, so ASan's shadow memory and
   # runtime can't start in it (the child aborts). It has no C++ of its own.
+  # The heap counter's test (mem_trim) reads glibc's malloc statistics,
+  # which ASan's allocator replaces (mallinfo2 reads zero under it).
   cargo "+$toolchain" test -Zbuild-std --target "$host" --locked -p ost-desktop --bins -- \
-    --skip ka_sandbox::
+    --skip ka_sandbox:: --skip mem_trim::tests::heap_in_use_counts_mapped_blocks
   cargo "+$toolchain" test -Zbuild-std --target "$host" --locked -p ost-vfx --lib
   # The offscreen checks, with Qt Quick's software renderer (no GPU), in a
   # home of their own (they sign nothing in and reach no network).
