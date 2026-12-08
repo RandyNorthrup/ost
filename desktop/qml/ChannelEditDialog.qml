@@ -55,12 +55,12 @@ Popup {
         if (!general && description !== (channel.description || "")) change.description = description
         if (layout !== (channel.layout || "PostReply")) change.chatModalityType = layout
         saving = true; failure = ""
-        backend.channelAction("edit", teamId, channel.id, JSON.stringify(change))
+        chatBackend.channelAction("edit", teamId, channel.id, JSON.stringify(change))
     }
     Connections {
-        target: backend
+        target: chatBackend
         function onChannelActionResultChanged() {
-            const r = JSON.parse(backend.channelActionResult || "{}")
+            const r = JSON.parse(chatBackend.channelActionResult || "{}")
             if (r.op !== "edit" || r.channel !== dlg.channel.id) return
             dlg.saving = false
             if (r.ok) dlg.close()

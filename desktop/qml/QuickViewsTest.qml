@@ -68,7 +68,7 @@ Item {
         interval: 500; repeat: true; running: !!root.win
         onTriggered: {
             const w = root.win, s = root.step
-            const be = root.refs.kBackend, cl = root.refs.kChatList, mv = root.refs.kMentions, qv = root.refs.kQuickView
+            const be = root.refs.kBackend, chatBe = root.refs.kChatBackend, cl = root.refs.kChatList, mv = root.refs.kMentions, qv = root.refs.kQuickView
             // (A view switched to a tick after its picture, which is taken
             // asynchronously.)
             if (root.switchTo) { cl.openQuick(root.switchTo); root.switchTo = ""; return }
@@ -93,7 +93,7 @@ Item {
                 root.check("...start-aligned when that would leave the window", Math.abs(g.x - 50) < 1.01)
                 // C-15: the secondary items by your use of them.
                 if (!be.personalAccount) {
-                    root.usageBefore = be.messageActionUsageJson
+                    root.usageBefore = chatBe.messageActionUsageJson
                     const conv = root.refs.kConversation
                     const m = { id: "1795640936920", kind: "message", mine: false, text: "Great, thanks a lot.", html: "<p>Great, thanks a lot.</p>", sender: "OST Test 2" }
                     const secondary = (items, ctx) => {
@@ -101,10 +101,10 @@ Item {
                         const from = l.indexOf("|"), to = l.indexOf(ctx === "post" ? "|" : "Translation", from + 1)
                         return l.slice(from + 1, ctx === "post" ? to : to + 1)
                     }
-                    be.messageActionUsageJson = "[]"
+                    chatBe.messageActionUsageJson = "[]"
                     root.check("no usage: Mark as unread, Share to Outlook, Translation (registry order)",
                         JSON.stringify(secondary(conv.messageMenuItemsForTest(m, false, "chat"), "chat")) === JSON.stringify(["Mark as unread", "Share to Outlook", "Translation"]))
-                    be.messageActionUsageJson = JSON.stringify(["share-to-outlook", "delete", "report-a-concern", "pin", "forward", "save"])
+                    chatBe.messageActionUsageJson = JSON.stringify(["share-to-outlook", "delete", "report-a-concern", "pin", "forward", "save"])
                     const items = conv.messageMenuItemsForTest(m, false, "chat")
                     root.check("Share to Outlook used last (ost-test1's usage): Share to Outlook, Mark as unread, Translation (C-15)",
                         JSON.stringify(secondary(items, "chat")) === JSON.stringify(["Share to Outlook", "Mark as unread", "Translation"]))
@@ -113,12 +113,12 @@ Item {
                     root.check("a post's menu too: Share to Outlook, Mark as unread, Translate",
                         JSON.stringify(secondary(conv.messageMenuItemsForTest(m, false, "post"), "post")) === JSON.stringify(["Share to Outlook", "Mark as unread", "Translate"]))
                     // (Translate's slot moves too: it shows nothing in a chat.)
-                    be.messageActionUsageJson = JSON.stringify(["immersive-reader", "translate"])
+                    chatBe.messageActionUsageJson = JSON.stringify(["immersive-reader", "translate"])
                     const ir = conv.messageMenuItemsForTest(m, false, "chat")
                     const moreIr = ir.find(i => i.key === "more")
                     root.check("Immersive Reader and Translate used last: Immersive Reader on the menu, Share to Outlook under More actions",
                         JSON.stringify(secondary(ir, "chat")) === JSON.stringify(["Immersive Reader", "Mark as unread", "Translation"]) && !!moreIr && JSON.stringify((moreIr.more || []).map(i => i.key)) === JSON.stringify(["share-outlook"]))
-                    be.messageActionUsageJson = root.usageBefore
+                    chatBe.messageActionUsageJson = root.usageBefore
                 }
                 root.step++
                 return
@@ -201,14 +201,14 @@ Item {
             const group = cl.chats.find(c => c.name === "Release planning")
             if (s === 6) {
                 if (!group) { root.check("Release planning in the chat list (skipped)", true); root.step = 8; return }
-                cl.quickOpen = ""; cl.mentionsOpen = false; be.selectChat(group.id, group.name)
+                cl.quickOpen = ""; cl.mentionsOpen = false; chatBe.selectChat(group.id, group.name)
                 root.step++
                 return
             }
             if (s === 7) {
-                const msgs = JSON.parse(be.messagesJson || "[]").filter(m => m.kind === "message" && !m.deleted)
+                const msgs = JSON.parse(chatBe.messagesJson || "[]").filter(m => m.kind === "message" && !m.deleted)
                 const mine = msgs.filter(m => m.mine)
-                if ((be.currentChatId !== group.id || !mine.length) && root.waits++ < 30) return
+                if ((chatBe.currentChatId !== group.id || !mine.length) && root.waits++ < 30) return
                 root.waits = 0
                 const last = mine[mine.length - 1]
                 if (!last) { root.check("Release planning: a message of yours (C-16)", false); root.step++; return }
@@ -231,13 +231,13 @@ Item {
             const peer = cl.chats.find(c => (c.peerMri || "").indexOf("9edcc62f") >= 0)
             if (s === 8) {
                 if (!peer || be.personalAccount) { done(); return }
-                cl.quickOpen = ""; cl.mentionsOpen = false; be.selectChat(peer.id, peer.name)
+                cl.quickOpen = ""; cl.mentionsOpen = false; chatBe.selectChat(peer.id, peer.name)
                 root.step++
                 return
             }
             if (s === 9) {
-                const msgs = JSON.parse(be.messagesJson || "[]").filter(m => m.kind === "message" && !m.deleted && !m.mine)
-                if ((be.currentChatId !== peer.id || !msgs.length || !be.messageActionUsageJson) && root.waits++ < 30) return
+                const msgs = JSON.parse(chatBe.messagesJson || "[]").filter(m => m.kind === "message" && !m.deleted && !m.mine)
+                if ((chatBe.currentChatId !== peer.id || !msgs.length || !chatBe.messageActionUsageJson) && root.waits++ < 30) return
                 root.waits = 0
                 const conv = root.refs.kConversation
                 conv.openMessageMenu(msgs[msgs.length - 1], conv, false, 0, 0, "chat")
@@ -245,7 +245,7 @@ Item {
                 return
             }
             if (s === 10) {
-                const usage = JSON.parse(be.messageActionUsageJson || "[]")
+                const usage = JSON.parse(chatBe.messageActionUsageJson || "[]")
                 const l = root.labels(conv0().messageMenuForTest().items)
                 const share = l.indexOf("Share to Outlook"), unread = l.indexOf("Mark as unread")
                 console.warn("QUICKVIEWS menu", JSON.stringify(l), "usage", JSON.stringify(usage.slice(0, 4)))
@@ -271,12 +271,12 @@ Item {
             }
             // The record as 48:mentions last gave it (the action result: an
             // answer the same as the one before changes nothing in the view).
-            const rec = () => { const r = JSON.parse(be.channelActionResult || "{}"); return r.op === "quick-mentions" && r.ok ? (r.data || []).find(x => root.target && x.record_id === root.target.record_id) : null }
+            const rec = () => { const r = JSON.parse(chatBe.channelActionResult || "{}"); return r.op === "quick-mentions" && r.ok ? (r.data || []).find(x => root.target && x.record_id === root.target.record_id) : null }
             if (s === 12) {
                 // (read back after the PUT)
                 if (root.waits++ < 8) return
                 root.waits = 0
-                root.check("picking a mention opens its chat", be.currentChatId === root.target.thread_id)
+                root.check("picking a mention opens its chat", chatBe.currentChatId === root.target.thread_id)
                 mv.load()
                 root.step++
                 return

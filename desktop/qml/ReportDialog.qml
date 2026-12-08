@@ -22,12 +22,12 @@ Popup {
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
     Overlay.modal: Rectangle { color: theme.hc("#66000000", "#000000") }
-    readonly property bool sending: backend.reportResult === "sending"
-    readonly property bool failed: backend.reportResult === "error"
+    readonly property bool sending: chatBackend.reportResult === "sending"
+    readonly property bool failed: chatBackend.reportResult === "error"
     onOpened: { why.text = ""; why.forceActiveFocus() }
     Connections {
-        target: backend
-        function onReportResultChanged() { if (root.opened && backend.reportResult === "ok") root.close() }
+        target: chatBackend
+        function onReportResultChanged() { if (root.opened && chatBackend.reportResult === "ok") root.close() }
     }
 
     Text { x: 25; y: 25; height: 28; verticalAlignment: Text.AlignVCenter; text: qsTr("Report a security concern"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text }
@@ -96,7 +96,7 @@ Popup {
             color: root.sending ? theme.bgDisabled : reportHover.hovered ? theme.brandHover : theme.brandFill
             Text { anchors.centerIn: parent; text: root.sending ? qsTr("Reporting") : qsTr("Report"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, root.sending ? theme.disabledStrong : "white") }
             HoverHandler { id: reportHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { enabled: !root.sending; onTapped: backend.reportMessage(root.message.id, why.text) }
+            TapHandler { enabled: !root.sending; onTapped: chatBackend.reportMessage(root.message.id, why.text) }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Report")
         }

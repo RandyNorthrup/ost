@@ -40,26 +40,26 @@ Rectangle {
 
     function load() {
         view = "suggested"; search.text = ""; searched = ""; results = []; joinState = ({})
-        backend.channelAction("teams-suggested", "", "", "")
+        chatBackend.channelAction("teams-suggested", "", "", "")
     }
     function runSearch() {
         const q = search.text.trim()
         if (!q) return
         searching = true; view = "results"
-        backend.channelAction("teams-find", "", "", JSON.stringify({ q: q }))
+        chatBackend.channelAction("teams-find", "", "", JSON.stringify({ q: q }))
     }
     function join(team) {
         const s = Object.assign({}, joinState); s[team.group_id] = "Joining"; joinState = s
-        backend.channelAction("team-join", "", "", JSON.stringify({ groupId: team.group_id }))
+        chatBackend.channelAction("team-join", "", "", JSON.stringify({ groupId: team.group_id }))
     }
     function joinByCode(code) {
         codeBusy = true
-        backend.channelAction("team-join-code", "", "", JSON.stringify({ code: code }))
+        chatBackend.channelAction("team-join-code", "", "", JSON.stringify({ code: code }))
     }
     Connections {
-        target: backend
+        target: chatBackend
         function onChannelActionResultChanged() {
-            const r = JSON.parse(backend.channelActionResult || "{}")
+            const r = JSON.parse(chatBackend.channelActionResult || "{}")
             if (r.op === "teams-suggested") { page.suggestedLoaded = true; page.suggested = r.ok ? r.data || [] : [] }
             else if (r.op === "teams-find" && r.ok && r.data.q === search.text.trim()) { page.searching = false; page.searched = r.data.q; page.results = r.data.teams || [] }
             else if (r.op === "teams-find" && !r.ok) page.searching = false

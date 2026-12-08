@@ -28,13 +28,13 @@ Popup {
 
     function start(c) {
         channel = c; email = null; advanced = false; busy = true; failure = ""
-        backend.channelAction("email", teamId, c.id, "")
+        chatBackend.channelAction("email", teamId, c.id, "")
         open()
     }
     Connections {
-        target: backend
+        target: chatBackend
         function onChannelActionResultChanged() {
-            const r = JSON.parse(backend.channelActionResult || "{}")
+            const r = JSON.parse(chatBackend.channelActionResult || "{}")
             if (r.channel !== dlg.channel.id) return
             if (r.op === "email" || r.op === "email-senders") {
                 dlg.busy = false
@@ -118,7 +118,7 @@ Popup {
             Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: field.activeFocus ? 2 : 0; color: theme.brand }
         }
         Item { width: 1; height: 10 }
-        Subtle { icon: "delete-20"; label: qsTr("Remove email address"); enabled: !!dlg.email && !dlg.busy; onClicked: { dlg.busy = true; backend.channelAction("email-remove", dlg.teamId, dlg.channel.id, "") } }
+        Subtle { icon: "delete-20"; label: qsTr("Remove email address"); enabled: !!dlg.email && !dlg.busy; onClicked: { dlg.busy = true; chatBackend.channelAction("email-remove", dlg.teamId, dlg.channel.id, "") } }
         Item { width: 1; height: 10 }
         Subtle { icon: dlg.advanced ? "chevron-down-20" : "chevron-right-20"; label: qsTr("Advanced settings"); onClicked: dlg.advanced = !dlg.advanced }
         Column {
@@ -181,7 +181,7 @@ Popup {
                     onTapped: {
                         if (dlg.advanced) {
                             dlg.busy = true
-                            backend.channelAction("email-senders", dlg.teamId, dlg.channel.id, JSON.stringify({ allowed: dlg.allowed, domains: dlg.domains.split(/[,;\s]+/).filter(d => d) }))
+                            chatBackend.channelAction("email-senders", dlg.teamId, dlg.channel.id, JSON.stringify({ allowed: dlg.allowed, domains: dlg.domains.split(/[,;\s]+/).filter(d => d) }))
                         } else {
                             backend.copyText(dlg.shown)
                             dlg.close()

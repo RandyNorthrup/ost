@@ -86,7 +86,7 @@ Popup {
     }
     function chooseGif(g) { root.pickedGif(g); root.close() }
     // Test hooks.
-    function gifCategoryForTest(i) { const c = gifCategories[i]; gifQuery = c[1]; gifResultsOpen = true; backend.searchGifs(c[1]) }
+    function gifCategoryForTest(i) { const c = gifCategories[i]; gifQuery = c[1]; gifResultsOpen = true; chatBackend.searchGifs(c[1]) }
     function editForTest(id, caption) { tab = "stickers"; editor.start(stickerById[id]); cap1.text = caption }
     function finishEditForTest() { editor.finish() }
 
@@ -98,25 +98,25 @@ Popup {
     ]
     property string gifQuery: ""
     property bool gifResultsOpen: false
-    readonly property var gifResults: { const r = backend.funResultsJson ? JSON.parse(backend.funResultsJson) : null; return r && r.query === gifQuery ? r.items : [] }
+    readonly property var gifResults: { const r = chatBackend.funResultsJson ? JSON.parse(chatBackend.funResultsJson) : null; return r && r.query === gifQuery ? r.items : [] }
     property var trending: []
     Connections {
-        target: backend
+        target: chatBackend
         function onFunResultsJsonChanged() {
-            const r = backend.funResultsJson ? JSON.parse(backend.funResultsJson) : null
+            const r = chatBackend.funResultsJson ? JSON.parse(chatBackend.funResultsJson) : null
             if (r && r.query === "" && r.items.length) root.trending = r.items
         }
     }
     property string query: ""
     onQueryChanged: if (gifsOn && (tab === "gifs" || tab === "all")) searchTimer.restart()
-    Timer { id: searchTimer; interval: 300; onTriggered: { root.gifQuery = root.query.trim(); root.gifResultsOpen = root.gifQuery.length > 0 || root.gifResultsOpen; backend.searchGifs(root.gifQuery) } }
+    Timer { id: searchTimer; interval: 300; onTriggered: { root.gifQuery = root.query.trim(); root.gifResultsOpen = root.gifQuery.length > 0 || root.gifResultsOpen; chatBackend.searchGifs(root.gifQuery) } }
     property string openPack: ""
 
     onOpened: {
         tab = "all"; query = ""; search.text = ""; gifResultsOpen = false; openPack = ""; editor.sticker = null
         const saved = settingsBackend.setting("recent_stickers")
         recentIds = saved ? JSON.parse(saved) : []
-        gifQuery = ""; if (gifsOn) backend.searchGifs("")
+        gifQuery = ""; if (gifsOn) chatBackend.searchGifs("")
         search.forceActiveFocus()
     }
     onTabChanged: { if (tab === "emoji") emojiPanel.reset(); else search.forceActiveFocus() }
@@ -352,7 +352,7 @@ Popup {
                     RoundedCorners { anchors.fill: parent; radius: 6; background: theme.surface }
                     Text { x: 15.7; y: 28; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: cat.modelData[0]; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: "white" }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { root.gifQuery = cat.modelData[1]; root.gifResultsOpen = true; backend.searchGifs(cat.modelData[1]) } }
+                    TapHandler { onTapped: { root.gifQuery = cat.modelData[1]; root.gifResultsOpen = true; chatBackend.searchGifs(cat.modelData[1]) } }
                     Accessible.role: Accessible.Button
                     Accessible.name: modelData[0]
                 }
@@ -387,7 +387,7 @@ Popup {
             }
         }
         Text {
-            visible: root.gifResultsOpen && root.gifResults.length === 0 && backend.funResultsJson.indexOf("\"query\":" + JSON.stringify(root.gifQuery)) >= 0
+            visible: root.gifResultsOpen && root.gifResults.length === 0 && chatBackend.funResultsJson.indexOf("\"query\":" + JSON.stringify(root.gifQuery)) >= 0
             anchors.centerIn: parent
             text: qsTr("We didn't find any matches.")
             font.family: theme.font; font.pixelSize: theme.base; color: theme.textSecondary

@@ -89,10 +89,10 @@ Item {
         // Teams' "Your org's emoji" tab (customEmoji), headed "Custom": the
         // add button first, then the org's emoji, newest first.
         if (!root.customSection) return all
-        const org = (backend.customEmojiJson ? JSON.parse(backend.customEmojiJson) : []).map(e => ({ id: e.id, description: e.shortcut, diverse: false, custom: true, creator_name: e.creator_name, created_on: e.created_on }))
-        return all.concat([{ id: "customEmoji", title: qsTr("Custom"), tip: qsTr("Your org's emoji"), custom: true, org: org, emoticons: org.length ? (backend.customEmojiCanAdd ? [{ id: "", addCell: true }] : []).concat(org) : [] }])
+        const org = (chatBackend.customEmojiJson ? JSON.parse(chatBackend.customEmojiJson) : []).map(e => ({ id: e.id, description: e.shortcut, diverse: false, custom: true, creator_name: e.creator_name, created_on: e.created_on }))
+        return all.concat([{ id: "customEmoji", title: qsTr("Custom"), tip: qsTr("Your org's emoji"), custom: true, org: org, emoticons: org.length ? (chatBackend.customEmojiCanAdd ? [{ id: "", addCell: true }] : []).concat(org) : [] }])
     }
-    onActiveChanged: if (active && customSection) backend.loadCustomEmoji()
+    onActiveChanged: if (active && customSection) chatBackend.loadCustomEmoji()
     function reset() { query = ""; search.text = ""; list.positionViewAtBeginning(); search.forceActiveFocus() }
 
     // Search (256.7 wide without the customize button).
@@ -165,12 +165,12 @@ Item {
                     horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
                     lineHeight: 20; lineHeightMode: Text.FixedHeight
                     // Without creation rights Teams says it found nothing.
-                    text: backend.customEmojiCanAdd ? qsTr("Add your own emoji that everyone in your org can use.") : qsTr("We didn't find any matches.")
+                    text: chatBackend.customEmojiCanAdd ? qsTr("Add your own emoji that everyone in your org can use.") : qsTr("We didn't find any matches.")
                     font.family: theme.font; font.pixelSize: theme.base; color: theme.text
                 }
                 Rectangle {
                     id: hcFill1
-                    visible: backend.customEmojiCanAdd
+                    visible: chatBackend.customEmojiCanAdd
                     x: 33.5; y: 110; width: 220; height: 32; radius: 4
                     color: addHover.hovered ? theme.brandHover : theme.brandFill
                     Text { anchors.centerIn: parent; text: qsTr("Add emoji"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, "white") }
@@ -243,7 +243,7 @@ Item {
         const who = e.creator_name || ""
         const when = e.created_on > 0 ? theme.date(new Date(e.created_on)) : ""
         // Delete only where the policy allows it (Teams also for tenant admins).
-        const del = backend.customEmojiCanDelete ? [{ key: "delete", label: qsTr("Delete emoji for org."), icon: "delete-20" }] : []
+        const del = chatBackend.customEmojiCanDelete ? [{ key: "delete", label: qsTr("Delete emoji for org."), icon: "delete-20" }] : []
         const info = who && when ? [{ label: qsTr("Created by %1 on %2").arg(who).arg(when), enabled: false }] : []
         customMenu.items = del.concat(del.length && info.length ? [{ separator: true }] : []).concat(info)
         if (customMenu.items.length === 0) return
@@ -285,7 +285,7 @@ Item {
                     color: ddHover.hovered ? theme.brandHover : theme.brandFill
                     Text { anchors.centerIn: parent; text: qsTr("Delete"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, "white") }
                     HoverHandler { id: ddHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { if (root.customTarget) backend.deleteCustomEmoji(root.customTarget.id); deleteDialog.close() } }
+                    TapHandler { onTapped: { if (root.customTarget) chatBackend.deleteCustomEmoji(root.customTarget.id); deleteDialog.close() } }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Delete")
                 }
@@ -293,7 +293,7 @@ Item {
         }
     }
     // Test hook.
-    function deleteCustomForTest(id) { backend.deleteCustomEmoji(id) }
+    function deleteCustomForTest(id) { chatBackend.deleteCustomEmoji(id) }
 
     // The skin tones of one emoticon (measured: 309.3 x 79.3, padding 16,
     // radius 4; 7.6 right of the cell and 65.4 above its top, so it covers

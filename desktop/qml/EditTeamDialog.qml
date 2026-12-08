@@ -39,12 +39,12 @@ Popup {
         if (descField.text !== (team.description || "")) a.description = descField.text
         if (isPublic !== !!team["public"]) a["public"] = isPublic
         saving = true
-        backend.channelAction("team-edit", teamId, teamThread, JSON.stringify(a))
+        chatBackend.channelAction("team-edit", teamId, teamThread, JSON.stringify(a))
     }
     Connections {
-        target: backend
+        target: chatBackend
         function onChannelActionResultChanged() {
-            const r = JSON.parse(backend.channelActionResult || "{}")
+            const r = JSON.parse(chatBackend.channelActionResult || "{}")
             if (r.op !== "team-edit" || r.channel !== dlg.teamThread || !dlg.saving) return
             dlg.saving = false
             if (r.ok) dlg.close()

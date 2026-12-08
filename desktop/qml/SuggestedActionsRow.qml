@@ -38,7 +38,7 @@ Column {
     /// The service's strings for a command ({KEY: text}).
     function str(c, key, dflt) { return (c && c.strings && c.strings[key]) || dflt }
     Connections {
-        target: backend
+        target: chatBackend
         function onSuggestedInvokeDone(messageId, error) { if (messageId === row.message.id) row.busy = "" }
     }
     /// Lines of items: {type: "action" | "odsl", a, st, si, ai} and the

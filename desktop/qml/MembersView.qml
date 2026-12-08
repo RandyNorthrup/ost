@@ -33,13 +33,13 @@ Item {
     readonly property var owners: shown.filter(m => m.role === "Admin")
     readonly property var others: shown.filter(m => m.role !== "Admin")
 
-    function load() { if (teamThread) backend.channelAction("team-roster", teamId, teamThread, "") }
+    function load() { if (teamThread) chatBackend.channelAction("team-roster", teamId, teamThread, "") }
     onTeamThreadChanged: { members = []; search.text = ""; load() }
     Component.onCompleted: load()
     Connections {
-        target: backend
+        target: chatBackend
         function onChannelActionResultChanged() {
-            const r = JSON.parse(backend.channelActionResult || "{}")
+            const r = JSON.parse(chatBackend.channelActionResult || "{}")
             if (r.channel !== view.teamThread) return
             if (r.op === "team-roster" && r.ok) view.members = r.data.members || []
             else if (r.op === "team-membership") {
@@ -234,7 +234,7 @@ Item {
                                         TapHandler {
                                             onTapped: {
                                                 roleMenu.close()
-                                                if (!opt.chosen) backend.channelAction("team-membership", view.teamId, view.teamThread, JSON.stringify({ mri: row.modelData.mri, update: opt.modelData[1] === "Admin" ? "Promoted" : "Demoted" }))
+                                                if (!opt.chosen) chatBackend.channelAction("team-membership", view.teamId, view.teamThread, JSON.stringify({ mri: row.modelData.mri, update: opt.modelData[1] === "Admin" ? "Promoted" : "Demoted" }))
                                             }
                                         }
                                         Accessible.role: Accessible.ListItem
@@ -251,7 +251,7 @@ Item {
                         color: "transparent"
                         FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: rmHover.hovered ? theme.brand : theme.textStrong }
                         HoverHandler { id: rmHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: backend.channelAction("team-membership", view.teamId, view.teamThread, JSON.stringify({ mri: row.modelData.mri, update: "Left" })) }
+                        TapHandler { onTapped: chatBackend.channelAction("team-membership", view.teamId, view.teamThread, JSON.stringify({ mri: row.modelData.mri, update: "Left" })) }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Remove from team")
                     }

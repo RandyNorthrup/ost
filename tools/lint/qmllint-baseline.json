@@ -241,7 +241,7 @@
   },
   "desktop/qml/ClipBoxes.qml": {
    "missing-property": 1,
-   "unqualified": 16
+   "unqualified": 17
   },
   "desktop/qml/ClipCanvasItems.qml": {
    "missing-property": 3,
@@ -616,7 +616,7 @@
    "unqualified": 80
   },
   "desktop/qml/MentionsView.qml": {
-   "unqualified": 87
+   "unqualified": 88
   },
   "desktop/qml/MenuKeysTest.qml": {
    "unqualified": 9

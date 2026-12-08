@@ -753,9 +753,9 @@ Rectangle {
                                 close()
                                 const key = items[i].key
                                 if (key === "browser") backend.openExternal(hitRow.modelData.url)
-                                else if (key === "download") backend.findFileAction("download", hitRow.modelData.file_url || hitRow.modelData.url)
+                                else if (key === "download") chatBackend.findFileAction("download", hitRow.modelData.file_url || hitRow.modelData.url)
                                 else if (key === "link") { backend.copyText(hitRow.modelData.url); backend.statusText = qsTr("Link copied") }
-                                else backend.findFileAction("favorite", hitRow.modelData.file_url || hitRow.modelData.url)
+                                else chatBackend.findFileAction("favorite", hitRow.modelData.file_url || hitRow.modelData.url)
                             }
                         }
                     }

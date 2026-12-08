@@ -35,14 +35,14 @@ Item {
 
     function load(cursor) {
         loading = true; failed = false
-        backend.channelAction("cross-team-analytics", "", "", JSON.stringify({ period: period, cursor: cursor || "" }))
+        chatBackend.channelAction("cross-team-analytics", "", "", JSON.stringify({ period: period, cursor: cursor || "" }))
     }
     onActiveChanged: if (active) { rows = []; load("") }
     onPeriodChanged: if (active) { rows = []; load("") }
     Connections {
-        target: backend
+        target: chatBackend
         function onChannelActionResultChanged() {
-            const r = JSON.parse(backend.channelActionResult || "{}")
+            const r = JSON.parse(chatBackend.channelActionResult || "{}")
             if (r.op !== "cross-team-analytics") return
             if (r.ok && r.data.period !== view.period) return
             view.loading = false

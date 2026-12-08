@@ -65,15 +65,18 @@ Rectangle {
 
     // (A personal account's mentions stay the Activity feed's: its
     // 48:mentions stream wasn't checked.)
-    function load() { if (backend.signedIn && !backend.personalAccount) backend.channelAction("quick-mentions", "", "", "") }
+    function load() { if (backend.signedIn && !backend.personalAccount) chatBackend.channelAction("quick-mentions", "", "", "") }
     Connections {
         target: backend
+        function onSignedInChanged() { if (backend.signedIn) root.load() }
+    }
+    Connections {
+        target: chatBackend
         function onChannelActionResultChanged() {
-            const r = JSON.parse(backend.channelActionResult || "{}")
+            const r = JSON.parse(chatBackend.channelActionResult || "{}")
             if (r.op === "quick-mentions" && r.ok) { root.records = r.data || []; root.loaded = true }
         }
         function onQuickViewsVersionChanged() { root.load() }
-        function onSignedInChanged() { if (backend.signedIn) root.load() }
     }
     Connections {
         target: chatBackend
@@ -98,7 +101,7 @@ Rectangle {
             // (Both records always: the feed's copy here may be out of date
             // after a Mark as unread, and markActivityItemRead skips an item
             // it has as read.)
-            backend.channelAction("quick-mention-read", "", "", JSON.stringify({ record: m.record_id, activity: act, read: read }))
+            chatBackend.channelAction("quick-mention-read", "", "", JSON.stringify({ record: m.record_id, activity: act, read: read }))
         } else if (read && m.activity_id) chatBackend.markActivityItemRead(m.activity_id)
     }
     function pick(m) { selectedId = m.id; if (m.unread) setRead(m, true); openMention(m) }

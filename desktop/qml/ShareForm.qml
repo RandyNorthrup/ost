@@ -46,7 +46,7 @@ Popup {
         const q = query.trim().toLowerCase()
         if (q.length < 1) return []
         const out = []
-        for (const t of (backend.teamsJson ? JSON.parse(backend.teamsJson) : []))
+        for (const t of (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []))
             for (const c of t.channels) if ((c.name + " " + t.name).toLowerCase().indexOf(q) >= 0 && !picked.some(x => x.id === c.id)) out.push({ id: c.id, name: c.name + " (" + t.name + ")" })
         return out.slice(0, 5)
     }
@@ -66,7 +66,7 @@ Popup {
 
     function start(id) {
         appId = id; done = false; picked = []; query = ""; search.text = ""; showCard = true
-        backend.shareState = ""
+        chatBackend.shareState = ""
         note.text = qsTr("Take a look at this app.")
         if (!d) appHostBackend.appDetailsLoad(id)
         open()
@@ -78,12 +78,12 @@ Popup {
     function pickFirstForTest() { if (groups.length > 0) pick(groups[0].items[0]); return picked.length }
     function shareForTest() { share() }
     function share() {
-        if (picked.length === 0 || backend.shareState === "sharing") return
-        backend.shareApp(appId, JSON.stringify(picked), note.text, showCard)
+        if (picked.length === 0 || chatBackend.shareState === "sharing") return
+        chatBackend.shareApp(appId, JSON.stringify(picked), note.text, showCard)
     }
     Connections {
-        target: backend
-        function onShareStateChanged() { if (root.opened && backend.shareState === "shared") root.done = true }
+        target: chatBackend
+        function onShareStateChanged() { if (root.opened && chatBackend.shareState === "shared") root.done = true }
     }
 
     component OutlineButton: Rectangle {
@@ -129,7 +129,7 @@ Popup {
             x: 375; y: 74; spacing: 8
             OutlineButton {
                 width: 96; label: qsTr("View")
-                onClicked: { const c = backend.sharedConversation(); root.close(); if (c) backend.selectChat(c, "") }
+                onClicked: { const c = chatBackend.sharedConversation(); root.close(); if (c) chatBackend.selectChat(c, "") }
             }
             Rectangle {
                 id: hcFill2
@@ -288,7 +288,7 @@ Popup {
             }
 
             Text {
-                visible: backend.shareState === "error"
+                visible: chatBackend.shareState === "error"
                 x: 25; y: compose.y + compose.height + 6
                 text: qsTr("Something went wrong while trying to share to Teams.")
                 font.family: theme.font; font.pixelSize: 12; color: theme.redForeground1
@@ -304,9 +304,9 @@ Popup {
                 Rectangle {
                     id: hcFill4
                     width: 96; height: 31.33; radius: 4
-                    readonly property bool on: root.picked.length > 0 && backend.shareState !== "sharing" && !!root.d
+                    readonly property bool on: root.picked.length > 0 && chatBackend.shareState !== "sharing" && !!root.d
                     color: !on ? theme.hc(theme.bgDisabled, theme.hcHighlight) : shareHover.hovered ? theme.brandHover : theme.checkedFill
-                    Text { anchors.centerIn: parent; text: backend.shareState === "sharing" ? qsTr("Sharing") : qsTr("Share"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill4, parent.on ? theme.textOnBrand : theme.disabled) }
+                    Text { anchors.centerIn: parent; text: chatBackend.shareState === "sharing" ? qsTr("Sharing") : qsTr("Share"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill4, parent.on ? theme.textOnBrand : theme.disabled) }
                     HoverHandler { id: shareHover; cursorShape: parent.on ? Qt.PointingHandCursor : Qt.ArrowCursor }
                     TapHandler { enabled: parent.on; onTapped: root.share() }
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Share")

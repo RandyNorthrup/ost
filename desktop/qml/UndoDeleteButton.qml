@@ -28,7 +28,7 @@ Text {
         font.family: theme.font; font.pixelSize: theme.base; font.italic: true
         text: qsTr("This message has been deleted.")
     }
-    function restore() { if (undo.messageId) backend.undoDeleteMessage(undo.messageId) }
+    function restore() { if (undo.messageId) chatBackend.undoDeleteMessage(undo.messageId) }
     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
     TapHandler { onTapped: undo.restore() }
     activeFocusOnTab: true

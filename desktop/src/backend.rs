@@ -239,14 +239,6 @@ pub mod qobject {
         #[qproperty(QString, user_mail)]
         #[qproperty(QString, org_name)]
         #[qproperty(QString, status_text)]
-        #[qproperty(QString, chats_json)]
-        #[qproperty(QString, messages_json)]
-        /// Where you had read the open chat or channel to when it opened
-        /// (its consumption horizon's arrival time, ms; "" if never read):
-        /// a channel's replies line is bold from it (Teams' L1 horizon).
-        #[qproperty(QString, chat_read_to)]
-        #[qproperty(QString, current_chat_id)]
-        #[qproperty(QString, current_chat_name)]
         #[qproperty(bool, has_credentials)]
         /// Microsoft's sign-in page for the browser sign-in (Teams on the
         /// web's), shown in the sign-in screen's web view.
@@ -280,21 +272,6 @@ pub mod qobject {
         /// Your dial plan was read (or couldn't be): a call's People
         /// picker shows its number row from then on (TASK-0347).
         #[qproperty(bool, dial_plan_ready)]
-        /// The chat list's sections from the server (Teams' conversation
-        /// folders): {version, folders: [{id, kind, title, sort, expanded, items}]}.
-        #[qproperty(QString, folders_json)]
-        /// The Viva Engage communities you belong to, for the chat list's
-        /// Communities section (newest activity first): [{id, community_id,
-        /// name, group_id, official, admin, all_company, picture, last,
-        /// last_ms, unread}].
-        #[qproperty(QString, communities_json)]
-        /// Group chats' member counts: {chatId: n}.
-        #[qproperty(QString, chat_member_counts_json)]
-        /// Each team's tags by its General thread id:
-        /// {threadId: [{id, name, count, mine}]}.
-        #[qproperty(QString, team_tags_json)]
-        /// Share form: "" (idle), "sharing", "shared", or "error".
-        #[qproperty(QString, share_state)]
         /// The last status message save: {ok, message, pinned} or {ok, error}.
         #[qproperty(QString, status_note_result)]
         /// Your status message as the presence service has it: {text,
@@ -307,13 +284,6 @@ pub mod qobject {
         /// schedule, and presence {availability, activity, lastActive,
         /// note, outOfOffice, workLocation}; {loading} while it loads.
         #[qproperty(QString, profile_card_json)]
-        /// The open chat's scheduled messages, soonest first:
-        /// [{id, conversation, send_at_ms, message}].
-        #[qproperty(QString, scheduled_json)]
-        /// Your scheduled messages in the channels shown in windows of
-        /// their own (thread windows and channel pop-outs), as
-        /// scheduled_json (TASK-0424).
-        #[qproperty(QString, window_scheduled_json)]
         /// The engagement-surface actions you've done (Teams' first-run
         /// tips): ["ThreadedChannelInteraction", …].
         #[qproperty(QString, esp_actions_json)]
@@ -323,31 +293,9 @@ pub mod qobject {
         /// "buildingId": its Places id or "", "source":"VerifiedLocation" (workplace check-in),
         /// "ForcedLocation", "ScheduledLocation" or ""}.
         #[qproperty(QString, my_work_location_detail)]
-        /// Teams' Write with Copilot in compose: {"allowed": a Microsoft 365
-        /// Copilot licence and Teams' compose Copilot settings,
-        /// "proofread": Proofread offered}.
-        #[qproperty(QString, compose_copilot_json)]
-        /// The channel threads open in windows of their own:
-        /// {"<channel>;messageid=<post>": [messages, oldest first]}.
-        #[qproperty(QString, thread_windows_json)]
-        /// A channel menu action's outcome: {op, channel, ok, error?, data?}.
-        #[qproperty(QString, channel_action_result)]
-        /// New channel posts show at the top (Teams' See new posts at top;
-        /// off by default).
-        #[qproperty(bool, channel_posts_at_top)]
-        /// The open chat has older messages to load (scroll up).
-        #[qproperty(bool, messages_has_older)]
-        /// Older messages are being fetched.
-        #[qproperty(bool, messages_loading_older)]
-        /// The open chat shows the messages loaded on its last visit while
-        /// they load again (TASK-0457).
-        #[qproperty(bool, messages_cached)]
         /// Names of people known only by MRI ({mri: name}), resolved on
         /// request (resolve_names), as Teams resolves a call event's author.
         #[qproperty(QString, people_names_json)]
-        /// Presence of people asked for by MRI ({mri: availability}),
-        /// fetched on request (load_presences).
-        #[qproperty(QString, people_presence_json)]
         /// Your own MRI (`8:orgid:<oid>`, or a personal account's
         /// `8:live:…`; lowercase), once signed in.
         #[qproperty(QString, user_mri)]
@@ -365,20 +313,9 @@ pub mod qobject {
         #[qproperty(i32, skin_tone)]
         /// Customize reactions: "saving", "ok", "error" or empty.
         #[qproperty(QString, reaction_prefs_result)]
-        /// `{message_id, total, readers: [{mri, name}]}` for Read by N of M.
-        #[qproperty(QString, message_readers_json)]
         /// Teams' in-app toast: `{id, text, intent}` (intent "success" or
         /// "error"); a new id each time.
         #[qproperty(QString, toast_json)]
-        /// The message actions you used, most recent first (Teams' usage
-        /// keys from the apps usage's appActions): a JSON array, "" until
-        /// read. The message menus sort their secondary items by it.
-        #[qproperty(QString, message_action_usage_json)]
-        /// The open chat's newest pinned message for Teams' pinned banner:
-        /// `{id, sender, sender_mri, text, time, count}`, or "".
-        #[qproperty(QString, pinned_json)]
-        /// The last report's outcome: "", "sending", "ok" or "error".
-        #[qproperty(QString, report_result)]
         /// The user's quick reactions for the hover bar (Teams' roamed
         /// defaultMessageReactions, else its default four), as a JSON array.
         #[qproperty(QString, quick_reactions_json)]
@@ -393,51 +330,15 @@ pub mod qobject {
         /// Teams Premium's trial: {policy, eligible, offered, entity,
         /// inTrial, daysLeft, starting, started, canceling, canceled, error}.
         #[qproperty(QString, premium_json)]
-        #[qproperty(QString, typing_text)]
-        /// The typer whose avatar the typing indicator shows (the latest).
-        #[qproperty(QString, typing_avatar)]
-        /// That typer's user id (object id), for their photo.
-        #[qproperty(QString, typing_avatar_id)]
         /// Set by QML: whether the main window has focus (Teams only
         /// notifies for the open chat when it does not).
         #[qproperty(bool, window_active)]
         /// OST_SYSTEM_FRAME=1 keeps the desktop's own window frame instead
         /// of drawing Teams' title bar buttons.
         #[qproperty(bool, system_frame)]
-        /// Unsent drafts, newest first: [{id, name, text, time, peerMri}].
-        #[qproperty(QString, drafts_json)]
-        /// Bumped when Teams pushes a change to your followed threads
-        /// (48:threads), saved messages (48:saved) or mentions (48:mentions):
-        /// the chat list's Quick views count them again.
-        #[qproperty(i32, quick_views_version)]
         /// The status message's @ people (note_mention_people): {query,
         /// people: [{mri, name, mail}]}.
         #[qproperty(QString, note_people_json)]
-        /// The open chat's members (Teams' roster): [{mri, name, mail, me}].
-        #[qproperty(QString, chat_members_json)]
-        /// The open meeting chat's meeting: {subject, join_url, ical_uid,
-        /// cancelled, start, end, organizer_id, co_organizer_ids,
-        /// meeting_type}, or "" for other chats.
-        #[qproperty(QString, chat_meeting_json)]
-        /// A chat's Notes tab (docs/spec/chat-tabs.md): {chat, state:
-        /// "ready" (with url, the Loop file), "preparing", "deleted",
-        /// "failed" or "error", busy} ("" before any).
-        #[qproperty(QString, chat_notes_json)]
-        /// The fun picker's GIF results: {query, items: [{url, preview,
-        /// width, height, title}], error}.
-        #[qproperty(QString, fun_results_json)]
-        /// The org's custom emoji: [{id, shortcut, document_id, creator,
-        /// created_on, creator_name}], newest first.
-        #[qproperty(QString, custom_emoji_json)]
-        /// The Add emoji dialog's outcome: "" | "adding" | "ok" |
-        /// "duplicate" | "limit:{n}" | "error".
-        #[qproperty(QString, custom_emoji_result)]
-        /// Your messaging policy lets you add / delete custom emoji
-        /// (createCustomEmojis / deleteCustomEmojis).
-        #[qproperty(bool, custom_emoji_can_add)]
-        #[qproperty(bool, custom_emoji_can_delete)]
-        /// Joined teams and their channels, as JSON.
-        #[qproperty(QString, teams_json)]
         type Backend = super::BackendRust;
     }
 
@@ -616,37 +517,6 @@ pub mod qobject {
         #[qinvokable]
         fn renew_sign_in_if_due(self: Pin<&mut Backend>);
 
-        /// Open a chat and load its messages.
-        #[qinvokable]
-        fn select_chat(self: Pin<&mut Backend>, chat_id: &QString, chat_name: &QString);
-
-        /// Send a message to the open chat, then reload it.
-        #[qinvokable]
-        fn send_message(self: Pin<&mut Backend>, text: &QString);
-        /// Quote a message in the next send (Teams' Reply with quote):
-        /// `{message_id, sender_mri, sender_name, preview}`, or "" to drop it.
-        #[qinvokable]
-        fn set_reply_quote(self: Pin<&mut Backend>, quote_json: &QString);
-
-        /// The next message's delivery option: "", "high" or "urgent".
-        #[qinvokable]
-        fn set_next_importance(self: Pin<&mut Backend>, importance: &QString);
-        /// The next channel post's fields from Teams' post composer:
-        /// {"subject", "title", "theme"} (theme "0".."11" for an
-        /// announcement, "" otherwise); "" clears them.
-        #[qinvokable]
-        fn set_next_post(self: Pin<&mut Backend>, post_json: &QString);
-        /// The next message sent from the compose is scheduled for `ms`
-        /// (epoch ms; "" for none), as Teams' Schedule message.
-        #[qinvokable]
-        fn set_next_schedule(self: Pin<&mut Backend>, ms: &QString);
-        /// Cancel a scheduled message (Teams' Delete on it).
-        #[qinvokable]
-        fn cancel_scheduled(self: Pin<&mut Backend>, id: &QString);
-        /// A Find in chat file result's ··· action: "download" or
-        /// "favorite" (Teams' Download and Favorite), by its address.
-        #[qinvokable]
-        fn find_file_action(self: Pin<&mut Backend>, op: &QString, url: &QString);
         /// Feedback (Report a problem / Give a compliment): the repo's new
         /// issue form filled in from `report_json` ({kind, text, area,
         /// context, share_logs, contact, files, dir, blank}) with only the
@@ -706,100 +576,7 @@ pub mod qobject {
             area: &QString,
             context: &QString,
         );
-        /// Paste the clipboard's picture into `dir`; its path, or "".
-        #[qinvokable]
-        fn paste_clipboard_image(self: &Backend, dir: &QString) -> QString;
-        /// A picture pasted into the compose box (Ctrl+V with a picture and
-        /// no text on the clipboard): `{path, width, height}`, `{failed}`
-        /// when it can't be read, or "" when there's no picture to paste.
-        #[qinvokable]
-        fn paste_compose_picture(self: &Backend) -> QString;
-        /// A picture picked with Teams free's Attach media, copied where
-        /// pasted pictures go (the upload removes its copy, never the
-        /// picked file): `{path}`, or "" when it can't be read.
-        #[qinvokable]
-        fn compose_picture_copy(self: &Backend, path: &QString) -> QString;
-        /// Save an edited scheduled message (its text, media and time).
-        #[qinvokable]
-        fn edit_scheduled(
-            self: Pin<&mut Backend>,
-            id: &QString,
-            client_message_id: &QString,
-            editor_html: &QString,
-            media_json: &QString,
-            send_at_ms: &QString,
-            quote_json: &QString,
-            extras_json: &QString,
-        );
-        /// Copy a message's link as Teams does (text: the URL; HTML: Teams'
-        /// copy-link anchor). `message_json`: {id, sender, text, root_id};
-        /// `place_json`: {team_id, team_name, channel_name} for a channel.
-        #[qinvokable]
-        fn copy_message_link(self: &Backend, message_json: &QString, place_json: &QString);
 
-        /// Copy the open chat's link as Teams does (rich text named after
-        /// the chat), with Teams' toast.
-        #[qinvokable]
-        fn copy_chat_link(self: Pin<&mut Backend>);
-
-        /// Rename the open group chat (Teams' Name group chat).
-        #[qinvokable]
-        fn rename_chat(self: Pin<&mut Backend>, topic: &QString);
-
-        /// Name a Meet now you started (its pre-join's title field, as
-        /// Teams: "<you> named the meeting <title>.").
-        #[qinvokable]
-        fn set_meeting_topic(self: Pin<&mut Backend>, thread_id: &QString, topic: &QString);
-
-        /// The chat list's Mark as read / Mark as unread for any chat.
-        #[qinvokable]
-        fn set_chat_unread(self: Pin<&mut Backend>, chat_id: &QString, unread: bool);
-
-        /// Copy a chat's link (Teams' Copy link), from its menu in the list.
-        #[qinvokable]
-        fn copy_link_of_chat(self: Pin<&mut Backend>, chat_id: &QString, chat_name: &QString);
-
-        /// A custom emoji's picture URL as messages carry it (the asyncgw
-        /// imgt2_anim view).
-        #[qinvokable]
-        fn custom_emoji_send_url(self: &Backend, document_id: &QString) -> QString;
-
-        /// Load the org's custom emoji into customEmojiJson.
-        #[qinvokable]
-        fn load_custom_emoji(self: Pin<&mut Backend>);
-
-        /// Add a custom emoji for the org from a picture file (Teams' Add
-        /// emoji); the outcome lands in customEmojiResult.
-        #[qinvokable]
-        fn add_custom_emoji(self: Pin<&mut Backend>, name: &QString, path: &QString);
-
-        /// Delete a custom emoji for the org (by its "{name};{documentId}").
-        #[qinvokable]
-        fn delete_custom_emoji(self: Pin<&mut Backend>, id: &QString);
-
-        /// Search GIFs for the fun picker; an empty query is GIPHY's
-        /// trending list. The result lands in funResultsJson.
-        #[qinvokable]
-        fn search_gifs(self: Pin<&mut Backend>, query: &QString);
-
-        /// Mute or unmute a chat (Teams' Mute / Unmute).
-        #[qinvokable]
-        fn set_chat_muted(self: Pin<&mut Backend>, chat_id: &QString, muted: bool);
-        /// Answer a chat request from `mri` (someone on Teams free):
-        /// `action` "accept" or "block" (Teams' Accept / Block).
-        /// chat_request_answered tells how it went.
-        #[qinvokable]
-        fn answer_chat_request(
-            self: Pin<&mut Backend>,
-            chat_id: &QString,
-            mri: &QString,
-            action: &QString,
-        );
-        /// Add people (`mris_json`, a JSON array of MRIs) to the open group
-        /// chat with Teams' history choice: `days` < 0 none, 0 all, else
-        /// the past `days` days. The roster reloads after.
-        #[qinvokable]
-        fn add_chat_members(self: Pin<&mut Backend>, mris_json: &QString, days: i32);
         /// Put text on the clipboard (a code block's Copy) and say so.
         #[qinvokable]
         fn copy_text(self: Pin<&mut Backend>, text: &QString);
@@ -815,48 +592,6 @@ pub mod qobject {
         /// join details: the meeting's invitation, as Teams copies it).
         #[qinvokable]
         fn copy_html(self: Pin<&mut Backend>, html: &QString, text: &QString);
-        /// Remove someone from the open group chat; the roster reloads after.
-        #[qinvokable]
-        fn remove_chat_member(self: Pin<&mut Backend>, mri: &QString);
-        /// Save or unsave a message (Teams' Save this message).
-        #[qinvokable]
-        fn set_message_saved(self: Pin<&mut Backend>, message_id: &QString, save: bool);
-        /// Mark a message unread (Teams' bookmark behind the horizon).
-        #[qinvokable]
-        fn mark_message_unread(
-            self: Pin<&mut Backend>,
-            message_id: &QString,
-            client_message_id: &QString,
-        );
-        /// Pin or unpin a message for everyone.
-        #[qinvokable]
-        fn set_message_pinned(self: Pin<&mut Backend>, message_id: &QString, pin: bool);
-        /// Load who has read one of your messages into messageReadersJson.
-        #[qinvokable]
-        fn load_message_readers(self: Pin<&mut Backend>, message_id: &QString);
-        /// Forward a message of the open chat (Teams' Forward): `targets_json`
-        /// `[{kind: "person", oid, name} | {kind: "chat", id}]`, an optional
-        /// note. The outcome lands in toastJson.
-        #[qinvokable]
-        fn forward_message(
-            self: Pin<&mut Backend>,
-            message_id: &QString,
-            targets_json: &QString,
-            note: &QString,
-        );
-        /// Forward several messages of the open chat together (Teams'
-        /// Forward ▸ Multiple messages): `ids_json` a JSON list of ids.
-        #[qinvokable]
-        fn forward_messages(
-            self: Pin<&mut Backend>,
-            ids_json: &QString,
-            targets_json: &QString,
-            note: &QString,
-        );
-        /// Report someone's message as a security concern (Teams' Report this
-        /// message); the outcome lands in reportResult ("ok" or "error").
-        #[qinvokable]
-        fn report_message(self: Pin<&mut Backend>, message_id: &QString, comment: &QString);
         /// Set where you work today ("Office", "Remote", or "" to clear),
         /// as Teams' Set work location.
         #[qinvokable]
@@ -867,40 +602,6 @@ pub mod qobject {
         /// switch, TASK-0149/TASK-0249).
         #[qinvokable]
         fn set_work_location_detection(self: Pin<&mut Backend>, mode: &QString);
-        /// A meeting chat's Report a concern (its thread and meeting, no
-        /// call).
-        #[qinvokable]
-        fn report_meeting_chat(
-            self: Pin<&mut Backend>,
-            thread: &QString,
-            ical_uid: &QString,
-            comment: &QString,
-            reported_json: &QString,
-        );
-        /// Translate a message (Teams' Translate) or show its original.
-        #[qinvokable]
-        fn translate_message(self: Pin<&mut Backend>, message_id: &QString, on: bool);
-        /// Teams' Editor: the compose box `doc` now reads `text` (its
-        /// spelling is checked; editor_critiques follows).
-        #[qinvokable]
-        fn editor_set_text(self: Pin<&mut Backend>, doc: &QString, text: &QString);
-        /// The compose box is gone.
-        #[qinvokable]
-        fn editor_close(self: Pin<&mut Backend>, doc: &QString);
-        /// Teams' Add to Dictionary and Ignore all.
-        #[qinvokable]
-        fn editor_add_word(self: Pin<&mut Backend>, word: &QString);
-        #[qinvokable]
-        fn editor_ignore_word(self: Pin<&mut Backend>, word: &QString);
-        /// Write with Copilot: ask Copilot to rewrite a draft ({user_text,
-        /// tone, length, thread_id, context_type}); compose_copilot_update
-        /// follows with `request`.
-        #[qinvokable]
-        fn compose_copilot_rewrite(
-            self: Pin<&mut Backend>,
-            request: &QString,
-            rewrite_json: &QString,
-        );
         /// Teams' regional formats in effect (read once: changes apply
         /// after a restart) as Qt format strings: {culture, shortDate,
         /// shortDateNoYear, longDate, longDateNoYear, shortTime, longTime,
@@ -945,20 +646,10 @@ pub mod qobject {
             date_format: &QString,
             time_format: &QString,
         );
-        /// Retry a failed message, by its clientmessageid.
-        #[qinvokable]
-        fn retry_failed_message(self: Pin<&mut Backend>, client_message_id: &QString);
-        /// Delete a failed message (local only, as Teams).
-        #[qinvokable]
-        fn delete_failed_message(self: Pin<&mut Backend>, client_message_id: &QString);
 
         /// Resolve these MRIs' names (a JSON list) into people_names_json.
         #[qinvokable]
         fn resolve_names(self: Pin<&mut Backend>, mris_json: &QString);
-        /// Fetch these MRIs' presence (a JSON list) into
-        /// people_presence_json.
-        #[qinvokable]
-        fn load_presences(self: Pin<&mut Backend>, mris_json: &QString);
         /// The Diagnostic data viewer page: read its state, turn data
         /// viewing on or off, Connect.
         #[qinvokable]
@@ -982,58 +673,7 @@ pub mod qobject {
         /// with this endpoint); this one stays.
         #[qinvokable]
         fn remove_my_other_devices(self: Pin<&mut Backend>);
-        /// A chat's Notes, as opening Teams' Notes tab: makes them when the
-        /// chat has none (`create`), or again after they were deleted
-        /// (`recreate`); without `create` only reads them (to follow a file
-        /// being made). The answer comes in chat_notes_json.
-        #[qinvokable]
-        fn chat_notes_load(self: Pin<&mut Backend>, chat: &QString, create: bool, recreate: bool);
 
-        /// A bot card's action as Teams sends it (api::bot_invoke): the
-        /// message ({thread_id, server_message_id, client_message_id,
-        /// bot_mri, app_id, message_type}), the action (an invoke
-        /// Action.Submit, an Action.Execute or a card's refresh action) and
-        /// the card's inputs; `automatic` for a refresh. The outcome
-        /// ({kind: sent | card | message | error, card?, message?}) comes
-        /// back in card_invoke_done.
-        /// Teams' suggested replies for a chat (api::smart_replies): the
-        /// newest set, or null, in smart_replies_ready.
-        #[qinvokable]
-        fn load_smart_replies(self: Pin<&mut Backend>, chat_id: &QString);
-        /// A message's video clip as Teams' player plays it
-        /// (api::video_clips): `quality` "" for Auto (Teams' MP4) or a
-        /// rendition id ("video_480p"). The cached file and the clip's
-        /// qualities come back in video_clip_ready.
-        #[qinvokable]
-        fn video_clip_load(self: Pin<&mut Backend>, id: &QString, url: &QString, quality: &QString);
-        /// A video shared in a personal account's chat (Teams free plays
-        /// it in OneDrive's player): downloaded through its link and
-        /// cached; the file comes back in video_clip_ready under `id`.
-        #[qinvokable]
-        fn personal_video_load(
-            self: Pin<&mut Backend>,
-            id: &QString,
-            share_url: &QString,
-            name: &QString,
-        );
-        /// The clip's ··· ▸ Download video: Teams' MP4 saved as
-        /// "MicrosoftTeams-video.mp4".
-        #[qinvokable]
-        fn video_clip_download(self: Pin<&mut Backend>, url: &QString);
-        /// The picture viewer's Download: a message's picture (its cached
-        /// copy, `file://…`) saved in the download folder under `name`.
-        #[qinvokable]
-        fn image_download(self: Pin<&mut Backend>, local_path: &QString, name: &QString);
-        /// Store a recorded clip (`path`, its poster `thumb`) in the media
-        /// store for `chat_id`'s members, as Teams does once the recorder
-        /// is done; video_clip_uploaded(path, {id, error}) follows.
-        #[qinvokable]
-        fn video_clip_upload(
-            self: Pin<&mut Backend>,
-            chat_id: &QString,
-            path: &QString,
-            thumb: &QString,
-        );
         /// Render the recorder's edit (`spec_json`: {segments: [{path,
         /// start_ms, end_ms}], music: {path, level} | null}) into one MP4;
         /// clip_rendered({path, duration, error}) follows.
@@ -1068,136 +708,12 @@ pub mod qobject {
         /// The backdrop colour Green Screen found ("#RRGGBB", or "").
         #[qinvokable]
         fn green_screen_detected(self: Pin<&mut Backend>) -> QString;
-        /// Send the compose box with a recorded clip before its text
-        /// (`clip_json`: {id, duration (ms), width, height}), as Teams'
-        /// message carries it.
-        #[qinvokable]
-        fn send_with_clip(
-            self: Pin<&mut Backend>,
-            clip_json: &QString,
-            editor_html: &QString,
-            media_json: &QString,
-        );
-
-        #[qinvokable]
-        fn card_invoke(
-            self: Pin<&mut Backend>,
-            op: &QString,
-            target_json: &QString,
-            action_json: &QString,
-            inputs_json: &QString,
-            automatic: bool,
-        );
-        /// A bot message's Action.Submit suggested action: Teams' invoke
-        /// (its name, the value's JSON as the invoke value) for the message.
-        #[qinvokable]
-        fn suggested_invoke(
-            self: Pin<&mut Backend>,
-            message_id: &QString,
-            target_json: &QString,
-            name: &QString,
-            value: &QString,
-        );
-
-        /// The window gained focus: mark the open chat read.
-        #[qinvokable]
-        fn mark_current_read(self: Pin<&mut Backend>);
-
-        /// Re-check how far the other person has read the open chat, and
-        /// update the Seen marks.
-        #[qinvokable]
-        fn refresh_receipts(self: Pin<&mut Backend>);
 
         /// The status message's @ people for `query` ("@" and what follows
         /// it) into note_people_json: Teams' top-N people for "@" alone,
         /// else its statusNote search (TASK-0439).
         #[qinvokable]
         fn note_mention_people(self: Pin<&mut Backend>, query: &QString);
-
-        /// Open (or start) the 1:1 chat with a person by object id.
-        #[qinvokable]
-        fn open_chat_with(self: Pin<&mut Backend>, oid: &QString, name: &QString);
-        /// Your 1:1 chat's id with this person (object id), without
-        /// opening it (Teams' meeting chat tabs).
-        #[qinvokable]
-        fn one_on_one_chat_id(self: &Backend, oid: &QString) -> QString;
-        /// A group chat with these people (comma-separated object ids) for
-        /// a meeting chat tab (Teams' Add a chat as a tab with several
-        /// people), made without opening it: meeting_private_chat_created.
-        #[qinvokable]
-        fn create_meeting_private_chat(self: Pin<&mut Backend>, oids: &QString);
-        /// Start the 1:1 chat with someone on Teams free (`mri`, found by
-        /// their address in the new chat form), as Teams does with the
-        /// first message: the chat is made, opened, and group_chat_created
-        /// says so (the form's message then goes into it).
-        #[qinvokable]
-        fn start_external_chat(self: Pin<&mut Backend>, mri: &QString, name: &QString);
-
-        /// Send a quick message (a call's Details, a profile card) to a
-        /// person (MRI) or a chat (thread id), leaving the compose box and
-        /// its draft alone.
-        #[qinvokable]
-        fn send_quick_message(self: Pin<&mut Backend>, target: &QString, text: &QString);
-
-        /// Add or remove our reaction on a message in the open chat.
-        #[qinvokable]
-        fn toggle_reaction(self: Pin<&mut Backend>, message_id: &QString, key: &QString, on: bool);
-
-        /// Replace the text of one of our messages in the open chat.
-        #[qinvokable]
-        fn edit_message(self: Pin<&mut Backend>, message_id: &QString, text: &QString);
-
-        /// Follow or unfollow a channel thread (Teams' Follow thread).
-        #[qinvokable]
-        fn set_thread_following(self: Pin<&mut Backend>, root_id: &QString, follow: bool);
-        /// A Threads-layout thread's read state in the open channel, as
-        /// Teams changes it: `change` "read" (to `newest_reply`), "clear"
-        /// (the Mark as unread bookmark) or "unread" (from `newest_reply`).
-        #[qinvokable]
-        fn set_thread_read(
-            self: Pin<&mut Backend>,
-            root_id: &QString,
-            change: &QString,
-            newest_reply: &QString,
-        );
-
-        /// Edit one of our messages in place, as Teams does: the editor's
-        /// rich text (formatting kept) and the quote it keeps (JSON, or
-        /// empty for none).
-        #[qinvokable]
-        fn edit_message_rich(
-            self: Pin<&mut Backend>,
-            message_id: &QString,
-            editor_html: &QString,
-            quote_json: &QString,
-            media_json: &QString,
-        );
-        /// As edit_message_rich, with what Teams' edit box adds (TASK-0263):
-        /// `extras_json` {importance ("high", "urgent", "" or absent to
-        /// keep), removedFiles [objectUrl], files (send_files' lines: local
-        /// paths and "cloud:" files), loop {component_url,
-        /// card_client_id}, clip {id, url, duration, width, height}}.
-        #[qinvokable]
-        fn edit_message_with(
-            self: Pin<&mut Backend>,
-            message_id: &QString,
-            editor_html: &QString,
-            quote_json: &QString,
-            media_json: &QString,
-            extras_json: &QString,
-        );
-
-        /// Delete one of our messages in the open chat.
-        #[qinvokable]
-        fn delete_message(self: Pin<&mut Backend>, message_id: &QString);
-        /// Undo a delete made in this session.
-        #[qinvokable]
-        fn undo_delete_message(self: Pin<&mut Backend>, message_id: &QString);
-
-        /// The user is typing in the open chat; tells the others (at most
-        /// every few seconds).
-        #[qinvokable]
-        fn user_typing(self: Pin<&mut Backend>);
 
         /// 32 hex characters from the OS's random source, for a secret a
         /// page must not guess (a console channel's prefix): QML's
@@ -1212,11 +728,6 @@ pub mod qobject {
         /// A notification was clicked: bring the window forward.
         #[qsignal]
         fn activate_requested(self: Pin<&mut Backend>);
-        /// A chat or channel was opened (select_chat), the same one again
-        /// included: whatever stood in the conversation's place gives way
-        /// (a community's page).
-        #[qsignal]
-        fn chat_opened(self: Pin<&mut Backend>, id: QString);
 
         /// Another account's hub asked this window to open a chat.
         #[qsignal]
@@ -1247,18 +758,9 @@ pub mod qobject {
         #[qsignal]
         fn photo_ready(self: Pin<&mut Backend>, id: QString);
 
-        /// A chat's draft changed from another device (Teams' roamed
-        /// drafts): its compose box loads it again if untouched.
-        #[qsignal]
-        fn draft_arrived(self: Pin<&mut Backend>, chat_id: QString);
-
         /// A file's preview picture asked for with file_thumbnail is ready.
         #[qsignal]
         fn thumbnail_ready(self: Pin<&mut Backend>, url: QString);
-
-        /// A chat's suggested replies arrived (JSON SuggestionSet or "null").
-        #[qsignal]
-        fn smart_replies_ready(self: Pin<&mut Backend>, chat_id: QString, json: QString);
 
         /// Open a Word, Excel or PowerPoint file in OST (Office for the
         /// web in Teams' app host), as Teams' "Teams" choice does.
@@ -1278,11 +780,6 @@ pub mod qobject {
         #[qsignal]
         fn call_notes_reply(self: Pin<&mut Backend>, id: QString, json: QString);
 
-        /// A video_clip_load finished: {id, quality, path (file URL),
-        /// qualities: [{id, height}], error}.
-        #[qsignal]
-        fn video_clip_ready(self: Pin<&mut Backend>, id: QString, json: QString);
-
         /// A render_clip finished: {path, duration, error}.
         #[qsignal]
         fn clip_rendered(self: Pin<&mut Backend>, json: QString);
@@ -1293,59 +790,7 @@ pub mod qobject {
         /// Settings ▸ General's "Opening content" on New window).
         #[qsignal]
         fn open_chat_window_requested(self: Pin<&mut Backend>, chat_id: QString, name: QString);
-        /// Teams' Editor: a compose box's critiques (JSON [{id, start,
-        /// length, category, word, suggestions}]).
-        #[qsignal]
-        fn editor_critiques(self: Pin<&mut Backend>, doc: QString, critiques_json: QString);
-        /// A Write with Copilot answer: the HTML so far (or whole, once
-        /// `done`), its text, or an error.
-        #[qsignal]
-        fn compose_copilot_update(
-            self: Pin<&mut Backend>,
-            request: QString,
-            html: QString,
-            text: QString,
-            done: bool,
-            error: QString,
-        );
 
-        /// A video_clip_upload finished: the recording's path and {id,
-        /// url, error}.
-        #[qsignal]
-        fn video_clip_uploaded(self: Pin<&mut Backend>, path: QString, json: QString);
-        /// create_group_chat made the chat and opened it.
-        #[qsignal]
-        fn group_chat_created(self: Pin<&mut Backend>, id: QString);
-        /// Teams free's groups service refused a new chat (a personal
-        /// account's start_external_chat or create_group_chat): its first
-        /// message shows as "Failed to send." in the new chat form.
-        #[qsignal]
-        fn new_chat_refused(self: Pin<&mut Backend>);
-        /// create_meeting_private_chat made the group chat for a meeting
-        /// chat tab (`oids` as asked; `chat_id` empty when it failed).
-        #[qsignal]
-        fn meeting_private_chat_created(self: Pin<&mut Backend>, oids: QString, chat_id: QString);
-        /// answer_chat_request finished (`ok` false: it failed, the status
-        /// bar says why).
-        #[qsignal]
-        fn chat_request_answered(
-            self: Pin<&mut Backend>,
-            chat_id: QString,
-            action: QString,
-            ok: bool,
-        );
-
-        /// A card_invoke finished: its op, the outcome (JSON) and an error.
-        #[qsignal]
-        fn card_invoke_done(self: Pin<&mut Backend>, op: QString, result: QString, error: QString);
-        /// A suggested_invoke finished (its message; an error or "").
-        #[qsignal]
-        fn suggested_invoke_done(self: Pin<&mut Backend>, message_id: QString, error: QString);
-
-        /// A chat message in the call's chat from someone else (Teams'
-        /// chat bubble): their MRI, name and the message's text.
-        #[qsignal]
-        fn chat_bubble(self: Pin<&mut Backend>, mri: QString, name: QString, text: QString);
         /// The tray asks for the window (its icon or the name row).
         #[qsignal]
         fn tray_show(self: Pin<&mut Backend>);
@@ -1460,54 +905,6 @@ pub mod qobject {
         #[qinvokable]
         fn emoticon_size(self: &Backend, named: &QString, hidpi: bool) -> i32;
 
-        /// Keep (or, when empty, drop) the unsent text for a chat.
-        #[qinvokable]
-        fn set_draft(self: Pin<&mut Backend>, chat_id: &QString, text: &QString);
-
-        /// Keep (or, when `text` is empty, drop) a chat's unsent draft with
-        /// its formatting: the compose box's text, its RichText HTML and
-        /// the fun picker's pictures in it (JSON).
-        #[qinvokable]
-        fn save_draft(
-            self: Pin<&mut Backend>,
-            chat_id: &QString,
-            text: &QString,
-            html: &QString,
-            media_json: &QString,
-        );
-
-        /// The unsent text kept for a chat, or "".
-        #[qinvokable]
-        fn draft_for(self: Pin<&mut Backend>, chat_id: &QString) -> QString;
-
-        /// The draft kept for a chat as JSON {text, html, media, editHtml,
-        /// editMedia, conflict}, or "" for none (a draft from before
-        /// formatting was kept has no html; one taken from another device
-        /// has its edit form; conflict is another device's different draft:
-        /// {text, editHtml, editMedia, time}).
-        #[qinvokable]
-        fn draft_json(self: Pin<&mut Backend>, chat_id: &QString) -> QString;
-
-        /// Another device's draft for this chat (Teams' "Saved draft"):
-        /// `use_it` puts it in place of this one, else it is discarded.
-        #[qinvokable]
-        fn resolve_draft_conflict(self: Pin<&mut Backend>, chat_id: &QString, use_it: bool);
-
-        /// Teams' size check before sending: whether the compose box's HTML
-        /// (with its pictures, JSON) is past maxMessageContentSize once in
-        /// Teams' form.
-        #[qinvokable]
-        fn compose_too_large(self: &Backend, editor_html: &QString, media_json: &QString) -> bool;
-
-        /// Read which message actions you used (messageActionUsageJson).
-        #[qinvokable]
-        fn load_message_action_usage(self: Pin<&mut Backend>);
-        /// A message menu item was picked: record it where Teams does
-        /// (Teams' own action id, such as "share-to-outlook"), so both
-        /// order the menus' secondary items alike.
-        #[qinvokable]
-        fn record_message_action(self: Pin<&mut Backend>, action_id: &QString);
-
         /// Your tenant's id (web apps Teams embeds are told it).
         #[qinvokable]
         fn tenant_id(self: &Backend) -> QString;
@@ -1516,129 +913,6 @@ pub mod qobject {
         /// tracked actions), unless it knows already.
         #[qinvokable]
         fn record_engagement_action(self: Pin<&mut Backend>, action: &QString);
-
-        /// Reply to a post in the open channel (`root_id` is the post's id).
-        #[qinvokable]
-        fn send_reply(self: Pin<&mut Backend>, root_id: &QString, text: &QString);
-
-        /// Open a channel post's thread in a window of its own (Teams' Open
-        /// conversation in new window): its messages load into
-        /// thread_windows_json and stay live until it closes.
-        #[qinvokable]
-        fn open_thread_window(self: Pin<&mut Backend>, channel_id: &QString, root_id: &QString);
-        #[qinvokable]
-        fn close_thread_window(self: Pin<&mut Backend>, channel_id: &QString, root_id: &QString);
-        /// A whole channel in a window of its own (Teams' channel Open in
-        /// new window): its posts load into thread_windows_json under the
-        /// channel's id and stay live until it closes.
-        #[qinvokable]
-        fn open_channel_window(self: Pin<&mut Backend>, channel_id: &QString);
-        #[qinvokable]
-        fn close_channel_window(self: Pin<&mut Backend>, channel_id: &QString);
-        /// A chat in a window of its own (its menu's Open in new window):
-        /// its messages load into thread_windows_json under "win:<chat>"
-        /// and stay live until it closes.
-        #[qinvokable]
-        fn open_chat_window(self: Pin<&mut Backend>, chat_id: &QString);
-        #[qinvokable]
-        fn close_chat_window(self: Pin<&mut Backend>, chat_id: &QString);
-        /// A message from a chat window (its compose's rich text, media and
-        /// quote), to that chat.
-        #[qinvokable]
-        fn send_chat_window_message(
-            self: Pin<&mut Backend>,
-            chat_id: &QString,
-            editor_html: &QString,
-            media_json: &QString,
-            quote_json: &QString,
-        );
-        /// Files from a chat window, to that chat.
-        #[qinvokable]
-        fn send_chat_window_files(
-            self: Pin<&mut Backend>,
-            chat_id: &QString,
-            paths: &QString,
-            text: &QString,
-        );
-        /// A new post from a channel window (its compose's rich text,
-        /// media and quote).
-        #[qinvokable]
-        fn send_channel_post(
-            self: Pin<&mut Backend>,
-            channel_id: &QString,
-            editor_html: &QString,
-            media_json: &QString,
-            quote_json: &QString,
-        );
-        /// A new post with a recorded video clip from a channel window
-        /// (`clip_json`: the recorder's stored clip, {id, url, duration
-        /// (ms), width, height}): the clip's card, then the compose's rich
-        /// text, as the main window's post carries it.
-        #[qinvokable]
-        fn send_channel_clip_post(
-            self: Pin<&mut Backend>,
-            channel_id: &QString,
-            clip_json: &QString,
-            editor_html: &QString,
-            media_json: &QString,
-            quote_json: &QString,
-        );
-        /// Files sent as a reply in a thread window.
-        #[qinvokable]
-        fn send_thread_files(
-            self: Pin<&mut Backend>,
-            channel_id: &QString,
-            root_id: &QString,
-            paths: &QString,
-            text: &QString,
-        );
-        /// Files sent as a reply with the reply box's formatted text (a
-        /// channel post's Reply in thread).
-        #[qinvokable]
-        fn send_thread_files_html(
-            self: Pin<&mut Backend>,
-            channel_id: &QString,
-            root_id: &QString,
-            paths: &QString,
-            editor_html: &QString,
-            media_json: &QString,
-            quote_json: &QString,
-        );
-        /// Reply in a thread window: the compose's rich text, media and
-        /// quote, sent to "<channel>;messageid=<post>".
-        #[qinvokable]
-        fn send_thread_reply(
-            self: Pin<&mut Backend>,
-            channel_id: &QString,
-            root_id: &QString,
-            editor_html: &QString,
-            media_json: &QString,
-            quote_json: &QString,
-            also_channel: bool,
-        );
-        /// A post's reply with a recorded video clip (the recorder's
-        /// stored clip), in the post's thread.
-        #[qinvokable]
-        fn send_thread_clip(
-            self: Pin<&mut Backend>,
-            channel_id: &QString,
-            root_id: &QString,
-            clip_json: &QString,
-            editor_html: &QString,
-            media_json: &QString,
-            quote_json: &QString,
-            also_channel: bool,
-        );
-
-        /// Start a group chat with these people (comma-separated object
-        /// ids), optionally named, and send its first message.
-        #[qinvokable]
-        fn create_group_chat(
-            self: Pin<&mut Backend>,
-            oids: &QString,
-            topic: &QString,
-            first_message: &QString,
-        );
 
         /// `json` (JSON text) re-serialized for an inline script of a page
         /// OST builds (api::app_host::script_json: `<`, `>`, `&`, U+2028/9
@@ -1659,9 +933,6 @@ pub mod qobject {
         /// Available after).
         #[qinvokable]
         fn sync_call_presence(self: &Backend);
-        /// Load the page of messages before the oldest shown.
-        #[qinvokable]
-        fn load_older_messages(self: Pin<&mut Backend>);
         /// A meeting board's address in the Whiteboard tab: the stored
         /// address with Teams' parameters (`params` JSON: tabStart,
         /// correlation, initiator, meetingId, user, tenant).
@@ -1680,82 +951,6 @@ pub mod qobject {
             active: i32,
             index: i32,
         ) -> QString;
-        /// Hide a chat from the list until something newer is said, or show
-        /// it again (Teams' Hide / Unhide).
-        #[qinvokable]
-        fn set_chat_hidden(self: Pin<&mut Backend>, chat_id: &QString, hidden: bool);
-        /// Teams' Remove chat history: the chat leaves your list and its
-        /// messages so far are gone for you only; an open one moves to the
-        /// next chat.
-        #[qinvokable]
-        fn remove_chat_history(self: Pin<&mut Backend>, chat_id: &QString);
-        /// Leave a group chat (Teams' Leave).
-        #[qinvokable]
-        fn leave_chat(self: Pin<&mut Backend>, chat_id: &QString);
-        /// Count a group chat's members into chat_member_counts_json
-        /// (Teams' Leave needs at least 3).
-        #[qinvokable]
-        fn chat_member_counts_load(self: Pin<&mut Backend>, chat_id: &QString);
-        /// Load the chat list's sections.
-        #[qinvokable]
-        fn folders_load(self: Pin<&mut Backend>);
-        /// Load the Viva Engage communities you belong to into
-        /// communities_json (from Teams' chat sync, at most every ten
-        /// minutes).
-        #[qinvokable]
-        fn communities_load(self: Pin<&mut Backend>);
-        /// Mark a community (its 19:…@EngageCommunity id) read, as Teams
-        /// does when it's picked: read in the list at once, then on the
-        /// server.
-        #[qinvokable]
-        fn community_mark_read(self: Pin<&mut Backend>, id: &QString);
-        /// Change the chat list's sections as Teams does: `action` is
-        /// "expand"/"collapse" (folder id), "expandAll"/"collapseAll",
-        /// "create" (name, optional item and from), "rename" (folder id,
-        /// name), "delete" (folder id), "move" (item, to, optional from) or
-        /// "remove" (item, from) or "reorder" (folder id, order: the
-        /// section's conversation ids in their new order). `args` is a JSON
-        /// object.
-        #[qinvokable]
-        fn folder_action(self: Pin<&mut Backend>, action: &QString, args: &QString);
-        /// Put the teams in this order (a JSON array of team thread ids), as
-        /// Teams' drag and drop and Start reordering save it.
-        #[qinvokable]
-        fn reorder_teams(self: Pin<&mut Backend>, thread_ids: &QString);
-        /// Share an app (Teams' Share form): `targets_json` as the Forward
-        /// dialog's picks.
-        #[qinvokable]
-        fn share_app(
-            self: Pin<&mut Backend>,
-            app_id: &QString,
-            targets_json: &QString,
-            note: &QString,
-            card: bool,
-        );
-        /// The conversation the last share went to (the "shared" dialog's
-        /// View opens it).
-        #[qinvokable]
-        fn shared_conversation(self: &Backend) -> QString;
-        /// A channel tab's menu: "rename" (to `arg`), "left", "right" or
-        /// "remove" tab `tab_id`, or "converse" (Start conversation in its
-        /// Conversation pane; the outcome carries the new root post); the
-        /// outcome goes to channelTabResult and the tabs reload.
-        /// A channel's menu (More channel options, or its row in the list):
-        /// "notify" (arg all|mentions|mute), "customize" (arg JSON {mode,
-        /// tag, channel_team, dsk, follow_all, newest}), "notify-load",
-        /// "hide", "show", "edit" (arg JSON {displayName?, description?,
-        /// chatModalityType?}), "email" (get or create), "email-senders"
-        /// (arg JSON {allowed, domains}), "email-remove", "copy-link" (arg
-        /// the channel's name), "posts-at-top" / "posts-at-bottom". The
-        /// outcome goes to channelActionResult; the team list reloads.
-        #[qinvokable]
-        fn channel_action(
-            self: Pin<&mut Backend>,
-            op: &QString,
-            team_id: &QString,
-            channel_id: &QString,
-            arg: &QString,
-        );
         /// Teams' Website configuration's error for a URL (empty when it's
         /// fine or empty).
         #[qinvokable]
@@ -1879,16 +1074,6 @@ pub mod qobject {
             teams_meeting: bool,
         );
 
-        /// Mark all as read (chat pane > More list options, Shift+Esc) for
-        /// Teams' app type: "unified", "chat", "channel", "split_channel"
-        /// or "engage_community".
-        #[qinvokable]
-        fn mark_all_read(self: Pin<&mut Backend>, app_type: &QString);
-
-        /// Load the team list again (after creating or joining a team).
-        #[qinvokable]
-        fn reload_teams(self: Pin<&mut Backend>);
-
         /// Set your status ("Available", "Busy", "DoNotDisturb",
         /// "BeRightBack", "Away", "Offline"), or "Reset".
         #[qinvokable]
@@ -1951,17 +1136,6 @@ pub mod qobject {
         /// excludeFromCapture), as Teams' annotation window is.
         #[qinvokable]
         fn exclude_window_from_capture(self: &Backend, title: &QString);
-        /// A banner's quick reply: send `text` to `chat_id`.
-        #[qinvokable]
-        fn banner_reply(self: Pin<&mut Backend>, chat_id: &QString, text: &QString);
-        /// A banner's quick reaction: react with `key` to the message.
-        #[qinvokable]
-        fn banner_react(
-            self: Pin<&mut Backend>,
-            chat_id: &QString,
-            message_id: &QString,
-            key: &QString,
-        );
         /// A notification was opened: its chat, where Settings ▸ General ▸
         /// Opening content says (a window of its own, or the main window).
         #[qinvokable]
@@ -1969,47 +1143,6 @@ pub mod qobject {
         /// A meeting-started notification's Join.
         #[qinvokable]
         fn join_from_notification(self: Pin<&mut Backend>, chat_id: &QString, chat_name: &QString);
-        /// A link's preview from Teams' URL preview service, for compose:
-        /// url_preview_fetched(url, json) ("" when there is none).
-        #[qinvokable]
-        fn fetch_url_preview(self: Pin<&mut Backend>, url: &QString);
-        #[qsignal]
-        fn url_preview_fetched(self: Pin<&mut Backend>, url: QString, json: QString);
-        /// The next message's link preview (compose's, shown or removed),
-        /// "fetch" to get it as the message goes, or "".
-        #[qinvokable]
-        fn set_next_url_preview(self: Pin<&mut Backend>, json: &QString);
-        /// Remove the preview from your sent message (Teams' X).
-        #[qinvokable]
-        fn remove_url_preview(self: Pin<&mut Backend>, message_json: &QString);
-        /// A link's preview for compose as Teams makes it: the card of the
-        /// app that unfurls the link (app_link_card_fetched), else Teams'
-        /// URL preview (url_preview_fetched). `chat_id` is the
-        /// conversation the app is asked from.
-        #[qinvokable]
-        fn fetch_link_preview(self: Pin<&mut Backend>, url: &QString, chat_id: &QString);
-        /// An app link card's permission card: "install" (Show Preview:
-        /// install the app for you, then ask it; arg = the app id) or
-        /// "requery" (after signing in; arg = the sign-in result). The card
-        /// comes back as app_link_card_fetched.
-        #[qinvokable]
-        fn app_link_action(
-            self: Pin<&mut Backend>,
-            op: &QString,
-            url: &QString,
-            chat_id: &QString,
-            arg: &QString,
-        );
-        #[qsignal]
-        fn app_link_card_fetched(self: Pin<&mut Backend>, url: QString, json: QString);
-        /// The next message's app link card (compose's, maybe collapsed),
-        /// or "".
-        #[qinvokable]
-        fn set_next_app_card(self: Pin<&mut Backend>, json: &QString);
-        /// The next message's compose Loop component ({component_url,
-        /// card_client_id}), or "".
-        #[qinvokable]
-        fn set_next_loop(self: Pin<&mut Backend>, json: &QString);
         /// Read your work-location detection policy.
         #[qinvokable]
         fn load_work_location_policy(self: Pin<&mut Backend>);
@@ -2051,24 +1184,6 @@ pub mod qobject {
         #[qinvokable]
         fn office_app_name(self: Pin<&mut Backend>) -> QString;
 
-        /// Send files (newline-separated paths or file:// URLs) to the open
-        /// chat, with optional text, the way Teams does.
-        #[qinvokable]
-        fn send_files(self: Pin<&mut Backend>, paths: &QString, text: &QString);
-        /// As send_files, with the compose box's formatted text (its HTML)
-        /// and the next message's delivery option.
-        #[qinvokable]
-        fn send_files_html(self: Pin<&mut Backend>, paths: &QString, editor_html: &QString);
-
-        /// Send a formatted message (the compose editor's rich text).
-        #[qinvokable]
-        fn send_rich(self: Pin<&mut Backend>, editor_html: &QString);
-
-        /// As send_rich, with the fun picker's emoticons, GIFs and stickers
-        /// in the compose box (`media_json`: [{src, kind, id, title,
-        /// unicode, url, width, height}]) sent in Teams' form.
-        #[qinvokable]
-        fn send_rich_media(self: Pin<&mut Backend>, editor_html: &QString, media_json: &QString);
         /// A file for the clip recorder in OST's cache (ost/recordings,
         /// owner-only): the path to write `name` to.
         #[qinvokable]
@@ -2184,8 +1299,8 @@ pub(crate) fn my_mri() -> Option<String> {
     with_core(|b| b.rust().my_mri.clone()).flatten()
 }
 
-// What the call engine (calling) reads of the core: the account and the
-// open chat (Qt thread; empty before the core exists).
+// What the call engine (calling) reads of the core: the account (Qt
+// thread; empty before the core exists).
 pub(crate) fn core_user_mri() -> String {
     core_get(|b| b.user_mri().to_string())
 }
@@ -2201,30 +1316,11 @@ pub(crate) fn core_personal_account() -> bool {
 pub(crate) fn core_tenant_id() -> QString {
     core_get(|b| b.tenant_id())
 }
-pub(crate) fn core_chats_json() -> String {
-    core_get(|b| b.chats_json().to_string())
+pub(crate) fn core_window_active() -> bool {
+    core_get(|b| *b.window_active())
 }
 pub(crate) fn core_people_names_json() -> String {
     core_get(|b| b.people_names_json().to_string())
-}
-pub(crate) fn core_current_chat_id() -> String {
-    core_get(|b| b.current_chat_id().to_string())
-}
-pub(crate) fn core_current_chat_name() -> QString {
-    core_get(|b| b.current_chat_name().clone())
-}
-/// A chat's name in the chat list, if it's there.
-pub(crate) fn core_chat_name(id: &str) -> Option<String> {
-    with_core(|b| {
-        b.rust()
-            .chats
-            .iter()
-            .find(|c| c.get("id").and_then(|i| i.as_str()) == Some(id))
-            .and_then(|c| c.get("name").or_else(|| c.get("title")))
-            .and_then(|n| n.as_str())
-            .map(str::to_string)
-    })
-    .flatten()
 }
 
 /// A download waiting for "Always ask where to save downloaded file".
@@ -2299,11 +1395,6 @@ pub struct BackendRust {
     user_mail: QString,
     org_name: QString,
     status_text: QString,
-    chats_json: QString,
-    messages_json: QString,
-    chat_read_to: QString,
-    current_chat_id: QString,
-    current_chat_name: QString,
     has_credentials: bool,
     sign_in_page: QString,
     renew_page: QString,
@@ -2330,62 +1421,20 @@ pub struct BackendRust {
     room_qr: QString,
     room_meeting_end: QString,
     dial_plan_ready: bool,
-    folders_json: QString,
-    communities_json: QString,
-    chat_member_counts_json: QString,
-    team_tags_json: QString,
-    folders: teams_cli::api::folders::Folders,
-    share_state: QString,
-    /// Where the last share went (the "View" button opens it).
-    shared_to: String,
     status_note_result: QString,
     my_note_json: QString,
     my_status_ends: QString,
     profile_card_json: QString,
-    scheduled_json: QString,
-    window_scheduled_json: QString,
-    /// The next message from the compose goes at this time (Schedule
-    /// message), epoch ms.
-    next_schedule_ms: Option<i64>,
     my_work_location: QString,
     my_work_location_detail: QString,
-    compose_copilot_json: QString,
-    thread_windows_json: QString,
-    channel_action_result: QString,
-    channel_posts_at_top: bool,
-    /// The threads open in windows ("<channel>;messageid=<post>").
-    thread_windows: Vec<String>,
-    /// How many views show each chat window's timeline (`win:<chat>`): a
-    /// pop-out chat window, a meeting chat tab, the lobby pane; or a post's
-    /// thread (`<channel>;messageid=<post>`) in several views. It stays
-    /// loaded until the last one closes.
-    chat_window_refs: HashMap<String, u32>,
-    messages_has_older: bool,
-    messages_loading_older: bool,
-    messages_cached: bool,
-    /// The open chat's messages load in progress (its chat and number),
-    /// and whether another was asked for meanwhile: loads of one chat run
-    /// one at a time, a burst of pushes folding into one more (TASK-0457).
-    messages_load: Option<(String, u64)>,
-    messages_load_again: bool,
-    messages_load_seq: u64,
-    /// The open chat's scheduled messages are asked for once its messages
-    /// are in: off the open's critical path (TASK-0493).
-    scheduled_after_load: bool,
     people_names_json: QString,
-    people_presence_json: QString,
     user_mri: QString,
     user_oid: QString,
-    typing_text: QString,
     emoticons_version: i32,
     recent_reactions_json: QString,
     skin_tone: i32,
     reaction_prefs_result: QString,
-    message_readers_json: QString,
     toast_json: QString,
-    message_action_usage_json: QString,
-    pinned_json: QString,
-    report_result: QString,
     quick_reactions_json: QString,
     work_location_policy_json: QString,
     buildings_json: QString,
@@ -2393,78 +1442,18 @@ pub struct BackendRust {
     /// The account and the device's Premium marks to keep once the
     /// title bar's pill shows (premium_pill_shown).
     premium_pending_marks: Option<(String, api::premium::EntryMarks)>,
-    typing_avatar: QString,
-    typing_avatar_id: QString,
     window_active: bool,
     system_frame: bool,
-    drafts_json: QString,
-    quick_views_version: i32,
     note_people_json: QString,
     note_people_generation: u64,
-    chat_members_json: QString,
-    chat_meeting_json: QString,
-    chat_notes_json: QString,
     esp_actions_json: QString,
-    fun_results_json: QString,
-    custom_emoji_json: QString,
-    custom_emoji_result: QString,
-    custom_emoji_can_add: bool,
-    custom_emoji_can_delete: bool,
-    teams_json: QString,
-    /// Bumped on every typing change so a stale clear timer does nothing.
-    typing_generation: u64,
-    /// Who is typing in the open chat (key: MRI, else name), shown as
-    /// whom, and until when (Teams keeps a typer 22 s after their last
-    /// typing event).
-    typers: Vec<Typer>,
-    /// The message the next send quotes.
-    reply_quote: Option<api::messages::Quote>,
-    next_importance: String,
-    /// The next message's link preview (compose's).
-    next_url_preview: Option<teams_cli::api::url_preview::UrlPreview>,
-    /// Compose had none yet: fetch it as the message goes.
-    next_url_preview_on_send: bool,
-    /// The next message's app link card (compose's).
-    next_app_card: Option<teams_cli::api::link_unfurl::AppCard>,
-    /// The next message's compose Loop component.
-    next_loop: Option<teams_cli::api::outbox::LoopEmbed>,
-    /// The media-store objects the next message carries (a recorded clip).
-    next_ams_refs: Vec<String>,
-    /// The next message's pasted pictures' BlurHash (hash, AMS id).
-    next_blur_hash: Vec<(String, String)>,
-    /// The next channel post's subject, headline and banner colour.
-    next_post: Option<NextPost>,
-    last_typing_sent: Option<std::time::Instant>,
-    /// Chats with messages pushed since the user last opened them.
-    unread: UnreadChats,
-    /// The chat list as loaded, before unread flags are applied.
-    chats: Vec<serde_json::Value>,
-    /// The newest message id in the open chat.
-    newest_message_id: Option<(String, String)>,
-    /// The last message id we marked read, per chat.
-    marked_read: ReadMarks,
     /// Our own MRI, to tell our messages apart in pushes.
     my_mri: Option<String>,
-    /// Availability by MRI for the other members of 1:1 chats.
-    presence: std::collections::HashMap<String, String>,
-    /// Others' status messages and out of office, by MRI: {text, html,
-    /// pinned, ooo} (Teams' banner over the compose box of a 1:1).
-    peer_notes: std::collections::HashMap<String, serde_json::Value>,
-    /// The people views asked presence for (load_presences), by recency:
-    /// the minute poll keeps the latest WATCHED_PRESENCES of them current.
-    presence_watch: crate::presence_watch::PresenceWatch,
     /// The tenant's buildings last loaded (buildings_json), for the
     /// stationary location search.
     buildings: Vec<teams_cli::api::places::Building>,
     /// The building load_buildings was asked to suggest, as Places has it.
     buildings_suggested: Option<teams_cli::api::places::Building>,
-    /// Channels' layouts from the chat service (the teams list leaves some
-    /// out), by channel id.
-    channel_layouts: std::collections::HashMap<String, String>,
-    /// Teams you deleted this session (thread ids). Teams takes a deleted
-    /// team out of its list at once; the teams list still returns it for a
-    /// while, so reloads leave these out.
-    deleted_teams: HashSet<String>,
     /// Pictures by photo_for id: a file URL, or None for "has none".
     photos: HashMap<String, Option<String>>,
     /// Picture downloads in flight.
@@ -2473,8 +1462,6 @@ pub struct BackendRust {
     /// and those downloading.
     thumbnails: HashMap<String, Option<String>>,
     thumbnail_fetching: HashSet<String>,
-    /// Unsent drafts by chat id.
-    drafts: Option<HashMap<String, Draft>>,
 }
 
 /// A second call while in a call (TASK-0502).
@@ -8760,8 +7747,8 @@ fn editor() -> &'static api::editor::Editor {
             match e {
                 api::editor::Event::Critiques { doc, critiques } => {
                     let json = serde_json::to_string(&critiques).unwrap_or_else(|_| "[]".into());
-                    let _ = qt.queue(move |mut this| {
-                        this.as_mut().editor_critiques(
+                    let _ = qt.queue(move |_| {
+                        chat::editor_critiques(
                             QString::from(doc.as_str()),
                             QString::from(json.as_str()),
                         )
@@ -8879,8 +7866,8 @@ fn compose_copilot() -> &'static api::compose_copilot::Copilot {
                     }
                 };
                 let text = api::compose_copilot::streaming_text(&html);
-                let _ = qt.queue(move |mut this| {
-                    this.as_mut().compose_copilot_update(
+                let _ = qt.queue(move |_| {
+                    chat::compose_copilot_update(
                         QString::from(request.as_str()),
                         QString::from(html.as_str()),
                         QString::from(text.as_str()),
@@ -9953,9 +8940,9 @@ fn load_translation_languages() {
             Ok(list) if !list.is_empty() => {
                 translation_languages().lock().unwrap().0 = list;
                 if let Some(qt) = QT_THREAD.get() {
-                    let _ = qt.queue(|mut this| {
+                    let _ = qt.queue(|_| {
                         SETTINGS_BACKEND.with(|s| s.translation_languages_ready());
-                        this.as_mut().refresh_lies();
+                        CHAT.with(|c| c.refresh_lies());
                     });
                 }
             }
@@ -10091,7 +9078,9 @@ fn auto_translate_messages(chat_id: &str, ids: Vec<String>, settings: api::trans
                     auto_translated().lock().unwrap().insert(key.clone());
                     translations().lock().unwrap().insert(key, (tr, true));
                     if let Some(qt) = QT_THREAD.get() {
-                        let _ = qt.queue(|mut this| this.as_mut().refresh_lies());
+                        let _ = qt.queue(|_| {
+                            CHAT.with(|c| c.refresh_lies());
+                        });
                     }
                 }
                 Ok(tr) => {
@@ -11049,9 +10038,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     }
     if let Some(start) = teams_cli::calling::incoming::meeting_start(json) {
         tracing::info!(thread = %start.thread_id, "meeting started in a chat");
-        BACKEND.queue(move |b| {
-            let core = b.qt_thread();
-            b.notify_meeting_start(start, core);
+        CHAT.queue(move |c| {
+            let chat = c.qt_thread();
+            c.notify_meeting_start(start, chat);
         });
         return;
     }

@@ -150,7 +150,7 @@ Item {
     property string mentionChannel: ""
     readonly property string mentionRoster: {
         if (!mentionChannel) return ""
-        const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+        const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
         for (const t of teams) {
             const c = (t.channels || []).find(c => c.id === mentionChannel)
             if (!c) continue
@@ -182,7 +182,7 @@ Item {
     readonly property var mentionTeamOf: {
         const id = channelMention ? channelMention.id : mentionChannel
         if (!id) return null
-        const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+        const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
         for (const t of teams) {
             const c = (t.channels || []).find(c => c.id === id)
             if (c) return { team: t, channel: c }
@@ -494,14 +494,14 @@ Item {
         const w = authWindow.createObject(null, { url: u, validDomains: domains })
         lastAuthWindow = w
         w.finished.connect((ok, result) => {
-            if (ok) backend.appLinkAction("requery", root.previewUrl, root.chatId, result)
+            if (ok) chatBackend.appLinkAction("requery", root.previewUrl, root.chatId, result)
             Qt.callLater(() => w.destroy())
         })
         w.show()
     }
     /// Show Preview was pressed: the next sign-in answer opens its window.
     property bool autoPopupNext: false
-    function showPreview() { autoPopupNext = true; backend.appLinkAction("install", root.previewUrl, root.chatId, root.appCard.app_id) }
+    function showPreview() { autoPopupNext = true; chatBackend.appLinkAction("install", root.previewUrl, root.chatId, root.appCard.app_id) }
     /// The conversation the link's app is asked from.
     property string chatId: ""
     // (An app's compose action can put its card here too: `fromApp`.)
@@ -526,11 +526,11 @@ Item {
             root.previewUrl = url
             root.urlPreview = null
             if (!(root.appCard && root.appCard.fromApp)) root.appCard = null
-            if (url) backend.fetchLinkPreview(url, root.chatId)
+            if (url) chatBackend.fetchLinkPreview(url, root.chatId)
         }
     }
     Connections {
-        target: backend
+        target: chatBackend
         function onUrlPreviewFetched(url, json) {
             if (url !== root.previewUrl || !json) return
             try { root.urlPreview = JSON.parse(json) } catch (e) {}
@@ -660,29 +660,29 @@ Item {
     property var crossChannels: []
     property var crossChannelsAtStart: null
     property string crossPostId: ""
-    readonly property string postChannelId: String(root.chatId || backend.currentChatId)
+    readonly property string postChannelId: String(root.chatId || chatBackend.currentChatId)
     readonly property real crossRowH: post && crossPost ? 43.4 : 0
     /// The chips in Teams' order: the post's channel first, or (editing a
     /// cross-post) its channels as Teams lists them, the post's own last.
     readonly property var crossChips: root.editing ? root.crossChannels.concat([root.postChannelId]) : [root.postChannelId].concat(root.crossChannels)
     /// The post's team's thread (the cross-post call names it).
     readonly property string postTeamThread: {
-        for (const t of (backend.teamsJson ? JSON.parse(backend.teamsJson) : []))
+        for (const t of (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []))
             if ((t.channels || []).some(c => c.id === root.postChannelId)) return t.thread_id || ""
         return ""
     }
     function channelInfo(id) {
-        for (const t of (backend.teamsJson ? JSON.parse(backend.teamsJson) : [])) {
+        for (const t of (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : [])) {
             const c = (t.channels || []).find(c => c.id === id)
             if (c) return { team: t, name: c.general ? qsTr("General") : c.name }
         }
         return { team: null, name: "" }
     }
     Connections {
-        target: backend
+        target: chatBackend
         enabled: root.post && root.editing && !!root.crossPostId
         function onChannelActionResultChanged() {
-            const r = JSON.parse(backend.channelActionResult || "{}")
+            const r = JSON.parse(chatBackend.channelActionResult || "{}")
             if (r.op !== "cross-post-channels" || !r.ok || !r.data || r.data.crossPostId !== root.crossPostId) return
             root.crossChannels = (r.data.channels || []).filter(c => c !== root.postChannelId)
             root.crossChannelsAtStart = root.crossChannels.slice()
@@ -757,7 +757,7 @@ Item {
     property var critiques: []
     property var openCritique: null
     Connections {
-        target: backend
+        target: chatBackend
         function onEditorCritiques(doc, json) { if (doc === root.editorDoc) { root.critiques = JSON.parse(json); root.autoCorrect() } }
     }
     // Teams' "Correct words while typing": a critique whose first suggestion
@@ -782,8 +782,8 @@ Item {
             return
         }
     }
-    Component.onDestruction: backend.editorClose(editorDoc)
-    function checkSpelling() { backend.editorSetText(editorDoc, plainText()) }
+    Component.onDestruction: chatBackend.editorClose(editorDoc)
+    function checkSpelling() { chatBackend.editorSetText(editorDoc, plainText()) }
     /// Test hooks: open the card of the i-th critique; close it.
     function critiqueCardForTest(i) { if (critiques[i]) openEditorCard(critiques[i]) }
     function closeCardForTest() { editorCard.close() }
@@ -811,8 +811,8 @@ Item {
         id: editorCard
         parent: root
         onPicked: s => { const c = root.openCritique; if (c) root.applySuggestion(c, s) }
-        onIgnoreAll: if (root.openCritique) backend.editorIgnoreWord(root.openCritique.word)
-        onAddToDictionary: if (root.openCritique) backend.editorAddWord(root.openCritique.word)
+        onIgnoreAll: if (root.openCritique) chatBackend.editorIgnoreWord(root.openCritique.word)
+        onAddToDictionary: if (root.openCritique) chatBackend.editorAddWord(root.openCritique.word)
         onClosed: root.openCritique = null
     }
     // The text as clean HTML (RichText), for Teams' message HTML.
@@ -941,7 +941,7 @@ Item {
                 root.crossPost = !!root.crossPostId
                 root.crossChannels = []
                 root.crossChannelsAtStart = root.crossPostId ? null : []
-                if (root.crossPostId) backend.channelAction("cross-post-channels", "", root.postChannelId, root.crossPostId)
+                if (root.crossPostId) chatBackend.channelAction("cross-post-channels", "", root.postChannelId, root.crossPostId)
             }
         }
         // Mention tokens in Teams' colour; a shared contact's icon.
@@ -1802,7 +1802,7 @@ Item {
                 live: !!shown
                 loopKey: shown ? shown.key : ""
                 // (A thread's box makes it in its channel's folder.)
-                conversation: String(root.chatId || backend.currentChatId).split(";messageid=")[0]
+                conversation: String(root.chatId || chatBackend.currentChatId).split(";messageid=")[0]
                 componentUrl: shown ? shown.url : ""
                 name: shown && shown.title ? shown.title : qsTr("Loop paragraph")
                 description: shown ? shown.description : ""
@@ -1828,7 +1828,7 @@ Item {
                 width: parent.width - 33.3
                 mode: "edit"
                 live: visible
-                conversation: String(root.chatId || backend.currentChatId)
+                conversation: String(root.chatId || chatBackend.currentChatId)
                 componentUrl: root.editLoop ? root.editLoop.url : ""
                 name: root.editLoop ? root.editLoop.name || "" : ""
                 description: root.editLoop ? root.editLoop.description || "" : ""
@@ -2175,10 +2175,10 @@ Item {
         if (root.newConversation || !root.loopHost) return false
         // (Read again once the chat list has come: Teams' settings are in
         // by then.)
-        if (!backend.chatsJson) return false
+        if (!chatBackend.chatsJson) return false
         // (A channel's from the channels settings, as Teams' `W`: a
         // ChannelMessage reads Channels' fluid, TASK-0420.)
-        const channel = String(root.chatId || backend.currentChatId).indexOf("@thread.tacv2") >= 0
+        const channel = String(root.chatId || chatBackend.currentChatId).indexOf("@thread.tacv2") >= 0
         let f = {}
         try { f = JSON.parse(backend.ecsSetting(channel ? "channels" : "messaging", "fluid") || "{}") } catch (e) {}
         if ((f.composeEnabledComponents || []).indexOf("paragraph") < 0) return false
@@ -2244,7 +2244,7 @@ Item {
         if (!l || !l.itemId) return
         root.setLoop({ linking: true, wantLine: line, linkScope: scope, linkEdit: edit })
         appHostBackend.loopHostRequest("composeRelink", l.key + ":relink", JSON.stringify({ driveId: l.driveId, itemId: l.itemId, url: l.url, shareId: l.shareId || "",
-            scope: scope, edit: edit, expiration: expiration || "", password: password || "", chatId: String(root.chatId || backend.currentChatId) }))
+            scope: scope, edit: edit, expiration: expiration || "", password: password || "", chatId: String(root.chatId || chatBackend.currentChatId) }))
     }
     Connections {
         target: appHostBackend
@@ -2366,7 +2366,7 @@ Item {
     // Write with Copilot (Teams' compose Copilot): for a Microsoft 365
     // Copilot licence where Teams' settings turn it on, between Attach
     // files and Loop components, in chats, channel posts and replies.
-    readonly property var copilotState: backend.composeCopilotJson ? JSON.parse(backend.composeCopilotJson) : ({})
+    readonly property var copilotState: chatBackend.composeCopilotJson ? JSON.parse(chatBackend.composeCopilotJson) : ({})
     readonly property bool copilotAllowed: !!copilotState.allowed
     function openCopilot(anchor) {
         if (!root.copilotAllowed) return
@@ -2382,7 +2382,7 @@ Item {
         postMode: root.post
         proofread: root.copilotState.proofread !== false
         threadId: root.chatId
-        contextType: String(root.chatId || backend.currentChatId).indexOf("@thread.tacv2") >= 0 ? "Channel" : "Chat"
+        contextType: String(root.chatId || chatBackend.currentChatId).indexOf("@thread.tacv2") >= 0 ? "Channel" : "Chat"
         onReplaced: html => { root.setHtml(html); root.focusEditor() }
     }
     Shortcut {
@@ -2430,7 +2430,7 @@ Item {
             if (root.personal) { root.mediaPicked(selectedFiles.map(u => u.toString())); return }
             // (A copy: the upload removes the pasted picture it sends.)
             for (const u of selectedFiles) {
-                const copied = backend.composePictureCopy(decodeURIComponent(u.toString().replace(/^file:\/\//, "")))
+                const copied = chatBackend.composePictureCopy(decodeURIComponent(u.toString().replace(/^file:\/\//, "")))
                 if (!copied) continue
                 const path = JSON.parse(copied).path
                 mediaProbe.source = "file://" + path
@@ -2449,7 +2449,7 @@ Item {
             property alias attach: attachItem
             CloudAttach {
                 id: attachItem
-                chatId: String(root.chatId || backend.currentChatId)
+                chatId: String(root.chatId || chatBackend.currentChatId)
                 channel: chatId.indexOf("@thread.tacv2") >= 0
                 teamName: root.editTeamName
                 teamId: root.editTeamId
@@ -2482,7 +2482,7 @@ Item {
         // component's file).
         function onCancelled() { if (root.loop) root.discardLoop(); root.editLocalFiles = []; if (root.editAttach) root.editAttach.clear() }
     }
-    /// What Done sends besides the text (backend.editMessageWith).
+    /// What Done sends besides the text (chatBackend.editMessageWith).
     function editExtras() {
         const kept = root.editFiles.map(f => f.key)
         const x = {
@@ -2558,33 +2558,33 @@ Item {
         const quote = root.quote ? JSON.stringify(root.quote) : ""
         const loopJson = root.loopForSend()
         const plain = !files.length && !root.videoClip
-        backend.setNextUrlPreview(plain ? root.previewForSend() : "")
-        backend.setNextAppCard(plain ? root.appCardForSend() : "")
-        backend.setNextImportance(root.importance)
+        chatBackend.setNextUrlPreview(plain ? root.previewForSend() : "")
+        chatBackend.setNextAppCard(plain ? root.appCardForSend() : "")
+        chatBackend.setNextImportance(root.importance)
         // (Not with files, as the channel's own box.)
-        backend.setNextSchedule(root.scheduleAt > 0 && !files.length ? String(Math.round(root.scheduleAt)) : "")
+        chatBackend.setNextSchedule(root.scheduleAt > 0 && !files.length ? String(Math.round(root.scheduleAt)) : "")
         if (root.videoClip) {
             const c = root.videoClip
-            backend.setNextLoop(loopJson)
-            backend.sendThreadClip(channel, rootId, JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height }), html, JSON.stringify(media), quote, !!alsoChannel)
+            chatBackend.setNextLoop(loopJson)
+            chatBackend.sendThreadClip(channel, rootId, JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height }), html, JSON.stringify(media), quote, !!alsoChannel)
             // (Its files go after it, on their own.)
-            if (files.length) backend.sendThreadFilesHtml(channel, rootId, files.join("\n"), "", "[]", "")
+            if (files.length) chatBackend.sendThreadFilesHtml(channel, rootId, files.join("\n"), "", "[]", "")
         } else if (files.length) {
-            backend.sendThreadFilesHtml(channel, rootId, files.join("\n"), html, JSON.stringify(media), quote)
+            chatBackend.sendThreadFilesHtml(channel, rootId, files.join("\n"), html, JSON.stringify(media), quote)
             // (The file message can't carry it: a Loop component goes after
             // the files, on its own, as from the channel's box.)
             if (loopJson) {
-                backend.setNextLoop(loopJson)
-                backend.sendThreadReply(channel, rootId, "", "[]", "", false)
+                chatBackend.setNextLoop(loopJson)
+                chatBackend.sendThreadReply(channel, rootId, "", "[]", "", false)
             }
         } else {
-            backend.setNextLoop(loopJson)
-            backend.sendThreadReply(channel, rootId, html, JSON.stringify(media), quote, !!alsoChannel)
+            chatBackend.setNextLoop(loopJson)
+            chatBackend.sendThreadReply(channel, rootId, html, JSON.stringify(media), quote, !!alsoChannel)
         }
         // (They went with this reply only.)
-        backend.setNextLoop("")
-        backend.setNextSchedule("")
-        backend.setNextImportance("")
+        chatBackend.setNextLoop("")
+        chatBackend.setNextSchedule("")
+        chatBackend.setNextImportance("")
         // The component is the message's now: Teams names its file.
         if (root.loop) root.loopSent()
         root.videoClip = null
@@ -2614,7 +2614,7 @@ Item {
     // a compose banner and the message stays in the box). Teams for life
     // invitations (11) don't apply in OST.
     /// Teams' maxMessageContentSize (live 90112 bytes of the sent HTML).
-    property var sizeCheck: html => backend.composeTooLarge(html, JSON.stringify(root.mediaInUse()))
+    property var sizeCheck: html => chatBackend.composeTooLarge(html, JSON.stringify(root.mediaInUse()))
     /// The new chat form's checks (Teams' 6, 7 and 12): "" when the
     /// recipients are fine, else the problem, in Teams' order.
     property var recipientCheck: null
@@ -2628,7 +2628,7 @@ Item {
     // read stays "failed" until the box changes.
     function pastePicture() {
         root.pastedPictures = "initializing"
-        const r = backend.pasteComposePicture()
+        const r = chatBackend.pasteComposePicture()
         if (!r) { root.pastedPictures = ""; return false }
         const p = JSON.parse(r)
         if (p.failed) { root.pastedPictures = "failed"; return true }
@@ -2694,7 +2694,7 @@ Item {
         subject = ""; headline = ""; bannerTheme = "0"; announcement = false; bannerImage = ""; bannerImageW = 0; bannerImageH = 0
         replyPermission = ""; crossPost = false; crossChannels = []
     }
-    /// The next post's fields for backend.setNextPost.
+    /// The next post's fields for chatBackend.setNextPost.
     function postFields() {
         return JSON.stringify({ subject: subject, title: headline, theme: announcement ? bannerTheme : "",
             image: announcement ? bannerImage.replace(/^file:\/\//, "") : "", imageWidth: bannerImageW, imageHeight: bannerImageH,
@@ -3020,7 +3020,7 @@ Item {
     function loadComposeApps() {
         if (root.composeAppsLoading) return
         root.composeAppsLoading = true
-        const here = JSON.stringify({ conversation: String(root.chatId || backend.currentChatId) })
+        const here = JSON.stringify({ conversation: String(root.chatId || chatBackend.currentChatId) })
         appHostBackend.composeAppRequest("list", "compose-apps", here)
         appHostBackend.composeAppRequest("suggested", "compose-apps-suggested", here)
     }

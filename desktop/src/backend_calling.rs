@@ -3155,7 +3155,7 @@ impl qobject::CallBackend {
                     slot.group_invite_at = Some(std::time::Instant::now());
                 }
             });
-            let name = core_chat_name(&thread).unwrap_or_else(|| calling::call_peer().to_string());
+            let name = chat::chat_name(&thread).unwrap_or_else(|| calling::call_peer().to_string());
             tracing::info!(%thread, "answering a group call: joining its conversation");
             calling::set_call_state(QString::default());
             self.as_mut().start_group_call(
@@ -3360,8 +3360,8 @@ impl qobject::CallBackend {
         if !calling::call_state().is_empty() {
             return;
         }
-        let chat_id = core_current_chat_id();
-        let peer = core_current_chat_name();
+        let chat_id = chat::current_chat_id().to_string();
+        let peer = chat::current_chat_name();
         let my_oid = teams_cli::config::Config::load()
             .ok()
             .and_then(|c| c.object_id())
@@ -3715,8 +3715,8 @@ impl qobject::CallBackend {
     }
 
     pub fn join_group_call(self: Pin<&mut Self>) {
-        let chat_id = core_current_chat_id();
-        let title = core_current_chat_name();
+        let chat_id = chat::current_chat_id().to_string();
+        let title = chat::current_chat_name();
         if !calling::call_state().is_empty() || !outgoing::is_group_chat(&chat_id) {
             return;
         }
@@ -7617,7 +7617,7 @@ impl qobject::CallBackend {
         calling::set_call_group(true);
         calling::set_call_meeting(true);
         self.as_mut().load_call_chat_members();
-        with_core(|b| b.reload_chats());
+        CHAT.with(|c| c.reload_chats());
     }
 
     /// Someone we invited joined, declined or wasn't reached: they stop
@@ -7966,7 +7966,7 @@ impl qobject::CallBackend {
         reported_json: String,
     ) {
         let reported: Vec<String> = serde_json::from_str(&reported_json).unwrap_or_default();
-        with_core(|b| b.set_report_result(QString::from("sending")));
+        chat::set_report_result(QString::from("sending"));
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let (call_id, ical) = match chat_ical {
@@ -7991,9 +7991,7 @@ impl qobject::CallBackend {
                 tracing::warn!("meeting report failed: {}", short_error(e));
             }
             let _ = qt.queue(move |_| {
-                with_core(|b| {
-                    b.set_report_result(QString::from(if result.is_ok() { "ok" } else { "error" }))
-                });
+                chat::set_report_result(QString::from(if result.is_ok() { "ok" } else { "error" }));
             });
         });
     }
@@ -8914,8 +8912,8 @@ impl qobject::CallBackend {
     }
 
     pub fn meet_now(self: Pin<&mut Self>) {
-        let chat_id = core_current_chat_id();
-        let title = core_current_chat_name();
+        let chat_id = chat::current_chat_id().to_string();
+        let title = chat::current_chat_name();
         if !calling::call_state().is_empty() || !outgoing::is_group_chat(&chat_id) {
             return;
         }

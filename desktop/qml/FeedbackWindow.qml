@@ -171,7 +171,7 @@ Window {
                             // Pasting a picture adds it to the report.
                             Keys.onPressed: e => {
                                 if (e.matches(StandardKey.Paste)) {
-                                    const p = backend.pasteClipboardImage(win.folder())
+                                    const p = chatBackend.pasteClipboardImage(win.folder())
                                     if (p) { win.addFile(p); e.accepted = true }
                                 }
                             }

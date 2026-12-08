@@ -43,19 +43,19 @@ Item {
     readonly property var others: matching.filter(t => !t.mine)
     readonly property var deleted: (list ? list.deleted : []).filter(t => !query || t.name.toLowerCase().indexOf(query) >= 0)
 
-    function load() { if (teamThread) backend.channelAction("tags-load", teamId, teamThread, "") }
+    function load() { if (teamThread) chatBackend.channelAction("tags-load", teamId, teamThread, "") }
     function show(tag) {
         open = tag; people = []; peopleLoaded = false
-        backend.channelAction("tag-members", teamId, teamThread, tag.id)
+        chatBackend.channelAction("tag-members", teamId, teamThread, tag.id)
     }
-    function act(op, arg) { backend.channelAction(op, teamId, teamThread, typeof arg === "string" ? arg : JSON.stringify(arg)) }
+    function act(op, arg) { chatBackend.channelAction(op, teamId, teamThread, typeof arg === "string" ? arg : JSON.stringify(arg)) }
     onTeamThreadChanged: { list = null; open = null; search.text = ""; load() }
     Component.onCompleted: load()
 
     Connections {
-        target: backend
+        target: chatBackend
         function onChannelActionResultChanged() {
-            const r = JSON.parse(backend.channelActionResult || "{}")
+            const r = JSON.parse(chatBackend.channelActionResult || "{}")
             if (r.channel !== view.teamThread || !/^tag/.test(r.op)) return
             if (r.op === "tags-load" && r.ok) {
                 view.list = r.data

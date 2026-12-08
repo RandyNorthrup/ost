@@ -456,7 +456,7 @@ Window {
         }
         function send() {
             if (!toast || !field.text.trim().length) return
-            backend.bannerReply(toast.chatId, field.text)
+            chatBackend.bannerReply(toast.chatId, field.text)
             field.text = ""
             qr.sent()
         }
@@ -478,7 +478,7 @@ Window {
                 root.dismiss(toast.id)
             }
             function react(key) {
-                backend.bannerReact(toast.chatId, toast.messageId, key)
+                chatBackend.bannerReact(toast.chatId, toast.messageId, key)
                 reaction = key
             }
 

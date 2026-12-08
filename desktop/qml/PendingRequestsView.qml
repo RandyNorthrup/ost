@@ -24,14 +24,14 @@ Item {
     readonly property var shown: requests.filter(r => !query || (r.name || "").toLowerCase().indexOf(query) >= 0)
     readonly property bool allAnswered: requests.every(r => answered[r.mri] !== undefined)
 
-    function load() { if (teamThread) { loaded = false; backend.channelAction("join-requests", teamId, teamThread, "") } }
-    function answer(mris, accept) { backend.channelAction("join-answer", teamId, teamThread, JSON.stringify({ mris: mris, accept: accept })) }
+    function load() { if (teamThread) { loaded = false; chatBackend.channelAction("join-requests", teamId, teamThread, "") } }
+    function answer(mris, accept) { chatBackend.channelAction("join-answer", teamId, teamThread, JSON.stringify({ mris: mris, accept: accept })) }
     onTeamThreadChanged: { requests = []; answered = ({}); search.text = ""; load() }
     Component.onCompleted: load()
     Connections {
-        target: backend
+        target: chatBackend
         function onChannelActionResultChanged() {
-            const r = JSON.parse(backend.channelActionResult || "{}")
+            const r = JSON.parse(chatBackend.channelActionResult || "{}")
             if (r.channel !== view.teamThread) return
             if (r.op === "join-requests") { view.loaded = true; if (r.ok) view.requests = r.data.requests || [] }
             else if (r.op === "join-answer") {

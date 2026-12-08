@@ -29,19 +29,19 @@ Rectangle {
     signal back()
     signal teamCreated(string groupId, string threadId)
     color: theme.surface
-    readonly property var ownedTeams: (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).filter(t => t.role === "admin" && !t.archived)
+    readonly property var ownedTeams: (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).filter(t => t.role === "admin" && !t.archived)
     property var templates: []
     property var groups: []
     property bool groupsLoaded: false
     function load() {
         view = "template"
-        backend.channelAction("team-templates", "", "", "")
-        backend.channelAction("my-groups", "", "", "")
+        chatBackend.channelAction("team-templates", "", "", "")
+        chatBackend.channelAction("my-groups", "", "", "")
     }
     Connections {
-        target: backend
+        target: chatBackend
         function onChannelActionResultChanged() {
-            const r = JSON.parse(backend.channelActionResult || "{}")
+            const r = JSON.parse(chatBackend.channelActionResult || "{}")
             if (r.op === "team-templates" && r.ok) page.templates = r.data || []
             else if (r.op === "my-groups") { page.groupsLoaded = true; page.groups = r.ok ? r.data || [] : [] }
             else if (r.op === "team-template" && r.ok && templateDialog.loading) { templateDialog.loading = false; templateDialog.details = r.data }
@@ -234,12 +234,12 @@ Rectangle {
         title: qsTr("Create a team from %1").arg(group ? group.name : "")
         body: qsTr("This will permanently add Teams to your existing Microsoft 365 Group.")
         confirmText: qsTr("Create")
-        onConfirmed: backend.channelAction("create-team", "", "", JSON.stringify({ mode: "group", group: groupConfirm.group }))
+        onConfirmed: chatBackend.channelAction("create-team", "", "", JSON.stringify({ mode: "group", group: groupConfirm.group }))
     }
     Connections {
-        target: backend
+        target: chatBackend
         function onChannelActionResultChanged() {
-            const r = JSON.parse(backend.channelActionResult || "{}")
+            const r = JSON.parse(chatBackend.channelActionResult || "{}")
             if (r.op === "create-team" && !createDialog.opened) {
                 if (r.ok) page.teamCreated(r.data.group_id || "", r.data.thread_id || "")
                 else backend.showToast(qsTr("We couldn't create your team. Please try again."), "error")
@@ -264,7 +264,7 @@ Rectangle {
         property var folded: ({})
         function start(t) {
             template = t; details = null; loading = true; folded = ({})
-            backend.channelAction("team-template", "", "", JSON.stringify({ path: t.path }))
+            chatBackend.channelAction("team-template", "", "", JSON.stringify({ path: t.path }))
             open()
         }
         parent: Overlay.overlay

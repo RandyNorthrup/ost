@@ -38,12 +38,12 @@ Rectangle {
     property string openedChannel: ""
     property string openedRoot: ""
     onThreadKeyChanged: {
-        if (openedRoot) backend.closeThreadWindow(openedChannel, openedRoot)
+        if (openedRoot) chatBackend.closeThreadWindow(openedChannel, openedRoot)
         openedChannel = channelId; openedRoot = rootId
-        if (rootId) backend.openThreadWindow(channelId, rootId)
+        if (rootId) chatBackend.openThreadWindow(channelId, rootId)
     }
     onTabChanged: { starting = false; failed = false }
-    Component.onDestruction: if (openedRoot) backend.closeThreadWindow(openedChannel, openedRoot)
+    Component.onDestruction: if (openedRoot) chatBackend.closeThreadWindow(openedChannel, openedRoot)
     Connections {
         target: appHostBackend
         function onChannelTabResultChanged() {
@@ -162,14 +162,14 @@ Rectangle {
                 myName: tabConversation.myName
                 linkedTabs: tabConversation.channelTabs
                 messages: {
-                    const all = backend.threadWindowsJson ? JSON.parse(backend.threadWindowsJson) : {}
+                    const all = chatBackend.threadWindowsJson ? JSON.parse(chatBackend.threadWindowsJson) : {}
                     return all[tabConversation.threadKey] || []
                 }
                 onClosePane: tabConversation.closed()
                 onOpenLinkedTab: id => tabConversation.openTab(id)
-                onReact: (id, key, on) => backend.toggleReaction(id, key, on)
-                onDeleteMessage: id => backend.deleteMessage(id)
-                onEditMessage: (id, text) => backend.editMessage(id, text)
+                onReact: (id, key, on) => chatBackend.toggleReaction(id, key, on)
+                onDeleteMessage: id => chatBackend.deleteMessage(id)
+                onEditMessage: (id, text) => chatBackend.editMessage(id, text)
             }
         }
     }

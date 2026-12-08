@@ -26,7 +26,7 @@ Rectangle {
     property string teamId: ""
     property string tab: "channels"
     readonly property var team: {
-        const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+        const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
         return teams.find(t => t.id === page.teamId) || ({ id: page.teamId, name: "", channels: [] })
     }
     readonly property var general: (team.channels || []).find(c => c.general) || null
@@ -341,7 +341,7 @@ Rectangle {
                     border.color: theme.stroke; border.width: 0.67
                     Text { id: hideText; anchors.centerIn: parent; text: row.modelData.shown === false ? qsTr("Show") : qsTr("Hide"); font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill2, theme.text) }
                     HoverHandler { id: hideHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: backend.channelAction(row.modelData.shown === false ? "show" : "hide", page.teamId, row.modelData.id, "") }
+                    TapHandler { onTapped: chatBackend.channelAction(row.modelData.shown === false ? "show" : "hide", page.teamId, row.modelData.id, "") }
                     Accessible.role: Accessible.Button
                     Accessible.name: hideText.text
                 }

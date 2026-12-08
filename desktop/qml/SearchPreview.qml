@@ -28,7 +28,7 @@ Rectangle {
     readonly property string key: !hit ? "" : channel ? thread + ";messageid=" + rootId : "win:" + thread
     readonly property var messages: {
         if (!key) return []
-        const all = backend.threadWindowsJson ? JSON.parse(backend.threadWindowsJson) : {}
+        const all = chatBackend.threadWindowsJson ? JSON.parse(chatBackend.threadWindowsJson) : {}
         return all[key] || []
     }
     // The backend keeps the opened conversation loaded and live.
@@ -39,8 +39,8 @@ Rectangle {
     property bool marked: false
     function release() {
         if (!openedKey) return
-        if (openedChannel) backend.closeThreadWindow(openedThread, openedRoot)
-        else backend.closeChatWindow(openedThread)
+        if (openedChannel) chatBackend.closeThreadWindow(openedThread, openedRoot)
+        else chatBackend.closeChatWindow(openedThread)
         openedKey = ""
     }
     onKeyChanged: {
@@ -48,8 +48,8 @@ Rectangle {
         marked = false
         if (!key) return
         openedKey = key; openedChannel = channel; openedThread = thread; openedRoot = rootId
-        if (channel) backend.openThreadWindow(thread, rootId)
-        else backend.openChatWindow(thread)
+        if (channel) chatBackend.openThreadWindow(thread, rootId)
+        else chatBackend.openChatWindow(thread)
     }
     Component.onDestruction: release()
     onMessagesChanged: if (!marked && messages.length && hit) { marked = true; Qt.callLater(() => { if (conv) conv.showFound(hit.id, terms, "") }) }
@@ -84,9 +84,9 @@ Rectangle {
                 myName: backend.userName
                 messages: searchPreview.messages
                 onClosePane: searchPreview.closed()
-                onReact: (id, key, on) => backend.toggleReaction(id, key, on)
-                onDeleteMessage: id => backend.deleteMessage(id)
-                onEditMessage: (id, text) => backend.editMessage(id, text)
+                onReact: (id, key, on) => chatBackend.toggleReaction(id, key, on)
+                onDeleteMessage: id => chatBackend.deleteMessage(id)
+                onEditMessage: (id, text) => chatBackend.editMessage(id, text)
             }
         }
     }
@@ -167,7 +167,7 @@ Rectangle {
                         const l = items[i].act
                         if (l === "goto") searchPreview.goTo()
                         else if (l === "popout") searchPreview.popOut()
-                        else if (l === "unread") backend.setChatUnread(searchPreview.thread, true)
+                        else if (l === "unread") chatBackend.setChatUnread(searchPreview.thread, true)
                         else if (l === "copy") backend.copyText(searchPreview.channel
                             ? "https://teams.microsoft.com/l/message/" + encodeURIComponent(searchPreview.thread) + "/" + searchPreview.hit.id + "?parentMessageId=" + searchPreview.rootId
                             : "https://teams.microsoft.com/l/message/" + encodeURIComponent(searchPreview.thread) + "/" + searchPreview.hit.id + "?context=%7B%22contextType%22%3A%22chat%22%7D")

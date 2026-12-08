@@ -81,32 +81,47 @@ and least shared domains go first, so the pattern settles before the big ones:
 
 **Account** is what stays on `Backend` (above).
 
-**Status (this branch):** calendar, settings, files and app host are their
-own objects; chat has search, people, activity and reminders; calling is
-whole: your devices and media, the call's and the pre-join's properties,
-and now the code that runs calls and meetings. Its invokables and signals
-(placing, answering and leaving calls, joins and the pre-join, mute, hold,
-sharing and presenting, content sharing, recording and captions, RTT, the
-lobby, breakout rooms, transfer and park, the dial pad, rooms, headsets,
-Better Together, call waiting, the Calls app's history) are on
-`callBackend`, its state (the roster, presenting, content, captions, the
-call ids, …) is `CallRust`'s, and the call engine's handlers in backend.rs
-(the call events, the roster's updates, the lobby, consult and transfer,
-the interpreter) take `CallBackend`'s thread. OneDrive's sharing
-(`share_action`, `share_done`) went to `filesBackend` on the way. Left:
-the rest of chat (the chat list, messages, compose and drafts, scheduled
-messages, channels and teams).
+**Status (this branch):** every domain is an object of its own. Calendar,
+settings, files and app host moved first. Chat is all of it now: search,
+people, activity and reminders, and the chat list, the open chat's
+messages, compose and drafts, scheduled messages, chat, channel and thread
+windows, channels and teams, the chat list's sections and communities,
+and the chat pushes Trouter brings (`chatBackend`; its state is
+`ChatRust`'s). Calling is whole: your devices and media, the call's and
+the pre-join's properties, and the code that runs calls and meetings: its
+invokables and signals (placing, answering and leaving calls, joins and
+the pre-join, mute, hold, sharing and presenting, content sharing,
+recording and captions, RTT, the lobby, breakout rooms, transfer and
+park, the dial pad, rooms, headsets, Better Together, call waiting, the
+Calls app's history) are on `callBackend`, its state (the roster,
+presenting, content, captions, the call ids, …) is `CallRust`'s, and the
+call engine's handlers in backend.rs (the call events, the roster's
+updates, the lobby, consult and transfer, the interpreter) take
+`CallBackend`'s thread. OneDrive's sharing (`share_action`, `share_done`)
+went to `filesBackend` on the way.
 
-**How calling reaches the core.** The call code reads the account and the
-open chat through a few functions in backend.rs (`core_user_mri`,
-`core_user_name`, `core_signed_in`, `core_personal_account`,
-`core_tenant_id`, `core_chats_json`, `core_chat_name`,
-`core_people_names_json`, `core_current_chat_id`/`_name`), and writes to
-it with `with_core` only where a call changes something the chat side
-shows (the status line, people's names, the chat list's reload, the
-report dialog's result). The core reaches calling through `CALL.with`/
-`CALL.queue` (a notification's Join, the screen lock turning media off,
-the headset's buttons, the Trouter call events).
+**What `Backend` keeps** is the account and the app's shell: who is signed
+in, the sign-in and its renewal, start-up and refresh, the push channel
+(it hands chat pushes to `chatBackend` and call events to `callBackend`),
+other accounts and their hub, your status, status message and work
+location, the window, tray, banners and taskbar badge, the status line
+and toasts, links and the security-checked calls (above), feedback and
+help, regional formats, Teams Premium's trial, people's names and
+presence asked for by MRI, and the emoticon and picture caches every
+view shares.
+
+**How the domains reach each other.** Calling and chat read the account
+through a few functions in backend.rs (`core_user_mri`, `core_user_name`,
+`core_signed_in`, `core_personal_account`, `core_tenant_id`,
+`core_window_active`, `core_people_names_json`, `my_mri`), and write to it
+with `with_core` only for what the core shows (the status line, toasts,
+people's names, the busy spinner, banners). Calling reads the open chat
+through chat's accessors (`chat::current_chat_id`, `chat::chats_json`,
+`chat::chat_name`) and reloads the chat list with `CHAT.with`. The core
+reaches the domains through their slots: `CALL.with`/`CALL.queue` (a
+notification's Join, the screen lock turning media off, the headset's
+buttons, the Trouter call events) and `CHAT.with`/`CHAT.queue` (the chat
+list at start-up and refresh, the chat pushes, a notification's chat).
 
 Each domain PR also moves the logic in its invokables that isn't Qt glue into
 plain functions with unit tests (`backend_<domain>_logic.rs`; AC #2, see

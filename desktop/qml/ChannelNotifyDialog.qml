@@ -48,13 +48,13 @@ Popup {
     function start(c) {
         channel = c; loaded = null; saving = false
         if (chat) { mode = c.muted ? "mute" : "all"; followAll = false; dsk = "" }
-        backend.channelAction(chat ? "chat-notify-load" : "notify-load", teamId, c.id, "")
+        chatBackend.channelAction(chat ? "chat-notify-load" : "notify-load", teamId, c.id, "")
         open()
     }
     Connections {
-        target: backend
+        target: chatBackend
         function onChannelActionResultChanged() {
-            const r = JSON.parse(backend.channelActionResult || "{}")
+            const r = JSON.parse(chatBackend.channelActionResult || "{}")
             if (r.channel !== dlg.channel.id) return
             if (r.op === "chat-notify-load" && dlg.chat && r.ok && r.data) {
                 dlg.loaded = r.data
@@ -76,11 +76,11 @@ Popup {
     function save() {
         saving = true
         if (chat) {
-            backend.channelAction("chat-notify-customize", "", channel.id, JSON.stringify({
+            chatBackend.channelAction("chat-notify-customize", "", channel.id, JSON.stringify({
                 preset: mode, follow: followAll, everyone: everyone, dsk: dsk || null }))
             return
         }
-        backend.channelAction("customize", teamId, channel.id, JSON.stringify({
+        chatBackend.channelAction("customize", teamId, channel.id, JSON.stringify({
             mode: mode, tag: tag, channel_team: channelTeam, dsk: dsk || null,
             follow_all: followAll, newest: newestPost }))
     }

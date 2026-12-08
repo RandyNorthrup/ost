@@ -80,7 +80,7 @@ Popup {
     /// The team chosen on the picker page (its thread id), before Done.
     property string pickChoice: ""
     property string teamQuery: ""
-    readonly property var allTeams: (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).filter(t => !t.archived)
+    readonly property var allTeams: (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).filter(t => !t.archived)
     readonly property var pickedTeam: allTeams.find(t => t.id === teamId) || null
     readonly property var pickList: allTeams.filter(t => !teamQuery || (t.name || "").toLowerCase().indexOf(teamQuery.toLowerCase()) >= 0)
     function startPick() {
@@ -96,19 +96,19 @@ Popup {
     }
     function create() {
         creating = true; failure = ""
-        const general = ((JSON.parse(backend.teamsJson || "[]").find(t => t.id === dlg.teamId) || {}).channels || []).find(c => c.general)
-        backend.channelAction("create-channel", teamId, general ? general.id : "", JSON.stringify({ name: name, description: description, type: type, layout: layout, recommend: type === "Standard" && recommend }))
+        const general = ((JSON.parse(chatBackend.teamsJson || "[]").find(t => t.id === dlg.teamId) || {}).channels || []).find(c => c.general)
+        chatBackend.channelAction("create-channel", teamId, general ? general.id : "", JSON.stringify({ name: name, description: description, type: type, layout: layout, recommend: type === "Standard" && recommend }))
     }
     Connections {
-        target: backend
+        target: chatBackend
         function onChannelActionResultChanged() {
-            const r = JSON.parse(backend.channelActionResult || "{}")
+            const r = JSON.parse(chatBackend.channelActionResult || "{}")
             if (r.op !== "create-channel" || !dlg.creating) return
             dlg.creating = false
             if (r.ok && r.data.type === "Private") {
                 // Teams' member step for a private channel, then the channel.
                 dlg.close()
-                const team = (JSON.parse(backend.teamsJson || "[]").find(t => t.id === dlg.teamId) || {})
+                const team = (JSON.parse(chatBackend.teamsJson || "[]").find(t => t.id === dlg.teamId) || {})
                 memberStep.pendingId = r.data.id; memberStep.pendingName = r.data.name
                 memberStep.startChannel(dlg.teamId, team.thread_id || "", dlg.teamName, r.data.id, r.data.name)
             } else if (r.ok) { dlg.close(); dlg.created(r.data.id, r.data.name) }

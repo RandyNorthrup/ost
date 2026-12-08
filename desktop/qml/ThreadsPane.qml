@@ -50,7 +50,7 @@ Rectangle {
     // 14/600 at 68.7, then Follow, Close Copilot and More, 32 apart and 16
     // from the right) with Copilot's pane (CopilotPane) at its right under
     // that header; closing Copilot puts the thread back in this pane.
-    readonly property bool copilotAvailable: { try { return !!JSON.parse(backend.composeCopilotJson || "{}").channel } catch (e) { return false } }
+    readonly property bool copilotAvailable: { try { return !!JSON.parse(chatBackend.composeCopilotJson || "{}").channel } catch (e) { return false } }
     property bool copilotOpen: false
     onRootIdChanged: copilotOpen = false
     onChannelIdChanged: copilotOpen = false
@@ -59,7 +59,7 @@ Rectangle {
     /// channel, the thread's first message, the team's group.
     readonly property var copilotRequest: {
         if (!copilotOpen || !rootId) return null
-        const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+        const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
         const t = teams.find(t => t.id === threadsPane.teamId) || teams.find(t => (t.channels || []).some(c => c.id === threadsPane.channelId)) || {}
         return { kind: "channel", thread: { teamId: t.thread_id || "", channelId: threadsPane.channelId, replyChainId: threadsPane.rootId, groupId: t.id || threadsPane.teamId, tenantId: backend.tenantId() } }
     }
@@ -83,11 +83,11 @@ Rectangle {
     property string openedChannel: ""
     property string openedRoot: ""
     onThreadKeyChanged: {
-        if (openedRoot) backend.closeThreadWindow(openedChannel, openedRoot)
+        if (openedRoot) chatBackend.closeThreadWindow(openedChannel, openedRoot)
         openedChannel = channelId; openedRoot = rootId
         threadLastReadAfter = 0
         if (rootId) {
-            backend.openThreadWindow(channelId, rootId)
+            chatBackend.openThreadWindow(channelId, rootId)
             // Opening it, Teams keeps "Last read" where it was, clears a
             // Mark as unread bookmark (chb 0) and reads to the newest
             // reply (ch) if it wasn't already.
@@ -95,12 +95,12 @@ Rectangle {
             if (t) {
                 const after = t.thread_bookmark > 0 ? t.thread_bookmark : (t.thread_read_to || 0)
                 if (t.thread_unread > 0) threadLastReadAfter = after
-                if (t.thread_bookmark > 0) backend.setThreadRead(rootId, "clear", "")
-                if (t.thread_last_id && Number(t.thread_last_id) > (t.thread_read_to || 0)) backend.setThreadRead(rootId, "read", t.thread_last_id)
+                if (t.thread_bookmark > 0) chatBackend.setThreadRead(rootId, "clear", "")
+                if (t.thread_last_id && Number(t.thread_last_id) > (t.thread_read_to || 0)) chatBackend.setThreadRead(rootId, "read", t.thread_last_id)
             }
         }
     }
-    Component.onDestruction: if (openedRoot) backend.closeThreadWindow(openedChannel, openedRoot)
+    Component.onDestruction: if (openedRoot) chatBackend.closeThreadWindow(openedChannel, openedRoot)
     /// A suggested action's text in the open thread's reply box (once the
     /// thread's compose is there).
     function applySuggestion(action) { pendingSuggestion = action; suggestionTimer.restart() }
@@ -153,16 +153,16 @@ Rectangle {
                 teamId: threadsPane.teamId; teamName: threadsPane.teamName
                 myName: threadsPane.myName
                 messages: {
-                    const all = backend.threadWindowsJson ? JSON.parse(backend.threadWindowsJson) : {}
+                    const all = chatBackend.threadWindowsJson ? JSON.parse(chatBackend.threadWindowsJson) : {}
                     return all[threadsPane.threadKey] || []
                 }
                 onClosePane: threadsPane.closed()
                 onSuggestedAction: (m, a) => threadsPane.suggestedAction(m, a)
                 onAgentMeeting: (op, m, e, c) => threadsPane.agentMeeting(op, m, e, c)
                 onOpenImageViewer: (l, i, m) => threadsPane.openImageViewer(l, i, m)
-                onReact: (id, key, on) => backend.toggleReaction(id, key, on)
-                onDeleteMessage: id => backend.deleteMessage(id)
-                onEditMessage: (id, text) => backend.editMessage(id, text)
+                onReact: (id, key, on) => chatBackend.toggleReaction(id, key, on)
+                onDeleteMessage: id => chatBackend.deleteMessage(id)
+                onEditMessage: (id, text) => chatBackend.editMessage(id, text)
                 // Ask Copilot in the thread (Teams' channel L2: the thread's
                 // Copilot opens with the prompt, openThreadsCopilot).
                 askCopilotHere: threadsPane.copilotAvailable && !!threadsPane.rootId
@@ -175,7 +175,7 @@ Rectangle {
         if (!text || !copilotAvailable || !rootId) return
         const prompt = qsTr("Search for more context and explain this in more detail")
         const brief = text.split(/\s+/).filter(w => w).length <= 3 && text.length <= 40
-        const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+        const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
         const t = teams.find(t => t.id === threadsPane.teamId) || teams.find(t => (t.channels || []).some(c => c.id === threadsPane.channelId)) || {}
         copilotAsk = { id: Date.now(), promptText: brief ? prompt + " \"" + text + "\"" : prompt, text: text, chatId: threadsPane.channelId,
                        channel: { channelId: threadsPane.channelId, teamId: t.thread_id || "", groupId: t.id || threadsPane.teamId, replyChainId: threadsPane.rootId, tenantId: backend.tenantId() } }
@@ -247,7 +247,7 @@ Rectangle {
                 x: threadsPane.copilotOpen ? parent.width - 112 : parent.width - (threadsPane.copilotAvailable ? 144.7 : 112.7) + 0.67; height: 31.3
                 icon: threadHead.following ? "chat-multiple-minus-20" : "chat-multiple-20"
                 Accessible.name: threadHead.following ? qsTr("Unfollow thread") : qsTr("Follow thread")
-                onClicked: backend.setThreadFollowing(threadsPane.rootId, !threadHead.following)
+                onClicked: chatBackend.setThreadFollowing(threadsPane.rootId, !threadHead.following)
                 ToolTip.visible: followHover.hovered; ToolTip.delay: 500
                 ToolTip.text: Accessible.name
                 HoverHandler { id: followHover }
@@ -284,8 +284,8 @@ Rectangle {
                     onPicked: i => {
                         const k = items[i].key, m = threadsPane.rootMessage
                         const t = threadsPane.threads.find(t => t.id === threadsPane.rootId)
-                        if (k === "unread") { if (t && t.thread_last_id) backend.setThreadRead(threadsPane.rootId, "unread", t.thread_last_id) }
-                        else if (k === "link" && m) backend.copyMessageLink(JSON.stringify({ id: m.id, sender: m.sender || "", text: m.text || "", root_id: m.id }), JSON.stringify({ team_id: threadsPane.teamId, team_name: threadsPane.teamName, channel_name: threadsPane.host ? threadsPane.host.chatName : "" }))
+                        if (k === "unread") { if (t && t.thread_last_id) chatBackend.setThreadRead(threadsPane.rootId, "unread", t.thread_last_id) }
+                        else if (k === "link" && m) chatBackend.copyMessageLink(JSON.stringify({ id: m.id, sender: m.sender || "", text: m.text || "", root_id: m.id }), JSON.stringify({ team_id: threadsPane.teamId, team_name: threadsPane.teamName, channel_name: threadsPane.host ? threadsPane.host.chatName : "" }))
                         else if (k === "jump") threadsPane.jumpTo(threadsPane.rootId)
                         else if (k === "window") threadsPane.popOut(threadsPane.rootId)
                     }

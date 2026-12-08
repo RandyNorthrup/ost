@@ -66,7 +66,7 @@ Item {
     function openDialog() {
         const base = sourceName.replace(/\.[^.]*$/, "").toLowerCase().replace(/[\W_]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "")
         nameField.text = /^[a-z0-9-_]{1,50}$/.test(base) ? base : ""
-        backend.customEmojiResult = ""
+        chatBackend.customEmojiResult = ""
         dialog.open()
         nameField.forceActiveFocus()
     }
@@ -76,21 +76,21 @@ Item {
     readonly property bool taken: {
         if (name.length === 0 || badName) return false
         if (["star", "follow", "acks"].indexOf(name) >= 0) return true
-        const custom = backend.customEmojiJson ? JSON.parse(backend.customEmojiJson) : []
+        const custom = chatBackend.customEmojiJson ? JSON.parse(chatBackend.customEmojiJson) : []
         if (custom.some(e => e.shortcut === name)) return true
         const cat = backend.emoticonCatalogJson()
         const list = cat ? JSON.parse(cat) : []
         return list.some(c => c.emoticons.some(e => (e.shortcuts || []).indexOf("(" + name + ")") >= 0 || e.id === name))
     }
     readonly property string error: badName ? qsTr("Names must be lowercase and can’t contain special characters or spaces.")
-        : (taken || backend.customEmojiResult === "duplicate") ? qsTr("An emoji with that name already exists. Try another name.")
-        : backend.customEmojiResult === "error" ? qsTr("Something went wrong. Please try again.") : ""
-    readonly property bool adding: backend.customEmojiResult === "adding"
+        : (taken || chatBackend.customEmojiResult === "duplicate") ? qsTr("An emoji with that name already exists. Try another name.")
+        : chatBackend.customEmojiResult === "error" ? qsTr("Something went wrong. Please try again.") : ""
+    readonly property bool adding: chatBackend.customEmojiResult === "adding"
 
     Connections {
-        target: backend
+        target: chatBackend
         function onCustomEmojiResultChanged() {
-            const r = backend.customEmojiResult
+            const r = chatBackend.customEmojiResult
             if (r === "ok") dialog.close()
             else if (r.indexOf("limit:") === 0) { limitDialog.limit = r.slice(6); limitDialog.open() }
         }
@@ -136,7 +136,7 @@ Item {
                 x: 18; width: parent.width - 36; anchors.verticalCenter: parent.verticalCenter
                 font.family: theme.font; font.pixelSize: 16; color: theme.text
                 maximumLength: 60; clip: true; selectByMouse: true
-                onTextChanged: if (backend.customEmojiResult === "duplicate" || backend.customEmojiResult === "error") backend.customEmojiResult = ""
+                onTextChanged: if (chatBackend.customEmojiResult === "duplicate" || chatBackend.customEmojiResult === "error") chatBackend.customEmojiResult = ""
                 Keys.onReturnPressed: if (addButton.can) addButton.add()
                 Text { visible: !nameField.text; text: "(" + qsTr("Enter a name for your emoji") + ")"; font: nameField.font; color: theme.textSecondary }
                 Accessible.role: Accessible.EditableText
@@ -205,7 +205,7 @@ Item {
         Rectangle {
             id: addButton
             readonly property bool can: root.name.length > 0 && !root.badName && !root.taken && !root.adding && root.picture.length > 0
-            function add() { backend.addCustomEmoji(root.name, root.picture) }
+            function add() { chatBackend.addCustomEmoji(root.name, root.picture) }
             x: 479.3; y: 577.3; width: 96; height: 31.3; radius: 4
             color: !can && !root.adding ? theme.bgDisabled : addHover.hovered ? theme.brandHover : theme.brandFill
             Text { visible: !root.adding; anchors.centerIn: parent; text: qsTr("Add emoji"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(addButton, addButton.can ? "white" : theme.disabledStrong) }

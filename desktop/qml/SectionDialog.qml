@@ -40,9 +40,9 @@ Popup {
     readonly property bool canConfirm: mode === "remove" || (name.length > 0 && !taken && !(mode === "rename" && section && section.title === name))
     function confirm() {
         if (!canConfirm) return
-        if (mode === "create") backend.folderAction("create", JSON.stringify({ name: root.name, item: root.item, from: root.from }))
-        else if (mode === "rename") backend.folderAction("rename", JSON.stringify({ id: root.section.id, name: root.name }))
-        else backend.folderAction("delete", JSON.stringify({ id: root.section.id }))
+        if (mode === "create") chatBackend.folderAction("create", JSON.stringify({ name: root.name, item: root.item, from: root.from }))
+        else if (mode === "rename") chatBackend.folderAction("rename", JSON.stringify({ id: root.section.id, name: root.name }))
+        else chatBackend.folderAction("delete", JSON.stringify({ id: root.section.id }))
         close()
     }
 

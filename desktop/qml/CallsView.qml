@@ -208,7 +208,7 @@ Item {
     /// The numbers and people you blocked (Teams' block list, as Settings ▸
     /// Privacy shows it), read when the app shows and after Block / Unblock.
     property var blocked: []
-    function loadBlocked() { backend.channelAction("people-list", "", "", JSON.stringify({ list: "blocked" })) }
+    function loadBlocked() { chatBackend.channelAction("people-list", "", "", JSON.stringify({ list: "blocked" })) }
     function isBlocked(mri) { const m = String(mri || "").toLowerCase(); return root.blocked.some(b => String(b).toLowerCase() === m) }
     /// Block list changes accepted in the last two minutes ({mri: {on, at}}).
     property var blockChanges: ({})
@@ -223,12 +223,12 @@ Item {
         }
         return out
     }
-    function setBlocked(mri, on) { backend.channelAction(on ? "people-list-add" : "people-list-remove", "", "", JSON.stringify({ list: "blocked", mri: mri })) }
+    function setBlocked(mri, on) { chatBackend.channelAction(on ? "people-list-add" : "people-list-remove", "", "", JSON.stringify({ list: "blocked", mri: mri })) }
     Connections {
-        target: backend
+        target: chatBackend
         function onChannelActionResultChanged() {
             let r = {}
-            try { r = JSON.parse(backend.channelActionResult || "{}") } catch (e) { return }
+            try { r = JSON.parse(chatBackend.channelActionResult || "{}") } catch (e) { return }
             if (r.op === "people-list" && r.ok && r.data && r.data.list === "blocked") root.blocked = root.withChanges(r.data.mris || [])
             // Teams updates its copy of the list when the change is accepted
             // (setCallBlockingQueryCache): the service's list can still be

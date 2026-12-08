@@ -168,7 +168,7 @@ Window {
     // messages from "Meeting Organizer"); the rest centres in what's left.
     readonly property var lobbyMessages: {
         if (!lobby || !callBackend.callLobbyThread) return []
-        const all = backend.threadWindowsJson ? JSON.parse(backend.threadWindowsJson) : {}
+        const all = chatBackend.threadWindowsJson ? JSON.parse(chatBackend.threadWindowsJson) : {}
         return (all["win:" + callBackend.callLobbyThread] || []).filter(m => m.kind === "message" && !m.mine)
             .map(m => Object.assign({}, m, { sender: qsTr("Meeting Organizer"), sender_mri: "" }))
     }
@@ -209,9 +209,9 @@ Window {
         target: callBackend
         function onCallLobbyThreadChanged() {
             if (!win.lobby) return
-            if (win.lobbyChatOpen) backend.closeChatWindow(win.lobbyChatOpen)
+            if (win.lobbyChatOpen) chatBackend.closeChatWindow(win.lobbyChatOpen)
             win.lobbyChatOpen = callBackend.callLobbyThread
-            if (win.lobbyChatOpen) backend.openChatWindow(win.lobbyChatOpen)
+            if (win.lobbyChatOpen) chatBackend.openChatWindow(win.lobbyChatOpen)
         }
     }
     // The pre-join content shrinks to fit beside the pane, as Teams' does.

@@ -133,7 +133,7 @@ Item {
     readonly property string threadKey: channelId + ";messageid=" + rootId
     /// The post and its replies, oldest first.
     readonly property var thread: {
-        const all = backend.threadWindowsJson ? JSON.parse(backend.threadWindowsJson) : {}
+        const all = chatBackend.threadWindowsJson ? JSON.parse(chatBackend.threadWindowsJson) : {}
         return all[threadKey] || []
     }
     readonly property var post: thread.find(m => m.id === rootId) || null
@@ -154,11 +154,11 @@ Item {
         if ((chatThread && !readsChatThread) || !post || !visible || !windowActive || !rootId) return
         if ((Number(post.thread_bookmark) || 0) > 0 && markedTo !== "clear:" + rootId) {
             markedTo = "clear:" + rootId
-            backend.setThreadRead(rootId, "clear", "")
+            chatBackend.setThreadRead(rootId, "clear", "")
         }
         if (newestId && Number(newestId) > (Number(post.thread_read_to) || 0) && markedTo !== newestId) {
             markedTo = newestId
-            backend.setThreadRead(rootId, "read", newestId)
+            chatBackend.setThreadRead(rootId, "read", newestId)
         }
     }
     onNewestIdChanged: Qt.callLater(markRead)
@@ -175,7 +175,7 @@ Item {
         return qsTr("Post by %1").arg(senderOf(post))
     }
     readonly property var scheduledMeeting: post ? post.scheduled_meeting || null : null
-    readonly property bool copilotAvailable: { try { return !!JSON.parse(backend.composeCopilotJson || "{}").channelPost } catch (e) { return false } }
+    readonly property bool copilotAvailable: { try { return !!JSON.parse(chatBackend.composeCopilotJson || "{}").channelPost } catch (e) { return false } }
     property bool copilotOpen: false
     onRootIdChanged: { copilotOpen = false; psel.stop(); centeredId = ""; readAtOpen = -1 }
     // Teams' "Last read" line (last-read-line) before the first reply that
@@ -201,7 +201,7 @@ Item {
     /// the post, the team's group.
     readonly property var copilotRequest: {
         if (!copilotOpen || !rootId) return null
-        const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+        const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
         const t = teams.find(t => t.id === win.teamId) || teams.find(t => (t.channels || []).some(c => c.id === win.channelId)) || {}
         return { kind: "channel", thread: { teamId: t.thread_id || "", channelId: win.channelId, replyChainId: win.rootId, groupId: t.id || win.teamId,
                                             tenantId: backend.tenantId(), teamInReference: true } }
@@ -231,7 +231,7 @@ Item {
     // channel's list (windowScheduledJson), and the open channel's.
     readonly property var scheduledReplies: {
         const seen = {}, out = []
-        for (const j of [backend.windowScheduledJson, backend.scheduledJson]) {
+        for (const j of [chatBackend.windowScheduledJson, chatBackend.scheduledJson]) {
             let list = []
             try { list = JSON.parse(j || "[]") } catch (e) {}
             for (const s of list) {
@@ -256,7 +256,7 @@ Item {
     // the channel (ChannelPosts; kept current by the backend's poll).
     readonly property var presences: {
         const out = {}
-        try { const m = JSON.parse(backend.peoplePresenceJson || "{}"); for (const k in m) out[k.toLowerCase()] = m[k] } catch (e) {}
+        try { const m = JSON.parse(chatBackend.peoplePresenceJson || "{}"); for (const k in m) out[k.toLowerCase()] = m[k] } catch (e) {}
         return out
     }
     function presenceOf(m) {
@@ -265,7 +265,7 @@ Item {
     }
     onThreadChanged: {
         const ask = Array.from(new Set(thread.filter(m => !m.sender_app && String(m.sender_mri || "").toLowerCase().indexOf("8:orgid:") === 0 && !(String(m.sender_mri).toLowerCase() in presences)).map(m => m.sender_mri)))
-        if (ask.length) backend.loadPresences(JSON.stringify(ask))
+        if (ask.length) chatBackend.loadPresences(JSON.stringify(ask))
         // (A deep link resolves once its thread is there.)
         if (deeplinkId && (deeplinkState === "" || deeplinkState === "notfound")) Qt.callLater(resolveDeeplink)
     }
@@ -314,9 +314,9 @@ Item {
     function reopen() {
         const key = channelId && rootId ? threadKey : ""
         if (key === openedKey) return
-        if (openedKey) { const p = openedKey.split(";messageid="); backend.closeThreadWindow(p[0], p[1]) }
+        if (openedKey) { const p = openedKey.split(";messageid="); chatBackend.closeThreadWindow(p[0], p[1]) }
         openedKey = key
-        if (openedKey) backend.openThreadWindow(channelId, rootId)
+        if (openedKey) chatBackend.openThreadWindow(channelId, rootId)
     }
     // Opening the thread changes threadWindowsJson, which `thread` reads.
     // threadKey can change while `thread` itself is being worked out (the
@@ -335,7 +335,7 @@ Item {
         cloudAttach.clear()
     }
     Component.onCompleted: reopen()
-    Component.onDestruction: if (openedKey) { const p = openedKey.split(";messageid="); backend.closeThreadWindow(p[0], p[1]) }
+    Component.onDestruction: if (openedKey) { const p = openedKey.split(";messageid="); chatBackend.closeThreadWindow(p[0], p[1]) }
 
     // Test hooks.
     function composeForTest() { return compose }
@@ -370,8 +370,8 @@ Item {
         teamId: win.teamId; teamName: win.teamName; chatName: win.channelName
         defaultBox: compose
         onQuoteRequested: m => { compose.quote = { message_id: m.id, sender_mri: m.sender_mri || "", sender_name: m.sender || "", preview: m.quote_text || m.text || "" }; compose.focusEditor() }
-        onReactRequested: (id, key, on) => backend.toggleReaction(id, key, on)
-        onDeleteRequested: id => backend.deleteMessage(id)
+        onReactRequested: (id, key, on) => chatBackend.toggleReaction(id, key, on)
+        onDeleteRequested: id => chatBackend.deleteMessage(id)
         // Forward ▸ Multiple messages: the post and its replies (Teams'
         // channel L2, enableForwardMultiselectChannelPane).
         multiselectContexts: win.chatThread ? [] : ["post", "reply"]
@@ -391,7 +391,7 @@ Item {
         if (!text || !copilotAvailable) return
         const prompt = qsTr("Search for more context and explain this in more detail")
         const brief = text.split(/\s+/).filter(w => w).length <= 3 && text.length <= 40
-        const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+        const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
         const t = teams.find(t => t.id === win.teamId) || teams.find(t => (t.channels || []).some(c => c.id === win.channelId)) || {}
         copilotAsk = { id: Date.now(), promptText: brief ? prompt + " \"" + text + "\"" : prompt, text: text, chatId: win.channelId,
                        channel: { channelId: win.channelId, teamId: t.thread_id || "", groupId: t.id || win.teamId, replyChainId: win.rootId, tenantId: backend.tenantId() } }
@@ -553,9 +553,9 @@ Item {
             if (k === "find") win.toggleFind()
             else if (k === "copilot") win.toggleCopilot()
             else if (k === "history") win.historyOpen = true
-            else if (k === "unread") { const last = win.thread.filter(m => m.kind === "message" && !m.deleted).pop(); if (last) backend.setThreadRead(win.rootId, "unread", last.id) }
-            else if (k === "link") { if (win.post) backend.copyMessageLink(JSON.stringify({ id: win.post.id, sender: win.post.sender || "", text: win.post.text || "", root_id: win.post.id }), JSON.stringify({ team_id: win.teamId, team_name: win.teamName, channel_name: win.channelName })) }
-            else if (win.post) backend.setThreadFollowing(win.post.id, k === "follow")
+            else if (k === "unread") { const last = win.thread.filter(m => m.kind === "message" && !m.deleted).pop(); if (last) chatBackend.setThreadRead(win.rootId, "unread", last.id) }
+            else if (k === "link") { if (win.post) chatBackend.copyMessageLink(JSON.stringify({ id: win.post.id, sender: win.post.sender || "", text: win.post.text || "", root_id: win.post.id }), JSON.stringify({ team_id: win.teamId, team_name: win.teamName, channel_name: win.channelName })) }
+            else if (win.post) chatBackend.setThreadFollowing(win.post.id, k === "follow")
         }
     }
     Shortcut { sequence: "Ctrl+F"; enabled: !win.slice && win.visible; onActivated: win.toggleFind() }
@@ -1188,9 +1188,9 @@ Item {
             deliveryOptions: !scheduledReply
             urgentOffered: false
             onSubmit: {
-                if (scheduledReply) backend.editScheduled(message.draft_id, message.client_message_id || "", formattedText(), JSON.stringify(mediaInUse()), String(Math.round(scheduleAt)), quote ? JSON.stringify(quote) : "", editExtras())
+                if (scheduledReply) chatBackend.editScheduled(message.draft_id, message.client_message_id || "", formattedText(), JSON.stringify(mediaInUse()), String(Math.round(scheduleAt)), quote ? JSON.stringify(quote) : "", editExtras())
                 else {
-                    backend.editMessageWith(message.id, formattedText(), quote ? JSON.stringify(quote) : "", JSON.stringify(mediaInUse()), editExtras())
+                    chatBackend.editMessageWith(message.id, formattedText(), quote ? JSON.stringify(quote) : "", JSON.stringify(mediaInUse()), editExtras())
                     editSent()
                 }
                 thost.editingId = ""
@@ -1213,7 +1213,7 @@ Item {
             chatTitle: win.channelName
             editTeamId: win.teamId; editTeamName: win.teamName
             onSubmit: {
-                backend.editMessageWith(message.id, formattedText(), "", JSON.stringify(mediaInUse()), editExtras())
+                chatBackend.editMessageWith(message.id, formattedText(), "", JSON.stringify(mediaInUse()), editExtras())
                 editSent()
                 thost.editingId = ""
             }
@@ -1257,12 +1257,12 @@ Item {
         onAddAgentRequested: agentStoreRequested(win.channelId)
         teamMention: {
             if (!win.teamId) return null
-            const t = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).find(t => t.id === win.teamId)
+            const t = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).find(t => t.id === win.teamId)
             const general = t ? (t.channels.find(c => c.name === "General") || t.channels[0]) : null
             return general ? { id: general.id, name: win.teamName, groupId: win.teamId } : null
         }
         tagMentions: {
-            const all = backend.teamTagsJson ? JSON.parse(backend.teamTagsJson) : {}
+            const all = chatBackend.teamTagsJson ? JSON.parse(chatBackend.teamTagsJson) : {}
             return teamMention ? (all[teamMention.id] || []) : []
         }
         files: win.pendingFiles

@@ -1222,7 +1222,7 @@ Rectangle {
     // opened (no Path) has no place.
     function filePlace(f) {
         if (!f || f.file_unredeemed) return []
-        const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+        const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
         const site = String(f.file_site || "").toLowerCase()
         let t = f.file_group_id ? teams.find(t => t.id === f.file_group_id) : null
         if (!t && site) t = teams.find(t => String(t.site_url || "").toLowerCase() === site || (t.channels || []).some(c => String(c.site_url || "").toLowerCase() === site))
@@ -1479,9 +1479,9 @@ Rectangle {
                                     const label = items[i].label
                                     if (label === qsTr("Open in Browser")) backend.openExternal(gcard.modelData.url)
                                     else if (label === qsTr("Share")) shareFile.openFor({ site: gcard.modelData.file_site, list: gcard.modelData.file_list, item: gcard.modelData.id }, gcard.modelData.file_name, gcard.modelData.file_type, gcard.link)
-                                    else if (label === qsTr("Download")) backend.findFileAction("download", gcard.link)
+                                    else if (label === qsTr("Download")) chatBackend.findFileAction("download", gcard.link)
                                     else if (label === qsTr("Copy link")) { backend.copyText(gcard.modelData.url); backend.statusText = qsTr("Link copied") }
-                                    else backend.findFileAction("favorite", gcard.link)
+                                    else chatBackend.findFileAction("favorite", gcard.link)
                                 }
                             }
                         }

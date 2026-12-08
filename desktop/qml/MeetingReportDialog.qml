@@ -50,16 +50,16 @@ Popup {
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
     Overlay.modal: Rectangle { color: theme.hc("#66000000", "#000000") }
-    readonly property bool sending: backend.reportResult === "sending"
-    readonly property bool failed: backend.reportResult === "error" && opened
+    readonly property bool sending: chatBackend.reportResult === "sending"
+    readonly property bool failed: chatBackend.reportResult === "error" && opened
     property var chosen: []
     function openListForTest() { search.forceActiveFocus(); list.open() }
     function chooseFirstForTest() { if (list.matches.length) { chosen = chosen.concat([list.matches[0]]); list.close() } }
     onOpened: { why.text = ""; chosen = personMode ? [person] : []; search.text = ""; why.forceActiveFocus() }
     Connections {
-        target: backend
+        target: chatBackend
         function onReportResultChanged() {
-            if (root.opened && backend.reportResult === "ok") { root.close(); root.reported() }
+            if (root.opened && chatBackend.reportResult === "ok") { root.close(); root.reported() }
         }
     }
 
@@ -247,7 +247,7 @@ Popup {
             color: root.sending ? theme.bgDisabled : reportHover.hovered ? theme.brandHover : theme.brandFill
             Text { anchors.centerIn: parent; text: qsTr("Report"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill4, root.sending ? theme.disabled : "white") }
             HoverHandler { id: reportHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { enabled: !root.sending; onTapped: root.chatThread ? backend.reportMeetingChat(root.chatThread, root.chatIcal, why.text, JSON.stringify(root.chosen.map(p => p.id))) : callBackend.reportMeeting(why.text, JSON.stringify(root.chosen.map(p => p.id))) }
+            TapHandler { enabled: !root.sending; onTapped: root.chatThread ? chatBackend.reportMeetingChat(root.chatThread, root.chatIcal, why.text, JSON.stringify(root.chosen.map(p => p.id))) : callBackend.reportMeeting(why.text, JSON.stringify(root.chosen.map(p => p.id))) }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Report")
         }

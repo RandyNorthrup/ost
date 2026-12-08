@@ -82,7 +82,7 @@ Item {
         root.clipBox = box
         box.videoClip = Object.assign({}, box.videoClip, { uploading: true, error: "", rendering: !box.videoClip.path })
         root.clipWaitingFor(box)
-        if (box.videoClip.path) backend.videoClipUpload(root.chat, box.videoClip.path, box.videoClip.thumb)
+        if (box.videoClip.path) chatBackend.videoClipUpload(root.chat, box.videoClip.path, box.videoClip.thumb)
         else backend.renderClip(JSON.stringify(box.videoClip.spec))
     }
 
@@ -99,7 +99,7 @@ Item {
                 // An edited clip is made into one file first (Teams' recorder
                 // does the same before it hands the clip over).
                 if (clip.spec) backend.renderClip(JSON.stringify(clip.spec))
-                else backend.videoClipUpload(root.chat, clip.path, clip.thumb)
+                else chatBackend.videoClipUpload(root.chat, clip.path, clip.thumb)
             }
         }
     }
@@ -115,8 +115,11 @@ Item {
             // The parts' recordings are no longer needed.
             for (const sg of box.videoClip.spec.segments) backend.removeRecorderFile(sg.path)
             box.videoClip = Object.assign({}, box.videoClip, { rendering: false, path: r.path, duration: r.duration })
-            backend.videoClipUpload(root.chat, r.path, box.videoClip.thumb)
+            chatBackend.videoClipUpload(root.chat, r.path, box.videoClip.thumb)
         }
+    }
+    Connections {
+        target: chatBackend
         function onVideoClipUploaded(path, json) {
             const box = root.clipBoxes().find(b => b.videoClip.path === path)
             if (!box) return

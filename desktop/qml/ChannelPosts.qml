@@ -70,7 +70,7 @@ Item {
     /// harness use it).
     property string replying: ""
     /// The channel the replies go to.
-    readonly property string channelId: host ? host.chatId : backend.currentChatId
+    readonly property string channelId: host ? host.chatId : chatBackend.currentChatId
     /// Add agent to the channel (the @ picker's last row).
     signal agentStoreRequested(string channelId)
     /// A reply box's Actions and apps: an app's compose command (its card
@@ -226,12 +226,12 @@ Item {
             onBotSettingsRequested: (bot, thread) => { if (root.host) root.host.openBotSettings(bot, thread) }
             teamMention: {
                 if (!teamId) return null
-                const t = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).find(t => t.id === teamId)
+                const t = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).find(t => t.id === teamId)
                 const general = t ? (t.channels.find(c => c.name === "General") || t.channels[0]) : null
                 return general ? { id: general.id, name: teamTitle, groupId: teamId } : null
             }
             tagMentions: {
-                const all = backend.teamTagsJson ? JSON.parse(backend.teamTagsJson) : {}
+                const all = chatBackend.teamTagsJson ? JSON.parse(chatBackend.teamTagsJson) : {}
                 return teamMention ? (all[teamMention.id] || []) : []
             }
             files: []
@@ -617,7 +617,7 @@ Item {
     // minute poll.
     readonly property var presences: {
         const out = {}
-        try { const m = JSON.parse(backend.peoplePresenceJson || "{}"); for (const k in m) out[k.toLowerCase()] = m[k] } catch (e) {}
+        try { const m = JSON.parse(chatBackend.peoplePresenceJson || "{}"); for (const k in m) out[k.toLowerCase()] = m[k] } catch (e) {}
         return out
     }
     function presenceOf(mri) {
@@ -633,7 +633,7 @@ Item {
             for (const m of [g.post].concat(g.replies))
                 if (m && !m.sender_app && String(m.sender_mri || "").toLowerCase().indexOf("8:orgid:") === 0 && !(String(m.sender_mri).toLowerCase() in root.presences)) people[m.sender_mri] = true
         const ask = Object.keys(people)
-        if (ask.length) backend.loadPresences(JSON.stringify(ask))
+        if (ask.length) chatBackend.loadPresences(JSON.stringify(ask))
     }
     /// Join a channel meeting (Teams opens its pre-join screen).
     signal joinMeeting(string url, string title)
@@ -648,7 +648,7 @@ Item {
     // it instead of showing as replies.
     /// Control messages Teams shows no post for in a posts channel.
     readonly property var notPosts: ["ModalityUpdate", "AgentAdded", "AddMember", "SelfJoined", "DeleteMember", "MemberJoined", "MemberLeft"]
-    /// Your scheduled replies in this channel (backend.scheduledJson's whose
+    /// Your scheduled replies in this channel (chatBackend.scheduledJson's whose
     /// conversation is a post's thread).
     property var scheduledReplies: []
     readonly property var posts: {
@@ -1618,9 +1618,9 @@ Item {
             deliveryOptions: !scheduledReply
             urgentOffered: false
             onSubmit: {
-                if (scheduledReply) backend.editScheduled(message.draft_id, message.client_message_id || "", formattedText(), JSON.stringify(mediaInUse()), String(Math.round(scheduleAt)), quote ? JSON.stringify(quote) : "", editExtras())
+                if (scheduledReply) chatBackend.editScheduled(message.draft_id, message.client_message_id || "", formattedText(), JSON.stringify(mediaInUse()), String(Math.round(scheduleAt)), quote ? JSON.stringify(quote) : "", editExtras())
                 else {
-                    backend.editMessageWith(message.id, formattedText(), quote ? JSON.stringify(quote) : "", JSON.stringify(mediaInUse()), editExtras())
+                    chatBackend.editMessageWith(message.id, formattedText(), quote ? JSON.stringify(quote) : "", JSON.stringify(mediaInUse()), editExtras())
                     editSent()
                 }
                 root.host.editingId = ""
@@ -1651,7 +1651,7 @@ Item {
             editTeamId: root.host ? root.host.teamId : ""
             editTeamName: root.host ? root.host.teamName : ""
             onSubmit: {
-                backend.editMessageWith(message.id, formattedText(), "", JSON.stringify(mediaInUse()), editExtras())
+                chatBackend.editMessageWith(message.id, formattedText(), "", JSON.stringify(mediaInUse()), editExtras())
                 editSent()
                 root.host.editingId = ""
             }

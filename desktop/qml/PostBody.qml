@@ -167,7 +167,7 @@ Column {
                     mode: "embed"
                     width: part.width
                     componentUrl: String(part.modelData.loop || "")
-                    onPinRequested: backend.setMessagePinned(root.message.id, true)
+                    onPinRequested: chatBackend.setMessagePinned(root.message.id, true)
                     Component.onCompleted: appHostBackend.loopHostRequest("pageName", "postloop:" + root.message.id + ":" + part.index, JSON.stringify({ url: componentUrl }))
                     Connections {
                         target: appHostBackend
@@ -201,7 +201,7 @@ Column {
                     mode: "embed"
                     width: part.width
                     componentUrl: part.modelData.fluid || ""
-                    onPinRequested: backend.setMessagePinned(root.message.id, true)
+                    onPinRequested: chatBackend.setMessagePinned(root.message.id, true)
                     Component.onCompleted: appHostBackend.loopHostRequest("pageName", "postfluid:" + root.message.id + ":" + part.index, JSON.stringify({ url: componentUrl }))
                     Connections {
                         target: appHostBackend

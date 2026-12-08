@@ -782,7 +782,7 @@ impl qobject::AppHostBackend {
             let blocked = kind == "blockBotChat" && !answer.contains("\"error\"");
             let _ = qt.queue(move |mut this| {
                 if blocked {
-                    with_core(|b| b.reload_chats());
+                    CHAT.with(|c| c.reload_chats());
                 }
                 this.as_mut().store_reply(QString::from(id.as_str()), QString::from(answer.as_str()))
             });
@@ -1551,10 +1551,8 @@ impl qobject::AppHostBackend {
         // A channel's app goes to its team: Teams names the team by its
         // thread id (the teams list has it).
         let team_thread = if channel {
-            let teams: serde_json::Value = serde_json::from_str(
-                &with_core(|b| b.teams_json().to_string()).unwrap_or_default(),
-            )
-            .unwrap_or_default();
+            let teams: serde_json::Value =
+                serde_json::from_str(&chat::teams_json().to_string()).unwrap_or_default();
             teams
                 .as_array()
                 .into_iter()

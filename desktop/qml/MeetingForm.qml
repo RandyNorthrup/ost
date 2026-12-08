@@ -216,7 +216,7 @@ Item {
     /// team an added app tab's page sees.
     readonly property string teamThread: {
         if (!meetingThread) return ""
-        const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+        const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
         const t = teams.find(t => (t.channels || []).some(c => c.id === meetingThread))
         return t ? (t.thread_id || "") : ""
     }
@@ -448,12 +448,12 @@ Item {
     readonly property string bodyDoc: "eventbody-" + Math.random().toString(36).slice(2)
     property bool spellingOn: false
     property var bodyCritiques: []
-    function checkBodySpelling() { if (spellingOn && outlookEdit && !readOnly) backend.editorSetText(bodyDoc, editor.getText(0, editor.length)) }
+    function checkBodySpelling() { if (spellingOn && outlookEdit && !readOnly) chatBackend.editorSetText(bodyDoc, editor.getText(0, editor.length)) }
     Connections {
-        target: backend
+        target: chatBackend
         function onEditorCritiques(doc, json) { if (doc === root.bodyDoc) root.bodyCritiques = JSON.parse(json).filter(c => !c.category || c.category === "Spelling") }
     }
-    Component.onDestruction: backend.editorClose(bodyDoc)
+    Component.onDestruction: chatBackend.editorClose(bodyDoc)
     function keepBodyParts(html) {
         // (html_attr.mjs: attributes read by their whole name, so a
         // data-src or data-href marker never stands in for src or href.)
@@ -4549,7 +4549,7 @@ Item {
         // Shown from OST's own copy: rich text reads local pictures only
         // from OST's folders (TASK-0583).
         onAccepted: {
-            const copied = backend.composePictureCopy(root.localPath(selectedFile))
+            const copied = chatBackend.composePictureCopy(root.localPath(selectedFile))
             if (!copied) return
             editor.insert(editor.cursorPosition, "<img src=\"" + theme.esc("file://" + JSON.parse(copied).path) + "\" />")
             root.markDirty()
