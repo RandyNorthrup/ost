@@ -554,6 +554,9 @@ fn upstream_client() -> anyhow::Result<reqwest::Client> {
         .build()?)
 }
 
+/// How much of a segment is read to tell its type.
+const SNIFF_BYTES: usize = 4096;
+
 async fn fetch(
     state: &ProxyState,
     upstream: &str,
@@ -576,6 +579,13 @@ async fn fetch_as(
         "Not a public https address"
     );
     let mut req = state.http.get(upstream);
+    // A segment fetched to sniff its type: its first bytes only.
+    if !playlists {
+        req = req.header(
+            reqwest::header::RANGE,
+            format!("bytes=0-{}", SNIFF_BYTES - 1),
+        );
+    }
     match &state.auth {
         ProxyAuth::Key(token) if is_key_request(upstream) && !token.is_empty() => {
             req = req.header(reqwest::header::AUTHORIZATION, token);
@@ -601,7 +611,11 @@ async fn fetch_as(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("application/octet-stream")
         .to_string();
-    let body = crate::net::read_capped(r, MAX_UPSTREAM_BYTES).await?;
+    let body = if playlists {
+        crate::net::read_capped(r, MAX_UPSTREAM_BYTES).await?
+    } else {
+        crate::net::read_head(r, SNIFF_BYTES).await?
+    };
     let is_playlist = playlists
         && (ctype.contains("mpegurl")
             || upstream
@@ -684,7 +698,7 @@ async fn fetch_as(
                 .await
                 .map(|(_, b)| b)
                 .unwrap_or_default();
-            seg_ext = sniff_extension(&head[..head.len().min(4096)]);
+            seg_ext = sniff_extension(&head[..head.len().min(SNIFF_BYTES)]);
             tracing::info!(ext = seg_ext.unwrap_or(""), "recap audio: segment type");
         }
         let out = rewrite_playlist(&text, &base, |u| {

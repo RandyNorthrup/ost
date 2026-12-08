@@ -72,6 +72,15 @@ pub fn payload_type(section: &str) -> Option<u8> {
 /// How long a speaker's decoder is kept after their last frame.
 const IDLE: Duration = Duration::from_secs(2);
 
+/// The most speakers with a decoder at once: a new one past it takes the
+/// decoder of the one heard longest ago. (Teams' processor mixes a few
+/// loudest speakers into each packet; each decoder is tens of kB.)
+const MAX_SPEAKERS: usize = 32;
+
+/// The most of a packet's speakers decoded: the rest of a packet that
+/// names more is left out (its count byte allows 255).
+const MAX_PER_PACKET: usize = 16;
+
 struct Speaker {
     #[cfg(feature = "audio")]
     decoder: opus::Decoder,
@@ -105,7 +114,7 @@ impl MuchMixer {
         };
         let now = Instant::now();
         let mut mix: Vec<[i32; 2]> = Vec::new();
-        for s in streams {
+        for s in streams.into_iter().take(MAX_PER_PACKET) {
             if s.kind != KIND_OPUS {
                 if !self.unknown_kinds.contains(&s.kind) {
                     self.unknown_kinds.push(s.kind);
@@ -161,7 +170,11 @@ impl MuchMixer {
             return Vec::new();
         };
         let mut mix: Vec<[i32; 2]> = Vec::new();
-        for s in streams.iter().filter(|s| s.kind == KIND_OPUS) {
+        for s in streams
+            .iter()
+            .take(MAX_PER_PACKET)
+            .filter(|s| s.kind == KIND_OPUS)
+        {
             let Some(sp) = self.speakers.get_mut(&s.source) else {
                 continue;
             };
@@ -204,9 +217,29 @@ impl MuchMixer {
         v
     }
 
+    /// Room for one more speaker: at [`MAX_SPEAKERS`], the one heard
+    /// longest ago is let go.
+    #[cfg(feature = "audio")]
+    fn make_room(&mut self) {
+        if self.speakers.len() < MAX_SPEAKERS {
+            return;
+        }
+        if let Some(oldest) = self
+            .speakers
+            .iter()
+            .min_by_key(|(_, sp)| sp.seen)
+            .map(|(source, _)| *source)
+        {
+            self.speakers.remove(&oldest);
+        }
+    }
+
     #[cfg(feature = "audio")]
     fn decode_one(&mut self, source: u32, frame: &[u8], now: Instant) -> Vec<i16> {
         let rate = self.rate;
+        if !self.speakers.contains_key(&source) {
+            self.make_room();
+        }
         if let std::collections::hash_map::Entry::Vacant(e) = self.speakers.entry(source) {
             let Ok(decoder) = opus::Decoder::new(rate, opus::Channels::Mono) else {
                 return Vec::new();
@@ -329,5 +362,38 @@ mod tests {
         assert!(e(&left_only, 0) > 4.0 * e(&left_only, 1));
         assert!(e(&right_only, 1) > 4.0 * e(&right_only, 0));
         assert_eq!(m.speakers(), vec![1, 2]);
+    }
+
+    /// Rotating sources can't grow the decoders past the cap, and a packet
+    /// naming 255 speakers decodes only the first few.
+    #[cfg(feature = "audio")]
+    #[test]
+    fn speakers_are_capped() {
+        let mut enc =
+            opus::Encoder::new(48_000, opus::Channels::Mono, opus::Application::Voip).unwrap();
+        let mut frame = vec![0u8; 400];
+        let len = enc.encode(&[0i16; 960], &mut frame).unwrap();
+        let packet = |sources: std::ops::Range<u32>| {
+            let n = sources.len();
+            let mut p = vec![n as u8];
+            for src in sources {
+                p.push(KIND_OPUS);
+                p.extend(src.to_be_bytes());
+                p.extend((len as u16).to_be_bytes());
+                p.extend(&frame[..len]);
+            }
+            p
+        };
+        let mut m = MuchMixer::new(48_000);
+        for round in 0..20u32 {
+            m.decode(&packet(round * 4..round * 4 + 4), &|_| None);
+            assert!(m.speakers().len() <= MAX_SPEAKERS);
+        }
+        assert_eq!(m.speakers().len(), MAX_SPEAKERS);
+        // The newest speakers are kept, the oldest let go.
+        assert!(m.speakers().contains(&79) && !m.speakers().contains(&0));
+        let mut m = MuchMixer::new(48_000);
+        m.decode(&packet(1000..1255), &|_| None);
+        assert_eq!(m.speakers().len(), MAX_PER_PACKET);
     }
 }

@@ -1998,6 +1998,12 @@ impl Drop for WebRtcAudioSession {
         if let Some((_, fwd)) = self.camera.take() {
             fwd.abort();
         }
+        // The screen's forwarding task too, as stop_share does: it isn't in
+        // `tasks`, and would otherwise outlive the session.
+        #[cfg(feature = "video")]
+        if let Some((_, fwd)) = self.share.take() {
+            fwd.abort();
+        }
     }
 }
 
@@ -2968,8 +2974,9 @@ impl WebRtcAudioSession {
             tracing::warn!("Audio processing unavailable: no echo cancellation");
         }
         // The microphone and the speaker open side by side, off the async
-        // threads: each waits for its stream to start (about 0.1 s each,
-        // which a call's start waited for one after the other; TASK-0497).
+        // threads: each waits for its stream to start (as long as the open
+        // takes, up to audio::OPEN_WAIT; one after the other, a call's
+        // start waited for both, TASK-0497).
         #[cfg(all(feature = "audio", not(test)))]
         let ((capture, mic_rx), (playback, spk_tx)) = {
             let (mic, speaker) = tokio::task::spawn_blocking(|| {

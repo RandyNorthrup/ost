@@ -121,3 +121,60 @@ fn the_parser_names_other_types_and_stops_at_a_cut_packet() {
     assert!(parse_rtcp(&[0x80, 200]).is_empty());
     assert!(!is_rtcp_packet(&[0x80, 200, 0, 0]));
 }
+
+#[test]
+fn jitter_falls_back_when_the_difference_is_below_the_estimate() {
+    // RFC 3550 A.8: J += (|D| - J) / 16. After one late packet the
+    // estimate rises; steady packets after it bring it down again (it
+    // used to add about 2^28 whenever |D| < J).
+    let mut stats = RtpRecvStats::default();
+    update_jitter(&mut stats, 0, 1000);
+    update_jitter(&mut stats, 160, 1160 + 320); // 320 late
+    assert_eq!(stats.jitter, 20); // (320 + 8) >> 4
+    let mut last = stats.jitter;
+    // Back on time: |D| is 320 once, then 0.
+    update_jitter(&mut stats, 320, 1320);
+    assert!(stats.jitter >= last, "jitter={}", stats.jitter);
+    last = stats.jitter;
+    for i in 3..40u32 {
+        update_jitter(&mut stats, i * 160, 1000 + i * 160);
+        assert!(stats.jitter <= last, "rose to {} from {last}", stats.jitter);
+        last = stats.jitter;
+    }
+    assert!(stats.jitter < 10, "jitter={}", stats.jitter);
+}
+
+#[test]
+fn jitter_follows_the_rfc_formula_and_ignores_timestamp_wrap() {
+    let mut stats = RtpRecvStats::default();
+    let mut reference = 0.0f64;
+    let mut prev: Option<i64> = None;
+    // Timestamps and arrival times both cross 2^32 on the way.
+    let start = u32::MAX - 800;
+    let late = [0u32, 40, 0, 0, 120, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    for (i, l) in late.iter().enumerate() {
+        let ts = start.wrapping_add(i as u32 * 160);
+        let arrival = ts.wrapping_add(5000).wrapping_add(*l);
+        update_jitter(&mut stats, ts, arrival);
+        let transit = i64::from(*l);
+        if let Some(p) = prev {
+            reference += ((transit - p).abs() as f64 - reference) / 16.0;
+        }
+        prev = Some(transit);
+        assert!(
+            (f64::from(stats.jitter) - reference).abs() <= 1.0,
+            "packet {i}: jitter {} vs {reference:.2}",
+            stats.jitter
+        );
+    }
+}
+
+#[test]
+fn rtcp_feedback_and_extended_reports_are_rtcp() {
+    for pt in 200..=207u8 {
+        assert!(is_rtcp_packet(&[0x80, pt, 0, 1, 0, 0, 0, 1]), "pt {pt}");
+    }
+    // RTP with the marker bit: payload type 96 is 0xE0 in byte 1.
+    assert!(!is_rtcp_packet(&[0x80, 0xE0, 0, 1, 0, 0, 0, 1]));
+    assert!(!is_rtcp_packet(&[0x80, 208, 0, 1, 0, 0, 0, 1]));
+}
