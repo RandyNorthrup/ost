@@ -35,10 +35,10 @@ Item {
         preview = null; error = ""
         if (!item) return
         loading = true
-        backend.driveAction(tag + "preview", JSON.stringify(item), "{}")
+        filesBackend.driveAction(tag + "preview", JSON.stringify(item), "{}")
     }
     Connections {
-        target: backend
+        target: filesBackend
         function onDriveActionDone(op, result, err) {
             if (op !== root.tag + "preview") return
             root.loading = false
@@ -307,13 +307,13 @@ Item {
         function load() {
             if (!root.item) return
             loading = true; error = ""
-            backend.driveAction(root.tag + "comments", JSON.stringify(root.item), "{}")
+            filesBackend.driveAction(root.tag + "comments", JSON.stringify(root.item), "{}")
         }
         function send() {
             const t = box.text.trim()
             if (!t || sending) return
             sending = true; error = ""
-            backend.driveAction(root.tag + "comment", JSON.stringify(root.item), JSON.stringify({ text: t }))
+            filesBackend.driveAction(root.tag + "comment", JSON.stringify(root.item), JSON.stringify({ text: t }))
         }
         readonly property color fg: theme.hc("#F3F2F1", "#FFFFFF")
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: ev => ev.accepted = false }
@@ -422,7 +422,7 @@ Item {
             }
         }
         Connections {
-            target: backend
+            target: filesBackend
             function onDriveActionDone(op, result, err) {
                 if (op === root.tag + "comments") {
                     comments.loading = false

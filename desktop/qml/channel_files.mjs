@@ -1,4 +1,4 @@
-// A channel's Files tab (ChannelFiles.qml) shows backend.channelFilesJson
+// A channel's Files tab (ChannelFiles.qml) shows filesBackend.channelFilesJson
 // only when it answers this tab (review H7c): a load names its channel; a
 // change (rename, delete, …) names the folder it reloaded, which must be
 // the folder open here. A late answer for the channel or folder left

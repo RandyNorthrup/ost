@@ -40,7 +40,7 @@ Item {
     function load() {
         if (!chatId) return
         loading = true
-        backend.driveAction(tag + "personal_files", "{}", JSON.stringify({ chat: chatId }))
+        filesBackend.driveAction(tag + "personal_files", "{}", JSON.stringify({ chat: chatId }))
     }
     onChatIdChanged: { files = []; selected = ({}); loaded = false; load() }
     Component.onCompleted: load()
@@ -48,7 +48,7 @@ Item {
     /// (Teams free's storage banner, here since the tab has no compose box).
     property bool storageFull: false
     Connections {
-        target: backend
+        target: filesBackend
         function onDriveActionDone(op, result, error) {
             if (op === "personal-storage-full") { if (JSON.parse(result || "{}").chat === root.chatId) root.storageFull = true; return }
             if (op === root.tag + "personal_tab_upload" || op === root.tag + "personal_tab_cloud") { root.uploadDone(op, result, error); return }
@@ -72,7 +72,7 @@ Item {
     }
     function act(f, what) {
         if (what === "open") backend.openExternal(f.share_url || f.object_url)
-        else if (what === "download") backend.downloadFile(JSON.stringify(attachment(f)))
+        else if (what === "download") filesBackend.downloadFile(JSON.stringify(attachment(f)))
         else if (what === "copy") { backend.copyText(f.share_url || f.object_url); root.toastRequested({ text: qsTr("Link copied"), intent: "success" }) }
     }
     function toggle(f) { const m = Object.assign({}, selected); if (m[keyOf(f)]) delete m[keyOf(f)]; else m[keyOf(f)] = true; selected = m }
@@ -114,7 +114,7 @@ Item {
     function send(path, mode, chat) {
         root.uploading = path
         root.uploadChat = chat || root.uploadChat || root.chatId
-        backend.driveAction(tag + "personal_tab_upload", "{}", JSON.stringify({ chat: root.uploadChat, path: path, mode: mode }))
+        filesBackend.driveAction(tag + "personal_tab_upload", "{}", JSON.stringify({ chat: root.uploadChat, path: path, mode: mode }))
     }
     function uploadDone(op, result, error) {
         const v = result ? JSON.parse(result) : {}
@@ -142,7 +142,7 @@ Item {
     }
     PersonalCloudPicker {
         id: cloudPicker
-        onAttached: files => backend.driveAction(root.tag + "personal_tab_cloud", "{}", JSON.stringify({ chat: root.chatId, files: files.map(f => ({ id: f.id || "", drive_id: f.drive_id || "" })) }))
+        onAttached: files => filesBackend.driveAction(root.tag + "personal_tab_cloud", "{}", JSON.stringify({ chat: root.chatId, files: files.map(f => ({ id: f.id || "", drive_id: f.drive_id || "" })) }))
     }
     // "This file already exists" (teams.live.com, 2026-11-29): the title
     // with Close, "Looks like you recently shared this file in Teams", the

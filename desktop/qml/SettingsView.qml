@@ -110,7 +110,7 @@ Rectangle {
         return {
             personal: personal,
             flags: Object.keys(shownFlags).filter(k => shownFlags[k]),
-            downloadDir: backend.downloadLocation(),
+            downloadDir: filesBackend.downloadLocation(),
             apps: (mt.appNotifications || []).map(a => ({ id: a.id, name: a.name }))
         }
     }
@@ -5552,7 +5552,7 @@ Rectangle {
                 id: downloads
                 visible: root.page === "files"
                 icon: "arrow-download-20"; title: qsTr("Downloads"); subtitle: qsTr("Location")
-                property string where: root.page === "files" ? backend.downloadLocation() : ""
+                property string where: root.page === "files" ? filesBackend.downloadLocation() : ""
                 Item {
                     width: parent.width; height: 47
                     Text { y: 4; width: parent.width - 140; elide: Text.ElideMiddle; textFormat: Text.PlainText; text: downloads.where; font.family: theme.font; font.pixelSize: 14; color: theme.text }
@@ -5586,7 +5586,7 @@ Rectangle {
                     id: folderPick
                     title: qsTr("Choose a download location")
                     currentFolder: "file://" + downloads.where
-                    onAccepted: { const p = decodeURIComponent(String(selectedFolder).replace(/^file:\/\//, "")); settingsBackend.setSetting("downloadDir", p); downloads.where = backend.downloadLocation() }
+                    onAccepted: { const p = decodeURIComponent(String(selectedFolder).replace(/^file:\/\//, "")); settingsBackend.setSetting("downloadDir", p); downloads.where = filesBackend.downloadLocation() }
                 }
             }
             SettingsParts.Card {

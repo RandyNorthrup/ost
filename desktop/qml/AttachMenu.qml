@@ -78,7 +78,7 @@ Popup {
     function ask() {
         seq++
         loading = true
-        backend.driveAction(tag + seq + ":attach_suggest", "{}", JSON.stringify({ query: query, chat_id: chatId, context: context }))
+        filesBackend.driveAction(tag + seq + ":attach_suggest", "{}", JSON.stringify({ query: query, chat_id: chatId, context: context }))
     }
     onOpened: { field.text = ""; query = ""; hits = []; if (personal) return; ask(); field.forceActiveFocus() }
     function act(key) {
@@ -89,7 +89,7 @@ Popup {
     }
     Timer { id: typing; interval: 300; onTriggered: { pop.query = field.text.trim(); pop.ask() } }
     Connections {
-        target: backend
+        target: filesBackend
         function onDriveActionDone(op, result, error) {
             if (op !== pop.tag + pop.seq + ":attach_suggest") return
             pop.loading = false

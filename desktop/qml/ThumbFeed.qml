@@ -36,13 +36,13 @@ QtObject {
             asks++
             seq++
             pending[seq] = it.id
-            backend.driveAction(tag + seq + ":thumb", JSON.stringify(it), JSON.stringify({ size: size }))
+            filesBackend.driveAction(tag + seq + ":thumb", JSON.stringify(it), JSON.stringify({ size: size }))
         }
         return stop
     }
 
     property Connections answers: Connections {
-        target: backend
+        target: filesBackend
         function onDriveActionDone(op, result, error) {
             if (!op.startsWith(feed.tag)) return
             const t0 = Date.now()

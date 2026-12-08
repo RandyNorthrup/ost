@@ -810,7 +810,7 @@ QtObject {
                 const withFile = msgs.filter(m => (m.files || []).length > 0)
                 const last = withFile[withFile.length - 1]
                 console.warn("FILES sent", last ? last.text : "none", last ? JSON.stringify(last.files.map(f => f.name)) : "", "status", backend.statusText)
-                if (last) backend.downloadFile(JSON.stringify(last.files[0]))
+                if (last) filesBackend.downloadFile(JSON.stringify(last.files[0]))
             } else if (step === 6) {
                 console.warn("FILES download", backend.statusText)
                 Qt.quit()
@@ -5961,9 +5961,9 @@ QtObject {
             } else if (step === 7 + 10 * n) {
                 if (popout) popout.close()
                 popout = null
-                backend.channelFilesLoad(team.id, chan.id, "", "")
+                filesBackend.channelFilesLoad(team.id, chan.id, "", "")
             } else if (step === 9 + 10 * n) {
-                const v = backend.channelFilesJson ? JSON.parse(backend.channelFilesJson) : {}
+                const v = filesBackend.channelFilesJson ? JSON.parse(filesBackend.channelFilesJson) : {}
                 if (!v.items && waited++ < 20) return
                 waited = 0
                 const mine = (v.items || []).filter(it => /^OST-TEST-421/.test(it.name || ""))
@@ -5971,21 +5971,21 @@ QtObject {
                 const gone = arg("cleanup").split(",").filter(x => x)
                 const del = mine.filter(it => gone.indexOf(it.name) >= 0)
                 log("deleting", del.map(it => it.name))
-                for (const it of del) backend.channelFilesChange("delete", it.drive_id || v.drive_id, "", it.id)
+                for (const it of del) filesBackend.channelFilesChange("delete", it.drive_id || v.drive_id, "", it.id)
             } else if (step === 13 + 10 * n) {
-                backend.channelFilesLoad(team.id, chan.id, "", "")
+                filesBackend.channelFilesLoad(team.id, chan.id, "", "")
             } else if (step === 15 + 10 * n) {
-                const v = backend.channelFilesJson ? JSON.parse(backend.channelFilesJson) : {}
+                const v = filesBackend.channelFilesJson ? JSON.parse(filesBackend.channelFilesJson) : {}
                 log("after cleanup", (v.items || []).filter(it => /^OST-TEST-421/.test(it.name || "")).map(it => it.name))
                 // Nothing of this test may be in your OneDrive's chat files.
-                backend.driveLoad("folder", "", "")
+                filesBackend.driveLoad("folder", "", "")
             } else if (step === 17 + 10 * n) {
-                const v = backend.driveJson ? JSON.parse(backend.driveJson) : {}
+                const v = filesBackend.driveJson ? JSON.parse(filesBackend.driveJson) : {}
                 const f = (v.items || v.rows || []).find(it => it.name === "Microsoft Teams Chat Files")
                 if (!f) { log("onedrive: no chat files folder"); Qt.quit(); return }
-                backend.driveLoad("folder", f.drive_id, f.id)
+                filesBackend.driveLoad("folder", f.drive_id, f.id)
             } else if (step === 19 + 10 * n) {
-                const v = backend.driveJson ? JSON.parse(backend.driveJson) : {}
+                const v = filesBackend.driveJson ? JSON.parse(filesBackend.driveJson) : {}
                 log("onedrive chat files", (v.items || v.rows || []).length, (v.items || v.rows || []).filter(it => /^OST-TEST-421/.test(it.name || "")).map(it => it.name))
                 Qt.quit()
             }
@@ -6075,19 +6075,19 @@ QtObject {
                 if (popout) popout.close()
                 popout = null
                 if (!delFiles) { Qt.quit(); return }
-                backend.channelFilesLoad(team.id, chan.id, "", "")
+                filesBackend.channelFilesLoad(team.id, chan.id, "", "")
             } else if (step === 14) {
-                const v = backend.channelFilesJson ? JSON.parse(backend.channelFilesJson) : {}
+                const v = filesBackend.channelFilesJson ? JSON.parse(filesBackend.channelFilesJson) : {}
                 if (!v.items && waited++ < 20) return
                 waited = 0
                 const names = filesOf()
                 const del = (v.items || []).filter(it => names.indexOf(it.name) >= 0)
                 log("deleting", del.map(it => it.name))
-                for (const it of del) backend.channelFilesChange("delete", it.drive_id || v.drive_id, "", it.id)
+                for (const it of del) filesBackend.channelFilesChange("delete", it.drive_id || v.drive_id, "", it.id)
             } else if (step === 18) {
-                backend.channelFilesLoad(team.id, chan.id, "", "")
+                filesBackend.channelFilesLoad(team.id, chan.id, "", "")
             } else if (step === 20) {
-                const v = backend.channelFilesJson ? JSON.parse(backend.channelFilesJson) : {}
+                const v = filesBackend.channelFilesJson ? JSON.parse(filesBackend.channelFilesJson) : {}
                 const names = filesOf()
                 log("after delete", (v.items || []).filter(it => names.indexOf(it.name) >= 0).map(it => it.name))
                 conversation.openPostView(rootId)
@@ -6704,7 +6704,7 @@ QtObject {
             else if (st === 7) { needMobileAppDialog().close(); needPremiumDialog().openFor("offer") }
             else if (st === 8) shot("premium")
             else if (st === 9) { needPremiumDialog().close(); downloadsFlyout.open() }
-            else if (st === 10) { console.warn("MENU downloads", backend.downloadsJson); shot("downloads") }
+            else if (st === 10) { console.warn("MENU downloads", filesBackend.downloadsJson); shot("downloads") }
             else if (st === 11) { downloadsFlyout.close(); castWindow.start() }
             else if (st === 12) castWindow.contentItem.grabToImage(r => r.saveToFile("/tmp/act/menu-cast.png"))
             else if (st === 27) { console.warn("MENU cast after 20 s, searching", castWindow.searching); castWindow.contentItem.grabToImage(r => r.saveToFile("/tmp/act/menu-cast-none.png")) }
@@ -10121,8 +10121,8 @@ QtObject {
             if (step === 0) { before = settingsBackend.setting("fileOpenIn"); console.warn("OPENFILE app", JSON.stringify(backend.officeAppName()), "setting", JSON.stringify(before)); rail.current = "settings"; needSettings().pageForTest("files") }
             else if (step === 1) cap("settings")
             else if (step === 2) { settingsBackend.setSetting("fileOpenIn", "desktop"); rail.current = "onedrive"; needOneDrive().open("myfiles") }
-            else if (step === 4) { console.warn("OPENFILE item", !!f); if (f) backend.openFile(f.web_url, f.name, JSON.stringify(f)) }
-            else if (step === 7 && f) backend.openFile(f.web_url, f.name, "")
+            else if (step === 4) { console.warn("OPENFILE item", !!f); if (f) filesBackend.openFile(f.web_url, f.name, JSON.stringify(f)) }
+            else if (step === 7 && f) filesBackend.openFile(f.web_url, f.name, "")
             else if (step === 10) { settingsBackend.setSetting("fileOpenIn", before); console.warn("OPENFILE restored", JSON.stringify(settingsBackend.setting("fileOpenIn"))); Qt.quit() }
             step++
         }
@@ -10188,23 +10188,23 @@ QtObject {
             else if (step === 4) { if (!until(served(), "editor values")) return; log("editor pane", pane); cap("pane-editor") }
             else if (step === 5) { log("ticked", needOneDrive().filterTickForTest("SharePoint App")); cap("pane-ticked") }
             else if (step === 6) needOneDrive().filterApplyForTest()
-            else if (step === 7) { if (!until(!backend.driveBusy && needOneDrive().filtersForTest().filters.length > 0, "apply")) return; log("filtered"); log("menu modified_by", needOneDrive().columnMenuForTest("modified_by")) }
+            else if (step === 7) { if (!until(!filesBackend.driveBusy && needOneDrive().filtersForTest().filters.length > 0, "apply")) return; log("filtered"); log("menu modified_by", needOneDrive().columnMenuForTest("modified_by")) }
             else if (step === 8) { cap("filtered"); needOneDrive().filterPaneForTest("Editor") }
             else if (step === 9) { if (!until(served(), "editor values 2")) return; needOneDrive().filterTickForTest("OST Test 1"); needOneDrive().filterApplyForTest() }
-            else if (step === 10) { if (!until(!backend.driveBusy, "apply 2")) return; log("two editors") }
+            else if (step === 10) { if (!until(!filesBackend.driveBusy, "apply 2")) return; log("two editors") }
             else if (step === 11) { cap("two-editors"); needOneDrive().filterPaneForTest("Modified") }
             else if (step === 12) { if (!until(served(), "dates")) return; log("modified pane", pane); cap("pane-modified") }
             else if (step === 13) { const v = (pane.served.values || [])[0]; log("ticked date", v ? needOneDrive().filterTickForTest(v.value) : null); needOneDrive().filterApplyForTest() }
-            else if (step === 14) { if (!until(!backend.driveBusy, "apply date")) return; log("date and editors") }
+            else if (step === 14) { if (!until(!filesBackend.driveBusy, "apply date")) return; log("date and editors") }
             else if (step === 15) { cap("date-and-editors"); needOneDrive().filterPaneForTest("Editor") }
             else if (step === 16) { if (!until(served(), "editor values 3")) return; needOneDrive().filterTypeForTest(person) }
             else if (step === 17) { if (!until(needOneDrive().filterPickPersonForTest(person), "people")) return; log("picked " + person, pane); cap("pane-person") }
             else if (step === 18) { needOneDrive().filterTickForTest("@Me"); log("with @Me", pane); needOneDrive().filterApplyForTest() }
-            else if (step === 19) { if (!until(!backend.driveBusy, "apply me")) return; log("with me and a person") }
+            else if (step === 19) { if (!until(!filesBackend.driveBusy, "apply me")) return; log("with me and a person") }
             else if (step === 20) { cap("me"); const f = needOneDrive().filtersForTest().filters.find(x => x.field === "Modified"); if (f) needOneDrive().removeFilterValue("Modified", f.values[0]) }
-            else if (step === 21) { if (!until(!backend.driveBusy, "chip")) return; log("date chip removed") }
+            else if (step === 21) { if (!until(!filesBackend.driveBusy, "chip")) return; log("date chip removed") }
             else if (step === 22) needOneDrive().applyFilters([])
-            else if (step === 23) { if (!until(!backend.driveBusy, "clear")) return; log("cleared", { filters: needOneDrive().filtersForTest().filters, rows: (needOneDrive().driveData.items || []).length, before: rows }); cap("cleared") }
+            else if (step === 23) { if (!until(!filesBackend.driveBusy, "clear")) return; log("cleared", { filters: needOneDrive().filtersForTest().filters, rows: (needOneDrive().driveData.items || []).length, before: rows }); cap("cleared") }
             else if (step === 24) Qt.quit()
             step++
         }
@@ -10240,7 +10240,7 @@ QtObject {
             else if (step === 8) { if (pv.commentsForTest().loading && ++wait < 20) return; wait = 0; log("comments loaded", pv.commentsForTest()); cap("comments") }
             else if (step === 9) { if (comment) pv.commentSendForTest(comment); else step = 12 }
             else if (step === 10) { if (pv.commentsForTest().texts.indexOf(comment) < 0 && ++wait < 20) return; wait = 0; log("commented", pv.commentsForTest()); cap("commented") }
-            else if (step === 11) { const id = pv.commentIdForTest(comment); log("deleting comment", id); if (id) backend.driveAction("cleanup:delete_comment", JSON.stringify(it), JSON.stringify({ id: id })) }
+            else if (step === 11) { const id = pv.commentIdForTest(comment); log("deleting comment", id); if (id) filesBackend.driveAction("cleanup:delete_comment", JSON.stringify(it), JSON.stringify({ id: id })) }
             else if (step === 12) { if (comment) pv.commentsForTest(true) }
             else if (step === 13) { pv.commentsForTest(false); log("embed", pv.embedForTest()) }
             else if (step === 14) cap("embed")
@@ -10458,7 +10458,7 @@ QtObject {
         property var uploadedItem: null
         function arg(n) { const a = Qt.application.arguments.find(x => x.startsWith("--" + n + "=")); return a ? a.slice(n.length + 3) : "" }
         property var conn: Connections {
-            target: backend
+            target: filesBackend
             enabled: openAppTest.running
             function onDriveActionDone(op, result, error) {
                 if (op.endsWith(":open_app")) console.warn("OPENAPP answer", error ? "ERROR " + error : "ok " + (result || "").replace(/.*\//, ".../"))
@@ -10482,7 +10482,7 @@ QtObject {
                 // and the clean-up would delete someone else's file).
                 if (find(uploaded)) { console.warn("OPENAPP refused: My files already has", uploaded); quit(""); return }
                 console.warn("OPENAPP upload", uploaded)
-                backend.driveUpload(needOneDrive().here.drive_id, needOneDrive().here.item_id, upload)
+                filesBackend.driveUpload(needOneDrive().here.drive_id, needOneDrive().here.item_id, upload)
                 phase = "upload"
             } else if (phase === "upload") {
                 // The backend reloads the listing once the upload is done.
@@ -10740,7 +10740,7 @@ QtObject {
             else if (step === 2) { settingsBackend.setSetting("linkBrowser", "edge"); backend.openExternal("https://example.com/ost-link-test") }
             else if (step === 3) { settingsBackend.setSetting("askDownloadLocation", "true"); rail.current = "onedrive"; needOneDrive().open("myfiles") }
             else if (step === 5 && !(needOneDrive().driveData.items || []).some(i => i.name === "ost-share-test.txt")) return
-            else if (step === 5) { const it = (needOneDrive().driveData.items || []).find(i => i.name === "ost-share-test.txt"); log("download", !!it); backend.driveDownload(JSON.stringify(it)) }
+            else if (step === 5) { const it = (needOneDrive().driveData.items || []).find(i => i.name === "ost-share-test.txt"); log("download", !!it); filesBackend.driveDownload(JSON.stringify(it)) }
             else if (step === 8) { settingsBackend.setSetting("askDownloadLocation", askBefore); settingsBackend.setSetting("linkBrowser", browserBefore); log("restored", [settingsBackend.setting("askDownloadLocation"), settingsBackend.setting("linkBrowser")]); Qt.quit() }
             step++
         }
@@ -12065,7 +12065,7 @@ QtObject {
         // (The window's root item, so open popups are in the picture.)
         function cap(tag, win) { const c = (win || window).contentItem; (c.parent || c).grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-odn-" + tag + ".png"))) }
         function wv() { return w ? w.oneDriveForTest() : null }
-        function ready(v) { return v && !backend.driveBusy && v.driveData && v.driveData.view === (v.asked ? v.asked.view : "") }
+        function ready(v) { return v && !filesBackend.driveBusy && v.driveData && v.driveData.view === (v.asked ? v.asked.view : "") }
         onTriggered: {
             if (step === 0) { window.width = 946; window.height = 593; rail.current = "onedrive"; needOneDrive().open("recent") }
             else if (step === 2) { if (!ready(oneDrive)) return; log("main 946", needOneDrive().homeLayoutForTest()); cap("main-946") }
@@ -12089,8 +12089,8 @@ QtObject {
             else if (step === 15) { wv().pills = []; w.width = 1300 }
             else if (step === 16) { log("window 1300", wv().homeLayoutForTest()); cap("window-1300", w) }
             else if (step === 17) { w.width = 946; needOneDrive().open("myfiles") }
-            else if (step === 18) { if (!ready(oneDrive)) return; log("apart", { main: needOneDrive().driveData.view, window: wv().driveData.view, backend: JSON.parse(backend.driveJson || "{}").view, tokens: [needOneDrive().placeToken, wv().placeToken], served: needOneDrive().homeLayoutForTest().served }); wv().claim() }
-            else if (step === 20) { if (!ready(wv())) return; log("claimed", { main: needOneDrive().driveData.view, window: wv().driveData.view, backend: JSON.parse(backend.driveJson || "{}").view, tokens: [needOneDrive().placeToken, wv().placeToken], served: needOneDrive().homeLayoutForTest().served }); cap("window-946-after", w) }
+            else if (step === 18) { if (!ready(oneDrive)) return; log("apart", { main: needOneDrive().driveData.view, window: wv().driveData.view, backend: JSON.parse(filesBackend.driveJson || "{}").view, tokens: [needOneDrive().placeToken, wv().placeToken], served: needOneDrive().homeLayoutForTest().served }); wv().claim() }
+            else if (step === 20) { if (!ready(wv())) return; log("claimed", { main: needOneDrive().driveData.view, window: wv().driveData.view, backend: JSON.parse(filesBackend.driveJson || "{}").view, tokens: [needOneDrive().placeToken, wv().placeToken], served: needOneDrive().homeLayoutForTest().served }); cap("window-946-after", w) }
             // The main window's My files filtered by its first editor; the
             // window takes the backend, then the main window takes it back
             // with its filter.
@@ -12107,14 +12107,14 @@ QtObject {
             // window in use.)
             // (The backend answers the place, then the place with its filters,
             // in either order; the view takes only the filtered one.)
-            else if (step === 25) { const b = JSON.parse(backend.driveJson || "{}"); if (b.view !== "folder" || backend.driveBusy) { if (++waits < 20) return }; waits = 0; log("main took it back", Object.assign({ served: needOneDrive().homeLayoutForTest().served, main: needOneDrive().placeToken, backendFilters: (JSON.parse(backend.driveJson || "{}").filters || []).length }, needOneDrive().filtersForTest())); needOneDrive().applyFilters([]) }
+            else if (step === 25) { const b = JSON.parse(filesBackend.driveJson || "{}"); if (b.view !== "folder" || filesBackend.driveBusy) { if (++waits < 20) return }; waits = 0; log("main took it back", Object.assign({ served: needOneDrive().homeLayoutForTest().served, main: needOneDrive().placeToken, backendFilters: (JSON.parse(filesBackend.driveJson || "{}").filters || []).length }, needOneDrive().filtersForTest())); needOneDrive().applyFilters([]) }
             else if (step === 26) { if (!ready(oneDrive) || (needOneDrive().driveData.filters || []).length) { if (++waits < 20) return }; waits = 0; log("cleared", needOneDrive().filtersForTest()); w.show(); wv().open("myfiles") }
             // Both in My files, the window filtered and the main window not:
             // the main window taking the backend back drops the window's
             // filter.
             else if (step === 27) { if (!ready(wv())) return; wv().applyFilters([{ field: "Editor", values: ["@Me"], labels: ["@Me"] }]) }
             else if (step === 28) { if (!ready(wv()) || !(wv().driveData.filters || []).length) { if (++waits < 20) return }; waits = 0; log("window filtered", wv().filtersForTest()); w.hide(); needOneDrive().claim() }
-            else if (step === 29) { const b = JSON.parse(backend.driveJson || "{}"); if (backend.driveBusy || (b.filters || []).length) { if (++waits < 20) return }; waits = 0; log("main unfiltered", Object.assign({ served: needOneDrive().homeLayoutForTest().served, backendFilters: (b.filters || []).length }, needOneDrive().filtersForTest())) }
+            else if (step === 29) { const b = JSON.parse(filesBackend.driveJson || "{}"); if (filesBackend.driveBusy || (b.filters || []).length) { if (++waits < 20) return }; waits = 0; log("main unfiltered", Object.assign({ served: needOneDrive().homeLayoutForTest().served, backendFilters: (b.filters || []).length }, needOneDrive().filtersForTest())) }
             // Filter by panes in both: the main window's (My files) keeps
             // its options while the window's (a subfolder) loads its own.
             else if (step === 30) needOneDrive().filterPaneForTest("Editor")
@@ -12245,7 +12245,7 @@ QtObject {
             } else if (item === "office") {
                 const f = (needOneDrive().driveData.items || []).find(i => i.name === "ost-open-test.docx")
                 if (tick === 0) { before = settingsBackend.setting("fileOpenIn"); settingsBackend.setSetting("fileOpenIn", "teams"); rail.current = "onedrive"; needOneDrive().open("myfiles") }
-                else if (tick === 2) { console.warn("EMBED office file", !!f); if (f) backend.openFile(f.web_url, f.name, JSON.stringify(f)) }
+                else if (tick === 2) { console.warn("EMBED office file", !!f); if (f) filesBackend.openFile(f.web_url, f.name, JSON.stringify(f)) }
                 else if (tick === 10) {
                     const v = officeView.item
                     console.warn("EMBED office", JSON.stringify({ rail: rail.current, app: window.officeFile ? window.officeFile.appName : "", events: v ? v.hostEvents : null, frame: v ? JSON.parse(v.hostStateForTest()).params : null }))
@@ -17102,7 +17102,7 @@ QtObject {
         property int step: 0
         onTriggered: {
             const v = (Qt.application.arguments.find(a => a.startsWith("--loop-delete-file=")) || "").slice("--loop-delete-file=".length).split("|")
-            if (step === 0 && v.length === 2) backend.driveDelete(v[0], v[1])
+            if (step === 0 && v.length === 2) filesBackend.driveDelete(v[0], v[1])
             else if (step === 3) { console.warn("LOOPTEST deleted", v[1] || ""); Qt.quit() }
             step++
         }
@@ -17279,7 +17279,7 @@ QtObject {
                     const t = conversation.channelTabs.find(t => t.id === added)
                     if (t) conversation.tabChangeForTest("remove", t.name, "")
                     const ev = view && view.createdForTest ? view.createdForTest() : null
-                    if (ev && ev.driveId && ev.itemId) { console.warn("LOOPTEST deleting the new page's file"); backend.driveDelete(ev.driveId, ev.itemId) }
+                    if (ev && ev.driveId && ev.itemId) { console.warn("LOOPTEST deleting the new page's file"); filesBackend.driveDelete(ev.driveId, ev.itemId) }
                 }
             } else if (readyAt >= 0 && step === readyAt + 29 + F + P) {
                 console.warn("LOOPTEST done", backend.channelTabResult)
@@ -19724,12 +19724,12 @@ QtObject {
         }
     },
     Connections {
-        target: backend
+        target: filesBackend
         enabled: Qt.application.arguments.indexOf("--files-links-test") >= 0
         function onSaveAsRequested(id, name, folder) {
             console.warn("FILESLINKS", "asked", JSON.stringify([id, name, folder]))
             saveAsDialog.close()
-            backend.saveAsAnswer(id, "/tmp/ostdl/chosen.txt")
+            filesBackend.saveAsAnswer(id, "/tmp/ostdl/chosen.txt")
         }
     },
     // --hold-test: in a call, hold and resume, send dial-pad tones, and
@@ -19884,7 +19884,7 @@ QtObject {
         function cap(tag, win) { const c = (win || window).contentItem; (c.parent || c).grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-fold-" + tag + ".png"))) }
         function wv() { return w ? w.oneDriveForTest() : null }
         function cv() { return cw ? cw.calendarForTest() : null }
-        function ready(v) { return !!v && !backend.driveBusy && !!v.driveData && v.driveData.view === (v.asked ? v.asked.view : "") && (v.shown || []).length > 0 }
+        function ready(v) { return !!v && !filesBackend.driveBusy && !!v.driveData && v.driveData.view === (v.asked ? v.asked.view : "") && (v.shown || []).length > 0 }
         function openOneDrive() {
             const e = rail.barEntries.find(x => x.key === "onedrive")
             if (e) rail.runMenu(e, "popOut")

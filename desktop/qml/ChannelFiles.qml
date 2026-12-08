@@ -38,7 +38,7 @@ Item {
     }
     function open(it) {
         if (it.is_folder) { trail = trail.concat([{ name: it.name, drive_id: it.drive_id, id: it.id, web_url: it.web_url, sp_site: it.sp_site, sp_list: it.sp_list, sp_item: it.sp_item }]); load(teamId, channelId, it.drive_id, it.id) }
-        else if (it.web_url) backend.openFile(it.web_url, it.name, JSON.stringify(it))
+        else if (it.web_url) filesBackend.openFile(it.web_url, it.name, JSON.stringify(it))
     }
     function back(i) { trail = trail.slice(0, i + 1); load(teamId, channelId, here.drive_id, here.id) }
     function ago(t) {
@@ -302,7 +302,7 @@ Item {
         folder: root.here ? { drive_id: root.here.drive_id, item_id: root.here.id } : { drive_id: "-", item_id: "-" }
         onChanged: if (root.here) root.load(root.teamId, root.channelId, root.here.drive_id, root.here.id)
         onDeleteItem: it => root.change("delete", root.here.drive_id, root.here.id, it.id)
-        onFavoriteItem: (it, on) => backend.driveFavorite(it.drive_id, it.id, on)
-        onDownloadItem: it => backend.driveDownload(JSON.stringify(it))
+        onFavoriteItem: (it, on) => filesBackend.driveFavorite(it.drive_id, it.id, on)
+        onDownloadItem: it => filesBackend.driveDownload(JSON.stringify(it))
     }
 }

@@ -228,7 +228,7 @@ Popup {
     // The tiles' and Media's pictures: each answer reaches only the tiles
     // showing that file (ThumbFeed, TASK-0470).
     readonly property ThumbFeed thumbFeed: ThumbFeed { size: "c400x400" }
-    function ask(op, args, item) { seq++; loading = true; backend.driveAction(tag + seq + ":" + op, JSON.stringify(item || {}), JSON.stringify(args || {})) }
+    function ask(op, args, item) { seq++; loading = true; filesBackend.driveAction(tag + seq + ":" + op, JSON.stringify(item || {}), JSON.stringify(args || {})) }
     function openPlace(key) {
         navOpen = false; place = key; trail = []; rows = []; people = []
         if (key === "home") ask("attach_recent")
@@ -293,14 +293,14 @@ Popup {
     onOpened: {
         selected = []; navOpen = false
         loadUx()
-        backend.driveAction(tag + "quick_access", "{}", "{}")
+        filesBackend.driveAction(tag + "quick_access", "{}", "{}")
         if (entry && entry.channel_id) {
             place = "channel"; rows = []; trail = []
             ask("attach_place", { place: "channel", team_id: entry.team_id, channel_id: entry.channel_id })
         } else openPlace(entry === "myfiles" ? "myfiles" : "home")
     }
     Connections {
-        target: backend
+        target: filesBackend
         function onDriveActionDone(op, result, error) {
             if (!op.startsWith(dlg.tag)) return
             const v = result ? JSON.parse(result) : null
@@ -1166,10 +1166,10 @@ Popup {
         if (!n || !here) return
         newFolderDialog.close()
         loading = true
-        backend.driveAction(tag + "picker_create_folder", "{}", JSON.stringify({ drive_id: here.drive_id, item_id: here.item_id, name: n, color: newFolderColor }))
+        filesBackend.driveAction(tag + "picker_create_folder", "{}", JSON.stringify({ drive_id: here.drive_id, item_id: here.item_id, name: n, color: newFolderColor }))
     }
     Connections {
-        target: backend
+        target: filesBackend
         function onDriveActionDone(op, result, error) {
             if (op !== dlg.tag + "picker_create_folder" && op !== dlg.tag + "picker_upload") return
             dlg.loading = false
@@ -1287,7 +1287,7 @@ Popup {
     function upload(paths) {
         if (!here || !paths.length) return
         loading = true
-        backend.driveAction(tag + "picker_upload", "{}", JSON.stringify({ drive_id: here.drive_id, item_id: here.item_id, paths: paths }))
+        filesBackend.driveAction(tag + "picker_upload", "{}", JSON.stringify({ drive_id: here.drive_id, item_id: here.item_id, paths: paths }))
     }
     // Media's bar buttons (Fluent subtle, 32 x 31.3, 20 px icons).
     component MediaBtn: Rectangle {

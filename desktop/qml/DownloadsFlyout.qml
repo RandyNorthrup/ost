@@ -21,7 +21,7 @@ Popup {
     width: 360
     height: Math.min(body.implicitHeight, parent ? parent.height - y - 12 : 600)
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-    readonly property var items: backend.downloadsJson ? JSON.parse(backend.downloadsJson) : []
+    readonly property var items: filesBackend.downloadsJson ? JSON.parse(filesBackend.downloadsJson) : []
     property bool searching: false
     property string query: ""
     readonly property var shown: items.filter(d => !query || d.name.toLowerCase().indexOf(query.toLowerCase()) >= 0)
@@ -29,7 +29,7 @@ Popup {
     readonly property color ink: theme.pick("#242424", "#DBDBDB", "#FFFFFF")
     readonly property color ink2: theme.pick("#707070", "#8F8F8F")
     readonly property color linkInk: theme.pick("#235CCF", "#7EB2FF", "#FFFF00")
-    onOpened: { searching = false; query = ""; backend.downloadsAction("load", "") }
+    onOpened: { searching = false; query = ""; filesBackend.downloadsAction("load", "") }
     background: FluentSurface { depth: 16; radius: 8; color: theme.surface }
 
     function typeIcon(name) {
@@ -96,7 +96,7 @@ Popup {
                 Row {
                     visible: !root.searching
                     x: 216; y: 9; spacing: 4
-                    HubButton { icon: "folder-20"; label: qsTr("Open downloads folder"); onClicked: backend.downloadsAction("folder", "") }
+                    HubButton { icon: "folder-20"; label: qsTr("Open downloads folder"); onClicked: filesBackend.downloadsAction("folder", "") }
                     HubButton { icon: "search-20"; label: qsTr("Search downloads"); onClicked: { root.searching = true; searchField.text = ""; searchField.forceActiveFocus() } }
                     HubButton { id: moreBtn; icon: "more-horizontal-20"; label: qsTr("More options"); onClicked: hubMenu.open() }
                     HubButton { icon: "dismiss-20"; label: qsTr("Close"); onClicked: root.close() }
@@ -161,7 +161,7 @@ Popup {
                             font.underline: row.modelData.exists && openHover.hovered
                             color: theme.onFill(card, row.modelData.exists ? root.linkInk : root.ink2)
                             HoverHandler { id: openHover; enabled: row.modelData.exists; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { enabled: row.modelData.exists; onTapped: backend.downloadsAction("open", row.modelData.path) }
+                            TapHandler { enabled: row.modelData.exists; onTapped: filesBackend.downloadsAction("open", row.modelData.path) }
                             Accessible.role: row.modelData.exists ? Accessible.Link : Accessible.StaticText
                             Accessible.name: text
                         }
@@ -169,8 +169,8 @@ Popup {
                             visible: card.actions
                             x: 272; anchors.verticalCenter: parent.verticalCenter
                             spacing: 12
-                            HubButton { width: 24; height: 24; radius: 4; icon: "folder-20"; label: qsTr("Open containing folder"); onClicked: backend.downloadsAction("folder", row.modelData.path) }
-                            HubButton { width: 24; height: 24; radius: 4; icon: "delete-20"; label: qsTr("Delete file"); onClicked: backend.downloadsAction("delete", row.modelData.path) }
+                            HubButton { width: 24; height: 24; radius: 4; icon: "folder-20"; label: qsTr("Open containing folder"); onClicked: filesBackend.downloadsAction("folder", row.modelData.path) }
+                            HubButton { width: 24; height: 24; radius: 4; icon: "delete-20"; label: qsTr("Delete file"); onClicked: filesBackend.downloadsAction("delete", row.modelData.path) }
                         }
                         HoverHandler { id: rowHover }
                         Accessible.role: Accessible.ListItem
@@ -215,7 +215,7 @@ Popup {
                 width: 88.7; height: 32; radius: 4; color: removeHover.hovered ? theme.hc("#1D5FD6", "#1AEBFF") : theme.hc("#2169EB", "#FFFFFF")
                 Text { anchors.centerIn: parent; text: qsTr("Remove all"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill2, "#FFFFFF") }
                 HoverHandler { id: removeHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: { clearConfirm.close(); backend.downloadsAction("clear", "") } }
+                TapHandler { onTapped: { clearConfirm.close(); filesBackend.downloadsAction("clear", "") } }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Remove all")
             }

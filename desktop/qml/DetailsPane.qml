@@ -37,14 +37,14 @@ Rectangle {
     function load() {
         loading = true; error = ""
         const t = tag + (++loadSeq) + ":"
-        if (item) backend.driveAction(t + "details", JSON.stringify(item), "{}")
-        else if (folder) backend.driveAction(t + "folder_details", "{}", JSON.stringify({ drive_id: folder.drive_id || "", item_id: folder.item_id || "" }))
+        if (item) filesBackend.driveAction(t + "details", JSON.stringify(item), "{}")
+        else if (folder) filesBackend.driveAction(t + "folder_details", "{}", JSON.stringify({ drive_id: folder.drive_id || "", item_id: folder.item_id || "" }))
         else loading = false
     }
     onItemChanged: { info = null; load() }
     onFolderChanged: if (!item) { info = null; load() }
     Connections {
-        target: backend
+        target: filesBackend
         function onDriveActionDone(op, result, err) {
             if (!op.startsWith(root.tag)) return
             let kind = op.slice(root.tag.length)
@@ -83,12 +83,12 @@ Rectangle {
     function sendEdit(id, text) {
         if (!text.trim() || sending) return
         sending = true; commentError = ""
-        backend.driveAction(tag + "edit_comment", JSON.stringify(item), JSON.stringify({ id: id, text: text.trim() }))
+        filesBackend.driveAction(tag + "edit_comment", JSON.stringify(item), JSON.stringify({ id: id, text: text.trim() }))
     }
     function sendReply(id, text) {
         if (!text.trim() || sending) return false
         sending = true; commentError = ""
-        backend.driveAction(tag + "reply_comment", JSON.stringify(item), JSON.stringify({ id: id, text: text.trim() }))
+        filesBackend.driveAction(tag + "reply_comment", JSON.stringify(item), JSON.stringify({ id: id, text: text.trim() }))
         return true
     }
     property string notifyError: ""
@@ -252,7 +252,7 @@ Rectangle {
                             TapHandler {
                                 onTapped: {
                                     root.notify = !root.notify
-                                    backend.driveAction(root.tag + "notify", JSON.stringify(root.item), JSON.stringify({ on: root.notify }))
+                                    filesBackend.driveAction(root.tag + "notify", JSON.stringify(root.item), JSON.stringify({ on: root.notify }))
                                 }
                             }
                             Accessible.role: Accessible.CheckBox
@@ -603,7 +603,7 @@ Rectangle {
                     width: 80; height: 32; radius: 4; color: dyh.hovered ? theme.brandHover : theme.brandFill
                     Text { anchors.centerIn: parent; text: qsTr("Yes"); color: theme.onFill(hcFill14, "white"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
                     HoverHandler { id: dyh; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { deleteComment.close(); backend.driveAction(root.tag + "delete_comment", JSON.stringify(root.item), JSON.stringify({ id: deleteComment.target })) } }
+                    TapHandler { onTapped: { deleteComment.close(); filesBackend.driveAction(root.tag + "delete_comment", JSON.stringify(root.item), JSON.stringify({ id: deleteComment.target })) } }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Yes")
                 }
@@ -624,7 +624,7 @@ Rectangle {
         const t = commentBox.text.trim()
         if (!t || sending) return
         sending = true; commentError = ""
-        backend.driveAction(tag + "comment", JSON.stringify(item), JSON.stringify({ text: t }))
+        filesBackend.driveAction(tag + "comment", JSON.stringify(item), JSON.stringify({ text: t }))
     }
     function manage() { if (actions && item) { actions.item = item; actions.act("Manage access") } }
     function icon20(kind) {
@@ -655,12 +655,12 @@ Rectangle {
                  thumbnail: info ? !!info.thumbnail : false, groups: feed.map(a => a.group + ": " + (a.comment_id ? a.author + " commented: " : "") + a.text.replace(/<[^>]+>/g, "") + " · " + a.time),
                  more: info && !folderMode ? [info.details.type_text, info.details.modified, info.details.created, info.details.path.join(" › ")] : [], folder: folderMode }
     }
-    function bellForTest() { notify = !notify; backend.driveAction(tag + "notify", JSON.stringify(item), JSON.stringify({ on: notify })) }
+    function bellForTest() { notify = !notify; filesBackend.driveAction(tag + "notify", JSON.stringify(item), JSON.stringify({ on: notify })) }
     function commentForTest(text) { commentBox.text = text; send() }
     function editCommentForTest(text, to) { const c = feed.find(a => a.comment_id && a.source === text); if (c) sendEdit(c.comment_id, to); return !!c }
     function replyForTest(text, reply) { const c = feed.find(a => a.comment_id && a.source === text); if (c) sendReply(c.comment_id, reply); return !!c }
     function startEditForTest(text) { const c = feed.find(a => a.comment_id && a.source === text); if (c) editingId = c.comment_id; return !!c }
     function commentsForTest() { return feed.filter(a => a.comment_id).map(a => a.author + ": " + a.source + " · " + a.time + (a.edited ? " • Edited" : "") + (a.replies || []).map(r => " | " + r.author + " replied: " + r.text + " · " + r.time).join("")) }
-    function deleteCommentForTest(text) { const c = feed.find(a => a.comment_id && (a.source === text || a.text === text)); if (c) backend.driveAction(tag + "delete_comment", JSON.stringify(item), JSON.stringify({ id: c.comment_id })); return !!c }
+    function deleteCommentForTest(text) { const c = feed.find(a => a.comment_id && (a.source === text || a.text === text)); if (c) filesBackend.driveAction(tag + "delete_comment", JSON.stringify(item), JSON.stringify({ id: c.comment_id })); return !!c }
     function scrollForTest(y) { flick.contentY = Math.min(y, Math.max(0, flick.contentHeight - flick.height)) }
 }

@@ -43,13 +43,13 @@ Item {
             const key = f.web_url
             if (!key || pending.some(c => c.key === key)) continue
             pending = pending.concat([{ key: key, name: f.name, kind: f.kind || "", loading: true }])
-            backend.driveAction(tag + encodeURIComponent(key) + ":attach_prepare",
+            filesBackend.driveAction(tag + encodeURIComponent(key) + ":attach_prepare",
                 JSON.stringify({ name: f.name, web_url: f.web_url, drive_id: f.drive_id || "", id: f.id || "", kind: f.kind || "" }), "{}")
         }
     }
     function update(key, changes) { pending = pending.map(c => c.key === key ? Object.assign({}, c, changes) : c) }
     Connections {
-        target: backend
+        target: filesBackend
         function onDriveActionDone(op, result, error) {
             if (!op.startsWith(ca.tag)) return
             const rest = op.slice(ca.tag.length)
@@ -176,7 +176,7 @@ Item {
                     return
                 }
                 ca.update(key, { linking: true, wantLine: line, link: { scope: scope, edit: edit, expiration: expiration, password: password } })
-                backend.driveAction(ca.tag + encodeURIComponent(key) + ":attach_link", "{}", JSON.stringify({ site: c.file.site_url, list: c.file.list_id, item: c.file.unique_id,
+                filesBackend.driveAction(ca.tag + encodeURIComponent(key) + ":attach_link", "{}", JSON.stringify({ site: c.file.site_url, list: c.file.list_id, item: c.file.unique_id,
                     scope: scope, edit: edit, expiration: expiration, password: password, chat_id: ca.chatId }))
             }
         }

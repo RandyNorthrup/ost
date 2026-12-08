@@ -5198,10 +5198,10 @@ Rectangle {
             teamId: root.teamId
             channelId: root.isChannel ? root.chatId : ""
             channelName: root.chatName
-            reply: backend.channelFilesJson ? JSON.parse(backend.channelFilesJson) : ({})
-            busy: backend.channelFilesBusy
-            onLoad: (t, c, d, i) => backend.channelFilesLoad(t, c, d, i)
-            onChange: (op, d, i, arg) => backend.channelFilesChange(op, d, i, arg)
+            reply: filesBackend.channelFilesJson ? JSON.parse(filesBackend.channelFilesJson) : ({})
+            busy: filesBackend.channelFilesBusy
+            onLoad: (t, c, d, i) => filesBackend.channelFilesLoad(t, c, d, i)
+            onChange: (op, d, i, arg) => filesBackend.channelFilesChange(op, d, i, arg)
         }
     }
     // Shared: the files and links in this chat.
@@ -5251,12 +5251,12 @@ Rectangle {
                             color: sdh.hovered ? theme.selected : "transparent"
                             FluentIcon { anchors.centerIn: parent; name: "download-20"; size: 20; color: theme.onFill(hcFill9, theme.textStrong) }
                             HoverHandler { id: sdh; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: backend.downloadFile(JSON.stringify(parent.parent.modelData)) }
+                            TapHandler { onTapped: filesBackend.downloadFile(JSON.stringify(parent.parent.modelData)) }
                             Accessible.role: Accessible.Button
                             Accessible.name: qsTr("Download %1").arg(parent.modelData.name)
                         }
                         HoverHandler { id: sfh; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: backend.openFile(modelData.share_url || modelData.object_url, modelData.name, "") }
+                        TapHandler { onTapped: filesBackend.openFile(modelData.share_url || modelData.object_url, modelData.name, "") }
                     }
                 }
                 Item { width: 1; height: 16 }
@@ -5956,7 +5956,7 @@ Rectangle {
     readonly property string conflictTag: "conv-conflict-" + Math.floor(Math.random() * 1e9) + ":"
     function checkFileConflicts(paths) {
         if (!root.personal) return
-        for (const p of paths) backend.driveAction(root.conflictTag + "personal_compose_conflict", "{}", JSON.stringify({ chat: root.chatId, path: p }))
+        for (const p of paths) filesBackend.driveAction(root.conflictTag + "personal_compose_conflict", "{}", JSON.stringify({ chat: root.chatId, path: p }))
     }
     // Conflicts closed with the banner's Close (their copies upload).
     property var keptCopies: ({})
@@ -6118,6 +6118,9 @@ Rectangle {
     Connections {
         target: backend
         function onThumbnailReady(url) { root.thumbsRev++ }
+    }
+    Connections {
+        target: filesBackend
         function onDriveActionDone(op, result, error) {
             // A full OneDrive (Teams free): the compose box's banner.
             if (op === "personal-storage-full") {
@@ -6175,7 +6178,7 @@ Rectangle {
     }
     function lookUpCard(file) {
         if (root.personal) return
-        if (file.object_url) backend.driveAction(root.cardTag + "card_item", "{}", JSON.stringify({ url: file.object_url }))
+        if (file.object_url) filesBackend.driveAction(root.cardTag + "card_item", "{}", JSON.stringify({ url: file.object_url }))
     }
     /// Teams' menu, its top-right under the ··· button.
     /// `gap`: room under the button (the viewer's menu sits 4 below it).
@@ -6191,11 +6194,11 @@ Rectangle {
     function setCardFavorite(file, on) {
         const known = root.cardItems[file.object_url]
         const site = file.site_url || (known && known.item ? known.item.sp_site : "")
-        backend.driveAction(root.cardTag + "card_favorite", "{}", JSON.stringify({ url: file.object_url, site: site, name: file.name, on: on }))
+        filesBackend.driveAction(root.cardTag + "card_favorite", "{}", JSON.stringify({ url: file.object_url, site: site, name: file.name, on: on }))
     }
     function fileCardAct(file, label) {
         if (label === "Open in Browser") { backend.openExternal(file.share_url || file.object_url); return }
-        if (label === "Download") { backend.downloadFile(JSON.stringify(file)); return }
+        if (label === "Download") { filesBackend.downloadFile(JSON.stringify(file)); return }
         if (label === "Favorite" || label === "Unfavorite") { root.setCardFavorite(file, label === "Favorite"); return }
         // Teams free copies the chat's link.
         if (label === "Copy link" && root.personal) { backend.copyText(file.share_url || file.object_url); root.toastRequested({ text: qsTr("Link copied"), intent: "success" }); return }

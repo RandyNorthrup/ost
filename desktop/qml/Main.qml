@@ -749,8 +749,8 @@ Window {
         title: qsTr("Save as")
         fileMode: FileDialog.SaveFile
         // (The file URL as it is: OST decodes it once, review M3a.)
-        onAccepted: { backend.saveAsAnswer(pending, String(selectedFile)); Qt.callLater(next) }
-        onRejected: { backend.saveAsAnswer(pending, ""); Qt.callLater(next) }
+        onAccepted: { filesBackend.saveAsAnswer(pending, String(selectedFile)); Qt.callLater(next) }
+        onRejected: { filesBackend.saveAsAnswer(pending, ""); Qt.callLater(next) }
         function ask(r) {
             pending = r.id
             currentFolder = "file://" + r.folder
@@ -760,7 +760,7 @@ Window {
         function next() { if (visible || !queue.length) return; const r = queue[0]; queue = queue.slice(1); ask(r) }
     }
     Connections {
-        target: backend
+        target: filesBackend
         function onSaveAsRequested(id, name, folder) {
             saveAsDialog.queue = saveAsDialog.queue.concat([{ id: id, name: name, folder: folder }])
             saveAsDialog.next()
@@ -904,6 +904,7 @@ Window {
     // by its id as `backend` is.
     CalendarBackend { id: calendarBackend }
     SettingsBackend { id: settingsBackend }
+    FilesBackend { id: filesBackend }
 
     Backend {
         id: backend
@@ -3707,20 +3708,20 @@ Window {
         sourceComponent: Component {
             OneDriveView {
                 id: oneDriveSelf
-                feed: backend.driveJson ? JSON.parse(backend.driveJson) : ({})
-                busy: backend.driveBusy
+                feed: filesBackend.driveJson ? JSON.parse(filesBackend.driveJson) : ({})
+                busy: filesBackend.driveBusy
                 userName: backend.userName
                 // For you's Summarize / Recap this meeting (Copilot on for you):
                 // OneDrive's Copilot pane beside the files, as Teams.
                 copilotOn: window.copilotInstalled
-                onLoad: (v, d, i) => backend.driveLoad(v, d, i)
-                onDownload: json => backend.driveDownload(json)
-                onUpload: (d, f, paths) => backend.driveUpload(d, f, paths)
-                onNewFolder: (d, p, name) => backend.driveNewFolder(d, p, name)
-                onRemove: (d, i) => backend.driveDelete(d, i)
-                onFavorite: (d, i, on) => backend.driveFavorite(d, i, on)
-                onRestore: ids => backend.driveRestore(ids)
-                onPurge: ids => backend.drivePurge(ids)
+                onLoad: (v, d, i) => filesBackend.driveLoad(v, d, i)
+                onDownload: json => filesBackend.driveDownload(json)
+                onUpload: (d, f, paths) => filesBackend.driveUpload(d, f, paths)
+                onNewFolder: (d, p, name) => filesBackend.driveNewFolder(d, p, name)
+                onRemove: (d, i) => filesBackend.driveDelete(d, i)
+                onFavorite: (d, i, on) => filesBackend.driveFavorite(d, i, on)
+                onRestore: ids => filesBackend.driveRestore(ids)
+                onPurge: ids => filesBackend.drivePurge(ids)
             }
         }
     }
