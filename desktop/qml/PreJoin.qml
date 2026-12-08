@@ -54,9 +54,9 @@ Window {
         room = d
         audio = "room"
         if (!d) return
-        backend.setSetting("speakerDevice", d.speaker)
-        backend.setSetting("micDevice", d.microphone)
-        if (d.camera) backend.setSetting("cameraDevice", d.camera)
+        settingsBackend.setSetting("speakerDevice", d.speaker)
+        settingsBackend.setSetting("micDevice", d.microphone)
+        if (d.camera) settingsBackend.setSetting("cameraDevice", d.camera)
     }
     signal roomPickerOpenForTest()
     function roomPickerForTest() { roomPickerOpenForTest() }
@@ -308,22 +308,22 @@ Window {
     readonly property bool phoneAvailable: !!phoneState.available
     // Teams keeps your last audio choice (prejoinScreenSelectedAudio):
     // Phone audio comes back once the meeting is known to offer it.
-    onPhoneAvailableChanged: if (phoneAvailable && audio === "computer" && backend.setting("prejoinAudio") === "phone") audio = "phone"
+    onPhoneAvailableChanged: if (phoneAvailable && audio === "computer" && settingsBackend.setting("prejoinAudio") === "phone") audio = "phone"
     readonly property bool canJoin: !lobby && (audio !== "room" || !!room)
     // Teams names the devices in use (the system's default by its own
     // name), as their pickers do.
     property int devicesRev: 0
     readonly property var audioDevices: { devicesRev; try { return JSON.parse(backend.audioDevices()) } catch (e) { return {} } }
     // (A saved device that isn't connected: the one in use, the default.)
-    readonly property string mic: { devicesRev; const v = backend.setting("micDevice"); return v && v !== "default" && (audioDevices.inputs || []).indexOf(v) >= 0 ? v : audioDevices.defaultInput || qsTr("Default microphone") }
-    readonly property string speaker: { devicesRev; const v = backend.setting("speakerDevice"); return v && v !== "default" && (audioDevices.outputs || []).indexOf(v) >= 0 ? v : audioDevices.defaultOutput || qsTr("Default speaker") }
+    readonly property string mic: { devicesRev; const v = settingsBackend.setting("micDevice"); return v && v !== "default" && (audioDevices.inputs || []).indexOf(v) >= 0 ? v : audioDevices.defaultInput || qsTr("Default microphone") }
+    readonly property string speaker: { devicesRev; const v = settingsBackend.setting("speakerDevice"); return v && v !== "default" && (audioDevices.outputs || []).indexOf(v) >= 0 ? v : audioDevices.defaultOutput || qsTr("Default speaker") }
     /// More audio settings (the device flyouts): Settings ▸ Devices.
     signal moreAudioSettings()
 
     Shortcut { sequence: "Escape"; onActivated: win.cancel() }
     /// Join now.
     function joinNow() {
-        if (win.audio === "computer" || win.audio === "phone") backend.setSetting("prejoinAudio", win.audio)
+        if (win.audio === "computer" || win.audio === "phone") settingsBackend.setSetting("prejoinAudio", win.audio)
         win.close()
         // Teams joins with the computer's audio only for Computer audio or a
         // connected room device; a tenant room brings its own (added once in

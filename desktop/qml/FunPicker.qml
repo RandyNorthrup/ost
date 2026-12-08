@@ -34,7 +34,7 @@ Popup {
     /// Teams drops GIPHY: no GIFs tab or section and no credit; All then
     /// shows two rows of emoji and 84 px stickers (measured on winpc
     /// 2026-11-14).
-    readonly property bool gifsOn: { const s = backend.settingsJson ? JSON.parse(backend.settingsJson) : {}; return (s.props || {}).controllerConnectedServicesEnabled !== "false" }
+    readonly property bool gifsOn: { const s = settingsBackend.settingsJson ? JSON.parse(settingsBackend.settingsJson) : {}; return (s.props || {}).controllerConnectedServicesEnabled !== "false" }
     onGifsOnChanged: if (!gifsOn && tab === "gifs") tab = "all"
     width: 316; height: 485; padding: 0
     modal: false; focus: true
@@ -73,7 +73,7 @@ Popup {
     function chooseSticker(s) {
         const ids = [s.id].concat((recentIds.length ? recentIds : catalog.defaultRecent).filter(i => i !== s.id)).slice(0, 8)
         recentIds = ids
-        backend.setSetting("recent_stickers", JSON.stringify(ids))
+        settingsBackend.setSetting("recent_stickers", JSON.stringify(ids))
         // Editable stickers (the pencil) open Teams' caption editor first.
         if (editable(s)) { root.tab = "stickers"; editor.start(s); return }
         root.pickedSticker({ id: s.id, url: stickerSendUrl(s), preview: stickerPreview(s), title: s.title })
@@ -114,7 +114,7 @@ Popup {
 
     onOpened: {
         tab = "all"; query = ""; search.text = ""; gifResultsOpen = false; openPack = ""; editor.sticker = null
-        const saved = backend.setting("recent_stickers")
+        const saved = settingsBackend.setting("recent_stickers")
         recentIds = saved ? JSON.parse(saved) : []
         gifQuery = ""; if (gifsOn) backend.searchGifs("")
         search.forceActiveFocus()

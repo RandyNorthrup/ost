@@ -97,7 +97,7 @@ Window {
     Theme {
         id: theme
         readonly property string forced: (Qt.application.arguments.find(a => a.startsWith("--theme=")) || "").slice(8)
-        readonly property string mode: forced || backend.themeMode
+        readonly property string mode: forced || settingsBackend.themeMode
         dark: mode === "dark" || mode === "highContrast" || (mode === "system" && Qt.styleHints.colorScheme === Qt.ColorScheme.Dark)
         classic: mode === "classic"
         highContrast: mode === "highContrast"
@@ -107,13 +107,13 @@ Window {
     readonly property QtObject appTheme: theme
     /// Teams' "Always use dark theme for calls and meetings" (its
     /// isCallingWindowDarkTheme, kept on this device); only in Light.
-    property bool darkCallSetting: backend.setting("darkCallTheme") === "true"
+    property bool darkCallSetting: settingsBackend.setting("darkCallTheme") === "true"
     readonly property bool callsDark: darkCallSetting && !theme.dark && !theme.classic
     /// Teams' App bar settings (its appBar client preferences, kept on this
     /// device): app names under the icons, and folding the bar away after
     /// you pick an app.
-    property bool appBarNames: backend.setting("appBarShowNames") === "true"
-    property bool appBarAutoCollapse: backend.setting("appBarAutoCollapse") === "true"
+    property bool appBarNames: settingsBackend.setting("appBarShowNames") === "true"
+    property bool appBarAutoCollapse: settingsBackend.setting("appBarAutoCollapse") === "true"
     // Teams' "Green screen settings": Settings ▸ Devices at Green Screen,
     // in the main window.
     function showGreenScreenSettings() {
@@ -235,7 +235,7 @@ Window {
     // keyboardShortcutsSettings.shortcutProfile): "default" (Teams only),
     // "chats_alt" (Teams + Slack), "meetings_alt" (Teams + Zoom) or
     // "chats_meetings_alt" (combined), with Teams' Windows desktop key maps.
-    readonly property var syncedProps: backend.settingsJson ? (JSON.parse(backend.settingsJson).props || {}) : ({})
+    readonly property var syncedProps: settingsBackend.settingsJson ? (JSON.parse(settingsBackend.settingsJson).props || {}) : ({})
     /// Copilot's surfaces for this account (backend compose_copilot_state:
     /// the licence and Teams' ECS flags) and whether the Microsoft 365
     /// Copilot app is installed for you (your personal apps).
@@ -284,7 +284,7 @@ Window {
     }
     readonly property bool slackShortcuts: shortcutProfile === "chats_alt" || shortcutProfile === "chats_meetings_alt"
     readonly property bool zoomShortcuts: shortcutProfile === "meetings_alt" || shortcutProfile === "chats_meetings_alt"
-    Connections { target: backend; function onSignedInChanged() { if (backend.signedIn) { backend.loadSettings(); backend.loadUrlPreviewPolicy(); backend.loadWorkLocationPolicy(); backend.loadPremium(); backend.loadVoiceIsolation() } } }
+    Connections { target: backend; function onSignedInChanged() { if (backend.signedIn) { settingsBackend.loadSettings(); settingsBackend.loadUrlPreviewPolicy(); backend.loadWorkLocationPolicy(); backend.loadPremium(); backend.loadVoiceIsolation() } } }
     // A voice profile made or removed (Recognition) changes Voice isolation.
     Connections { target: backend; function onRecognitionJsonChanged() { if (backend.signedIn) backend.loadVoiceIsolation() } }
     // Settings ▸ General ▸ Starting chats (Teams' synced
@@ -298,7 +298,7 @@ Window {
     /// only move, and Enter or Space opens.
     /// Settings ▸ Accessibility ▸ "Turn on single pointer controls" (kept
     /// on this device, as Teams' clientPreferences): Start reordering.
-    property bool singlePointReordering: backend.setting("singlePointReordering") === "true"
+    property bool singlePointReordering: settingsBackend.setting("singlePointReordering") === "true"
     readonly property bool enterToShow:((syncedProps.userPersonalSettings || {}).messagingSettings || {}).disableAutomaticConvSwitchOnKeyboardNav === true
     /// Teams' "Viewing chats, teams, and channels": Separate gives Teams its
     /// own app on the rail (simpleCollabUserSettings' adaptive rail without
@@ -438,7 +438,7 @@ Window {
     Shortcut { sequence: "Shift+Esc"; enabled: activityView.visible; onActivated: activityView.markAllRead() }
     Shortcut { sequence: "Alt+Q"; enabled: chatList.visible && !window.zoomShortcuts; onActivated: chatList.collapseAll() }
     function shiftEscMarkAll() {
-        if (backend.setting("skipMarkAllAsReadConfirmDialog") === "true") backend.markAllRead(chatList.markAllAppType)
+        if (settingsBackend.setting("skipMarkAllAsReadConfirmDialog") === "true") backend.markAllRead(chatList.markAllAppType)
         else markAllDialog.open()
     }
     // Teams' SimpleCollabMarkAllAsReadConfirmDialog: a plain Fluent dialog
@@ -451,8 +451,8 @@ Window {
         body: qsTr("This will mark all your %1 as read. This action can't be undone.").arg(chatList.markAllEntities)
         confirmText: qsTr("Confirm")
         checkText: qsTr("Don't ask again")
-        onConfirmed: { if (checked) backend.setSetting("skipMarkAllAsReadConfirmDialog", "true"); backend.markAllRead(chatList.markAllAppType) }
-        onCancelled: if (checked) backend.setSetting("skipMarkAllAsReadConfirmDialog", "true")
+        onConfirmed: { if (checked) settingsBackend.setSetting("skipMarkAllAsReadConfirmDialog", "true"); backend.markAllRead(chatList.markAllAppType) }
+        onCancelled: if (checked) settingsBackend.setSetting("skipMarkAllAsReadConfirmDialog", "true")
     }
     // Teams' headset call controls (HID telephony; TASK-0156). The call's
     // state (and the pre-join screen's mic) goes to the headset's lights;
@@ -585,11 +585,11 @@ Window {
     // 100%. The whole window scales (popups too): its root item is drawn
     // scaled and laid out at the window's size divided by the zoom. Kept
     // across restarts (local setting "zoomPercent").
-    property int zoomPercent: { const v = parseInt(backend.setting("zoomPercent")); return v >= 60 && v <= 400 ? v : 100 }
+    property int zoomPercent: { const v = parseInt(settingsBackend.setting("zoomPercent")); return v >= 60 && v <= 400 ? v : 100 }
     readonly property real zoom: zoomPercent / 100
     function setZoom(p) {
         zoomPercent = Math.max(60, Math.min(400, Math.round(p / 5) * 5))
-        backend.setSetting("zoomPercent", String(zoomPercent))
+        settingsBackend.setSetting("zoomPercent", String(zoomPercent))
     }
     function zoomIn() { setZoom(zoomPercent + 5) }
     function zoomOut() { setZoom(zoomPercent - 5) }
@@ -681,7 +681,7 @@ Window {
     // Settings > General > On close, keep the application running: closing
     // only hides the window; opening OST again brings it back.
     onClosing: close => {
-        if (backend.setting("keepRunning") !== "false" && !window.reallyQuit) { close.accepted = false; window.hide() }
+        if (settingsBackend.setting("keepRunning") !== "false" && !window.reallyQuit) { close.accepted = false; window.hide() }
     }
     property bool reallyQuit: Qt.application.arguments.length > 1
 
@@ -734,7 +734,7 @@ Window {
         refreshTaskbarBadge(); backend.installLinkHandler(); Qt.callLater(applyZoom)
         // Your read receipts setting (Settings ▸ Privacy, which is made on
         // first use), as Teams reads it at start.
-        backend.loadReadReceipts()
+        settingsBackend.loadReadReceipts()
     }
     PlainToolTips {}
 
@@ -903,6 +903,7 @@ Window {
     // The Backend's domain objects (docs/desktop-backend.md), each reached
     // by its id as `backend` is.
     CalendarBackend { id: calendarBackend }
+    SettingsBackend { id: settingsBackend }
 
     Backend {
         id: backend
@@ -1132,7 +1133,7 @@ Window {
     // start, then daily.
     Timer {
         interval: 20000; running: true; repeat: true
-        onTriggered: { backend.checkForUpdates(); interval = 24 * 3600 * 1000 }
+        onTriggered: { settingsBackend.checkForUpdates(); interval = 24 * 3600 * 1000 }
     }
     // Teams' notification banners: messages, meetings that started, the
     // test banner, and the incoming call, in the corner Settings picks.
@@ -1161,7 +1162,7 @@ Window {
     // secondary ringer when one is chosen, again and again.
     readonly property string ringtoneName: {
         let s = {}
-        try { s = JSON.parse(backend.settingsJson || "{}") } catch (e) {}
+        try { s = JSON.parse(settingsBackend.settingsJson || "{}") } catch (e) {}
         const list = (((s.mt || {}).voice || {}).ringtoneSettings || {}).assignments
         const own = list && list.ringToneAssignments ? list.ringToneAssignments.find(a => a.type === "Regular") : null
         return own && own.value ? own.value : "Ring"
@@ -1181,7 +1182,7 @@ Window {
                     id: ringer
                     source: "../assets/sounds/" + window.ringtoneName.toLowerCase() + ".mp3"
                     loops: MediaPlayer.Infinite
-                    audioOutput: AudioOutput { device: window.outputNamed(backend.setting("speakerDevice")) || ringDevices.defaultAudioOutput }
+                    audioOutput: AudioOutput { device: window.outputNamed(settingsBackend.setting("speakerDevice")) || ringDevices.defaultAudioOutput }
                     onErrorOccurred: (e, msg) => console.warn("RINGER error", source, msg)
                     onPlayingChanged: console.info("RINGER", playing ? "playing" : "stopped", source)
                 }
@@ -1189,7 +1190,7 @@ Window {
                     id: secondRinger
                     source: ringer.source
                     loops: MediaPlayer.Infinite
-                    readonly property var device: window.outputNamed(backend.setting("secondaryRinger"))
+                    readonly property var device: window.outputNamed(settingsBackend.setting("secondaryRinger"))
                     audioOutput: AudioOutput { device: secondRinger.device || ringDevices.defaultAudioOutput }
                 }
             }
@@ -1422,7 +1423,7 @@ Window {
             window.callPrevState = backend.callState
             if (!accepted || backend.callMeeting) return
             let mode = "immersive"
-            try { mode = ((JSON.parse(backend.settingsJson || "{}").props || {}).callViewMode) || "immersive" } catch (e) {}
+            try { mode = ((JSON.parse(settingsBackend.settingsJson || "{}").props || {}).callViewMode) || "immersive" } catch (e) {}
             if (mode === "minimized") { needCallWindow().smallView = true; needCallWindow().showMinimized() }
         }
     }
@@ -1559,9 +1560,9 @@ Window {
                 onLoadTranscript: backend.loadTranscript()
                 captionsOn: backend.callCaptionsOn
                 captions: backend.callCaptionsJson ? JSON.parse(backend.callCaptionsJson) : []
-                captionsLanguage: backend.callCaptionsLanguage || backend.setting("spokenLanguage") || "en-us"
+                captionsLanguage: backend.callCaptionsLanguage || settingsBackend.setting("spokenLanguage") || "en-us"
                 accessibility: backend.callAccessibilityJson ? JSON.parse(backend.callAccessibilityJson) : ({})
-                captionStyles: { const s = backend.setting("captionStyles"); try { return s ? JSON.parse(s) : {} } catch (e) { return {} } }
+                captionStyles: { const s = settingsBackend.setting("captionStyles"); try { return s ? JSON.parse(s) : {} } catch (e) { return {} } }
                 onSetCaptions: on => backend.setCaptions(on)
                 onSetCaptionsLanguage: code => backend.setCaptionsLanguage(code)
                 timerData: backend.callTimerJson ? JSON.parse(backend.callTimerJson) : null
@@ -1575,14 +1576,14 @@ Window {
                 privacyUrl: backend.callPrivacyUrl
                 onStartRtt: backend.startRtt()
                 onUpdateAccessibility: patch => backend.updateCallAccessibility(patch)
-                onSaveCaptionStyles: styles => { backend.setSetting("captionStyles", JSON.stringify(styles)); captionStyles = styles }
-                showMutedNotice: backend.setting("showMutedNotice") !== "false"
+                onSaveCaptionStyles: styles => { settingsBackend.setSetting("captionStyles", JSON.stringify(styles)); captionStyles = styles }
+                showMutedNotice: settingsBackend.setting("showMutedNotice") !== "false"
                 speakingWhileMuted: backend.callSpeakingWhileMuted
                 notificationsMuted: backend.callNotificationsMuted
                 chatBubblesSuppressed: backend.callChatBubblesSuppressed
                 onSetChatBubblesSuppressed: on => backend.callChatBubblesSuppressed = on
                 onSetNotificationsMuted: on => backend.callNotificationsMuted = on
-                onSetShowMutedNotice: on => { backend.setSetting("showMutedNotice", on ? "true" : "false"); showMutedNotice = on }
+                onSetShowMutedNotice: on => { settingsBackend.setSetting("showMutedNotice", on ? "true" : "false"); showMutedNotice = on }
                 onCopyMeetingJoinInfo: backend.copyMeetingJoinInfo()
                 onRecorderCommand: (command, language, audioOnly) => backend.recorderCommand(command, language, audioOnly)
                 lockNotices: backend.callLockNotices
@@ -2244,7 +2245,7 @@ Window {
     // dismissed on this device or until you've sent there (the service's
     // ThreadedChannelInteraction).
     readonly property var espActions: backend.espActionsJson ? JSON.parse(backend.espActionsJson) : null
-    property bool threadsBannerDismissed: backend.setting("threadedChannelLearnMoreBannerDismissed") !== ""
+    property bool threadsBannerDismissed: settingsBackend.setting("threadedChannelLearnMoreBannerDismissed") !== ""
     readonly property bool threadsBanner: rail.current === "chat" && conversation.visible && conversation.threadsLayout
         && !threadsBannerDismissed && !!espActions && espActions.indexOf("ThreadedChannelInteraction") < 0
     // Teams' live meeting join bar (LiveMeetingStatusBar, Settings ▸
@@ -2296,8 +2297,8 @@ Window {
     //   location has been enabled." with Settings (Teams' enableWifiInfo).
     property var wlBanner: null
     function ecsNumber(ns, key, dflt) { const v = backend.ecsSetting(ns, key); const n = parseFloat(v); return v === "" || isNaN(n) ? dflt : n }
-    function wlDeviceHomeState() { try { return JSON.parse(backend.setting("placesDeviceHomeBannerState") || "{}") } catch (e) { return {} } }
-    function setWlDeviceHomeState(patch) { backend.setSetting("placesDeviceHomeBannerState", JSON.stringify(Object.assign(wlDeviceHomeState(), patch))) }
+    function wlDeviceHomeState() { try { return JSON.parse(settingsBackend.setting("placesDeviceHomeBannerState") || "{}") } catch (e) { return {} } }
+    function setWlDeviceHomeState(patch) { settingsBackend.setSetting("placesDeviceHomeBannerState", JSON.stringify(Object.assign(wlDeviceHomeState(), patch))) }
     function showWlBanner(b, seconds) {
         window.wlBanner = b
         wlBannerTimer.interval = seconds * 1000
@@ -2328,19 +2329,19 @@ Window {
                 window.showWlBanner({ kind: "deviceHome", placeId: d.placeId || "" }, window.ecsNumber("places", "adlDeviceHomeBannerAutoDismissSec", 600))
             } else if (kind === "firstRun") {
                 // Teams' wh: the banner counts as seen once it shows.
-                backend.changeSetting("prop", "placesSettings", JSON.stringify({ autoLocationFirstRunBannerLastIncrementDate: Date.now() }))
+                settingsBackend.changeSetting("prop", "placesSettings", JSON.stringify({ autoLocationFirstRunBannerLastIncrementDate: Date.now() }))
                 window.showWlBanner({ kind: "firstRun" }, window.ecsNumber("places", "autoDetectLocationFREBannerTimeoutInSeconds", 43200))
             }
         }
     }
     function wlFirstEngagement() {
-        backend.changeSetting("prop", "placesSettings", JSON.stringify({ autoLocationFirstEngagement: "FIRST_RUN" }))
+        settingsBackend.changeSetting("prop", "placesSettings", JSON.stringify({ autoLocationFirstEngagement: "FIRST_RUN" }))
     }
     // Teams' attemptAutoDetectLocationOptIn from the first-run banner or its
     // dialog: FIRST_RUN, the switch on, then the toast.
     function wlOptIn() {
         window.wlBanner = null
-        backend.changeSetting("prop", "placesSettings", JSON.stringify({ autoLocationFirstEngagement: "FIRST_RUN", autoUpdateLocationPreference: "Enabled" }))
+        settingsBackend.changeSetting("prop", "placesSettings", JSON.stringify({ autoLocationFirstEngagement: "FIRST_RUN", autoUpdateLocationPreference: "Enabled" }))
         window.showToast({ text: qsTr("Automatically setting your location has been enabled."), intent: "success", action: qsTr("Settings"), duration: 7000,
                            onAction: () => window.launchSettings("privacy") })
     }
@@ -2460,7 +2461,7 @@ Window {
             TapHandler {
                 onTapped: {
                     if (appBanner.kind === "note") window.noteBanner = false
-                    else if (appBanner.kind === "threads") { backend.setSetting("threadedChannelLearnMoreBannerDismissed", new Date().toISOString()); window.threadsBannerDismissed = true }
+                    else if (appBanner.kind === "threads") { settingsBackend.setSetting("threadedChannelLearnMoreBannerDismissed", new Date().toISOString()); window.threadsBannerDismissed = true }
                     else if (appBanner.kind === "live") window.liveMeetingsDismissed = window.liveMeetingsDismissed.concat(window.liveMeetings.map(m => m.callId))
                     else if (appBanner.kind === "wl") window.wlBannerClose()
                     else window.dndBanner = false
@@ -2586,7 +2587,7 @@ Window {
         onPinRequested: (key, on) => {
             if (eventsView.item) { eventsView.item.setPinned(on); return }
             backend.eventsRequest("pin", "railpin", JSON.stringify({ on: on }))
-            backend.setSetting("eventsAppPinned", on ? "true" : "false")
+            settingsBackend.setSetting("eventsAppPinned", on ? "true" : "false")
             rail.pinned = on ? ["events"] : []
         }
         // Teams' Chat badge (shared worker 26304 mvt/getSliceCount, read
@@ -2665,7 +2666,7 @@ Window {
         sourceComponent: CopilotUpsellView {
             onExplorePlans: backend.openExternal(window.plansUrl)
             onViewBenefits: backend.openExternal("https://www.microsoft.com/en-us/microsoft-365/buy/compare-all-microsoft-365-products")
-            onRefreshRequested: backend.changeSetting("personal", "verify", "{}")
+            onRefreshRequested: settingsBackend.changeSetting("personal", "verify", "{}")
         }
     }
     // Teams free's Communities while it's retiring: its retirement page.
@@ -3647,7 +3648,7 @@ Window {
             if (item) item.openEventByTitle(title, startMs); else pendingEvent = { title: title, start: startMs }
         }
         sourceComponent: EventsView {
-            onPinToggled: on => { backend.setSetting("eventsAppPinned", on ? "true" : "false"); rail.pinned = on ? ["events"] : []; window.loadAppBar() }
+            onPinToggled: on => { settingsBackend.setSetting("eventsAppPinned", on ? "true" : "false"); rail.pinned = on ? ["events"] : []; window.loadAppBar() }
             onViewMeetings: rail.current = "calendar"
             onToast: d => window.showToast(d)
             onJoinEvent: (url, title, start, end) => needPreJoin().openFor(url, title, start, end)

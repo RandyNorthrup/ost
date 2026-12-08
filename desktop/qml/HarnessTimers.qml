@@ -1804,14 +1804,14 @@ QtObject {
         property string before: ""
         repeat: true
         onTriggered: {
-            if (step === 0) { before = backend.themeMode; backend.setSetting("theme", "dark") }
+            if (step === 0) { before = settingsBackend.themeMode; settingsBackend.setSetting("theme", "dark") }
             else if (step === 1) {
-                console.warn("SETTINGS theme", backend.themeMode, "dark", theme.dark, "saved", backend.setting("theme"))
-                backend.setSetting("theme", before)
-                backend.loadReadReceipts()
+                console.warn("SETTINGS theme", settingsBackend.themeMode, "dark", theme.dark, "saved", settingsBackend.setting("theme"))
+                settingsBackend.setSetting("theme", before)
+                settingsBackend.loadReadReceipts()
             } else if (step === 2) {
                 const d = JSON.parse(backend.audioDevices())
-                console.warn("SETTINGS restored", backend.themeMode, "receipts", backend.readReceipts, "mics", d.inputs.length, "speakers", d.outputs.length)
+                console.warn("SETTINGS restored", settingsBackend.themeMode, "receipts", settingsBackend.readReceipts, "mics", d.inputs.length, "speakers", d.outputs.length)
                 Qt.quit()
             }
             step++
@@ -3357,8 +3357,8 @@ QtObject {
                 const shot = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-nmc-" + n + ".png")))
                 const log = t => console.warn("JOIN nmc", t, needCallWindow().width, "compact", needCallWindow().compactBar, JSON.stringify(needCallWindow().ubar))
                 if (step === 8) {
-                    harness.nmcWas = backend.setting("newMeetingControls")
-                    backend.setSetting("newMeetingControls", "true"); needCallWindow().newControls = true
+                    harness.nmcWas = settingsBackend.setting("newMeetingControls")
+                    settingsBackend.setSetting("newMeetingControls", "true"); needCallWindow().newControls = true
                     needCallWindow().side = ""; needCallWindow().width = 1280
                 }
                 else if (step === 9) { log("wide"); shot("wide") }
@@ -3388,7 +3388,7 @@ QtObject {
                 else if (step === 37) { log("460"); shot("460") }
                 else if (step === 38) needCallWindow().width = 1280
                 else if (step === 40) {
-                    backend.setSetting("newMeetingControls", harness.nmcWas); needCallWindow().newControls = harness.nmcWas === "true"
+                    settingsBackend.setSetting("newMeetingControls", harness.nmcWas); needCallWindow().newControls = harness.nmcWas === "true"
                     log("restored")
                 }
                 else if (step === 41) shot("restored")
@@ -3406,11 +3406,11 @@ QtObject {
                 const bar = () => needCallWindow().ubar.bar.filter(n => n !== "|").join(",")
                 const at = n => needCallWindow().centerForTest(n)
                 const log = t => console.warn("JOIN drag", t, "zone", needCallWindow().dragZone, "bar", bar(), "grid", JSON.stringify(needCallWindow().newGridItems.map(e => e.label)),
-                                              "saved", backend.setting("meetingControlsLayouts"))
+                                              "saved", settingsBackend.setting("meetingControlsLayouts"))
                 const p = (q, dx, dy) => Qt.point(q.x + dx, q.y + dy)
                 if (step === 8) {
-                    harness.nmcWas = backend.setting("newMeetingControls")
-                    backend.setSetting("newMeetingControls", "true"); needCallWindow().newControls = true
+                    harness.nmcWas = settingsBackend.setting("newMeetingControls")
+                    settingsBackend.setSetting("newMeetingControls", "true"); needCallWindow().newControls = true
                     needCallWindow().arrangeForTest("reset", ""); needCallWindow().side = ""; needCallWindow().width = 856
                 }
                 else if (step === 9) { log("start"); shot("start") }
@@ -3440,7 +3440,7 @@ QtObject {
                 }
                 else if (step >= 34 && step <= 70 && step % 4 === 0) log("real")
                 else if (step === 71) { log("after real"); needCallWindow().arrangeForTest("reset", "") }
-                else if (step === 72) { backend.setSetting("newMeetingControls", harness.nmcWas); needCallWindow().newControls = harness.nmcWas === "true"; log("restored") }
+                else if (step === 72) { settingsBackend.setSetting("newMeetingControls", harness.nmcWas); needCallWindow().newControls = harness.nmcWas === "true"; log("restored") }
             } else if (step >= 8 && step <= 30 && Qt.application.arguments.indexOf("--join-keys") >= 0) {
                 // --join-keys: log the state each step while keys are sent
                 // from outside (Teams' call shortcuts).
@@ -3591,7 +3591,7 @@ QtObject {
                 if (step === 24 && needCallWindow().speakingNoticeShown) needCallWindow().speakingNoticeClosed = true
                 // Accessibility ▸ Muted notification off, then on again.
                 if (step === 28) needCallWindow().accessibilityPaneForTest().mutedNoticeToggled(false)
-                if (step === 29 || step === 33) console.warn("JOIN speech setting", backend.setting("showMutedNotice"), needCallWindow().showMutedNotice)
+                if (step === 29 || step === 33) console.warn("JOIN speech setting", settingsBackend.setting("showMutedNotice"), needCallWindow().showMutedNotice)
                 if (step === 32) needCallWindow().accessibilityPaneForTest().mutedNoticeToggled(true)
             } else if (step >= 9 && step <= Math.min(60, 11 + harness.joinStay) && Qt.application.arguments.indexOf("--join-rtt") >= 0) {
                 // --join-rtt: Language and speech ▸ Turn on RTT for this
@@ -5469,7 +5469,7 @@ QtObject {
             const p = conversation.cloudPickerForTest()
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const log = (...a) => console.warn("ATTACHMEDIA", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
-            if (step === 0) { const c = chatList.chats.find(c => c.name === "OST group test"); backend.selectChat(c.id, c.name); before = backend.setting("photosUxSetting") }
+            if (step === 0) { const c = chatList.chats.find(c => c.name === "OST group test"); backend.selectChat(c.id, c.name); before = settingsBackend.setting("photosUxSetting") }
             else if (step === 2) { p.entry = "home"; p.open() }
             else if (step === 4) p.openForTest("media")
             else if (step === 7) { log("open", p.mediaForTest("show", true)); cap("timeline") }
@@ -5482,7 +5482,7 @@ QtObject {
             else if (step === 14) { p.entry = "home"; p.open() }
             else if (step === 16) p.openForTest("media")
             else if (step === 19) { log("reopened", p.mediaForTest("")); cap("reopened"); p.close() }
-            else if (step === 20) { backend.setSetting("photosUxSetting", before); log("restored", JSON.stringify(backend.setting("photosUxSetting"))); Qt.quit() }
+            else if (step === 20) { settingsBackend.setSetting("photosUxSetting", before); log("restored", JSON.stringify(settingsBackend.setting("photosUxSetting"))); Qt.quit() }
             step++
         }
     },
@@ -6412,7 +6412,7 @@ QtObject {
     // content" on (synced, put back after) Down only moves and Enter opens.
     // Logs CLKEYS lines.
     Timer {
-        running: Qt.application.arguments.indexOf("--chatlist-keys-test") >= 0 && backend.signedIn && chatList.chats.length > 2 && backend.settingsJson.length > 0
+        running: Qt.application.arguments.indexOf("--chatlist-keys-test") >= 0 && backend.signedIn && chatList.chats.length > 2 && settingsBackend.settingsJson.length > 0
         interval: 2000; repeat: true
         property int step: 0
         property bool before: false
@@ -6437,7 +6437,7 @@ QtObject {
     // sent), then the window closed and the setting put back. Logs NEWWIN
     // lines.
     Timer {
-        running: Qt.application.arguments.indexOf("--new-chat-window-test") >= 0 && backend.signedIn && backend.settingsJson.length > 0
+        running: Qt.application.arguments.indexOf("--new-chat-window-test") >= 0 && backend.signedIn && settingsBackend.settingsJson.length > 0
         interval: 2500; repeat: true
         property int step: 0
         property bool before: false
@@ -6460,7 +6460,7 @@ QtObject {
     // card, the Teams + Slack profile picked (synced) and read back, then
     // Teams only again. Logs KBPROFILE lines.
     Timer {
-        running: Qt.application.arguments.indexOf("--shortcut-profile-test") >= 0 && backend.signedIn && backend.settingsJson.length > 0
+        running: Qt.application.arguments.indexOf("--shortcut-profile-test") >= 0 && backend.signedIn && settingsBackend.settingsJson.length > 0
         interval: 2500; repeat: true
         property int step: 0
         onTriggered: {
@@ -6469,9 +6469,9 @@ QtObject {
             case 0: rail.current = "settings"; needSettings().pageForTest("general"); log("start", window.shortcutProfile); break
             case 1: needSettings().scrollForTest(); break
             case 2: window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-kb.png"))); needSettings().setPropForTest("keyboardShortcutsSettings", "shortcutProfile", "chats_alt"); break
-            case 5: log("slack", window.shortcutProfile, window.slackShortcuts, window.zoomShortcuts); backend.loadSettings(); break
+            case 5: log("slack", window.shortcutProfile, window.slackShortcuts, window.zoomShortcuts); settingsBackend.loadSettings(); break
             case 7: log("reloaded", window.shortcutProfile); window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-kb-slack.png"))); needSettings().setPropForTest("keyboardShortcutsSettings", "shortcutProfile", "default"); break
-            case 10: backend.loadSettings(); break
+            case 10: settingsBackend.loadSettings(); break
             case 12: log("back", window.shortcutProfile); Qt.quit(); return
             }
             step++
@@ -6492,10 +6492,10 @@ QtObject {
             // --link-preview-privacy: with Optional connected experiences off
             // (set, then restored), no card in compose or on messages.
             if (Qt.application.arguments.indexOf("--link-preview-privacy") >= 0) {
-                if (st === 0) { backend.changeSetting("prop", "controllerConnectedServicesEnabled", JSON.stringify("false")); const ch = chatList.chats.find(x => x.name === "OST group test"); rail.current = "chat"; backend.selectChat(ch.id, ch.name) }
+                if (st === 0) { settingsBackend.changeSetting("prop", "controllerConnectedServicesEnabled", JSON.stringify("false")); const ch = chatList.chats.find(x => x.name === "OST group test"); rail.current = "chat"; backend.selectChat(ch.id, ch.name) }
                 else if (st === 2) { conversation.focusCompose(); linkTyper.typeText(text) }
                 else if (st === 4) { console.warn("LINKPREVIEW privacy-off compose", JSON.stringify(c.urlPreview), "shown", c.previewShown, "send", JSON.stringify(c.previewForSend()), "messages shown", conversation.previewsShown); window.contentItem.grabToImage(r => r.saveToFile("/tmp/act/link-privacy.png")) }
-                else if (st === 5) { c.clear(); backend.changeSetting("prop", "controllerConnectedServicesEnabled", JSON.stringify("true")) }
+                else if (st === 5) { c.clear(); settingsBackend.changeSetting("prop", "controllerConnectedServicesEnabled", JSON.stringify("true")) }
                 else if (st === 7) { console.warn("LINKPREVIEW privacy restored", conversation.previewsShown); Qt.quit() }
                 return
             }
@@ -6733,7 +6733,7 @@ QtObject {
                 walk(m.contentItem)
                 return out
             }
-            if (st === 0) { keptVw = backend.setting("listWidthVw") || ""; backend.setSetting("listWidthVw", ""); chatList.widthVw = -1 }
+            if (st === 0) { keptVw = settingsBackend.setting("listWidthVw") || ""; settingsBackend.setSetting("listWidthVw", ""); chatList.widthVw = -1 }
             else if (st === 1) console.warn("CHATLIST width", window.width, chatList.width, "default", chatList.defaultWidth, "max", chatList.maxWidth)
             else if (st === 2) shot("default")
             else if (st === 3) chatList.openListMenuForTest()
@@ -6758,14 +6758,14 @@ QtObject {
             else if (st === 9) markAllDialog.checked = true
             else if (st === 10) shot("maar-dialog-checked")
             else if (st === 11) markAllDialog.close()
-            else if (st === 12) { console.warn("CHATLIST skip setting", JSON.stringify(backend.setting("skipMarkAllAsReadConfirmDialog"))); chatList.setWidthPx(400) }
+            else if (st === 12) { console.warn("CHATLIST skip setting", JSON.stringify(settingsBackend.setting("skipMarkAllAsReadConfirmDialog"))); chatList.setWidthPx(400) }
             else if (st === 13) { console.warn("CHATLIST drag 400 ->", chatList.width, "vw", r2(chatList.widthVw)); shot("wide") }
             else if (st === 14) chatList.setWidthPx(200)
             else if (st === 15) { console.warn("CHATLIST drag 200 ->", chatList.width); chatList.setWidthPx(chatList.width + 20) }
-            else if (st === 16) console.warn("CHATLIST arrow right ->", chatList.width, "kept", backend.setting("listWidthVw"))
+            else if (st === 16) console.warn("CHATLIST arrow right ->", chatList.width, "kept", settingsBackend.setting("listWidthVw"))
             else if (st === 17) chatList.resetWidth()
-            else if (st === 18) { console.warn("CHATLIST reset ->", chatList.width, "kept", backend.setting("listWidthVw")); shot("reset") }
-            else if (st === 19) { backend.setSetting("listWidthVw", keptVw); console.warn("CHATLIST restored", JSON.stringify(keptVw)); Qt.quit() }
+            else if (st === 18) { console.warn("CHATLIST reset ->", chatList.width, "kept", settingsBackend.setting("listWidthVw")); shot("reset") }
+            else if (st === 19) { settingsBackend.setSetting("listWidthVw", keptVw); console.warn("CHATLIST restored", JSON.stringify(keptVw)); Qt.quit() }
         }
     },
     // --new-chat-form-test with --shots=<dir>: Teams' new chat form before
@@ -6913,7 +6913,7 @@ QtObject {
     // content" on (synced, put back after) Down only moves and Enter opens.
     // LISTKEYS lines; listkeys-*.png.
     Timer {
-        running: Qt.application.arguments.indexOf("--list-keys-test") >= 0 && backend.signedIn && backend.settingsJson.length > 0 && backend.activityJson.length > 2
+        running: Qt.application.arguments.indexOf("--list-keys-test") >= 0 && backend.signedIn && settingsBackend.settingsJson.length > 0 && backend.activityJson.length > 2
         interval: 2500; repeat: true
         property int step: 0
         property bool before: false
@@ -6979,7 +6979,7 @@ QtObject {
                 if (!group) { log("no such section", want); Qt.quit(); return }
                 rail.current = "settings"; needSettings().pageForTest("accessibility")
                 before = window.singlePointReordering
-                backend.setSetting("singlePointReordering", "true"); window.singlePointReordering = true
+                settingsBackend.setSetting("singlePointReordering", "true"); window.singlePointReordering = true
             }
             else if (st === 1) shot("setting")
             else if (st === 2) {
@@ -7008,7 +7008,7 @@ QtObject {
                 // the same run again moves it back when there are two).
                 if (Qt.application.arguments.indexOf("--reorder-only-up") >= 0) {
                     chatList.stopReorder()
-                    backend.setSetting("singlePointReordering", before ? "true" : "false"); window.singlePointReordering = before
+                    settingsBackend.setSetting("singlePointReordering", before ? "true" : "false"); window.singlePointReordering = before
                     step = 30
                 }
             }
@@ -7034,7 +7034,7 @@ QtObject {
             else if (st === 19) { const now = chatList.groupOrder(group); const b = rowOf(now[0]); if (b) chatList.dragMove(scene(b, 2)); log("dragging back", JSON.stringify(chatList.dropAt)); chatList.dragEnd() }
             else if (st === 21) {
                 log("back", names(), JSON.stringify(chatList.groupOrder(group)) === JSON.stringify(start))
-                backend.setSetting("singlePointReordering", before ? "true" : "false"); window.singlePointReordering = before
+                settingsBackend.setSetting("singlePointReordering", before ? "true" : "false"); window.singlePointReordering = before
                 shot("end")
             }
             else if (st === 22) Qt.quit()
@@ -7278,9 +7278,9 @@ QtObject {
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile("/tmp/act/stationary-" + n + ".png"))
             const log = n => console.warn("STATIONARY", n, needSettings().stationaryForTest(""))
             if (st === 0) {
-                saved = backend.setting("deviceHomeBuildingId")
+                saved = settingsBackend.setting("deviceHomeBuildingId")
                 console.warn("STATIONARY saved before", JSON.stringify(saved))
-                if (arg("saved")) backend.setSetting("deviceHomeBuildingId", arg("saved"))
+                if (arg("saved")) settingsBackend.setSetting("deviceHomeBuildingId", arg("saved"))
                 window.launchSettings("privacy_device_home_building_settings", arg("suggest") ? { suggestedBuildingId: arg("suggest") } : {})
             }
             else if (st === 3) { log("page"); shot("page") }
@@ -7295,8 +7295,8 @@ QtObject {
             else if (st === 12) needSettings().stationaryForTest("delete")
             else if (st === 13) { log("deleted"); shot("deleted") }
             else if (st === 14) {
-                backend.setSetting("deviceHomeBuildingId", saved)
-                console.warn("STATIONARY restored", JSON.stringify(backend.setting("deviceHomeBuildingId")))
+                settingsBackend.setSetting("deviceHomeBuildingId", saved)
+                console.warn("STATIONARY restored", JSON.stringify(settingsBackend.setting("deviceHomeBuildingId")))
                 Qt.quit()
             }
         }
@@ -7323,8 +7323,8 @@ QtObject {
             // --work-location-off: turn the automatic work location off,
             // then read it back from the chat service.
             else if (st === 10 && Qt.application.arguments.indexOf("--work-location-off") >= 0) { needSettings().pageForTest("privacy"); needSettings().workLocationForTest("off") }
-            else if (st === 13 && Qt.application.arguments.indexOf("--work-location-off") >= 0) backend.loadSettings()
-            else if (st === 15 && Qt.application.arguments.indexOf("--work-location-off") >= 0) { console.warn("WORKLOC after off", JSON.stringify((JSON.parse(backend.settingsJson).props || {}).placesSettings), JSON.parse(needSettings().workLocationForTest("")).autoOn); shot("off") }
+            else if (st === 13 && Qt.application.arguments.indexOf("--work-location-off") >= 0) settingsBackend.loadSettings()
+            else if (st === 15 && Qt.application.arguments.indexOf("--work-location-off") >= 0) { console.warn("WORKLOC after off", JSON.stringify((JSON.parse(settingsBackend.settingsJson).props || {}).placesSettings), JSON.parse(needSettings().workLocationForTest("")).autoOn); shot("off") }
             else if (st > 9 && (st > 15 || Qt.application.arguments.indexOf("--work-location-off") < 0)) Qt.quit()
         }
     },
@@ -7374,7 +7374,7 @@ QtObject {
                 return
             }
             if (st === 0) { const a = Qt.application.arguments.find(x => x.startsWith("--room-audio-join=")); needPreJoin().openMeetNow(a ? a.split("=")[1] : "", "OST room audio test") }
-            else if (st === 1) { console.warn("ROOMS", backend.roomDevices(), "audio", needPreJoin().audio, "room", JSON.stringify(needPreJoin().room), "canJoin", needPreJoin().canJoin, "mic", backend.setting("micDevice"), "speaker", backend.setting("speakerDevice")); console.warn("CARDS", JSON.stringify(card())); needPreJoin().contentItem.grabToImage(r => r.saveToFile("/tmp/act/room-prejoin.png")) }
+            else if (st === 1) { console.warn("ROOMS", backend.roomDevices(), "audio", needPreJoin().audio, "room", JSON.stringify(needPreJoin().room), "canJoin", needPreJoin().canJoin, "mic", settingsBackend.setting("micDevice"), "speaker", settingsBackend.setting("speakerDevice")); console.warn("CARDS", JSON.stringify(card())); needPreJoin().contentItem.grabToImage(r => r.saveToFile("/tmp/act/room-prejoin.png")) }
             else if (st === 2) { needPreJoin().roomPickerForTest() }
             else if (st === 3) needPreJoin().contentItem.grabToImage(r => r.saveToFile("/tmp/act/room-picker.png"))
             else if (st === 4) { needPreJoin().room = null; console.warn("CLEARED canJoin", needPreJoin().canJoin); needPreJoin().contentItem.grabToImage(r => r.saveToFile("/tmp/act/room-none.png")) }
@@ -7383,7 +7383,7 @@ QtObject {
             // call's notice, then leave.
             else if (st === 6 && Qt.application.arguments.some(x => x.startsWith("--room-audio-join="))) { needPreJoin().pickRoom(needPreJoin().rooms.select); needPreJoin().close(); needPreJoin().join(false, true, false); interval = 4000 }
             else if (st >= 7 && st < 20 && Qt.application.arguments.some(x => x.startsWith("--room-audio-join="))) {
-                console.warn("CALL", backend.callState, "roomJoined", needCallWindow().roomDeviceJoined, "notice body", needCallWindow().roomNoticeBody, "dismissed", needCallWindow().roomNoticeDismissed, "count", backend.setting("byodSdmUfdTriggerCount"), "screens", Qt.application.screens.length, "roomMode", needCallWindow().roomMode)
+                console.warn("CALL", backend.callState, "roomJoined", needCallWindow().roomDeviceJoined, "notice body", needCallWindow().roomNoticeBody, "dismissed", needCallWindow().roomNoticeDismissed, "count", settingsBackend.setting("byodSdmUfdTriggerCount"), "screens", Qt.application.screens.length, "roomMode", needCallWindow().roomMode)
                 if (backend.callState === "connected" && !roomShot) { roomShot = true; needCallWindow().contentItem.grabToImage(r => r.saveToFile("/tmp/act/room-call.png")) }
                 else if (roomShot && backend.callState === "connected") backend.hangUp()
                 else if (roomShot && backend.callState !== "connected") { console.warn("LEFT", backend.callState); step = 30 }
@@ -7439,10 +7439,10 @@ QtObject {
         property int step: 0
         onTriggered: {
             const st = step++
-            if (st === 0) { rail.current = "settings"; needSettings().pageForTest("about"); backend.checkForUpdates() }
-            else if (st === 2) { console.warn("ABOUT", backend.updateJson, JSON.stringify(needSettings().cardRowsForTest("Version"))); window.contentItem.grabToImage(r => r.saveToFile("/tmp/act/about-latest.png")) }
-            else if (st === 3) backend.updateJson = JSON.stringify({ state: "available", checkedAt: Date.now(), latest: "0.2.0", url: "https://github.com/RandyNorthrup/ost/releases" })
-            else if (st === 4) { console.warn("ABOUT", backend.updateJson); window.contentItem.grabToImage(r => r.saveToFile("/tmp/act/about-update.png")) }
+            if (st === 0) { rail.current = "settings"; needSettings().pageForTest("about"); settingsBackend.checkForUpdates() }
+            else if (st === 2) { console.warn("ABOUT", settingsBackend.updateJson, JSON.stringify(needSettings().cardRowsForTest("Version"))); window.contentItem.grabToImage(r => r.saveToFile("/tmp/act/about-latest.png")) }
+            else if (st === 3) settingsBackend.updateJson = JSON.stringify({ state: "available", checkedAt: Date.now(), latest: "0.2.0", url: "https://github.com/RandyNorthrup/ost/releases" })
+            else if (st === 4) { console.warn("ABOUT", settingsBackend.updateJson); window.contentItem.grabToImage(r => r.saveToFile("/tmp/act/about-update.png")) }
             else if (st > 5) Qt.quit()
         }
     },
@@ -7567,22 +7567,22 @@ QtObject {
             // 3 s for 45 s, for clicking at them.
             if (Qt.application.arguments.indexOf("--notif-banner-test=hold") >= 0 && st > 0) {
                 if (st < 16) { report("hold-" + st); return }
-                clear(); backend.setSetting("notificationCorner", corner0); backend.setSetting("notificationSize", size0); Qt.quit(); return
+                clear(); settingsBackend.setSetting("notificationCorner", corner0); settingsBackend.setSetting("notificationSize", size0); Qt.quit(); return
             }
             if (st === 0) {
-                corner0 = backend.setting("notificationCorner"); size0 = backend.setting("notificationSize")
-                backend.setSetting("notificationCorner", "BR"); backend.setSetting("notificationSize", "COMFY")
+                corner0 = settingsBackend.setting("notificationCorner"); size0 = settingsBackend.setting("notificationSize")
+                settingsBackend.setSetting("notificationCorner", "BR"); settingsBackend.setSetting("notificationSize", "COMFY")
                 fill()
             } else if (st === 1) report("br-comfy")
             else if (st === 2) banners.add({ id: "t3", kind: "standard", title: "OST Test 2 @mentioned you", subtitle: "OST group test", text: "@OST Test 1 have a look", urgent: true, chatId: "19:y@thread.v2", messageId: "2", senderMri: "8:orgid:9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5", senderName: "OST Test 2", seconds: 300, silent: true })
             else if (st === 3) report("br-comfy-3")
-            else if (st === 4) { clear(); backend.setSetting("notificationCorner", "TL"); backend.setSetting("notificationSize", "COMPACT"); fill() }
+            else if (st === 4) { clear(); settingsBackend.setSetting("notificationCorner", "TL"); settingsBackend.setSetting("notificationSize", "COMPACT"); fill() }
             else if (st === 5) report("tl-compact")
-            else if (st === 6) { clear(); backend.setSetting("notificationCorner", "BL"); fill() }
+            else if (st === 6) { clear(); settingsBackend.setSetting("notificationCorner", "BL"); fill() }
             else if (st === 7) report("bl-compact")
-            else if (st === 8) { clear(); backend.setSetting("notificationCorner", "TR"); backend.setSetting("notificationSize", "COMFY"); fill() }
+            else if (st === 8) { clear(); settingsBackend.setSetting("notificationCorner", "TR"); settingsBackend.setSetting("notificationSize", "COMFY"); fill() }
             else if (st === 9) report("tr-comfy")
-            else if (st === 10) { clear(); backend.setSetting("notificationCorner", corner0); backend.setSetting("notificationSize", size0) }
+            else if (st === 10) { clear(); settingsBackend.setSetting("notificationCorner", corner0); settingsBackend.setSetting("notificationSize", size0) }
             else Qt.quit()
         }
     },
@@ -8999,7 +8999,7 @@ QtObject {
         function path() { return device || needSettings().cameraForTest().camera }
         function log(what) {
             const list = JSON.parse(backend.cameraControlsJson(path()) || "[]")
-            console.warn("CAMCTL", what, "auto", JSON.stringify(backend.cameraAutoControls(path())), "setting", JSON.stringify(backend.setting("autoCameraControls")),
+            console.warn("CAMCTL", what, "auto", JSON.stringify(backend.cameraAutoControls(path())), "setting", JSON.stringify(settingsBackend.setting("autoCameraControls")),
                 "controls", JSON.stringify(list.map(c => c.name + "=" + c.value + (c.autoId ? (c.auto ? "(auto)" : "(manual)") : "") + (c.inactive ? "[inactive]" : ""))))
             return list
         }
@@ -9062,7 +9062,7 @@ QtObject {
                 toggles.split(",").filter(x => x.indexOf("@") > 0).forEach(x => {
                     if (parseInt(x.split("@")[1]) === callStep) {
                         console.warn("SPATIAL toggle", x.split("@")[0], "at call step", callStep)
-                        backend.setSetting("spatialAudio", x.split("@")[0] === "on" ? "true" : "false")
+                        settingsBackend.setSetting("spatialAudio", x.split("@")[0] === "on" ? "true" : "false")
                     }
                 })
                 console.warn("SPATIAL tiles", callStep, JSON.stringify(needCallWindow().spatialForTest()), "speaking", backend.callSpeakingJson)
@@ -9077,7 +9077,7 @@ QtObject {
                 if (Qt.application.arguments.indexOf("--spatial-audio-on") >= 0) needSettings().toggleSpatialForTest(true)
                 if (Qt.application.arguments.indexOf("--spatial-audio-off") >= 0) needSettings().toggleSpatialForTest(false)
             }
-            else if (step === 2) { needSettings().scrollToCardForTest("audio"); console.warn("SPATIAL row", JSON.stringify(needSettings().spatialRowForTest()), "setting", JSON.stringify(backend.setting("spatialAudio"))) }
+            else if (step === 2) { needSettings().scrollToCardForTest("audio"); console.warn("SPATIAL row", JSON.stringify(needSettings().spatialRowForTest()), "setting", JSON.stringify(settingsBackend.setting("spatialAudio"))) }
             else if (step === 3) { if (!joining) needSettings().scrollToForTest(330) }
             else if (step === 4) { if (!joining) shot("spatial-devices") }
             else if (step === 5 && Qt.application.arguments.indexOf("--join-test") < 0) { Qt.quit(); return }
@@ -9172,8 +9172,8 @@ QtObject {
                 console.warn("VITEST admitting", JSON.stringify(lobby.map(p => p.name)))
                 lobby.forEach(p => backend.admitFromLobby(p.id, p.name, true))
             }
-            if (num("off") && secs === num("off")) { backend.setSetting("noiseSuppressionMode", "Auto"); backend.applyVoiceIsolation(); console.warn("VITEST switched Background noise only") }
-            if (num("on") && secs === num("on")) { backend.setSetting("noiseSuppressionMode", "Pns"); backend.applyVoiceIsolation(); console.warn("VITEST switched Voice isolation") }
+            if (num("off") && secs === num("off")) { settingsBackend.setSetting("noiseSuppressionMode", "Auto"); backend.applyVoiceIsolation(); console.warn("VITEST switched Background noise only") }
+            if (num("on") && secs === num("on")) { settingsBackend.setSetting("noiseSuppressionMode", "Pns"); backend.applyVoiceIsolation(); console.warn("VITEST switched Voice isolation") }
             // --vi-camera: the camera on once in the call (a Signer's
             // sign language detection needs it).
             if (Qt.application.arguments.indexOf("--vi-camera") >= 0 && live === 1 && backend.callCanVideo && !backend.callCameraOn) backend.toggleCamera()
@@ -9272,7 +9272,7 @@ QtObject {
                 if (Qt.application.arguments.indexOf("--vm-transfer-remove") >= 0) log("remove", "remove")
                 if (opt("raw")) log("raw", "raw", opt("raw"))
             }
-            else if (step === 10) { log("after"); shot("after"); backend.loadSettings() }
+            else if (step === 10) { log("after"); shot("after"); settingsBackend.loadSettings() }
             else if (step === 13) { toCard(); log("readback"); console.warn("VMTRANSFER rows", JSON.stringify(needSettings().cardRowsForTest("Voicemail"))) }
             else if (step === 14) { shot("readback") }
             else if (step > 14) { Qt.quit(); return }
@@ -9360,14 +9360,14 @@ QtObject {
         property string found: ""
         function shot(n) { window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-cqfset-" + n + ".png"))) }
         onTriggered: {
-            if (step === 0) { found = backend.setting("callQualitySurvey"); console.warn("CQFSET found", JSON.stringify(found)); rail.current = "settings"; needSettings().pageForTest("privacy") }
+            if (step === 0) { found = settingsBackend.setting("callQualitySurvey"); console.warn("CQFSET found", JSON.stringify(found)); rail.current = "settings"; needSettings().pageForTest("privacy") }
             else if (step === 1) { needSettings().scrollForTest(); needSettings().scrollByForTest(-330) }
             else if (step === 2) shot("off")
-            else if (step === 3) { backend.setSetting("callQualitySurvey", "true"); needSettings().pageForTest("about") }
+            else if (step === 3) { settingsBackend.setSetting("callQualitySurvey", "true"); needSettings().pageForTest("about") }
             else if (step === 4) needSettings().pageForTest("privacy")
             else if (step === 5) { needSettings().scrollForTest(); needSettings().scrollByForTest(-330) }
-            else if (step === 6) { shot("on"); console.warn("CQFSET on", backend.setting("callQualitySurvey")) }
-            else if (step === 7) { backend.setSetting("callQualitySurvey", found === "true" ? "true" : "false"); console.warn("CQFSET put back", backend.setting("callQualitySurvey")); Qt.quit(); return }
+            else if (step === 6) { shot("on"); console.warn("CQFSET on", settingsBackend.setting("callQualitySurvey")) }
+            else if (step === 7) { settingsBackend.setSetting("callQualitySurvey", found === "true" ? "true" : "false"); console.warn("CQFSET put back", settingsBackend.setting("callQualitySurvey")); Qt.quit(); return }
             step++
         }
     },
@@ -9395,10 +9395,10 @@ QtObject {
             else if (step === 10) needSettings().scrollForTest()
             else if (step === 11) shot("privacy-lower")
             // Optional connected experiences off: the fun picker without GIPHY.
-            else if (step === 12) { backend.changeSetting("prop", "controllerConnectedServicesEnabled", JSON.stringify("false")); const c = chatList.chats.find(c => c.name === "OST group test"); rail.current = "chat"; backend.selectChat(c.id, c.name) }
+            else if (step === 12) { settingsBackend.changeSetting("prop", "controllerConnectedServicesEnabled", JSON.stringify("false")); const c = chatList.chats.find(c => c.name === "OST group test"); rail.current = "chat"; backend.selectChat(c.id, c.name) }
             else if (step === 14) conversation.openEmojiForTest()
             else if (step === 15) { console.warn("PRIVACY gifsOn", conversation.funPickerForTest().gifsOn); shot("fun-no-gifs") }
-            else if (step === 16) { conversation.funPickerForTest().close(); backend.changeSetting("prop", "controllerConnectedServicesEnabled", JSON.stringify("true")) }
+            else if (step === 16) { conversation.funPickerForTest().close(); settingsBackend.changeSetting("prop", "controllerConnectedServicesEnabled", JSON.stringify("true")) }
             else if (step === 17) console.warn("PRIVACY gifsOn after", conversation.funPickerForTest().gifsOn)
             else if (step > 17) { Qt.quit(); return }
             step++
@@ -9422,8 +9422,8 @@ QtObject {
             if (step === 0) { rail.current = "settings"; needSettings().pageForTest("privacy") }
             else if (step === 1) needSettings().scrollForTest()
             else if (step === 2) { console.warn("E2EE card", state()); shot("e2ee-card") }
-            else if (step === 3) { if (want === "on" || want === "off") backend.changeSetting("mt", "useEndToEndEncryption", JSON.stringify(want === "on")); else { Qt.quit(); return } }
-            else if (step === 5) backend.loadSettings()
+            else if (step === 3) { if (want === "on" || want === "off") settingsBackend.changeSetting("mt", "useEndToEndEncryption", JSON.stringify(want === "on")); else { Qt.quit(); return } }
+            else if (step === 5) settingsBackend.loadSettings()
             else if (step === 7) { console.warn("E2EE saved", state(), "wanted", want); shot("e2ee-card-saved") }
             else if (step > 7) { Qt.quit(); return }
             step++
@@ -9449,21 +9449,21 @@ QtObject {
     // invites choice changed and put back; Manage status notifications.
     // Logs NOTIF lines.
     Timer {
-        running: Qt.application.arguments.indexOf("--notif-test") >= 0 && backend.signedIn && backend.settingsJson.length > 0
+        running: Qt.application.arguments.indexOf("--notif-test") >= 0 && backend.signedIn && settingsBackend.settingsJson.length > 0
         interval: 2500; repeat: true
         property int step: 0
         onTriggered: {
             const log = (...a) => console.warn("NOTIF", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
-            const props = () => JSON.parse(backend.settingsJson).props || {}
+            const props = () => JSON.parse(settingsBackend.settingsJson).props || {}
             const cal = () => { const g = props().userGraphSettings || {}; const a = g["ef56c0de-36fc-4ef8-b417-3d82ba9d073c"] || {}; return [(a.toastSettings || {}).privateMeetingCreated, (a.activityGenerationSettings || {}).privateMeetingCreated] }
             switch (step) {
             case 0: rail.current = "settings"; needSettings().pageForTest("notifications"); break
             case 1: { const u = props().userPersonalSettings || {}; log("chat", u.chatSettings, "posts", (u.activityGenerationSettings || {}).Visible_ChannelNewMessage_v2, "calendar", cal()); needSettings().scrollForTest(); break }
-            case 2: cap("bottom"); backend.changeSetting("prop", "userGraphSettings", JSON.stringify({ "ef56c0de-36fc-4ef8-b417-3d82ba9d073c": { toastSettings: { privateMeetingCreated: true } } })); break
-            case 4: backend.loadSettings(); break
-            case 6: log("calendar after", cal()); backend.changeSetting("prop", "userGraphSettings", JSON.stringify({ "ef56c0de-36fc-4ef8-b417-3d82ba9d073c": { toastSettings: { privateMeetingCreated: false } } })); break
-            case 8: backend.loadSettings(); needSettings().pageForTest("notifications", "status"); break
+            case 2: cap("bottom"); settingsBackend.changeSetting("prop", "userGraphSettings", JSON.stringify({ "ef56c0de-36fc-4ef8-b417-3d82ba9d073c": { toastSettings: { privateMeetingCreated: true } } })); break
+            case 4: settingsBackend.loadSettings(); break
+            case 6: log("calendar after", cal()); settingsBackend.changeSetting("prop", "userGraphSettings", JSON.stringify({ "ef56c0de-36fc-4ef8-b417-3d82ba9d073c": { toastSettings: { privateMeetingCreated: false } } })); break
+            case 8: settingsBackend.loadSettings(); needSettings().pageForTest("notifications", "status"); break
             case 10: log("calendar restored", cal()); cap("status"); break
             case 11: Qt.quit(); return
             }
@@ -9481,7 +9481,7 @@ QtObject {
         onTriggered: {
             const log = (...a) => console.warn("COLLAB", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
-            const set = unified => backend.changeSetting("prop", "simpleCollabUserSettings", JSON.stringify({ hasUserEnabledAdaptiveRailForDesktop: true, hasUserEnabledUnifiedAppForDesktop: unified }))
+            const set = unified => settingsBackend.changeSetting("prop", "simpleCollabUserSettings", JSON.stringify({ hasUserEnabledAdaptiveRailForDesktop: true, hasUserEnabledUnifiedAppForDesktop: unified }))
             switch (step) {
             case 0: rail.current = "settings"; needSettings().pageForTest("chats"); break
             case 1: cap("settings"); set(false); break
@@ -9520,9 +9520,9 @@ QtObject {
             case 6: log("collapsed after pick", rail.collapsed); cap("collapsed"); rail.collapsed = false; rail.current = "chat"; window.appBarAutoCollapse = false; window.appBarNames = false; break
             case 7: window.darkCallSetting = true; log("light", !theme.dark, "callsDark", window.callsDark); needPreJoin().openMeetNow("", "OST appearance test"); break
             case 10: cap("prejoin-dark", needPreJoin()); break
-            case 11: needPreJoin().cancel(); window.appBarNames = before[0]; window.appBarAutoCollapse = before[1]; window.darkCallSetting = before[2]; before.push(backend.themeMode); backend.setSetting("theme", "classic"); break
+            case 11: needPreJoin().cancel(); window.appBarNames = before[0]; window.appBarAutoCollapse = before[1]; window.darkCallSetting = before[2]; before.push(settingsBackend.themeMode); settingsBackend.setSetting("theme", "classic"); break
             case 13: log("classic", theme.classic, String(theme.titleBar)); cap("classic"); break
-            case 14: backend.setSetting("theme", before[3]); log("restored", before); break
+            case 14: settingsBackend.setSetting("theme", before[3]); log("restored", before); break
             case 15: Qt.quit(); return
             }
             step++
@@ -9554,15 +9554,15 @@ QtObject {
             case 13: { const t = c.critiques.find(x => x.word === "teh"); if (t) backend.editorIgnoreWord(t.word); break }
             case 14: log("ignored teh", words()); break
             case 15: c.setPlain(""); break
-            case 16: log("cleared", JSON.stringify(c.plainText())); before = backend.setting("editorCritiques"); showEditorSettings(true); break
-            case 18: cap("manage-empty"); backend.editorSetLanguages('["en-us"]'); break
-            case 21: log("settings", JSON.parse(backend.editorSettingsJson()).languages); cap("manage"); break
+            case 16: log("cleared", JSON.stringify(c.plainText())); before = settingsBackend.setting("editorCritiques"); showEditorSettings(true); break
+            case 18: cap("manage-empty"); settingsBackend.editorSetLanguages('["en-us"]'); break
+            case 21: log("settings", JSON.parse(settingsBackend.editorSettingsJson()).languages); cap("manage"); break
             case 22: showEditorSettings(false); break
-            case 25: log("options", backend.editorCategoriesJson("en-us").slice(0, 200)); cap("options"); break
-            case 26: backend.setSetting("editorCritiques", JSON.stringify({ "en-us": { "d1cf9ade-e82a-45aa-98b8-9ee16a0dc132": "0", "19a112ec-21fd-432a-9d1f-195e5e94a00b": "1" } })); break
+            case 25: log("options", settingsBackend.editorCategoriesJson("en-us").slice(0, 200)); cap("options"); break
+            case 26: settingsBackend.setSetting("editorCritiques", JSON.stringify({ "en-us": { "d1cf9ade-e82a-45aa-98b8-9ee16a0dc132": "0", "19a112ec-21fd-432a-9d1f-195e5e94a00b": "1" } })); break
             case 27: cap("options-changed"); break
-            case 28: backend.setSetting("editorCritiques", before); backend.editorSetLanguages("[]"); break
-            case 31: log("restored", JSON.parse(backend.editorSettingsJson()).languages, backend.setting("editorCritiques")); Qt.quit(); return
+            case 28: settingsBackend.setSetting("editorCritiques", before); settingsBackend.editorSetLanguages("[]"); break
+            case 31: log("restored", JSON.parse(settingsBackend.editorSettingsJson()).languages, settingsBackend.setting("editorCritiques")); Qt.quit(); return
             }
             step++
         }
@@ -9580,7 +9580,7 @@ QtObject {
         running: Qt.application.arguments.indexOf("--regional-test") >= 0 && backend.signedIn && chatList.chats.some(c => /^OST TEST/.test(c.name) || c.name === "OST Test 2")
         interval: 2500; repeat: true
         property int step: 0
-        readonly property bool restarted: backend.setting("regionalTest") !== ""
+        readonly property bool restarted: settingsBackend.setting("regionalTest") !== ""
         // --regional-lang=<code>: the app language to pick (default en-gb).
         readonly property string lang: (Qt.application.arguments.find(a => a.startsWith("--regional-lang=")) || "--regional-lang=en-gb").slice(16)
         readonly property var chats: (Qt.application.arguments.find(a => a.startsWith("--regional-chats=")) || "--regional-chats=").slice(17).split("|").filter(s => s.length > 0)
@@ -9599,7 +9599,7 @@ QtObject {
                 case 5: cap("off"); break
                 case 6: card().appLanguage = lang; card().dateFormat = "yyyy-MM-dd"; card().timeFormat = "hh:mm tt"; break
                 case 7: log("chosen", card().appLanguage, card().dateFormat, card().timeFormat, "changed", card().changed); cap("chosen"); break
-                case 8: backend.setSetting("regionalTest", JSON.stringify(keys.map(k => backend.setting(k)))); card().followOs = false; backend.saveRegionalAndRestart(false, lang, "yyyy-MM-dd", "hh:mm tt"); return
+                case 8: settingsBackend.setSetting("regionalTest", JSON.stringify(keys.map(k => settingsBackend.setting(k)))); card().followOs = false; backend.saveRegionalAndRestart(false, lang, "yyyy-MM-dd", "hh:mm tt"); return
                 }
             } else {
                 if (step === 1 && cstep < 3 * chats.length) {
@@ -9625,7 +9625,7 @@ QtObject {
                 case 11: cap("after-calendar"); break
                 case 12: rail.current = "chat"; needSettings().pageForTest("general"); rail.current = "settings"; break
                 case 13: cap("after-settings-top"); break
-                case 14: { const before = JSON.parse(backend.setting("regionalTest")); keys.forEach((k, i) => backend.setSetting(k, before[i])); backend.setSetting("regionalTest", ""); log("restored", keys.map(k => backend.setting(k))); break }
+                case 14: { const before = JSON.parse(settingsBackend.setting("regionalTest")); keys.forEach((k, i) => settingsBackend.setSetting(k, before[i])); settingsBackend.setSetting("regionalTest", ""); log("restored", keys.map(k => settingsBackend.setting(k))); break }
                 case 15: Qt.quit(); return
                 }
             }
@@ -9649,22 +9649,22 @@ QtObject {
             const msg = () => (backend.messagesJson ? JSON.parse(backend.messagesJson) : []).find(m => (m.text || "").indexOf("OST TEST 139") >= 0 || m.id === "1794701380280")
             const show = m => m ? { text: (m.text || "").slice(0, 60), suggest: m.suggest_translation, name: m.suggest_translation_name, translated: m.translated, from: m.translated_from } : null
             switch (step) {
-            case 0: before = ["translationTarget", "translationMode", "translationKnown"].map(k => backend.setting(k)); ["translationTarget", "translationMode", "translationKnown"].forEach(k => backend.setSetting(k, "")); rail.current = "settings"; needSettings().pageForTest("general"); break
-            case 2: needSettings().scrollToTranslationForTest(); log("settings", backend.translationSettingsJson(), "languages", JSON.parse(backend.translationLanguagesJson()).length); break
+            case 0: before = ["translationTarget", "translationMode", "translationKnown"].map(k => settingsBackend.setting(k)); ["translationTarget", "translationMode", "translationKnown"].forEach(k => settingsBackend.setSetting(k, "")); rail.current = "settings"; needSettings().pageForTest("general"); break
+            case 2: needSettings().scrollToTranslationForTest(); log("settings", settingsBackend.translationSettingsJson(), "languages", JSON.parse(settingsBackend.translationLanguagesJson()).length); break
             case 3: cap("settings"); needSettings().openTranslationTargetForTest(true); break
             case 4: cap("languages"); break
             case 5: { needSettings().openTranslationTargetForTest(false); rail.current = "chat"; const c = chatList.chats.find(c => c.name === "OST Test 2"); backend.selectChat(c.id, c.name); break }
             case 6: log("ask", show(msg())); cap("ask"); break
             case 7: conversation.neverTranslate(msg().suggest_translation); break
-            case 8: log("never", backend.translationSettingsJson(), show(msg())); cap("never"); break
+            case 8: log("never", settingsBackend.translationSettingsJson(), show(msg())); cap("never"); break
             case 9: rail.current = "settings"; needSettings().pageForTest("general"); break
             case 10: needSettings().scrollToTranslationForTest(); break
-            case 11: log("languages", JSON.parse(backend.translationLanguagesJson()).slice(0, 3)); cap("chips"); backend.setSetting("translationKnown", ""); backend.setSetting("translationMode", "ALWAYS_TRANSLATE"); break
+            case 11: log("languages", JSON.parse(settingsBackend.translationLanguagesJson()).slice(0, 3)); cap("chips"); settingsBackend.setSetting("translationKnown", ""); settingsBackend.setSetting("translationMode", "ALWAYS_TRANSLATE"); break
             case 12: rail.current = "chat"; break
             case 15: log("auto", show(msg())); cap("auto"); break
             case 16: backend.translateMessage(msg().id, false); break
             case 17: log("original", show(msg())); cap("original"); break
-            case 18: ["translationTarget", "translationMode", "translationKnown"].forEach((k, i) => backend.setSetting(k, before[i])); log("restored", backend.translationSettingsJson()); break
+            case 18: ["translationTarget", "translationMode", "translationKnown"].forEach((k, i) => settingsBackend.setSetting(k, before[i])); log("restored", settingsBackend.translationSettingsJson()); break
             case 19: Qt.quit(); return
             }
             step++
@@ -9683,7 +9683,7 @@ QtObject {
         onTriggered: {
             const log = (...a) => console.warn("LEAVE", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             switch (step) {
-            case 0: before = backend.setting("leaveConfirmation"); backend.setSetting("leaveConfirmation", "true"); rail.current = "settings"; needSettings().pageForTest("general"); break
+            case 0: before = settingsBackend.setting("leaveConfirmation"); settingsBackend.setSetting("leaveConfirmation", "true"); rail.current = "settings"; needSettings().pageForTest("general"); break
             case 1: needSettings().scrollForTest(); break
             case 2: window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-general.png"))); break
             case 3: { rail.current = "chat"; const c = chatList.chats.find(c => c.name === "OST group test"); backend.selectChat(c.id, c.name); break }
@@ -9691,7 +9691,7 @@ QtObject {
             case 9: log("call", backend.callState, "meeting", needCallWindow().meeting); needCallWindow().leaveAsked(); break
             case 10: needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-ask.png"))); log("still in call", backend.callState); break
             case 11: needCallWindow().leave(); break
-            case 13: log("after", backend.callState); backend.setSetting("leaveConfirmation", before); break
+            case 13: log("after", backend.callState); settingsBackend.setSetting("leaveConfirmation", before); break
             case 14: Qt.quit(); return
             }
             step++
@@ -9944,15 +9944,15 @@ QtObject {
             const cap = tag => needPreJoin().contentItem.grabToImage(r => r.saveToFile("/tmp/t357-denoise-" + tag + ".png"))
             const log = (...a) => console.warn("DENOISE", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             switch (step++) {
-            case 0: before = { d: videoEffects.denoising, cam: backend.setting("cameraDevice") }; log("before", before); backend.setCameraDevice(cam); needPreJoin().openMeetNow("", "OST denoise test"); break
+            case 0: before = { d: videoEffects.denoising, cam: settingsBackend.setting("cameraDevice") }; log("before", before); backend.setCameraDevice(cam); needPreJoin().openMeetNow("", "OST denoise test"); break
             case 1: needPreJoin().cameraOn = true; videoEffects.setDenoising(true); break
             case 6: cap("on1"); samples = grid(); break
-            case 7: cap("on2"); log("on", backend.setting("videoDenoising"), stats(samples, grid())); break
+            case 7: cap("on2"); log("on", settingsBackend.setting("videoDenoising"), stats(samples, grid())); break
             case 8: videoEffects.setDenoising(false); break
             case 12: cap("off1"); samples = grid(); break
-            case 13: cap("off2"); log("off", backend.setting("videoDenoising"), stats(samples, grid())); break
+            case 13: cap("off2"); log("off", settingsBackend.setting("videoDenoising"), stats(samples, grid())); break
             case 14: needPreJoin().cameraOn = false; needPreJoin().cancel(); break
-            case 15: backend.setSetting("videoDenoising", before.d ? "true" : "false"); backend.setCameraDevice(before.cam || ""); log("restored", backend.setting("videoDenoising"), backend.setting("cameraDevice")); break
+            case 15: settingsBackend.setSetting("videoDenoising", before.d ? "true" : "false"); backend.setCameraDevice(before.cam || ""); log("restored", settingsBackend.setting("videoDenoising"), settingsBackend.setting("cameraDevice")); break
             case 16: Qt.quit(); break
             }
         }
@@ -10073,7 +10073,7 @@ QtObject {
             const shot = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-gc-" + n + ".png")))
             const log = t => console.warn("GCNMC", t, needCallWindow().width, backend.callState, "scheduled", needCallWindow().scheduled, "adhoc", needCallWindow().adhocMeeting,
                                           "organizer", needCallWindow().organizer, "role", needCallWindow().myRole, JSON.stringify(needCallWindow().ubar))
-            const setNmc = on => { backend.setSetting("newMeetingControls", on ? "true" : "false"); needCallWindow().newControls = on }
+            const setNmc = on => { settingsBackend.setSetting("newMeetingControls", on ? "true" : "false"); needCallWindow().newControls = on }
             const answer = Qt.application.arguments.indexOf("--group-call-answer") >= 0
             if (step === 0) { const c = chatList.chats.find(c => c.name === chat); backend.selectChat(c.id, c.name) }
             else if (step === 1) {
@@ -10086,7 +10086,7 @@ QtObject {
                 else backend.joinGroupCall()
             }
             else if (step === 4 && !backend.callMuted) backend.toggleMute()
-            else if (step === 8) { was = backend.setting("newMeetingControls"); setNmc(false); needCallWindow().side = ""; needCallWindow().width = 1280 }
+            else if (step === 8) { was = settingsBackend.setting("newMeetingControls"); setNmc(false); needCallWindow().side = ""; needCallWindow().width = 1280 }
             else if (step === 9) { log("off-1280"); shot("off-1280") }
             else if (step === 10) needCallWindow().width = 856
             else if (step === 11) { log("off-856"); shot("off-856") }
@@ -10118,12 +10118,12 @@ QtObject {
         onTriggered: {
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const f = (needOneDrive().driveData.items || []).find(i => i.name === "ost-open-test.docx")
-            if (step === 0) { before = backend.setting("fileOpenIn"); console.warn("OPENFILE app", JSON.stringify(backend.officeAppName()), "setting", JSON.stringify(before)); rail.current = "settings"; needSettings().pageForTest("files") }
+            if (step === 0) { before = settingsBackend.setting("fileOpenIn"); console.warn("OPENFILE app", JSON.stringify(backend.officeAppName()), "setting", JSON.stringify(before)); rail.current = "settings"; needSettings().pageForTest("files") }
             else if (step === 1) cap("settings")
-            else if (step === 2) { backend.setSetting("fileOpenIn", "desktop"); rail.current = "onedrive"; needOneDrive().open("myfiles") }
+            else if (step === 2) { settingsBackend.setSetting("fileOpenIn", "desktop"); rail.current = "onedrive"; needOneDrive().open("myfiles") }
             else if (step === 4) { console.warn("OPENFILE item", !!f); if (f) backend.openFile(f.web_url, f.name, JSON.stringify(f)) }
             else if (step === 7 && f) backend.openFile(f.web_url, f.name, "")
-            else if (step === 10) { backend.setSetting("fileOpenIn", before); console.warn("OPENFILE restored", JSON.stringify(backend.setting("fileOpenIn"))); Qt.quit() }
+            else if (step === 10) { settingsBackend.setSetting("fileOpenIn", before); console.warn("OPENFILE restored", JSON.stringify(settingsBackend.setting("fileOpenIn"))); Qt.quit() }
             step++
         }
     },
@@ -10152,7 +10152,7 @@ QtObject {
             else if (step === 7) { const h = needOneDrive().columnHeadForTest("modified"); h.pickForTest(3, 0); log("widened modified") }
             else if (step === 8) { cap("widened"); needOneDrive().columnDragForTest("modified_by", 200); log("dragged modified_by to 200") }
             else if (step === 9) { cap("dragged"); needOneDrive().columnResizeForTest("size", false); needOneDrive().columnResizeForTest("size", false); log("narrowed size twice") }
-            else if (step === 10) { log("kept", backend.setting("oneDriveColumnWidths")); cap("narrowed") }
+            else if (step === 10) { log("kept", settingsBackend.setting("oneDriveColumnWidths")); cap("narrowed") }
             else if (step === 11) { needOneDrive().columnResetForTest(); log("reset") }
             else if (step === 12) Qt.quit()
             step++
@@ -10735,13 +10735,13 @@ QtObject {
         onTriggered: {
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const log = (tag, x) => console.warn("FILESLINKS", tag, JSON.stringify(x))
-            if (step === 0) { askBefore = backend.setting("askDownloadLocation"); browserBefore = backend.setting("linkBrowser"); log("browsers", JSON.parse(backend.webBrowsers())); rail.current = "settings"; needSettings().pageForTest("files") }
+            if (step === 0) { askBefore = settingsBackend.setting("askDownloadLocation"); browserBefore = settingsBackend.setting("linkBrowser"); log("browsers", JSON.parse(backend.webBrowsers())); rail.current = "settings"; needSettings().pageForTest("files") }
             else if (step === 1) cap("page")
-            else if (step === 2) { backend.setSetting("linkBrowser", "edge"); backend.openExternal("https://example.com/ost-link-test") }
-            else if (step === 3) { backend.setSetting("askDownloadLocation", "true"); rail.current = "onedrive"; needOneDrive().open("myfiles") }
+            else if (step === 2) { settingsBackend.setSetting("linkBrowser", "edge"); backend.openExternal("https://example.com/ost-link-test") }
+            else if (step === 3) { settingsBackend.setSetting("askDownloadLocation", "true"); rail.current = "onedrive"; needOneDrive().open("myfiles") }
             else if (step === 5 && !(needOneDrive().driveData.items || []).some(i => i.name === "ost-share-test.txt")) return
             else if (step === 5) { const it = (needOneDrive().driveData.items || []).find(i => i.name === "ost-share-test.txt"); log("download", !!it); backend.driveDownload(JSON.stringify(it)) }
-            else if (step === 8) { backend.setSetting("askDownloadLocation", askBefore); backend.setSetting("linkBrowser", browserBefore); log("restored", [backend.setting("askDownloadLocation"), backend.setting("linkBrowser")]); Qt.quit() }
+            else if (step === 8) { settingsBackend.setSetting("askDownloadLocation", askBefore); settingsBackend.setSetting("linkBrowser", browserBefore); log("restored", [settingsBackend.setting("askDownloadLocation"), settingsBackend.setting("linkBrowser")]); Qt.quit() }
             step++
         }
     },
@@ -11384,9 +11384,9 @@ QtObject {
             case 42: cap("people-settings"); needSettings().subPage = "tflSync"; break
             case 43: log("syncs", syncs()); cap("synced"); break
             case 44: { const a = syncs().find(x => x.synced); if (!Qt.application.arguments.includes("--tfl-sync-live") || !a) { step = 50; return } log("remove", a); needSettings().contactSync(a, false); harness.tflSync = a; break }
-            case 45: if (++wait < 3) return; wait = 0; backend.loadSettings(); break
+            case 45: if (++wait < 3) return; wait = 0; settingsBackend.loadSettings(); break
             case 46: if (++wait < 3) return; wait = 0; log("after-remove", syncs()); cap("sync-removed"); needSettings().contactSync(harness.tflSync, true); break
-            case 47: if (++wait < 3) return; wait = 0; backend.loadSettings(); break
+            case 47: if (++wait < 3) return; wait = 0; settingsBackend.loadSettings(); break
             case 48: if (++wait < 3) return; wait = 0; log("after-sync", syncs()); cap("sync-restored"); step = 50; return
             case 51: needSettings().openContactSyncQrForTest(); break
             case 52: if (!needSettings().contactSyncQrForTest().link && !needSettings().contactSyncQrForTest().error && ++wait < 10) return; wait = 0; log("qr", needSettings().contactSyncQrForTest()); cap("qr"); break
@@ -11950,7 +11950,7 @@ QtObject {
             else if (verb === "window") r = pickIn(name, qsTr("Open in new window"))
             // split:on / split:off: Settings' Separate / Combined (Teams'
             // synced simpleCollabUserSettings), to look at split view.
-            else if (verb === "split") { backend.changeSetting("prop", "simpleCollabUserSettings", JSON.stringify({ hasUserEnabledAdaptiveRailForDesktop: true, hasUserEnabledUnifiedAppForDesktop: name !== "on" })); r = name }
+            else if (verb === "split") { settingsBackend.changeSetting("prop", "simpleCollabUserSettings", JSON.stringify({ hasUserEnabledAdaptiveRailForDesktop: true, hasUserEnabledUnifiedAppForDesktop: name !== "on" })); r = name }
             else if (verb === "wlist") { const w = window.appWindows[name]; r = w ? JSON.stringify(w.listForTest()) : "no window" }
             else if (verb === "wshot") {
                 // wshot:<key>[:<chat id to show>]: that app's window, pictured.
@@ -12244,12 +12244,12 @@ QtObject {
                 else if (tick === 1) { cap(item); next() }
             } else if (item === "office") {
                 const f = (needOneDrive().driveData.items || []).find(i => i.name === "ost-open-test.docx")
-                if (tick === 0) { before = backend.setting("fileOpenIn"); backend.setSetting("fileOpenIn", "teams"); rail.current = "onedrive"; needOneDrive().open("myfiles") }
+                if (tick === 0) { before = settingsBackend.setting("fileOpenIn"); settingsBackend.setSetting("fileOpenIn", "teams"); rail.current = "onedrive"; needOneDrive().open("myfiles") }
                 else if (tick === 2) { console.warn("EMBED office file", !!f); if (f) backend.openFile(f.web_url, f.name, JSON.stringify(f)) }
                 else if (tick === 10) {
                     const v = officeView.item
                     console.warn("EMBED office", JSON.stringify({ rail: rail.current, app: window.officeFile ? window.officeFile.appName : "", events: v ? v.hostEvents : null, frame: v ? JSON.parse(v.hostStateForTest()).params : null }))
-                    cap(item); backend.setSetting("fileOpenIn", before); next()
+                    cap(item); settingsBackend.setSetting("fileOpenIn", before); next()
                 }
             } else if (item === "sto" || item === "ir") {
                 if (tick === 0) {
@@ -12784,8 +12784,8 @@ QtObject {
             else if (step === 109) { needCallWindow().privatePaneForTest.paneActionForTest("options"); needCallWindow().chatTab = "everyone"; step = 16; return }
             if (step >= 100) { step++; return }
             if (step === 0) {
-                controlsBefore = backend.setting("newMeetingControls")
-                backend.setSetting("newMeetingControls", "true"); needCallWindow().newControls = true
+                controlsBefore = settingsBackend.setting("newMeetingControls")
+                settingsBackend.setSetting("newMeetingControls", "true"); needCallWindow().newControls = true
                 calendarBackend.calendarAction("meetNow", JSON.stringify({ subject: "OST TEST 356 meet now " + round, start: true }))
             }
             else if (step === 3) log("prejoin", needPreJoin().visible, "meetNow", needPreJoin().meetNow, "url", needPreJoin().joinUrl !== "", "phone", JSON.stringify(needPreJoin().phoneState))
@@ -12810,7 +12810,7 @@ QtObject {
                 if (round === 1) { round = 2; step = -1 }
             }
             else if (step === 28) {
-                backend.setSetting("newMeetingControls", controlsBefore || "false")
+                settingsBackend.setSetting("newMeetingControls", controlsBefore || "false")
                 Qt.quit()
             }
             step++
@@ -12903,8 +12903,8 @@ QtObject {
             const box = (it, to) => { const p = it.mapToItem(to || null, 0, 0); return [r2(p.x), r2(p.y), r2(it.width), r2(it.height)] }
             const menuRows = m => m.items.map(i => i.separator ? "|" : i.zoom ? "Zoom(" + i.percent + ")" : i.label + (i.keys ? " " + i.keys : ""))
             if (step === 0) {
-                controlsBefore = backend.setting("newMeetingControls")
-                backend.setSetting("newMeetingControls", "true"); needCallWindow().newControls = true
+                controlsBefore = settingsBackend.setting("newMeetingControls")
+                settingsBackend.setSetting("newMeetingControls", "true"); needCallWindow().newControls = true
                 window.zoomReset()
                 calendarBackend.calendarAction("meetNow", JSON.stringify({ subject: "OST TEST 399 meeting window", start: true }))
             }
@@ -12967,7 +12967,7 @@ QtObject {
             else if (step === 18) { needCallWindow().closeMenusForTest(); backend.hangUp() }
             else if (step === 21) {
                 log("left", backend.callState)
-                backend.setSetting("newMeetingControls", controlsBefore || "false")
+                settingsBackend.setSetting("newMeetingControls", controlsBefore || "false")
                 Qt.quit()
             }
             step++
@@ -14761,7 +14761,7 @@ QtObject {
                     if (pages[i] === "devices") { console.warn("ST cameras", backend.videoDevices()); needSettings().openCameraListForTest() }
                 } else if (pages[i] === "devices") shot("st-devices-cameras")
                 else { needSettings().scrollForTest(); shot("st-" + pages[i] + "-2") }
-            } else if (step === 1 + pages.length * 3) { console.warn("ST settings", backend.settingsJson.slice(0, 1500)); needSettings().pageForTest("general", "oof") }
+            } else if (step === 1 + pages.length * 3) { console.warn("ST settings", settingsBackend.settingsJson.slice(0, 1500)); needSettings().pageForTest("general", "oof") }
             else if (step === 2 + pages.length * 3) shot("st-oof")
             else if (step === 3 + pages.length * 3) Qt.quit()
             step++
@@ -14798,7 +14798,7 @@ QtObject {
                 const j = step - (2 * n + 6), i = Math.floor(j / 2)
                 if (j % 2 === 0) needSettings().pageForTest(subs[i][0], subs[i][1])
                 else shot("ps-sub-" + subs[i][1])
-            } else if (step === 2 * n + 6 + 2 * subs.length) { console.warn("PS personal", JSON.stringify(JSON.parse(backend.settingsJson || "{}").personal || null).slice(0, 1500)); rail.current = "tfl-communities" }
+            } else if (step === 2 * n + 6 + 2 * subs.length) { console.warn("PS personal", JSON.stringify(JSON.parse(settingsBackend.settingsJson || "{}").personal || null).slice(0, 1500)); rail.current = "tfl-communities" }
             else if (step === 2 * n + 7 + 2 * subs.length) { if (tflCommunities.item) tflCommunities.item.openCreateForTest() }
             else if (step === 2 * n + 8 + 2 * subs.length) shot("ps-comm-create")
             step++
@@ -14813,7 +14813,7 @@ QtObject {
     // placeholder and "Ask Copilot about …", then the results with Copilot
     // asked (nothing is sent to anyone). Logs SETF lines; pictures sf-*.png.
     Timer {
-        running: Qt.application.arguments.indexOf("--setf-test") >= 0 && backend.signedIn && !!backend.teamsJson && backend.settingsJson.length > 0
+        running: Qt.application.arguments.indexOf("--setf-test") >= 0 && backend.signedIn && !!backend.teamsJson && settingsBackend.settingsJson.length > 0
         interval: 2500; repeat: true
         property int step: 0
         onTriggered: {
@@ -14823,8 +14823,8 @@ QtObject {
             // --setf-worklocation: turn Manage my work location on for the
             // run (Wi-Fi check-in logs WORKLOC lines) and off again at the end.
             const wl = Qt.application.arguments.indexOf("--setf-worklocation") >= 0
-            if (step === 0 && wl) backend.changeSetting("prop", "placesSettings", JSON.stringify({ autoUpdateLocationPreference: "Enabled", autoLocationFirstEngagement: "SETTING_TOGGLE" }))
-            if (step === 34 && wl) backend.changeSetting("prop", "placesSettings", JSON.stringify({ autoUpdateLocationPreference: "Disabled", autoLocationFirstEngagement: "SETTING_TOGGLE" }))
+            if (step === 0 && wl) settingsBackend.changeSetting("prop", "placesSettings", JSON.stringify({ autoUpdateLocationPreference: "Enabled", autoLocationFirstEngagement: "SETTING_TOGGLE" }))
+            if (step === 34 && wl) settingsBackend.changeSetting("prop", "placesSettings", JSON.stringify({ autoUpdateLocationPreference: "Disabled", autoLocationFirstEngagement: "SETTING_TOGGLE" }))
             if (step === 0) { console.warn("SETF copilot", backend.composeCopilotJson, "installed", window.copilotInstalled, "chatList", window.copilotInChatList, "workLocationAuto", window.workLocationAuto); rail.current = "settings"; needSettings().pageForTest("general") }
             else if (step === 1) { needSettings().scrollToForTest(250); }
             else if (step === 2) shot("general")
@@ -14846,7 +14846,7 @@ QtObject {
             else if (step === 18) { const i = titleBar.suggestionsForTest().findIndex(x => x.kind === "copilot"); if (i >= 0) titleBar.chooseForTest(i); else console.warn("SETF no Ask Copilot suggestion") }
             else if (step === 26) { console.warn("SETF search copilot", needSearch().copilotOpen, !!needSearch().copilotLaunch, needSearch().copilotSent); shot("search-copilot") }
             else if (step === 34) { console.warn("SETF search copilot later", needSearch().copilotSent); shot("search-copilot-2") }
-            else if (step === 35) { rail.current = "settings"; needSettings().pageForTest("calls"); console.warn("SETF callingPolicy", JSON.stringify((JSON.parse(backend.settingsJson).mt || {}).callingPolicy || null)) }
+            else if (step === 35) { rail.current = "settings"; needSettings().pageForTest("calls"); console.warn("SETF callingPolicy", JSON.stringify((JSON.parse(settingsBackend.settingsJson).mt || {}).callingPolicy || null)) }
             else if (step === 37) shot("calls")
             else if (step === 38) needSettings().scrollToForTest(500)
             else if (step === 39) shot("calls-2")
@@ -14865,7 +14865,7 @@ QtObject {
     // call (about 25 s, then hangs up); finally turns the feature off again
     // if it was off. SETIPA lines; pictures sp-*.png.
     Timer {
-        running: Qt.application.arguments.indexOf("--seti-pa") >= 0 && backend.signedIn && !!backend.teamsJson && backend.settingsJson.length > 0
+        running: Qt.application.arguments.indexOf("--seti-pa") >= 0 && backend.signedIn && !!backend.teamsJson && settingsBackend.settingsJson.length > 0
         interval: 2000; repeat: true
         property int step: 0
         property var before: null
@@ -14873,7 +14873,7 @@ QtObject {
         onTriggered: {
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "sp-" + n + ".png"))
-            const mt = () => JSON.parse(backend.settingsJson).mt || {}
+            const mt = () => JSON.parse(settingsBackend.settingsJson).mt || {}
             const pa = () => mt().attendant || {}
             const dec = v => { try { return v ? JSON.parse(decodeURIComponent(escape(Qt.atob(v)))) : {} } catch (e) { return { bad: String(v) } } }
             const log = tag => { const a = pa(); console.warn("SETIPA", tag, JSON.stringify({ on: a.isEnabled, lang: a.defaultLanguage, booking: a.enableBookingCalendar, custom: dec(a.calleeName), bookings: mt().bookings, policy: mt().attendantPolicy, call: backend.callState, peer: backend.callPeer, test: backend.callAttendantTest })) }
@@ -14882,16 +14882,16 @@ QtObject {
             // --seti-pa-lang=<code>: only sets the default language (and quits).
             const lang = (Qt.application.arguments.find(a => a.startsWith("--seti-pa-lang=")) || "").slice(15)
             if (lang) {
-                if (step === 0) backend.changeSetting("mt", "attendant", JSON.stringify({ defaultLanguage: lang }))
-                else if (step === 2) backend.loadSettings()
+                if (step === 0) settingsBackend.changeSetting("mt", "attendant", JSON.stringify({ defaultLanguage: lang }))
+                else if (step === 2) settingsBackend.loadSettings()
                 else if (step === 4) { log("language set (read back)"); Qt.quit() }
                 step++
                 return
             }
             switch (step) {
             case 0: rail.current = "settings"; sv.pageForTest("calls"); before = JSON.parse(JSON.stringify(pa())); wasOn = before.isEnabled === true; log("start"); break
-            case 1: if (!wasOn) backend.changeSetting("mt", "attendant", JSON.stringify({ isEnabled: true })); break
-            case 3: backend.loadSettings(); break
+            case 1: if (!wasOn) settingsBackend.changeSetting("mt", "attendant", JSON.stringify({ isEnabled: true })); break
+            case 3: settingsBackend.loadSettings(); break
             case 5: log("on (read back)"); sv.launchSection("personal_attendant_group_section_title"); break
             case 6: shot("attendant"); sv.scrollToForTest(600); break
             case 7: shot("attendant-2"); sv.launchSection("personal_attendant_custom_greeting_title"); break
@@ -14902,21 +14902,21 @@ QtObject {
             case 13: log("follow-ups loaded"); shot("followups"); break
             case 14: sv.paForTest("setGreeting:OST TEST 242 greeting"); break
             case 15: sv.paForTest("setInstructions:OST TEST 242: if a caller asks about invoices, transfer the call to @OST Test 2."); break
-            case 16: backend.changeSetting("mt", "attendant", JSON.stringify({ defaultLanguage: "en-GB" })); backend.changeSetting("mt", "bookings", JSON.stringify({ defaultDuration: "PT45M" })); break
-            case 18: backend.loadSettings(); break
-            case 20: backend.changeSetting("mt", "bookings", JSON.stringify({ op: "load" })); break
+            case 16: settingsBackend.changeSetting("mt", "attendant", JSON.stringify({ defaultLanguage: "en-GB" })); settingsBackend.changeSetting("mt", "bookings", JSON.stringify({ defaultDuration: "PT45M" })); break
+            case 18: settingsBackend.loadSettings(); break
+            case 20: settingsBackend.changeSetting("mt", "bookings", JSON.stringify({ op: "load" })); break
             case 22: log("changed (read back)"); sv.launchSection("personal_attendant_custom_instructions_title"); break
-            case 23: shot("instructions-saved"); backend.changeSetting("mt", "attendant", JSON.stringify({ calleeName: before.calleeName || "", defaultLanguage: before.defaultLanguage || "en-US" })); backend.changeSetting("mt", "bookings", JSON.stringify({ defaultDuration: "PT30M" })); break
-            case 25: backend.loadSettings(); break
-            case 27: backend.changeSetting("mt", "bookings", JSON.stringify({ op: "load" })); break
+            case 23: shot("instructions-saved"); settingsBackend.changeSetting("mt", "attendant", JSON.stringify({ calleeName: before.calleeName || "", defaultLanguage: before.defaultLanguage || "en-US" })); settingsBackend.changeSetting("mt", "bookings", JSON.stringify({ defaultDuration: "PT30M" })); break
+            case 25: settingsBackend.loadSettings(); break
+            case 27: settingsBackend.changeSetting("mt", "bookings", JSON.stringify({ op: "load" })); break
             case 29: log("put back (read back)"); if (!call) step = 44; break
             case 30: sv.launchSection("personal_attendant_custom_greeting_title"); backend.callPersonalAttendant(); break
             case 34: log("test call 8 s"); break
             case 37: log("test call 14 s"); console.warn("SETIPA roster", backend.callRosterJson ? backend.callRosterJson.slice(0, 600) : ""); break
             case 42: log("test call 24 s"); backend.hangUp(); break
             case 44: log("after hang-up"); break
-            case 45: if (!wasOn) backend.changeSetting("mt", "attendant", JSON.stringify({ isEnabled: false })); break
-            case 47: backend.loadSettings(); break
+            case 45: if (!wasOn) settingsBackend.changeSetting("mt", "attendant", JSON.stringify({ isEnabled: false })); break
+            case 47: settingsBackend.loadSettings(); break
             case 49: log("end (read back)"); Qt.quit(); break
             }
             step++
@@ -15014,7 +15014,7 @@ QtObject {
     // with custom hours (saved, read back, a second Monday slot), and puts
     // the hours and the feature back. SETJPA lines; pictures sj-*.png.
     Timer {
-        running: Qt.application.arguments.indexOf("--setj-pa") >= 0 && backend.signedIn && !!backend.teamsJson && backend.settingsJson.length > 0
+        running: Qt.application.arguments.indexOf("--setj-pa") >= 0 && backend.signedIn && !!backend.teamsJson && settingsBackend.settingsJson.length > 0
         interval: 2000; repeat: true
         property int step: 0
         property bool wasOn: false
@@ -15022,7 +15022,7 @@ QtObject {
         onTriggered: {
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "sj-" + n + ".png"))
-            const mt = () => JSON.parse(backend.settingsJson).mt || {}
+            const mt = () => JSON.parse(settingsBackend.settingsJson).mt || {}
             const pa = () => mt().attendant || {}
             const b = () => mt().bookings || {}
             const log = (tag, extra) => console.warn("SETJPA", tag, JSON.stringify(Object.assign({ on: pa().isEnabled, custom: b().hasCustomServiceWindows, windows: ((b().bookingServiceWindows || [])[0] || {}).bookableHours }, extra || {})))
@@ -15031,22 +15031,22 @@ QtObject {
             const week = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
             switch (step) {
             case 0: rail.current = "settings"; sv.pageForTest("calls"); wasOn = pa().isEnabled === true; log("start"); break
-            case 1: if (!wasOn) backend.changeSetting("mt", "attendant", JSON.stringify({ isEnabled: true })); break
-            case 3: backend.loadSettings(); break
+            case 1: if (!wasOn) settingsBackend.changeSetting("mt", "attendant", JSON.stringify({ isEnabled: true })); break
+            case 3: settingsBackend.loadSettings(); break
             case 5: log("on (read back)"); sv.launchSection("personal_attendant_custom_instructions_title"); break
             case 6: sv.paForTest("showInstructions:Transfer to @OST Test 2 or @OST Test 3 when a caller asks about invoices."); break
             case 7: log("pills", ci()); shot("pills"); sv.paForTest("typeMention"); break
             case 8: log("mention menu", ci()); shot("mention-menu"); sv.paForTest("pickContact"); break
             case 9: log("contact picked", ci()); shot("pills-typed"); sv.launchSection("personal_attendant_booking_manage_hours"); break
-            case 11: backend.changeSetting("mt", "bookings", JSON.stringify({ op: "load" })); break
-            case 13: hoursBefore = JSON.parse(JSON.stringify(b())); log("follow-ups"); backend.changeSetting("mt", "bookings", JSON.stringify({ hasCustomServiceWindows: true, bookingServiceWindows: [{ bookableHours: week.map((d, i) => ({ day: d, timeSlots: i === 0 ? [{ start: 540, end: 1020 }, { start: 1080, end: 1140 }] : i < 5 ? [{ start: 540, end: 1020 }] : [] })) }] })); break
-            case 15: backend.changeSetting("mt", "bookings", JSON.stringify({ op: "load" })); break
+            case 11: settingsBackend.changeSetting("mt", "bookings", JSON.stringify({ op: "load" })); break
+            case 13: hoursBefore = JSON.parse(JSON.stringify(b())); log("follow-ups"); settingsBackend.changeSetting("mt", "bookings", JSON.stringify({ hasCustomServiceWindows: true, bookingServiceWindows: [{ bookableHours: week.map((d, i) => ({ day: d, timeSlots: i === 0 ? [{ start: 540, end: 1020 }, { start: 1080, end: 1140 }] : i < 5 ? [{ start: 540, end: 1020 }] : [] })) }] })); break
+            case 15: settingsBackend.changeSetting("mt", "bookings", JSON.stringify({ op: "load" })); break
             case 17: log("custom hours (read back)"); sv.scrollToForTest(560); break
             case 18: shot("custom-hours"); sv.scrollToForTest(980); break
-            case 19: shot("custom-hours-2"); backend.changeSetting("mt", "bookings", JSON.stringify({ hasCustomServiceWindows: false, bookingServiceWindows: [] })); break
-            case 21: backend.changeSetting("mt", "bookings", JSON.stringify({ op: "load" })); break
-            case 23: log("work hours again (read back)"); if (!wasOn) backend.changeSetting("mt", "attendant", JSON.stringify({ isEnabled: false })); break
-            case 25: backend.loadSettings(); break
+            case 19: shot("custom-hours-2"); settingsBackend.changeSetting("mt", "bookings", JSON.stringify({ hasCustomServiceWindows: false, bookingServiceWindows: [] })); break
+            case 21: settingsBackend.changeSetting("mt", "bookings", JSON.stringify({ op: "load" })); break
+            case 23: log("work hours again (read back)"); if (!wasOn) settingsBackend.changeSetting("mt", "attendant", JSON.stringify({ isEnabled: false })); break
+            case 25: settingsBackend.loadSettings(); break
             case 27: log("end (read back)"); Qt.quit(); break
             }
             step++
@@ -15063,7 +15063,7 @@ QtObject {
     // office and a teams.microsoft.com/l/settings link. SETI lines;
     // pictures si-*.png.
     Timer {
-        running: Qt.application.arguments.indexOf("--seti-test") >= 0 && backend.signedIn && !!backend.teamsJson && backend.settingsJson.length > 0
+        running: Qt.application.arguments.indexOf("--seti-test") >= 0 && backend.signedIn && !!backend.teamsJson && settingsBackend.settingsJson.length > 0
         interval: 1500; repeat: true
         property int step: 0
         onTriggered: {
@@ -15188,7 +15188,7 @@ QtObject {
     // Small window then Large window, a ringtone, the unanswered delay, and
     // the first app row Off then as it was. SETH lines; pictures sh-*.png.
     Timer {
-        running: Qt.application.arguments.indexOf("--seth-test") >= 0 && backend.signedIn && !!backend.teamsJson && backend.settingsJson.length > 0
+        running: Qt.application.arguments.indexOf("--seth-test") >= 0 && backend.signedIn && !!backend.teamsJson && settingsBackend.settingsJson.length > 0
         interval: 2500; repeat: true
         property int step: 0
         property var firstApp: null
@@ -15197,7 +15197,7 @@ QtObject {
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "sh-" + n + ".png"))
             const saves = Qt.application.arguments.indexOf("--seth-saves") >= 0
-            const s = () => JSON.parse(backend.settingsJson)
+            const s = () => JSON.parse(settingsBackend.settingsJson)
             // --seth-member=<mri>: who is added and removed (default OST Test 2).
             const two = (Qt.application.arguments.find(a => a.startsWith("--seth-member=")) || "--seth-member=8:orgid:9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5").slice(14)
             const log = tag => { const v = s(), mt = v.mt || {}, r = (mt.voice || {}).callRedirectionSettings || {}
@@ -15234,32 +15234,32 @@ QtObject {
             else if (step === 15) { needSettings().scrollToForTest(5000); }
             else if (step === 16) shot("apps")
             else if (step === 17) needSettings().pageForTest("about")
-            else if (step === 18) { console.warn("SETH about", backend.updateJson); shot("about") }
+            else if (step === 18) { console.warn("SETH about", settingsBackend.updateJson); shot("about") }
             else if (step === 19 && !saves) Qt.quit()
-            else if (step === 20) { needSettings().pageForTest("calls", "callGroup"); backend.changeSetting("mt", "callGroup", JSON.stringify({ op: "add", member: two })) }
-            else if (step === 22) { backend.loadSettings() }
+            else if (step === 20) { needSettings().pageForTest("calls", "callGroup"); settingsBackend.changeSetting("mt", "callGroup", JSON.stringify({ op: "add", member: two })) }
+            else if (step === 22) { settingsBackend.loadSettings() }
             else if (step === 24) { log("group added (read back)"); shot("callgroup-added") }
-            else if (step === 25) { backend.changeSetting("mt", "callGroup", JSON.stringify({ op: "remove", member: two })) }
-            else if (step === 27) backend.loadSettings()
+            else if (step === 25) { settingsBackend.changeSetting("mt", "callGroup", JSON.stringify({ op: "remove", member: two })) }
+            else if (step === 27) settingsBackend.loadSettings()
             else if (step === 29) log("group removed (read back)")
-            else if (step === 30) { needSettings().pageForTest("calls", "delegates"); backend.changeSetting("mt", "delegate", JSON.stringify({ op: "add", mri: two })) }
-            else if (step === 32) backend.changeSetting("mt", "delegate", JSON.stringify({ op: "action", mri: two, action: "joinActiveCalls", on: true }))
-            else if (step === 34) backend.loadSettings()
+            else if (step === 30) { needSettings().pageForTest("calls", "delegates"); settingsBackend.changeSetting("mt", "delegate", JSON.stringify({ op: "add", mri: two })) }
+            else if (step === 32) settingsBackend.changeSetting("mt", "delegate", JSON.stringify({ op: "action", mri: two, action: "joinActiveCalls", on: true }))
+            else if (step === 34) settingsBackend.loadSettings()
             else if (step === 36) { log("delegate added (read back)"); shot("delegate-added") }
-            else if (step === 37) backend.changeSetting("mt", "delegate", JSON.stringify({ op: "remove", mri: two }))
-            else if (step === 39) backend.loadSettings()
+            else if (step === 37) settingsBackend.changeSetting("mt", "delegate", JSON.stringify({ op: "remove", mri: two }))
+            else if (step === 39) settingsBackend.loadSettings()
             else if (step === 41) log("delegate removed (read back)")
-            else if (step === 42) { needSettings().pageForTest("calls"); backend.changeSetting("prop", "callViewMode", JSON.stringify("minimized")); backend.changeSetting("mt", "ringtone", JSON.stringify("Beep")); backend.changeSetting("mt", "forwarding", JSON.stringify({ op: "unansweredDelay", seconds: 30 })) }
-            else if (step === 44) backend.loadSettings()
+            else if (step === 42) { needSettings().pageForTest("calls"); settingsBackend.changeSetting("prop", "callViewMode", JSON.stringify("minimized")); settingsBackend.changeSetting("mt", "ringtone", JSON.stringify("Beep")); settingsBackend.changeSetting("mt", "forwarding", JSON.stringify({ op: "unansweredDelay", seconds: 30 })) }
+            else if (step === 44) settingsBackend.loadSettings()
             else if (step === 46) { log("changed (read back)"); needSettings().scrollToForTest(700) }
             else if (step === 47) shot("calls-changed")
-            else if (step === 48) { backend.changeSetting("prop", "callViewMode", JSON.stringify("immersive")); backend.changeSetting("mt", "ringtone", JSON.stringify("Ring")); backend.changeSetting("mt", "forwarding", JSON.stringify({ op: "unansweredDelay", seconds: 20 })) }
-            else if (step === 50) backend.loadSettings()
+            else if (step === 48) { settingsBackend.changeSetting("prop", "callViewMode", JSON.stringify("immersive")); settingsBackend.changeSetting("mt", "ringtone", JSON.stringify("Ring")); settingsBackend.changeSetting("mt", "forwarding", JSON.stringify({ op: "unansweredDelay", seconds: 20 })) }
+            else if (step === 50) settingsBackend.loadSettings()
             else if (step === 52) log("put back (read back)")
             else if (step === 53 && firstApp) { firstLevel = needSettings().appLevelForTest(firstApp.id, firstApp.rows[0].subTypes, firstApp.toastDefault); console.warn("SETH app level before", firstApp.name, firstLevel); needSettings().setAppLevelForTest(firstApp.id, firstApp.rows[0].subTypes, 2) }
-            else if (step === 55) backend.loadSettings()
+            else if (step === 55) settingsBackend.loadSettings()
             else if (step === 57) { log("app row off (read back)"); if (firstApp) needSettings().setAppLevelForTest(firstApp.id, firstApp.rows[0].subTypes, firstLevel) }
-            else if (step === 59) backend.loadSettings()
+            else if (step === 59) settingsBackend.loadSettings()
             else if (step === 61) { log("app row put back (read back)"); Qt.quit() }
             step++
         }
@@ -15303,7 +15303,7 @@ QtObject {
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + n + ".png"))
             const log = n => console.warn("WLB", n, "mode", window.workLocationMode, "policy", backend.workLocationPolicyJson, "banner", JSON.stringify(window.wlBanner), "bannerHeight", appBanner.height,
-                                          "placesSettings", JSON.stringify(window.syncedProps.placesSettings), "deviceHome", backend.setting("placesDeviceHomeBannerState"),
+                                          "placesSettings", JSON.stringify(window.syncedProps.placesSettings), "deviceHome", settingsBackend.setting("placesDeviceHomeBannerState"),
                                           "toast", toast.toastData ? toast.toastData.text : "", "settings", rail.current === "settings" ? needSettings().page + "/" + needSettings().subPage : "")
             const show = (Qt.application.arguments.find(a => a.startsWith("--wl-banner-show=")) || "").slice(17)
             if (show) {
@@ -15389,14 +15389,14 @@ QtObject {
                 if (step === 1) { rail.current = "settings"; needSettings().pageForTest("general", "oof") }
                 else if (step === 3) { console.warn("OOF before", JSON.stringify(o.setting)); o.on = mode === "oof-on"; o.typeForTest(mode === "oof-on" ? "OST test 83 out of office" : ""); o.period = mode === "oof-on"; console.warn("OOF canSave", o.canSave); shot(mode) }
                 else if (step === 4) { if (o.canSave) o.save(o.value()) }
-                else if (step === 7) backend.loadSettings()
-                else if (step === 9) { console.warn("OOF after", JSON.stringify(JSON.parse(backend.settingsJson).mt.oof), backend.settingsError); Qt.quit() }
+                else if (step === 7) settingsBackend.loadSettings()
+                else if (step === 9) { console.warn("OOF after", JSON.stringify(JSON.parse(settingsBackend.settingsJson).mt.oof), settingsBackend.settingsError); Qt.quit() }
                 step++; return
             }
             // =list-prefs: previews and time stamps on (cl-previews), filters
             // off (cl-nofilters), then all three back as they were.
             if (mode === "list-prefs") {
-                const set = (k, v) => backend.changeSetting("prop", "simpleCollabUserSettings", JSON.stringify({ [k]: v }))
+                const set = (k, v) => settingsBackend.changeSetting("prop", "simpleCollabUserSettings", JSON.stringify({ [k]: v }))
                 if (step === 1) { rail.current = "chat"; set("hasUserEnabledMessagePreviews", true) }
                 else if (step === 3) set("hasUserEnabledShowTimeStamps", true)
                 else if (step === 5) shot("cl-previews")
@@ -15405,8 +15405,8 @@ QtObject {
                 else if (step === 9) set("hasUserDisabledShowingFilterAtTop", false)
                 else if (step === 11) set("hasUserEnabledShowTimeStamps", false)
                 else if (step === 13) set("hasUserEnabledMessagePreviews", false)
-                else if (step === 15) backend.loadSettings()
-                else if (step === 17) { console.warn("CL after", JSON.stringify(chatList.collab), backend.settingsError); shot("cl-back"); }
+                else if (step === 15) settingsBackend.loadSettings()
+                else if (step === 17) { console.warn("CL after", JSON.stringify(chatList.collab), settingsBackend.settingsError); shot("cl-back"); }
                 else if (step === 18) Qt.quit()
                 step++; return
             }
@@ -15429,10 +15429,10 @@ QtObject {
             // =compact: Message density Compact (cp-compact), then Comfy again.
             if (mode === "compact") {
                 const c = chatList.chats.find(c => (c.peerMri || "").indexOf("5050c9d6") >= 0)
-                if (step === 1) { if (!c) { step = 0; return } rail.current = "chat"; backend.selectChat(c.id, c.name); backend.changeSetting("prop", "messageDensity", JSON.stringify("COMPACT")) }
+                if (step === 1) { if (!c) { step = 0; return } rail.current = "chat"; backend.selectChat(c.id, c.name); settingsBackend.changeSetting("prop", "messageDensity", JSON.stringify("COMPACT")) }
                 else if (step === 5) shot("cp-compact")
-                else if (step === 6) backend.changeSetting("prop", "messageDensity", JSON.stringify("COMFY"))
-                else if (step === 8) { console.warn("CP", JSON.parse(backend.settingsJson).props.messageDensity); Qt.quit() }
+                else if (step === 6) settingsBackend.changeSetting("prop", "messageDensity", JSON.stringify("COMFY"))
+                else if (step === 8) { console.warn("CP", JSON.parse(settingsBackend.settingsJson).props.messageDensity); Qt.quit() }
                 step++; return
             }
             // =threads: open "OST threads test" (th-channel), its first thread

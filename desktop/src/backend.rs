@@ -373,13 +373,9 @@ pub mod qobject {
         /// Find in channel's From filter matches: {keyword, people: [{mri,
         /// name, mail}]}.
         #[qproperty(QString, find_people_json)]
-        /// Settings' synced values: {props, mt, loaded}.
-        #[qproperty(QString, settings_json)]
         /// The engagement-surface actions you've done (Teams' first-run
         /// tips): ["ThreadedChannelInteraction", …].
         #[qproperty(QString, esp_actions_json)]
-        /// The last setting that failed to save, or "".
-        #[qproperty(QString, settings_error)]
         /// Where you work today ("Office", "Remote", or "").
         #[qproperty(QString, my_work_location)]
         /// Its building and how it was set: {"building": name or "",
@@ -737,9 +733,6 @@ pub mod qobject {
         #[qproperty(QString, recognition_json)]
         /// An incoming call is ringing here (the ringer plays).
         #[qproperty(bool, ringer_on)]
-        /// Your messaging policy turns link previews off (Teams'
-        /// allowUrlPreviews false).
-        #[qproperty(bool, url_previews_blocked)]
         /// Your work-location detection policy (Teams maps
         /// teamsWorkLocationDetectionPolicy onto places settings):
         /// {detection: bool, userDefault: "Enabled"|"Disabled"|""}.
@@ -753,9 +746,6 @@ pub mod qobject {
         #[qproperty(QString, premium_json)]
         /// Settings and more ▸ Downloads: [{path, name, at, exists}].
         #[qproperty(QString, downloads_json)]
-        /// About OST's update line: {state: checking|latest|available|error,
-        /// checkedAt (ms), latest, url}.
-        #[qproperty(QString, update_json)]
         #[qproperty(QString, typing_text)]
         /// The typer whose avatar the typing indicator shows (the latest).
         #[qproperty(QString, typing_avatar)]
@@ -777,11 +767,6 @@ pub mod qobject {
         #[qproperty(QString, activity_json)]
         /// Unread Activity items, for the rail badge.
         #[qproperty(i32, activity_unread)]
-        /// Settings > Appearance > Theme: "system", "light" or "dark".
-        #[qproperty(QString, theme_mode)]
-        /// Settings > Chats and channels > Read receipts (Teams' own
-        /// per-user setting).
-        #[qproperty(bool, read_receipts)]
         /// Calls history as JSON (newest first).
         #[qproperty(QString, calls_json)]
         /// People search results for the new-chat picker, as JSON.
@@ -1393,21 +1378,6 @@ pub mod qobject {
         fn editor_add_word(self: Pin<&mut Backend>, word: &QString);
         #[qinvokable]
         fn editor_ignore_word(self: Pin<&mut Backend>, word: &QString);
-        /// Settings ▸ General ▸ Editor spellcheck: {loaded, languages,
-        /// dictionary, supported: [{code, native, english}], max}; reading
-        /// them (editor_settings_changed follows).
-        #[qinvokable]
-        fn editor_settings_json(self: Pin<&mut Backend>) -> QString;
-        #[qinvokable]
-        fn editor_read_settings(self: Pin<&mut Backend>);
-        /// Editor's options for a language (JSON [{id, name, priority,
-        /// critiques: [{id, name, binary, default, priority}]}]); empty until
-        /// they load (editor_settings_changed follows).
-        #[qinvokable]
-        fn editor_categories_json(self: Pin<&mut Backend>, language: &QString) -> QString;
-        /// Manage spellcheck languages: the new list (JSON, preferred first).
-        #[qinvokable]
-        fn editor_set_languages(self: Pin<&mut Backend>, languages_json: &QString);
         /// Write with Copilot: ask Copilot to rewrite a draft ({user_text,
         /// tone, length, thread_id, context_type}); compose_copilot_update
         /// follows with `request`.
@@ -1429,12 +1399,6 @@ pub mod qobject {
         /// shows it ("11/27/2026" in en-US; Settings ▸ About).
         #[qinvokable]
         fn numeric_date(self: &Backend, ms: f64) -> QString;
-        /// Settings ▸ Find in Settings: what `query` finds, as JSON
-        /// [{id, category, section, focus, label, accessible, title,
-        /// sectionTitle}] in Teams' order; `context` is the page's
-        /// settings_search::Context as JSON.
-        #[qinvokable]
-        fn settings_search(self: &Backend, query: &QString, context: &QString) -> QString;
         /// The Fluent icons Teams mirrors in right-to-left languages (its
         /// icon library's flipInRtl), as a JSON list of name stems
         /// ("arrow-reply").
@@ -1450,13 +1414,6 @@ pub mod qobject {
         /// written out to the cache, as a local file URL to open.
         #[qinvokable]
         fn third_party_notices_url(self: &Backend) -> QString;
-        /// Whether this desktop has the system settings page Teams' "Manage
-        /// Windows settings" links open ("timezone" or "region").
-        #[qinvokable]
-        fn has_os_settings(self: &Backend, kind: &QString) -> bool;
-        /// Open that page (the desktop's date and time, or region settings).
-        #[qinvokable]
-        fn open_os_settings(self: &Backend, kind: &QString);
         /// A Teams ECS setting as JSON ("" when ECS doesn't set it).
         #[qinvokable]
         fn ecs_setting(self: &Backend, area: &QString, key: &QString) -> QString;
@@ -1478,16 +1435,6 @@ pub mod qobject {
             date_format: &QString,
             time_format: &QString,
         );
-        /// Settings ▸ General ▸ Translation: your settings as JSON
-        /// {target, mode, known} (Teams' defaults until you change them).
-        #[qinvokable]
-        fn translation_settings_json(self: Pin<&mut Backend>) -> QString;
-        /// Teams' translation languages as JSON [{code, name, native,
-        /// english}] (native and English names of the language's usual
-        /// locale, for "Translate messages into this language"); empty
-        /// until they load (translation_languages_ready).
-        #[qinvokable]
-        fn translation_languages_json(self: Pin<&mut Backend>) -> QString;
         /// Retry a failed message, by its clientmessageid.
         #[qinvokable]
         fn retry_failed_message(self: Pin<&mut Backend>, client_message_id: &QString);
@@ -2684,16 +2631,10 @@ pub mod qobject {
         /// The Avatars app's definition loaded (avatars_app).
         #[qsignal]
         fn avatars_app_ready(self: Pin<&mut Backend>);
-        /// Teams' translation languages arrived.
-        #[qsignal]
-        fn translation_languages_ready(self: Pin<&mut Backend>);
         /// Teams' Editor: a compose box's critiques (JSON [{id, start,
         /// length, category, word, suggestions}]).
         #[qsignal]
         fn editor_critiques(self: Pin<&mut Backend>, doc: QString, critiques_json: QString);
-        /// Your proofing settings arrived or changed.
-        #[qsignal]
-        fn editor_settings_changed(self: Pin<&mut Backend>);
         /// A Write with Copilot answer: the HTML so far (or whole, once
         /// `done`), its text, or an error.
         #[qsignal]
@@ -3047,21 +2988,10 @@ pub mod qobject {
         #[qinvokable]
         fn mark_activity_item_read(self: Pin<&mut Backend>, id: &QString);
 
-        /// A saved app setting ("" when unset).
-        #[qinvokable]
-        fn setting(self: Pin<&mut Backend>, name: &QString) -> QString;
-        /// What the organization's policy manages (teams_cli::policy
-        /// ui_json): {managed, locked: {setting: value}, account: [...],
-        /// updateCheck, betterTogether, teamsRooms, copilot, ...}.
-        #[qinvokable]
-        fn managed_policy_json(self: &Backend) -> QString;
         /// Your tenant's id (web apps Teams embeds are told it).
         #[qinvokable]
         fn tenant_id(self: &Backend) -> QString;
 
-        /// Save an app setting.
-        #[qinvokable]
-        fn set_setting(self: Pin<&mut Backend>, name: &QString, value: &QString);
         /// Tell the service you've done an engagement action (Teams'
         /// tracked actions), unless it knows already.
         #[qinvokable]
@@ -3965,9 +3895,6 @@ pub mod qobject {
         /// into profile_card_json.
         #[qinvokable]
         fn load_profile_card(self: Pin<&mut Backend>, who: &QString);
-        /// Settings ▸ Notifications ▸ Test notification: Teams' sample.
-        #[qinvokable]
-        fn test_notification(self: Pin<&mut Backend>);
         /// A notification went out: flash the taskbar (if that's on).
         #[qsignal]
         fn flash_requested(self: Pin<&mut Backend>);
@@ -4035,9 +3962,6 @@ pub mod qobject {
         /// Recognition's face "Opt out": remove the face profile.
         #[qinvokable]
         fn recognition_remove_face(self: Pin<&mut Backend>);
-        /// Check OST's release channel for a newer version (update_json).
-        #[qinvokable]
-        fn check_for_updates(self: Pin<&mut Backend>);
         /// A link's preview from Teams' URL preview service, for compose:
         /// url_preview_fetched(url, json) ("" when there is none).
         #[qinvokable]
@@ -4051,9 +3975,6 @@ pub mod qobject {
         /// Remove the preview from your sent message (Teams' X).
         #[qinvokable]
         fn remove_url_preview(self: Pin<&mut Backend>, message_json: &QString);
-        /// Read whether your messaging policy allows link previews.
-        #[qinvokable]
-        fn load_url_preview_policy(self: Pin<&mut Backend>);
         /// A link's preview for compose as Teams makes it: the card of the
         /// app that unfurls the link (app_link_card_fetched), else Teams'
         /// URL preview (url_preview_fetched). `chat_id` is the
@@ -4174,36 +4095,6 @@ pub mod qobject {
         /// file is found by its address).
         #[qinvokable]
         fn open_file(self: Pin<&mut Backend>, url: &QString, name: &QString, item_json: &QString);
-        /// Load Settings' synced values (into settings_json): {props: your
-        /// user properties, JSON ones parsed; mt: the middle tier's
-        /// settings}.
-        #[qinvokable]
-        fn load_settings(self: Pin<&mut Backend>);
-        /// Change a synced setting: kind "prop" (a user property; value is
-        /// a JSON patch for object properties or a JSON string) or "mt" (a
-        /// middle-tier setting; value "true"/"false"). The outcome goes to
-        /// settings_json (and settings_error on failure).
-        #[qinvokable]
-        fn change_setting(
-            self: Pin<&mut Backend>,
-            kind: &QString,
-            name: &QString,
-            value_json: &QString,
-        );
-        /// A change_setting save finished: its name and the value it was
-        /// given (as passed), so a caller can tell its own save apart.
-        #[qsignal]
-        fn setting_saved(self: Pin<&mut Backend>, name: QString, value_json: QString);
-        /// A change_setting save failed (it also sets settings_error).
-        #[qsignal]
-        fn setting_failed(self: Pin<&mut Backend>, name: QString, value_json: QString);
-        /// Load the read receipts setting from Teams (into read_receipts).
-        #[qinvokable]
-        fn load_read_receipts(self: Pin<&mut Backend>);
-
-        /// Turn read receipts on or off in Teams.
-        #[qinvokable]
-        fn change_read_receipts(self: Pin<&mut Backend>, on: bool);
 
         /// Send files (newline-separated paths or file:// URLs) to the open
         /// chat, with optional text, the way Teams does.
@@ -4239,6 +4130,11 @@ pub mod qobject {
 mod calendar;
 #[path = "backend_calendar_logic.rs"]
 mod calendar_logic;
+#[path = "backend_settings.rs"]
+mod settings;
+#[path = "backend_settings_logic.rs"]
+mod settings_logic;
+use settings::SETTINGS_BACKEND;
 #[path = "backend_domain.rs"]
 pub(crate) mod domain;
 use calendar::CALENDAR;
@@ -4439,7 +4335,6 @@ pub struct BackendRust {
     status_note_result: QString,
     my_note_json: QString,
     my_status_ends: QString,
-    settings_json: QString,
     profile_card_json: QString,
     scheduled_json: QString,
     window_scheduled_json: QString,
@@ -4453,7 +4348,6 @@ pub struct BackendRust {
     /// The next message from the compose goes at this time (Schedule
     /// message), epoch ms.
     next_schedule_ms: Option<i64>,
-    settings_error: QString,
     my_work_location: QString,
     my_work_location_detail: QString,
     compose_copilot_json: QString,
@@ -4702,7 +4596,6 @@ pub struct BackendRust {
     quick_reactions_json: QString,
     recognition_json: QString,
     ringer_on: bool,
-    url_previews_blocked: bool,
     work_location_policy_json: QString,
     buildings_json: QString,
     premium_json: QString,
@@ -4710,7 +4603,6 @@ pub struct BackendRust {
     /// title bar's pill shows (premium_pill_shown).
     premium_pending_marks: Option<(String, api::premium::EntryMarks)>,
     downloads_json: QString,
-    update_json: QString,
     typing_avatar: QString,
     typing_avatar_id: QString,
     window_active: bool,
@@ -4719,8 +4611,6 @@ pub struct BackendRust {
     quick_views_version: i32,
     activity_json: QString,
     activity_unread: i32,
-    theme_mode: QString,
-    read_receipts: bool,
     calls_json: QString,
     people_json: QString,
     note_people_json: QString,
@@ -11142,7 +11032,7 @@ fn editor() -> &'static api::editor::Editor {
                     }
                     *proofing_settings().lock().unwrap() = Some(s);
                     apply_editor_overrides();
-                    let _ = qt.queue(|mut this| this.as_mut().editor_settings_changed());
+                    SETTINGS_BACKEND.queue(|s| s.editor_settings_changed());
                 }
             }
         })
@@ -11476,9 +11366,7 @@ fn load_editor_categories(lang: &str) {
             Ok(c) => {
                 editor_categories().lock().unwrap().insert(lang, c);
                 apply_editor_overrides();
-                if let Some(qt) = QT_THREAD.get() {
-                    let _ = qt.queue(|mut this| this.as_mut().editor_settings_changed());
-                }
+                SETTINGS_BACKEND.queue(|s| s.editor_settings_changed());
             }
             Err(e) => {
                 tracing::warn!("Editor options for {lang}: {}", short_error(&e));
@@ -12326,7 +12214,7 @@ fn load_translation_languages() {
                 translation_languages().lock().unwrap().0 = list;
                 if let Some(qt) = QT_THREAD.get() {
                     let _ = qt.queue(|mut this| {
-                        this.as_mut().translation_languages_ready();
+                        SETTINGS_BACKEND.with(|s| s.translation_languages_ready());
                         this.as_mut().refresh_lies();
                     });
                 }

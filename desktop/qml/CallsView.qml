@@ -43,9 +43,9 @@ Item {
 
     // Teams' calling settings (SettingsView's synced settings), loaded when
     // the app first shows.
-    readonly property var synced: backend.settingsJson ? JSON.parse(backend.settingsJson) : ({ props: {}, mt: {} })
+    readonly property var synced: settingsBackend.settingsJson ? JSON.parse(settingsBackend.settingsJson) : ({ props: {}, mt: {} })
     readonly property var mt: synced.mt || {}
-    onVisibleChanged: if (visible) { if (!synced.loaded) backend.loadSettings(); loadBlocked() }
+    onVisibleChanged: if (visible) { if (!synced.loaded) settingsBackend.loadSettings(); loadBlocked() }
     Component.onCompleted: if (visible) loadBlocked()
     // Intelligent call delegation (Teams' isUserPAEligible: ECS
     // enablePersonalAttendant, a Copilot licence unless ECS
@@ -110,8 +110,8 @@ Item {
     property bool historyOpen: true
     property bool speedDialShown: true
     // Speed dial: people you call often (kept on this device).
-    property var speedDial: { try { return JSON.parse(backend.setting("speedDial") || "[]") } catch (e) { return [] } }
-    function saveSpeedDial(list) { speedDial = list; backend.setSetting("speedDial", JSON.stringify(list)) }
+    property var speedDial: { try { return JSON.parse(settingsBackend.setting("speedDial") || "[]") } catch (e) { return [] } }
+    function saveSpeedDial(list) { speedDial = list; settingsBackend.setSetting("speedDial", JSON.stringify(list)) }
     property bool addingSpeedDial: false
     /// The call whose Details are open (its message id), "" for none.
     property string selectedId: ""

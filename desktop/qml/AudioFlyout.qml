@@ -48,27 +48,27 @@ Popup {
     property bool spatialOn: false
     onOpened: {
         spatialCapable = backend.spatialAudioCapable()
-        spatialOn = backend.setting("spatialAudio") === "true"
-        musicMode = backend.setting("musicMode") === "on"
-        musicInFlyout = backend.setting("musicModeInFlyout") === "on"
-        noiseSuppression = backend.setting("noiseSuppression") !== "off"
+        spatialOn = settingsBackend.setting("spatialAudio") === "true"
+        musicMode = settingsBackend.setting("musicMode") === "on"
+        musicInFlyout = settingsBackend.setting("musicModeInFlyout") === "on"
+        noiseSuppression = settingsBackend.setting("noiseSuppression") !== "off"
         devices = JSON.parse(backend.audioDevices())
         // A saved device that isn't connected: the default is in use.
-        mic = (devices.inputs || []).indexOf(backend.setting("micDevice")) >= 0 ? backend.setting("micDevice") : ""
-        speaker = (devices.outputs || []).indexOf(backend.setting("speakerDevice")) >= 0 ? backend.setting("speakerDevice") : ""
+        mic = (devices.inputs || []).indexOf(settingsBackend.setting("micDevice")) >= 0 ? settingsBackend.setting("micDevice") : ""
+        speaker = (devices.outputs || []).indexOf(settingsBackend.setting("speakerDevice")) >= 0 ? settingsBackend.setting("speakerDevice") : ""
         volume = backend.speakerVolume()
         flick.contentY = 0
     }
     function spatialRowForTest() {
         const p = spatialItem.mapToItem(col, 0, 0)
         const d = micDivider.mapToItem(col, 0, 0)
-        return { usable: spatialItem.usable, on: spatialItem.shownOn, capable: root.spatialCapable, oneToOne: root.oneToOne, setting: backend.setting("spatialAudio"), y: p.y, h: spatialItem.height,
+        return { usable: spatialItem.usable, on: spatialItem.shownOn, capable: root.spatialCapable, oneToOne: root.oneToOne, setting: settingsBackend.setting("spatialAudio"), y: p.y, h: spatialItem.height,
                  dividerGap: p.y - d.y - micDivider.height }
     }
     function toggleSpatialForTest() {
         if (!spatialItem.usable) return
         root.spatialOn = !root.spatialOn
-        backend.setSetting("spatialAudio", root.spatialOn ? "true" : "false")
+        settingsBackend.setSetting("spatialAudio", root.spatialOn ? "true" : "false")
     }
     // The meter follows the microphone while the flyout is open.
     Timer { running: root.opened; interval: 100; repeat: true; onTriggered: root.level = root.muted ? 0 : backend.micLevel() }
@@ -92,7 +92,7 @@ Popup {
                     required property var modelData
                     name: modelData
                     chosen: (root.speaker || root.devices.defaultOutput || "") === modelData
-                    onPicked: { root.speaker = modelData; backend.setSetting("speakerDevice", modelData) }
+                    onPicked: { root.speaker = modelData; settingsBackend.setSetting("speakerDevice", modelData) }
                 }
             }
             // Volume: the speaker button, then a 233 px track with a 16 px thumb.
@@ -146,7 +146,7 @@ Popup {
                     required property var modelData
                     name: modelData
                     chosen: (root.mic || root.devices.defaultInput || "") === modelData
-                    onPicked: { root.mic = modelData; backend.setSetting("micDevice", modelData) }
+                    onPicked: { root.mic = modelData; settingsBackend.setSetting("micDevice", modelData) }
                 }
             }
             // The mic button (mute) and Teams' 17-bar level meter.
@@ -224,7 +224,7 @@ Popup {
                     enabled: spatialItem.usable
                     onTapped: {
                         root.spatialOn = !root.spatialOn
-                        backend.setSetting("spatialAudio", root.spatialOn ? "true" : "false")
+                        settingsBackend.setSetting("spatialAudio", root.spatialOn ? "true" : "false")
                     }
                 }
                 Accessible.role: Accessible.CheckBox
@@ -302,10 +302,10 @@ Popup {
                             // As the pane: music mode on turns noise
                             // suppression off; off brings it back.
                             const on = !root.musicMode
-                            if (on) { backend.setSetting("noiseSuppressionBeforeMusic", root.noiseSuppression ? "on" : "off"); root.noiseSuppression = false; backend.setNoiseSuppression(false) }
+                            if (on) { settingsBackend.setSetting("noiseSuppressionBeforeMusic", root.noiseSuppression ? "on" : "off"); root.noiseSuppression = false; backend.setNoiseSuppression(false) }
                             root.musicMode = on
-                            backend.setMusicMode(on, backend.setting("musicModeEcho") !== "off")
-                            if (!on) { root.noiseSuppression = backend.setting("noiseSuppressionBeforeMusic") !== "off"; backend.setNoiseSuppression(root.noiseSuppression) }
+                            backend.setMusicMode(on, settingsBackend.setting("musicModeEcho") !== "off")
+                            if (!on) { root.noiseSuppression = settingsBackend.setting("noiseSuppressionBeforeMusic") !== "off"; backend.setNoiseSuppression(root.noiseSuppression) }
                         }
                     }
                     Accessible.role: Accessible.CheckBox

@@ -123,14 +123,14 @@ Popup {
     readonly property real mediaName: mediaNames ? 44 : 0
     function loadUx() {
         let u = {}
-        try { u = JSON.parse(backend.setting("photosUxSetting") || "{}") || {} } catch (e) {}
+        try { u = JSON.parse(settingsBackend.setting("photosUxSetting") || "{}") || {} } catch (e) {}
         mediaLayout = ["river", "masonry", "grid"].indexOf(u.layoutAlgorithm) >= 0 ? u.layoutAlgorithm : "river"
         mediaZoom = Math.max(150, Math.min(500, Math.round(u.zoomLevel || 200)))
     }
     function mergeUx(o) {
         let u = {}
-        try { u = JSON.parse(backend.setting("photosUxSetting") || "{}") || {} } catch (e) {}
-        backend.setSetting("photosUxSetting", JSON.stringify(Object.assign(u, o)))
+        try { u = JSON.parse(settingsBackend.setting("photosUxSetting") || "{}") || {} } catch (e) {}
+        settingsBackend.setSetting("photosUxSetting", JSON.stringify(Object.assign(u, o)))
     }
     function setLayout(l) { mediaLayout = l; mergeUx({ layoutAlgorithm: l }) }
     function setZoom(z) { mediaZoom = Math.max(150, Math.min(500, z)); mergeUx({ zoomLevel: mediaZoom }) }
@@ -1425,7 +1425,7 @@ Popup {
         else if (op === "zoom") setZoom(arg)
         const t = mediaTiles.tiles, first = t.find(x => x.y + x.h >= mediaFlick.contentY)
         const day = it => it ? takenOf(it).toISOString().slice(0, 10) : ""
-        return { layout: mediaLayout, zoom: mediaZoom, saved: backend.setting("photosUxSetting"), contentY: Math.round(mediaFlick.contentY),
+        return { layout: mediaLayout, zoom: mediaZoom, saved: settingsBackend.setting("photosUxSetting"), contentY: Math.round(mediaFlick.contentY),
                  contentHeight: Math.round(mediaFlick.contentHeight), first: first ? rows[first.i].name + " " + day(rows[first.i]) : "",
                  newest: day(rows[0]), oldest: day(rows[rows.length - 1]), markY: Math.round(channel.markY), month: channel.markDate.toLocaleDateString(Qt.locale(), "MMMM yyyy") }
     }

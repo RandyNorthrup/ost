@@ -466,7 +466,7 @@ Rectangle {
     // 2026-11-10): no bubbles, every message on the left; a group starts
     // with the 36 px picture at 16 (yours too, with a 2 x 32 brand bar at 4)
     // and "Name  time" (12/16) at 64; the text (14/20) 17 under it.
-    readonly property bool compact: { const s = backend.settingsJson ? JSON.parse(backend.settingsJson) : {}; return !isChannel && !pane && (s.props || {}).messageDensity === "COMPACT" }
+    readonly property bool compact: { const s = settingsBackend.settingsJson ? JSON.parse(settingsBackend.settingsJson) : {}; return !isChannel && !pane && (s.props || {}).messageDensity === "COMPACT" }
     readonly property real gutL: width < 480 ? 14 : 32
     // Without pictures (a lobby's view of the organizers' messages) the
     // bubbles start 16.7 in from the row (Teams' waiting-side Lobby pane).
@@ -1096,7 +1096,7 @@ Rectangle {
     // Card types drawn natively (Teams' supported set, so far).
     /// Link previews show (Teams): Optional connected experiences on and
     /// your messaging policy allowing them.
-    readonly property bool previewsShown: { const st = backend.settingsJson ? JSON.parse(backend.settingsJson) : {}; return (st.props || {}).controllerConnectedServicesEnabled !== "false" && !backend.urlPreviewsBlocked }
+    readonly property bool previewsShown: { const st = settingsBackend.settingsJson ? JSON.parse(settingsBackend.settingsJson) : {}; return (st.props || {}).controllerConnectedServicesEnabled !== "false" && !settingsBackend.urlPreviewsBlocked }
     readonly property var cardKinds: ["application/vnd.microsoft.card.adaptive", "application/vnd.microsoft.card.hero", "application/vnd.microsoft.card.thumbnail",
         "application/vnd.microsoft.teams.card.list", "application/vnd.microsoft.teams.card.o365connector", "application/vnd.microsoft.card.fluidEmbedCard"]
     function jumpToMessage(id) {
@@ -2587,7 +2587,7 @@ Rectangle {
     // Settings ▸ Chats ▸ When I open a chat, take me to: the last read
     // message (Teams' default; its "Last read" line at the top of the view
     // when there's more than fits) or the newest.
-    readonly property bool landOnLastRead: { const s = backend.settingsJson ? JSON.parse(backend.settingsJson) : {}; const m = (((s.props || {}).userPersonalSettings || {}).messagingSettings || {}); return m.navigateToLastReadMessage !== false }
+    readonly property bool landOnLastRead: { const s = settingsBackend.settingsJson ? JSON.parse(settingsBackend.settingsJson) : {}; const m = (((s.props || {}).userPersonalSettings || {}).messagingSettings || {}); return m.navigateToLastReadMessage !== false }
     property bool landing: false
     // An open lands once its messages are in (not the cached ones shown
     // while they load: their "Last read" line is from the last visit).
@@ -4516,7 +4516,7 @@ Rectangle {
     // Clicking one sends it.
     property var smartReplies: null
     readonly property bool smartRepliesOn: {
-        const s = backend.settingsJson ? JSON.parse(backend.settingsJson) : {}
+        const s = settingsBackend.settingsJson ? JSON.parse(settingsBackend.settingsJson) : {}
         const v = ((s.props || {}).suggestedRepliesSettings || {}).suggestionsEnabled
         return v !== false
     }
@@ -6026,8 +6026,8 @@ Rectangle {
     /// messages in these languages" (Settings ▸ General ▸ Translation).
     function neverTranslate(code) {
         if (!code) return
-        const s = JSON.parse(backend.translationSettingsJson())
-        if (s.known.indexOf(code) < 0) backend.setSetting("translationKnown", JSON.stringify(s.known.concat([code])))
+        const s = JSON.parse(settingsBackend.translationSettingsJson())
+        if (s.known.indexOf(code) < 0) settingsBackend.setSetting("translationKnown", JSON.stringify(s.known.concat([code])))
     }
     function senderLabel(m) { return m.on_behalf_of ? m.on_behalf_of + " via " + (m.sender || "") : (m.sender || "") }
     function cardUpdated(id) { for (const k in root.cardOverrides) if (k.indexOf(id + ":") === 0) return true; return false }

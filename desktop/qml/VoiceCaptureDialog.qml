@@ -46,7 +46,7 @@ Popup {
 
     function show() {
         phase = "idle"; errorCode = ""; finished = false; level = 0
-        const chosen = backend.setting("micDevice")
+        const chosen = settingsBackend.setting("micDevice")
         const i = mics.indexOf(chosen)
         micIndex = i >= 0 ? i : 0
         open()
