@@ -48,8 +48,8 @@ Item {
     function go(st) { step = st; saveFailed = false; const i = steps.indexOf(st); if (i > reached) reached = i }
     function reset() { step = completed || on ? "summary" : "splash"; reached = 0; added = []; removed = []; saveFailed = false; enabling = ""; vipSaves = [] }
 
-    function set(patch) { backend.changeSetting("mt", "attendant", JSON.stringify(patch)) }
-    function markCompleted() { backend.changeSetting("prop", "userPersonalSettings", JSON.stringify({ callingUserSettings: { paOnboardingCompleted: true } })) }
+    function set(patch) { settingsBackend.changeSetting("mt", "attendant", JSON.stringify(patch)) }
+    function markCompleted() { settingsBackend.changeSetting("prop", "userPersonalSettings", JSON.stringify({ callingUserSettings: { paOnboardingCompleted: true } })) }
     function screening(kind, v) {
         if (kind === "external") set({ enableInboundFederatedCalls: v === "automatic", enableInboundPSTNCalls: v === "automatic", enableManualExternalCalls: v !== "automatic" })
         else set({ enableInboundInternalCalls: v === "automatic", enableManualInternalCalls: v !== "automatic" })
@@ -62,12 +62,12 @@ Item {
     // The enabling save's own body: other attendant saves (a screening
     // choice still on its way) neither finish nor fail it.
     readonly property string enableBody: JSON.stringify({ isEnabled: true })
-    function enable(then) { saveFailed = false; enabling = then; backend.changeSetting("mt", "attendant", enableBody) }
+    function enable(then) { saveFailed = false; enabling = then; settingsBackend.changeSetting("mt", "attendant", enableBody) }
     function enableNow() { enable("confirm") }
     function enableAndComplete() { enable("congrats") }
     function enableAndTest() { enable("test") }
     Connections {
-        target: backend
+        target: settingsBackend
         function onSettingSaved(name, value) {
             if (name !== "attendant" || value !== root.enableBody || !root.enabling) return
             const then = root.enabling

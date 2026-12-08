@@ -36,12 +36,12 @@ Popup {
     readonly property var defaults: ({ autocorrect: true, capitalizeI: true, autoCapitalize: true, spelling: true, grammar: true })
     onOpened: {
         saving = false
-        backend.editorReadSettings()
-        try { st = JSON.parse(backend.editorSettingsJson()) } catch (e) {}
+        settingsBackend.editorReadSettings()
+        try { st = JSON.parse(settingsBackend.editorSettingsJson()) } catch (e) {}
         opts = Object.assign({}, defaults)
         if (form) form.calendarCall("editorOptions", {})
     }
-    Connections { target: backend; function onEditorSettingsChanged() { try { dlg.st = JSON.parse(backend.editorSettingsJson()) } catch (e) {} } }
+    Connections { target: settingsBackend; function onEditorSettingsChanged() { try { dlg.st = JSON.parse(settingsBackend.editorSettingsJson()) } catch (e) {} } }
     function answer(op, r, error) {
         if (op === "setEditorOptions") { saving = false; if (!error) close(); return }
         if (error) return

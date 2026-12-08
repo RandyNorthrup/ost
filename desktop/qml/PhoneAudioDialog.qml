@@ -69,13 +69,13 @@ Item {
     }
     // Teams keeps up to ten numbers you had it call (pstn_favorite_numbers).
     readonly property var favorites: {
-        const v = backend.setting("phoneFavorites")
+        const v = settingsBackend.setting("phoneFavorites")
         return v ? v.split(",").filter(s => s.length > 0).slice(0, 10) : []
     }
     function saveFavorite(n) {
         const list = favorites
         if (!n || list.indexOf(n) >= 0) return
-        backend.setSetting("phoneFavorites", list.concat([n]).join(","))
+        settingsBackend.setSetting("phoneFavorites", list.concat([n]).join(","))
     }
 
     readonly property string header: calling ? qsTr("We are calling your phone")

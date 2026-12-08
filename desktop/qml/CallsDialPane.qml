@@ -285,9 +285,9 @@ Flickable {
         if (want.length) backend.resolveNames(JSON.stringify(want))
     }
     function pickForward(o) {
-        if (o.key === "DoNothing") backend.changeSetting("mt", "forwarding", JSON.stringify({ op: "forwardAllOff" }))
-        else if (o.target) backend.changeSetting("mt", "forwarding", JSON.stringify({ op: "forwardAll", targetType: "SingleTarget", target: o.key }))
-        else backend.changeSetting("mt", "forwarding", JSON.stringify({ op: "forwardAll", targetType: o.key }))
+        if (o.key === "DoNothing") settingsBackend.changeSetting("mt", "forwarding", JSON.stringify({ op: "forwardAllOff" }))
+        else if (o.target) settingsBackend.changeSetting("mt", "forwarding", JSON.stringify({ op: "forwardAll", targetType: "SingleTarget", target: o.key }))
+        else settingsBackend.changeSetting("mt", "forwarding", JSON.stringify({ op: "forwardAll", targetType: o.key }))
     }
     Rectangle {
         id: forwardRow
@@ -336,8 +336,8 @@ Flickable {
     property var audio: ({ inputs: [], outputs: [], groups: [] })
     property int deviceTick: 0
     function refreshDevices() { audio = JSON.parse(backend.audioDevices()) }
-    readonly property string micNow: { deviceTick; audio; const m = backend.setting("micDevice"); return m && m !== "default" ? m : (audio.defaultInput || "") }
-    readonly property string speakerNow: { deviceTick; audio; const s = backend.setting("speakerDevice"); return s && s !== "default" ? s : (audio.defaultOutput || "") }
+    readonly property string micNow: { deviceTick; audio; const m = settingsBackend.setting("micDevice"); return m && m !== "default" ? m : (audio.defaultInput || "") }
+    readonly property string speakerNow: { deviceTick; audio; const s = settingsBackend.setting("speakerDevice"); return s && s !== "default" ? s : (audio.defaultOutput || "") }
     readonly property var groupNow: (audio.groups || []).find(g => g.mic === micNow && g.speaker === speakerNow) || null
     function groupLabel(g) { return g.internal ? qsTr("PC Mic and Speakers") : g.label }
     readonly property string deviceLabel: groupNow ? groupLabel(groupNow) : qsTr("Custom Setup")
@@ -374,8 +374,8 @@ Flickable {
             onPicked: i => {
                 const g = groups[i - 1]
                 if (g) {
-                    backend.setSetting("micDevice", g.mic)
-                    backend.setSetting("speakerDevice", g.speaker)
+                    settingsBackend.setSetting("micDevice", g.mic)
+                    settingsBackend.setSetting("speakerDevice", g.speaker)
                     root.deviceTick++
                 } else if (i === items.length - 1) root.openSettings("devices")
             }

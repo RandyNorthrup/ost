@@ -63,7 +63,7 @@ Popup {
         backend.audioTestTone(true)
     }
     function chosen(setting, list, dflt) {
-        const v = backend.setting(setting)
+        const v = settingsBackend.setting(setting)
         if (v && v !== "default" && list.indexOf(v) >= 0) return v
         if (dflt && list.indexOf(dflt) >= 0) return dflt
         return list.length ? list[0] : ""
@@ -116,12 +116,12 @@ Popup {
     function pick(kind, name) {
         if (kind === "speaker") {
             speaker = name
-            backend.setSetting("speakerDevice", name)
+            settingsBackend.setSetting("speakerDevice", name)
             if (page === "speaker") backend.audioTestTone(true)
             contentItem.Accessible.announce(qsTr("Selected speaker %1").arg(name))
         } else {
             mic = name
-            backend.setSetting("micDevice", name)
+            settingsBackend.setSetting("micDevice", name)
             if (page === "mic") backend.audioTestMonitor(true)
             contentItem.Accessible.announce(qsTr("Selected microphone %1").arg(name))
         }

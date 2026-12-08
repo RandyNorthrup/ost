@@ -8,20 +8,20 @@ import QtQuick
 QtObject {
     id: fx
     /// "none", "blur", a catalog id or one of your uploads' uuid.
-    property string background: backend.setting("videoBackground") || "none"
-    property string blurKind: backend.setting("videoBlur") === "portrait" ? "portrait" : "standard"
-    property bool brightness: backend.setting("adjustBrightness") === "true"
-    property bool softFocus: backend.setting("softFocus") === "true"
+    property string background: settingsBackend.setting("videoBackground") || "none"
+    property string blurKind: settingsBackend.setting("videoBlur") === "portrait" ? "portrait" : "standard"
+    property bool brightness: settingsBackend.setting("adjustBrightness") === "true"
+    property bool softFocus: settingsBackend.setting("softFocus") === "true"
     /// Teams' Denoising: on unless you turn it off. Like Teams' (a device
     /// setting, its videoDenoisingEnabled) it stays on this device.
-    property bool denoising: backend.setting("videoDenoising") !== "false"
+    property bool denoising: settingsBackend.setting("videoDenoising") !== "false"
     /// Teams mirrors your own preview unless you turn it off.
-    property bool mirror: backend.setting("mirrorMyVideo") !== "false"
+    property bool mirror: settingsBackend.setting("mirrorMyVideo") !== "false"
     property var catalog: []
     /// Your own backgrounds (Add new), oldest first: [{id, thumb}].
     property var uploads: []
     /// The chosen filter (Teams' Custom Filters app), "" for none.
-    property string filter: backend.setting("videoFilter") || ""
+    property string filter: settingsBackend.setting("videoFilter") || ""
     /// The app's page and filters: {url, filters: [{id, name, category,
     /// thumb}]}.
     property var filters: ({})
@@ -45,29 +45,29 @@ QtObject {
     Component.onCompleted: if (filter.length > 0) filters = JSON.parse(backend.videoFilters())
     function setFilter(id) {
         filter = id
-        backend.setSetting("videoFilter", id)
+        settingsBackend.setSetting("videoFilter", id)
     }
 
     function setBackground(id) {
         background = id
-        backend.setSetting("videoBackground", id)
+        settingsBackend.setSetting("videoBackground", id)
     }
     function setBlur(kind) {
         blurKind = kind
-        backend.setSetting("videoBlur", kind)
+        settingsBackend.setSetting("videoBlur", kind)
         setBackground("blur")
     }
-    function setBrightness(on) { brightness = on; backend.setSetting("adjustBrightness", on ? "true" : "false") }
-    function setSoftFocus(on) { softFocus = on; backend.setSetting("softFocus", on ? "true" : "false") }
-    function setDenoising(on) { denoising = on; backend.setSetting("videoDenoising", on ? "true" : "false") }
+    function setBrightness(on) { brightness = on; settingsBackend.setSetting("adjustBrightness", on ? "true" : "false") }
+    function setSoftFocus(on) { softFocus = on; settingsBackend.setSetting("softFocus", on ? "true" : "false") }
+    function setDenoising(on) { denoising = on; settingsBackend.setSetting("videoDenoising", on ? "true" : "false") }
     /// Teams' Green Screen (Settings ▸ Devices) and your backdrop colour
     /// ("#RRGGBB", "" until you pick one: then the detected one is used).
-    property bool greenScreen: backend.setting("greenScreen") === "true"
-    property string greenScreenColor: backend.setting("greenScreenColor") || ""
+    property bool greenScreen: settingsBackend.setting("greenScreen") === "true"
+    property string greenScreenColor: settingsBackend.setting("greenScreenColor") || ""
     property string detectedColor: ""
-    function setGreenScreen(on) { greenScreen = on; backend.setSetting("greenScreen", on ? "true" : "false") }
-    function setGreenScreenColor(c) { greenScreenColor = c; backend.setSetting("greenScreenColor", c) }
-    function setMirror(on) { mirror = on; backend.setSetting("mirrorMyVideo", on ? "true" : "false") }
+    function setGreenScreen(on) { greenScreen = on; settingsBackend.setSetting("greenScreen", on ? "true" : "false") }
+    function setGreenScreenColor(c) { greenScreenColor = c; settingsBackend.setSetting("greenScreenColor", c) }
+    function setMirror(on) { mirror = on; settingsBackend.setSetting("mirrorMyVideo", on ? "true" : "false") }
     /// Teams' Add new with the chosen file's URL: the picture becomes one
     /// of your backgrounds and is applied. Teams' message for the banner.
     /// The picture is read on a worker; `done` gets the message.
@@ -108,7 +108,7 @@ QtObject {
     // and background chosen, kept as Teams keeps your last used one
     // (lastUsedAvatarFilter {appId, filterId, imageId}); whether the avatar
     // is the camera (Teams' avatar mode, its virtual camera).
-    readonly property var lastAvatar: { try { return JSON.parse(backend.setting("avatarLastUsed") || "{}") } catch (e) { return {} } }
+    readonly property var lastAvatar: { try { return JSON.parse(settingsBackend.setting("avatarLastUsed") || "{}") } catch (e) { return {} } }
     property string avatarId: lastAvatar.filterId || ""
     property string avatarBackground: lastAvatar.imageId || ""
     property bool avatarCamera: false
@@ -126,7 +126,7 @@ QtObject {
         saveAvatar()
     }
     function saveAvatar() {
-        backend.setSetting("avatarLastUsed", JSON.stringify({ appId: avatarHost.app.appId || "96a116ab-6847-4d22-90f3-f4dd6af74938", filterId: avatarId, imageId: avatarBackground }))
+        settingsBackend.setSetting("avatarLastUsed", JSON.stringify({ appId: avatarHost.app.appId || "96a116ab-6847-4d22-90f3-f4dd6af74938", filterId: avatarId, imageId: avatarBackground }))
     }
     /// Teams' setAvatarModeState: the avatar becomes the camera (or your
     /// camera comes back).

@@ -55,15 +55,15 @@ Rectangle {
 
     function reload() {
         devices = JSON.parse(backend.audioDevices())
-        mic = backend.setting("micDevice") || ""
-        speaker = backend.setting("speakerDevice") || ""
+        mic = settingsBackend.setting("micDevice") || ""
+        speaker = settingsBackend.setting("speakerDevice") || ""
         volume = backend.speakerVolume()
-        noiseSuppression = backend.setting("noiseSuppression") !== "off"
-        musicMode = backend.setting("musicMode") === "on"
-        musicInFlyout = backend.setting("musicModeInFlyout") === "on"
-        musicEcho = backend.setting("musicModeEcho") !== "off"
+        noiseSuppression = settingsBackend.setting("noiseSuppression") !== "off"
+        musicMode = settingsBackend.setting("musicMode") === "on"
+        musicInFlyout = settingsBackend.setting("musicModeInFlyout") === "on"
+        musicEcho = settingsBackend.setting("musicModeEcho") !== "off"
         spatialCapable = backend.spatialAudioCapable()
-        spatialOn = backend.setting("spatialAudio") === "true"
+        spatialOn = settingsBackend.setting("spatialAudio") === "true"
     }
     // Teams' setSpatialAudio: the device setting Settings ▸ Devices and the
     // Mic flyout keep; mid-meeting the call switches at once
@@ -71,13 +71,13 @@ Rectangle {
     function setSpatial(on) {
         if (!spatialUsable) return
         spatialOn = on
-        backend.setSetting("spatialAudio", on ? "true" : "false")
+        settingsBackend.setSetting("spatialAudio", on ? "true" : "false")
     }
     function spatialRowForTest() {
         const p = spatialSwitchRow.mapToItem(col, 0, 0)
         const n = noiseRow.mapToItem(col, 0, 0)
         return { shown: spatialSwitchRow.visible, usable: spatialUsable, on: spatialSwitchRow.checked, capable: spatialCapable, oneToOne: oneToOne,
-                 setting: backend.setting("spatialAudio"), y: p.y, h: spatialSwitchRow.height, noiseY: n.y, info: spatialSwitchRow.info.length > 0 }
+                 setting: settingsBackend.setting("spatialAudio"), y: p.y, h: spatialSwitchRow.height, noiseY: n.y, info: spatialSwitchRow.info.length > 0 }
     }
     onVisibleChanged: if (visible) { reload(); flick.contentY = 0 }
     function scrollToEndForTest() { flick.contentY = Math.max(0, flick.contentHeight - flick.height) }
@@ -87,10 +87,10 @@ Rectangle {
     // turning it off brings back what noise suppression was.
     function setMusic(on) {
         if (on === musicMode) return
-        if (on) { backend.setSetting("noiseSuppressionBeforeMusic", noiseSuppression ? "on" : "off"); setNoise(false) }
+        if (on) { settingsBackend.setSetting("noiseSuppressionBeforeMusic", noiseSuppression ? "on" : "off"); setNoise(false) }
         musicMode = on
         backend.setMusicMode(on, musicEcho)
-        if (!on) setNoise(backend.setting("noiseSuppressionBeforeMusic") !== "off")
+        if (!on) setNoise(settingsBackend.setting("noiseSuppressionBeforeMusic") !== "off")
     }
     function setNoise(on) {
         noiseSuppression = on
@@ -156,7 +156,7 @@ Rectangle {
                         required property var modelData
                         name: modelData
                         chosen: (root.speaker || root.devices.defaultOutput || "") === modelData
-                        onPicked: { root.speaker = modelData; backend.setSetting("speakerDevice", modelData) }
+                        onPicked: { root.speaker = modelData; settingsBackend.setSetting("speakerDevice", modelData) }
                     }
                 }
                 // Volume: the speaker button 6 px left of the column, then
@@ -212,7 +212,7 @@ Rectangle {
                         required property var modelData
                         name: modelData
                         chosen: (root.mic || root.devices.defaultInput || "") === modelData
-                        onPicked: { root.mic = modelData; backend.setSetting("micDevice", modelData) }
+                        onPicked: { root.mic = modelData; settingsBackend.setSetting("micDevice", modelData) }
                     }
                 }
                 // The mic button (mute) and Teams' 17-bar meter across the
@@ -292,7 +292,7 @@ Rectangle {
                     label: qsTr("Display in the microphone dropdown menu")
                     checked: root.musicInFlyout
                     enabled: root.musicMode
-                    onToggled: { root.musicInFlyout = !root.musicInFlyout; backend.setSetting("musicModeInFlyout", root.musicInFlyout ? "on" : "off") }
+                    onToggled: { root.musicInFlyout = !root.musicInFlyout; settingsBackend.setSetting("musicModeInFlyout", root.musicInFlyout ? "on" : "off") }
                 }
                 CheckRow {
                     label: qsTr("Enable echo cancellation")

@@ -991,10 +991,10 @@ Popup {
     // The font size and speed stay as set (Teams keeps them on the device).
     QtObject {
         id: promptSettings
-        property int fontSize: parseInt(backend.setting("teleprompterFontSize")) || 48
-        property int speed: parseInt(backend.setting("teleprompterScrollSpeed")) || 100
-        onFontSizeChanged: backend.setSetting("teleprompterFontSize", String(fontSize))
-        onSpeedChanged: backend.setSetting("teleprompterScrollSpeed", String(speed))
+        property int fontSize: parseInt(settingsBackend.setting("teleprompterFontSize")) || 48
+        property int speed: parseInt(settingsBackend.setting("teleprompterScrollSpeed")) || 100
+        onFontSizeChanged: settingsBackend.setSetting("teleprompterFontSize", String(fontSize))
+        onSpeedChanged: settingsBackend.setSetting("teleprompterScrollSpeed", String(speed))
     }
     property string script: ""
     onScriptChanged: teleprompter.word = 0

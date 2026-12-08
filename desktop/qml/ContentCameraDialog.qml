@@ -87,7 +87,7 @@ Popup {
         device = d.current || (devices[0] ? devices[0].path : "")
         const m = {}
         for (const k of ["whiteboard", "document"]) {
-            const v = backend.setting("tmp.dont-show-again-" + k)
+            const v = settingsBackend.setting("tmp.dont-show-again-" + k)
             m[k] = v === "" ? true : v === "true"
         }
         showInfo = m
@@ -602,7 +602,7 @@ Popup {
                             onTapped: {
                                 dontShow.checked = !dontShow.checked
                                 // Teams writes it at once: whether to show.
-                                backend.setSetting("tmp.dont-show-again-" + root.type, dontShow.checked ? "false" : "true")
+                                settingsBackend.setSetting("tmp.dont-show-again-" + root.type, dontShow.checked ? "false" : "true")
                                 console.warn("CCAM dont-show-again", root.type, dontShow.checked)
                             }
                         }

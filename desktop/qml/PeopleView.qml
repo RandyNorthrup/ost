@@ -47,7 +47,7 @@ Item {
     readonly property var dateFields: ["RECENTLY_ADDED"]
     function setSort(field, direction) {
         sortField = field; sortDirection = direction
-        backend.setSetting("peopleSort", JSON.stringify({ field: field, direction: direction }))
+        settingsBackend.setSetting("peopleSort", JSON.stringify({ field: field, direction: direction }))
     }
     // The menu's field: a date field and the other kind keep the order's
     // place (A to Z ↔ New to Old).
@@ -105,11 +105,11 @@ Item {
     property bool showCategories: false
     property bool showCompany: true
     property bool showOffice: true
-    function saveColumns() { backend.setSetting("peopleColumns", JSON.stringify({ categories: showCategories, company: showCompany, office: showOffice })) }
+    function saveColumns() { settingsBackend.setSetting("peopleColumns", JSON.stringify({ categories: showCategories, company: showCompany, office: showOffice })) }
     Component.onCompleted: {
         load()
-        try { const s = JSON.parse(backend.setting("peopleSort") || "{}"); if (s.field) { sortField = s.field; sortDirection = s.direction || "ASCENDING" } } catch (e) {}
-        try { const c = JSON.parse(backend.setting("peopleColumns") || "{}"); if (c.company !== undefined) { showCategories = !!c.categories; showCompany = !!c.company; showOffice = !!c.office } } catch (e) {}
+        try { const s = JSON.parse(settingsBackend.setting("peopleSort") || "{}"); if (s.field) { sortField = s.field; sortDirection = s.direction || "ASCENDING" } } catch (e) {}
+        try { const c = JSON.parse(settingsBackend.setting("peopleColumns") || "{}"); if (c.company !== undefined) { showCategories = !!c.categories; showCompany = !!c.company; showOffice = !!c.office } } catch (e) {}
     }
     // Teams' columns: Name at least 260, the rest share what is left
     // (all equal when Name gets 260 or more), 2 px apart, from 52 to 44

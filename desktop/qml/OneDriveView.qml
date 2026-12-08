@@ -289,7 +289,7 @@ Item {
     /// local storage). OST keeps them in the device setting
     /// "oneDriveColumnWidths" by library.
     property var allColumnWidths: {
-        try { return JSON.parse(backend.setting("oneDriveColumnWidths") || "{}") } catch (e) { return {} }
+        try { return JSON.parse(settingsBackend.setting("oneDriveColumnWidths") || "{}") } catch (e) { return {} }
     }
     readonly property var columnWidths: allColumnWidths[here.drive_id || "me"] || ({})
     function colLabel(k) { return ({ name: "Name", modified: "Modified", modified_by: "Modified By", size: "File size", sharing: "Sharing", activity: "Activity" })[k] || k }
@@ -300,7 +300,7 @@ Item {
         all[drive] = Object.assign({}, all[drive] || {})
         all[drive][colLabel(k)] = String(px)
         allColumnWidths = all
-        backend.setSetting("oneDriveColumnWidths", JSON.stringify(all))
+        settingsBackend.setSetting("oneDriveColumnWidths", JSON.stringify(all))
     }
     /// Widen / Narrow: the column's width (whole pixels) ± 32.
     function resizeColumn(k, wider) { setColumnWidth(k, Math.floor(table.w(k)) + (wider ? 32 : -32)) }
@@ -2260,7 +2260,7 @@ Item {
     // for your files.
     /// The organization's policy leaves Copilot on (TASK-0501): else no
     /// Copilot ▾ (Ask a question) and no Summarize.
-    readonly property bool copilotAllowed: { try { return JSON.parse(backend.managedPolicyJson()).copilot !== false } catch (e) { return true } }
+    readonly property bool copilotAllowed: { try { return JSON.parse(settingsBackend.managedPolicyJson()).copilot !== false } catch (e) { return true } }
     component CopilotCommand: Rectangle {
         id: cc
         width: 102.8; height: 32; radius: 4
@@ -2864,7 +2864,7 @@ Item {
     function columnMenuForTest(col) { const h = columnHeadForTest(col); return h ? (h.hasMenu ? h.openMenuForTest() : []) : null }
     function columnResizeForTest(col, wider) { resizeColumn(col, wider) }
     function columnDragForTest(col, px) { setColumnWidth(col, Math.max(table.base[table.keys.indexOf(col) + 1], px)) }
-    function columnResetForTest() { const all = Object.assign({}, allColumnWidths); delete all[here.drive_id || "me"]; allColumnWidths = all; backend.setSetting("oneDriveColumnWidths", JSON.stringify(all)) }
+    function columnResetForTest() { const all = Object.assign({}, allColumnWidths); delete all[here.drive_id || "me"]; allColumnWidths = all; settingsBackend.setSetting("oneDriveColumnWidths", JSON.stringify(all)) }
     function previewStepForTest(d) { viewer.step(d) }
     function previewCloseForTest() { viewer.close() }
 

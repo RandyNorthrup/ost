@@ -81,8 +81,8 @@ Window {
     /// Show a banner (Backend::banner_requested's JSON).
     function add(json) {
         const t = typeof json === "string" ? JSON.parse(json) : json
-        corner = ["BR", "TR", "BL", "TL"].indexOf(backend.setting("notificationCorner")) >= 0 ? backend.setting("notificationCorner") : "BR"
-        compact = backend.setting("notificationSize") === "COMPACT"
+        corner = ["BR", "TR", "BL", "TL"].indexOf(settingsBackend.setting("notificationCorner")) >= 0 ? settingsBackend.setting("notificationCorner") : "BR"
+        compact = settingsBackend.setting("notificationSize") === "COMPACT"
         const old = toasts[t.id]
         // An update to a card you're holding is dropped, as in Teams.
         if (old && old.pinned) return
@@ -206,7 +206,7 @@ Window {
     /// sounds there), else the default.
     MediaDevices { id: outputs }
     readonly property var speaker: {
-        const want = backend.setting("speakerDevice")
+        const want = settingsBackend.setting("speakerDevice")
         return outputs.audioOutputs.find(d => d.description === want || d.id == want) || outputs.defaultAudioOutput
     }
 

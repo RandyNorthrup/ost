@@ -541,6 +541,7 @@ fn main() {
         .crate_include_root(None)
         .file("src/backend.rs")
         .file("src/backend_calendar.rs")
+        .file("src/backend_settings.rs")
         .file("src/video_item.rs")
         .file("src/key_typer.rs")
         .file("src/window_tool.rs")

@@ -55,7 +55,7 @@ Popup {
 
     function ask(m) {
         mode = m
-        language = backend.setting("spokenLanguage") || "en-us"
+        language = settingsBackend.setting("spokenLanguage") || "en-us"
         audioOnly = false
         moreOptions = true
         open()
@@ -191,7 +191,7 @@ Popup {
         DialogButton {
             label: qsTr("Confirm"); primary: true
             onClicked: {
-                if (root.withLanguage) backend.setSetting("spokenLanguage", root.language)
+                if (root.withLanguage) settingsBackend.setSetting("spokenLanguage", root.language)
                 root.close()
                 root.confirmed(root.language, root.audioOnly)
             }

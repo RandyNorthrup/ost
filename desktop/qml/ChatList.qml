@@ -79,10 +79,10 @@ Rectangle {
     signal openQuick(string kind)
     /// Your reminders (backend.remindersJson), for Quick views ▸ Reminders.
     readonly property var reminders: { try { return JSON.parse(backend.remindersJson || "[]") } catch (e) { return [] } }
-    property bool remindersSeen: backend.setting("remindersSliceSeen") === "true"
+    property bool remindersSeen: settingsBackend.setting("remindersSliceSeen") === "true"
     Connections {
         target: root
-        function onOpenQuick(kind) { if (kind === "reminders" && !root.remindersSeen) { root.remindersSeen = true; backend.setSetting("remindersSliceSeen", "true") } }
+        function onOpenQuick(kind) { if (kind === "reminders" && !root.remindersSeen) { root.remindersSeen = true; settingsBackend.setSetting("remindersSliceSeen", "true") } }
     }
     signal openMentions()
     signal chatSelected(string id, string name)
@@ -322,7 +322,7 @@ Rectangle {
     property var notifyTagged: ({})
     readonly property bool signedIn: backend.signedIn
     onSignedInChanged: if (signedIn) { backend.channelAction("notify-tagged", "", "", ""); loadQuickCounts(); backend.loadReminders(); backend.loadMessageActionUsage() }
-    Component.onCompleted: { syncSections(); if (signedIn) { backend.channelAction("notify-tagged", "", "", ""); loadQuickCounts() } if (backend.signedIn) { backend.loadSettings(); backend.loadReminders(); backend.loadMessageActionUsage() } }
+    Component.onCompleted: { syncSections(); if (signedIn) { backend.channelAction("notify-tagged", "", "", ""); loadQuickCounts() } if (backend.signedIn) { settingsBackend.loadSettings(); backend.loadReminders(); backend.loadMessageActionUsage() } }
     Connections {
         target: backend
         function onChannelActionResultChanged() {
@@ -368,7 +368,7 @@ Rectangle {
     property real windowWidth: 1280
     readonly property real defaultWidth: windowWidth >= 1500 ? 360 : windowWidth >= 1280 ? 320 : 280
     /// The dragged width as vw, or -1 (never dragged).
-    property real widthVw: { const v = parseFloat(backend.setting("listWidthVw")); return isNaN(v) ? -1 : v }
+    property real widthVw: { const v = parseFloat(settingsBackend.setting("listWidthVw")); return isNaN(v) ? -1 : v }
     readonly property real maxWidth: Math.min(400, windowWidth - theme.railWidth - 320)
     function clampWidth(px) { return Math.max(280, Math.min(px, maxWidth)) }
     readonly property real listWidth: clampWidth(widthVw >= 0 ? widthVw * windowWidth / 100 : defaultWidth)
@@ -378,7 +378,7 @@ Rectangle {
     }
     function resetWidth() { widthVw = defaultWidth / windowWidth * 100; widthSave.restart() }
     // Teams saves the size a moment after the drag ends.
-    Timer { id: widthSave; interval: 500; onTriggered: backend.setSetting("listWidthVw", String(Math.round(root.widthVw * 1e5) / 1e5)) }
+    Timer { id: widthSave; interval: 500; onTriggered: settingsBackend.setSetting("listWidthVw", String(Math.round(root.widthVw * 1e5) / 1e5)) }
 
     // ---- Filters ----
     // Unread combines with one category: "channels", "chats", "meetings"
@@ -1566,7 +1566,7 @@ Rectangle {
     // stamps" puts the last activity (12/16 #616161: the time today, else
     // M/d) 12 from the row's right, chats and channels alike; "Filters" off
     // hides the pills and the list starts under the header.
-    readonly property var collab: { const s = backend.settingsJson ? JSON.parse(backend.settingsJson) : {}; return (s.props || {}).simpleCollabUserSettings || {} }
+    readonly property var collab: { const s = settingsBackend.settingsJson ? JSON.parse(settingsBackend.settingsJson) : {}; return (s.props || {}).simpleCollabUserSettings || {} }
     /// Teams' "Separate" view (Settings ▸ Chats and channels): the list is
     /// Chat's chats ("chats") or the Teams app's teams and channels
     /// ("teams"); "combined" holds both. Its own preview setting; time
@@ -1576,7 +1576,7 @@ Rectangle {
     readonly property bool previews: split ? collab.hasUserEnabledMessagePreviewsForSplitApp !== false : collab.hasUserEnabledMessagePreviews === true
     readonly property bool timestamps: split || collab.hasUserEnabledShowTimeStamps === true
     readonly property bool filtersShown: collab.hasUserDisabledShowingFilterAtTop !== true
-    Connections { target: backend; function onSignedInChanged() { if (backend.signedIn) backend.loadSettings() } }
+    Connections { target: backend; function onSignedInChanged() { if (backend.signedIn) settingsBackend.loadSettings() } }
     function stamp(t) {
         if (!t) return ""
         const d = new Date(t), n = new Date()

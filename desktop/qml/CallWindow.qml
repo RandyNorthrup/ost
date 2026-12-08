@@ -826,7 +826,7 @@ Window {
     /// Settings ▸ General says to (meetings).
     function leaveAsked() {
         leaveConfirm.whileSharing = win.sharing
-        if (win.sharing || (win.meeting && backend.setting("leaveConfirmation") === "true")) leaveConfirm.open()
+        if (win.sharing || (win.meeting && settingsBackend.setting("leaveConfirmation") === "true")) leaveConfirm.open()
         else win.leave()
     }
     /// The effects pane's "Green screen settings" (Main shows Settings ▸
@@ -1025,12 +1025,12 @@ Window {
     // Teams' "Allow chat tabs" (More meeting chat options): your synced
     // simpleCollabUserSettings.hasUserEnabledNewPrivateChatInMeetingChat,
     // Settings' "Show private chats in meetings" (on unless turned off).
-    readonly property var syncedProps: { try { return (JSON.parse(backend.settingsJson || "{}").props) || {} } catch (e) { return {} } }
+    readonly property var syncedProps: { try { return (JSON.parse(settingsBackend.settingsJson || "{}").props) || {} } catch (e) { return {} } }
     readonly property bool chatTabsAllowed: ((syncedProps.simpleCollabUserSettings || {}).hasUserEnabledNewPrivateChatInMeetingChat) !== false
     function setChatTabsAllowed(on) {
         // Off: the private tabs go (Everyone shows); they come back on.
         if (!on && chatTab.indexOf("pc:") === 0) chatTab = "everyone"
-        backend.changeSetting("prop", "simpleCollabUserSettings", JSON.stringify({ hasUserEnabledNewPrivateChatInMeetingChat: on }))
+        settingsBackend.changeSetting("prop", "simpleCollabUserSettings", JSON.stringify({ hasUserEnabledNewPrivateChatInMeetingChat: on }))
         contentItem.Accessible.announce(on ? qsTr("Private meeting chats turned on") : qsTr("Private meeting chats turned off"))
     }
     MeetingChatPicker {
@@ -1175,7 +1175,7 @@ Window {
     /// your dial plan read first (TASK-0347).
     readonly property bool dialNumbers: {
         let s = {}
-        try { s = JSON.parse(backend.settingsJson || "{}") } catch (e) {}
+        try { s = JSON.parse(settingsBackend.settingsJson || "{}") } catch (e) {}
         return ((s.mt || {}).callingPolicy || {}).pstn === true
     }
     onCanInviteChanged: if (canInvite && dialNumbers) backend.prepareDialPad()
@@ -1184,24 +1184,24 @@ Window {
     // Labs feature kept on this device): its InlineCentered layout. Read
     // again whenever the window is activated, so turning it on or off in
     // Settings reaches a meeting in progress, as in Teams.
-    property bool newControls: backend.setting("newMeetingControls") === "true"
+    property bool newControls: settingsBackend.setting("newMeetingControls") === "true"
     /// The bar's fill: the new controls' NeutralBackground1, else the
     /// surface.
     readonly property color barFill: newControls ? theme.menu : theme.surface
     // The user's arrangement of the new controls (Pin, Unpin, Move), per
     // client as Teams keeps it: {unpinned, pinned, order} per layout.
-    property var controlsLayouts: { try { return JSON.parse(backend.setting("meetingControlsLayouts") || "{}") } catch (e) { return {} } }
+    property var controlsLayouts: { try { return JSON.parse(settingsBackend.setting("meetingControlsLayouts") || "{}") } catch (e) { return {} } }
     readonly property string controlsLayoutId: meeting ? "default" : pstnCall ? "oneToOnePstn" : "oneToOneOrGroupCall"
     readonly property var controlsCustomization: controlsLayouts[controlsLayoutId] || ({})
     onActiveChanged: if (active) {
-        newControls = backend.setting("newMeetingControls") === "true"
+        newControls = settingsBackend.setting("newMeetingControls") === "true"
     }
     function saveCustomization(c) {
         const all = Object.assign({}, controlsLayouts)
         if (c) all[controlsLayoutId] = c
         else delete all[controlsLayoutId]
         controlsLayouts = all
-        backend.setSetting("meetingControlsLayouts", JSON.stringify(all))
+        settingsBackend.setSetting("meetingControlsLayouts", JSON.stringify(all))
     }
     // Under 480 px wide Teams' bar turns compact: 40 tall, 32 px buttons
     // without labels (measured with New meeting controls on).
@@ -4182,9 +4182,9 @@ Window {
         roomNoticeDismissed = false
         if (roomNoticeCounted) return
         roomNoticeCounted = true
-        const n = parseInt(backend.setting("byodSdmUfdTriggerCount") || "0") || 0
+        const n = parseInt(settingsBackend.setting("byodSdmUfdTriggerCount") || "0") || 0
         roomNoticeBody = n < 3
-        if (n < 3) backend.setSetting("byodSdmUfdTriggerCount", String(n + 1))
+        if (n < 3) settingsBackend.setSetting("byodSdmUfdTriggerCount", String(n + 1))
     }
     onRoomModeChanged: if (roomMode) showRoomNotice()
     // A Teams Room's stage as its room remotes see it (Teams Rooms'

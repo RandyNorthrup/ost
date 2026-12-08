@@ -195,8 +195,8 @@ Item {
             // Link previews as the channel's own box: Optional connected
             // experiences on and the messaging policy allowing them.
             previewsAllowed: {
-                const st = backend.settingsJson ? JSON.parse(backend.settingsJson) : {}
-                return (st.props || {}).controllerConnectedServicesEnabled !== "false" && !backend.urlPreviewsBlocked
+                const st = settingsBackend.settingsJson ? JSON.parse(settingsBackend.settingsJson) : {}
+                return (st.props || {}).controllerConnectedServicesEnabled !== "false" && !settingsBackend.urlPreviewsBlocked
             }
             chatId: channel
             chatTitle: channelTitle

@@ -58,12 +58,12 @@ Rectangle {
     property bool hideBots: false
     property string fileType: ""
     // Files' Grid view / List view (Teams keeps the choice).
-    property string fileLayout: backend.setting("searchResultLayout") === "grid" ? "grid" : "list"
+    property string fileLayout: settingsBackend.setting("searchResultLayout") === "grid" ? "grid" : "list"
     readonly property bool fileGrid: tab === "files" && fileLayout === "grid"
     function setFileLayout(l) {
         if (l === fileLayout) return
         fileLayout = l
-        backend.setSetting("searchResultLayout", l)
+        settingsBackend.setSetting("searchResultLayout", l)
         run()
     }
     property int generation: 0

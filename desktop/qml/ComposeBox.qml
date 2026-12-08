@@ -464,7 +464,7 @@ Item {
     }
     Timer { id: bannerDecay; onTriggered: root.bannerText = "" }
     // The Enter setting: "send" (Teams' Default) or "newline".
-    property string enterKey: backend.setting("enterKey") || "send"
+    property string enterKey: settingsBackend.setting("enterKey") || "send"
     readonly property alias editor: input
     readonly property bool empty: input.length === 0 && files.length === 0 && cloudFiles.length === 0 && !quote && !videoClip && !loop
     // Once the text wraps the box stays multiline until it is empty again
@@ -767,7 +767,7 @@ Item {
     function autoCorrect() {
         const auto = root.critiques.filter(c => c.autocorrect && c.suggestions.length && !autoCorrected[c.id])
         if (!auto.length) return
-        const langs = JSON.parse(backend.editorSettingsJson()).autocorrect
+        const langs = JSON.parse(settingsBackend.editorSettingsJson()).autocorrect
         const text = plainText()
         for (const c of auto) {
             const after = text.charAt(c.start + c.length)
@@ -1996,7 +1996,7 @@ Item {
                     return false
                 }
                 onLineCountChanged: if (lineCount > 1) root.grown = true
-                onActiveFocusChanged: if (activeFocus) root.enterKey = backend.setting("enterKey") || "send"
+                onActiveFocusChanged: if (activeFocus) root.enterKey = settingsBackend.setting("enterKey") || "send"
                 Keys.onPressed: event => {
                     if (event.key === Qt.Key_Space && !(event.modifiers & Qt.ControlModifier)) { root.autoLinkBeforeCursor(); return }
                     if (event.key === Qt.Key_Backspace && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier)) && root.backspaceMention()) { event.accepted = true; return }

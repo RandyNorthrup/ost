@@ -57,10 +57,10 @@ Item {
     /// The device store's cart for the market (kept on this device, as
     /// Teams keeps it): {market, items: [{id, name, price, price_text,
     /// quantity, image}]}.
-    property var cart: { try { const c = JSON.parse(backend.setting("deviceStoreCart") || "{}"); return c && c.items ? c : { market: "US", items: [] } } catch (e) { return { market: "US", items: [] } } }
+    property var cart: { try { const c = JSON.parse(settingsBackend.setting("deviceStoreCart") || "{}"); return c && c.items ? c : { market: "US", items: [] } } catch (e) { return { market: "US", items: [] } } }
     function saveCart(items) {
         root.cart = { market: "US", items: items, updatedAt: new Date().toISOString() }
-        backend.setSetting("deviceStoreCart", JSON.stringify(root.cart))
+        settingsBackend.setSetting("deviceStoreCart", JSON.stringify(root.cart))
     }
     function addToCart(d, quantity) {
         const items = root.cart.items.slice()

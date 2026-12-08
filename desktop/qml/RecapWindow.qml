@@ -121,14 +121,14 @@ Window {
     // device-local setting.
     readonly property string memoryKey: "recapCustomSummaryTemplates"
     function remembered() {
-        try { return (JSON.parse(backend.setting(memoryKey) || "{}") || {})[recap.thread_id || ""] || null } catch (e) { return null }
+        try { return (JSON.parse(settingsBackend.setting(memoryKey) || "{}") || {})[recap.thread_id || ""] || null } catch (e) { return null }
     }
     function remember(v) {
         let m = {}
-        try { m = JSON.parse(backend.setting(memoryKey) || "{}") || {} } catch (e) {}
+        try { m = JSON.parse(settingsBackend.setting(memoryKey) || "{}") || {} } catch (e) {}
         if (v) m[recap.thread_id || ""] = v
         else delete m[recap.thread_id || ""]
-        backend.setSetting(memoryKey, JSON.stringify(m))
+        settingsBackend.setSetting(memoryKey, JSON.stringify(m))
     }
     readonly property var builtInKeys: hideProjectUpdate ? ["SpeakersBasedRecap", "ExecutiveSummary"] : ["SpeakersBasedRecap", "ExecutiveSummary", "ProjectSummary"]
     /// Pick a template (a card, or a template just saved): remembered, and
@@ -455,7 +455,7 @@ Window {
             // (Transcript or Mentions, whichever isn't chosen).
             // (Custom summary asks Copilot: not offered while the
             // organization's policy turns Copilot off.)
-            readonly property bool copilotAllowed: { try { return JSON.parse(backend.managedPolicyJson()).copilot !== false } catch (e) { return true } }
+            readonly property bool copilotAllowed: { try { return JSON.parse(settingsBackend.managedPolicyJson()).copilot !== false } catch (e) { return true } }
             readonly property var all: [
                 { k: "Notes", t: qsTr("Notes") }, { k: "AINotes", t: qsTr("AI summary") }, { k: "CustomSummary", t: qsTr("Custom summary"), isNew: true },
                 { k: "Transcript", t: qsTr("Transcript") }, { k: "Mentions", t: qsTr("Mentions") }].filter(p => p.k !== "CustomSummary" || copilotAllowed)

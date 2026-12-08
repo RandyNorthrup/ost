@@ -39,7 +39,7 @@ Column {
     }
     function pick(mode) {
         console.warn("NOISE pick", mode)
-        backend.setSetting("noiseSuppressionMode", mode)
+        settingsBackend.setSetting("noiseSuppressionMode", mode)
         backend.applyVoiceIsolation()
     }
     // Set from outside (the flyout's and pane's own InfoButton component).

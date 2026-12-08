@@ -198,7 +198,7 @@ Rectangle {
     /// The unpinned apps (View more apps), in Teams' order.
     readonly property var flyoutApps: barApps.filter(a => a.flyout && !isPinnedApp(a) && inView(a.id) && keyOf(a.id) !== "add")
     /// Apps pinned to the bar before your apps load (Events' Pin app).
-    property var pinned: backend.setting("eventsAppPinned") === "true" ? ["events"] : []
+    property var pinned: settingsBackend.setting("eventsAppPinned") === "true" ? ["events"] : []
     // Teams' default bar until your apps load.
     // (A personal account's bar is personalEntries.)
     readonly property var defaultApps: (split ? [
@@ -254,8 +254,8 @@ Rectangle {
     readonly property string hoistedKey: hoistedEntries.length ? hoistedEntries[0].key : ""
     /// Store's Unpin (Teams' appBar client preference isStoreUnpinned, kept
     /// on this device): Store then sits at the end of View more apps.
-    property bool storeUnpinned: backend.setting("appBarStoreUnpinned") === "true"
-    function setStoreUnpinned(on) { backend.setSetting("appBarStoreUnpinned", on ? "true" : "false"); storeUnpinned = on }
+    property bool storeUnpinned: settingsBackend.setting("appBarStoreUnpinned") === "true"
+    function setStoreUnpinned(on) { settingsBackend.setSetting("appBarStoreUnpinned", on ? "true" : "false"); storeUnpinned = on }
     // The extra tile sits under an inset divider (Teams' Divider, margin
     // 2 px above and below: the tile 5 px lower, measured on testpc1).
     readonly property var apps: personal ? barEntries : shownEntries.concat(hoistedEntries.length ? [{ key: "", divider: true, label: "", icon: "", keys: "" }] : [])

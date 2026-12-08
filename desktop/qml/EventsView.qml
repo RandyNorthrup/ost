@@ -60,7 +60,7 @@ Rectangle {
     /// Pinned to the app bar: Teams keeps it in your app entitlements (read
     /// on load, written by Pin app and the save dialog's Pin the Events app);
     /// the device setting only remembers it for the bar until then.
-    property bool pinned: backend.setting("eventsAppPinned") === "true"
+    property bool pinned: settingsBackend.setting("eventsAppPinned") === "true"
     /// Custom range's From and To (Filters).
     property var customFrom: null
     property var customTo: null
@@ -339,7 +339,7 @@ Rectangle {
     }
     /// AI highlights are an AI feature: not while the organization's policy
     /// turns Copilot and AI off (TASK-0501).
-    readonly property bool aiAllowed: { try { return JSON.parse(backend.managedPolicyJson()).copilot !== false } catch (e) { return true } }
+    readonly property bool aiAllowed: { try { return JSON.parse(settingsBackend.managedPolicyJson()).copilot !== false } catch (e) { return true } }
     function generateHighlights(rec) {
         if (!root.aiAllowed) { hlError = qsTr("AI features are turned off by your organization."); return }
         if (!hl || !hl.loop || !rec) return
