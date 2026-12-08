@@ -181,10 +181,9 @@ mod paste_tests {
         assert!(short.bytes().all(|b| b == 0));
         // No HTML at all.
         // SAFETY: a null pointer is allowed and writes nothing.
-        assert_eq!(
-            unsafe { super::ost_sanitize_pasted_html(std::ptr::null(), std::ptr::null_mut(), 0) },
-            0
-        );
+        let none =
+            unsafe { super::ost_sanitize_pasted_html(std::ptr::null(), std::ptr::null_mut(), 0) };
+        assert_eq!(none, 0);
     }
 }
 
