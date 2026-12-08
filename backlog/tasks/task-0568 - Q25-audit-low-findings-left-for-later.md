@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude-q25'
 created_date: '2026-12-05T22:47:00Z'
-updated_date: '2026-12-08T02:12:00Z'
+updated_date: '2026-12-08T03:06:00Z'
 labels:
   - security
 dependencies: []
@@ -108,4 +108,6 @@ Low-severity findings from the Q25 pre-0.5.0 security re-audit that weren't fixe
 
 - #16: the tab and stage-view remainder is done by #297 (TASK-0574, merged 2026-12-07: Teams desktop measured, a first address outside the app's valid domains gets no account answers or NAA tokens beyond Teams'); the task-module part was #269.
 - CI on #299: Lint needed clang-format's include order and one fewer unqualified QML access (the ODSP pane's two source requests share askSource); Clippy wanted the SAFETY comment on its statement. Build and test (full suite) passed.
+
+- Built so far: every AC but #43-#46 is met (#299 for the engine and QML batch; earlier PRs as noted above). #43-#46 (call People picker dial row, 4: ids, bot Settings) are in their own PR on branch task-0568-dial-row, which finishes the task.
 <!-- SECTION:NOTES:END -->
