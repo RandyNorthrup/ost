@@ -44,7 +44,7 @@ pub(crate) fn token_endpoint(server: &MockServer, url: &str) {
     });
 }
 
-pub(crate) fn authz(server: &MockServer) {
+fn authz(server: &MockServer) {
     server.json(
         "POST",
         AUTHZ,
