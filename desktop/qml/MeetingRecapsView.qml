@@ -668,6 +668,16 @@ Rectangle {
     signal openChat(string threadId, string title)
     function openRecapOf(m, tab) { console.info("RECAPS home open", m.subject, tab || "recap"); root.openRecapWindow(recapRefOf(m), tab || "") }
     function closeHomePopups() { chipPop.close(); filesPop.close(); peoplePop.close() }
+    // (The harness: the open files popover's first file ▸ ··· ▸ Copy link.)
+    function copyFileLinkForTest() {
+        const f = (filesPop.m.files || [])[0]
+        if (!filesPop.opened || !f) return "no file"
+        fileMenu.file = f
+        fileMenu.itemAt(0).triggered()
+        return f.location
+    }
+    function copyLinkStateForTest() { return fileActions.copyLinkStateForTest() }
+    function closeCopyLinkForTest() { fileActions.closeCopyLinkForTest() }
 
     // Home's row (Teams' podcast-meeting-item V2, 84 tall and a subtle line;
     // hovered #F5F5F5 with radius 8): the preview (44 in, 104 x 60), the
@@ -824,8 +834,26 @@ Rectangle {
     Menu {
         id: fileMenu
         property var file: null
-        MenuItem { text: qsTr("Copy link"); onTriggered: { if (fileMenu.file) backend.copyToClipboard(fileMenu.file.location); root.toast({ text: qsTr("Link copied") }) } }
+        MenuItem { text: qsTr("Copy link"); onTriggered: if (fileMenu.file) root.copyFileLink(fileMenu.file) }
     }
+    // Copy link as Teams' (2026-12-08, Teams web as OST Test 3): OneDrive's
+    // share dialog makes the file's default link and copies it ("Link
+    // copied", "People in <org> with the link can edit"). OST's is
+    // FileActions' copy link sheet, once the file's SharePoint item is known.
+    readonly property string fileTag: "recaps-file-" + Math.floor(Math.random() * 1e9) + ":"
+    function copyFileLink(f) {
+        if (f.location) filesBackend.driveAction(root.fileTag + "card_item", "{}", JSON.stringify({ url: f.location }))
+    }
+    Connections {
+        target: filesBackend
+        function onDriveActionDone(op, result, error) {
+            if (op !== root.fileTag + "card_item") return
+            const v = result ? JSON.parse(result) : null
+            if (error || !v || !v.item) root.toast({ text: qsTr("Something went wrong. Try again."), intent: "error" })
+            else fileActions.copyLinkNow(v.item)
+        }
+    }
+    FileActions { id: fileActions; anchors.fill: parent; z: -1 }
     // Who else spoke (Teams' AvatarGroupPopover: "View more people").
     Popup {
         id: peoplePop

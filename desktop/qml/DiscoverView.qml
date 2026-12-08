@@ -208,7 +208,7 @@ Rectangle {
                 root.pendingPrefs = root.pendingPrefs.slice(1)
                 if (!r.ok) {
                     p.undo()
-                    backend.toast(qsTr("Something went wrong on our end. Please try again."), "error")
+                    backend.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
                 }
                 root.sendHead()
             } else if (r.op === "discover-feedback") {
@@ -857,7 +857,7 @@ Rectangle {
                                 // preview, an app card, a Loop) goes with it.
                                 backend.setNextUrlPreview(""); backend.setNextAppCard(""); backend.setNextLoop("")
                                 // Teams' size check (maxMessageContentSize): the reply stays.
-                                if (backend.composeTooLarge("<p>" + esc + "</p>", "[]")) { backend.toast(qsTr("Message is too large to send."), "error"); return }
+                                if (backend.composeTooLarge("<p>" + esc + "</p>", "[]")) { backend.showToast(qsTr("Message is too large to send."), "error"); return }
                                 backend.sendThreadReply(card.item.channel_id, card.item.post_id, "<p>" + esc + "</p>", "[]", card.quote ? JSON.stringify(card.quote) : "", false)
                                 text = ""
                                 card.replying = false

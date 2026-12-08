@@ -2203,7 +2203,7 @@ Rectangle {
                         // history would be read back before the service has it)
                         } else if ((r.op === "people-list-add" || r.op === "people-list-remove") && r.ok && peopleLists.visible) peopleLists.load()
                         // (the Calls history's Block fails silently, as Teams')
-                        else if ((r.op === "people-list-add" || r.op === "people-list-remove") && !r.ok && peopleLists.visible) backend.toast(qsTr("Something went wrong on our end. Please try again."), "error")
+                        else if ((r.op === "people-list-add" || r.op === "people-list-remove") && !r.ok && peopleLists.visible) backend.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
                     }
                 }
                 Column {

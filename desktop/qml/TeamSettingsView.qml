@@ -61,13 +61,13 @@ Item {
             } else if (r.op === "team-settings") {
                 view.saving = false
                 if (r.ok) view.settings = r.data.settings
-                else { backend.toast(qsTr("Something went wrong on our end. Please try again."), "error"); view.load() }
+                else { backend.showToast(qsTr("Something went wrong on our end. Please try again."), "error"); view.load() }
             } else if (r.op === "team-tag-settings") {
                 if (r.ok) view.tags = r.data.tags
-                else backend.toast(qsTr("Something went wrong on our end. Please try again."), "error")
+                else backend.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
             } else if (r.op === "team-code") {
                 if (r.ok) view.code = r.data.code || ""
-                else backend.toast(qsTr("Something went wrong on our end. Please try again."), "error")
+                else backend.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
             }
         }
     }

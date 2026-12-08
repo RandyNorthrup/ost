@@ -78,11 +78,11 @@ Item {
                     root.moderators = r.data.moderators || []
                 } else {
                     root.load()
-                    backend.toast(qsTr("Something went wrong on our end. Please try again."), "error")
+                    backend.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
                 }
             } else if (r.op === "moderators" && r.ok) {
                 root.moderators = r.data.moderators || []
-                if (r.data.error) backend.toast(r.data.error, "error")
+                if (r.data.error) backend.showToast(r.data.error, "error")
             }
         }
     }

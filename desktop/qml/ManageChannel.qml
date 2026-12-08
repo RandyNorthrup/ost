@@ -79,7 +79,7 @@ Rectangle {
             else if (r.op === "moderation") {
                 page.savingModeration = false
                 if (r.ok) page.generalSetting = r.data.general
-                else { page.loadModeration(); backend.toast(qsTr("Something went wrong on our end. Please try again."), "error") }
+                else { page.loadModeration(); backend.showToast(qsTr("Something went wrong on our end. Please try again."), "error") }
             }
         }
     }

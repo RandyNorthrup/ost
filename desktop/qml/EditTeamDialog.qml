@@ -48,7 +48,7 @@ Popup {
             if (r.op !== "team-edit" || r.channel !== dlg.teamThread || !dlg.saving) return
             dlg.saving = false
             if (r.ok) dlg.close()
-            else backend.toast(qsTr("Something went wrong on our end. Please try again."), "error")
+            else backend.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
         }
     }
 

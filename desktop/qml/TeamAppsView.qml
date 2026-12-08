@@ -48,7 +48,7 @@ Item {
             if (r.channel !== view.scope) return
             if ((r.op === "team-apps" || r.op === "chat-apps") && r.ok) view.apps = r.data.apps || []
             else if (r.op === "team-app-remove" || r.op === "chat-app-remove" || r.op === "team-webhook") {
-                if (!r.ok) backend.toast(qsTr("Something went wrong on our end. Please try again."), "error")
+                if (!r.ok) backend.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
                 view.load()
             }
         }

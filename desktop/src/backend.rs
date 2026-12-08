@@ -803,6 +803,11 @@ pub mod qobject {
         /// Put text on the clipboard (a code block's Copy) and say so.
         #[qinvokable]
         fn copy_text(self: Pin<&mut Backend>, text: &QString);
+        /// Show Teams' in-app toast from QML (`intent`: "success", "error"
+        /// or "" for neutral), as the backend's own toasts do through
+        /// toastJson.
+        #[qinvokable]
+        fn show_toast(self: Pin<&mut Backend>, text: &QString, intent: &QString);
         /// A local file's size in bytes (-1 when it can't be read).
         #[qinvokable]
         fn file_size(self: &Backend, path: &QString) -> i64;
