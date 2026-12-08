@@ -220,9 +220,6 @@ domain::domain_slot!(CHAT, qobject::ChatBackend);
 pub(crate) fn activity_json() -> QString {
     CHAT.with(|o| o.activity_json().clone()).unwrap_or_default()
 }
-pub(crate) fn reminders_requested() {
-    CHAT.with(|o| o.reminders_requested());
-}
 
 #[derive(Default)]
 pub struct ChatRust {
