@@ -835,7 +835,7 @@ Popup {
             .concat([{ label: root.card.blocked ? qsTr("Unblock contact") : qsTr("Block contact"), icon: "person-prohibited-20", k: "block" }])
         onPicked: i => {
             if (items[i].k === "report") { reportDialog.show(root.mri); return }
-            if (root.card.blocked) { backend.contactsOp("tflBlock", JSON.stringify({ mri: root.mri, on: false })); reloadSoon.restart() }
+            if (root.card.blocked) { chatBackend.contactsOp("tflBlock", JSON.stringify({ mri: root.mri, on: false })); reloadSoon.restart() }
             else blockConfirm.open()
         }
     }
@@ -850,7 +850,7 @@ Popup {
         title: qsTr("Block this person?")
         body: qsTr("When you block someone, they can't see your status and you won't receive any Teams communications from them. They'll still be able to see your messages in group chats.") + "\n\n" + qsTr("To delete this person, go to Settings > People > Blocked users.")
         confirmText: qsTr("Block")
-        onConfirmed: { backend.contactsOp("tflBlock", JSON.stringify({ mri: root.mri, on: true })); reloadSoon.restart() }
+        onConfirmed: { chatBackend.contactsOp("tflBlock", JSON.stringify({ mri: root.mri, on: true })); reloadSoon.restart() }
     }
 
     component Heading: Text {

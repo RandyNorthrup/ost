@@ -20,6 +20,7 @@ QtObject {
     readonly property var kQuickView: quickView
     readonly property var kConversation: conversation
     readonly property var kBackend: backend
+    readonly property var kChatBackend: chatBackend
     readonly property var kAppHostBackend: appHostBackend
     readonly property var kFilesBackend: filesBackend
     readonly property var kSettingsBackend: settingsBackend

@@ -347,7 +347,7 @@ Rectangle {
             const me = String(backend.userMri || "").toLowerCase()
             if (!q) return pane.roster.filter(p => String(p.mri || "").toLowerCase() !== me)
             try {
-                const r = JSON.parse(backend.findPeopleJson || "{}")
+                const r = JSON.parse(chatBackend.findPeopleJson || "{}")
                 return r.keyword && r.keyword.toLowerCase() === q ? r.people || [] : []
             } catch (e) { return [] }
         }
@@ -372,7 +372,7 @@ Rectangle {
                 Accessible.role: Accessible.EditableText
                 Accessible.name: qsTr("Filter by person")
             }
-            Timer { id: whoTimer; interval: 250; onTriggered: backend.findPeople(pane.channelId, who.text) }
+            Timer { id: whoTimer; interval: 250; onTriggered: chatBackend.findPeople(pane.channelId, who.text) }
         }
         ListView {
             id: personList

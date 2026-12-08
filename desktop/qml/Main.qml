@@ -319,8 +319,8 @@ Window {
         if (!(inWindow === true || window.newChatInWindow)) { rail.current = "chat"; window.composing = true; return }
         if (window.newChatWin) { window.newChatWin.raise(); window.newChatWin.requestActivate(); return }
         const c = Qt.createComponent("NewChatWindow.qml")
-        const w = c.createObject(null, { people: Qt.binding(() => backend.peopleJson ? JSON.parse(backend.peopleJson) : []) })
-        w.search.connect(q => backend.newChatPeople(q))
+        const w = c.createObject(null, { people: Qt.binding(() => chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson) : []) })
+        w.search.connect(q => chatBackend.newChatPeople(q))
         // The message goes from the chat's compose box (the main window's
         // conversation, which opens the chat too), then the chat window opens.
         w.chosen.connect((oid, name, message) => {
@@ -906,6 +906,7 @@ Window {
     SettingsBackend { id: settingsBackend }
     FilesBackend { id: filesBackend }
     AppHostBackend { id: appHostBackend }
+    ChatBackend { id: chatBackend }
 
     Backend {
         id: backend
@@ -1500,8 +1501,8 @@ Window {
                 parkCode: backend.callState === "parked" ? backend.callParkCode : ""
                 onParkCall: backend.parkCall()
                 onDtmf: key => backend.sendDtmf(key)
-                directory: backend.peopleJson ? JSON.parse(backend.peopleJson) : []
-                onSearchPeople: q => backend.searchPeople(q)
+                directory: chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson) : []
+                onSearchPeople: q => chatBackend.searchPeople(q)
                 onTransfer: (oid, name) => backend.transferCall(oid)
                 consultCall: backend.callConsultJson ? JSON.parse(backend.callConsultJson) : null
                 onConsultByCall: (oid, name) => backend.consultCall(oid, name)
@@ -1947,8 +1948,8 @@ Window {
         }
         onSignOut: backend.signOut()
         chats: chatList.chats
-        people: backend.peopleJson ? JSON.parse(backend.peopleJson) : []
-        onSearchPeople: q => backend.searchPeople(q)
+        people: chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson) : []
+        onSearchPeople: q => chatBackend.searchPeople(q)
         onOpenChat: (id, name) => { rail.current = "chat"; window.composing = false; backend.selectChat(id, name) }
         onOpenPerson: (oid, name) => { rail.current = "chat"; window.composing = false; backend.openChatWith(oid, name) }
         onOpenMeeting: (url, uid, start) => { rail.current = "calendar"; if (url || uid) needCalendar().showMeeting(url, uid, start, true) }
@@ -2767,12 +2768,12 @@ Window {
         sourceComponent: Component {
             NewChat {
                 id: newChatSelf
-                people: backend.peopleJson ? JSON.parse(backend.peopleJson) : []
-                suggested: backend.newChatPeopleJson ? JSON.parse(backend.newChatPeopleJson) : ({ query: "", items: [] })
+                people: chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson) : []
+                suggested: chatBackend.newChatPeopleJson ? JSON.parse(chatBackend.newChatPeopleJson) : ({ query: "", items: [] })
                 chats: chatList.chats
                 myMri: backend.userMri
                 myName: backend.userName
-                onSearch: q => backend.newChatPeople(q)
+                onSearch: q => chatBackend.newChatPeople(q)
                 // One person you have a chat with: Teams shows that chat under the
                 // To row; its own compose box sends there.
                 onPreviewChat: (id, name) => { if (id && backend.currentChatId !== id) backend.selectChat(id, name) }
@@ -2889,11 +2890,11 @@ Window {
                 id: callsViewSelf
                 inActivity: window.activityCalls
                 calls: backend.callsJson ? JSON.parse(backend.callsJson) : []
-                people: backend.peopleJson ? JSON.parse(backend.peopleJson) : []
+                people: chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson) : []
                 myMri: backend.userMri
                 presenceFor: mri => { const c = chatList.chats.find(c => c.peerMri === mri); return c ? (c.presence || "") : "" }
                 isContact: mri => (peopleApp.all || []).some(c => (c.mri || "").toLowerCase() === String(mri).toLowerCase())
-                onSearchPeople: q => backend.searchPeople(q)
+                onSearchPeople: q => chatBackend.searchPeople(q)
                 onToast: text => window.showToast({ text: text, intent: "success" })
                 onToastError: text => window.showToast({ text: text, intent: "error" })
                 onShowOrg: mri => { needProfileCard().show(mri); needProfileCard().tab = "organization" }
@@ -3052,7 +3053,7 @@ Window {
                 calls: backend.callsJson ? JSON.parse(backend.callsJson) : []
                 onLoadCalls: backend.loadCalls()
                 onRemoveCall: id => backend.removeCall(id)
-                onBlockPerson: mri => backend.contactsOp("tflBlock", JSON.stringify({ mri: mri, on: true }))
+                onBlockPerson: mri => chatBackend.contactsOp("tflBlock", JSON.stringify({ mri: mri, on: true }))
                 // Call and Chat: the person's 1:1 chat (a personal account's is a
                 // thread), then the call from it.
                 onChatWith: (mri, name) => {
@@ -3099,10 +3100,10 @@ Window {
                 onUpdateMeetingTab: (t, home, team) => { tabConfig.meetingCalendar = calendarSelf; tabConfig.meetingTeamThread = team; tabConfig.startUpdate(t, home, "", false) }
                 events: calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : []
                 teams: backend.teamsJson ? JSON.parse(backend.teamsJson) : []
-                people: backend.peopleJson ? JSON.parse(backend.peopleJson) : []
+                people: chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson) : []
                 me: ({ name: backend.userName, mail: backend.userMail, mri: backend.userMri })
                 onCalendarAction: (op, args) => calendarBackend.calendarAction(op, args)
-                onSearchPeople: q => backend.searchPeople(q)
+                onSearchPeople: q => chatBackend.searchPeople(q)
                 // Join with an ID: Teams' meeting link for the ID and passcode.
                 onJoinWithId: (id, pass) => calendarBackend.calendarAction("joinById", JSON.stringify({ meetingId: id, passcode: pass }))
                 onRangeChanged: (s, e) => calendarBackend.loadCalendar(s, e)
@@ -3594,11 +3595,11 @@ Window {
         id: peopleApp
         visible: rail.current === "people" && !backend.personalAccount
         anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
-        data_: backend.contactsJson ? JSON.parse(backend.contactsJson) : ({})
-        busy: backend.contactsBusy
-        onLoad: backend.contactsLoad()
-        onChange: (op, json) => backend.contactsOp(op, json)
-        onRemove: id => backend.contactsDelete(id)
+        data_: chatBackend.contactsJson ? JSON.parse(chatBackend.contactsJson) : ({})
+        busy: chatBackend.contactsBusy
+        onLoad: chatBackend.contactsLoad()
+        onChange: (op, json) => chatBackend.contactsOp(op, json)
+        onRemove: id => chatBackend.contactsDelete(id)
         onChatWith: (mri, name) => needProfileCard().startChat(mri, name)
         onCallPerson: (mri, name) => needProfileCard().startCall(mri, name, false)
     }
@@ -3611,10 +3612,10 @@ Window {
         active: opened && backend.personalAccount
         anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
         sourceComponent: PersonalPeopleView {
-            data_: backend.contactsJson ? JSON.parse(backend.contactsJson) : ({})
-            busy: backend.contactsBusy
-            onLoad: backend.contactsLoad()
-            onChange: (op, json) => backend.contactsOp(op, json)
+            data_: chatBackend.contactsJson ? JSON.parse(chatBackend.contactsJson) : ({})
+            busy: chatBackend.contactsBusy
+            onLoad: chatBackend.contactsLoad()
+            onChange: (op, json) => chatBackend.contactsOp(op, json)
             onOpenProfile: mri => needProfileCard().show(mri)
             // Chat: their chat, or a new one to them (Teams' chatWithUser).
             onChatWith: (mri, name) => {

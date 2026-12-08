@@ -120,7 +120,7 @@ Item {
                 Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Invite to Teams"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(invite, theme.text) }
             }
             HoverHandler { id: ih; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: backend.peopleInviteLink() }
+            TapHandler { onTapped: chatBackend.peopleInviteLink() }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Invite to Teams")
         }
@@ -228,7 +228,7 @@ Item {
                             Text { id: inviteRowLabel; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Invite"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.onFill(inviteRow, theme.text) }
                         }
                         HoverHandler { id: irh; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: { backend.peopleInviteLink(); inviteRow.done = true; inviteDone.restart() } }
+                        TapHandler { onTapped: { chatBackend.peopleInviteLink(); inviteRow.done = true; inviteDone.restart() } }
                         Timer { id: inviteDone; interval: 5000; onTriggered: inviteRow.done = false }
                         ToolTip.visible: irh.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Copy invite link")
                         Accessible.role: Accessible.Button

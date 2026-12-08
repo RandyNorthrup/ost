@@ -2611,8 +2611,8 @@ QtObject {
         running: harness.newChatTest && backend.signedIn
         interval: 3000; repeat: true
         onTriggered: {
-            if (harness.newChatStep === 0) { window.composing = true; backend.searchPeople("Randy"); harness.newChatStep = 1; return }
-            const people = backend.peopleJson ? JSON.parse(backend.peopleJson) : []
+            if (harness.newChatStep === 0) { window.composing = true; chatBackend.searchPeople("Randy"); harness.newChatStep = 1; return }
+            const people = chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson) : []
             if (harness.newChatStep === 1 && people.length > 0) {
                 console.warn("PEOPLE", people.map(p => p.name + " <" + p.mail + ">").join(", "))
                 const p = people.find(p => (p.mail || "").toLowerCase() === "randy@scnetsolutions.com") || people[0]
@@ -2639,8 +2639,8 @@ QtObject {
         interval: 3000; repeat: true
         property int step: 0
         onTriggered: {
-            if (step === 0) { window.composing = true; backend.searchPeople("Randy"); step = 1; return }
-            const people = backend.peopleJson ? JSON.parse(backend.peopleJson) : []
+            if (step === 0) { window.composing = true; chatBackend.searchPeople("Randy"); step = 1; return }
+            const people = chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson) : []
             if (step === 1 && people.length > 0) {
                 const p = people.find(p => (p.mail || "").toLowerCase() === "randy@scnetsolutions.com") || people[0]
                 needNewChat().pick(p)
@@ -6447,7 +6447,7 @@ QtObject {
             case 0: before = window.newChatInWindow; rail.current = "settings"; needSettings().pageForTest("general"); break
             case 2: needSettings().setPropForTest("userPersonalSettings", "messagingSettings.alwaysPopOutNewChat", true); break
             case 4: window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-setting.png"))); log("in window", window.newChatInWindow, typeof window.syncedProps.userPersonalSettings, JSON.stringify((window.syncedProps.userPersonalSettings || {}).messagingSettings || null).slice(0, 300)); window.startNewChat(); break
-            case 5: backend.searchPeople("OST Test 2"); break
+            case 5: chatBackend.searchPeople("OST Test 2"); break
             case 7: log("window", !!window.newChatWin); if (window.newChatWin) window.newChatWin.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-window.png"))); break
             case 8: if (window.newChatWin) window.newChatWin.close(); needSettings().setPropForTest("userPersonalSettings", "messagingSettings.alwaysPopOutNewChat", before); break
             case 11: log("back", window.newChatInWindow); Qt.quit(); return
@@ -11283,7 +11283,7 @@ QtObject {
             // (Only the target's block: anyone else on the list stays blocked.)
             const isBlocked = () => (v.data_.blocked || []).some(b => String(b.mri).toLowerCase() === harness.tflTarget.toLowerCase())
             const addArg = Qt.application.arguments.find(a => a.startsWith("--tfl-add="))
-            if (step === 0) { if (addArg) backend.contactsOp("tflAdd", JSON.stringify({ mri: addArg.slice(10) })); rail.openApp("people") }
+            if (step === 0) { if (addArg) chatBackend.contactsOp("tflAdd", JSON.stringify({ mri: addArg.slice(10) })); rail.openApp("people") }
             else if (step === 1 && !ready() && ++wait < 60) return
             else if (step === 1) { wait = 0; v.view = "all"; st("all"); cap("all") }
             else if (step === 2) { v.view = "active"; st("active"); cap("active") }
@@ -11298,7 +11298,7 @@ QtObject {
             else if (step === 6 && JSON.parse(backend.profileCardJson || "{}").loading && ++wait < 20) return
             else if (step === 6) { wait = 0; console.warn("TFLPEOPLE card", backend.profileCardJson); cap("card") }
             else if (step === 7) { needProfileCard().tab = "contact"; cap("card-contact") }
-            else if (step === 8) { needProfileCard().close(); backend.peopleInviteLink() }
+            else if (step === 8) { needProfileCard().close(); chatBackend.peopleInviteLink() }
             else if (step === 9) { console.warn("TFLPEOPLE toast", backend.toastJson); cap("invite") }
             else if (step === 10) {
                 rail.current = "chat"
@@ -11306,11 +11306,11 @@ QtObject {
                 const c = chatList.chats.find(c => !c.isGroup && !c.isSelf && Mri.isConsumer(c.peerMri || ""))
                 if (c) backend.selectChat(c.id, c.name)
             }
-            else if (step === 11) { cap("chat"); backend.newChatPeople(Qt.application.arguments.find(a => a.startsWith("--tfl-search=")) ? Qt.application.arguments.find(a => a.startsWith("--tfl-search=")).slice(13) : "ost-test3@scnetsolutions.com") }
+            else if (step === 11) { cap("chat"); chatBackend.newChatPeople(Qt.application.arguments.find(a => a.startsWith("--tfl-search=")) ? Qt.application.arguments.find(a => a.startsWith("--tfl-search=")).slice(13) : "ost-test3@scnetsolutions.com") }
             else if (step === 12 && ++wait < 4) return
-            else if (step === 12) { wait = 0; console.warn("TFLPEOPLE search", backend.newChatPeopleJson); backend.newChatPeople("OST Test") }
+            else if (step === 12) { wait = 0; console.warn("TFLPEOPLE search", chatBackend.newChatPeopleJson); chatBackend.newChatPeople("OST Test") }
             else if (step === 13 && ++wait < 4) return
-            else if (step === 13) { wait = 0; console.warn("TFLPEOPLE search2", backend.newChatPeopleJson); if (!target) { console.warn("TFLPEOPLE done"); running = false } else rail.openApp("people") }
+            else if (step === 13) { wait = 0; console.warn("TFLPEOPLE search2", chatBackend.newChatPeopleJson); if (!target) { console.warn("TFLPEOPLE done"); running = false } else rail.openApp("people") }
             // ---- live: block, unblock, delete, add back ----
             else if (step === 14 && !ready() && ++wait < 30) return
             else if (step === 14) { wait = 0; const m = mriOf(); console.warn("TFLPEOPLE target", target, m); if (!m) { running = false; return }; harness.tflTarget = m; v.op("tflBlock", { mri: m, on: true }) }
@@ -13532,7 +13532,7 @@ QtObject {
         onTriggered: {
             const text = arg.indexOf("=") > 0 ? arg.slice(arg.indexOf("=") + 1) : "Ran"
             if (n++ === 0) { titleBar.typeSearch(text); return }
-            const r = backend.suggestJson ? JSON.parse(backend.suggestJson) : {}
+            const r = chatBackend.suggestJson ? JSON.parse(chatBackend.suggestJson) : {}
             // --search-pick=<kind>: then pick the first suggestion of that
             // kind and log where it went (SEARCHPICK).
             const pickArg = Qt.application.arguments.find(a => a.startsWith("--search-pick=")) || ""
@@ -16477,7 +16477,7 @@ QtObject {
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             if (step === 0) titleBar.profilePageForTest("note")
             else if (step === 1) titleBar.noteTypeForTest("OST status mention @OST")
-            else if (step === 2) { console.warn("NOTEM people", backend.peopleJson, titleBar.noteHtmlForTest().length); window.contentItem.grabToImage(r => r.saveToFile(dir + "note-picker.png")) }
+            else if (step === 2) { console.warn("NOTEM people", chatBackend.peopleJson, titleBar.noteHtmlForTest().length); window.contentItem.grabToImage(r => r.saveToFile(dir + "note-picker.png")) }
             else if (step === 3) console.warn("NOTEM picked", titleBar.notePickForTest(), titleBar.noteHtmlForTest())
             else if (step === 4) { window.contentItem.grabToImage(r => r.saveToFile(dir + "note-picked.png")); titleBar.noteSaveForTest() }
             else if (step === 6) { console.warn("NOTEM saved", backend.statusNoteResult); titleBar.profilePageForTest("main") }

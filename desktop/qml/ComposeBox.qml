@@ -3212,7 +3212,7 @@ Item {
             const q = root.mentionQuery.trim()
             if (root.mentionAt < 0 || q.length < 2 || q === root.mentionAsked) return
             root.mentionAsked = q
-            backend.searchPeople(q)
+            chatBackend.searchPeople(q)
         }
     }
     // Teams 26304's rule for the @ query (AtMentionsExtension and the
@@ -3306,7 +3306,7 @@ Item {
     onRosterFoundChanged: if (mentionAt >= 0 && (mentionPicker.opened || mentionHiddenByOff)) showMentionRows()
     onTeamBotsChanged: if (mentionAt >= 0 && !botMenu && (mentionPicker.opened || mentionHiddenByOff)) showMentionRows()
     Connections {
-        target: backend
+        target: chatBackend
         enabled: root.mentionDirectory && root.mentionAt >= 0 && (mentionPicker.opened || root.mentionHiddenByOff)
         function onPeopleJsonChanged() { root.showMentionRows() }
     }
@@ -3491,7 +3491,7 @@ Item {
             const fromRoster = root.mentionChannel
                 ? root.mentionables.filter(p => !q || (p.name || "").toLowerCase().split(/\s+/).some(w => w.startsWith(q)) || (p.name || "").toLowerCase().startsWith(q) || (p.mail || "").toLowerCase().startsWith(q))
                 : MentionQuery.chatMembers(root.mentionables, root.mentionQuery)
-            const found = q.length >= 2 && root.mentionDirectory ? (backend.peopleJson ? JSON.parse(backend.peopleJson) : []).map(p => ({ mri: Mri.work(p.id), name: p.name, mail: p.mail || p.email || "" })) : []
+            const found = q.length >= 2 && root.mentionDirectory ? (chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson) : []).map(p => ({ mri: Mri.work(p.id), name: p.name, mail: p.mail || p.email || "" })) : []
             // A channel's people (its roster thread's): the answer for what
             // is typed, or, while that is on its way, the last answer's
             // people who still match (only an answer for this roster: the

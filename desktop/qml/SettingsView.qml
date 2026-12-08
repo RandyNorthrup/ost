@@ -1976,7 +1976,7 @@ Rectangle {
                             Keys.onEscapePressed: { text = ""; matches.close() }
                             Accessible.name: qsTr("Add people")
                         }
-                        Timer { id: peopleDelay; interval: 300; onTriggered: if (addPeople.text.trim().length >= 2) backend.searchPeople(addPeople.text.trim()) }
+                        Timer { id: peopleDelay; interval: 300; onTriggered: if (addPeople.text.trim().length >= 2) chatBackend.searchPeople(addPeople.text.trim()) }
                         Popup {
                             id: matches
                             y: parent.height + 2; width: parent.width; padding: 4
@@ -1984,7 +1984,7 @@ Rectangle {
                             background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
                             contentItem: Column {
                                 Repeater {
-                                    model: backend.peopleJson ? JSON.parse(backend.peopleJson).slice(0, 6) : []
+                                    model: chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson).slice(0, 6) : []
                                     Rectangle {
                                         id: hcFill2
                                         required property var modelData
@@ -2240,7 +2240,7 @@ Rectangle {
                                     Keys.onEscapePressed: { text = ""; prioMatches.close() }
                                     Accessible.name: qsTr("Search for a name or number")
                                 }
-                                Timer { id: prioDelay; interval: 300; onTriggered: if (prioField.text.trim().length >= 2) backend.searchPeople(prioField.text.trim()) }
+                                Timer { id: prioDelay; interval: 300; onTriggered: if (prioField.text.trim().length >= 2) chatBackend.searchPeople(prioField.text.trim()) }
                                 Popup {
                                     id: prioMatches
                                     y: parent.height + 2; width: parent.width; padding: 4
@@ -2248,7 +2248,7 @@ Rectangle {
                                     background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
                                     contentItem: Column {
                                         Repeater {
-                                            model: backend.peopleJson ? JSON.parse(backend.peopleJson).slice(0, 6) : []
+                                            model: chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson).slice(0, 6) : []
                                             Rectangle {
                                                 id: hcFill4
                                                 required property var modelData
@@ -3295,9 +3295,9 @@ Rectangle {
                     accessibleName: qsTr("Type a name or email address to add someone as an interpreter")
                     phoneSuggestions: false
                     exclude: interpretersPage.mris
-                    people: { const v = backend.newChatPeopleJson ? JSON.parse(backend.newChatPeopleJson) : ({}); return v.items || [] }
-                    peopleQuery: { const v = backend.newChatPeopleJson ? JSON.parse(backend.newChatPeopleJson) : ({}); return v.query || "" }
-                    onSearch: q => backend.newChatPeople(q)
+                    people: { const v = chatBackend.newChatPeopleJson ? JSON.parse(chatBackend.newChatPeopleJson) : ({}); return v.items || [] }
+                    peopleQuery: { const v = chatBackend.newChatPeopleJson ? JSON.parse(chatBackend.newChatPeopleJson) : ({}); return v.query || "" }
+                    onSearch: q => chatBackend.newChatPeople(q)
                     onPicked: (mri, oid, name) => { if (interpretersPage.mris.indexOf(mri) < 0) interpretersPage.save(interpretersPage.mris.concat([mri])) }
                 }
                 Repeater {
@@ -4242,9 +4242,9 @@ Rectangle {
                         phoneSuggestions: fwd.toPhone
                         targetMri: fwd.cf.targetType === "SingleTarget" ? (fwd.cf.target || "") : ""
                         targetName: { const n = backend.peopleNamesJson ? JSON.parse(backend.peopleNamesJson) : ({}); return n[targetMri] || "" }
-                        people: { const v = backend.newChatPeopleJson ? JSON.parse(backend.newChatPeopleJson) : ({}); return v.items || [] }
-                        peopleQuery: { const v = backend.newChatPeopleJson ? JSON.parse(backend.newChatPeopleJson) : ({}); return v.query || "" }
-                        onSearch: q => backend.newChatPeople(q)
+                        people: { const v = chatBackend.newChatPeopleJson ? JSON.parse(chatBackend.newChatPeopleJson) : ({}); return v.items || [] }
+                        peopleQuery: { const v = chatBackend.newChatPeopleJson ? JSON.parse(chatBackend.newChatPeopleJson) : ({}); return v.query || "" }
+                        onSearch: q => chatBackend.newChatPeople(q)
                         onPicked: (mri, oid, name) => { open = false; fwd.change(fwd.immediate ? { op: "forwardAll", targetType: "SingleTarget", target: mri } : { op: "alsoRing", targetType: "SingleTarget", target: mri }) }
                         onRemoved: open = true
                         onTargetMriChanged: if (targetMri && !targetMri.startsWith("4:")) backend.resolveNames(JSON.stringify([targetMri]))
@@ -4291,9 +4291,9 @@ Rectangle {
                         phoneSuggestions: fwd.toPhone
                         targetMri: fwd.unType === "SingleTarget" ? (fwd.un.target || "") : ""
                         targetName: { const n = backend.peopleNamesJson ? JSON.parse(backend.peopleNamesJson) : ({}); return n[targetMri] || "" }
-                        people: { const v = backend.newChatPeopleJson ? JSON.parse(backend.newChatPeopleJson) : ({}); return v.items || [] }
-                        peopleQuery: { const v = backend.newChatPeopleJson ? JSON.parse(backend.newChatPeopleJson) : ({}); return v.query || "" }
-                        onSearch: q => backend.newChatPeople(q)
+                        people: { const v = chatBackend.newChatPeopleJson ? JSON.parse(chatBackend.newChatPeopleJson) : ({}); return v.items || [] }
+                        peopleQuery: { const v = chatBackend.newChatPeopleJson ? JSON.parse(chatBackend.newChatPeopleJson) : ({}); return v.query || "" }
+                        onSearch: q => chatBackend.newChatPeople(q)
                         onPicked: (mri, oid, name) => { open = false; fwd.change({ op: "unanswered", targetType: "SingleTarget", target: mri }) }
                         onRemoved: open = true
                         onTargetMriChanged: if (targetMri && !targetMri.startsWith("4:")) backend.resolveNames(JSON.stringify([targetMri]))
@@ -4456,9 +4456,9 @@ Rectangle {
                         targetMri: calls.targetCleared ? "" : calls.targetMri
                         targetName: { const n = backend.peopleNamesJson ? JSON.parse(backend.peopleNamesJson) : ({}); return n[calls.targetMri] || "" }
                         targetPresence: { const n = backend.peoplePresenceJson ? JSON.parse(backend.peoplePresenceJson) : ({}); return n[calls.targetMri] || "" }
-                        people: { const v = backend.newChatPeopleJson ? JSON.parse(backend.newChatPeopleJson) : ({}); return v.items || [] }
-                        peopleQuery: { const v = backend.newChatPeopleJson ? JSON.parse(backend.newChatPeopleJson) : ({}); return v.query || "" }
-                        onSearch: q => backend.newChatPeople(q)
+                        people: { const v = chatBackend.newChatPeopleJson ? JSON.parse(chatBackend.newChatPeopleJson) : ({}); return v.items || [] }
+                        peopleQuery: { const v = chatBackend.newChatPeopleJson ? JSON.parse(chatBackend.newChatPeopleJson) : ({}); return v.query || "" }
+                        onSearch: q => chatBackend.newChatPeople(q)
                         onPicked: (mri, oid, name) => calls.pickTarget(mri, oid)
                         // Teams' Delete only clears the box (nothing is saved
                         // until someone else is picked).
@@ -4573,9 +4573,9 @@ Rectangle {
                         anchors.right: parent.right; anchors.rightMargin: 27.3
                         phoneSuggestions: fwd.toPhone
                         exclude: cgPage.members
-                        people: { const v = backend.newChatPeopleJson ? JSON.parse(backend.newChatPeopleJson) : ({}); return v.items || [] }
-                        peopleQuery: { const v = backend.newChatPeopleJson ? JSON.parse(backend.newChatPeopleJson) : ({}); return v.query || "" }
-                        onSearch: q => backend.newChatPeople(q)
+                        people: { const v = chatBackend.newChatPeopleJson ? JSON.parse(chatBackend.newChatPeopleJson) : ({}); return v.items || [] }
+                        peopleQuery: { const v = chatBackend.newChatPeopleJson ? JSON.parse(chatBackend.newChatPeopleJson) : ({}); return v.query || "" }
+                        onSearch: q => chatBackend.newChatPeople(q)
                         onPicked: (mri, oid, name) => {
                             cgPage.full = cgPage.members.length >= 25
                             if (!cgPage.full) settingsBackend.changeSetting("mt", "callGroup", JSON.stringify({ op: "add", member: mri }))
@@ -4658,9 +4658,9 @@ Rectangle {
                         anchors.right: parent.right; anchors.rightMargin: 27.3
                         phoneSuggestions: false
                         exclude: dgPage.list.map(d => d.userMri)
-                        people: { const v = backend.newChatPeopleJson ? JSON.parse(backend.newChatPeopleJson) : ({}); return v.items || [] }
-                        peopleQuery: { const v = backend.newChatPeopleJson ? JSON.parse(backend.newChatPeopleJson) : ({}); return v.query || "" }
-                        onSearch: q => backend.newChatPeople(q)
+                        people: { const v = chatBackend.newChatPeopleJson ? JSON.parse(chatBackend.newChatPeopleJson) : ({}); return v.items || [] }
+                        peopleQuery: { const v = chatBackend.newChatPeopleJson ? JSON.parse(chatBackend.newChatPeopleJson) : ({}); return v.query || "" }
+                        onSearch: q => chatBackend.newChatPeople(q)
                         onPicked: (mri, oid, name) => {
                             dgPage.circular = dgPage.delegators.some(d => d.userMri === mri)
                             if (!dgPage.circular) { settingsBackend.changeSetting("mt", "delegate", JSON.stringify({ op: "add", mri: mri })); dgPage.open = mri }
@@ -5045,9 +5045,9 @@ Rectangle {
                                 id: ciPeople
                                 width: 300
                                 placeholder: qsTr("Search for a person")
-                                people: { const v = backend.newChatPeopleJson ? JSON.parse(backend.newChatPeopleJson) : ({}); return v.items || [] }
-                                peopleQuery: { const v = backend.newChatPeopleJson ? JSON.parse(backend.newChatPeopleJson) : ({}); return v.query || "" }
-                                onSearch: q => backend.newChatPeople(q)
+                                people: { const v = chatBackend.newChatPeopleJson ? JSON.parse(chatBackend.newChatPeopleJson) : ({}); return v.items || [] }
+                                peopleQuery: { const v = chatBackend.newChatPeopleJson ? JSON.parse(chatBackend.newChatPeopleJson) : ({}); return v.query || "" }
+                                onSearch: q => chatBackend.newChatPeople(q)
                                 onPicked: (mri, oid, name) => {
                                     // The person's pill takes the "@"'s place,
                                     // a space after it (Teams' Z).

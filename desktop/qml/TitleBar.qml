@@ -380,13 +380,13 @@ Rectangle {
         if (root.gotoOn) {
             // Teams' own list first; the service only when nothing matches
             // (your top people come with the empty box's suggestions).
-            if (!field.text.trim()) { if (!root.topPeople.length) backend.searchSuggest(""); return }
-            if (!root.gotoLocal.length) backend.searchSuggestKql(JSON.stringify({ key: suggestKey, goto: true, words: field.text.trim() }))
+            if (!field.text.trim()) { if (!root.topPeople.length) chatBackend.searchSuggest(""); return }
+            if (!root.gotoLocal.length) chatBackend.searchSuggestKql(JSON.stringify({ key: suggestKey, goto: true, words: field.text.trim() }))
             return
         }
-        if (!kqlMode) { backend.searchSuggest(root.searchWords); return }
+        if (!kqlMode) { chatBackend.searchSuggest(root.searchWords); return }
         if (box.picker && box.picker.kw === "filetype") return
-        backend.searchSuggestKql(JSON.stringify(kqlSpec()))
+        chatBackend.searchSuggestKql(JSON.stringify(kqlSpec()))
     }
     Timer { id: peopleDebounce; interval: 150; onTriggered: root.askSuggestions() }
 
@@ -398,7 +398,7 @@ Rectangle {
     function personPill(p, chosen) {
         return { kind: chosen ? "chosen" : "pcs", chosen: chosen, label: "from:" + (p.plain_name || p.name || p.title || ""), name: p.plain_name || p.name || p.title || "", photo: p.mri || "", person: p }
     }
-    readonly property var reply: backend.suggestJson ? JSON.parse(backend.suggestJson) : ({})
+    readonly property var reply: chatBackend.suggestJson ? JSON.parse(chatBackend.suggestJson) : ({})
     // The from:<person> pill Teams offers for a person in the words.
     readonly property var pcsPerson: {
         if (suggestMode === "plain" && searchWords) {
@@ -479,13 +479,13 @@ Rectangle {
     // roster title, chatTitle.longTitle: every member, you included), and a
     // named one shows its members under its topic. Your top people are
     // Teams' stored top-N (its people store, in ItemRank order; see
-    // backend.loadGotoPeople).
+    // chatBackend.loadGotoPeople).
     property bool gotoOn: false
     property var teams: []
     property var topPeople: []
-    readonly property var gotoPeople: { try { return JSON.parse(backend.gotoPeopleJson || "[]") } catch (e) { return [] } }
+    readonly property var gotoPeople: { try { return JSON.parse(chatBackend.gotoPeopleJson || "[]") } catch (e) { return [] } }
     Connections {
-        target: backend
+        target: chatBackend
         function onSuggestJsonChanged() {
             const r = root.reply
             if (String(r.query || "") !== "") return
@@ -493,7 +493,7 @@ Rectangle {
             if (g) root.topPeople = g.items
         }
     }
-    readonly property var gotoAffinity: { try { return JSON.parse(backend.gotoAffinityJson || "{}") } catch (e) { return {} } }
+    readonly property var gotoAffinity: { try { return JSON.parse(chatBackend.gotoAffinityJson || "{}") } catch (e) { return {} } }
     readonly property var gotoLocal: {
         if (!gotoOn) return []
         const q = field.text.toLowerCase().replace(/\s+/g, " ").trim()
@@ -583,8 +583,8 @@ Rectangle {
         return out.filter(r => { const k = r.kind === "person" ? key(r.mri) : r.thread; if (seen[k]) return false; seen[k] = true; return true }).slice(0, 10)
     }
     function gotoMode() {
-        backend.loadGotoAffinity()
-        backend.loadGotoPeople()
+        chatBackend.loadGotoAffinity()
+        chatBackend.loadGotoPeople()
         root.gotoOn = true
         field.text = ""; root.kqlPicks = []
         root.searchOpen = true
