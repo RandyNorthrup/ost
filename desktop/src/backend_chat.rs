@@ -45,6 +45,13 @@ pub mod qobject {
         /// Go-to's top people: Teams' stored top-N in ItemRank order
         /// (api::search::goto_people), [{kind, oid, mri, name, sub, upn, rank}].
         #[qproperty(QString, goto_people_json)]
+        /// Chat ▸ Reminders: your reminders (quick_views::ReminderItem
+        /// rows, open ones first), "" until read.
+        #[qproperty(QString, reminders_json)]
+        /// The Activity feed (ActivityItem list, newest first).
+        #[qproperty(QString, activity_json)]
+        /// Unread Activity items, for the rail badge.
+        #[qproperty(i32, activity_unread)]
         type ChatBackend = super::ChatRust;
     }
 
@@ -131,6 +138,74 @@ pub mod qobject {
         /// People (a personal account): copy your Invite to Teams link.
         #[qinvokable]
         fn people_invite_link(self: Pin<&mut ChatBackend>);
+        /// Set (or move) your reminder on a message, due at `due_ms` (Teams'
+        /// Remind me); `reply_chain` is a channel reply's post ("" else).
+        #[qinvokable]
+        fn set_message_reminder(
+            self: Pin<&mut ChatBackend>,
+            message_id: &QString,
+            reply_chain: &QString,
+            due_ms: f64,
+        );
+        /// Remove your reminder on a message (Teams' Remove reminder).
+        #[qinvokable]
+        fn remove_message_reminder(
+            self: Pin<&mut ChatBackend>,
+            message_id: &QString,
+            reply_chain: &QString,
+        );
+        /// Load the Activity feed.
+        #[qinvokable]
+        fn load_activity(self: Pin<&mut ChatBackend>);
+        /// Read your reminders (Chat ▸ Reminders) into remindersJson; a
+        /// reminder that has come due since shows Teams' "Reminder due"
+        /// banner.
+        #[qinvokable]
+        fn load_reminders(self: Pin<&mut ChatBackend>);
+        /// A Reminders row's actions, by its message: set (or move) the
+        /// due time, mark it completed, or remove it.
+        #[qinvokable]
+        fn set_reminder_at(
+            self: Pin<&mut ChatBackend>,
+            thread_id: &QString,
+            message_id: &QString,
+            reply_chain: &QString,
+            due_ms: f64,
+        );
+        #[qinvokable]
+        fn complete_reminder(
+            self: Pin<&mut ChatBackend>,
+            thread_id: &QString,
+            message_id: &QString,
+            reply_chain: &QString,
+        );
+        #[qinvokable]
+        fn remove_reminder_at(
+            self: Pin<&mut ChatBackend>,
+            thread_id: &QString,
+            message_id: &QString,
+            reply_chain: &QString,
+        );
+        /// A Reminders row's Save / Unsave this message (by its message,
+        /// which need not be loaded): the row and any shown copy flip at
+        /// once and go back if the save fails.
+        #[qinvokable]
+        fn set_saved_at(
+            self: Pin<&mut ChatBackend>,
+            thread_id: &QString,
+            message_id: &QString,
+            reply_chain: &QString,
+            save: bool,
+        );
+        /// The Activity view is showing: mark the feed read, as Teams does.
+        #[qinvokable]
+        fn mark_activity_read(self: Pin<&mut ChatBackend>);
+        /// An Activity item was opened: it stops being bold.
+        #[qinvokable]
+        fn mark_activity_item_read(self: Pin<&mut ChatBackend>, id: &QString);
+        /// A Reminder due notification was clicked: open Chat ▸ Reminders.
+        #[qsignal]
+        fn reminders_requested(self: Pin<&mut ChatBackend>);
     }
 
     impl cxx_qt::Threading for ChatBackend {}
@@ -140,6 +215,14 @@ pub mod qobject {
 use super::*;
 
 domain::domain_slot!(CHAT, qobject::ChatBackend);
+
+// Plain accessors for code outside the domain (Qt thread).
+pub(crate) fn activity_json() -> QString {
+    CHAT.with(|o| o.activity_json().clone()).unwrap_or_default()
+}
+pub(crate) fn reminders_requested() {
+    CHAT.with(|o| o.reminders_requested());
+}
 
 #[derive(Default)]
 pub struct ChatRust {
@@ -162,6 +245,15 @@ pub struct ChatRust {
     /// When goto_affinity_json was last asked for.
     goto_affinity_at: Option<std::time::Instant>,
     people_query_generation: u64,
+    reminders_json: QString,
+    /// Reminders already due at the last read (no second banner), and
+    /// when each was last set here (Teams skips a banner within 60 s).
+    reminders_due_seen: HashSet<String>,
+    /// Reminders rows' saves still on their way (message id → saved), so
+    /// a read of the reminders meanwhile doesn't put the old mark back.
+    reminders_saving: HashMap<String, bool>,
+    activity_json: QString,
+    activity_unread: i32,
 }
 
 impl Drop for ChatRust {
@@ -1071,6 +1163,564 @@ impl qobject::ChatBackend {
                     core_toast(&tr("Failed to copy the link"), "error");
                 }
             });
+        });
+    }
+
+    pub fn set_message_reminder(
+        mut self: Pin<&mut Self>,
+        message_id: &QString,
+        reply_chain: &QString,
+        due_ms: f64,
+    ) {
+        let id = message_id.to_string();
+        let conv = window_channel(&core_get(|b| b.chat_of(&id))).to_string();
+        let chain = reply_chain.to_string();
+        let due = due_ms as i64;
+        if due <= 0 {
+            return;
+        }
+        // Teams writes the due time on the message at once (its optimistic
+        // response) and puts it back if the call fails.
+        let before = self.shown_reminder(&id);
+        self.as_mut()
+            .rust_mut()
+            .reminders_set_at
+            .insert(id.clone(), teams_cli::clock::now_ms());
+        with_core(|b| b.update_shown(&id, |m| m.reminder_due = due));
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let result = async {
+                let client = TeamsClient::new().await?;
+                api::msgactions::set_reminder(&client, &conv, &chain, &id, due).await
+            }
+            .await;
+            let _ = qt.queue(move |mut this| match result {
+                Ok(()) => {
+                    this.as_mut().reminder_toast();
+                    this.as_mut().load_reminders_soon();
+                }
+                Err(e) => {
+                    tracing::warn!("reminder not set: {}", short_error(&e));
+                    with_core(|b| b.update_shown(&id, |m| m.reminder_due = before));
+                    with_core(|b| {
+                        b.toast_with(
+                            &tr("A reminder could not be set."),
+                            &tr("Try again later."),
+                            "error",
+                            "",
+                        )
+                    });
+                }
+            });
+        });
+    }
+
+    pub fn remove_message_reminder(
+        mut self: Pin<&mut Self>,
+        message_id: &QString,
+        reply_chain: &QString,
+    ) {
+        let id = message_id.to_string();
+        let conv = window_channel(&core_get(|b| b.chat_of(&id))).to_string();
+        let chain = reply_chain.to_string();
+        let before = self.shown_reminder(&id);
+        with_core(|b| b.update_shown(&id, |m| m.reminder_due = 0));
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let result = async {
+                let client = TeamsClient::new().await?;
+                api::msgactions::remove_reminder(&client, &conv, &chain, &id).await
+            }
+            .await;
+            let _ = qt.queue(move |mut this| match result {
+                Ok(()) => this.as_mut().load_reminders_soon(),
+                Err(e) => {
+                    tracing::warn!("reminder not removed: {}", short_error(&e));
+                    with_core(|b| b.update_shown(&id, |m| m.reminder_due = before));
+                    with_core(|b| {
+                        b.toast_with(
+                            &tr("A reminder could not be removed."),
+                            &tr("Try again later."),
+                            "error",
+                            "",
+                        )
+                    });
+                }
+            });
+        });
+    }
+
+    /// A shown message's reminder due time (0: none).
+    pub(super) fn shown_reminder(&self, message_id: &str) -> i64 {
+        server_timelines()
+            .lock()
+            .unwrap()
+            .values()
+            .flat_map(|t| t.iter())
+            .find(|m| m.id == message_id)
+            .map(|m| m.reminder_due)
+            .unwrap_or(0)
+    }
+
+    /// Teams' "A reminder has been set." with View (the Reminders view).
+    pub(super) fn reminder_toast(self: Pin<&mut Self>) {
+        with_core(|b| b.toast_with(&tr("A reminder has been set."), "", "success", "reminders"));
+    }
+
+    pub fn load_activity(self: Pin<&mut Self>) {
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let result = async {
+                let client = TeamsClient::new().await?;
+                let items = api::activity::feed(&client, ACTIVITY_LIMIT).await?;
+                // The badge counts what arrived since Activity was last
+                // opened (the feed's read position), as in Teams; each
+                // item's own bold state is separate.
+                // (a personal account's feed is a thread of its own,
+                // known once the feed is read)
+                let seen = match api::activity::feed_conversation(&client) {
+                    Some(feed) => api::messages::my_read_horizon(&client, &feed)
+                        .await
+                        .unwrap_or(None)
+                        .unwrap_or(0),
+                    None => 0,
+                };
+                anyhow::Ok((items, seen))
+            }
+            .await;
+            match result {
+                Ok((items, seen)) => {
+                    let unread = items
+                        .iter()
+                        .filter(|i| i.id.parse::<u64>().is_ok_and(|id| id > seen))
+                        .count() as i32;
+                    let json = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
+                    let _ = qt.queue(move |mut this| {
+                        // Count first, so anything reacting to the feed sees it.
+                        this.as_mut().set_activity_unread(unread);
+                        this.as_mut()
+                            .set_activity_json(QString::from(json.as_str()));
+                    });
+                }
+                Err(e) => tracing::warn!("activity failed: {}", short_error(&e)),
+            }
+        });
+    }
+
+    /// Read the reminders now and again shortly: the service writes the
+    /// 48:reminders record a second or so after a change, and an edit or
+    /// removal comes with no push.
+    pub(super) fn load_reminders_soon(self: Pin<&mut Self>) {
+        let qt = self.qt_thread();
+        self.load_reminders();
+        runtime().spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+            let _ = qt.queue(|this| this.load_reminders());
+        });
+    }
+
+    pub fn load_reminders(self: Pin<&mut Self>) {
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let result = async {
+                let client = TeamsClient::new().await?;
+                api::quick_views::reminders(&client, teams_cli::clock::now_ms()).await
+            }
+            .await;
+            match result {
+                Ok((items, whole)) => {
+                    let _ = qt.queue(move |mut this| this.as_mut().publish_reminders(items, whole));
+                }
+                Err(e) => tracing::warn!("reminders unavailable: {}", short_error(&e)),
+            }
+        });
+    }
+
+    /// Show the reminders, and Teams' "Reminder due" banner for each that
+    /// came due since the last read (none on the first read, none for one
+    /// set here in the last minute; several at once: "{n} reminders due").
+    pub(super) fn publish_reminders(
+        mut self: Pin<&mut Self>,
+        items: Vec<api::quick_views::ReminderItem>,
+        whole: bool,
+    ) {
+        let now = teams_cli::clock::now_ms();
+        let first = self.rust().reminders_json.is_empty();
+        let due: Vec<&api::quick_views::ReminderItem> = items.iter().filter(|r| r.is_due).collect();
+        let fresh: Vec<&api::quick_views::ReminderItem> = due
+            .iter()
+            .copied()
+            .filter(|r| r.banner && !self.rust().reminders_due_seen.contains(&r.item.message_id))
+            .filter(|r| {
+                self.rust()
+                    .reminders_set_at
+                    .get(&r.item.message_id)
+                    .is_none_or(|t| now - t > 60_000)
+            })
+            .collect();
+        if !first && !fresh.is_empty() {
+            let prefs = notify_prefs(&settings::settings_json(), &load_settings());
+            if prefs.reminder_banners && !prefs.mute_all {
+                let one = fresh[0];
+                let (title, text) = if fresh.len() > 1 {
+                    (
+                        tr("%1 reminders due").replace("%1", &fresh.len().to_string()),
+                        tr("View your reminders"),
+                    )
+                } else {
+                    let place = if one.item.topic.is_empty() {
+                        one.item.sender.clone()
+                    } else if one.item.sender.is_empty() {
+                        one.item.topic.clone()
+                    } else {
+                        format!("{} > {}", one.item.topic, one.item.sender)
+                    };
+                    (
+                        tr("Reminder due"),
+                        if place.is_empty() {
+                            tr("View your reminders")
+                        } else {
+                            place
+                        },
+                    )
+                };
+                let banner = serde_json::json!({
+                    "id": format!("reminder:{}", one.stream_id),
+                    "kind": "standard",
+                    "title": &title, "subtitle": "", "text": &text,
+                    "view": "reminders",
+                    "senderMri": if fresh.len() > 1 { "" } else { one.item.sender_mri.as_str() },
+                    "senderName": if fresh.len() > 1 { "" } else { one.item.sender.as_str() },
+                    "badge": "reminder",
+                    "seconds": prefs.seconds,
+                    "silent": !prefs.sound,
+                    "sound": prefs.sound_file,
+                });
+                if banners_available() {
+                    self.as_mut()
+                        .banner_requested(QString::from(banner.to_string().as_str()));
+                } else {
+                    // No banner window here (GNOME Wayland, or
+                    // OST_SYSTEM_NOTIFICATIONS=1): the desktop's notification,
+                    // whose click opens Chat ▸ Reminders.
+                    let qt = self.qt_thread();
+                    crate::notify_bus::spawn_show(
+                        crate::notify_bus::Toast::new(title, text).action("default", &tr("Open")),
+                        Some(Box::new(move |action| {
+                            if action == "default" {
+                                let _ = qt.queue(|mut this| {
+                                    with_core(|b| b.activate_requested());
+                                    this.as_mut().reminders_requested();
+                                });
+                            }
+                        })),
+                    );
+                }
+            }
+        }
+        let seen: HashSet<String> = due.iter().map(|r| r.item.message_id.clone()).collect();
+        self.as_mut().rust_mut().reminders_due_seen = seen;
+        // The shown messages' markers follow the list (clearing only when
+        // the whole stream was read: under one page of 100 records).
+        let dues: HashMap<String, i64> = items
+            .iter()
+            .filter(|r| r.completed == 0)
+            .map(|r| (r.item.message_id.clone(), r.due))
+            .collect();
+        for t in server_timelines().lock().unwrap().values_mut() {
+            for m in t.iter_mut() {
+                let d = dues.get(&m.id).copied().unwrap_or(0);
+                if m.reminder_due != d && (d > 0 || whole) {
+                    m.reminder_due = d;
+                }
+            }
+        }
+        // A save from a row that is still on its way wins over what was
+        // read (the read may have started before it).
+        let mut items = items;
+        for r in items.iter_mut() {
+            if let Some(&save) = self.rust().reminders_saving.get(&r.item.message_id) {
+                r.saved = save;
+            }
+        }
+        with_core(|b| b.refresh_lies());
+        let json = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
+        self.as_mut()
+            .set_reminders_json(QString::from(json.as_str()));
+    }
+
+    /// Flip a Reminders row's saved mark (remindersJson) by its message.
+    pub(super) fn mark_reminder_saved(
+        mut self: Pin<&mut Self>,
+        thread: &str,
+        id: &str,
+        save: bool,
+    ) {
+        let mut v: serde_json::Value =
+            serde_json::from_str(&self.rust().reminders_json.to_string()).unwrap_or_default();
+        let mut changed = false;
+        for r in v.as_array_mut().into_iter().flatten() {
+            if r["thread_id"].as_str() == Some(thread) && r["message_id"].as_str() == Some(id) {
+                r["saved"] = serde_json::Value::Bool(save);
+                changed = true;
+            }
+        }
+        if changed {
+            self.as_mut()
+                .set_reminders_json(QString::from(v.to_string().as_str()));
+        }
+    }
+
+    pub fn set_saved_at(
+        mut self: Pin<&mut Self>,
+        thread_id: &QString,
+        message_id: &QString,
+        reply_chain: &QString,
+        save: bool,
+    ) {
+        let (conv, id, chain) = (
+            thread_id.to_string(),
+            message_id.to_string(),
+            reply_chain.to_string(),
+        );
+        // A chat's message is its own reply chain.
+        let chain = if chain == id { String::new() } else { chain };
+        self.as_mut().mark_reminder_saved(&conv, &id, save);
+        with_core(|b| b.update_shown(&id, |m| m.saved = save));
+        self.as_mut()
+            .rust_mut()
+            .reminders_saving
+            .insert(id.clone(), save);
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let result = async {
+                let client = TeamsClient::new().await?;
+                api::msgactions::set_saved(&client, &conv, &chain, &id, save).await
+            }
+            .await;
+            let done = id.clone();
+            let _ = qt.queue(move |mut this| {
+                this.as_mut().rust_mut().reminders_saving.remove(&done);
+            });
+            if let Err(e) = result {
+                tracing::warn!("save failed: {}", short_error(&e));
+                let _ = qt.queue(move |mut this| {
+                    this.as_mut().mark_reminder_saved(&conv, &id, !save);
+                    with_core(|b| b.update_shown(&id, |m| m.saved = !save));
+                    let msg = if save {
+                        tr("Your item couldn't be saved")
+                    } else {
+                        tr("Your item couldn't be unsaved")
+                    };
+                    core_status(QString::from(msg));
+                });
+            }
+        });
+    }
+
+    pub fn set_reminder_at(
+        mut self: Pin<&mut Self>,
+        thread_id: &QString,
+        message_id: &QString,
+        reply_chain: &QString,
+        due_ms: f64,
+    ) {
+        let (conv, id, chain, due) = (
+            thread_id.to_string(),
+            message_id.to_string(),
+            reply_chain.to_string(),
+            due_ms as i64,
+        );
+        if due <= 0 {
+            return;
+        }
+        self.as_mut()
+            .rust_mut()
+            .reminders_set_at
+            .insert(id.clone(), teams_cli::clock::now_ms());
+        with_core(|b| b.update_shown(&id, |m| m.reminder_due = due));
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let result = async {
+                let client = TeamsClient::new().await?;
+                api::msgactions::set_reminder(&client, &conv, &chain, &id, due).await
+            }
+            .await;
+            let _ = qt.queue(move |mut this| match result {
+                Ok(()) => {
+                    this.as_mut().reminder_toast();
+                    this.as_mut().load_reminders_soon();
+                }
+                Err(e) => {
+                    tracing::warn!("reminder not set: {}", short_error(&e));
+                    with_core(|b| {
+                        b.toast_with(
+                            &tr("A reminder could not be set."),
+                            &tr("Try again later."),
+                            "error",
+                            "",
+                        )
+                    });
+                    this.as_mut().load_reminders_soon();
+                }
+            });
+        });
+    }
+
+    pub fn complete_reminder(
+        self: Pin<&mut Self>,
+        thread_id: &QString,
+        message_id: &QString,
+        reply_chain: &QString,
+    ) {
+        let (conv, id, chain) = (
+            thread_id.to_string(),
+            message_id.to_string(),
+            reply_chain.to_string(),
+        );
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let result = async {
+                let client = TeamsClient::new().await?;
+                api::msgactions::set_reminder(&client, &conv, &chain, &id, 0).await
+            }
+            .await;
+            let _ = qt.queue(move |mut this| {
+                match result {
+                    Ok(()) => core_toast(&tr("Reminder marked as completed."), "success"),
+                    Err(e) => {
+                        tracing::warn!("reminder not completed: {}", short_error(&e));
+                        core_toast(&tr("Reminder could not be marked as completed."), "error");
+                    }
+                }
+                with_core(|b| b.update_shown(&id, |m| m.reminder_due = 0));
+                this.as_mut().load_reminders_soon();
+            });
+        });
+    }
+
+    pub fn remove_reminder_at(
+        mut self: Pin<&mut Self>,
+        thread_id: &QString,
+        message_id: &QString,
+        reply_chain: &QString,
+    ) {
+        let (conv, id, chain) = (
+            thread_id.to_string(),
+            message_id.to_string(),
+            reply_chain.to_string(),
+        );
+        with_core(|b| b.update_shown(&id, |m| m.reminder_due = 0));
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let result = async {
+                let client = TeamsClient::new().await?;
+                api::msgactions::remove_reminder(&client, &conv, &chain, &id).await
+            }
+            .await;
+            let _ = qt.queue(move |mut this| {
+                match result {
+                    Ok(()) => core_toast(&tr("Reminder removed."), "success"),
+                    Err(e) => {
+                        tracing::warn!("reminder not removed: {}", short_error(&e));
+                        with_core(|b| {
+                            b.toast_with(
+                                &tr("A reminder could not be removed."),
+                                &tr("Try again later."),
+                                "error",
+                                "",
+                            )
+                        });
+                    }
+                }
+                this.as_mut().load_reminders_soon();
+            });
+        });
+    }
+
+    pub fn mark_activity_read(mut self: Pin<&mut Self>) {
+        let json = self.rust().activity_json.to_string();
+        let Ok(mut items) = serde_json::from_str::<Vec<serde_json::Value>>(&json) else {
+            return;
+        };
+        if self.rust().activity_unread == 0 {
+            return;
+        }
+        // Teams clears the badge when Activity opens; the items stay bold
+        // until each is opened, so only the count goes.
+        self.as_mut().set_activity_unread(0);
+        let newest = items
+            .iter_mut()
+            .filter_map(|i| i["id"].as_str().map(str::to_string))
+            .max_by_key(|id| id.parse::<u64>().unwrap_or(0));
+        let Some(newest) = newest else { return };
+        runtime().spawn(async move {
+            let result = async {
+                let client = TeamsClient::new().await?;
+                api::activity::mark_read(&client, &newest).await
+            }
+            .await;
+            if let Err(e) = result {
+                tracing::warn!("activity mark read failed: {}", short_error(&e));
+            }
+        });
+    }
+
+    pub fn mark_activity_item_read(mut self: Pin<&mut Self>, id: &QString) {
+        let id = id.to_string();
+        let json = self.rust().activity_json.to_string();
+        let Ok(mut items) = serde_json::from_str::<Vec<serde_json::Value>>(&json) else {
+            return;
+        };
+        let Some(item) = items
+            .iter_mut()
+            .find(|i| i["id"].as_str() == Some(id.as_str()))
+        else {
+            return;
+        };
+        if item["unread"] != json!(true) {
+            return;
+        }
+        item["unread"] = json!(false);
+        // A mention: its Mentions record is read too (Teams' read coherence).
+        let mention = (item["kind"].as_str() == Some("mention")
+            && !core_get(|b| *b.personal_account()))
+        .then(|| {
+            (
+                item["thread_id"].as_str().unwrap_or_default().to_string(),
+                item["message_id"].as_str().unwrap_or_default().to_string(),
+            )
+        })
+        .filter(|(t, m)| !t.is_empty() && !m.is_empty());
+        let text = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
+        self.as_mut()
+            .set_activity_json(QString::from(text.as_str()));
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let result = async {
+                let client = TeamsClient::new().await?;
+                api::activity::mark_item_read(&client, &id).await?;
+                match mention {
+                    Some((thread, message)) => {
+                        api::quick_views::mark_mention_read_for(&client, &thread, &message).await
+                    }
+                    None => Ok(false),
+                }
+            }
+            .await;
+            match result {
+                // (Quick views ▸ Mentions reads its records again.)
+                Ok(true) => {
+                    let _ = qt.queue(|mut this| {
+                        with_core(|mut b| {
+                            let v = b.rust().quick_views_version.wrapping_add(1);
+                            b.as_mut().set_quick_views_version(v);
+                        });
+                    });
+                }
+                Ok(false) => {}
+                Err(e) => tracing::warn!("activity item read failed: {}", short_error(&e)),
+            }
         });
     }
 }

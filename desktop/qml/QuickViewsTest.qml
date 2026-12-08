@@ -285,7 +285,7 @@ Item {
                 root.check("Mark as unread: its record is unread again", !!rec() && rec().unread === true)
                 // Then from the Activity side: the feed read again, the
                 // mention's Activity item marked read.
-                be.loadActivity()
+                root.refs.kChatBackend.loadActivity()
                 root.step++
                 return
             }
@@ -295,7 +295,7 @@ Item {
                 const act = mv.activityFor(root.target)
                 const item = (mv.items || []).find(i => i.id === act)
                 root.check("its Activity item is unread again too", !!item && item.unread === true)
-                if (act) be.markActivityItemRead(act)
+                if (act) root.refs.kChatBackend.markActivityItemRead(act)
                 root.step++
                 return
             }

@@ -77,8 +77,8 @@ Rectangle {
     Timer { id: quickRetry; interval: 15000; onTriggered: root.loadQuickCounts() }
     property int quickRetries: 0
     signal openQuick(string kind)
-    /// Your reminders (backend.remindersJson), for Quick views ▸ Reminders.
-    readonly property var reminders: { try { return JSON.parse(backend.remindersJson || "[]") } catch (e) { return [] } }
+    /// Your reminders (chatBackend.remindersJson), for Quick views ▸ Reminders.
+    readonly property var reminders: { try { return JSON.parse(chatBackend.remindersJson || "[]") } catch (e) { return [] } }
     property bool remindersSeen: settingsBackend.setting("remindersSliceSeen") === "true"
     Connections {
         target: root
@@ -321,8 +321,8 @@ Rectangle {
     /// ({id, email}); loaded at start and after each change.
     property var notifyTagged: ({})
     readonly property bool signedIn: backend.signedIn
-    onSignedInChanged: if (signedIn) { backend.channelAction("notify-tagged", "", "", ""); loadQuickCounts(); backend.loadReminders(); backend.loadMessageActionUsage() }
-    Component.onCompleted: { syncSections(); if (signedIn) { backend.channelAction("notify-tagged", "", "", ""); loadQuickCounts() } if (backend.signedIn) { settingsBackend.loadSettings(); backend.loadReminders(); backend.loadMessageActionUsage() } }
+    onSignedInChanged: if (signedIn) { backend.channelAction("notify-tagged", "", "", ""); loadQuickCounts(); chatBackend.loadReminders(); backend.loadMessageActionUsage() }
+    Component.onCompleted: { syncSections(); if (signedIn) { backend.channelAction("notify-tagged", "", "", ""); loadQuickCounts() } if (backend.signedIn) { settingsBackend.loadSettings(); chatBackend.loadReminders(); backend.loadMessageActionUsage() } }
     Connections {
         target: backend
         function onChannelActionResultChanged() {

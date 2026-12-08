@@ -643,9 +643,6 @@ pub mod qobject {
         /// Teams' in-app toast: `{id, text, intent}` (intent "success" or
         /// "error"); a new id each time.
         #[qproperty(QString, toast_json)]
-        /// Chat ▸ Reminders: your reminders (quick_views::ReminderItem
-        /// rows, open ones first), "" until read.
-        #[qproperty(QString, reminders_json)]
         /// The message actions you used, most recent first (Teams' usage
         /// keys from the apps usage's appActions): a JSON array, "" until
         /// read. The message menus sort their secondary items by it.
@@ -691,10 +688,6 @@ pub mod qobject {
         /// (48:threads), saved messages (48:saved) or mentions (48:mentions):
         /// the chat list's Quick views count them again.
         #[qproperty(i32, quick_views_version)]
-        /// The Activity feed (ActivityItem list, newest first).
-        #[qproperty(QString, activity_json)]
-        /// Unread Activity items, for the rail badge.
-        #[qproperty(i32, activity_unread)]
         /// Calls history as JSON (newest first).
         #[qproperty(QString, calls_json)]
         /// The status message's @ people (note_mention_people): {query,
@@ -1166,22 +1159,6 @@ pub mod qobject {
         /// Save or unsave a message (Teams' Save this message).
         #[qinvokable]
         fn set_message_saved(self: Pin<&mut Backend>, message_id: &QString, save: bool);
-        /// Set (or move) your reminder on a message, due at `due_ms` (Teams'
-        /// Remind me); `reply_chain` is a channel reply's post ("" else).
-        #[qinvokable]
-        fn set_message_reminder(
-            self: Pin<&mut Backend>,
-            message_id: &QString,
-            reply_chain: &QString,
-            due_ms: f64,
-        );
-        /// Remove your reminder on a message (Teams' Remove reminder).
-        #[qinvokable]
-        fn remove_message_reminder(
-            self: Pin<&mut Backend>,
-            message_id: &QString,
-            reply_chain: &QString,
-        );
         /// Mark a message unread (Teams' bookmark behind the horizon).
         #[qinvokable]
         fn mark_message_unread(
@@ -2329,9 +2306,6 @@ pub mod qobject {
         /// (a community's page).
         #[qsignal]
         fn chat_opened(self: Pin<&mut Backend>, id: QString);
-        /// A Reminder due notification was clicked: open Chat ▸ Reminders.
-        #[qsignal]
-        fn reminders_requested(self: Pin<&mut Backend>);
 
         /// Another account's hub asked this window to open a chat.
         #[qsignal]
@@ -2749,14 +2723,6 @@ pub mod qobject {
         #[qinvokable]
         fn compose_too_large(self: &Backend, editor_html: &QString, media_json: &QString) -> bool;
 
-        /// Load the Activity feed.
-        #[qinvokable]
-        fn load_activity(self: Pin<&mut Backend>);
-        /// Read your reminders (Chat ▸ Reminders) into remindersJson; a
-        /// reminder that has come due since shows Teams' "Reminder due"
-        /// banner.
-        #[qinvokable]
-        fn load_reminders(self: Pin<&mut Backend>);
         /// Read which message actions you used (messageActionUsageJson).
         #[qinvokable]
         fn load_message_action_usage(self: Pin<&mut Backend>);
@@ -2765,49 +2731,6 @@ pub mod qobject {
         /// order the menus' secondary items alike.
         #[qinvokable]
         fn record_message_action(self: Pin<&mut Backend>, action_id: &QString);
-        /// A Reminders row's actions, by its message: set (or move) the
-        /// due time, mark it completed, or remove it.
-        #[qinvokable]
-        fn set_reminder_at(
-            self: Pin<&mut Backend>,
-            thread_id: &QString,
-            message_id: &QString,
-            reply_chain: &QString,
-            due_ms: f64,
-        );
-        #[qinvokable]
-        fn complete_reminder(
-            self: Pin<&mut Backend>,
-            thread_id: &QString,
-            message_id: &QString,
-            reply_chain: &QString,
-        );
-        #[qinvokable]
-        fn remove_reminder_at(
-            self: Pin<&mut Backend>,
-            thread_id: &QString,
-            message_id: &QString,
-            reply_chain: &QString,
-        );
-        /// A Reminders row's Save / Unsave this message (by its message,
-        /// which need not be loaded): the row and any shown copy flip at
-        /// once and go back if the save fails.
-        #[qinvokable]
-        fn set_saved_at(
-            self: Pin<&mut Backend>,
-            thread_id: &QString,
-            message_id: &QString,
-            reply_chain: &QString,
-            save: bool,
-        );
-
-        /// The Activity view is showing: mark the feed read, as Teams does.
-        #[qinvokable]
-        fn mark_activity_read(self: Pin<&mut Backend>);
-
-        /// An Activity item was opened: it stops being bold.
-        #[qinvokable]
-        fn mark_activity_item_read(self: Pin<&mut Backend>, id: &QString);
 
         /// Your tenant's id (web apps Teams embeds are told it).
         #[qinvokable]
@@ -3947,15 +3870,8 @@ pub struct BackendRust {
     reaction_prefs_result: QString,
     message_readers_json: QString,
     toast_json: QString,
-    reminders_json: QString,
     message_action_usage_json: QString,
-    /// Reminders already due at the last read (no second banner), and
-    /// when each was last set here (Teams skips a banner within 60 s).
-    reminders_due_seen: HashSet<String>,
     reminders_set_at: HashMap<String, i64>,
-    /// Reminders rows' saves still on their way (message id → saved), so
-    /// a read of the reminders meanwhile doesn't put the old mark back.
-    reminders_saving: HashMap<String, bool>,
     pinned_json: QString,
     report_result: QString,
     quick_reactions_json: QString,
@@ -3973,8 +3889,6 @@ pub struct BackendRust {
     system_frame: bool,
     drafts_json: QString,
     quick_views_version: i32,
-    activity_json: QString,
-    activity_unread: i32,
     calls_json: QString,
     note_people_json: QString,
     note_people_generation: u64,
