@@ -18,7 +18,7 @@ Item {
     /// Cameo's picture (a video frame key: "self" or the presenter's).
     property string cameoKey: ""
     readonly property bool cameoOn: started && layout === "Cameo" && cameoKey !== ""
-    function updateCameo() { bridge.cameo(cameoOn ? JSON.stringify({ url: backend.cameoSocket(), key: cameoKey }) : "{}") }
+    function updateCameo() { bridge.cameo(cameoOn ? JSON.stringify({ url: callBackend.cameoSocket(), key: cameoKey }) : "{}") }
     onCameoOnChanged: updateCameo()
     onCameoKeyChanged: if (cameoOn) updateCameo()
     readonly property bool mine: !!session && !!session.mine
@@ -55,7 +55,7 @@ Item {
     }
     // The presenter's pointer, from their LiveInking messages.
     Connections {
-        target: backend
+        target: callBackend
         function onContentInking(from, data) {
             if (root.mine || from === bridge.participantId) return
             let a = null
@@ -89,7 +89,7 @@ Item {
                 slideIndex: p.slideIndex || 0, timeLineMappings: p.timeLineMappings || [], privateViewingEnabled: false,
                 newDryInkEvent: a, presentationUrlEvent: { presentationUrl: "" },
                 metadata: Object.assign({}, p.metadata || {}, { PresenterId: bridge.participantId, StateId: stateId }), mediaStates: [] }))
-        } else if (t >= 6 && t <= 9 || t === 12 || t === 13) backend.contentSendInking(json)
+        } else if (t >= 6 && t <= 9 || t === 12 || t === 13) callBackend.contentSendInking(json)
     }
 
     QtObject {
@@ -140,7 +140,7 @@ Item {
         onLoadingChanged: req => {
             if (hostLoading && req.status === WebEngineView.LoadSucceededStatus) {
                 hostLoading = false
-                web.runJavaScript(root.channelJs + "\n" + backend.pptHostScript(), WebEngineScript.ApplicationWorld)
+                web.runJavaScript(root.channelJs + "\n" + callBackend.pptHostScript(), WebEngineScript.ApplicationWorld)
             }
         }
         onNavigationRequested: req => {
@@ -155,7 +155,7 @@ Item {
     function next() { bridge.command(JSON.stringify({ m_type: 5 })) }
     function start() {
         if (!session || !channelJs) return
-        const cfg = backend.contentPptConfig(JSON.stringify(session), presenterName, attendees, theme.dark)
+        const cfg = callBackend.contentPptConfig(JSON.stringify(session), presenterName, attendees, theme.dark)
         try { bridge.participantId = JSON.parse(cfg).participantId || "" } catch (e) {}
         bridge.config = cfg
         web.hostLoading = true
@@ -168,7 +168,7 @@ Item {
         // Cameo's camera in PowerPoint's frame (the host-provided stream).
         const cs = WebEngine.script()
         cs.name = "ost-cameo-stream"
-        cs.sourceCode = backend.pptCameoStreamScript()
+        cs.sourceCode = callBackend.pptCameoStreamScript()
         cs.injectionPoint = WebEngineScript.DocumentCreation
         cs.worldId = WebEngineScript.MainWorld
         cs.runsOnSubFrames = true

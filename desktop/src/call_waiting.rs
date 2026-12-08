@@ -230,7 +230,7 @@ fn toast_json(name: &str, id: &str, video: bool) -> String {
 /// A call came while we're busy: ring it as the waiting call (Teams' toast
 /// over the call), when one can wait. Its end is already noted as not ours.
 pub(super) fn ring(
-    qt: &cxx_qt::CxxQtThread<qobject::Backend>,
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     slot: &mut CallSlot,
     call: IncomingCall,
 ) {
@@ -269,7 +269,7 @@ pub(super) fn ring(
 /// just after going back to the held call, is its own. Whether it was
 /// either.
 pub(super) fn ended(
-    qt: &cxx_qt::CxxQtThread<qobject::Backend>,
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     slot: &mut CallSlot,
     ended_id: Option<&str>,
     tag: Option<&str>,
@@ -556,7 +556,10 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
 
 /// The call in the window ended: back to the held one, still on hold
 /// (Teams keeps it so, with Resume). Whether there was one.
-pub(super) fn restore(qt: &cxx_qt::CxxQtThread<qobject::Backend>, slot: &mut CallSlot) -> bool {
+pub(super) fn restore(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    slot: &mut CallSlot,
+) -> bool {
     let Some(held) = slot.waiting_held.take() else {
         return false;
     };
@@ -619,7 +622,7 @@ pub(super) fn restore(qt: &cxx_qt::CxxQtThread<qobject::Backend>, slot: &mut Cal
     true
 }
 
-impl qobject::Backend {
+impl calling::qobject::CallBackend {
     /// Answer the waiting call: the call or meeting goes on hold (a 1:1
     /// call with the service's hold, so the other side hears it; a meeting
     /// locally, as the service's hold is for 1:1 calls) and the window
@@ -1016,7 +1019,7 @@ impl qobject::Backend {
                 calling::set_call_stream_json(ui.stream_json);
             }
             // Our raised hand as its roster has it.
-            let me = self.rust().user_mri.to_string().to_ascii_lowercase();
+            let me = core_user_mri().to_ascii_lowercase();
             let raised = self
                 .rust()
                 .roster

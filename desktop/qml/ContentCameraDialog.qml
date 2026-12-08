@@ -106,7 +106,7 @@ Popup {
         const was = !!fx.quadEnabled
         fx = { quadEnabled: o.quadEnabled, cleanupEnabled: o.cleanupEnabled, zoomEnabled: o.zoomEnabled,
                quadDetails: { normalizedQuad: o.normalizedQuad, quadStable: false } }
-        backend.contentCameraApply(JSON.stringify(o))
+        callBackend.contentCameraApply(JSON.stringify(o))
         console.warn("CCAM apply", JSON.stringify(o))
         if (o.quadEnabled && !was) startDetection()
     }
@@ -121,13 +121,13 @@ Popup {
 
     function startPreview(withDefaults) {
         previewRunning = false
-        if (!backend.contentCameraOpen(device)) { console.warn("CCAM camera failed", device); return }
+        if (!callBackend.contentCameraOpen(device)) { console.warn("CCAM camera failed", device); return }
         console.warn("CCAM preview", device, type)
         if (withDefaults) applyDefaults(type)
     }
-    function stopPreview() { stopDetection(); hideToast(); previewRunning = false; backend.contentCameraClose() }
+    function stopPreview() { stopDetection(); hideToast(); previewRunning = false; callBackend.contentCameraClose() }
 
-    function state() { const s = backend.contentCameraState(); return s ? JSON.parse(s) : null }
+    function state() { const s = callBackend.contentCameraState(); return s ? JSON.parse(s) : null }
     function stable(s) { return s && !s.pending && s.quadDetails.quadStable && !trivial(s.quadDetails.normalizedQuad) }
 
     function showToastNow(t) { toastText = t; toast = true }
@@ -209,7 +209,7 @@ Popup {
         const s = state() || fx
         const q = s.quadDetails && s.quadDetails.quadStable ? s.quadDetails.normalizedQuad : fullFrame
         stopDetection(); hideToast()
-        backend.contentCameraApply(JSON.stringify({ quadEnabled: false, zoomEnabled: !!s.zoomEnabled, cleanupEnabled: !!s.cleanupEnabled, normalizedQuad: q }))
+        callBackend.contentCameraApply(JSON.stringify({ quadEnabled: false, zoomEnabled: !!s.zoomEnabled, cleanupEnabled: !!s.cleanupEnabled, normalizedQuad: q }))
         console.warn("CCAM share", device, JSON.stringify({ cleanup: !!s.cleanupEnabled, zoom: !!s.zoomEnabled, quad: q, stable: !!(s.quadDetails && s.quadDetails.quadStable) }))
         sharing = true
         close()
@@ -225,8 +225,8 @@ Popup {
         stopDetection(); hideToast()
         type = t
         console.warn("CCAM type", t, "info", infoView)
-        if (infoView) { previewRunning = false; backend.contentCameraClose(); return }
-        if (!backend.contentCameraState()) startPreview(true)
+        if (infoView) { previewRunning = false; callBackend.contentCameraClose(); return }
+        if (!callBackend.contentCameraState()) startPreview(true)
         else applyDefaults(t)
     }
     function pickCamera(path) {
@@ -254,7 +254,7 @@ Popup {
             say(qsTr("Edge detection turned off"))
         }
     }
-    function rotate() { backend.contentCameraRotate(); console.warn("CCAM rotate") }
+    function rotate() { callBackend.contentCameraRotate(); console.warn("CCAM rotate") }
 
     Text {
         visible: false

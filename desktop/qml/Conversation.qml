@@ -1069,8 +1069,8 @@ Rectangle {
     Timer {
         id: watchTimer; interval: 300
         onTriggered: if (!root.pane) root.watchKey
-            ? backend.watchChatCall(root.chatId, root.watchTarget.url, root.watchTarget.id)
-            : backend.watchChatCall("", "", "")
+            ? callBackend.watchChatCall(root.chatId, root.watchTarget.url, root.watchTarget.id)
+            : callBackend.watchChatCall("", "", "")
     }
     /// Join a meeting through Teams' pre-join screen.
     signal joinMeetingRequested(string url, string title)
@@ -2159,7 +2159,7 @@ Rectangle {
                     color: joinHover.hovered ? theme.hover : theme.surface
                     Text { id: joinText; anchors.centerIn: parent; text: qsTr("Join"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill4, joinHover.hovered ? theme.brand : theme.textStrong) }
                     HoverHandler { id: joinHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { enabled: callBackend.callState === ""; onTapped: backend.joinGroupCall() }
+                    TapHandler { enabled: callBackend.callState === ""; onTapped: callBackend.joinGroupCall() }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Join")
                 }
@@ -2178,7 +2178,7 @@ Rectangle {
                 Text { visible: meetNow.wide; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Meet now"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(meetNow, root.callsDisabled ? theme.disabled : meetHover.hovered ? theme.brand : theme.textStrong) }
             }
             HoverHandler { id: meetHover; cursorShape: root.callsDisabled ? Qt.ArrowCursor : Qt.PointingHandCursor }
-            TapHandler { enabled: !root.callsDisabled && callBackend.callState === ""; onTapped: backend.meetNow() }
+            TapHandler { enabled: !root.callsDisabled && callBackend.callState === ""; onTapped: callBackend.meetNow() }
             ToolTip {
                 visible: meetHover.hovered && (!meetNow.wide || root.callsDisabled); delay: 500
                 y: parent.height + 4; padding: 8
@@ -2270,7 +2270,7 @@ Rectangle {
             color: !can ? theme.bgDisabled : meetingJoinHover.hovered ? theme.brandHover : theme.brandFill
             Text { id: meetingJoinText; anchors.centerIn: parent; text: qsTr("Join"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(meetingJoin, meetingJoin.can ? "white" : theme.disabledStrong) }
             HoverHandler { id: meetingJoinHover; cursorShape: meetingJoin.can ? Qt.PointingHandCursor : Qt.ArrowCursor }
-            TapHandler { enabled: meetingJoin.can; onTapped: backend.joinMeeting(root.meeting.join_url, root.meeting.subject || root.chatName) }
+            TapHandler { enabled: meetingJoin.can; onTapped: callBackend.joinMeeting(root.meeting.join_url, root.meeting.subject || root.chatName) }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Join")
         }

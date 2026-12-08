@@ -29,7 +29,7 @@ Popup {
             ["channelName", channelName], ["channelId", channelId],
             ["teamId", teamId], ["teamName", teamName]
         ]).concat([
-            ["theme", theme.dark ? "dark" : "default"], ["locale", "en-us"], ["ringId", backend.clientRing()],
+            ["theme", theme.dark ? "dark" : "default"], ["locale", "en-us"], ["ringId", callBackend.clientRing()],
             ["userId", backend.userOid], ["tenantId", backend.tenantId()],
             ["clientType", "desktop"]
         ]).map(p => p[0] + "=" + encodeURIComponent(p[1])).join("&")

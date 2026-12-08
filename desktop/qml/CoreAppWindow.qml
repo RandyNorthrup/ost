@@ -215,7 +215,7 @@ Window {
             anchors.fill: parent
             active: win.app === "calls"
             sourceComponent: CallsView {
-                calls: backend.callsJson ? JSON.parse(backend.callsJson) : []
+                calls: callBackend.callsJson ? JSON.parse(callBackend.callsJson) : []
                 people: chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson) : []
                 onSearchPeople: q => chatBackend.searchPeople(q)
                 onOpenChatWith: (mri, name) => win.openInMain("chatWithMri", { mri: mri, name: name })

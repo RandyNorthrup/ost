@@ -9,7 +9,7 @@ import QtQuick.Controls.Basic
 // - "Cancel" (secondary) and "Pick up" (primary, disabled while the field
 //   is empty; `unpark_call_pickup_button_text`), which calls
 //   `startUnparkCall(code, ParkContext.Team)`.
-// OST retrieves with `backend.unparkCall(code)` (a call to the team park
+// OST retrieves with `callBackend.unparkCall(code)` (a call to the team park
 // server, 4:*11, carrying the pickup code).
 Popup {
     id: dlg
@@ -70,7 +70,7 @@ Popup {
             Btn {
                 id: pickUp
                 label: qsTr("Pick up"); primary: true; enabled: field.text.trim().length > 0
-                onGo: { backend.unparkCall(field.text.trim()); dlg.close() }
+                onGo: { callBackend.unparkCall(field.text.trim()); dlg.close() }
             }
         }
     }

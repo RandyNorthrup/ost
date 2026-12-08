@@ -348,7 +348,7 @@ Rectangle {
         readonly property var typedNumber: {
             if (!root.canInvite || !root.dialNumbers || root.query.length === 0 || !backend.dialPlanReady) return null
             let n = null
-            try { n = JSON.parse(backend.pickerPhoneNumber(root.query)) } catch (e) {}
+            try { n = JSON.parse(callBackend.pickerPhoneNumber(root.query)) } catch (e) {}
             return n && n.mri ? n : null
         }
         /// Whose number it is ({q, mri, person}), as the engine last answered.

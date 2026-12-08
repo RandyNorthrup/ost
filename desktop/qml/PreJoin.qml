@@ -64,11 +64,11 @@ Window {
     signal joinMenuOpenForTest()
     function findRooms() {
         room = null
-        try { rooms = JSON.parse(backend.roomDevices()) } catch (e) { rooms = { devices: [], select: null, suggest: false } }
+        try { rooms = JSON.parse(callBackend.roomDevices()) } catch (e) { rooms = { devices: [], select: null, suggest: false } }
         if (rooms.select && !backend.personalAccount) pickRoom(rooms.select)
         // Teams' Other Suggestions (the tenant's rooms) and Nearby.
         suggestedRooms = []; searchedRooms = []; roomQuery = ""
-        backend.tenantRooms("")
+        callBackend.tenantRooms("")
         refreshNearby()
     }
     /// Teams' tenant rooms (api::rooms): Other Suggestions, and the rooms
@@ -80,12 +80,12 @@ Window {
     /// open, and the Bluetooth state its hint follows.
     property var nearby: ({ supported: false, radioOn: false, rooms: [] })
     function refreshNearby() {
-        try { nearby = JSON.parse(backend.nearbyRooms(win.visible && audio === "room")) } catch (e) {}
+        try { nearby = JSON.parse(callBackend.nearbyRooms(win.visible && audio === "room")) } catch (e) {}
     }
     Timer { interval: 2000; repeat: true; running: win.visible && win.audio === "room"; onTriggered: win.refreshNearby() }
     onAudioChanged: refreshNearby()
     Connections {
-        target: backend
+        target: callBackend
         function onTenantRoomsReady(query, json) {
             let list = []
             try { list = JSON.parse(json) } catch (e) {}
@@ -94,7 +94,7 @@ Window {
         }
     }
     /// Teams' search: 300 ms after typing stops.
-    Timer { id: roomSearchDebounce; interval: 300; onTriggered: if (win.roomQuery.trim()) backend.tenantRooms(win.roomQuery.trim()) }
+    Timer { id: roomSearchDebounce; interval: 300; onTriggered: if (win.roomQuery.trim()) callBackend.tenantRooms(win.roomQuery.trim()) }
     function searchRooms(text) {
         if (text === roomQuery) return
         roomQuery = text
@@ -230,7 +230,7 @@ Window {
         effectsOpen = false; effectsPaneOpen = false
         findRooms()
         // A meeting started now has no dial-in to look up yet.
-        backend.checkPrejoinPhone("")
+        callBackend.checkPrejoinPhone("")
         show(); raise(); requestActivate()
         titleField.forceActiveFocus(); titleField.cursorPosition = titleField.text.length
     }
@@ -248,7 +248,7 @@ Window {
         effectsOpen = false; effectsPaneOpen = false
         retryReason = ""
         findRooms()
-        backend.checkPrejoinPhone(url)
+        callBackend.checkPrejoinPhone(url)
         show(); raise(); requestActivate()
         titleField.forceActiveFocus(); titleField.cursorPosition = titleField.text.length
     }
@@ -277,10 +277,10 @@ Window {
         effectsOpen = false; effectsPaneOpen = false
         retryReason = ""
         transfer = false
-        companion = backend.inMeetingElsewhere(url)
+        companion = callBackend.inMeetingElsewhere(url)
         if (!companion) {
             findRooms()
-            backend.checkPrejoinPhone(url)
+            callBackend.checkPrejoinPhone(url)
         }
         show(); raise(); requestActivate()
     }
@@ -299,7 +299,7 @@ Window {
         companion = false
         transfer = true
         findRooms()
-        backend.checkPrejoinPhone(joinUrl)
+        callBackend.checkPrejoinPhone(joinUrl)
     }
     /// Teams' PSTN state for this meeting before joining
     /// (Backend::check_prejoin_phone): checked, then available.
@@ -356,7 +356,7 @@ Window {
         if (!visible && (cameraOn || avatarPreview)) callBackend.setCameraPreview(false)
         else if (visible && cameraOn && !callBackend.setCameraPreview(true)) cameraOn = false
         // Bluetooth room discovery stops with the pre-join screen.
-        if (!visible) backend.nearbyRooms(false)
+        if (!visible) callBackend.nearbyRooms(false)
     }
     Rectangle { anchors.fill: parent; color: theme.pane }
 

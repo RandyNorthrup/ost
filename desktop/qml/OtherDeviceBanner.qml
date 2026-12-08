@@ -60,11 +60,11 @@ Rectangle {
         // (Read before dismissing: that clears call, chat and meeting.)
         const ch = chat
         const title = meeting && ch ? ch.topic || ch.name || "" : ""
-        backend.dismissOtherDeviceCall(c.id)
+        callBackend.dismissOtherDeviceCall(c.id)
         if (typeof window !== "undefined" && window.joinOtherDeviceCall) window.joinOtherDeviceCall(c, ch, title)
         joinCall(c)
     }
-    function dismiss() { if (call) backend.dismissOtherDeviceCall(call.id) }
+    function dismiss() { if (call) callBackend.dismissOtherDeviceCall(call.id) }
 
     visible: shown
     height: shown ? 36 : 0

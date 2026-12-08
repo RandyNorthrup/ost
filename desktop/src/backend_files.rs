@@ -171,6 +171,24 @@ pub mod qobject {
         /// (`name` suggested, in `folder`) and answers with save_as_answer.
         #[qsignal]
         fn save_as_requested(self: Pin<&mut FilesBackend>, id: i32, name: QString, folder: QString);
+        /// OneDrive's share dialog (docs/spec/onedrive-share.md) for a file
+        /// ({site, list, item}): "info"; "people" {query}; "send" {people,
+        /// edit, message}; "link" {scope, edit, expiration, password} (its
+        /// address); "role" {login, role}; "unlink" {kind, share_id};
+        /// "stop" (Stop sharing); for Teams' "Share this file": "recipients"
+        /// {query}, "access" {upns}, "post" {targets, note, file: {name,
+        /// object_url, share_url, share_id}}. The
+        /// answer comes back in share_done.
+        #[qinvokable]
+        fn share_action(
+            self: Pin<&mut FilesBackend>,
+            op: &QString,
+            item_json: &QString,
+            args_json: &QString,
+        );
+        /// A share_action finished: its op, its result (JSON) and an error.
+        #[qsignal]
+        fn share_done(self: Pin<&mut FilesBackend>, op: QString, result: QString, error: QString);
     }
 
     impl cxx_qt::Threading for FilesBackend {}
@@ -1769,6 +1787,135 @@ impl qobject::FilesBackend {
                 Err(e) => short_error(&e),
             };
             let _ = qt.queue(move |_| core_status(QString::from(msg.as_str())));
+        });
+    }
+
+    pub fn share_action(
+        self: Pin<&mut Self>,
+        op: &QString,
+        item_json: &QString,
+        args_json: &QString,
+    ) {
+        let op = op.to_string();
+        let item: api::sharing::ItemRef =
+            serde_json::from_str(&item_json.to_string()).unwrap_or_default();
+        let args: serde_json::Value =
+            serde_json::from_str(&args_json.to_string()).unwrap_or(json!({}));
+        let group_chats = group_chat_ids(&core_chats_json());
+        // A file's sharing information (Copy link's first step), fetched
+        // ahead when its menu opens ("prefetch_info") and kept a minute, so
+        // Copy link is one round trip (TASK-0511). No link is made ahead.
+        let share_kind = op.rsplit(':').next().unwrap_or_default().to_string();
+        let info_key = json!([my_mri(), item.site, item.list, item.item]).to_string();
+        // (The lock is let go before the answer: the dialog asks for the
+        // link from inside it.)
+        let cached = if matches!(share_kind.as_str(), "info" | "prefetch_info") {
+            share_info_kept().lock().unwrap().get(&info_key)
+        } else {
+            None
+        };
+        if let Some((text, age)) = cached
+            && age < SHARE_INFO_FOR
+        {
+            if share_kind == "info" {
+                self.share_done(
+                    QString::from(op.as_str()),
+                    QString::from(text.as_str()),
+                    QString::default(),
+                );
+            }
+            return;
+        }
+        let info_epoch = share_info_kept().lock().unwrap().epoch();
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let s = |k: &str| args[k].as_str().unwrap_or_default().to_string();
+            let started = std::time::Instant::now();
+            let result: anyhow::Result<serde_json::Value> = async {
+                // "sf:<op>" / "fw:<op>": the same op for Share this file and
+                // Forward (each dialog takes only its own replies).
+                Ok(match op.rsplit(':').next().unwrap_or_default() {
+                    "info" | "prefetch_info" => {
+                        let mut info = api::sharing::info(&item).await?;
+                        if let Ok(client) = TeamsClient::new().await {
+                            api::sharing::with_object_ids(&client, &mut info).await;
+                        }
+                        json!(info)
+                    }
+                    "people" => json!({ "query": s("query"), "people": api::sharing::search_people(&item.site, &s("query")).await? }),
+                    "send" => {
+                        let people = args["people"].as_array().cloned().unwrap_or_default();
+                        api::sharing::send(&item, &people, args["edit"].as_bool().unwrap_or(true), &s("message")).await?;
+                        json!(null)
+                    }
+                    "link" | "copy" => {
+                        let (url, share_id) = api::sharing::create_link(&item, args["scope"].as_i64().unwrap_or(1), args["edit"].as_bool().unwrap_or(false), &s("expiration"), &s("password")).await?;
+                        json!({ "url": url, "share_id": share_id })
+                    }
+                    "recipients" => {
+                        let oid = TeamsClient::new().await.ok().and_then(|c| c.object_id()).unwrap_or_default();
+                        json!({ "query": s("query"), "items": api::search::recipients(&s("query"), &oid).await? })
+                    }
+                    "access" => {
+                        let upns: Vec<String> = args["upns"].as_array().into_iter().flatten().filter_map(|u| u.as_str().map(str::to_string)).collect();
+                        json!(api::sharing::check_access(&item, &upns).await?.into_iter().map(|(u, ok)| json!({ "upn": u, "ok": ok })).collect::<Vec<_>>())
+                    }
+                    "post" => {
+                        let client = TeamsClient::new().await?;
+                        let targets = args["targets"].as_array().cloned().unwrap_or_default();
+                        let chat = picked_conversation(&client, &targets, &group_chats).await?;
+                        let f = &args["file"];
+                        let fs = |k: &str| f[k].as_str().unwrap_or_default().to_string();
+                        let record = api::files::shared_record(&fs("name"), &item.item, &fs("object_url"), &item.site, &fs("share_url"), &fs("share_id"));
+                        // The note as the share dialog's editor wrote it (Format), else plain.
+                        let note_html = s("note_html");
+                        if note_html.trim().is_empty() {
+                            api::files::send_with_files(&client, &chat, &s("note"), vec![record]).await?;
+                        } else {
+                            let (html, _) = api::messages::teams_html_with_media(&note_html, &[]);
+                            api::files::send_html_with_files(&client, &chat, &html, vec![record]).await?;
+                        }
+                        json!({ "chat": chat })
+                    }
+                    "role" => {
+                        api::sharing::set_role(&item, &s("login"), args["role"].as_i64().unwrap_or(0)).await?;
+                        json!(null)
+                    }
+                    "stop" => {
+                        api::sharing::stop_sharing(&item).await?;
+                        json!(null)
+                    }
+                    "unlink" => {
+                        api::sharing::delete_link(&item, args["kind"].as_i64().unwrap_or_default(), &s("share_id")).await?;
+                        json!(null)
+                    }
+                    other => anyhow::bail!("unknown share action {other}"),
+                })
+            }
+            .await;
+            let share_op = op.rsplit(':').next().unwrap_or_default();
+            api::drive_speed::timing(&format!("share:{share_op}"), started, usize::from(result.is_ok()));
+            // (Sharing shows in the lists' Sharing column.)
+            if !matches!(share_op, "info" | "prefetch_info" | "people" | "recipients" | "access" | "frpeople") {
+                forget_kept_listings();
+            }
+            if matches!(share_op, "info" | "prefetch_info")
+                && let Ok(v) = &result
+            {
+                share_info_kept().lock().unwrap().put_since(info_epoch, &info_key, &v.to_string());
+            }
+            // (A prefetch answers no one.)
+            if share_op == "prefetch_info" {
+                return;
+            }
+            let (value, error) = match result {
+                Ok(v) => (v.to_string(), String::new()),
+                Err(e) => {
+                    tracing::warn!("share {op}: {}", short_error(&e));
+                    (String::new(), short_error(&e))
+                }
+            };
+            let _ = qt.queue(move |mut this| this.as_mut().share_done(QString::from(op.as_str()), QString::from(value.as_str()), QString::from(error.as_str())));
         });
     }
 }

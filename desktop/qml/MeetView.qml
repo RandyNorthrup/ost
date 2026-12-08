@@ -33,7 +33,7 @@ Item {
     signal joinLink(string url, string title)
     signal joinWithId(string meetingId, string passcode)
     signal scheduleMeeting()
-    /// Recent calls (backend.callsJson's rows).
+    /// Recent calls (callBackend.callsJson's rows).
     property var calls: []
     signal loadCalls()
     /// A recent call's Call and Chat (the person's 1:1 chat).

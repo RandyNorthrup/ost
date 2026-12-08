@@ -39,10 +39,7 @@ pub struct ContentShare {
 /// The content state of the meeting `call_id`, and whether it's shown: the
 /// window's while that meeting is shown, or the one saved with it while
 /// it's held for a waiting call. None once it's neither (it ended).
-fn content_of<'a>(
-    rust: &'a mut BackendRust,
-    call_id: &str,
-) -> Option<(&'a mut ContentShare, bool)> {
+fn content_of<'a>(rust: &'a mut CallRust, call_id: &str) -> Option<(&'a mut ContentShare, bool)> {
     if call_id.is_empty() {
         return None;
     }
@@ -61,7 +58,7 @@ fn content_of<'a>(
         .map(|c| (c, false))
 }
 
-impl qobject::Backend {
+impl calling::qobject::CallBackend {
     pub(crate) fn show_content(self: Pin<&mut Self>) {
         let c = &self.rust().content;
         let json = serde_json::json!({
@@ -95,7 +92,7 @@ impl qobject::Backend {
         let stops = self.rust().content.stops;
         self.as_mut().show_content();
         let title = calling::call_peer().to_string();
-        let me_oid = teams_cli::identity::mri_id(&self.rust().user_mri.to_string()).to_string();
+        let me_oid = teams_cli::identity::mri_id(&core_user_mri()).to_string();
         let qt = self.qt_thread();
         let generation = call_generation();
         // The meeting it's started in.
@@ -365,7 +362,7 @@ impl qobject::Backend {
         let pairs: Vec<(&str, String)> =
             pairs.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
         let meeting_id = cs::meeting_id(&thread);
-        let user = teams_cli::identity::mri_id(&self.rust().user_mri.to_string()).to_string();
+        let user = teams_cli::identity::mri_id(&core_user_mri()).to_string();
         let url = api::app_host::shared_board_frame_url(
             &session_url.to_string(),
             &uuid::Uuid::new_v4().to_string(),
@@ -373,7 +370,7 @@ impl qobject::Backend {
             &meeting_id,
             &call_id,
             &user,
-            &self.tenant_id().to_string(),
+            &core_tenant_id().to_string(),
             &pairs,
         );
         QString::from(url.unwrap_or_default().as_str())
@@ -384,7 +381,7 @@ impl qobject::Backend {
     /// Annotate.
     pub fn content_save_board(self: Pin<&mut Self>, kind: &QString, url: &QString) {
         let (kind, url) = (kind.to_string(), url.to_string());
-        let me_oid = teams_cli::identity::mri_id(&self.rust().user_mri.to_string()).to_string();
+        let me_oid = teams_cli::identity::mri_id(&core_user_mri()).to_string();
         runtime().spawn(async move {
             let (thread, organizer) = {
                 let slot = call_slot().lock().await;
@@ -455,7 +452,7 @@ impl qobject::Backend {
         } else {
             uuid::Uuid::new_v4().to_string()
         };
-        let user = teams_cli::identity::mri_id(&self.rust().user_mri.to_string()).to_string();
+        let user = teams_cli::identity::mri_id(&core_user_mri()).to_string();
         let e = |v: &str| teams_cli::api::tabs::encode_uri_component(v);
         let now = teams_cli::clock::now_ms().to_string();
         let name = st(&c, "name");
@@ -477,7 +474,7 @@ impl qobject::Backend {
             ("region", "amer".into()),
             ("teamsbuildversion", "49/26110100716".into()),
             ("user_id", e(&user)),
-            ("tid", e(&self.tenant_id().to_string())),
+            ("tid", e(&core_tenant_id().to_string())),
             ("contentId", e(&st(&s, "sessionId"))),
             ("meetingChatId", e(&thread)),
             ("endpointId", e(&endpoint)),
@@ -630,7 +627,7 @@ impl qobject::Backend {
             .as_ref()
             .map(|m| m.correlation_id.clone())
             .unwrap_or_default();
-        let me = self.rust().user_mri.to_string().to_ascii_lowercase();
+        let me = core_user_mri().to_ascii_lowercase();
         let starting = !self.rust().content.starting.is_empty();
         let now: Vec<cs::Session> = self
             .rust()
@@ -759,7 +756,10 @@ impl qobject::Backend {
 
 /// A call event about content sharing: our session started or failed, or
 /// a state update or end for one we joined. True when it was one.
-pub(crate) async fn content_event(json: &str, qt: &cxx_qt::CxxQtThread<qobject::Backend>) -> bool {
+pub(crate) async fn content_event(
+    json: &str,
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+) -> bool {
     // Someone's PowerPoint Live pointer (proxied LiveInking messages).
     if json.contains("\"LiveInking\"") && json.contains("conversation/receiveMessage") {
         let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {

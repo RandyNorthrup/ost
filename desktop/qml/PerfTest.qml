@@ -764,7 +764,7 @@ Item {
     }
 
     function endCall(done) {
-        if (callBe.callState !== "" && callBe.callState !== "ended") be.hangUp()
+        if (callBe.callState !== "" && callBe.callState !== "ended") callBe.hangUp()
         waitFor(() => callBe.callState === "" || callBe.callState === "ended", 30000, () => later(3000, () => {
             // The test call's report stays up until it's closed, and the
             // call isn't over until then (a join would be refused): close
@@ -792,7 +792,7 @@ Item {
 
     function step_call(done) {
         const start = Date.now()
-        be.makeTestCall()
+        callBe.makeTestCall()
         timed(start, () => callBe.callState === "connected", 60000, (ms, ok) => {
             log("call_connect", ok ? ms : "timeout")
             // (The call window is made on first use, TASK-0505: it shows.)

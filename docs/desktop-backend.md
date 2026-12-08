@@ -69,8 +69,8 @@ and least shared domains go first, so the pattern settles before the big ones:
 2. **Settings** (`settingsBackend`): this device's and the account's
    settings, policies shown with them, theme, read receipts, translation and
    Editor settings, the update check.
-3. **Files** (`filesBackend`): OneDrive, channel files, downloads, Save as,
-   opening files.
+3. **Files** (`filesBackend`): OneDrive, channel files and sharing them,
+   downloads, Save as, opening files.
 4. **App host** (`appHostBackend`): the TeamsJS and Loop hosts and their
    scripts, the media gate, the Store, apps' details and permissions, tabs.
 5. **Chat** (`chatBackend`): chats, messages, compose, channels and teams,
@@ -82,15 +82,31 @@ and least shared domains go first, so the pattern settles before the big ones:
 **Account** is what stays on `Backend` (above).
 
 **Status (this branch):** calendar, settings, files and app host are their
-own objects; chat has search, people, activity and reminders; calling has
-your devices and media (cameras, microphones, speakers, the audio test,
-backgrounds and filters, avatars, recognition) and all of the call's and the
-pre-join's properties (107: `callBackend.callState`, the roster, mute and
-hold, sharing, recording, captions, breakout rooms, …). The code that runs
-the call still lives on `Backend` and reaches those properties through
-`calling::*` accessors; its invokables and signals move next, then the rest
-of chat (the chat list, messages, compose and drafts, scheduled messages,
-channels and teams).
+own objects; chat has search, people, activity and reminders; calling is
+whole: your devices and media, the call's and the pre-join's properties,
+and now the code that runs calls and meetings. Its invokables and signals
+(placing, answering and leaving calls, joins and the pre-join, mute, hold,
+sharing and presenting, content sharing, recording and captions, RTT, the
+lobby, breakout rooms, transfer and park, the dial pad, rooms, headsets,
+Better Together, call waiting, the Calls app's history) are on
+`callBackend`, its state (the roster, presenting, content, captions, the
+call ids, …) is `CallRust`'s, and the call engine's handlers in backend.rs
+(the call events, the roster's updates, the lobby, consult and transfer,
+the interpreter) take `CallBackend`'s thread. OneDrive's sharing
+(`share_action`, `share_done`) went to `filesBackend` on the way. Left:
+the rest of chat (the chat list, messages, compose and drafts, scheduled
+messages, channels and teams).
+
+**How calling reaches the core.** The call code reads the account and the
+open chat through a few functions in backend.rs (`core_user_mri`,
+`core_user_name`, `core_signed_in`, `core_personal_account`,
+`core_tenant_id`, `core_chats_json`, `core_chat_name`,
+`core_people_names_json`, `core_current_chat_id`/`_name`), and writes to
+it with `with_core` only where a call changes something the chat side
+shows (the status line, people's names, the chat list's reload, the
+report dialog's result). The core reaches calling through `CALL.with`/
+`CALL.queue` (a notification's Join, the screen lock turning media off,
+the headset's buttons, the Trouter call events).
 
 Each domain PR also moves the logic in its invokables that isn't Qt glue into
 plain functions with unit tests (`backend_<domain>_logic.rs`; AC #2, see

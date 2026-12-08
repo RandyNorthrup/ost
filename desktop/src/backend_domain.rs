@@ -66,6 +66,15 @@ impl<T: Threading + 'static> Slot<T> {
         Some(f(unsafe { Pin::new_unchecked(&mut *ptr) }))
     }
 
+    /// The object's Qt thread handle (from any thread), for code that
+    /// queues to it repeatedly; None when it doesn't exist.
+    pub(crate) fn thread(&self) -> Option<CxxQtThread<T>> {
+        self.thread
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
     /// Queue `f` to run on the object on the Qt thread (from any thread);
     /// false when the object doesn't exist.
     pub(crate) fn queue<F>(&self, f: F) -> bool

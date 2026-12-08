@@ -39,9 +39,9 @@ use teams_cli::api::client::TeamsClient;
 use teams_cli::api::room_remote::{self as rr, Capabilities, RoomState, command, layout};
 use teams_cli::event_hub::EventKind;
 
-use crate::backend::{qobject, runtime};
+use crate::backend::{calling::qobject, runtime};
 
-type Qt = cxx_qt::CxxQtThread<qobject::Backend>;
+type Qt = cxx_qt::CxxQtThread<qobject::CallBackend>;
 
 static QT: std::sync::OnceLock<Qt> = std::sync::OnceLock::new();
 
@@ -194,7 +194,7 @@ fn room() -> std::sync::MutexGuard<'static, RoomSide> {
 
 /// Run `f` on the Qt thread and wait for its result.
 async fn on_qt<T: Send + 'static>(
-    f: impl FnOnce(std::pin::Pin<&mut qobject::Backend>) -> T + Send + 'static,
+    f: impl FnOnce(std::pin::Pin<&mut qobject::CallBackend>) -> T + Send + 'static,
 ) -> Option<T> {
     let qt = QT.get()?;
     let (tx, rx) = tokio::sync::oneshot::channel();

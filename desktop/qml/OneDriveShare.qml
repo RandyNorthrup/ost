@@ -88,9 +88,9 @@ Popup {
         open()
         load()
     }
-    function load() { backend.shareAction("info", JSON.stringify(item), "{}") }
+    function load() { filesBackend.shareAction("info", JSON.stringify(item), "{}") }
     Connections {
-        target: backend
+        target: filesBackend
         function onShareDone(op, result, error) {
             if (!root.opened) return
             const v = result ? JSON.parse(result) : null
@@ -145,13 +145,13 @@ Popup {
             copied = linkSentence(3, false, false)
             return
         }
-        backend.shareAction("link", JSON.stringify(item), JSON.stringify({ scope: linkScope, edit: linkEdit, expiration: expiration, password: password }))
+        filesBackend.shareAction("link", JSON.stringify(item), JSON.stringify({ scope: linkScope, edit: linkEdit, expiration: expiration, password: password }))
     }
     function send() {
         if (!picked.length || sending) return
         error = ""; sending = true
         invited = picked.map(p => p.DisplayText); invitedEdit = sendEdit
-        backend.shareAction("send", JSON.stringify(item), JSON.stringify({ people: picked, edit: sendEdit, message: message }))
+        filesBackend.shareAction("send", JSON.stringify(item), JSON.stringify({ people: picked, edit: sendEdit, message: message }))
     }
     function pick(p) {
         picked = picked.concat([p]); query = ""; suggestions = []
@@ -277,7 +277,7 @@ Popup {
                             clip: true
                             onTextChanged: {
                                 root.query = text
-                                if (text.trim().length) backend.shareAction("people", JSON.stringify({ site: root.item ? root.item.site : "" }), JSON.stringify({ query: text.trim() }))
+                                if (text.trim().length) filesBackend.shareAction("people", JSON.stringify({ site: root.item ? root.item.site : "" }), JSON.stringify({ query: text.trim() }))
                                 else root.suggestions = []
                             }
                             Keys.onReturnPressed: if (root.suggestions.length) root.pick(root.suggestions[0])
@@ -364,7 +364,7 @@ Popup {
                             HoverHandler { id: sdh; cursorShape: Qt.PointingHandCursor }
                             // The directory search is the same people search, with
                             // what is typed.
-                            TapHandler { onTapped: backend.shareAction("people", JSON.stringify({ site: root.item ? root.item.site : "" }), JSON.stringify({ query: root.query.trim() })) }
+                            TapHandler { onTapped: filesBackend.shareAction("people", JSON.stringify({ site: root.item ? root.item.site : "" }), JSON.stringify({ query: root.query.trim() })) }
                             Accessible.role: Accessible.Button
                             Accessible.name: qsTr("Search directory")
                         }
@@ -713,7 +713,7 @@ Popup {
                             Text { text: qsTr("Stop sharing"); font.family: theme.font; font.pixelSize: 14; color: root.accent; font.underline: ssh.hovered }
                         }
                         HoverHandler { id: ssh; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: root.ask = { title: qsTr("Stop sharing?"), text: qsTr("Only owners of this item will still have access."), ok: qsTr("Stop sharing"), run: () => backend.shareAction("stop", JSON.stringify(root.item), "{}") } }
+                        TapHandler { onTapped: root.ask = { title: qsTr("Stop sharing?"), text: qsTr("Only owners of this item will still have access."), ok: qsTr("Stop sharing"), run: () => filesBackend.shareAction("stop", JSON.stringify(root.item), "{}") } }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Stop sharing")
                     }
@@ -859,7 +859,7 @@ Popup {
                                 }
                                 IconButton { x: 368; icon: "settings-20"; label: qsTr("More link options"); onClicked: { root.pendScope = parent.modelData.scope; root.pendEdit = parent.modelData.edit; root.openSettings() } }
                                 IconButton { x: 400; icon: "delete-20"; label: qsTr("Remove link")
-                                    onClicked: { const l = parent.modelData; root.ask = { title: qsTr("Delete link?"), text: qsTr("The link will not work for anyone anymore."), ok: qsTr("Remove"), run: () => backend.shareAction("unlink", JSON.stringify(root.item), JSON.stringify({ kind: l.kind, share_id: l.share_id })) } } }
+                                    onClicked: { const l = parent.modelData; root.ask = { title: qsTr("Delete link?"), text: qsTr("The link will not work for anyone anymore."), ok: qsTr("Remove"), run: () => filesBackend.shareAction("unlink", JSON.stringify(root.item), JSON.stringify({ kind: l.kind, share_id: l.share_id })) } } }
                                 Text {
                                     id: linkSentence
                                     x: 42; y: 40; width: 382; wrapMode: Text.Wrap
@@ -998,8 +998,8 @@ Popup {
                             onClicked: {
                                 const p = root.person
                                 if (root.personRole === 0) root.ask = { title: qsTr("Want to remove %1's direct access?").arg(p.name), text: qsTr("They may still have access to this item through a group or link."), ok: qsTr("Remove"),
-                                                                       run: () => { backend.shareAction("role", JSON.stringify(root.item), JSON.stringify({ login: p.login, role: 0 })); root.view = "manage" } }
-                                else { backend.shareAction("role", JSON.stringify(root.item), JSON.stringify({ login: p.login, role: root.personRole })); root.person = Object.assign({}, p, { role: root.personRole, direct: true }) }
+                                                                       run: () => { filesBackend.shareAction("role", JSON.stringify(root.item), JSON.stringify({ login: p.login, role: 0 })); root.view = "manage" } }
+                                else { filesBackend.shareAction("role", JSON.stringify(root.item), JSON.stringify({ login: p.login, role: root.personRole })); root.person = Object.assign({}, p, { role: root.personRole, direct: true }) }
                             }
                         }
                         DialogButton { label: qsTr("Cancel"); enabled2: root.personRole !== parent.was; onClicked: root.personRole = parent.was }
