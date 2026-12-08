@@ -3,9 +3,9 @@ id: TASK-0492
 title: 'Perf: beat Teams on idle RAM, RAM after 20 chats and idle CPU'
 status: In Progress
 assignee:
-  - '@preload-agent'
+  - '@idle-ram-agent'
 created_date: '2026-12-03T12:07:00Z'
-updated_date: '2026-12-06T16:03:00Z'
+updated_date: '2026-12-08T06:54:00Z'
 labels:
   - perf
 dependencies: []
@@ -87,6 +87,8 @@ Built so far: #203. Idle CPU 1.24% to 0.13%, below Teams desktop's 2.2% (AC #3).
 - Committed memory (accountable mappings + touched MAP_NORESERVE pages), main f3636a19, n=5: idle 655 MB, after 20 chats 916 MB, against Teams' private bytes 1694 / 1879 MB.
 
 - 2026-12-06 (TASK-0575): the extra RAM after 20 chats was the app catalog that bots' pictures downloaded (one copy per picture asked at once, the whole catalog kept as JSON values). Fixed: bot-to-app map from a lean read, one shared download. Alternating launches on linuxlt, n=5, main c5d9b390 against the fix: RAM after 20 chats 878 -> 647 MB PSS (committed 907 -> 680 MB); OST group test alone 882 -> 649 MB. GIFs now play from the disk cache without keeping frames (155 -> 1 MB once played).
+
+Built so far (#300, the QML side): views, dialogs and rows made when first shown (55,247 -> 17,859 objects at idle); the call and pre-join windows no longer made ahead (Calendar still is); icons at the screen's scale. Results and the open AC #1 in #303's notes.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
