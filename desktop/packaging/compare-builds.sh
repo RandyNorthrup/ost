@@ -5,7 +5,8 @@
 #   sh desktop/packaging/compare-builds.sh <dir A> <dir B> [report dir]
 #
 # Every file in <dir A> must be in <dir B> with the same bytes, and <dir B>
-# must have no others. For each file that differs, diffoscope (when it's
+# must have no others (but a build's .buildinfo and .changes, which aren't
+# published). For each file that differs, diffoscope (when it's
 # installed) writes what differs to <report dir>/<file>.diffoscope.txt
 # (default: ./diffoscope). Exits 1 when any file differs, is missing or is
 # extra.
@@ -66,6 +67,9 @@ $(basename "$fb")"
 done
 for fb in "$B"/*; do
   [ -f "$fb" ] || continue
+  # dpkg-buildpackage's own records of a build (build-deb.sh leaves them
+  # beside the .debs) aren't release files.
+  case $fb in *.buildinfo | *.changes) continue ;; esac
   if ! printf '%s\n' "$matched" | grep -qxF -- "$(basename "$fb")"; then
     echo "EXTRA    $(basename "$fb") (only in $B)"
     status=1
