@@ -15,7 +15,6 @@ Item {
     readonly property bool bot: !self && String(person.id || "").indexOf("28:") === 0
     /// Call Monitor and side gallery: name tags without the name, 4 px in.
     property bool compact: false
-    property bool inCallMonitor: false
     /// Your tile floating over the stage (two people): the name tag
     /// without your name, 8 px in.
     property bool overlay: false
@@ -55,11 +54,8 @@ Item {
         id: surface
         anchors { fill: parent; margins: 2 }
         radius: 6
-        color: {
-            const meetingTheme = theme
-            return mt.inCallMonitor ? meetingTheme.bubble : meetingTheme.hc("#F5F5F5", "#000000")
-        }
-        border.width: 0.67; border.color: Qt.rgba(0, 0, 0, 0.1)
+        color: theme.callBackground
+        border.width: 0.67; border.color: theme.tileBorder
         // Teams' camera-off background: four radial gradients, each an
         // ellipse to the farthest corner, CSS-style.
         Canvas {
@@ -154,6 +150,7 @@ Item {
                 Repeater {
                     model: [1.0, 1.4, 1.8, 1.4, 1.0]
                     Rectangle {
+                        id: bar
                         required property real modelData
                         width: 2; height: 10; radius: 1.5
                         anchors.verticalCenter: parent ? parent.verticalCenter : undefined
@@ -163,7 +160,7 @@ Item {
                         // 0.55 s, ease-in-out, forever.
                         property real level: 0.5
                         opacity: 0.8 + 0.2 * (level - 0.5) / Math.max(0.01, modelData - 0.5)
-                        transform: Scale { origin.y: 5; yScale: level }
+                        transform: Scale { origin.y: 5; yScale: bar.level }
                         readonly property int half: Math.round((300 + Math.random() * 250) / 2)
                         SequentialAnimation on level {
                             running: signingBadge.visible
@@ -200,22 +197,18 @@ Item {
             anchors.fill: parent
             visible: mt.handAt >= 0
             radius: 6; color: "transparent"
-            border.width: 3; border.color: theme.handRaised
+            border.width: theme.handRaisedWidth; border.color: theme.handRaised
         }
+        // (Black in High contrast, so the count keeps its white.)
         Rectangle {
-            id: hcFill1
             visible: mt.handAt >= 0
             anchors { left: parent.left; top: parent.top; margins: 10 }
             width: handRow.implicitWidth + 12; height: 28; radius: 14
-            color: {
-                const meetingTheme = theme
-                return mt.inCallMonitor ? meetingTheme.surface : meetingTheme.hc("white", "#000000")
-            }
-            border.color: theme.dividerSoft
+            color: theme.handBadge; border.color: theme.handBadgeBorder
             Row {
                 id: handRow
                 anchors.centerIn: parent; spacing: 4
-                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: mt.handAt + 1; font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, theme.text) }
+                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: mt.handAt + 1; font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.text }
                 Text { anchors.verticalCenter: parent.verticalCenter; text: "\u270B"; font.pixelSize: 16 }
             }
             Accessible.role: Accessible.StaticText

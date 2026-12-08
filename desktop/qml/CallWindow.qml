@@ -2868,7 +2868,7 @@ Window {
         }
         radius: 6
         // Teams: a flat stage in meetings, a soft gradient in 1:1 calls.
-        color: theme.pane
+        color: theme.callBackground
         gradient: win.meeting ? null : oneToOne
         Gradient {
             id: oneToOne
@@ -2900,7 +2900,7 @@ Window {
             // A town hall's stream keeps playing after the end (Teams
             // shows the Ended pill over the player).
             visible: win.meeting && (win.streaming ? phase === "prelive" : win.myRole === "attendee" && (phase === "prelive" || phase === "ended"))
-            anchors.fill: parent; radius: parent.radius; color: theme.pane; z: 5
+            anchors.fill: parent; radius: parent.radius; color: theme.callBackground; z: 5
             // A town hall's stream before it's live (Teams' streaming
             // curtain, measured 2026-11-18: 24/32 bold, centred, on the
             // #F5F5F5 calling background).
@@ -2935,7 +2935,7 @@ Window {
         Rectangle {
             visible: win.manageScreen && !win.previewMode && !tiles.visible && !stagingScreen.visible
             x: 240; width: parent.width - 240; height: parent.height
-            radius: parent.radius; color: theme.pane
+            radius: parent.radius; color: theme.callBackground
             Text {
                 anchors.centerIn: parent; width: Math.min(653, parent.width - 48)
                 horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
@@ -3395,14 +3395,14 @@ Window {
             }
             // ...and you over it (Teams' me-tile overlay, measured on winpc
             // 2026-11-10): 245 x 137, 5.6 from the right and 5.5 from the
-            // bottom, a 2 px #F5F5F5 ring with radius 6, the name tag
-            // without your name.
+            // bottom, a 2 px ring of the tile's colour with radius 6, the
+            // name tag without your name.
             Rectangle {
                 visible: tiles.meOverlay
                 z: 1
                 width: 245; height: 137; radius: 6
                 anchors { right: parent.right; bottom: parent.bottom; rightMargin: 5.6; bottomMargin: 5.5 }
-                color: theme.hc("#F5F5F5", "#000000")
+                color: theme.callBackground
                 MeetingTile {
                     anchors.fill: parent
                     call: win

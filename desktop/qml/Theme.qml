@@ -382,8 +382,20 @@ QtObject {
     readonly property color disabledStrong: pick("#C7C7C7", "#5C5C5C", "#3FF23F")  // a disabled primary button's text
     readonly property color redBackground1: pick("#FDF6F6", "#3F1011", "#000000")  // colorPaletteRedBackground1 (failed bubble)
     readonly property color redBorder1: pick("#F1BBBC", "#D13438", "#FFFFFF")      // colorPaletteRedBorder1
-    // Teams' raised-hand outline.
-    readonly property color handRaised: "#EAA300"
+    // Meetings (Teams' dark meeting measured on testpc2 2026-12-08, the
+    // same in Dark and with "Always use dark theme for calls and
+    // meetings"): its calling-screen-background, which is the stage, a
+    // tile's camera-off base under its gradients and the ring round your
+    // tile over the stage; then, in the meeting window and the Call
+    // Monitor alike, the raised-hand outline (4 px in the dark), the
+    // tile's 0.67 px border, and the raised hand's round "1 ✋" badge and
+    // its outline.
+    readonly property color callBackground: pick("#F5F5F5", "#1F1F1F", "#000000")
+    readonly property color handRaised: pick("#EAA300", "#EFB839", "#EAA300")
+    readonly property int handRaisedWidth: pick(3, 4, 3)
+    readonly property color tileBorder: pick(Qt.rgba(0, 0, 0, 0.1), Qt.rgba(1, 1, 1, 0.1), Qt.rgba(0, 0, 0, 0.1))
+    readonly property color handBadge: pick("#FFFFFF", "#242424", "#000000")
+    readonly property color handBadgeBorder: pick("#EBEBEB", "#666666", "#FFFFFF")
     readonly property color unreadTint: pick("#FDF3F4", "#3E1F25", "#000000")
 
     // Calls use the dark stage in every theme, as in Teams.
