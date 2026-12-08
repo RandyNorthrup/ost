@@ -123,7 +123,7 @@ Popup {
                 if (dlg.pendingAgent) dlg.addChannelAgent(dlg.pendingAgent, r.data.thread_id || "", r.data.group_id || "", dlg.lastName)
                 dlg.pendingAgent = ""
             }
-            else backend.toast(qsTr("We couldn't create your team. Please try again."), "error")
+            else backend.showToast(qsTr("We couldn't create your team. Please try again."), "error")
         }
     }
 

@@ -334,7 +334,7 @@ Rectangle {
             } else if ((r.op === "notify-on" || r.op === "notify-off") && r.ok) {
                 backend.channelAction("notify-tagged", "", "", "")
             } else if ((r.op === "notify-on" || r.op === "notify-off") && !r.ok) {
-                backend.toast(qsTr("Something went wrong on our end. Please try again."), "error")
+                backend.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
             } else if (r.op === "quick-followed" && r.ok) {
                 // (Teams drops a thread whose conversation it doesn't know,
                 // as Quick views ▸ Followed threads lists them.)

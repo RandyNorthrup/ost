@@ -43,7 +43,7 @@ Item {
             if (r.channel !== view.teamThread) return
             if (r.op === "team-roster" && r.ok) view.members = r.data.members || []
             else if (r.op === "team-membership") {
-                if (!r.ok || r.data.code) backend.toast(qsTr("Something went wrong on our end. Please try again."), "error")
+                if (!r.ok || r.data.code) backend.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
                 view.load()
             } else if (r.op === "add-members") view.load()
         }

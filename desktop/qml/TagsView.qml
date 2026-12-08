@@ -73,7 +73,7 @@ Item {
                         : r.op === "tag-restore" ? qsTr("We're having trouble restoring the tag. Please try again later.")
                         : r.op === "tag-create" ? qsTr("We couldn't create the tag")
                         : /already|duplicate|409/i.test(r.error || "") ? qsTr("This tag name is already taken.") : qsTr("We ran into a problem")
-                    backend.toast(msg, "error")
+                    backend.showToast(msg, "error")
                 }
                 if (r.op === "tag-delete" && r.ok) view.open = null
                 view.load()

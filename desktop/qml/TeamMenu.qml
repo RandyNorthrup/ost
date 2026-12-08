@@ -105,9 +105,9 @@ Item {
             if (r.op === "team-leave") {
                 const code = r.ok ? r.data.code : "failed"
                 if (code === "OperationDeniedAsMemberIsLastAdminInTeam") teamAction.start("lastOwner", root.team.name)
-                else if (code) backend.toast(qsTr("Leaving the team failed"), "error")
+                else if (code) backend.showToast(qsTr("Leaving the team failed"), "error")
             } else if ((r.op === "team-archive" || r.op === "team-restore" || r.op === "team-delete") && !r.ok) {
-                backend.toast(qsTr("Something went wrong on our end. Please try again."), "error")
+                backend.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
             } else if (r.op === "team-delete" && r.ok) {
                 // Teams takes the team out of the list at once.
                 backend.reloadTeams()

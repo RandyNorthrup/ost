@@ -35,11 +35,11 @@ Item {
             if (r.channel !== view.teamThread) return
             if (r.op === "join-requests") { view.loaded = true; if (r.ok) view.requests = r.data.requests || [] }
             else if (r.op === "join-answer") {
-                if (!r.ok) { backend.toast(qsTr("We couldn't update pending member status, please try again later."), "error"); return }
+                if (!r.ok) { backend.showToast(qsTr("We couldn't update pending member status, please try again later."), "error"); return }
                 const a = Object.assign({}, view.answered)
                 r.data.mris.forEach(m => a[m] = r.data.accept)
                 view.answered = a
-                if (r.data.mris.length > 1) backend.toast(r.data.accept ? qsTr("You have accepted all pending requests.") : qsTr("You have denied all pending requests."), "success")
+                if (r.data.mris.length > 1) backend.showToast(r.data.accept ? qsTr("You have accepted all pending requests.") : qsTr("You have denied all pending requests."), "success")
             }
         }
     }

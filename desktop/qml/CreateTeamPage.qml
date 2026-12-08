@@ -242,7 +242,7 @@ Rectangle {
             const r = JSON.parse(backend.channelActionResult || "{}")
             if (r.op === "create-team" && !createDialog.opened) {
                 if (r.ok) page.teamCreated(r.data.group_id || "", r.data.thread_id || "")
-                else backend.toast(qsTr("We couldn't create your team. Please try again."), "error")
+                else backend.showToast(qsTr("We couldn't create your team. Please try again."), "error")
             }
         }
     }

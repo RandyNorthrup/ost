@@ -5553,6 +5553,10 @@ impl qobject::Backend {
         }
     }
 
+    pub fn show_toast(self: Pin<&mut Self>, text: &QString, intent: &QString) {
+        self.toast(&text.to_string(), &intent.to_string());
+    }
+
     pub fn copy_html(self: Pin<&mut Self>, html: &QString, text: &QString) {
         if let (Ok(t), Ok(h)) = (
             std::ffi::CString::new(text.to_string()),

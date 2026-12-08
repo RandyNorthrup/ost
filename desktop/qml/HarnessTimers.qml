@@ -12573,6 +12573,29 @@ QtObject {
         }
     },
 
+    // --toast-check (TASK-0595): QML's own error and success toasts reach
+    // the window's toast through backend.showToast: the chat list's failed
+    // notification change (its real handler, fed a failed result), then a
+    // success toast as Pending requests shows one. TOASTCHECK ok / FAIL.
+    Timer {
+        running: Qt.application.arguments.indexOf("--toast-check") >= 0 && backend.signedIn
+        interval: 1500; repeat: true
+        property int step: 0
+        property int fails: 0
+        function check(name, ok) { console.warn("TOASTCHECK", ok ? "ok  " : "FAIL", name); if (!ok) fails++ }
+        onTriggered: {
+            if (step === 1) { toast.toastData = null; backend.channelActionResult = JSON.stringify({ op: "notify-on", ok: false }) }
+            else if (step === 2) {
+                check("a failed notification change shows Teams' error toast (" + JSON.stringify(toast.toastData) + ")",
+                      !!toast.toastData && toast.toastData.text === qsTr("Something went wrong on our end. Please try again.") && toast.toastData.intent === "error")
+                toast.toastData = null; backend.showToast(qsTr("You have accepted all pending requests."), "success")
+            }
+            else if (step === 3) check("showToast's success toast (" + JSON.stringify(toast.toastData) + ")", !!toast.toastData && toast.toastData.intent === "success")
+            else if (step === 5) { console.warn("TOASTCHECK done, failures:", fails); Qt.quit() }
+            step++
+        }
+    }
+
     // --recaps-test: Meeting Recaps (Events' View audio recaps): Home and
     // Audio recaps (RECAPS lines, recaps-{home,audio}.png).
     Timer {
@@ -12580,6 +12603,7 @@ QtObject {
         interval: 3000; repeat: true
         property int step: 0
         property int genWait: 0
+        property int copyWait: 0
         property bool chapterSeen: false
         onTriggered: {
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-recaps-" + tag + ".png")))
@@ -12620,7 +12644,7 @@ QtObject {
                 else if (step === 506) { console.warn("RECAPS home bar", v.homeBarForTest()); cap("home-cleared"); Qt.quit() }
             }
             else if (step === 10 && Qt.application.arguments.some(a => a.startsWith("--recaps-home"))) step = 400
-            else if (step >= 401 && step <= 420) {
+            else if (step >= 401 && step <= 431) {
                 const subj = ((Qt.application.arguments.find(a => a.startsWith("--recaps-home=")) || "").slice(14) || "OST TEST 240").replace(/~/g, " ")
                 const v = recapsView.item
                 if (step === 401) v.hotForTest = subj
@@ -12631,7 +12655,12 @@ QtObject {
                 else if (step === 406) { console.warn("RECAPS home popup", v.homePopupForTest()); cap("home-mention") }
                 else if (step === 407) { v.closeHomePopups(); console.warn("RECAPS home chip", v.homeChipForTest(subj, "files")) }
                 else if (step === 408) { console.warn("RECAPS home popup", v.homePopupForTest()); cap("home-files") }
-                else if (step === 409) { v.closeHomePopups(); v.hotForTest = "" }
+                // (The file's ··· ▸ Copy link: Teams' "Link copied" sheet
+                // with the file's link copied, TASK-0595.)
+                else if (step === 409) { console.warn("RECAPS home copy link", v.copyFileLinkForTest()); v.closeHomePopups(); v.hotForTest = ""; step = 429 }
+                else if (step === 430 && !v.copyLinkStateForTest().copied && copyWait++ < 10) step--
+                else if (step === 430) { console.warn("RECAPS home copy link state", JSON.stringify(v.copyLinkStateForTest())); cap("home-copy-link") }
+                else if (step === 431) { v.closeCopyLinkForTest(); step = 409 }
                 else if (step === 410) console.warn("RECAPS home recap", v.homeOpenForTest(subj, (Qt.application.arguments.find(a => a.startsWith("--recaps-home-tab=")) || "").slice(18) || "recap"))
                 else if (step === 414) { const w = conversation.lastRecapWindow; if (w) { console.warn("RECAPS home recap window", w.title, w.stateForTest()); w.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-recaps-home-recap.png"))) } }
                 // (The recap window's Attendance, when it lists one: the
