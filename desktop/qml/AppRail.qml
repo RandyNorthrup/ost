@@ -668,7 +668,8 @@ Rectangle {
                 visible: !moreApps.noResults
                 clip: true; spacing: 2
                 boundsBehavior: Flickable.StopAtBounds
-                model: moreApps.shown
+                // (Rows only while the flyout is up: TASK-0492.)
+                model: moreApps.visible ? moreApps.shown : []
                 // A search's divider between the pinned apps and the rest
                 // (Teams, measured on testpc1: 4 px under the row above, 4
                 // above the next).
