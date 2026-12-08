@@ -54,7 +54,7 @@
         } else if (d.dir === "config" && !cfg) {
             try { cfg = JSON.parse(d.json) } catch (x) { return }
             start().catch(err => fail("start", err));
-        } else if (d.dir === "theme" && styling) {
+        } else if (d.dir === "theme" && typeof d.theme === "string") {
             styling.setTheme(d.theme);
         } else if (d.dir === "titleText") {
             titleText().then(t => emit("titleText", { title: t }), () => emit("titleText", { title: "" }));
@@ -69,7 +69,7 @@
         } else if (d.dir === "commanding") {
             let m;
             try { m = JSON.parse(d.json) } catch (x) { return }
-            commanding.fromHost(m);
+            if (m && typeof m === "object") commanding.fromHost(m);
         }
     });
     const fail = (stage, err) => {
