@@ -1324,7 +1324,7 @@ impl qobject::Backend {
 
     /// Remember the 1:1 header's call choice when it changes, as Teams does
     /// (944031: only with a new choice).
-    pub(super) fn remember_header_call(mut self: Pin<&mut Self>, video: bool) {
+    pub(super) fn remember_header_call(self: Pin<&mut Self>, video: bool) {
         if calling::header_call_video() == video {
             return;
         }
@@ -1583,7 +1583,7 @@ impl qobject::Backend {
                     let callee = if callee.is_empty() {
                         outgoing::thread_callee(&chat_id).await.inspect(|c| {
                             let c = c.clone();
-                            let _ = qt.queue(move |mut this| {
+                            let _ = qt.queue(move |_| {
                                 if calling::call_peer_id().is_empty() {
                                     calling::set_call_peer_id(QString::from(c.as_str()));
                                 }
@@ -1743,9 +1743,8 @@ impl qobject::Backend {
                     }
                 }
             };
-            let _ = qt.queue(move |mut this| {
-                calling::set_chat_live_roster_json(QString::from(json.as_str()))
-            });
+            let _ =
+                qt.queue(move |_| calling::set_chat_live_roster_json(QString::from(json.as_str())));
         });
     }
 
@@ -2938,7 +2937,7 @@ impl qobject::Backend {
     }
 
     pub fn meeting_breakout_action(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         thread: &QString,
         organizer: &QString,
         action: &QString,
@@ -3034,7 +3033,7 @@ impl qobject::Backend {
                 anyhow::Ok(state)
             }
             .await;
-            let _ = qt.queue(move |mut this| {
+            let _ = qt.queue(move |_| {
                 let mut state = match result {
                     Ok(s) => s,
                     Err(e) => {
@@ -3074,7 +3073,7 @@ impl qobject::Backend {
             let error = match &result {
                 Ok(state) => {
                     let text = state.to_string();
-                    let _ = qt.queue(move |mut this| {
+                    let _ = qt.queue(move |_| {
                         calling::set_call_breakout_rooms_json(QString::from(text.as_str()))
                     });
                     String::new()
@@ -3136,7 +3135,7 @@ impl qobject::Backend {
         });
     }
 
-    pub fn leave_held_meeting(mut self: Pin<&mut Self>) {
+    pub fn leave_held_meeting(self: Pin<&mut Self>) {
         calling::set_call_held_meeting_json(QString::default());
         runtime().spawn(async {
             let held = call_slot().lock().await.held_main.take();
@@ -3296,9 +3295,8 @@ impl qobject::Backend {
             match result {
                 Ok(id) => {
                     tracing::info!("lobby chat thread ready");
-                    let _ = qt.queue(move |mut this| {
-                        calling::set_call_lobby_thread(QString::from(id.as_str()))
-                    });
+                    let _ = qt
+                        .queue(move |_| calling::set_call_lobby_thread(QString::from(id.as_str())));
                 }
                 Err(e) => tracing::warn!("lobby chat: {}", short_error(&e)),
             }
@@ -3384,7 +3382,7 @@ impl qobject::Backend {
         });
     }
 
-    pub fn load_ddv(mut self: Pin<&mut Self>) {
+    pub fn load_ddv(self: Pin<&mut Self>) {
         let mut v = serde_json::to_value(api::ddv::state()).unwrap_or_else(|_| json!({}));
         v["events"] = json!(api::ddv::events());
         calling::set_ddv_json(QString::from(v.to_string().as_str()));
@@ -3395,7 +3393,7 @@ impl qobject::Backend {
         self.as_mut().load_ddv();
     }
 
-    pub fn connect_ddv(mut self: Pin<&mut Self>, connection: &QString) {
+    pub fn connect_ddv(self: Pin<&mut Self>, connection: &QString) {
         let conn = connection.to_string();
         let qt = self.qt_thread();
         runtime().spawn(async move {
@@ -4578,9 +4576,8 @@ impl qobject::Backend {
                         failed: &'static str,
                         e: teams_cli::calling::live_event::LiveEvent| {
                 let text = event_json(&e, busy, failed);
-                let _ = qt.queue(move |mut this| {
-                    calling::set_call_event_json(QString::from(text.as_str()))
-                });
+                let _ =
+                    qt.queue(move |_| calling::set_call_event_json(QString::from(text.as_str())));
             };
             let e = {
                 let slot = call_slot().lock().await;
@@ -4632,9 +4629,8 @@ impl qobject::Backend {
                         failed: &'static str,
                         e: teams_cli::calling::live_event::LiveEvent| {
                 let text = event_json(&e, busy, failed);
-                let _ = qt.queue(move |mut this| {
-                    calling::set_call_event_json(QString::from(text.as_str()))
-                });
+                let _ =
+                    qt.queue(move |_| calling::set_call_event_json(QString::from(text.as_str())));
             };
             // The meeting it's done in: the later steps (after the
             // curtain's seconds) go to it, or nowhere.
@@ -4828,7 +4824,7 @@ impl qobject::Backend {
 
     /// The captions window's list: captions and ended RTT lines in time
     /// order, then the RTT lines being typed (yours last).
-    pub(super) fn publish_captions(mut self: Pin<&mut Self>) {
+    pub(super) fn publish_captions(self: Pin<&mut Self>) {
         let me = self.rust().user_mri.to_string();
         let mut rows = self.rust().captions.clone();
         rows.extend(teams_cli::calling::rtt::typing_order(
@@ -4894,7 +4890,7 @@ impl qobject::Backend {
 
     /// The timer strip's Facilitator flag after Facilitator was turned on
     /// or off (the timers themselves unchanged).
-    pub(super) fn refresh_timer_facilitator(mut self: Pin<&mut Self>) {
+    pub(super) fn refresh_timer_facilitator(self: Pin<&mut Self>) {
         let on = self.timer_facilitator();
         let text = calling::call_timer_json().to_string();
         let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&text) else {
@@ -5040,7 +5036,7 @@ impl qobject::Backend {
         QString::from(out.to_string().as_str())
     }
 
-    pub fn call_health_refresh(mut self: Pin<&mut Self>) {
+    pub fn call_health_refresh(self: Pin<&mut Self>) {
         let state = teams_cli::calling::call_health::MediaState {
             microphone: !calling::call_muted() && calling::call_has_audio(),
             camera: calling::call_camera_on(),
@@ -5401,7 +5397,7 @@ impl qobject::Backend {
         });
     }
 
-    pub fn set_captions_language(mut self: Pin<&mut Self>, language: &QString) {
+    pub fn set_captions_language(self: Pin<&mut Self>, language: &QString) {
         let language = language.to_string();
         calling::set_call_captions_language(QString::from(language.as_str()));
         let qt = self.qt_thread();
@@ -5440,7 +5436,7 @@ impl qobject::Backend {
             match result {
                 Ok(all) => {
                     let json = all.to_string();
-                    let _ = qt.queue(move |mut this| {
+                    let _ = qt.queue(move |_| {
                         calling::set_call_accessibility_json(QString::from(json.as_str()))
                     });
                 }
@@ -5471,7 +5467,7 @@ impl qobject::Backend {
                 .and_then(|v| v.as_bool())
                 == Some(true);
             let json = all.to_string();
-            let _ = qt.queue(move |mut this| {
+            let _ = qt.queue(move |_| {
                 calling::set_call_accessibility_json(QString::from(json.as_str()));
                 if start_captions && auto {
                     tracing::info!("captions: always on");
@@ -5633,7 +5629,7 @@ impl qobject::Backend {
                 let Some(call) = slot.outgoing.as_mut() else { return };
                 phone_json(call, "connecting", &shown, "")
             };
-            let _ = qt.queue(move |mut this| calling::set_call_phone_json(QString::from(connecting.as_str())));
+            let _ = qt.queue(move |_| calling::set_call_phone_json(QString::from(connecting.as_str())));
             // In the call's queue, sent without the call slot.
             let Some(called) = outgoing_op(|call| call.call_me_back_op(&mri)).await else {
                 return;
@@ -5651,7 +5647,7 @@ impl qobject::Backend {
                             call.cancel_call_me();
                             tracing::info!("call me timed out");
                             let json = phone_json(call, "failed", &shown2, &tr("We could not complete the call. The user is unavailable at the moment."));
-                            let _ = qt2.queue(move |mut this| calling::set_call_phone_json(QString::from(json.as_str())));
+                            let _ = qt2.queue(move |_| calling::set_call_phone_json(QString::from(json.as_str())));
                         }
                     });
                 }
@@ -5664,7 +5660,7 @@ impl qobject::Backend {
                     }
                     let Some(call) = slot.outgoing.as_mut() else { return };
                     let json = phone_json(call, "failed", &shown, &tr("We could not complete the call. The user is unavailable at the moment."));
-                    let _ = qt.queue(move |mut this| {
+                    let _ = qt.queue(move |_| {
                         if call_generation() == generation {
                             calling::set_call_phone_json(QString::from(json.as_str()))
                         }
@@ -5718,7 +5714,7 @@ impl qobject::Backend {
         });
     }
 
-    pub fn check_prejoin_phone(mut self: Pin<&mut Self>, join_url: &QString) {
+    pub fn check_prejoin_phone(self: Pin<&mut Self>, join_url: &QString) {
         let url = join_url.to_string();
         calling::set_prejoin_phone_json(QString::from(r#"{"checked":false,"available":false}"#));
         calling::set_prejoin_event_json(QString::default());
@@ -5783,9 +5779,8 @@ impl qobject::Backend {
             tracing::info!(available = dial.is_some(), "pre-join phone audio checked");
             let json =
                 serde_json::json!({ "checked": true, "available": dial.is_some() }).to_string();
-            let _ = qt.queue(move |mut this| {
-                calling::set_prejoin_phone_json(QString::from(json.as_str()))
-            });
+            let _ =
+                qt.queue(move |_| calling::set_prejoin_phone_json(QString::from(json.as_str())));
         });
         runtime().spawn(load_dial_plan());
     }
@@ -6162,7 +6157,7 @@ impl qobject::Backend {
 
     /// The call's camera as it now is. On, it works (again), so "Your
     /// camera failed" goes.
-    pub(super) fn show_call_camera(mut self: Pin<&mut Self>, on: bool) {
+    pub(super) fn show_call_camera(self: Pin<&mut Self>, on: bool) {
         calling::set_call_camera_on(on);
         if on {
             self.clear_camera_failed();
@@ -6218,7 +6213,7 @@ impl qobject::Backend {
         });
     }
 
-    pub fn toggle_hold(mut self: Pin<&mut Self>) {
+    pub fn toggle_hold(self: Pin<&mut Self>) {
         let held = !calling::call_held();
         calling::set_call_held(held);
         let qt = self.qt_thread();
@@ -6250,7 +6245,7 @@ impl qobject::Backend {
         self.share_kind(teams_cli::calling::screencast::Source::Any);
     }
 
-    pub fn set_share_sound(mut self: Pin<&mut Self>, on: bool) {
+    pub fn set_share_sound(self: Pin<&mut Self>, on: bool) {
         static SOUND: std::sync::Mutex<Option<teams_cli::calling::system_sound::SystemSound>> =
             std::sync::Mutex::new(None);
         let mut sound = SOUND.lock().unwrap_or_else(|e| e.into_inner());
@@ -6417,7 +6412,7 @@ impl qobject::Backend {
         runtime().spawn(async move {
             match offer_camera_content(camera, expected).await {
                 Ok(true) => {
-                    let _ = qt.queue(move |mut this| {
+                    let _ = qt.queue(move |_| {
                         if shown() {
                             calling::set_call_sharing(true);
                         }
@@ -6504,7 +6499,7 @@ impl qobject::Backend {
             };
             if let Ok(true) = result {
                 // Sharing in a meeting: it started at once.
-                let _ = qt.queue(move |mut this| {
+                let _ = qt.queue(move |_| {
                     if shown() {
                         calling::set_call_sharing(true)
                     }
@@ -6531,7 +6526,7 @@ impl qobject::Backend {
                     }
                 });
             } else if !on {
-                let _ = qt.queue(move |mut this| {
+                let _ = qt.queue(move |_| {
                     if shown() {
                         calling::set_call_sharing(false)
                     }
@@ -6543,7 +6538,7 @@ impl qobject::Backend {
         });
     }
 
-    pub fn use_no_audio(mut self: Pin<&mut Self>) {
+    pub fn use_no_audio(self: Pin<&mut Self>) {
         calling::set_call_has_audio(false);
         runtime().spawn(async move {
             let slot = call_slot().lock().await;
@@ -6726,7 +6721,7 @@ impl qobject::Backend {
         }
     }
 
-    pub fn toggle_hand(mut self: Pin<&mut Self>) {
+    pub fn toggle_hand(self: Pin<&mut Self>) {
         let up = !calling::call_hand_raised();
         calling::set_call_hand_raised(up);
         let qt = self.qt_thread();
@@ -6919,7 +6914,7 @@ impl qobject::Backend {
                     return;
                 }
                 drop(slot);
-                let _ = qt.queue(|mut this| calling::set_call_held(true));
+                let _ = qt.queue(|_| calling::set_call_held(true));
             }
             tracing::info!("consult call placed");
             let result = outgoing::place_call_tagged(&chat, &mri, &tag, cancel_rx).await;
@@ -7468,7 +7463,7 @@ impl qobject::Backend {
 
     /// Someone we invited joined, declined or wasn't reached: they stop
     /// showing as "Calling...".
-    pub(super) fn invite_ended(mut self: Pin<&mut Self>, mri: &str) {
+    pub(super) fn invite_ended(self: Pin<&mut Self>, mri: &str) {
         let mut invites: Vec<serde_json::Value> =
             serde_json::from_str(&calling::call_invites_json().to_string()).unwrap_or_default();
         let before = invites.len();
@@ -7723,7 +7718,7 @@ impl qobject::Backend {
                     .collect();
                 teams_cli::calling::frames::set_implicit_masks(&masked_keys);
                 let json = serde_json::Value::Object(keys).to_string();
-                let _ = qt.queue(move |mut this| {
+                let _ = qt.queue(move |_| {
                     if calling::call_video_json().to_string() != json {
                         tracing::info!(videos = %json, "meeting videos");
                         calling::set_call_video_json(QString::from(json.as_str()));
