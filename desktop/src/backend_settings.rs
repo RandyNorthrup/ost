@@ -348,7 +348,7 @@ impl qobject::SettingsBackend {
         }
         if effects.translation {
             *translation_cache().write().unwrap() = Some(translation_settings_in(&map));
-            with_core(|b| b.refresh_lies());
+            CHAT.with(|c| c.refresh_lies());
         }
         if effects.autostart
             && let Err(e) = set_autostart(value == "true")

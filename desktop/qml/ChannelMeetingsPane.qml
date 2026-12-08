@@ -52,7 +52,7 @@ Rectangle {
     property int pastCount: 0
     property int generation: 0
     /// This pane's own requests (the main window's and a pop-out's panes
-    /// share backend.channelActionResult).
+    /// share chatBackend.channelActionResult).
     readonly property string instanceKey: Math.random().toString(36).slice(2)
 
     function dayStart(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()) }
@@ -76,9 +76,9 @@ Rectangle {
         const r = range()
         const arg = { organizer: organizer ? organizer.mri : "", gen: generation, pane: instanceKey }
         if (r) { arg.from = r[0].getTime(); arg.to = r[1].getTime() }
-        backend.channelAction("channel-meetings", teamId, channelId, JSON.stringify(arg))
+        chatBackend.channelAction("channel-meetings", teamId, channelId, JSON.stringify(arg))
         // The team's members once per channel, not on every filter change.
-        if (!roster.length) backend.channelAction("channel-organizers", teamId, channelId, "")
+        if (!roster.length) chatBackend.channelAction("channel-organizers", teamId, channelId, "")
     }
     onVisibleChanged: if (visible) load()
     onChannelIdChanged: { dateKey = ""; organizer = null; meetings = []; roster = []; if (visible) load() }
@@ -86,10 +86,10 @@ Rectangle {
     onCustomGenChanged: if (visible) load()
     onOrganizerChanged: if (visible) load()
     Connections {
-        target: backend
+        target: chatBackend
         function onChannelActionResultChanged() {
             let r = {}
-            try { r = JSON.parse(backend.channelActionResult || "{}") } catch (e) { return }
+            try { r = JSON.parse(chatBackend.channelActionResult || "{}") } catch (e) { return }
             if (r.channel !== pane.channelId) return
             if (r.op === "channel-organizers" && r.ok && r.data) pane.roster = r.data.people || []
             if (r.op !== "channel-meetings") return

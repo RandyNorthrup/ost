@@ -29,7 +29,7 @@ Item {
     readonly property string tag: "fa" + Math.floor(Math.random() * 1e9) + ":"
     /// Rename offers Copilot's Suggested names with a Copilot licence.
     readonly property bool renameSuggestions: {
-        try { return !!JSON.parse(backend.composeCopilotJson || "{}").rename } catch (e) { return false }
+        try { return !!JSON.parse(chatBackend.composeCopilotJson || "{}").rename } catch (e) { return false }
     }
     property var item: null
     readonly property bool menuOpen: menu.opened

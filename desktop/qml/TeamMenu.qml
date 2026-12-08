@@ -33,7 +33,7 @@ Item {
         menu.open()
     }
     function addMember() { root.needAddMembers().start(root.team.id, root.team.thread_id, root.team.name) }
-    function act(op) { backend.channelAction(op, root.team.id, root.team.thread_id, "") }
+    function act(op) { chatBackend.channelAction(op, root.team.id, root.team.thread_id, "") }
 
     MenuPopup {
         id: menu
@@ -91,16 +91,16 @@ Item {
     TeamActionDialog {
         id: teamAction
         onConfirmed: checked => {
-            if (kind === "archive") backend.channelAction("team-archive", root.team.id, root.team.thread_id, JSON.stringify({ readOnly: checked }))
-            else if (kind === "leave") backend.channelAction("team-leave", root.team.id, root.team.thread_id, "")
-            else if (kind === "delete") backend.channelAction("team-delete", root.team.id, root.team.thread_id, "")
+            if (kind === "archive") chatBackend.channelAction("team-archive", root.team.id, root.team.thread_id, JSON.stringify({ readOnly: checked }))
+            else if (kind === "leave") chatBackend.channelAction("team-leave", root.team.id, root.team.thread_id, "")
+            else if (kind === "delete") chatBackend.channelAction("team-delete", root.team.id, root.team.thread_id, "")
         }
     }
     // Leaving: Teams' answer for the last owner, a toast for other failures.
     Connections {
-        target: backend
+        target: chatBackend
         function onChannelActionResultChanged() {
-            const r = JSON.parse(backend.channelActionResult || "{}")
+            const r = JSON.parse(chatBackend.channelActionResult || "{}")
             if (r.channel !== root.team.thread_id) return
             if (r.op === "team-leave") {
                 const code = r.ok ? r.data.code : "failed"
@@ -110,7 +110,7 @@ Item {
                 backend.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
             } else if (r.op === "team-delete" && r.ok) {
                 // Teams takes the team out of the list at once.
-                backend.reloadTeams()
+                chatBackend.reloadTeams()
             }
         }
     }

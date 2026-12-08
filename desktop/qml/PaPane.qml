@@ -112,7 +112,7 @@ Item {
     property var pickedNames: ({})
     function nameOf(m) { return names[m] || pickedNames[m] || "" }
     readonly property var shownVips: vips.filter(m => removed.indexOf(m) < 0).concat(added.filter(m => vips.indexOf(m) < 0 && removed.indexOf(m) < 0))
-    function loadVips() { backend.channelAction("people-list", "", "", JSON.stringify({ list: "priority" })) }
+    function loadVips() { chatBackend.channelAction("people-list", "", "", JSON.stringify({ list: "priority" })) }
     // Teams' Exemptions Continue: the error hides, the button says "Saving
     // your settings" while every addition and removal is saved, and only
     // when all of them succeeded does Review settings come; otherwise "We
@@ -129,7 +129,7 @@ Item {
         if (!ops.length) { go("review"); return }
         vipFailed = false
         vipSaves = ops.map(o => o[0] + "|" + o[1])
-        if (!dryForTest) ops.forEach(o => backend.channelAction(o[0], "", "", JSON.stringify({ list: "priority", mri: o[1] })))
+        if (!dryForTest) ops.forEach(o => chatBackend.channelAction(o[0], "", "", JSON.stringify({ list: "priority", mri: o[1] })))
     }
     function vipSaved(r) {
         if (r.ok) loadVips()
@@ -142,9 +142,9 @@ Item {
         else go("review")
     }
     Connections {
-        target: backend
+        target: chatBackend
         function onChannelActionResultChanged() {
-            const r = JSON.parse(backend.channelActionResult || "{}")
+            const r = JSON.parse(chatBackend.channelActionResult || "{}")
             if (r.op === "people-list" && r.ok && r.data && r.data.list === "priority") {
                 root.vips = r.data.mris || []
                 const want = root.vips.filter(m => !root.names[m])

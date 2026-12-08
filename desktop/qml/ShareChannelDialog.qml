@@ -36,24 +36,24 @@ Popup {
         open()
         if (mode === "team") picker.forceActiveFocus()
     }
-    readonly property var ownTeams: (backend.teamsJson ? JSON.parse(backend.teamsJson) : [])
+    readonly property var ownTeams: (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : [])
         .filter(t => t.owner === true && !t.archived && t.id !== dlg.teamId && dlg.sharedTeamIds.indexOf(t.id) < 0)
     readonly property bool allShared: mode === "own" && ownTeams.length === 0
     function send() {
         busy = true; error = ""
-        if (mode === "team") backend.channelAction("share-team-owner", teamId, channel.id, JSON.stringify({ users: [picked.mri] }))
-        else { const t = ownTeams.find(t => t.id === ownTeam); backend.channelAction("share-own-team", teamId, channel.id, JSON.stringify({ team: t.id, thread: t.thread_id })) }
+        if (mode === "team") chatBackend.channelAction("share-team-owner", teamId, channel.id, JSON.stringify({ users: [picked.mri] }))
+        else { const t = ownTeams.find(t => t.id === ownTeam); chatBackend.channelAction("share-own-team", teamId, channel.id, JSON.stringify({ team: t.id, thread: t.thread_id })) }
     }
     Timer {
         id: debounce
         interval: 300
-        onTriggered: if (picker.text.trim()) backend.channelAction("add-member-search", dlg.teamId, dlg.teamThread, picker.text.trim())
+        onTriggered: if (picker.text.trim()) chatBackend.channelAction("add-member-search", dlg.teamId, dlg.teamThread, picker.text.trim())
     }
     Connections {
-        target: backend
+        target: chatBackend
         function onChannelActionResultChanged() {
             if (!dlg.opened) return
-            const r = JSON.parse(backend.channelActionResult || "{}")
+            const r = JSON.parse(chatBackend.channelActionResult || "{}")
             if (r.op === "add-member-search" && r.ok && r.data.query.trim() === picker.text.trim())
                 dlg.results = (r.data.people || []).filter(p => !p.group && p.mri)
             else if (r.op === "share-team-owner" || r.op === "share-own-team") {

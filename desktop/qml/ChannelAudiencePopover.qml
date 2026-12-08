@@ -26,7 +26,7 @@ Popup {
     property var people: []
     property var bots: []
     property bool loaded: false
-    readonly property var presences: { try { return JSON.parse(backend.peoplePresenceJson || "{}") } catch (e) { return {} } }
+    readonly property var presences: { try { return JSON.parse(chatBackend.peoplePresenceJson || "{}") } catch (e) { return {} } }
     signal seeAll()
     signal addAgents()
     signal openBot(string appId)
@@ -39,7 +39,7 @@ Popup {
     /// A private or shared channel lists its own roster after its
     /// contributors (a standard one the team's).
     readonly property bool ownRoster: {
-        for (const t of JSON.parse(backend.teamsJson || "[]")) {
+        for (const t of JSON.parse(chatBackend.teamsJson || "[]")) {
             const c = (t.channels || []).find(c => c.id === root.channelId)
             if (c) return (c.channel_type || 0) > 0
         }
@@ -47,20 +47,20 @@ Popup {
     }
     function load() {
         loaded = false
-        backend.channelAction("channel-audience", teamId, channelId, JSON.stringify({ own: ownRoster }))
+        chatBackend.channelAction("channel-audience", teamId, channelId, JSON.stringify({ own: ownRoster }))
     }
     onOpened: load()
     Connections {
-        target: backend
+        target: chatBackend
         function onChannelActionResultChanged() {
             let r = {}
-            try { r = JSON.parse(backend.channelActionResult || "{}") } catch (e) { return }
+            try { r = JSON.parse(chatBackend.channelActionResult || "{}") } catch (e) { return }
             if (r.op !== "channel-audience" || r.channel !== root.channelId) return
             root.loaded = true
             root.people = r.ok && r.data ? (r.data.people || []) : []
             root.bots = r.ok && r.data ? (r.data.bots || []) : []
             const shown = root.people.slice(0, 6).map(p => p.mri).filter(m => !!m)
-            if (shown.length) backend.loadPresences(JSON.stringify(shown))
+            if (shown.length) chatBackend.loadPresences(JSON.stringify(shown))
         }
     }
 

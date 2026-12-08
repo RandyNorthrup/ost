@@ -56,14 +56,14 @@ Item {
         const m = c.messages.find(m => m.id === id)
         return !!m && (m.reactions || []).some(r => r.key === key && r.mine)
     }
-    function keyedStep(be, c) {
+    function keyedStep(chatBe, c) {
         const list = c.listForTest()
         if (kstep === 0) {
             kTarget = c.messages.filter(m => !m.mine && m.kind === "message" && !m.deleted && !(m.reactions || []).some(r => r.key === "like" && r.mine)).pop() || null
             if (!kTarget) { console.warn("OPENPERF keyed skipped: no message from someone else"); finish(); return }
             for (let i = 0; i < list.count; i++) { const it = list.itemAtIndex(i); if (it) it.objectName = "openperf-kept" }
             console.warn("OPENPERF keyed tagged", tagged(list)[0])
-            be.toggleReaction(kTarget.id, "like", true)
+            chatBe.toggleReaction(kTarget.id, "like", true)
             kAt = Date.now(); kstep = 1
         } else if (kstep === 1) {
             if (!hasMine(c, kTarget.id, "like")) { if (Date.now() - kAt > 20000) { console.warn("OPENPERF keyed FAIL reaction never showed"); finish() } return }
@@ -74,7 +74,7 @@ Item {
         } else if (kstep === 2) {
             if (Date.now() - kAt < 1500) return
             kY = list.contentY
-            be.toggleReaction(kTarget.id, "like", false)
+            chatBe.toggleReaction(kTarget.id, "like", false)
             kstep = 3; kAt = Date.now()
         } else if (kstep === 3) {
             if (hasMine(c, kTarget.id, "like")) { if (Date.now() - kAt > 20000) { console.warn("OPENPERF keyed FAIL reaction never went"); finish() } return }
@@ -83,11 +83,11 @@ Item {
             if (!root.own) { finish(); return }
             // Your own message in your notes (48:notes, no one else's chat):
             // sent, edited and deleted again.
-            be.selectChat("48:notes", "")
+            chatBe.selectChat("48:notes", "")
             kstep = 4; kAt = Date.now()
         } else if (kstep === 4) {
             if (c.chatId !== "48:notes" || Date.now() - kAt < 4000) return
-            be.sendMessage(root.ownText)
+            chatBe.sendMessage(root.ownText)
             kstep = 5; kAt = Date.now()
         } else if (kstep === 5) {
             const m = c.messages.find(m => m.mine && (m.text || "") === root.ownText && /^[0-9]+$/.test(String(m.id)) && !m.send_state)
@@ -97,7 +97,7 @@ Item {
             const row0 = c.listRows.length ? c.listRows[0].id : ""
             console.warn("OPENPERF own sent: newest row", row0 === m.id ? "ok" : "FAIL", "view at the newest", list.atYEnd ? "ok" : "FAIL")
             for (let i = 0; i < list.count; i++) { const it = list.itemAtIndex(i); if (it) it.objectName = "openperf-kept" }
-            be.editMessage(m.id, root.ownText + " (edited)")
+            chatBe.editMessage(m.id, root.ownText + " (edited)")
             kstep = 6; kAt = Date.now()
         } else if (kstep === 6) {
             const m = c.messages.find(m => m.id === kTarget.id)
@@ -106,7 +106,7 @@ Item {
             const t = tagged(list)
             const it = list.itemAtIndex(0)
             console.warn("OPENPERF own edited: delegates kept", t[0], "of", t[1], t[0] === t[1] ? "ok" : "FAIL", "shown text", it && it.modelData && (it.modelData.text || "").indexOf("(edited)") >= 0 ? "ok" : "FAIL")
-            be.deleteMessage(kTarget.id)
+            chatBe.deleteMessage(kTarget.id)
             kstep = 7; kAt = Date.now()
         } else if (kstep === 7) {
             const m = c.messages.find(m => m.id === kTarget.id)
@@ -118,24 +118,24 @@ Item {
             root.refs.kChatList.chatSelected(root.ids[0], "")
             kstep = 8; kAt = Date.now()
         } else if (kstep === 8) {
-            if (c.chatId !== root.ids[0] || be.messagesCached || Date.now() - kAt < 4000) return
+            if (c.chatId !== root.ids[0] || chatBe.messagesCached || Date.now() - kAt < 4000) return
             const msgs = c.messages.filter(m => m.kind === "message" && !m.deleted && /^[0-9]+$/.test(String(m.id)))
             if (msgs.length < 5) { console.warn("OPENPERF unread skipped: too few messages"); finish(); return }
             // (Someone else's: it then becomes the first unread itself.)
             kTarget = msgs.filter(m => !m.mine).pop() || null
             if (!kTarget) { console.warn("OPENPERF unread skipped: no message from someone else"); finish(); return }
-            be.markMessageUnread(kTarget.id, kTarget.client_message_id || "")
+            chatBe.markMessageUnread(kTarget.id, kTarget.client_message_id || "")
             kstep = 9; kAt = Date.now()
         } else if (kstep === 9) {
             if (Date.now() - kAt < 4000) return
             root.refs.kChatList.chatSelected(root.ids[1], "")
             kstep = 10; kAt = Date.now()
         } else if (kstep === 10) {
-            if (c.chatId !== root.ids[1] || be.messagesCached || Date.now() - kAt < 4000) return
+            if (c.chatId !== root.ids[1] || chatBe.messagesCached || Date.now() - kAt < 4000) return
             root.refs.kChatList.chatSelected(root.ids[0], "")
             kstep = 11; kAt = Date.now()
         } else if (kstep === 11) {
-            if (c.chatId !== root.ids[0] || be.messagesCached || Date.now() - kAt < 3000) return
+            if (c.chatId !== root.ids[0] || chatBe.messagesCached || Date.now() - kAt < 3000) return
             const i = c.listRows.findIndex(m => m.lastRead === true)
             const it = i >= 0 ? list.itemAtIndex(i) : null
             const shown = !!it && it.y + it.height > list.contentY && it.y < list.contentY + list.height
@@ -200,7 +200,7 @@ Item {
                 root.sPhase = 1
             } else if (root.sPhase === 11) {
                 console.warn("OPENPERF startup chatlist", now - root.t0, "chats", root.refs.kChatList.chats.length)
-                root.sChat = root.refs.kBackend.currentChatId || ""
+                root.sChat = root.refs.kChatBackend.currentChatId || ""
                 root.sOpenAtStart = root.sChat !== ""
                 if (!root.sChat) {
                     const first = root.refs.kChatList.chats.find(c => c.id !== "48:notes") || root.refs.kChatList.chats[0]
@@ -241,12 +241,12 @@ Item {
         running: root.win && root.refs.backendReady && root.phase !== 4 && root.startupDone
         interval: 250; repeat: true
         onTriggered: {
-            const be = root.refs.kBackend, c = root.refs.kConversation
+            const be = root.refs.kBackend, chatBe = root.refs.kChatBackend, c = root.refs.kConversation
             if (root.ids.length === 0) {
                 if (root.startup) return
                 const chats = root.refs.kChatList.chats
                 for (let i = 0; i < chats.length; i++) console.warn("OPENPERF chat", i, chats[i].id, chats[i].kind || "", chats[i].isGroup ? "group" : "")
-                const teams = be.teamsJson ? JSON.parse(be.teamsJson) : []
+                const teams = chatBe.teamsJson ? JSON.parse(chatBe.teamsJson) : []
                 for (const t of teams) for (const ch of (t.channels || [])) console.warn("OPENPERF channel", ch.id, ch.layout || "")
                 root.phase = 4
                 Qt.quit()
@@ -266,11 +266,11 @@ Item {
             } else if (root.phase === 2) {
                 // Settled: the messages unchanged for 3 s (the load's
                 // follow-ups, such as a refresh after cached ones, are in).
-                const json = be.messagesJson
+                const json = chatBe.messagesJson
                 if (json === root.lastJson) root.quiet++
                 else { root.quiet = 0; root.lastJson = json }
                 if (root.quiet < 12) return
-                console.warn("OPENPERF settled", "round", root.round, "chat", root.at, "ms", Date.now() - root.pickedAt - 3000, "messages", c.messages.length, "older", be.messagesHasOlder)
+                console.warn("OPENPERF settled", "round", root.round, "chat", root.at, "ms", Date.now() - root.pickedAt - 3000, "messages", c.messages.length, "older", chatBe.messagesHasOlder)
                 root.at++
                 if (root.at >= root.ids.length) { root.at = 0; root.round++ }
                 if (root.round >= root.rounds) {
@@ -279,7 +279,7 @@ Item {
                     root.olderDone = 0
                     root.pickedAt = Date.now()
                     root.lastJson = ""
-                    be.selectChat(root.ids[0], "")
+                    chatBe.selectChat(root.ids[0], "")
                     root.quiet = -12
                     return
                 }
@@ -287,8 +287,8 @@ Item {
             } else if (root.phase === 3) {
                 if (root.quiet < 0) { root.quiet++; return }
                 if (root.olderAt > 0 && Date.now() - root.olderAt > 30000) { console.warn("OPENPERF older timeout"); root.olderAt = 0 }
-                if (root.olderAt > 0 || be.messagesLoadingOlder) return
-                if (root.olderDone >= root.olderPages || !be.messagesHasOlder) {
+                if (root.olderAt > 0 || chatBe.messagesLoadingOlder) return
+                if (root.olderDone >= root.olderPages || !chatBe.messagesHasOlder) {
                     if (root.keyed) { root.phase = 5; root.kstep = 0; return }
                     console.warn("OPENPERF done")
                     root.phase = 4
@@ -298,10 +298,10 @@ Item {
                 root.olderDone++
                 root.olderFrom = c.messages.length
                 root.olderAt = Date.now()
-                be.loadOlderMessages()
+                chatBe.loadOlderMessages()
                 root.quiet = -12
             }
-            else if (root.phase === 5) root.keyedStep(be, c)
+            else if (root.phase === 5) root.keyedStep(chatBe, c)
         }
     }
 }

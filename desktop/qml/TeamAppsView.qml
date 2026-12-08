@@ -36,15 +36,15 @@ Item {
     }
 
     function load() {
-        if (chatMode) backend.channelAction("chat-apps", "", chatId, "")
-        else if (teamThread) backend.channelAction("team-apps", teamId, teamThread, "")
+        if (chatMode) chatBackend.channelAction("chat-apps", "", chatId, "")
+        else if (teamThread) chatBackend.channelAction("team-apps", teamId, teamThread, "")
     }
     onScopeChanged: { apps = []; find.text = ""; descending = false; sorted = false; load() }
     Component.onCompleted: load()
     Connections {
-        target: backend
+        target: chatBackend
         function onChannelActionResultChanged() {
-            const r = JSON.parse(backend.channelActionResult || "{}")
+            const r = JSON.parse(chatBackend.channelActionResult || "{}")
             if (r.channel !== view.scope) return
             if ((r.op === "team-apps" || r.op === "chat-apps") && r.ok) view.apps = r.data.apps || []
             else if (r.op === "team-app-remove" || r.op === "chat-app-remove" || r.op === "team-webhook") {
@@ -163,7 +163,7 @@ Item {
         onPicked: i => {
             const k = items[i].key
             if (k === "link") backend.copyText("https://teams.microsoft.com/l/app/" + rowMenu.app.id + "?source=manage-apps-copy-link")
-            else if (k === "remove") backend.channelAction(view.chatMode ? "chat-app-remove" : "team-app-remove", view.teamId, view.scope, rowMenu.app.id)
+            else if (k === "remove") chatBackend.channelAction(view.chatMode ? "chat-app-remove" : "team-app-remove", view.teamId, view.scope, rowMenu.app.id)
         }
     }
 
@@ -241,7 +241,7 @@ Item {
                 Btn {
                     text: qsTr("Create"); primary: true; enabled: webhook.valid
                     onClicked: {
-                        backend.channelAction("team-webhook", view.teamId, view.teamThread, JSON.stringify({ name: nameField.text.trim(), url: urlField.text.trim(), description: descField.text.trim(), icon: webhook.icon.replace(/^file:\/\//, "") }))
+                        chatBackend.channelAction("team-webhook", view.teamId, view.teamThread, JSON.stringify({ name: nameField.text.trim(), url: urlField.text.trim(), description: descField.text.trim(), icon: webhook.icon.replace(/^file:\/\//, "") }))
                         webhook.close()
                     }
                 }

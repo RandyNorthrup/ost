@@ -65,7 +65,7 @@ Popup {
         picker.text = ""
         open()
         picker.forceActiveFocus()
-        backend.channelAction("team-members-load", teamId, teamThread, "")
+        chatBackend.channelAction("team-members-load", teamId, teamThread, "")
     }
     function excluded(c) {
         if (c.mri && members.indexOf(c.mri.toLowerCase()) >= 0) return true
@@ -74,7 +74,7 @@ Popup {
     function pick(c) {
         const item = Object.assign({ key: c.group ? "g:" + c.object_id : c.mri, owner: false, people: null, guest: false }, c)
         staged = staged.concat([item])
-        if (c.group) backend.channelAction("group-people", teamId, teamThread, c.object_id)
+        if (c.group) chatBackend.channelAction("group-people", teamId, teamThread, c.object_id)
         clearSearch()
     }
     function pickGuest(email) {
@@ -109,8 +109,8 @@ Popup {
         })
         const guests = staged.filter(s => s.guest).map(s => ({ email: s.email, name: s.name }))
         adding = true
-        if (channelMode) backend.channelAction("channel-add-members", teamId, teamThread, JSON.stringify({ channel: channelId, users: users }))
-        else backend.channelAction("add-members", teamId, teamThread, JSON.stringify({ users: users, guests: guests }))
+        if (channelMode) chatBackend.channelAction("channel-add-members", teamId, teamThread, JSON.stringify({ channel: channelId, users: users }))
+        else chatBackend.channelAction("add-members", teamId, teamThread, JSON.stringify({ users: users, guests: guests }))
     }
 
     Timer {
@@ -118,14 +118,14 @@ Popup {
         interval: 300
         onTriggered: {
             if (!dlg.query) return
-            backend.channelAction(dlg.channelMode && !dlg.shareMode ? "tag-member-search" : "add-member-search", dlg.teamId, dlg.teamThread, dlg.query)
+            chatBackend.channelAction(dlg.channelMode && !dlg.shareMode ? "tag-member-search" : "add-member-search", dlg.teamId, dlg.teamThread, dlg.query)
         }
     }
     Connections {
-        target: backend
+        target: chatBackend
         function onChannelActionResultChanged() {
             if (!dlg.opened) return
-            const r = JSON.parse(backend.channelActionResult || "{}")
+            const r = JSON.parse(chatBackend.channelActionResult || "{}")
             if (r.channel !== dlg.teamThread) return
             if (r.op === "team-members-load" && r.ok) dlg.members = r.data.members || []
             else if ((r.op === "add-member-search" || (r.op === "tag-member-search" && dlg.channelMode)) && r.ok && r.data.query.trim() === dlg.query) {

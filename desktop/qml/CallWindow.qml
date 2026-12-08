@@ -983,7 +983,7 @@ Window {
         if (threadId === win.threadId) { chatTab = "everyone"; return }
         if (!privateTabs.some(t => t.threadId === threadId)) {
             privateTabs = privateTabs.concat([{ threadId: threadId, title: members.map(m => m.name).join(", "), members: members }])
-            backend.openChatWindow(threadId)
+            chatBackend.openChatWindow(threadId)
         }
         chatTab = "pc:" + threadId
         // Teams turns chat tabs on with the first one.
@@ -992,7 +992,7 @@ Window {
     }
     function closePrivateTab(threadId) {
         if (chatTab === "pc:" + threadId) chatTab = "everyone"
-        backend.closeChatWindow(threadId)
+        chatBackend.closeChatWindow(threadId)
         privateTabs = privateTabs.filter(t => t.threadId !== threadId)
     }
     function closeAllPrivateTabs() { for (const t of privateTabs.slice()) closePrivateTab(t.threadId) }
@@ -1000,15 +1000,15 @@ Window {
     function startPrivateChat(people) {
         const oids = people.map(p => win.workOid(p.id)).filter(o => !!o)
         if (oids.length === 0) return
-        if (oids.length === 1) { openPrivateTab(backend.oneOnOneChatId(oids[0]), people); return }
+        if (oids.length === 1) { openPrivateTab(chatBackend.oneOnOneChatId(oids[0]), people); return }
         pendingPrivateChat = { oids: oids.join(","), people: people, thread: threadId }
-        backend.createMeetingPrivateChat(oids.join(","))
+        chatBackend.createMeetingPrivateChat(oids.join(","))
     }
     property var pendingPrivateChat: null
     /// A work user's object id from their MRI ("" for anyone else).
     function workOid(mri) { return (mri || "").indexOf(Mri.workPrefix) === 0 ? mri.slice(Mri.workPrefix.length) : "" }
     Connections {
-        target: backend
+        target: chatBackend
         function onMeetingPrivateChatCreated(oids, chatId) {
             const p = win.pendingPrivateChat
             // (Asked in this meeting, still going.)
@@ -1024,7 +1024,7 @@ Window {
         function onCallSwitched() { win.side = ""; win.closeAllPrivateTabs(); win.pendingPrivateChat = null }
     }
     function privateTabMessages(threadId) {
-        const all = backend.threadWindowsJson ? JSON.parse(backend.threadWindowsJson) : {}
+        const all = chatBackend.threadWindowsJson ? JSON.parse(chatBackend.threadWindowsJson) : {}
         return all["win:" + threadId] || []
     }
     // Teams' "Allow chat tabs" (More meeting chat options): your synced
@@ -1060,16 +1060,16 @@ Window {
     Connections {
         target: callBackend
         function onCallLobbyThreadChanged() {
-            if (win.lobbyChatOpen) backend.closeChatWindow(win.lobbyChatOpen)
+            if (win.lobbyChatOpen) chatBackend.closeChatWindow(win.lobbyChatOpen)
             win.lobbyChatOpen = callBackend.callLobbyThread
-            if (win.lobbyChatOpen) backend.openChatWindow(win.lobbyChatOpen)
+            if (win.lobbyChatOpen) chatBackend.openChatWindow(win.lobbyChatOpen)
             else win.chatTab = "everyone"
         }
     }
     // The lobby thread's people join masked ("Attendee"); with one person
     // waiting Teams names them: "Attendee (OST Test 2) is in the lobby."
     readonly property var lobbyMessages: {
-        const all = backend.threadWindowsJson ? JSON.parse(backend.threadWindowsJson) : {}
+        const all = chatBackend.threadWindowsJson ? JSON.parse(chatBackend.threadWindowsJson) : {}
         // Teams' Lobby tab shows the messages and who is in the lobby, not
         // the thread's other control messages.
         const msgs = (all["win:" + callBackend.callLobbyThread] || []).filter(m => m.kind === "message" || (m.kind === "event" && m.event && m.event.kind === "LobbyJoined"))
@@ -3830,18 +3830,18 @@ Window {
                     id: chatPane
                     anchors.fill: parent
                     // The main window's open chat (its messages and kind from Main).
-                    chatName: backend.currentChatName
-                    chatId: backend.currentChatId
+                    chatName: chatBackend.currentChatName
+                    chatId: chatBackend.currentChatId
                     myName: backend.userName
                     messages: win.chatPaneMessages
                     busy: backend.busy
-                    typingText: backend.typingText
-                    typingAvatar: backend.typingAvatar
-                    typingAvatarId: backend.typingAvatarId
+                    typingText: chatBackend.typingText
+                    typingAvatar: chatBackend.typingAvatar
+                    typingAvatarId: chatBackend.typingAvatarId
                     isGroup: win.chatPaneIsGroup
-                    onSend: text => backend.sendMessage(text)
-                    onTyping: backend.userTyping()
-                    onReact: (id, key, on) => backend.toggleReaction(id, key, on)
+                    onSend: text => chatBackend.sendMessage(text)
+                    onTyping: chatBackend.userTyping()
+                    onReact: (id, key, on) => chatBackend.toggleReaction(id, key, on)
                     pane: true
                     // (Teams' meeting chat pane has Loop components.)
                     paneLoop: true
@@ -3878,7 +3878,7 @@ Window {
                     chatName: win.privateTab ? win.privateTab.title : ""
                     myName: backend.userName
                     isGroup: !!win.privateTab && win.privateTab.members.length > 1
-                    messages: { backend.threadWindowsJson; return win.privateTab ? win.privateTabMessages(win.privateTab.threadId) : [] }
+                    messages: { chatBackend.threadWindowsJson; return win.privateTab ? win.privateTabMessages(win.privateTab.threadId) : [] }
                     paneTitle: qsTr("Meeting chat"); paneTitleSize: 18; paneTitleX: 20; paneCloseRight: 48.5
                     paneActions: win.chatPaneActions
                     paneActionsOn: win.chatPaneActionsOn
@@ -3887,9 +3887,9 @@ Window {
                     paneTab: win.chatTab
                     onPaneTabPicked: key => win.chatTab = key
                     onClosePane: win.side = ""
-                    onReact: (id, key, on) => backend.toggleReaction(id, key, on)
-                    onEditMessage: (id, text) => backend.editMessage(id, text)
-                    onDeleteMessage: id => backend.deleteMessage(id)
+                    onReact: (id, key, on) => chatBackend.toggleReaction(id, key, on)
+                    onEditMessage: (id, text) => chatBackend.editMessage(id, text)
+                    onDeleteMessage: id => chatBackend.deleteMessage(id)
                 }
             }
         }
@@ -3932,9 +3932,9 @@ Window {
                     composeNoteMuted: win.lobby.length === 0
                     composeNote: win.lobby.length === 0 ? qsTr("Chat will be available when someone is waiting in the lobby.")
                         : qsTr("Messages you send are only visible to people currently in the lobby. They can view messages but not reply.")
-                    onReact: (id, key, on) => backend.toggleReaction(id, key, on)
-                    onEditMessage: (id, text) => backend.editMessage(id, text)
-                    onDeleteMessage: id => backend.deleteMessage(id)
+                    onReact: (id, key, on) => chatBackend.toggleReaction(id, key, on)
+                    onEditMessage: (id, text) => chatBackend.editMessage(id, text)
+                    onDeleteMessage: id => chatBackend.deleteMessage(id)
                 }
             }
         }
@@ -4561,7 +4561,7 @@ Window {
                         Accessible.name: qsTr("Resume")
                     }
                 }
-                BarButton { icon: "call-chat"; label: qsTr("Chat"); tip: qsTr("Chat"); onClicked: if (win.heldMeeting) backend.openChatWindow(win.heldMeeting.thread) }
+                BarButton { icon: "call-chat"; label: qsTr("Chat"); tip: qsTr("Chat"); onClicked: if (win.heldMeeting) chatBackend.openChatWindow(win.heldMeeting.thread) }
                 BarButton { icon: "call-people"; label: qsTr("People"); enabled: false }
                 BarButton { icon: "call-raise"; label: qsTr("Raise"); enabled: false }
                 BarButton { icon: "call-react"; label: qsTr("React"); enabled: false }

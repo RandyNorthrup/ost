@@ -23,7 +23,7 @@ Rectangle {
     property string location: ""
     color: theme.surface
     readonly property var notes: {
-        const s = backend.chatNotesJson ? JSON.parse(backend.chatNotesJson) : null
+        const s = chatBackend.chatNotesJson ? JSON.parse(chatBackend.chatNotesJson) : null
         return s && s.chat === chat ? s : null
     }
     /// The harness shows each page (--chat-tab-test).
@@ -34,7 +34,7 @@ Rectangle {
                                      : !loop.item || loop.item.state_ === "loading" ? "preparing"
                                      : loop.item.state_ === "error" ? "failed" : "ready")
     readonly property bool busy: !notes || !!notes.busy
-    function load(create, recreate) { if (chat) backend.chatNotesLoad(chat, create, recreate) }
+    function load(create, recreate) { if (chat) chatBackend.chatNotesLoad(chat, create, recreate) }
     // Opening the tab makes the notes when the chat has none (Teams).
     onChatChanged: load(true, false)
     Component.onCompleted: load(true, false)

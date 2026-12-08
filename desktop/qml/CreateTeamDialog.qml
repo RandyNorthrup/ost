@@ -77,7 +77,7 @@ Popup {
     }
     function startScratch(fromPage) {
         kind = "scratch"; fromPage = !!fromPage; template = null; source = null; reset(); open(); nameField.forceActiveFocus()
-        backend.channelAction("channel-agent-offered", "", "", "")
+        chatBackend.channelAction("channel-agent-offered", "", "", "")
     }
     function startTemplate(t) {
         kind = "template"; source = null; reset()
@@ -109,12 +109,12 @@ Popup {
         dlg.pendingAgent = kind === "scratch" && agentOffered && addAgent ? a.firstChannel : ""
         creating = true
         lastName = a.name
-        backend.channelAction("create-team", "", "", JSON.stringify(a))
+        chatBackend.channelAction("create-team", "", "", JSON.stringify(a))
     }
     Connections {
-        target: backend
+        target: chatBackend
         function onChannelActionResultChanged() {
-            const r = JSON.parse(backend.channelActionResult || "{}")
+            const r = JSON.parse(chatBackend.channelActionResult || "{}")
             if (r.op === "channel-agent-offered") { dlg.agentOffered = !!(r.ok && r.data.offered); return }
             if (r.op !== "create-team" || !dlg.creating) return
             dlg.creating = false

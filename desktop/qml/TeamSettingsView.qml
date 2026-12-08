@@ -36,7 +36,7 @@ Item {
     readonly property var user: settings && settings.userSettings ? settings.userSettings : ({})
     readonly property var guest: settings && settings.guestSettings ? settings.guestSettings : ({})
 
-    function load() { if (teamThread) backend.channelAction("team-settings-load", teamId, teamThread, "") }
+    function load() { if (teamThread) chatBackend.channelAction("team-settings-load", teamId, teamThread, "") }
     function change(section, fields) {
         if (!owner || saving) return
         saving = true
@@ -45,15 +45,15 @@ Item {
         s[section] = Object.assign({}, s[section] || {}, fields)
         settings = s
         const c = {}; c[section] = fields
-        backend.channelAction("team-settings", teamId, teamThread, JSON.stringify(c))
+        chatBackend.channelAction("team-settings", teamId, teamThread, JSON.stringify(c))
     }
     function toggle(key) { const o = Object.assign({}, open); o[key] = !o[key]; open = o }
     onTeamThreadChanged: { settings = null; tags = null; code = ""; codeLoaded = false; open = ({ details: true }); load() }
     Component.onCompleted: load()
     Connections {
-        target: backend
+        target: chatBackend
         function onChannelActionResultChanged() {
-            const r = JSON.parse(backend.channelActionResult || "{}")
+            const r = JSON.parse(chatBackend.channelActionResult || "{}")
             if (r.channel !== view.teamThread) return
             if (r.op === "team-settings-load" && r.ok) {
                 view.settings = r.data.settings; view.tags = r.data.tags
@@ -154,7 +154,7 @@ Item {
                         [qsTr("Allow members to upload custom apps"), view.user.uploadCustomApp !== false, s => view.change("userSettings", { uploadCustomApp: s }), 0],
                         [qsTr("Allow members to create, update, and remove tabs"), view.user.createTab !== false, s => view.change("userSettings", { createTab: s, deleteTab: s }), 0],
                         [qsTr("Allow members to create, update, and remove connectors"), view.user.createIntegration !== false, s => view.change("userSettings", { createIntegration: s, updateIntegration: s, deleteIntegration: s }), 0],
-                        [qsTr("Allow members to create, edit, and delete tags"), !!view.tags && !view.tags.only_owners, s => backend.channelAction("team-tag-settings", view.teamId, view.teamThread, JSON.stringify({ onlyOwners: !s })), 0],
+                        [qsTr("Allow members to create, edit, and delete tags"), !!view.tags && !view.tags.only_owners, s => chatBackend.channelAction("team-tag-settings", view.teamId, view.teamThread, JSON.stringify({ onlyOwners: !s })), 0],
                         [qsTr("Give members the option to delete their messages"), view.user.deleteEnabled !== false, s => view.change("userSettings", { deleteEnabled: s }), 0],
                         [qsTr("Give members the option to edit their messages"), view.user.editEnabled !== false, s => view.change("userSettings", { editEnabled: s }), 0]
                     ]
@@ -184,7 +184,7 @@ Item {
                 hint: view.team["public"] ? qsTr("Share this code so people can join the team directly - you won't get join requests for public teams") : qsTr("Share this code so people can join the team directly - you won't get join requests")
                 Item {
                     width: parent.width; height: view.code ? 228 - 64 : 160.3 - 64
-                    Btn { visible: view.codeLoaded && !view.code && view.owner; x: 39; y: 10; text: qsTr("Generate"); primary: true; onClicked: backend.channelAction("team-code", view.teamId, view.teamThread, "generate") }
+                    Btn { visible: view.codeLoaded && !view.code && view.owner; x: 39; y: 10; text: qsTr("Generate"); primary: true; onClicked: chatBackend.channelAction("team-code", view.teamId, view.teamThread, "generate") }
                     // The code (Teams: 28/36, then Full screen and Reset, Remove and Copy).
                     Text {
                         visible: !!view.code
@@ -199,8 +199,8 @@ Item {
                         visible: !!view.code
                         x: 31; y: 34; columns: 2; columnSpacing: 8; rowSpacing: 18.7
                         Plain { icon: "arrow-maximize-20"; text: qsTr("Full screen"); tip: qsTr("Show team code full screen"); onClicked: codeFull.open() }
-                        Plain { visible: view.owner; icon: "arrow-clockwise-20"; text: qsTr("Reset"); tip: qsTr("Resetting team code will generate a new join code"); onClicked: backend.channelAction("team-code", view.teamId, view.teamThread, "generate") }
-                        Plain { visible: view.owner; icon: "delete-20"; text: qsTr("Remove"); tip: qsTr("Removing team code will delete the current code and prevent future user from joining this team with a code"); onClicked: backend.channelAction("team-code", view.teamId, view.teamThread, "remove") }
+                        Plain { visible: view.owner; icon: "arrow-clockwise-20"; text: qsTr("Reset"); tip: qsTr("Resetting team code will generate a new join code"); onClicked: chatBackend.channelAction("team-code", view.teamId, view.teamThread, "generate") }
+                        Plain { visible: view.owner; icon: "delete-20"; text: qsTr("Remove"); tip: qsTr("Removing team code will delete the current code and prevent future user from joining this team with a code"); onClicked: chatBackend.channelAction("team-code", view.teamId, view.teamThread, "remove") }
                         Plain { icon: "copy-20"; text: qsTr("Copy"); onClicked: backend.copyText(view.code) }
                     }
                     Text {
@@ -280,7 +280,7 @@ Item {
                         }
                         Text { x: 50; y: 3; text: qsTr("Shifts"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
                         HoverHandler { enabled: view.owner; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { enabled: view.owner && !!view.tags; onTapped: backend.channelAction("team-tag-settings", view.teamId, view.teamThread, JSON.stringify({ shifts: !shifts.on })) }
+                        TapHandler { enabled: view.owner && !!view.tags; onTapped: chatBackend.channelAction("team-tag-settings", view.teamId, view.teamThread, JSON.stringify({ shifts: !shifts.on })) }
                         Accessible.role: Accessible.CheckBox
                         Accessible.checked: on
                         Accessible.name: qsTr("Automatically apply tags from other apps. Shifts")

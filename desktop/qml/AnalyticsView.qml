@@ -39,15 +39,15 @@ Item {
     function load() {
         if (!teamId || !channelId) return
         loading = true; failed = false
-        backend.channelAction("analytics", teamId, channelId, JSON.stringify({ period: period, team: teamScope }))
+        chatBackend.channelAction("analytics", teamId, channelId, JSON.stringify({ period: period, team: teamScope }))
     }
     onChannelIdChanged: { result = null; load() }
     onPeriodChanged: load()
     Component.onCompleted: load()
     Connections {
-        target: backend
+        target: chatBackend
         function onChannelActionResultChanged() {
-            const r = JSON.parse(backend.channelActionResult || "{}")
+            const r = JSON.parse(chatBackend.channelActionResult || "{}")
             if (r.op !== "analytics" || r.channel !== av.channelId) return
             if (r.ok && r.data && (!!r.data.team !== av.teamScope || r.data.period !== av.period)) return
             av.loading = false

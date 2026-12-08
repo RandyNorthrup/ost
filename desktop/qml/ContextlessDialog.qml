@@ -263,7 +263,7 @@ Popup {
         return out
     }
 
-    readonly property var teamsList: { try { return JSON.parse(backend.teamsJson || "[]") } catch (e) { return [] } }
+    readonly property var teamsList: { try { return JSON.parse(chatBackend.teamsJson || "[]") } catch (e) { return [] } }
     readonly property var chatsList: chatStore.list
     /// Why a channel can't take the app (Teams' unsupported text), or "".
     function unsupported(t, c) {

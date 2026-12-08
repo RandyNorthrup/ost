@@ -62,11 +62,11 @@ Rectangle {
     /// and whenever Teams pushes a change to 48:threads or 48:saved.
     function loadQuickCounts() {
         if (!backend.signedIn) return
-        backend.channelAction("quick-followed", "", "", "")
-        backend.channelAction("quick-saved", "", "", "")
+        chatBackend.channelAction("quick-followed", "", "", "")
+        chatBackend.channelAction("quick-saved", "", "", "")
     }
     Connections {
-        target: backend
+        target: chatBackend
         function onQuickViewsVersionChanged() { root.loadQuickCounts() }
     }
     onQuickOpenChanged: { loadQuickCounts(); if (quickOpen) communityOpen = "" }
@@ -224,8 +224,8 @@ Rectangle {
     }
     function commitOrder(group, order) {
         console.warn("REORDER", group, JSON.stringify(order))
-        if (group === "teams") backend.reorderTeams(JSON.stringify(order))
-        else backend.folderAction("reorder", JSON.stringify({ id: group, order: order }))
+        if (group === "teams") chatBackend.reorderTeams(JSON.stringify(order))
+        else chatBackend.folderAction("reorder", JSON.stringify({ id: group, order: order }))
     }
     Shortcut {
         sequence: "Esc"
@@ -321,18 +321,18 @@ Rectangle {
     /// ({id, email}); loaded at start and after each change.
     property var notifyTagged: ({})
     readonly property bool signedIn: backend.signedIn
-    onSignedInChanged: if (signedIn) { backend.channelAction("notify-tagged", "", "", ""); loadQuickCounts(); chatBackend.loadReminders(); backend.loadMessageActionUsage() }
-    Component.onCompleted: { syncSections(); if (signedIn) { backend.channelAction("notify-tagged", "", "", ""); loadQuickCounts() } if (backend.signedIn) { settingsBackend.loadSettings(); chatBackend.loadReminders(); backend.loadMessageActionUsage() } }
+    onSignedInChanged: if (signedIn) { chatBackend.channelAction("notify-tagged", "", "", ""); loadQuickCounts(); chatBackend.loadReminders(); chatBackend.loadMessageActionUsage() }
+    Component.onCompleted: { syncSections(); if (signedIn) { chatBackend.channelAction("notify-tagged", "", "", ""); loadQuickCounts() } if (backend.signedIn) { settingsBackend.loadSettings(); chatBackend.loadReminders(); chatBackend.loadMessageActionUsage() } }
     Connections {
-        target: backend
+        target: chatBackend
         function onChannelActionResultChanged() {
-            const r = JSON.parse(backend.channelActionResult || "{}")
+            const r = JSON.parse(chatBackend.channelActionResult || "{}")
             if (r.op === "notify-tagged" && r.ok) {
                 const m = {}
                 for (const t of r.data || []) m[t.mri] = { id: t.id, email: t.email }
                 root.notifyTagged = m
             } else if ((r.op === "notify-on" || r.op === "notify-off") && r.ok) {
-                backend.channelAction("notify-tagged", "", "", "")
+                chatBackend.channelAction("notify-tagged", "", "", "")
             } else if ((r.op === "notify-on" || r.op === "notify-off") && !r.ok) {
                 backend.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
             } else if (r.op === "quick-followed" && r.ok) {
@@ -436,7 +436,7 @@ Rectangle {
     }
 
     // ---- Server sections ----
-    readonly property var folderData: backend.foldersJson ? JSON.parse(backend.foldersJson) : null
+    readonly property var folderData: chatBackend.foldersJson ? JSON.parse(chatBackend.foldersJson) : null
     readonly property var folders: (folderData && folderData.folders && folderData.folders.length ? folderData.folders
         : [{ id: "", kind: "QuickViews", title: qsTr("Quick views"), expanded: true, items: [] },
            { id: "", kind: "Favorites", title: qsTr("Favorites"), expanded: true, items: [] },
@@ -562,7 +562,7 @@ Rectangle {
     /// counts (C-02); the open one doesn't either once it's read.
     readonly property int badgeChats: chats.filter(c => c.unread && !c.muted && !c.unlisted && !c.hidden).length
     // ---- Communities (Viva Engage, from Teams' chat sync) ----
-    readonly property var communities: { try { return JSON.parse(backend.communitiesJson || "[]") } catch (e) { return [] } }
+    readonly property var communities: { try { return JSON.parse(chatBackend.communitiesJson || "[]") } catch (e) { return [] } }
     /// The community whose page is open (its id), or "".
     property string communityOpen: ""
     signal openCommunity(var community)
@@ -581,16 +581,16 @@ Rectangle {
     }
     // Loaded with the sections (and again when they're reloaded) where
     // Communities is a section.
-    onHasCommunitiesChanged: if (hasCommunities && !personal) backend.communitiesLoad()
+    onHasCommunitiesChanged: if (hasCommunities && !personal) chatBackend.communitiesLoad()
     // And every minute after: the backend asks Teams' sync again once its
     // ten minutes are up (sooner after a failed first load, with its
     // backoff), so new communities, names, activity and read state show.
     Timer {
         interval: 60000; repeat: true
         running: root.hasCommunities && !root.personal && backend.signedIn
-        onTriggered: backend.communitiesLoad()
+        onTriggered: chatBackend.communitiesLoad()
     }
-    Connections { target: backend; function onFoldersJsonChanged() { if (root.hasCommunities && !root.personal) backend.communitiesLoad() } }
+    Connections { target: chatBackend; function onFoldersJsonChanged() { if (root.hasCommunities && !root.personal) chatBackend.communitiesLoad() } }
     function folderInPane(f) {
         if (pane === "chats") return f.kind !== "TeamsAndChannels" && f.kind !== "EngageCommunities"
         if (pane === "teams") return f.kind === "QuickViews" || f.kind === "TeamsAndChannels" || f.kind === "EngageCommunities"
@@ -726,7 +726,7 @@ Rectangle {
     }
     /// Collapse all sections (Alt+Q): every folder of this app, as Teams'
     /// setConversationFoldersExpandedState.
-    function collapseAll() { backend.folderAction("collapseAll", "{}") }
+    function collapseAll() { chatBackend.folderAction("collapseAll", "{}") }
     function openListMenuForTest() { listMenu.open() }
     function openMarkAllSubmenuForTest() { listMenu.openSubmenuForTest(0) }
     function listMenuForTest() { return listMenu }
@@ -1157,7 +1157,7 @@ Rectangle {
                         label: root.folderTitle(sec.folder)
                         open: sec.folder.expanded
                         userSection: root.isUsers(sec.folder)
-                        onToggled: backend.folderAction(sec.folder.expanded ? "collapse" : "expand", JSON.stringify({ id: sec.folder.id }))
+                        onToggled: chatBackend.folderAction(sec.folder.expanded ? "collapse" : "expand", JSON.stringify({ id: sec.folder.id }))
                         onMenuRequested: (px, py) => root.openSectionMenu(sec.folder, this, px, py)
                     }
                     Item { width: 1; height: sec.folder.expanded && sec.modelData.rows.length > 0 ? 4 : 0 }
@@ -1250,7 +1250,7 @@ Rectangle {
     function jumpToTeams() {
         const s = teamsSectionItem
         if (!s) return
-        if (!s.folder.expanded && s.folder.id) { pendingJump = true; jumpTimer.restart(); backend.folderAction("expand", JSON.stringify({ id: s.folder.id })) }
+        if (!s.folder.expanded && s.folder.id) { pendingJump = true; jumpTimer.restart(); chatBackend.folderAction("expand", JSON.stringify({ id: s.folder.id })) }
         scrollToTeams()
         root.forceActiveFocus()
     }
@@ -1585,7 +1585,7 @@ Rectangle {
         return d.getFullYear() === n.getFullYear() ? theme.dateNoYear(d) : theme.dateShortYear(d)
     }
     /// Group chats' member counts, by chat id (loaded as menus open).
-    readonly property var memberCounts: backend.chatMemberCountsJson ? JSON.parse(backend.chatMemberCountsJson) : ({})
+    readonly property var memberCounts: chatBackend.chatMemberCountsJson ? JSON.parse(chatBackend.chatMemberCountsJson) : ({})
     function previewOf(c) {
         // A request's messages stay hidden until you accept it.
         if (c.request === true) return qsTr("New message")
@@ -1771,7 +1771,7 @@ Rectangle {
         // near the window's bottom (MenuPopup.openFor, Fluent's placement);
         // from a right-click: at the point.
         function openMenu(px, py, anchor) {
-            if (row.chat.isGroup && !row.chat.peerMri && row.members === undefined) backend.chatMemberCountsLoad(row.chat.id)
+            if (row.chat.isGroup && !row.chat.peerMri && row.members === undefined) chatBackend.chatMemberCountsLoad(row.chat.id)
             const dest = destinations()
             const sub = dest.map(d => ({ label: d.label, to: d.id }))
             if (sub.length) sub.push({ separator: true })
@@ -1828,11 +1828,11 @@ Rectangle {
                 onClosed: if (row.chatNotifyFlyout) row.chatNotifyFlyout.close()
                 onPicked: i => {
                     const k = items[i].key
-                    if (k === "read" || k === "unread") backend.setChatUnread(row.chat.id, k === "unread")
-                    else if (k === "mute" || k === "unmute") backend.setChatMuted(row.chat.id, k === "mute")
-                    else if (k === "link") backend.copyLinkOfChat(row.chat.id, row.chat.name)
-                    else if (k === "removeFrom") backend.folderAction("remove", JSON.stringify({ item: row.chat.id, from: row.holder }))
-                    else if (k === "hide" || k === "unhide") backend.setChatHidden(row.chat.id, k === "hide")
+                    if (k === "read" || k === "unread") chatBackend.setChatUnread(row.chat.id, k === "unread")
+                    else if (k === "mute" || k === "unmute") chatBackend.setChatMuted(row.chat.id, k === "mute")
+                    else if (k === "link") chatBackend.copyLinkOfChat(row.chat.id, row.chat.name)
+                    else if (k === "removeFrom") chatBackend.folderAction("remove", JSON.stringify({ item: row.chat.id, from: row.holder }))
+                    else if (k === "hide" || k === "unhide") chatBackend.setChatHidden(row.chat.id, k === "hide")
                     else if (k === "leave") row.made("leaveAsk", leaveAskComp).open()
                     else if (k === "window") root.openChatWindow(row.chat.id, row.chat.name, row.chat.peerMri || "", row.chat.presence || "")
                     else if (k === "apps") root.manageChatApps(row.chat.id, row.chat.name)
@@ -1840,13 +1840,13 @@ Rectangle {
                     else if (k === "removeHistory") row.made("removeHistoryAsk", removeHistoryAskComp).open()
                     else if (k === "report") root.reportMeetingChat(row.chat.id)
                     else if (k === "reorder") root.startReorder(row.dragGroup, row.chat.id)
-                    else if (k === "notifyOn") backend.channelAction("notify-on", "", "", JSON.stringify({ mri: row.chat.peerMri }))
-                    else if (k === "notifyOff") { const t = root.notifyTagged[row.chat.peerMri.toLowerCase()]; backend.channelAction("notify-off", "", "", JSON.stringify({ id: t.id, mri: row.chat.peerMri, email: t.email })) }
+                    else if (k === "notifyOn") chatBackend.channelAction("notify-on", "", "", JSON.stringify({ mri: row.chat.peerMri }))
+                    else if (k === "notifyOff") { const t = root.notifyTagged[row.chat.peerMri.toLowerCase()]; chatBackend.channelAction("notify-off", "", "", JSON.stringify({ id: t.id, mri: row.chat.peerMri, email: t.email })) }
                 }
                 onSubPicked: (i, j) => {
                     const s = items[i].submenu[j]
                     if (s.newSection) sectionDialog.create(row.chat.id, row.holder)
-                    else if (s.to) backend.folderAction("move", JSON.stringify({ item: row.chat.id, to: s.to, from: row.holder }))
+                    else if (s.to) chatBackend.folderAction("move", JSON.stringify({ item: row.chat.id, to: s.to, from: row.holder }))
                 }
             }
         }
@@ -1862,12 +1862,12 @@ Rectangle {
                 width: 290 + 8
                 background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
                 property var state_: null
-                function load() { state_ = null; backend.channelAction("chat-notify-load", "", row.chat.id, "") }
+                function load() { state_ = null; chatBackend.channelAction("chat-notify-load", "", row.chat.id, "") }
                 Connections {
-                    target: backend
+                    target: chatBackend
                     enabled: chatNotifyFlyout.visible
                     function onChannelActionResultChanged() {
-                        const r = JSON.parse(backend.channelActionResult || "{}")
+                        const r = JSON.parse(chatBackend.channelActionResult || "{}")
                         if (r.op === "chat-notify-load" && r.channel === row.chat.id && r.ok) chatNotifyFlyout.state_ = r.data
                     }
                 }
@@ -1914,7 +1914,7 @@ Rectangle {
                                 Text { width: 232; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: nChoice.modelData.hint; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(nChoice, theme.textSecondary) }
                             }
                             HoverHandler { id: nHover; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: { chatNotifyFlyout.close(); row.closeMenu(); if (!nChoice.current) backend.channelAction("chat-notify", "", row.chat.id, nChoice.modelData.mode) } }
+                            TapHandler { onTapped: { chatNotifyFlyout.close(); row.closeMenu(); if (!nChoice.current) chatBackend.channelAction("chat-notify", "", row.chat.id, nChoice.modelData.mode) } }
                             Accessible.role: Accessible.RadioButton
                             Accessible.checked: nChoice.current
                             Accessible.name: modelData.label
@@ -1953,13 +1953,13 @@ Rectangle {
                 title: qsTr("Remove chat history?")
                 body: qsTr("This will remove the chat from your list and search. It affects you only.")
                 confirmText: qsTr("Remove")
-                onConfirmed: backend.removeChatHistory(row.chat.id)
+                onConfirmed: chatBackend.removeChatHistory(row.chat.id)
             }
         }
         Component {
             id: leaveAskComp
             LeaveChatDialog {
-                onConfirmed: removeHistory => { backend.leaveChat(row.chat.id); if (removeHistory) backend.removeChatHistory(row.chat.id) }
+                onConfirmed: removeHistory => { chatBackend.leaveChat(row.chat.id); if (removeHistory) chatBackend.removeChatHistory(row.chat.id) }
             }
         }
         Accessible.role: Accessible.Button
@@ -1977,7 +1977,7 @@ Rectangle {
         d.meeting = { title: (chatById(chatId) || {}).name || "", start: "", organizer: "" }
         d.people = []
         d.open()
-        backend.channelAction("meeting-chat-report-info", "", chatId, "")
+        chatBackend.channelAction("meeting-chat-report-info", "", chatId, "")
     }
     function chatReportForTest() { return needChatReport() }
     // Made when first opened (TASK-0492).
@@ -1995,9 +1995,9 @@ Rectangle {
     readonly property var chatReport: chatReportHolder.item
     function needChatReport() { return chatReportHolder.get() }
     Connections {
-        target: backend
+        target: chatBackend
         function onChannelActionResultChanged() {
-            const r = JSON.parse(backend.channelActionResult || "{}")
+            const r = JSON.parse(chatBackend.channelActionResult || "{}")
             if (r.op !== "meeting-chat-report-info" || !r.ok || !r.data || !root.chatReport || !root.chatReport.opened) return
             const d = r.data
             root.chatReport.chatIcal = d.ical || ""
@@ -2032,7 +2032,7 @@ Rectangle {
         channelMenu.channel = channel
         channelMenu.teamId = team ? team.id : ""
         channelMenu.teamName = team ? team.name : ""
-        channelMenu.postsAtBottom = !backend.channelPostsAtTop
+        channelMenu.postsAtBottom = !chatBackend.channelPostsAtTop
         if (px === null || px === undefined) channelMenu.showFor(anchor)
         else channelMenu.showAt(anchor, px, py)
     }

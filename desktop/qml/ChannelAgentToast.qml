@@ -35,7 +35,7 @@ Rectangle {
         state_ = "progress"; hide.interval = 120000; hide.restart()
         if (thread) add(); else { waitTries = 0; waitThread.restart() }
     }
-    function add() { backend.channelAction("channel-agent-add", "", "", JSON.stringify({ channel: root.channel, thread: root.thread, group: root.group })) }
+    function add() { chatBackend.channelAction("channel-agent-add", "", "", JSON.stringify({ channel: root.channel, thread: root.thread, group: root.group })) }
     // Teams' hook takes the first channel from the made team (its thread
     // is the team's); OST waits for the team to be listed (up to 2
     // minutes).
@@ -45,23 +45,23 @@ Rectangle {
         interval: 3000; repeat: true
         onTriggered: {
             let teams = []
-            try { teams = JSON.parse(backend.teamsJson || "[]") } catch (e) {}
+            try { teams = JSON.parse(chatBackend.teamsJson || "[]") } catch (e) {}
             const t = teams.find(x => (root.group && x.id === root.group) || (root.teamName && x.name === root.teamName))
             if (t && t.thread_id) { stop(); root.thread = t.thread_id; if (!root.group) root.group = t.id || ""; root.add(); return }
-            if (++root.waitTries % 5 === 0) backend.reloadTeams()
+            if (++root.waitTries % 5 === 0) chatBackend.reloadTeams()
             if (root.waitTries > 40) { stop(); root.state_ = "error"; hide.interval = 5000; hide.restart() }
         }
     }
     Timer { id: hide; onTriggered: root.state_ = "" }
     Connections {
-        target: backend
+        target: chatBackend
         function onChannelActionResultChanged() {
-            const r = JSON.parse(backend.channelActionResult || "{}")
+            const r = JSON.parse(chatBackend.channelActionResult || "{}")
             if (r.op === "channel-agent-add" && root.state_ === "progress") {
                 if (!r.ok) { root.state_ = "error"; hide.interval = 5000; hide.restart(); return }
                 // Not offered in the tenant: Teams stops without a word.
                 if (!r.data.added) { root.state_ = ""; return }
-                backend.channelAction("channel-agent-wait", "", "", root.thread)
+                chatBackend.channelAction("channel-agent-wait", "", "", root.thread)
             } else if (r.op === "channel-agent-wait" && r.ok && r.data.welcomed && r.data.thread === root.thread) {
                 root.state_ = "done"; hide.interval = 5000; hide.restart()
             }

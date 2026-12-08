@@ -54,7 +54,7 @@ Window {
     signal openInMain(string kind, var data)
     readonly property string key: "win:" + chatId
     readonly property var messages: {
-        const all = backend.threadWindowsJson ? JSON.parse(backend.threadWindowsJson) : {}
+        const all = chatBackend.threadWindowsJson ? JSON.parse(chatBackend.threadWindowsJson) : {}
         return all[key] || []
     }
     readonly property var chats: chatStore.list
@@ -66,7 +66,7 @@ Window {
     flags: Qt.Window | (pinned ? Qt.WindowStaysOnTopHint : 0)
 
     readonly property bool isChannel: chatId.endsWith("@thread.tacv2")
-    function closeShown() { if (!chatId) return; if (isChannel) backend.closeChannelWindow(chatId); else backend.closeChatWindow(chatId) }
+    function closeShown() { if (!chatId) return; if (isChannel) chatBackend.closeChannelWindow(chatId); else chatBackend.closeChatWindow(chatId) }
     // The Calendar window: its calendar's token (whose actions' answers
     // come back here) and its events under "calwin:<token>" in the
     // backend's calendar_windows_json.
@@ -88,7 +88,7 @@ Window {
         closeShown()
         chatId = id; chatName = name || ""
         if (!id) return
-        if (isChannel) backend.openChannelWindow(id); else backend.openChatWindow(id)
+        if (isChannel) chatBackend.openChannelWindow(id); else chatBackend.openChatWindow(id)
     }
     onClosing: {
         closeShown()
@@ -121,11 +121,11 @@ Window {
                 // (Split view's Chat window: chats only; Teams: teams and channels.)
                 pane: win.app === "teams" ? "teams" : win.splitView ? "chats" : "combined"
                 chats: win.chats
-                teams: backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+                teams: chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
                 currentId: win.chatId
                 windowWidth: win.contentItem.width
                 onChatSelected: (id, name) => win.showChat(id, name)
-                draftIds: (backend.draftsJson ? JSON.parse(backend.draftsJson) : []).map(d => d.id)
+                draftIds: (chatBackend.draftsJson ? JSON.parse(chatBackend.draftsJson) : []).map(d => d.id)
                 hasMentions: win.hasMentions
                 mentionsUnread: win.mentionsUnread
                 showCopilot: win.showCopilot
@@ -205,9 +205,9 @@ Window {
             // this window, as Teams' does.
             onOpenTabPicker: (id, kind, team) => tabPicker.showTabs(id, kind, team)
             onUpdateTabRequested: t => tabConfig.startUpdate(t, chat.chatId, chat.teamId, chat.isChannel)
-            onReact: (id, key, on) => backend.toggleReaction(id, key, on)
-            onEditMessage: (id, text) => backend.editMessage(id, text)
-            onDeleteMessage: id => backend.deleteMessage(id)
+            onReact: (id, key, on) => chatBackend.toggleReaction(id, key, on)
+            onEditMessage: (id, text) => chatBackend.editMessage(id, text)
+            onDeleteMessage: id => chatBackend.deleteMessage(id)
         }
 
         Loader {
@@ -250,7 +250,7 @@ Window {
             active: win.app === "calendar"
             sourceComponent: CalendarView {
                 events: win.calendarEvents
-                teams: backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+                teams: chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
                 people: chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson) : []
                 me: ({ name: backend.userName, mail: backend.userMail, mri: backend.userMri })
                 // Its actions are marked as this window's, so their answers

@@ -77,7 +77,7 @@ Rectangle {
         refreshing = !more && !!keep && items.length > 0
         if (!more && !refreshing) clearFeed()
         feedReq++
-        backend.channelAction("discover-feed", "", "", JSON.stringify({ continuation: more ? continuation : "", req: feedReq }))
+        chatBackend.channelAction("discover-feed", "", "", JSON.stringify({ continuation: more ? continuation : "", req: feedReq }))
     }
     function clearFeed() { closeThreads(); items = []; cardModel.clear(); continuation = ""; feedback = ({}); hidden = ({}) }
 
@@ -106,7 +106,7 @@ Rectangle {
         pollReq++
         console.info("DISCOVER poll", pollReq)
         // (Channel "poll" marks the answer, a failed one too.)
-        backend.channelAction("discover-feed", "", "poll", JSON.stringify({ continuation: "", req: pollReq }))
+        chatBackend.channelAction("discover-feed", "", "poll", JSON.stringify({ continuation: "", req: pollReq }))
     }
     /// New updates used: back to the top and the feed again (Teams' refresh,
     /// announced "Discover Feed has been updated with new posts").
@@ -124,13 +124,13 @@ Rectangle {
     /// Each post loads (and stays live) as a thread does.
     property var opened: []
     function closeThreads() {
-        for (const k of opened) backend.closeThreadWindow(k.channel, k.post)
+        for (const k of opened) chatBackend.closeThreadWindow(k.channel, k.post)
         opened = []
     }
     onVisibleChanged: if (visible) { hasNewUpdates = false; load(false) } else { closeThreads(); loading = false }
     Component.onDestruction: closeThreads()
-    readonly property var threads: backend.threadWindowsJson ? JSON.parse(backend.threadWindowsJson) : ({})
-    readonly property var teams: backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+    readonly property var threads: chatBackend.threadWindowsJson ? JSON.parse(chatBackend.threadWindowsJson) : ({})
+    readonly property var teams: chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
     function channelName(item) {
         if (item.channel_name) return item.channel_name
         for (const t of teams) { const c = (t.channels || []).find(c => c.id === item.channel_id); if (c) return c.name }
@@ -138,9 +138,9 @@ Rectangle {
     }
     function teamOf(item) { return teams.find(t => t.thread_id === item.team_thread || t.id === item.team_group_id) || null }
     Connections {
-        target: backend
+        target: chatBackend
         function onChannelActionResultChanged() {
-            const r = JSON.parse(backend.channelActionResult || "{}")
+            const r = JSON.parse(chatBackend.channelActionResult || "{}")
             if (r.op === "discover-feed" && r.channel === "poll") {
                 // A poll: only a non-empty first page counts, its newest
                 // post against the last one's (Teams' hasFirstItemUpdated).
@@ -175,7 +175,7 @@ Rectangle {
                     const still = []
                     for (const k of root.opened) {
                         if (keep[k.channel + ";messageid=" + k.post]) still.push(k)
-                        else backend.closeThreadWindow(k.channel, k.post)
+                        else chatBackend.closeThreadWindow(k.channel, k.post)
                     }
                     root.opened = still
                     root.items = []; cardModel.clear(); root.continuation = ""; root.feedback = ({}); root.hidden = ({})
@@ -198,7 +198,7 @@ Rectangle {
                 const live = root.threads
                 for (const i of fresh) {
                     if ((i.channel_id + ";messageid=" + i.post_id) in live) continue
-                    backend.openThreadWindow(i.channel_id, i.post_id); o.push({ channel: i.channel_id, post: i.post_id })
+                    chatBackend.openThreadWindow(i.channel_id, i.post_id); o.push({ channel: i.channel_id, post: i.post_id })
                 }
                 root.opened = o
             } else if (r.op === "discover-exclude" || r.op === "discover-include") {
@@ -222,7 +222,7 @@ Rectangle {
     }
     function sendFeedback(item, useful) {
         const f = Object.assign({}, feedback); f[item.feedback_id] = useful ? "yes" : "no"; feedback = f
-        backend.channelAction("discover-feedback", "", "", JSON.stringify({ item: item, trace_id: item.trace_id || traceId, logical_id: item.logical_id || logicalId, useful: useful, position: Math.max(0, items.findIndex(i => i.feedback_id === item.feedback_id)) }))
+        chatBackend.channelAction("discover-feedback", "", "", JSON.stringify({ item: item, trace_id: item.trace_id || traceId, logical_id: item.logical_id || logicalId, useful: useful, position: Math.max(0, items.findIndex(i => i.feedback_id === item.feedback_id)) }))
     }
     /// Preference changes sent and not yet answered, oldest first, each
     /// with how to put the screen back if it fails.
@@ -237,7 +237,7 @@ Rectangle {
     }
     function sendHead() {
         const p = pendingPrefs[0]
-        if (p) backend.channelAction(p.op, "", "", JSON.stringify(p.args))
+        if (p) chatBackend.channelAction(p.op, "", "", JSON.stringify(p.args))
     }
     /// Why a card is hidden: its own "Don't show …", or another card's
     /// author or channel rule that covers it (Teams hides every post they
@@ -481,8 +481,8 @@ Rectangle {
             discoverActions: true
             authorName: card.item.author_name || ""
             onDiscoverHide: kind => root.hide(card.item, kind)
-            onReactRequested: (id, key, on) => backend.toggleReaction(id, key, on)
-            onDeleteRequested: id => backend.deleteMessage(id)
+            onReactRequested: (id, key, on) => chatBackend.toggleReaction(id, key, on)
+            onDeleteRequested: id => chatBackend.deleteMessage(id)
             onQuoteRequested: m => { card.quote = { message_id: m.id, sender_mri: m.sender_mri || "", sender_name: m.sender || "", preview: m.quote_text || m.text || "" }; card.replying = true; replyInput.forceActiveFocus() }
         }
         // Hidden: Teams' blocked item (Teams web 2026-11-27): 57 tall,
@@ -744,7 +744,7 @@ Rectangle {
                                     lineHeight: 20; lineHeightMode: Text.FixedHeight
                                     color: theme.brandLink
                                     HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                    TapHandler { onTapped: backend.undoDeleteMessage(rep.modelData.id) }
+                                    TapHandler { onTapped: chatBackend.undoDeleteMessage(rep.modelData.id) }
                                     Accessible.role: Accessible.Button
                                     Accessible.name: qsTr("Undo")
                                 }
@@ -855,10 +855,10 @@ Rectangle {
                                 const esc = theme.esc(t).replace(/\n/g, "<br>")
                                 // Nothing staged by another conversation's send (a link
                                 // preview, an app card, a Loop) goes with it.
-                                backend.setNextUrlPreview(""); backend.setNextAppCard(""); backend.setNextLoop("")
+                                chatBackend.setNextUrlPreview(""); chatBackend.setNextAppCard(""); chatBackend.setNextLoop("")
                                 // Teams' size check (maxMessageContentSize): the reply stays.
-                                if (backend.composeTooLarge("<p>" + esc + "</p>", "[]")) { backend.showToast(qsTr("Message is too large to send."), "error"); return }
-                                backend.sendThreadReply(card.item.channel_id, card.item.post_id, "<p>" + esc + "</p>", "[]", card.quote ? JSON.stringify(card.quote) : "", false)
+                                if (chatBackend.composeTooLarge("<p>" + esc + "</p>", "[]")) { backend.showToast(qsTr("Message is too large to send."), "error"); return }
+                                chatBackend.sendThreadReply(card.item.channel_id, card.item.post_id, "<p>" + esc + "</p>", "[]", card.quote ? JSON.stringify(card.quote) : "", false)
                                 text = ""
                                 card.replying = false
                                 // (Teams then focuses Reply in thread.)
@@ -902,7 +902,7 @@ Rectangle {
         function start() {
             list = []; removed = ({}); loading = true; failed = false
             open()
-            backend.channelAction("discover-excluded", "", "", "")
+            chatBackend.channelAction("discover-excluded", "", "", "")
         }
         // (Teams web 2026-11-27: 600 wide, padding 32, radius 8; "Don't show
         // post from" 20/28 semibold with Close at its end; the text 15

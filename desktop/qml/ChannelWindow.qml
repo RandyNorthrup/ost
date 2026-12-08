@@ -24,11 +24,11 @@ Window {
     property bool posting: false
     readonly property string key: "win:" + channelId
     readonly property var messages: {
-        const all = backend.threadWindowsJson ? JSON.parse(backend.threadWindowsJson) : {}
+        const all = chatBackend.threadWindowsJson ? JSON.parse(chatBackend.threadWindowsJson) : {}
         return all[key] || []
     }
     readonly property var channelInfo: {
-        const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+        const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
         for (const t of teams) { const c = (t.channels || []).find(c => c.id === win.channelId); if (c) return c }
         return ({ id: win.channelId, name: win.channelName })
     }
@@ -53,9 +53,9 @@ Window {
     color: theme.channelPage
     flags: Qt.Window | (pinned ? Qt.WindowStaysOnTopHint : 0)
 
-    Component.onCompleted: backend.openChannelWindow(channelId)
+    Component.onCompleted: chatBackend.openChannelWindow(channelId)
     // (A recording under way and clips not yet posted are deleted.)
-    onClosing: { clips.discardAll(); backend.closeChannelWindow(channelId) }
+    onClosing: { clips.discardAll(); chatBackend.closeChannelWindow(channelId) }
 
     // Find in channel: Teams' find pane over the window (as Find in post's).
     // A result opens in the posts with the terms marked; Escape goes back
@@ -78,8 +78,8 @@ Window {
         /// The message Find opened, and the terms marked in it.
         property var findMark: ({ id: "", terms: [] })
         onQuoteRequested: m => { compose.quote = { message_id: m.id, sender_mri: m.sender_mri || "", sender_name: m.sender || "", preview: m.quote_text || m.text || "" }; win.posting = true; compose.focusEditor() }
-        onReactRequested: (id, key, on) => backend.toggleReaction(id, key, on)
-        onDeleteRequested: id => backend.deleteMessage(id)
+        onReactRequested: (id, key, on) => chatBackend.toggleReaction(id, key, on)
+        onDeleteRequested: id => chatBackend.deleteMessage(id)
         onThreadWindowRequested: m => win.openThread(m)
         // Record video clip in the reply and edit boxes, as Teams' pop-out
         // (TASK-0434): the recorder opens over this window.
@@ -164,7 +164,7 @@ Window {
                 x: peopleButton.width - width; y: peopleButton.height + 16
                 teamId: win.teamId; teamName: win.teamName
                 channelId: win.channelId
-                teamPeople: { const t = JSON.parse(backend.teamsJson || "[]").find(t => t.id === win.teamId); return t ? (t.people || 0) : 0 }
+                teamPeople: { const t = JSON.parse(chatBackend.teamsJson || "[]").find(t => t.id === win.teamId); return t ? (t.people || 0) : 0 }
                 onSeeAll: win.manageTeamMembers(win.teamId)
                 onAddAgents: win.openAgentStore(win.channelId)
                 onOpenBot: id => win.openAppDetails(id)
@@ -215,7 +215,7 @@ Window {
         channel: win.channelInfo
         teamId: win.teamId; teamName: win.teamName
         newestPost: { const posts = win.messages.filter(m => m.kind === "message" && (!m.root_id || m.root_id === m.id)); return posts.length ? posts[posts.length - 1].id : "" }
-        postsAtBottom: !backend.channelPostsAtTop
+        postsAtBottom: !chatBackend.channelPostsAtTop
         // Already in a window of its own.
         onOpenInNewWindow: { win.raise(); win.requestActivate() }
         onWorkflows: workflows.start(win.channelId, win.channelName, win.teamId, win.teamName)
@@ -260,23 +260,23 @@ Window {
     ChannelPosts {
         id: posts
         findMark: host.findMark
-        anchors { top: header.bottom; left: parent.left; right: meetingsPane.left; bottom: win.posting && !backend.channelPostsAtTop ? compose.top : parent.bottom }
-        anchors.bottomMargin: win.posting && !backend.channelPostsAtTop ? 12 : 0
+        anchors { top: header.bottom; left: parent.left; right: meetingsPane.left; bottom: win.posting && !chatBackend.channelPostsAtTop ? compose.top : parent.bottom }
+        anchors.bottomMargin: win.posting && !chatBackend.channelPostsAtTop ? 12 : 0
         // (From 720 wide, Teams' wide layout: TASK-0423.)
         compact: width < 720
         windowed: true
         messages: win.messages
         // Your scheduled replies, at the end of their threads (TASK-0424).
-        scheduledReplies: { try { return JSON.parse(backend.windowScheduledJson || "[]").filter(s => String(s.conversation).indexOf(win.channelId + ";messageid=") === 0) } catch (e) { return [] } }
+        scheduledReplies: { try { return JSON.parse(chatBackend.windowScheduledJson || "[]").filter(s => String(s.conversation).indexOf(win.channelId + ";messageid=") === 0) } catch (e) { return [] } }
         myName: backend.userName
         busy: win.messages.length === 0
         host: host
         canOpenFiles: true
-        onReply: (rootId, text) => backend.sendThreadReply(win.channelId, rootId, theme.esc(text).replace(/\n/g, "<br>"), "[]", "", false)
-        onReact: (id, key, on) => backend.toggleReaction(id, key, on)
+        onReply: (rootId, text) => chatBackend.sendThreadReply(win.channelId, rootId, theme.esc(text).replace(/\n/g, "<br>"), "[]", "", false)
+        onReact: (id, key, on) => chatBackend.toggleReaction(id, key, on)
         posting: win.posting
         onStartPost: { win.posting = true; compose.focusSubject() }
-        newestAtTop: backend.channelPostsAtTop
+        newestAtTop: chatBackend.channelPostsAtTop
         composerHeight: compose.boxHeight + compose.bannerShownH
         onStartAnnouncement: { win.posting = true; compose.announcement = true; compose.focusSubject() }
         // "Open N replies from …": this window has no post view, so the
@@ -296,7 +296,7 @@ Window {
     ComposeBox {
         id: compose
         visible: win.posting
-        readonly property bool atTop: backend.channelPostsAtTop
+        readonly property bool atTop: chatBackend.channelPostsAtTop
         // (Beside the Meetings pane when it is open, as the posts are.)
         anchors { left: parent.left; right: meetingsPane.left }
         y: atTop ? posts.y + posts.composerY : parent.height - height - 8.7
@@ -310,12 +310,12 @@ Window {
         channelMention: ({ id: win.channelId, name: win.channelName })
         teamMention: {
             if (!win.teamId) return null
-            const t = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).find(t => t.id === win.teamId)
+            const t = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).find(t => t.id === win.teamId)
             const general = t ? (t.channels.find(c => c.name === "General") || t.channels[0]) : null
             return general ? { id: general.id, name: win.teamName, groupId: win.teamId } : null
         }
         tagMentions: {
-            const all = backend.teamTagsJson ? JSON.parse(backend.teamTagsJson) : {}
+            const all = chatBackend.teamTagsJson ? JSON.parse(chatBackend.teamTagsJson) : {}
             return teamMention ? (all[teamMention.id] || []) : []
         }
         onQuoteDismissed: quote = null
@@ -330,14 +330,14 @@ Window {
             // (A clip still being stored holds the post: Teams shows
             // "Processing..." until then.)
             if (compose.videoClip && !compose.videoClip.id) return
-            backend.setNextPost(compose.postFields())
+            chatBackend.setNextPost(compose.postFields())
             const media = JSON.stringify(compose.mediaInUse())
             const quote = compose.quote ? JSON.stringify(compose.quote) : ""
             if (compose.videoClip) {
                 const c = compose.videoClip
-                backend.sendChannelClipPost(win.channelId, JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height }), compose.plainText().trim() || compose.mediaInUse().length ? compose.formattedText() : "", media, quote)
+                chatBackend.sendChannelClipPost(win.channelId, JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height }), compose.plainText().trim() || compose.mediaInUse().length ? compose.formattedText() : "", media, quote)
                 compose.videoClip = null
-            } else backend.sendChannelPost(win.channelId, compose.formattedText(), media, quote)
+            } else chatBackend.sendChannelPost(win.channelId, compose.formattedText(), media, quote)
             compose.quote = null; compose.clear(); compose.resetPost(); win.posting = false
         }
         // (Discarded with its clip and recordings.)

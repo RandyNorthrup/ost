@@ -33,7 +33,7 @@ Item {
     /// Manage team's channel rows: no Hide / Show (the row has its own).
     property bool rowMode: false
     /// The section it's in, for Move to section.
-    readonly property var folderList: backend.foldersJson ? (JSON.parse(backend.foldersJson).folders || []) : []
+    readonly property var folderList: chatBackend.foldersJson ? (JSON.parse(chatBackend.foldersJson).folders || []) : []
     readonly property string holder: { const f = folderList.find(f => (f.kind === "Favorites" || f.kind === "UserCreated" || f.kind === "UserDefined") && f.items.indexOf(root.channel.id) >= 0); return f ? f.id : "" }
     signal goToChannel()
     signal openInNewWindow()
@@ -61,12 +61,12 @@ Item {
         out.push({ label: qsTr("New section"), icon: "folder-add-20", newSection: true })
         return out
     }
-    function act(op, arg) { backend.channelAction(op, root.teamId, root.channel.id, arg || "") }
+    function act(op, arg) { chatBackend.channelAction(op, root.teamId, root.channel.id, arg || "") }
 
     // Owners' items for a channel other than General (Teams: Recommend for
     // everyone / Stop recommending, then Archive channel and Delete
     // channel); an archived channel has Teams' short menu.
-    readonly property bool teamOwner: { const t = JSON.parse(backend.teamsJson || "[]").find(t => t.id === root.teamId); return !!t && t.owner === true }
+    readonly property bool teamOwner: { const t = JSON.parse(chatBackend.teamsJson || "[]").find(t => t.id === root.teamId); return !!t && t.owner === true }
     readonly property bool ownedChannel: (root.channel.owner === true || teamOwner) && root.channel.general !== true
     /// The chat list's channel row (Teams' ChannelListItem entry point,
     /// Teams desktop 26304 on winpc, 2026-11-29, and its channel menu
@@ -135,7 +135,7 @@ Item {
     /// View meetings leads the header menu unless the Meetings pane is open.
     property bool meetingsShown: true
     signal viewMeetings()
-    readonly property var teamEntry: JSON.parse(backend.teamsJson || "[]").find(t => t.id === root.teamId) || ({})
+    readonly property var teamEntry: JSON.parse(chatBackend.teamsJson || "[]").find(t => t.id === root.teamId) || ({})
     readonly property bool channelAdmin: root.channel.owner === true && (root.channel.channel_type || 0) !== 0
     readonly property bool canDelete: root.channel.general !== true && teamEntry.archived !== true
         && (root.teamOwner || root.channelAdmin
@@ -218,7 +218,7 @@ Item {
             else if (k === "window") root.openInNewWindow()
             else if (k === "reorder") root.startReordering(root.reorderGroup, root.channel.id)
             else if (k === "hide" || k === "show") root.act(k)
-            else if (k === "addMembers") { const team = JSON.parse(backend.teamsJson || "[]").find(x => x.id === root.teamId) || {}; root.needShareMembers().shareMode = false; root.needShareMembers().startChannel(root.teamId, team.thread_id || "", root.teamName, root.channel.id, root.channel.name) }
+            else if (k === "addMembers") { const team = JSON.parse(chatBackend.teamsJson || "[]").find(x => x.id === root.teamId) || {}; root.needShareMembers().shareMode = false; root.needShareMembers().startChannel(root.teamId, team.thread_id || "", root.teamName, root.channel.id, root.channel.name) }
             else if (k === "edit") root.needEditDialog().start(root.channel)
             else if (k === "manage") root.manageChannel()
             else if (k === "link") root.act("copy-link", root.channel.name)
@@ -231,7 +231,7 @@ Item {
         onSubPicked: (i, j) => {
             const t = items[i].submenu[j]
             if (t.newSection) root.needSectionDialog().create(root.channel.id, root.holder)
-            else if (t.to) backend.folderAction("move", JSON.stringify({ item: root.channel.id, to: t.to, from: root.holder }))
+            else if (t.to) chatBackend.folderAction("move", JSON.stringify({ item: root.channel.id, to: t.to, from: root.holder }))
         }
     }
     // Made when first opened (TASK-0492).
@@ -413,7 +413,7 @@ Item {
         titleText: qsTr("Archive the %1 channel?").arg(channel.name || "")
         actionText: qsTr("Archive")
         onOpened: readOnly = false
-        onAccepted: backend.channelAction("archive", root.teamId, channel.id, JSON.stringify({ readOnly: readOnly }))
+        onAccepted: chatBackend.channelAction("archive", root.teamId, channel.id, JSON.stringify({ readOnly: readOnly }))
         Text {
             width: parent.width; wrapMode: Text.Wrap
             text: qsTr("This will freeze all conversations in the channel. You can restore the channel any time.")
@@ -440,8 +440,8 @@ Item {
         id: deleteDialog
         titleText: qsTr("Delete the %1 channel from the %2 team").arg(channel.name || "").arg(root.teamName)
         actionText: qsTr("Delete")
-        onAccepted: backend.channelAction("delete-channel", root.teamId, channel.id, "")
-        readonly property string site: { const t = JSON.parse(backend.teamsJson || "[]").find(t => t.id === root.teamId); return t ? t.site_url || "" : "" }
+        onAccepted: chatBackend.channelAction("delete-channel", root.teamId, channel.id, "")
+        readonly property string site: { const t = JSON.parse(chatBackend.teamsJson || "[]").find(t => t.id === root.teamId); return t ? t.site_url || "" : "" }
         Text {
             width: parent.width; wrapMode: Text.Wrap
             textFormat: Text.StyledText

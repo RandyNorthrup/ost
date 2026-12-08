@@ -83,7 +83,7 @@ Rectangle {
         const t = d.toDateString() === new Date().toDateString() ? theme.time(d) : (d.getMonth() + 1) + "/" + d.getDate()
         return r.is_due ? qsTr("Due %1").arg(t) : t
     }
-    readonly property var teams: backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+    readonly property var teams: chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
     // (Teams drops a thread whose conversation it doesn't know — its slice
     // item needs one — so a followed thread of a channel you're no longer
     // in, or one that was deleted, isn't listed.)
@@ -108,14 +108,14 @@ Rectangle {
     // is updated.)
     function load() {
         if (kind === "reminders") { chatBackend.loadReminders(); return }
-        backend.channelAction(kind === "followed" ? "quick-followed" : "quick-saved", "", "", "")
+        chatBackend.channelAction(kind === "followed" ? "quick-followed" : "quick-saved", "", "", "")
     }
     onVisibleChanged: if (visible) { selectedKey = ""; load(); forceActiveFocus() }
     onKindChanged: { items = []; loaded = false; chip = ""; pills = []; selectedKey = ""; if (visible) load() }
     Connections {
-        target: backend
+        target: chatBackend
         function onChannelActionResultChanged() {
-            const r = JSON.parse(backend.channelActionResult || "{}")
+            const r = JSON.parse(chatBackend.channelActionResult || "{}")
             if (r.op === (root.kind === "followed" ? "quick-followed" : "quick-saved")) { root.loaded = true; root.items = r.ok ? r.data || [] : [] }
             else if ((r.op === "quick-unsave" && !root.followed) || (r.op === "quick-unfollow" && root.followed)) root.load()
         }
@@ -241,8 +241,8 @@ Rectangle {
                 readonly property real remTextY: remPost ? 56 : 34
                 readonly property real chipY: remTextY + (remCh ? body.lineCount * 20 + 5.3 : Math.max(1, remText.lineCount) * 20 + 4)
                 function toggle() {
-                    if (root.followed) backend.channelAction("quick-unfollow", "", "", JSON.stringify({ thread: row.modelData.thread_id, chain: row.modelData.reply_chain }))
-                    else backend.channelAction("quick-unsave", "", "", JSON.stringify({ thread: row.modelData.thread_id, chain: row.modelData.reply_chain, message: row.modelData.message_id }))
+                    if (root.followed) chatBackend.channelAction("quick-unfollow", "", "", JSON.stringify({ thread: row.modelData.thread_id, chain: row.modelData.reply_chain }))
+                    else chatBackend.channelAction("quick-unsave", "", "", JSON.stringify({ thread: row.modelData.thread_id, chain: row.modelData.reply_chain, message: row.modelData.message_id }))
                 }
                 width: list.width; height: rem ? chipY + 20 + 15 + 4 : bodyY + body.height + 15.3
                 Rectangle {

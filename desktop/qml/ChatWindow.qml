@@ -32,7 +32,7 @@ Window {
     signal reportConcern(string chatId)
     readonly property string key: "win:" + chatId
     readonly property var messages: {
-        const all = backend.threadWindowsJson ? JSON.parse(backend.threadWindowsJson) : {}
+        const all = chatBackend.threadWindowsJson ? JSON.parse(chatBackend.threadWindowsJson) : {}
         return all[key] || []
     }
     title: chatName
@@ -44,9 +44,9 @@ Window {
         // (Sized once: a chat window already open keeps its size when its
         // Attendance is asked for.)
         if (attendance) { width = 1283; height = 730 }
-        backend.openChatWindow(chatId)
+        chatBackend.openChatWindow(chatId)
     }
-    onClosing: backend.closeChatWindow(chatId)
+    onClosing: chatBackend.closeChatWindow(chatId)
 
     /// Show the Attendance report (again, when the window is already open).
     function showAttendance() {
@@ -102,9 +102,9 @@ Window {
         onVideoCall: win.startVideoCall(win.chatId)
         onShareScreen: win.shareScreen(win.chatId)
         onReportConcern: win.reportConcern(win.chatId)
-        onReact: (id, key, on) => backend.toggleReaction(id, key, on)
-        onEditMessage: (id, text) => backend.editMessage(id, text)
-        onDeleteMessage: id => backend.deleteMessage(id)
+        onReact: (id, key, on) => chatBackend.toggleReaction(id, key, on)
+        onEditMessage: (id, text) => chatBackend.editMessage(id, text)
+        onDeleteMessage: id => chatBackend.deleteMessage(id)
     }
 
     // Test hooks.

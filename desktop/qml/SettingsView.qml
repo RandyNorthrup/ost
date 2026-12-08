@@ -190,7 +190,7 @@ Rectangle {
     onPageChanged: {
         subPage = ""
         if (page === "accounts") otherAccounts = JSON.parse(backend.otherAccountsJson())
-        if (page === "apppermissions") appHostBackend.loadPermissionApps(JSON.stringify((backend.teamsJson ? JSON.parse(backend.teamsJson) : []).map(t => t.thread_id).filter(t => !!t)))
+        if (page === "apppermissions") appHostBackend.loadPermissionApps(JSON.stringify((chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).map(t => t.thread_id).filter(t => !!t)))
     }
     // (Teams unmounts Settings when you leave it: Find in Settings starts
     // empty next time.)
@@ -1560,8 +1560,8 @@ Rectangle {
                 visible: root.page === "chats" && !root.personal
                 icon: "arrow-sort-20"; title: qsTr("In post channels, show recent activity")
                 bodyGap: 26
-                SettingsParts.RadioRow { label: qsTr("At the top"); checked: backend.channelPostsAtTop; onPicked: backend.channelAction("posts-at-top", "", "", "") }
-                SettingsParts.RadioRow { label: qsTr("At the bottom"); checked: !backend.channelPostsAtTop; onPicked: backend.channelAction("posts-at-bottom", "", "", "") }
+                SettingsParts.RadioRow { label: qsTr("At the top"); checked: chatBackend.channelPostsAtTop; onPicked: chatBackend.channelAction("posts-at-top", "", "", "") }
+                SettingsParts.RadioRow { label: qsTr("At the bottom"); checked: !chatBackend.channelPostsAtTop; onPicked: chatBackend.channelAction("posts-at-bottom", "", "", "") }
             }
             SettingsParts.Card {
                 visible: root.page === "chats" && !root.personal
@@ -1896,7 +1896,7 @@ Rectangle {
                 width: parent.width; height: visible ? chanCol.height + 24 + 20.7 : 0
                 radius: 8; color: "transparent"
                 border.color: theme.pick("#D1D1D1", "#3D3D3D", "#FFFFFF"); border.width: 0.67
-                readonly property var teams: visible && backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+                readonly property var teams: visible && chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
                 property var collapsed: ({})
                 readonly property var modes: [
                     { mode: "all", label: qsTr("All new messages"), hint: qsTr("New messages, all @mentions, and replies to followed threads") },
@@ -1939,7 +1939,7 @@ Rectangle {
                                         options: chanNotifs.modes.map(m => ({ label: m.label, sublabel: m.hint }))
                                         current: Math.max(0, chanNotifs.modes.findIndex(m => m.mode === tnRow.mode))
                                         accessibleName: tnRow.modelData.name
-                                        onPicked: i => { const m = chanNotifs.modes[i].mode; if (m !== tnRow.mode) { tnRow.mode = m; backend.channelAction("notify", tnTeam.modelData.id, tnRow.modelData.id, m) } }
+                                        onPicked: i => { const m = chanNotifs.modes[i].mode; if (m !== tnRow.mode) { tnRow.mode = m; chatBackend.channelAction("notify", tnTeam.modelData.id, tnRow.modelData.id, m) } }
                                     }
                                     SettingsParts.Button {
                                         x: 656.6; y: 8; label: qsTr("Customize")
@@ -1958,7 +1958,7 @@ Rectangle {
                 subtitle: qsTr("Keep track of someone's status and get notified when they appear available or offline.")
                 property var tagged: []
                 readonly property var names: backend.peopleNamesJson ? JSON.parse(backend.peopleNamesJson) : ({})
-                onVisibleChanged: if (visible) backend.channelAction("notify-tagged", "", "", "")
+                onVisibleChanged: if (visible) chatBackend.channelAction("notify-tagged", "", "", "")
                 // Teams' Add people box beside the title (371 x 41, filled, brand
                 // underline while typing, measured), its matches under it.
                 trailingY: 21; trailingRight: 12
@@ -1993,7 +1993,7 @@ Rectangle {
                                         Avatar { x: 8; anchors.verticalCenter: parent.verticalCenter; size: 28; name: parent.modelData.name || ""; photoId: parent.modelData.id || "" }
                                         Text { x: 44; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 52; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.modelData.name || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill2, theme.text) }
                                         HoverHandler { id: pHover; cursorShape: Qt.PointingHandCursor }
-                                        TapHandler { onTapped: { backend.channelAction("notify-on", "", "", JSON.stringify({ mri: Mri.work(parent.modelData.id) })); addPeople.text = ""; matches.close() } }
+                                        TapHandler { onTapped: { chatBackend.channelAction("notify-on", "", "", JSON.stringify({ mri: Mri.work(parent.modelData.id) })); addPeople.text = ""; matches.close() } }
                                         Accessible.role: Accessible.Button
                                         Accessible.name: modelData.name || ""
                                     }
@@ -2003,14 +2003,14 @@ Rectangle {
                     }
                 }
                 Connections {
-                    target: backend
+                    target: chatBackend
                     function onChannelActionResultChanged() {
-                        const r = JSON.parse(backend.channelActionResult || "{}")
+                        const r = JSON.parse(chatBackend.channelActionResult || "{}")
                         if (r.op === "notify-tagged" && r.ok) {
                             statusNotif.tagged = r.data || []
                             const want = statusNotif.tagged.map(t => t.mri).filter(m => !statusNotif.names[m])
                             if (want.length) backend.resolveNames(JSON.stringify(want))
-                        } else if ((r.op === "notify-on" || r.op === "notify-off") && r.ok) backend.channelAction("notify-tagged", "", "", "")
+                        } else if ((r.op === "notify-on" || r.op === "notify-off") && r.ok) chatBackend.channelAction("notify-tagged", "", "", "")
                     }
                 }
                 SettingsParts.Gap { size: statusNotif.tagged.length ? 12 : 0 }
@@ -2030,7 +2030,7 @@ Rectangle {
                             color: rmHover.hovered ? theme.menuHover : "transparent"
                             FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcFill3, theme.text) }
                             HoverHandler { id: rmHover; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: backend.channelAction("notify-off", "", "", JSON.stringify({ id: tagRow.modelData.id, mri: tagRow.modelData.mri, email: tagRow.modelData.email })) }
+                            TapHandler { onTapped: chatBackend.channelAction("notify-off", "", "", JSON.stringify({ id: tagRow.modelData.id, mri: tagRow.modelData.mri, email: tagRow.modelData.email })) }
                             Accessible.role: Accessible.Button
                             Accessible.name: qsTr("Remove %1").arg(tagRow.name)
                         }
@@ -2188,13 +2188,13 @@ Rectangle {
                 readonly property string list: root.subPage === "blocked" ? "blocked" : "priority"
                 property var mris: []
                 readonly property var names: backend.peopleNamesJson ? JSON.parse(backend.peopleNamesJson) : ({})
-                function load() { mris = []; backend.channelAction("people-list", "", "", JSON.stringify({ list: list })) }
+                function load() { mris = []; chatBackend.channelAction("people-list", "", "", JSON.stringify({ list: list })) }
                 onVisibleChanged: if (visible) load()
                 onListChanged: if (visible) load()
                 Connections {
-                    target: backend
+                    target: chatBackend
                     function onChannelActionResultChanged() {
-                        const r = JSON.parse(backend.channelActionResult || "{}")
+                        const r = JSON.parse(chatBackend.channelActionResult || "{}")
                         if (r.op === "people-list" && r.ok && r.data && r.data.list === peopleLists.list) {
                             peopleLists.mris = r.data.mris || []
                             const want = peopleLists.mris.filter(m => !peopleLists.names[m])
@@ -2257,7 +2257,7 @@ Rectangle {
                                                 Avatar { x: 8; anchors.verticalCenter: parent.verticalCenter; size: 28; name: parent.modelData.name || ""; photoId: parent.modelData.id || "" }
                                                 Text { x: 44; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 52; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.modelData.name || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill4, theme.text) }
                                                 HoverHandler { id: ppHover; cursorShape: Qt.PointingHandCursor }
-                                                TapHandler { onTapped: { backend.channelAction("people-list-add", "", "", JSON.stringify({ list: "priority", mri: Mri.work(parent.modelData.id) })); prioField.text = ""; prioMatches.close() } }
+                                                TapHandler { onTapped: { chatBackend.channelAction("people-list-add", "", "", JSON.stringify({ list: "priority", mri: Mri.work(parent.modelData.id) })); prioField.text = ""; prioMatches.close() } }
                                                 Accessible.role: Accessible.Button
                                                 Accessible.name: modelData.name || ""
                                             }
@@ -2280,7 +2280,7 @@ Rectangle {
                             SettingsParts.Button {
                                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                                 label: peopleLists.list === "blocked" ? qsTr("Unblock") : qsTr("Remove")
-                                onClicked: backend.channelAction("people-list-remove", "", "", JSON.stringify({ list: peopleLists.list, mri: plRow.modelData }))
+                                onClicked: chatBackend.channelAction("people-list-remove", "", "", JSON.stringify({ list: peopleLists.list, mri: plRow.modelData }))
                             }
                         }
                     }
@@ -4005,7 +4005,7 @@ Rectangle {
                     if (t.type === "User") return Mri.work(t.objectId || "")
                     return t.objectId || ""
                 }
-                onTargetMriChanged: if (targetMri && !targetMri.startsWith("4:")) { backend.resolveNames(JSON.stringify([targetMri])); backend.loadPresences(JSON.stringify([targetMri])) }
+                onTargetMriChanged: if (targetMri && !targetMri.startsWith("4:")) { backend.resolveNames(JSON.stringify([targetMri])); chatBackend.loadPresences(JSON.stringify([targetMri])) }
                 function pickRule(r) {
                     if ((r === "VoicemailWithTransferOption" || r === "PromptOnlyWithTransfer") && !vm.vmTransferTarget) { pendingRule = r; return }
                     pendingRule = ""
@@ -4455,7 +4455,7 @@ Rectangle {
                         anchors.right: parent.right
                         targetMri: calls.targetCleared ? "" : calls.targetMri
                         targetName: { const n = backend.peopleNamesJson ? JSON.parse(backend.peopleNamesJson) : ({}); return n[calls.targetMri] || "" }
-                        targetPresence: { const n = backend.peoplePresenceJson ? JSON.parse(backend.peoplePresenceJson) : ({}); return n[calls.targetMri] || "" }
+                        targetPresence: { const n = chatBackend.peoplePresenceJson ? JSON.parse(chatBackend.peoplePresenceJson) : ({}); return n[calls.targetMri] || "" }
                         people: { const v = chatBackend.newChatPeopleJson ? JSON.parse(chatBackend.newChatPeopleJson) : ({}); return v.items || [] }
                         peopleQuery: { const v = chatBackend.newChatPeopleJson ? JSON.parse(chatBackend.newChatPeopleJson) : ({}); return v.query || "" }
                         onSearch: q => chatBackend.newChatPeople(q)
@@ -5936,7 +5936,7 @@ Rectangle {
             id: mrPic
             x: mr.expander ? 36 : 12; anchors.verticalCenter: parent.verticalCenter
             size: 32; name: mr.personName; photoId: mr.mri.replace(/^8:orgid:/, "")
-            presence: { const n = backend.peoplePresenceJson ? JSON.parse(backend.peoplePresenceJson) : ({}); return n[mr.mri] || "" }
+            presence: { const n = chatBackend.peoplePresenceJson ? JSON.parse(chatBackend.peoplePresenceJson) : ({}); return n[mr.mri] || "" }
         }
         Text { x: mrPic.x + 40; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: mr.personName; font.family: theme.font; font.pixelSize: 14; color: theme.text }
         TapHandler { enabled: mr.expander; onTapped: mr.toggle() }

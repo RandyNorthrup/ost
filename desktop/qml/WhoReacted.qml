@@ -111,7 +111,7 @@ Popup {
     function chatWith(u) {
         if (!u) return
         close()
-        backend.openChatWith(u.mri.replace(/^8:orgid:/, ""), u.name)
+        chatBackend.openChatWith(u.mri.replace(/^8:orgid:/, ""), u.name)
     }
     contentItem: Item {
         Accessible.role: Accessible.PopupMenu

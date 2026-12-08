@@ -80,7 +80,7 @@ Item {
     function team() {
         const spec = arg("--drive-perf-channel").split("/")
         let teams = []
-        try { teams = JSON.parse(backend.teamsJson || "[]") } catch (e) {}
+        try { teams = JSON.parse(chatBackend.teamsJson || "[]") } catch (e) {}
         const t = teams.find(x => x.name === spec[0])
         const ch = t && (t.channels || []).find(c => c.name === spec[1])
         return ch ? { id: ch.id, name: ch.name } : null
@@ -161,7 +161,7 @@ Item {
         s[s.length - 1].slow = true
         // The attach picker: Home cold, My files, the test folder, Home warm.
         go(null, () => { rail.current = "chat" })
-        go(null, () => { perf.channel = team(); if (channel) backend.selectChat(channel.id, channel.name) }, () => !channel || backend.currentChatId === channel.id)
+        go(null, () => { perf.channel = team(); if (channel) chatBackend.selectChat(channel.id, channel.name) }, () => !channel || chatBackend.currentChatId === channel.id)
         go("picker-home-cold", () => { const p = picker(); p.entry = "home"; p.open() }, () => { const p = picker().stateForTest(); return !p.loading && p.rows.length > 0 }, () => "rows=" + picker().stateForTest().rows.length)
         go("picker-myfiles", () => picker().openForTest("myfiles"), () => { const p = picker().stateForTest(); return !p.loading && p.rows.length > 0 }, () => "rows=" + picker().stateForTest().rows.length)
         go("picker-folder", () => picker().pickForTest(folderName), () => { const p = picker().stateForTest(); return !p.loading && p.rows.length >= 200 }, () => "rows=" + picker().stateForTest().rows.length)
@@ -179,8 +179,8 @@ Item {
         go("channel-folder", () => { const c = cf(); const f = c && c.items.find(i => i.name === folderName); if (f) c.open(f) },
            () => !channel || (cfSettled() && cf().items.length >= 200), () => "items=" + (cf() ? cf().items.length : 0))
         go(null, () => { if (channel) conversation.tab = conversation.tabNames[0] })
-        go(null, () => { const c = chatList().find(x => x.id !== (channel ? channel.id : "") && !x.id.startsWith("48:")); if (c) backend.selectChat(c.id, c.name) })
-        go(null, () => { if (channel) backend.selectChat(channel.id, channel.name) }, () => !channel || backend.currentChatId === channel.id)
+        go(null, () => { const c = chatList().find(x => x.id !== (channel ? channel.id : "") && !x.id.startsWith("48:")); if (c) chatBackend.selectChat(c.id, c.name) })
+        go(null, () => { if (channel) chatBackend.selectChat(channel.id, channel.name) }, () => !channel || chatBackend.currentChatId === channel.id)
         go("channel-files-warm", () => { if (channel) conversation.tab = "Shared" }, () => !channel || (cfSettled() && cf().trail.length === 1), () => "items=" + (cf() ? cf().items.length : 0))
         steps = s
     }
@@ -191,7 +191,7 @@ Item {
         running: !!perf.oneDrive && backend.signedIn && perf.index < perf.steps.length
         onTriggered: {
             if (perf.index < 0) {
-                if (backend.teamsJson.length < 3) return
+                if (chatBackend.teamsJson.length < 3) return
                 perf.build()
                 perf.index = 0
                 perf.nextAt = Date.now() + 2000

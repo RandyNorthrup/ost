@@ -30,7 +30,7 @@ Rectangle {
     property string tab: "settings"
     property string myPresence: ""
     readonly property var team: {
-        const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+        const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
         return teams.find(t => t.id === page.teamId) || null
     }
     readonly property var channel: page.team ? (page.team.channels || []).find(c => c.id === page.channelId) || ({ id: page.channelId }) : ({ id: page.channelId })
@@ -46,7 +46,7 @@ Rectangle {
 
     function loadModeration() {
         generalSetting = -1
-        if (general) backend.channelAction("moderation-load", teamId, channelId, "")
+        if (general) chatBackend.channelAction("moderation-load", teamId, channelId, "")
     }
     readonly property int channelType: channel.channel_type || 0
     onChannelIdChanged: { tab = channelType > 0 ? "members" : "settings"; loadModeration(); detailsOpen = true; moderationOpen = true; loadMembers() }
@@ -58,15 +58,15 @@ Rectangle {
     property var sentInvites: []
     function loadMembers() {
         if (!channelId || channelType === 0) return
-        backend.channelAction("channel-members", teamId, channelId, "")
-        if (channelType === 2) backend.channelAction("shared-with", teamId, channelId, "")
+        chatBackend.channelAction("channel-members", teamId, channelId, "")
+        if (channelType === 2) chatBackend.channelAction("shared-with", teamId, channelId, "")
     }
     onGeneralChanged: loadModeration()
     Component.onCompleted: loadModeration()
     Connections {
-        target: backend
+        target: chatBackend
         function onChannelActionResultChanged() {
-            const r = JSON.parse(backend.channelActionResult || "{}")
+            const r = JSON.parse(chatBackend.channelActionResult || "{}")
             if (r.channel !== page.channelId) return
             if (r.op === "channel-members" && r.ok) page.members = r.data.members || []
             else if (r.op === "shared-with" && r.ok) {
@@ -409,7 +409,7 @@ Rectangle {
                                 border.color: modelData[0] === "approve" ? "transparent" : theme.stroke; border.width: 0.67
                                 Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: ab.modelData[1]; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(ab, ab.modelData[0] === "approve" ? theme.textOnBrand : theme.text) }
                                 HoverHandler { id: abh; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: backend.channelAction("channel-invitation", page.teamId, page.channelId, JSON.stringify({ id: irow.modelData.id, action: ab.modelData[0] })) }
+                                TapHandler { onTapped: chatBackend.channelAction("channel-invitation", page.teamId, page.channelId, JSON.stringify({ id: irow.modelData.id, action: ab.modelData[0] })) }
                                 Accessible.role: Accessible.Button
                                 Accessible.name: ab.modelData[1]
                             }
@@ -487,7 +487,7 @@ Rectangle {
                 if (rb.chosen) return
                 page.savingModeration = true
                 page.generalSetting = rb.value
-                backend.channelAction("moderation", page.teamId, page.channelId, String(rb.value))
+                chatBackend.channelAction("moderation", page.teamId, page.channelId, String(rb.value))
             }
         }
         Accessible.role: Accessible.RadioButton

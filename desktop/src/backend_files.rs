@@ -1801,7 +1801,7 @@ impl qobject::FilesBackend {
             serde_json::from_str(&item_json.to_string()).unwrap_or_default();
         let args: serde_json::Value =
             serde_json::from_str(&args_json.to_string()).unwrap_or(json!({}));
-        let group_chats = group_chat_ids(&core_chats_json());
+        let group_chats = group_chat_ids(&chat::chats_json().to_string());
         // A file's sharing information (Copy link's first step), fetched
         // ahead when its menu opens ("prefetch_info") and kept a minute, so
         // Copy link is one round trip (TASK-0511). No link is made ahead.

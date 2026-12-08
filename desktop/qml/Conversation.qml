@@ -560,7 +560,7 @@ Rectangle {
     // in a thread pane). Alt+C toggles it; the pane (CopilotPane, the
     // window's) shows `copilotRequest`, and it closes when another chat
     // opens or Find or the details pane take its place.
-    readonly property var copilotState: { try { return JSON.parse(backend.composeCopilotJson || "{}") } catch (e) { return {} } }
+    readonly property var copilotState: { try { return JSON.parse(chatBackend.composeCopilotJson || "{}") } catch (e) { return {} } }
     // (Not on a chat request: Teams' header there has none, seen for
     // ost-test1 on teams.microsoft.com 2026-11-27.)
     readonly property int copilotButton: !pane && !isChannel && !readOnly && chatId !== "" && !chatRequest && (isMeetingChat ? !!copilotState.meetingChat : !!copilotState.chat) ? 1 : 0
@@ -607,13 +607,13 @@ Rectangle {
     Shortcut { sequence: "Alt+C"; enabled: root.visible && root.copilotButton > 0 && root.chatName.length > 0; onActivated: root.toggleCopilot() }
     /// Whether this channel's threads pane is open (Main), and its toggle.
     property bool threadsOpen: false
-    /// The chat's scheduled messages (backend.scheduledJson), shown after
+    /// The chat's scheduled messages (chatBackend.scheduledJson), shown after
     /// the rest as Teams shows them: a grey bubble, "Sending on {day} at
     /// {time}", the clock (Scheduled).
     property var scheduled: []
     // (A Threads channel's thread pane: its own thread's, from the open
     // channel's scheduled list, TASK-0420.)
-    readonly property var scheduledItems: (root.threadPane ? (backend.scheduledJson ? JSON.parse(backend.scheduledJson) : []).filter(s => s.conversation === root.threadChannel + ";messageid=" + root.threadRoot)
+    readonly property var scheduledItems: (root.threadPane ? (chatBackend.scheduledJson ? JSON.parse(chatBackend.scheduledJson) : []).filter(s => s.conversation === root.threadChannel + ";messageid=" + root.threadRoot)
         : root.pane ? [] : root.scheduled.filter(s => s.conversation === root.chatId)).map(s => Object.assign({}, s.message, { id: "scheduled:" + s.id, draft_id: s.id, scheduled_at: s.send_at_ms, mine: true, kind: "message", reactions: [] }))
     /// A channel's scheduled replies, in their posts' threads (TASK-0420).
     readonly property var scheduledReplies: root.pane || !root.isChannel ? [] : root.scheduled.filter(s => String(s.conversation).indexOf(root.chatId + ";messageid=") === 0)
@@ -634,7 +634,7 @@ Rectangle {
     readonly property real actionRight: contextLeft - 16 - (meetingDetailsInline ? 32 : 0)
     // Move to section ▸ (Teams' chat ···): Favorites and your sections the
     // chat isn't in, a divider, New section.
-    readonly property var folderList: backend.foldersJson ? (JSON.parse(backend.foldersJson).folders || []) : []
+    readonly property var folderList: chatBackend.foldersJson ? (JSON.parse(chatBackend.foldersJson).folders || []) : []
     readonly property string sectionHolder: { const f = folderList.find(f => (f.kind === "Favorites" || f.kind === "UserCreated" || f.kind === "UserDefined") && f.items.indexOf(chatId) >= 0); return f ? f.id : "" }
     function moveTargets() {
         const out = folderList.filter(f => (f.kind === "Favorites" || f.kind === "UserCreated" || f.kind === "UserDefined") && f.id !== sectionHolder)
@@ -653,12 +653,12 @@ Rectangle {
     // its chat, as the main window's is for the chat shown there).
     readonly property var meeting: !isMeetingChat ? null
         : popout ? windowMeeting
-        : backend.chatMeetingJson ? JSON.parse(backend.chatMeetingJson) : null
+        : chatBackend.chatMeetingJson ? JSON.parse(chatBackend.chatMeetingJson) : null
     property var windowMeeting: null
     // Its members (with presence) the same way: the roster count, @mentions,
     // urgent messages.
     readonly property var chatMembers: popout || ownRoster ? windowMembers
-        : backend.chatMembersJson ? JSON.parse(backend.chatMembersJson) : []
+        : chatBackend.chatMembersJson ? JSON.parse(chatBackend.chatMembersJson) : []
     /// Not the selected chat's conversation (Activity's thread): it doesn't
     /// take the selected chat's roster (or its external-chat limits). A
     /// channel's thread has no roster of its own, as the channel itself
@@ -872,7 +872,7 @@ Rectangle {
             // (Its result finds this box even after a recording for another.)
             clips.clipWaitingFor(compose)
             if (compose.videoClip.rendering) backend.renderClip(JSON.stringify(compose.videoClip.spec))
-            else backend.videoClipUpload(root.clipChat, compose.videoClip.path, compose.videoClip.thumb)
+            else chatBackend.videoClipUpload(root.clipChat, compose.videoClip.path, compose.videoClip.thumb)
             return
         }
         root.sendCompose()
@@ -912,7 +912,7 @@ Rectangle {
         title: qsTr("Remove chat history?")
         body: qsTr("This will remove the chat from your list and search. It affects you only.")
         confirmText: qsTr("Remove")
-        onConfirmed: backend.removeChatHistory(root.chatId)
+        onConfirmed: chatBackend.removeChatHistory(root.chatId)
     }
     // Go to a message (a quote card's target), if it is loaded.
     // The chat's call: one going on (a start with no end), whether we're in
@@ -959,7 +959,7 @@ Rectangle {
     /// person deletes you and writes).
     property var requestAnswered: ({})
     Connections {
-        target: backend
+        target: chatBackend
         function onChatsJsonChanged() {
             const ids = Object.keys(root.requestAnswered)
             if (ids.length === 0) return
@@ -1168,7 +1168,7 @@ Rectangle {
         requestBusy = false
         meetingsOpen = false
         smartReplies = null
-        if (chatId && !isChannel) backend.loadSmartReplies(chatId)
+        if (chatId && !isChannel) chatBackend.loadSmartReplies(chatId)
         postViewRoot = ""
         channelAttendance = null
         attendanceTab = false; attendanceCall = ""
@@ -1196,7 +1196,7 @@ Rectangle {
     // The chat's kept draft into the box, and another device's different
     // one (Teams' roamed-draft conflict) onto its banner.
     function loadDraft() {
-        const kept = draftChat ? backend.draftJson(draftChat) : ""
+        const kept = draftChat ? chatBackend.draftJson(draftChat) : ""
         const d = kept ? JSON.parse(kept) : null
         compose.setDraftState(d)
         compose.conflictDraft = d && d.conflict ? d.conflict : null
@@ -1206,11 +1206,11 @@ Rectangle {
     // A draft changed on another device (Teams' roamed drafts): the box
     // takes it if you haven't typed since it loaded.
     Connections {
-        target: backend
+        target: chatBackend
         function onDraftArrived(chat) {
             if (!root.draftChat || chat !== root.draftChat) return
             if (root.draftKey(compose.draftState()) !== root.draftShown) {
-                const kept = backend.draftJson(chat)
+                const kept = chatBackend.draftJson(chat)
                 const d = kept ? JSON.parse(kept) : null
                 compose.conflictDraft = d && d.conflict ? d.conflict : null
                 compose.draftConflict = !!(d && d.conflict)
@@ -1231,7 +1231,7 @@ Rectangle {
         const d = compose.draftState()
         const key = draftKey(d)
         if (key === draftShown) return
-        backend.saveDraft(chat, d.text, d.html, JSON.stringify(d.media))
+        chatBackend.saveDraft(chat, d.text, d.html, JSON.stringify(d.media))
         draftShown = key
     }
     // Keep the draft current while typing (so it survives a quit).
@@ -1353,7 +1353,7 @@ Rectangle {
     // frame after it, for the main conversation only.
     property bool perfTimed: false
     // Showing the messages kept from the last visit while they load
-    // (backend.messagesCached for the main conversation).
+    // (chatBackend.messagesCached for the main conversation).
     property bool messagesStale: false
     // A thread pane's replies (its "{N} replies" divider).
     readonly property int threadReplies: root.threadPane ? root.messages.filter(m => m.id !== root.threadRoot && m.kind === "message").length : 0
@@ -1689,7 +1689,7 @@ Rectangle {
                         x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
                         font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true
                         Text { visible: !nameField.text; text: qsTr("Type a group name"); font: nameField.font; color: theme.textSecondary }
-                        Keys.onReturnPressed: if (!renamePopup.error && nameField.text.trim()) { backend.renameChat(nameField.text); renamePopup.close() }
+                        Keys.onReturnPressed: if (!renamePopup.error && nameField.text.trim()) { chatBackend.renameChat(nameField.text); renamePopup.close() }
                         Accessible.role: Accessible.EditableText
                         Accessible.name: qsTr("Group name")
                     }
@@ -1716,7 +1716,7 @@ Rectangle {
                         color: !can ? theme.bgDisabled : rsHover.hovered ? theme.brandHover : theme.brandFill
                         Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, parent.can ? "white" : theme.disabledStrong) }
                         HoverHandler { id: rsHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { enabled: parent.can; onTapped: { backend.renameChat(nameField.text); renamePopup.close() } }
+                        TapHandler { enabled: parent.can; onTapped: { chatBackend.renameChat(nameField.text); renamePopup.close() } }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Save")
                     }
@@ -2324,7 +2324,7 @@ Rectangle {
                 x: channelPeople.width - width; y: channelPeople.height + 16
                 teamId: root.teamId; teamName: root.teamName
                 channelId: root.chatId
-                teamPeople: { const t = JSON.parse(backend.teamsJson || "[]").find(t => t.id === root.teamId); return t ? (t.people || 0) : 0 }
+                teamPeople: { const t = JSON.parse(chatBackend.teamsJson || "[]").find(t => t.id === root.teamId); return t ? (t.people || 0) : 0 }
                 onSeeAll: root.manageTeamMembers(root.teamId)
                 onAddAgents: root.openAgentStore(root.chatId, true)
                 onOpenBot: id => root.openAppDetails(id)
@@ -2503,20 +2503,20 @@ Rectangle {
                     else if (k === "find") root.toggleFind()
                     else if (k === "copilotHistory") root.copilotHistoryOpen = true
                     else if (k === "meetingDetails") root.openMeetingDetails(root.meeting.join_url, root.meeting.ical_uid, root.meeting.start || "")
-                    else if (k === "mute") backend.setChatMuted(root.chatId, !root.chatMuted)
+                    else if (k === "mute") chatBackend.setChatMuted(root.chatId, !root.chatMuted)
                     else if (k === "meeting") root.scheduleMeeting()
-                    else if (k === "link") backend.copyChatLink()
-                    else if (k === "unread") { const m = root.messages.filter(m => m.kind === "message").pop(); if (m) backend.markMessageUnread(m.id, m.client_message_id || "") }
+                    else if (k === "link") chatBackend.copyChatLink()
+                    else if (k === "unread") { const m = root.messages.filter(m => m.kind === "message").pop(); if (m) chatBackend.markMessageUnread(m.id, m.client_message_id || "") }
                     else if (k === "window") root.openInNewWindow()
                     else if (k === "share") root.shareScreen()
-                    else if (k === "removeFrom") backend.folderAction("remove", JSON.stringify({ item: root.chatId, from: root.sectionHolder }))
+                    else if (k === "removeFrom") chatBackend.folderAction("remove", JSON.stringify({ item: root.chatId, from: root.sectionHolder }))
                     else if (k === "report") root.reportConcern()
                     else if (k === "removeHistory") removeHistoryAsk.open()
                 }
                 onSubPicked: (i, j) => {
                     const t = items[i].submenu[j]
                     if (t.newSection) headerSectionDialog.create(root.chatId, root.sectionHolder)
-                    else if (t.to) backend.folderAction("move", JSON.stringify({ item: root.chatId, to: t.to, from: root.sectionHolder }))
+                    else if (t.to) chatBackend.folderAction("move", JSON.stringify({ item: root.chatId, to: t.to, from: root.sectionHolder }))
                 }
             }
         }
@@ -2540,7 +2540,7 @@ Rectangle {
         anchors.bottomMargin: root.posting && !newestAtTop && !root.selecting ? 12 : 0
         selection: fsel
         // See new posts at top: the composer opens in the list's top card.
-        newestAtTop: backend.channelPostsAtTop
+        newestAtTop: chatBackend.channelPostsAtTop
         composerHeight: compose.boxHeight + compose.bannerShownH
         myPresence: root.myPresence
         channel: root.channelInfo
@@ -2549,7 +2549,7 @@ Rectangle {
         messages: root.isChannel ? root.messages : []
         // Teams' L1 horizon: where you'd read the channel to when it
         // opened (the open channel's; a window's own channel has none).
-        channelReadTo: root.chatId === backend.currentChatId ? (Number(backend.chatReadTo) || 0) : 0
+        channelReadTo: root.chatId === chatBackend.currentChatId ? (Number(chatBackend.chatReadTo) || 0) : 0
         myName: root.myName
         channelName: root.chatName
         liveRoster: root.liveRosterPeople
@@ -2557,7 +2557,7 @@ Rectangle {
         onJoinMeeting: (url, title) => root.joinMeetingRequested(url, title)
         onSeeDetails: rootId => root.openPostView(rootId)
         onOpenReplies: rootId => root.openPostView(rootId)
-        onRepliesRead: (rootId, newestId) => backend.setThreadRead(rootId, "read", newestId)
+        onRepliesRead: (rootId, newestId) => chatBackend.setThreadRead(rootId, "read", newestId)
         onOpenMeetingDetails: (url, start) => root.openMeetingPage(url, start)
         busy: root.busy
         onReply: (id, text) => root.sendReply(id, text)
@@ -2715,7 +2715,7 @@ Rectangle {
         // request, and after.
         footer: Item {
             readonly property bool shown: root.personal && !root.isGroup && !root.isSelf && !root.isMeetingChat
-                && root.chatIsCreator && !backend.messagesHasOlder && root.chatName.length > 0
+                && root.chatIsCreator && !chatBackend.messagesHasOlder && root.chatName.length > 0
             width: list.width
             height: shown ? startCol.height + 64 : 0
             visible: shown
@@ -2761,11 +2761,11 @@ Rectangle {
         onContentYChanged: {
             if (root.rowsDirty) return
             const i = topIndex()
-            if (i >= 0 && i >= count - 3 && backend.messagesHasOlder && !backend.messagesLoadingOlder && keepId === "") {
+            if (i >= 0 && i >= count - 3 && chatBackend.messagesHasOlder && !chatBackend.messagesLoadingOlder && keepId === "") {
                 const m = root.listRows[i]
                 const item = itemAtIndex(i)
                 if (m && item) { keepId = m.id; keepOffset = item.y - contentY }
-                backend.loadOlderMessages()
+                chatBackend.loadOlderMessages()
             }
         }
         function rowsSynced() { if (keepId !== "") Qt.callLater(() => {
@@ -3216,10 +3216,10 @@ Rectangle {
                         font.underline: suggestTrHover.hovered
                         color: theme.brand
                         HoverHandler { id: suggestTrHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: backend.translateMessage(msg.modelData.id, true) }
+                        TapHandler { onTapped: chatBackend.translateMessage(msg.modelData.id, true) }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Translate")
-                        Accessible.onPressAction: backend.translateMessage(msg.modelData.id, true)
+                        Accessible.onPressAction: chatBackend.translateMessage(msg.modelData.id, true)
                     }
                     Rectangle { width: 1; height: 20; y: suggestTranslate.y + 3.3; color: theme.quoteBorder }
                     Text {
@@ -3244,7 +3244,7 @@ Rectangle {
                     sourceComponent: FluentIcon {
                     name: "translate-16"; size: 16; color: theme.textSecondary
                     HoverHandler { id: trHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: backend.translateMessage(msg.modelData.id, false) }
+                    TapHandler { onTapped: chatBackend.translateMessage(msg.modelData.id, false) }
                     Loader {
                         active: trHover.hovered
                         sourceComponent: ToolTip {
@@ -3308,10 +3308,10 @@ Rectangle {
                     onClipRemoved: root.dropClip(editBox)
                     onClipRetry: root.retryClip(editBox)
                     onSubmit: {
-                        if (msg.scheduledMsg) backend.editScheduled(msg.modelData.draft_id, msg.modelData.client_message_id || "", editBox.formattedText(), JSON.stringify(editBox.mediaInUse()), String(Math.round(editBox.scheduleAt)), editBox.quote ? JSON.stringify(editBox.quote) : "", editBox.editExtras())
+                        if (msg.scheduledMsg) chatBackend.editScheduled(msg.modelData.draft_id, msg.modelData.client_message_id || "", editBox.formattedText(), JSON.stringify(editBox.mediaInUse()), String(Math.round(editBox.scheduleAt)), editBox.quote ? JSON.stringify(editBox.quote) : "", editBox.editExtras())
                         else {
                             if (editBox.editWaiting) return
-                            backend.editMessageWith(msg.modelData.id, editBox.formattedText(), editBox.quote ? JSON.stringify(editBox.quote) : "", JSON.stringify(editBox.mediaInUse()), editBox.editExtras())
+                            chatBackend.editMessageWith(msg.modelData.id, editBox.formattedText(), editBox.quote ? JSON.stringify(editBox.quote) : "", JSON.stringify(editBox.mediaInUse()), editBox.editExtras())
                             editBox.editSent()
                         }
                         root.editingId = ""
@@ -3699,7 +3699,7 @@ Rectangle {
                                     mode: "embed"
                                     width: msg.maxBubble - 2 * bubble.pad
                                     componentUrl: String(part.modelData.flowLoop || "")
-                                    onPinRequested: backend.setMessagePinned(msg.modelData.id, true)
+                                    onPinRequested: chatBackend.setMessagePinned(msg.modelData.id, true)
                                     Component.onCompleted: appHostBackend.loopHostRequest("pageName", "embedloop:" + msg.modelData.id + ":" + part.index, JSON.stringify({ url: componentUrl }))
                                     Connections {
                                         target: appHostBackend
@@ -3902,7 +3902,7 @@ Rectangle {
                     onOpenOriginal: {
                         const f = msg.modelData.forward
                         if (f.thread_id === root.chatId) root.jumpToMessage(f.message_id)
-                        else if (f.thread_id) backend.selectChat(f.thread_id, "")
+                        else if (f.thread_id) chatBackend.selectChat(f.thread_id, "")
                     }
                     }
                 }
@@ -4074,7 +4074,7 @@ Rectangle {
                     font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold
                     color: theme.onFill(bubble, theme.brandLink)
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: backend.undoDeleteMessage(msg.modelData.id) }
+                    TapHandler { onTapped: chatBackend.undoDeleteMessage(msg.modelData.id) }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Undo")
                     }
@@ -4091,7 +4091,7 @@ Rectangle {
                     // (Not before it's sent: the service's copy is what
                     // Remove changes.)
                     removable: msg.mine && !msg.sendPending && !msg.sendFailed
-                    onRemoveRequested: backend.removeUrlPreview(JSON.stringify(msg.modelData))
+                    onRemoveRequested: chatBackend.removeUrlPreview(JSON.stringify(msg.modelData))
                     }
                 }
                 // File cards (FileCard: Teams' card with its location, Share
@@ -4481,8 +4481,8 @@ Rectangle {
                         HoverHandler { id: failHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler {
                             onTapped: failBtn.modelData.key === "retry"
-                                ? backend.retryFailedMessage(msg.modelData.client_message_id)
-                                : backend.deleteFailedMessage(msg.modelData.client_message_id)
+                                ? chatBackend.retryFailedMessage(msg.modelData.client_message_id)
+                                : chatBackend.deleteFailedMessage(msg.modelData.client_message_id)
                         }
                         Loader {
                             active: failHover.hovered
@@ -4558,7 +4558,7 @@ Rectangle {
     }
     readonly property bool smartRepliesShown: smartReplyRow.visible
     Connections {
-        target: backend
+        target: chatBackend
         function onSmartRepliesReady(chatId, json) { if (chatId === root.chatId) root.smartReplies = JSON.parse(json) }
     }
     // The service writes suggestions a moment after a message lands: ask on
@@ -4568,7 +4568,7 @@ Rectangle {
         id: smartReplyRetry
         property int count: 0
         interval: count === 0 ? 2500 : 5000
-        onTriggered: { backend.loadSmartReplies(root.chatId); if (++count < 3 && !(root.smartReplies && root.newestMessage && root.smartReplies.target === root.newestMessage.id)) restart() }
+        onTriggered: { chatBackend.loadSmartReplies(root.chatId); if (++count < 3 && !(root.smartReplies && root.newestMessage && root.smartReplies.target === root.newestMessage.id)) restart() }
     }
     // A suggestion chip (Teams' small Fluent button with the cardButton and
     // smartAction styles): 24 tall, radius 4, a 1 px BrandForeground1 edge,
@@ -4980,9 +4980,9 @@ Rectangle {
             const i = root.listRows.findIndex(m => m.id === seekId)
             if (i >= 0) { list.positionViewAtIndex(i, ListView.Center); seekId = ""; return }
         }
-        if (backend.messagesHasOlder && seekTries < 40) {
+        if (chatBackend.messagesHasOlder && seekTries < 40) {
             seekTries++
-            if (!backend.messagesLoadingOlder) backend.loadOlderMessages()
+            if (!chatBackend.messagesLoadingOlder) chatBackend.loadOlderMessages()
         } else seekId = ""
     }
     onMessagesChanged: {
@@ -5000,7 +5000,7 @@ Rectangle {
     readonly property var peoplePresences: {
         if (isChannel) return ({})
         const out = {}
-        try { const m = JSON.parse(backend.peoplePresenceJson || "{}"); for (const k in m) out[k.toLowerCase()] = m[k] } catch (e) {}
+        try { const m = JSON.parse(chatBackend.peoplePresenceJson || "{}"); for (const k in m) out[k.toLowerCase()] = m[k] } catch (e) {}
         return out
     }
     readonly property var senderPresences: {
@@ -5039,7 +5039,7 @@ Rectangle {
         const asked = Object.assign({}, root.presenceAsked)
         for (const k of ask) asked[k] = true
         root.presenceAsked = asked
-        backend.loadPresences(JSON.stringify(ask.map(k => want[k])))
+        chatBackend.loadPresences(JSON.stringify(ask.map(k => want[k])))
     }
     function marked(id, html) { return id && id === findMark.id ? theme.markTerms(html, findMark.terms) : html }
 
@@ -5080,7 +5080,7 @@ Rectangle {
     // The open channel as the team list has it (its menu's state).
     readonly property var channelInfo: {
         if (!isChannel) return ({})
-        const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+        const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
         for (const t of teams) { const c = (t.channels || []).find(c => c.id === root.chatId); if (c) return c }
         return ({ id: root.chatId, name: root.chatName })
     }
@@ -5092,7 +5092,7 @@ Rectangle {
         channel: root.channelInfo
         teamId: root.teamId; teamName: root.teamName
         newestPost: { const posts = root.messages.filter(m => m.kind === "message" && (!m.root_id || m.root_id === m.id)); return posts.length ? posts[posts.length - 1].id : "" }
-        postsAtBottom: !backend.channelPostsAtTop
+        postsAtBottom: !chatBackend.channelPostsAtTop
         movedItems: root.contextInline < 2 && root.threadsButton ? [{ key: "details", label: qsTr("Open channel details"), icon: "panel-right-expand-20", keys: "Alt+P" }] : []
         onOpenDetails: participants.visible = !participants.visible
         onOpenInNewWindow: root.openChannelWindow(root.chatId)
@@ -5865,7 +5865,7 @@ Rectangle {
     }
     AddPeopleDialog {
         id: addPeople
-        onAccepted: (people, days) => backend.addChatMembers(JSON.stringify(people.map(p => p.mri)), days)
+        onAccepted: (people, days) => chatBackend.addChatMembers(JSON.stringify(people.map(p => p.mri)), days)
     }
     function addPeopleForTest() { return addPeople }
     // Teams' remove-user-dialog: 600 wide, radius 8; the title 20/28
@@ -5921,7 +5921,7 @@ Rectangle {
         function confirm() {
             const m = member
             close()
-            if (m) backend.removeChatMember(m.mri)
+            if (m) chatBackend.removeChatMember(m.mri)
         }
     }
     function memberRemoveDialogForTest() { return memberRemoveDialog }
@@ -6050,7 +6050,7 @@ Rectangle {
         } else if (t !== "action.execute" && t !== "messageback") return
         if (!String(m.sender_mri || "").startsWith("28:")) return
         root.setCardFooter(key, { busy: true, text: "" })
-        backend.cardInvoke(root.cardInvokeTag + key, JSON.stringify(root.cardTarget(m)), JSON.stringify(a), JSON.stringify(inputs || {}), false)
+        chatBackend.cardInvoke(root.cardInvokeTag + key, JSON.stringify(root.cardTarget(m)), JSON.stringify(a), JSON.stringify(inputs || {}), false)
     }
     function maybeRefreshCard(m, index, content) {
         const r = content && content.refresh
@@ -6061,10 +6061,10 @@ Rectangle {
         const ids = r.userIds || []
         if (ids.length && ids.indexOf(backend.userMri) < 0) return
         const done = Object.assign({}, root.cardRefreshed); done[key] = true; root.cardRefreshed = done
-        backend.cardInvoke(root.cardInvokeTag + "refresh:" + key, JSON.stringify(root.cardTarget(m)), JSON.stringify(r.action), "{}", true)
+        chatBackend.cardInvoke(root.cardInvokeTag + "refresh:" + key, JSON.stringify(root.cardTarget(m)), JSON.stringify(r.action), "{}", true)
     }
     Connections {
-        target: backend
+        target: chatBackend
         function onCardInvokeDone(op, result, error) {
             if (!op.startsWith(root.cardInvokeTag)) return
             let key = op.slice(root.cardInvokeTag.length)
@@ -6262,23 +6262,23 @@ Rectangle {
     function sendCompose() {
         // The first link's preview goes with the message (Teams'
         // properties.links), shown or removed.
-        backend.setNextUrlPreview(compose.previewForSend())
-        backend.setNextAppCard(compose.appCardForSend())
-        backend.setNextLoop(compose.loopForSend())
+        chatBackend.setNextUrlPreview(compose.previewForSend())
+        chatBackend.setNextAppCard(compose.appCardForSend())
+        chatBackend.setNextLoop(compose.loopForSend())
         if (root.popout) {
             // A chat window sends to its own chat.
             if (root.hasFiles) {
-                backend.sendChatWindowFiles(root.chatId, root.fileLines(), root.plainText())
+                chatBackend.sendChatWindowFiles(root.chatId, root.fileLines(), root.plainText())
                 root.clearFiles()
                 // (The file message can't carry it: a Loop component in
                 // the box goes after the files, on its own.)
-                if (compose.loopForSend()) backend.sendChatWindowMessage(root.chatId, "", "[]", "")
+                if (compose.loopForSend()) chatBackend.sendChatWindowMessage(root.chatId, "", "[]", "")
             } else if (root.plainText().trim().length > 0 || compose.mediaInUse().length > 0 || compose.loop) {
                 // (A Loop component goes even with no text, as Teams'.)
-                backend.sendChatWindowMessage(root.chatId, root.plainText().trim().length > 0 || compose.mediaInUse().length > 0 ? compose.formattedText() : "", JSON.stringify(compose.mediaInUse()), root.quoting ? JSON.stringify(root.quoting) : "")
+                chatBackend.sendChatWindowMessage(root.chatId, root.plainText().trim().length > 0 || compose.mediaInUse().length > 0 ? compose.formattedText() : "", JSON.stringify(compose.mediaInUse()), root.quoting ? JSON.stringify(root.quoting) : "")
             }
             // (The component goes with this message only.)
-            backend.setNextLoop("")
+            chatBackend.setNextLoop("")
             if (compose.loop) compose.loopSent()
             compose.clear()
             root.quoting = null
@@ -6302,40 +6302,40 @@ Rectangle {
         // Teams' tracked action: a message sent in a threads channel's main
         // view (it ends the threads-layout banner).
         if (root.threadsLayout && !root.pane) backend.recordEngagementAction("ThreadedChannelInteraction")
-        backend.setReplyQuote(root.quoting ? JSON.stringify(root.quoting) : "")
-        backend.setNextImportance(compose.importance)
+        chatBackend.setReplyQuote(root.quoting ? JSON.stringify(root.quoting) : "")
+        chatBackend.setNextImportance(compose.importance)
         // A scheduled message goes to Teams' drafts instead (not with files).
-        backend.setNextSchedule(compose.scheduleAt > 0 && !root.hasFiles ? String(Math.round(compose.scheduleAt)) : "")
+        chatBackend.setNextSchedule(compose.scheduleAt > 0 && !root.hasFiles ? String(Math.round(compose.scheduleAt)) : "")
         compose.scheduleAt = 0
         // A new channel post: Teams' subject, headline and banner colour.
-        backend.setNextPost(compose.post && !root.hasFiles
+        chatBackend.setNextPost(compose.post && !root.hasFiles
             ? compose.postFields() : root.threadsLayout ? JSON.stringify({ threads: true, subject: compose.formatting ? compose.subject : "" }) : "")
         if (compose.videoClip) {
             const c = compose.videoClip
-            backend.sendWithClip(JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height }), input.getFormattedText(0, input.length), JSON.stringify(compose.mediaInUse()))
+            chatBackend.sendWithClip(JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height }), input.getFormattedText(0, input.length), JSON.stringify(compose.mediaInUse()))
             compose.videoClip = null
         } else if (root.hasFiles) {
             // Formatted text (or a mention) goes with the files as Teams
             // HTML, as without files.
             const fhtml = compose.formattedText()
-            if (root.plainText().trim() && /<(b|i|u|s|ul|ol|h[123]|hr|blockquote|pre|code|span|a|table)[ >]|margin-left/.test(fhtml)) backend.sendFilesHtml(root.fileLines(), fhtml)
-            else backend.sendFiles(root.fileLines(), root.plainText())
+            if (root.plainText().trim() && /<(b|i|u|s|ul|ol|h[123]|hr|blockquote|pre|code|span|a|table)[ >]|margin-left/.test(fhtml)) chatBackend.sendFilesHtml(root.fileLines(), fhtml)
+            else chatBackend.sendFiles(root.fileLines(), root.plainText())
             root.clearFiles()
             // (The file message can't carry it: a Loop component in the
             // box goes after the files, on its own.)
-            if (compose.loopForSend()) backend.sendRich("")
+            if (compose.loopForSend()) chatBackend.sendRich("")
         } else if (compose.mediaInUse().length > 0) {
             // Picked emoticons, GIFs and stickers go in Teams' own form.
-            backend.sendRichMedia(input.getFormattedText(0, input.length), JSON.stringify(compose.mediaInUse()))
+            chatBackend.sendRichMedia(input.getFormattedText(0, input.length), JSON.stringify(compose.mediaInUse()))
         } else if (compose.loop || (compose.appCard && compose.appCard.fromApp)) {
             // A Loop component goes as Teams' HTML (the text, then the
             // FluidEmbedCard span), even with no text.
-            backend.sendRich(root.plainText().trim().length > 0 ? compose.formattedText() : "")
+            chatBackend.sendRich(root.plainText().trim().length > 0 ? compose.formattedText() : "")
         } else if (root.plainText().trim().length > 0) {
             // Formatted text goes as Teams HTML; plain text as before.
             // Formatting goes as Teams HTML; plain text as before.
             const html = compose.formattedText()
-            if (/<(b|i|u|s|ul|ol|h[123]|hr|blockquote|pre|code|span|a|table)[ >]|margin-left/.test(html)) backend.sendRich(html)
+            if (/<(b|i|u|s|ul|ol|h[123]|hr|blockquote|pre|code|span|a|table)[ >]|margin-left/.test(html)) chatBackend.sendRich(html)
             else root.send(root.plainText())
         }
         // The component is the message's now: Teams names its file.
@@ -6356,7 +6356,7 @@ Rectangle {
     // the preview (12 semibold) 15 after it, the date (12 semibold) at the
     // right, then ··· (View in chat, Unpin for everyone). Clicking it goes
     // to the message.
-    readonly property var pinnedBanner: backend.pinnedJson ? JSON.parse(backend.pinnedJson) : null
+    readonly property var pinnedBanner: chatBackend.pinnedJson ? JSON.parse(chatBackend.pinnedJson) : null
     function pinnedStamp(iso) {
         const d = new Date(iso), now = new Date()
         if (d.toDateString() === now.toDateString()) return theme.time(d)
@@ -6404,7 +6404,7 @@ Rectangle {
             items: [{ key: "view", label: qsTr("View in chat"), icon: "open-20" }, { key: "unpin", label: qsTr("Unpin for everyone"), icon: "pin-off-20" }]
             onPicked: i => {
                 if (items[i].key === "view") root.jumpToMessage(root.pinnedBanner.id)
-                else backend.setMessagePinned(root.pinnedBanner.id, false)
+                else chatBackend.setMessagePinned(root.pinnedBanner.id, false)
             }
         }
     }
@@ -6523,11 +6523,11 @@ Rectangle {
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         height: root.requestPreview ? previewHeight : parent.height - header.height
         onPreview: root.requestPreview = true
-        onAccept: { root.requestBusy = true; backend.answerChatRequest(root.chatId, requestView.person.mri || "", "accept") }
-        onBlock: { root.requestBusy = true; backend.answerChatRequest(root.chatId, requestView.person.mri || "", "block") }
+        onAccept: { root.requestBusy = true; chatBackend.answerChatRequest(root.chatId, requestView.person.mri || "", "accept") }
+        onBlock: { root.requestBusy = true; chatBackend.answerChatRequest(root.chatId, requestView.person.mri || "", "block") }
     }
     Connections {
-        target: backend
+        target: chatBackend
         // (Recorded whichever chat is open by then.)
         function onChatRequestAnswered(chatId, action, ok) {
             if (chatId === root.chatId) root.requestBusy = false
@@ -6595,7 +6595,7 @@ Rectangle {
         // (Names a sent Loop component without a title.)
         chatTitle: root.chatTopic || root.chatName
         // Teams' "Saved draft": Discard or "Use this version".
-        onConflictResolved: useIt => { if (root.draftChat) { root.saveDraft(root.draftChat); backend.resolveDraftConflict(root.draftChat, useIt) } }
+        onConflictResolved: useIt => { if (root.draftChat) { root.saveDraft(root.draftChat); chatBackend.resolveDraftConflict(root.draftChat, useIt) } }
         // The app card's settings button: Settings ▸ Privacy (Teams).
         onAppCardSettingsRequested: root.openPrivacySettings()
         onAppCardPermissionsRequested: id => root.openAppDetails(id)
@@ -6702,7 +6702,7 @@ Rectangle {
         readonly property var atTeam: {
             const id = mentionChannel
             if (!id) return null
-            return (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).find(t => (t.channels || []).some(c => c.id === id)) || null
+            return (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).find(t => (t.channels || []).some(c => c.id === id)) || null
         }
         channelMention: {
             if (!mentionChannel) return null
@@ -6729,7 +6729,7 @@ Rectangle {
             return general ? { id: general.id, name: t.name, groupId: t.id } : null
         }
         tagMentions: {
-            const all = backend.teamTagsJson ? JSON.parse(backend.teamTagsJson) : {}
+            const all = chatBackend.teamTagsJson ? JSON.parse(chatBackend.teamTagsJson) : {}
             return teamMention ? (all[teamMention.id] || []) : []
         }
         readonly property var roster: root.chatMembers
@@ -6740,7 +6740,7 @@ Rectangle {
         mentionables: root.threadChannel ? [] : roster.filter(m => !m.me).map(m => ({ mri: m.mri, name: m.name, mail: m.mail }))
         urgentAllowed: !root.isGroup || root.chatMembers.length <= 20
         onScheduleMeetingRequested: root.scheduleMeeting()
-        onCancelled: { root.quoting = null; root.clearFiles(); compose.resetPost(); compose.importance = ""; compose.scheduleAt = 0; root.posting = false; if (root.draftChat) backend.setDraft(root.draftChat, "") }
+        onCancelled: { root.quoting = null; root.clearFiles(); compose.resetPost(); compose.importance = ""; compose.scheduleAt = 0; root.posting = false; if (root.draftChat) chatBackend.setDraft(root.draftChat, "") }
         Connections {
             target: compose.editor
             function onTextChanged() { draftSave.restart() }

@@ -51,21 +51,21 @@ Item {
 
     function load() {
         settings = null; owners = []; moderators = []
-        if (channelId) backend.channelAction("channel-settings-load", teamId, channelId, "")
+        if (channelId) chatBackend.channelAction("channel-settings-load", teamId, channelId, "")
     }
     function change(fields) {
         if (!canChange || saving) return
         saving = true
         // Show it at once, as Teams does, and settle on what was written.
         settings = Object.assign({}, settings, fields)
-        backend.channelAction("channel-settings", teamId, channelId, JSON.stringify(fields))
+        chatBackend.channelAction("channel-settings", teamId, channelId, JSON.stringify(fields))
     }
     onChannelIdChanged: load()
     Component.onCompleted: load()
     Connections {
-        target: backend
+        target: chatBackend
         function onChannelActionResultChanged() {
-            const r = JSON.parse(backend.channelActionResult || "{}")
+            const r = JSON.parse(chatBackend.channelActionResult || "{}")
             if (r.channel !== root.channelId) return
             if (r.op === "channel-settings-load" && r.ok) {
                 root.settings = r.data.settings
@@ -299,7 +299,7 @@ Item {
                             TapHandler {
                                 onTapped: {
                                     whoCard.close()
-                                    backend.openChatWith(person.modelData.mri.replace(/^8:orgid:/, ""), person.modelData.name)
+                                    chatBackend.openChatWith(person.modelData.mri.replace(/^8:orgid:/, ""), person.modelData.name)
                                 }
                             }
                             Accessible.role: Accessible.Button

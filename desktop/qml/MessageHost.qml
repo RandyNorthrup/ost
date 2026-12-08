@@ -36,7 +36,7 @@ Item {
     function openBotSettings(bot, thread) { botSettingsRequested(bot, thread) }
     /// The conversation's id (Share to Outlook), and whether it is your
     /// notes-to-self chat.
-    property string chatId: backend.currentChatId
+    property string chatId: chatBackend.currentChatId
     property bool isSelfChat: chatId.indexOf("48:notes") === 0
     /// Share to Outlook's draft body: "SingleMessage" in a Threads-layout
     /// channel (Teams' `kn`: ConvUX), else Teams leaves it out.
@@ -353,7 +353,7 @@ Item {
     /// registry order.
     function sortByUsage(list) {
         let usage = []
-        try { usage = JSON.parse(backend.messageActionUsageJson || "[]") } catch (e) { usage = [] }
+        try { usage = JSON.parse(chatBackend.messageActionUsageJson || "[]") } catch (e) { usage = [] }
         const at = it => { const i = usage.indexOf(root.teamsActionIds[it.key] || it.key); return i < 0 ? Infinity : i }
         return list.map((it, n) => ({ it: it, n: n, u: at(it) }))
             .sort((a, b) => a.u === b.u ? a.n - b.n : a.u < b.u ? -1 : 1)
@@ -362,10 +362,10 @@ Item {
     /// A pick, recorded where Teams records it (its usage of the action).
     function recordAction(key) {
         const id = root.teamsActionIds[key]
-        if (id && !backend.personalAccount) backend.recordMessageAction(id)
+        if (id && !backend.personalAccount) chatBackend.recordMessageAction(id)
     }
     function readersFor(id) {
-        const r = backend.messageReadersJson ? JSON.parse(backend.messageReadersJson) : null
+        const r = chatBackend.messageReadersJson ? JSON.parse(chatBackend.messageReadersJson) : null
         return r && r.message_id === id ? r : null
     }
     // Whether the ··· menu is open for this message (keeps its hover bar up).
@@ -373,7 +373,7 @@ Item {
     // up from then on.)
     function menuOpenFor(id, context) { const mm = messageMenuObj; return forceChannelBarId === id || !!mm && (mm.opened || mm.closing) && !mm.rightClick && !!mm.message && mm.message.id === id && mm.context === context }
     function openMessageMenu(m, anchor, rightClick, px, py, context) {
-        if (m.mine && root.isGroup) backend.loadMessageReaders(m.id)
+        if (m.mine && root.isGroup) chatBackend.loadMessageReaders(m.id)
         messageMenuNow().message = m
         messageMenuNow().rightClick = rightClick
         messageMenuNow().context = context || "chat"
@@ -402,7 +402,7 @@ Item {
             header: rightClick ? reactionStrip : null
             // The readers' list arrives after the menu opens.
             Connections {
-                target: backend
+                target: chatBackend
                 function onMessageReadersJsonChanged() {
                     if (messageMenu.opened && messageMenu.message) messageMenu.items = root.messageMenuItems(messageMenu.message, messageMenu.rightClick, messageMenu.context)
                 }
@@ -413,17 +413,17 @@ Item {
                 if (it.key === "reply") root.replyWithQuote(m)
                 else if (it.key === "edit") root.startEdit(m)
                 else if (it.key === "delete") root.deleteRequested(m.id)
-                else if (it.key === "delete-scheduled") backend.cancelScheduled(m.draft_id)
+                else if (it.key === "delete-scheduled") chatBackend.cancelScheduled(m.draft_id)
                 else if (it.key === "forward") root.forwardOne(m)
                 else if (it.key === "ask-copilot") root.askCopilotRequested(m)
-                else if (it.key === "report") { backend.reportResult = ""; reportDialogNow().message = m; reportDialogNow().open() }
-                else if (it.key === "copy-link") backend.copyMessageLink(JSON.stringify({ id: m.id, sender: m.sender || "", text: m.text || "", root_id: m.root_id || "" }), JSON.stringify({ team_id: root.teamId, team_name: root.teamName, channel_name: root.isChannel ? root.chatName : "", conversation: root.discoverActions ? root.chatId : "" }))
-                else if (it.key === "save" || it.key === "unsave") backend.setMessageSaved(m.id, it.key === "save")
-                else if (it.key === "pin" || it.key === "unpin") backend.setMessagePinned(m.id, it.key === "pin")
-                else if (it.key === "unread") backend.markMessageUnread(m.id, m.client_message_id || "")
-                else if (it.key === "follow" || it.key === "unfollow") backend.setThreadFollowing(m.id, it.key === "follow")
+                else if (it.key === "report") { chatBackend.reportResult = ""; reportDialogNow().message = m; reportDialogNow().open() }
+                else if (it.key === "copy-link") chatBackend.copyMessageLink(JSON.stringify({ id: m.id, sender: m.sender || "", text: m.text || "", root_id: m.root_id || "" }), JSON.stringify({ team_id: root.teamId, team_name: root.teamName, channel_name: root.isChannel ? root.chatName : "", conversation: root.discoverActions ? root.chatId : "" }))
+                else if (it.key === "save" || it.key === "unsave") chatBackend.setMessageSaved(m.id, it.key === "save")
+                else if (it.key === "pin" || it.key === "unpin") chatBackend.setMessagePinned(m.id, it.key === "pin")
+                else if (it.key === "unread") chatBackend.markMessageUnread(m.id, m.client_message_id || "")
+                else if (it.key === "follow" || it.key === "unfollow") chatBackend.setThreadFollowing(m.id, it.key === "follow")
                 else if (it.key === "popout") root.threadWindowRequested(m)
-                else if (it.key === "translate" || it.key === "original") backend.translateMessage(m.id, it.key === "translate")
+                else if (it.key === "translate" || it.key === "original") chatBackend.translateMessage(m.id, it.key === "translate")
                 else if (it.key === "translation") {
                     translationMenuNow().message = m
                     translationMenuNow().items = [m.translated
@@ -510,8 +510,8 @@ Item {
         ForwardDialog {
             id: forwardDialog
             onForwardTo: (targets, note) => {
-                if (several) backend.forwardMessages(JSON.stringify(shownMessages.map(m => m.id)), JSON.stringify(targets), note)
-                else backend.forwardMessage(message.id, JSON.stringify(targets), note)
+                if (several) chatBackend.forwardMessages(JSON.stringify(shownMessages.map(m => m.id)), JSON.stringify(targets), note)
+                else chatBackend.forwardMessage(message.id, JSON.stringify(targets), note)
                 root.forwarded()
             }
         }
@@ -531,9 +531,9 @@ Item {
                 const k = items[i].key, m = message
                 root.recordAction(k)
                 if (k === "immersive-reader") root.openImmersiveReader(m)
-                else if (k === "unread") backend.markMessageUnread(m.id, m.client_message_id || "")
+                else if (k === "unread") chatBackend.markMessageUnread(m.id, m.client_message_id || "")
                 else if (k === "share-outlook") shareToOutlookNow().start(m)
-                else if (k === "translate" || k === "original") backend.translateMessage(m.id, k === "translate")
+                else if (k === "translate" || k === "original") chatBackend.translateMessage(m.id, k === "translate")
             }
         }
     }
@@ -567,7 +567,7 @@ Item {
             id: translationMenu
             property var message: null
             margins: 8
-            onPicked: i => backend.translateMessage(message.id, items[i].key === "translate")
+            onPicked: i => chatBackend.translateMessage(message.id, items[i].key === "translate")
         }
     }
     property var translationMenuObj: null
@@ -579,7 +579,7 @@ Item {
         MenuPopup {
             id: readersMenu
             margins: 8
-            onPicked: i => backend.openChatWith(items[i].key.replace(/^8:orgid:/, ""), items[i].label)
+            onPicked: i => chatBackend.openChatWith(items[i].key.replace(/^8:orgid:/, ""), items[i].label)
         }
     }
     property var readersMenuObj: null
@@ -723,7 +723,7 @@ Item {
                 if (sep > 0) {
                     const name = id.slice(0, sep), doc = id.slice(sep + 1), file = backend.emoticonUrl(id, 20)
                     if (!file) { const box = root.emojiTarget || root.defaultBox; if (box) box.insertText(theme.esc(":" + name + ":")); return }
-                    root.insertPicked({ src: file, kind: "custom", id: id, title: name, url: backend.customEmojiSendUrl(doc) })
+                    root.insertPicked({ src: file, kind: "custom", id: id, title: name, url: chatBackend.customEmojiSendUrl(doc) })
                     return
                 }
                 root.insertPicked({

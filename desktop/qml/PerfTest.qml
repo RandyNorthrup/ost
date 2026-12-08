@@ -162,7 +162,7 @@ Item {
     readonly property var chatBe: refs ? refs.kChatBackend : null
     readonly property var files: refs ? refs.kFilesBackend : null
     readonly property var cal: refs ? refs.kCalendarBackend : null
-    function messages() { try { return JSON.parse(be.messagesJson || "[]") } catch (e) { return [] } }
+    function messages() { try { return JSON.parse(chatBe.messagesJson || "[]") } catch (e) { return [] } }
     function chats() { return refs.kChatList.chats }
     function findChat(n) {
         const cs = chats()
@@ -176,24 +176,24 @@ Item {
         // (Named chats keep their places: a missing one is null, so chat i
         // is always the i-th --perf-chats name.)
         if (want.length > 0) return want.map(findChat)
-        const open = be.currentChatId
+        const open = chatBe.currentChatId
         return chats().filter(c => c.id !== open && !c.id.startsWith("48:")).slice(0, 3)
     }
     function pickChannel() {
         let teams = []
-        try { teams = JSON.parse(be.teamsJson || "[]") } catch (e) {}
+        try { teams = JSON.parse(chatBe.teamsJson || "[]") } catch (e) {}
         const spec = arg("--perf-channel").split("/")
         const team = spec.length === 2 ? teams.find(t => t.name === spec[0]) : teams.find(t => (t.channels || []).length > 0)
         if (!team) return null
         const ch = spec.length === 2 ? (team.channels || []).find(c => c.name === spec[1]) : team.channels[0]
         return ch ? { id: ch.id, name: team.name + "/" + ch.name } : null
     }
-    function shownFor(id) { return () => be.currentChatId === id && (be.messagesJson || "[]").length > 2 }
+    function shownFor(id) { return () => chatBe.currentChatId === id && (chatBe.messagesJson || "[]").length > 2 }
     // Open a chat or channel: cb(ms, ok) once its messages are shown.
     function openTimed(id, name, cb) {
         if (refs.kRail.current !== "chat") refs.kRail.pickNow("chat")
         const start = Date.now()
-        be.selectChat(id, name)
+        chatBe.selectChat(id, name)
         timed(start, shownFor(id), 60000, cb)
     }
     // Leave the open chat, so the next open isn't a no-op.
@@ -235,9 +235,9 @@ Item {
             const c = targets[i]
             if (!c) { log("chat", i, "missing"); i++; one(); return }
             // A chat open already is first left for another one.
-            if (be.currentChatId === c.id) {
+            if (chatBe.currentChatId === c.id) {
                 const other = chats().find(x => targets.indexOf(x) < 0 && !x.id.startsWith("48:"))
-                if (other) { be.selectChat(other.id, other.name); later(3000, one); return }
+                if (other) { chatBe.selectChat(other.id, other.name); later(3000, one); return }
             }
             openTimed(c.id, c.name, (ms, ok) => {
                 log("chat", i, JSON.stringify(c.name), ok ? "open" : "timeout", ms, "since_t0", since())
@@ -336,9 +336,9 @@ Item {
                 if (!list) { log("convscroll nolist"); done(); return }
                 const start = Date.now()
                 const loadAll = () => {
-                    if (!be.messagesHasOlder && !be.messagesLoadingOlder) { later(1500, scroll); return }
+                    if (!chatBe.messagesHasOlder && !chatBe.messagesLoadingOlder) { later(1500, scroll); return }
                     if (Date.now() - start > 120000) { log("convscroll older_timeout"); scroll(); return }
-                    if (!be.messagesLoadingOlder) list.positionViewAtEnd()
+                    if (!chatBe.messagesLoadingOlder) list.positionViewAtEnd()
                     later(100, loadAll)
                 }
                 const scroll = () => {
@@ -396,17 +396,17 @@ Item {
                     const n = messages().length
                     // The 200th message behind the newest loaded, and the
                     // view at the top (OST's first page may hold them all).
-                    if (n > 200 || (!be.messagesHasOlder && !be.messagesLoadingOlder)) {
+                    if (n > 200 || (!chatBe.messagesHasOlder && !chatBe.messagesLoadingOlder)) {
                         afterFrame(presented => {
                             // A chat with 200 or fewer messages: the time to
                             // its oldest one (Teams' side: scrollback_all).
-                            log(n > 200 ? "scrollback_200" : "scrollback_all", presented ? Math.round(Date.now() - start) : "noframe", "at_open", n0, "loaded", n - n0, "has_older", be.messagesHasOlder)
+                            log(n > 200 ? "scrollback_200" : "scrollback_all", presented ? Math.round(Date.now() - start) : "noframe", "at_open", n0, "loaded", n - n0, "has_older", chatBe.messagesHasOlder)
                             done()
                         })
                         return
                     }
                     if (Date.now() - start > 120000) { log("scrollback_200 timeout", "at_open", n0, "loaded", n - n0); done(); return }
-                    if (!be.messagesLoadingOlder) push()
+                    if (!chatBe.messagesLoadingOlder) push()
                     later(30, poll)
                 }
                 later(30, poll)
@@ -426,7 +426,7 @@ Item {
         const sweep = () => {
             pending = pending.filter(nonce => {
                 const m = sentOf(nonce)
-                if (m) be.deleteMessage(m.id)
+                if (m) chatBe.deleteMessage(m.id)
                 return !m
             })
         }
@@ -447,7 +447,7 @@ Item {
                 const text = "OST perf " + nonce
                 pending.push(nonce)
                 const start = Date.now()
-                be.sendMessage(text)
+                chatBe.sendMessage(text)
                 timed(start, () => !!sentOf(nonce), 30000, (ms, ok) => {
                     log("send_delivered", ok ? ms : "timeout", "run", i)
                     later(2000, () => {
@@ -474,8 +474,8 @@ Item {
             // not a poll), to the frame that shows it, as Teams' side is
             // timed (teams_cdp.mjs receive).
             const check = () => {
-                if (be.currentChatId !== c.id) return
-                if ((be.messagesJson || "").indexOf("OST perf ping ") < 0) return
+                if (chatBe.currentChatId !== c.id) return
+                if ((chatBe.messagesJson || "").indexOf("OST perf ping ") < 0) return
                 const inModel = Date.now()
                 for (const m of messages()) {
                     const g = /OST perf ping (\d{13})/.exec(m.text || "")
@@ -505,7 +505,7 @@ Item {
     Connections {
         id: receiveWatch
         property var check: null
-        target: receiveWatch.check ? perf.be : null
+        target: receiveWatch.check ? perf.chatBe : null
         function onMessagesJsonChanged() { if (receiveWatch.check) receiveWatch.check() }
     }
 
@@ -518,7 +518,7 @@ Item {
         if (refs.kRail.split) {
             const start = Date.now()
             refs.kRail.pickNow("teams")
-            timed(start, () => win.collabPane === "teams" && (be.teamsJson || "[]").length > 2, 30000, (ms, ok) => {
+            timed(start, () => win.collabPane === "teams" && (chatBe.teamsJson || "[]").length > 2, 30000, (ms, ok) => {
                 log("switch_teams", ok ? ms : "timeout", "split")
                 refs.kRail.pickNow("chat")
                 done()
@@ -528,7 +528,7 @@ Item {
         const name = arg("--perf-switch-team", (arg("--perf-channel") || "/").split("/")[0])
         const runs = Number(arg("--perf-switch-runs", "5"))
         let teams = []
-        try { teams = JSON.parse(be.teamsJson || "[]") } catch (e) {}
+        try { teams = JSON.parse(chatBe.teamsJson || "[]") } catch (e) {}
         const team = teams.find(t => t.name === name) || teams.find(t => (t.channels || []).length > 0)
         const header = team ? refs.kChatList.rowsForTest["team:" + team.id] : null
         const rows = header ? header.parent : null
@@ -563,7 +563,7 @@ Item {
                 if (!root) { log("open_thread noreplies"); done(); return }
                 const has = () => {
                     let all = {}
-                    try { all = JSON.parse(be.threadWindowsJson || "{}") } catch (e) {}
+                    try { all = JSON.parse(chatBe.threadWindowsJson || "{}") } catch (e) {}
                     const k = Object.keys(all).find(k => k.endsWith("messageid=" + root))
                     return k && all[k].length > 1
                 }
@@ -661,7 +661,7 @@ Item {
             while (k <= n && chats().some(c => c.name === "OST perf chat " + k)) k++
             if (k > n) { log("seedchats_done", "made", made); done(); return }
             const topic = "OST perf chat " + k
-            be.createGroupChat(oids, topic, topic + ": one of the chats the RAM after 20 chats benchmark opens")
+            chatBe.createGroupChat(oids, topic, topic + ": one of the chats the RAM after 20 chats benchmark opens")
             k++
             waitFor(() => chats().some(c => c.name === topic), 60000, ok => {
                 if (ok) made++
@@ -808,7 +808,7 @@ Item {
     }
 
     function step_chats20(done) {
-        const open = be.currentChatId
+        const open = chatBe.currentChatId
         // --perf-chats20=<id>|<id>|…: the chats Teams' side opens too
         // (targets.json chats20); else the first 20 in the list.
         const ids = arg("--perf-chats20").split("|").filter(s => s.length > 0)
@@ -903,9 +903,9 @@ Item {
                 const start = Date.now()
                 const top = () => { list.contentY = list.originY; later(1500, stop) }
                 const loadAll = () => {
-                    if (!be.messagesHasOlder && !be.messagesLoadingOlder) { later(1500, top); return }
+                    if (!chatBe.messagesHasOlder && !chatBe.messagesLoadingOlder) { later(1500, top); return }
                     if (Date.now() - start > 120000) { log("gifs older_timeout"); top(); return }
-                    if (!be.messagesLoadingOlder) list.positionViewAtEnd()
+                    if (!chatBe.messagesLoadingOlder) list.positionViewAtEnd()
                     later(100, loadAll)
                 }
                 loadAll()
@@ -939,8 +939,8 @@ Item {
                 perf.log("chatlist", presented ? perf.since() : "noframe", "chats", perf.refs.kChatList.chats.length)
                 // (Which of the views made on first use exist by now: none.)
                 if (w.lazyViewsMade) perf.log("lazy_made", JSON.stringify(w.lazyViewsMade()))
-                const open = perf.refs.kBackend.currentChatId
-                perf.timed(perf.t0, () => !open || perf.refs.kBackend.currentChatId !== open || (perf.refs.kBackend.messagesJson || "[]").length > 2, 60000, (ms, ok) => {
+                const open = perf.refs.kChatBackend.currentChatId
+                perf.timed(perf.t0, () => !open || perf.refs.kChatBackend.currentChatId !== open || (perf.refs.kChatBackend.messagesJson || "[]").length > 2, 60000, (ms, ok) => {
                     perf.log("interactive", ok ? perf.since() : "timeout", "open_at_start", open ? 1 : 0)
                     // (The steps pick their chats from the service's list, not
                     // the one kept from the last run: once signed in.)

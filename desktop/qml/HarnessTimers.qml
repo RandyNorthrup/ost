@@ -66,7 +66,7 @@ QtObject {
     property int rcDone: 0
     property string rcLastState: ""
     function rcRun(cmd, arg) {
-        if (cmd === "call") { rail.current = "chat"; window.callAfterOpen = true; backend.openChatWith(arg, "") }
+        if (cmd === "call") { rail.current = "chat"; window.callAfterOpen = true; chatBackend.openChatWith(arg, "") }
         else if (cmd === "accept") callBackend.acceptCall(false)
         else if (cmd === "acceptwaiting") window.acceptWaitingCall(arg === "video")
         else if (cmd === "declinewaiting") callBackend.declineWaitingCall()
@@ -335,9 +335,9 @@ QtObject {
         property int step: 0
         onTriggered: {
             const c = chatList.chats.find(x => x.name === who && !!x.peerMri)
-            if (step === 0) { if (!c) { console.warn("CALLS quick no chat", who); Qt.quit(); return } backend.selectChat(c.id, c.name) }
+            if (step === 0) { if (!c) { console.warn("CALLS quick no chat", who); Qt.quit(); return } chatBackend.selectChat(c.id, c.name) }
             else if (step === 1) {
-                console.warn("CALLS quick open", backend.currentChatId === c.id)
+                console.warn("CALLS quick open", chatBackend.currentChatId === c.id)
                 // A draft in the chat's compose box stays put.
                 conversation.composeForTest().clear(); conversation.composeForTest().insertText("OST TASK-0355 draft kept")
                 rail.current = "calls"
@@ -347,11 +347,11 @@ QtObject {
                 needCalls().detailsForTest(i)
                 needCalls().setQuickForTest("OST TASK-0355 quick message check " + new Date().toISOString())
                 needCalls().sendQuickForTest()
-                console.warn("CALLS quick sent from row", i, "now on", rail.current, backend.currentChatId === c.id)
+                console.warn("CALLS quick sent from row", i, "now on", rail.current, chatBackend.currentChatId === c.id)
             }
             else if (step === 4) {
                 console.warn("CALLS quick pending left", JSON.stringify(window.pendingQuickMessage), "rail", rail.current, "draft", JSON.stringify(conversation.composeForTest().plainText()))
-                conversation.composeForTest().clear(); backend.setDraft(c.id, "")
+                conversation.composeForTest().clear(); chatBackend.setDraft(c.id, "")
                 Qt.quit()
             }
             step++
@@ -394,7 +394,7 @@ QtObject {
                 4: () => { grab("share-suggest"); console.warn("SHARE picked", needAppShare().pickFirstForTest(), JSON.stringify(needAppShare().picked)) },
                 5: () => grab("share-picked"),
                 6: () => { if (Qt.application.arguments.indexOf("--share-app-send") >= 0 && needAppShare().picked.length === 1 && needAppShare().picked[0].id === "19:ef213c7c46cf4036b11608300e96fee4@thread.v2") needAppShare().shareForTest(); else console.warn("SHARE not sent") },
-                9: () => { console.warn("SHARE state", backend.shareState, backend.sharedConversation()); grab("share-done") },
+                9: () => { console.warn("SHARE state", chatBackend.shareState, chatBackend.sharedConversation()); grab("share-done") },
                 10: () => Qt.quit()
             } : {
                 0: () => d.show(harness.appDetailsTest),
@@ -408,7 +408,7 @@ QtObject {
                 17: () => { d.view = "reviews" }, 18: () => { if (d.revs && d.revs.reviews.length) d.showReport(d.revs.reviews[0]) }, 19: () => grab("report"),
                 20: () => { d.view = "main" }, 21: () => { if (d.similar.length) d.openSimilar(d.similar[1] ? d.similar[1].id : d.similar[0].id) },
                 24: () => { log("similar"); grab("similar") }, 25: () => d.back(), 26: () => { log("back"); d.close() },
-                27: () => { if (Qt.application.arguments.indexOf("--open-chat") >= 0) { rail.current = "chat"; backend.selectChat("19:ef213c7c46cf4036b11608300e96fee4@thread.v2", "OST group test") } },
+                27: () => { if (Qt.application.arguments.indexOf("--open-chat") >= 0) { rail.current = "chat"; chatBackend.selectChat("19:ef213c7c46cf4036b11608300e96fee4@thread.v2", "OST group test") } },
                 31: () => grab("chat"),
                 32: () => Qt.quit()
             }
@@ -428,11 +428,11 @@ QtObject {
             const grab = n => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-md-" + n + ".png")))
             const c = chatList.chats.find(x => (x.name || "").indexOf("OST calendar test") === 0)
             const plan = {
-                0: () => { rail.current = "chat"; if (c) backend.selectChat(c.id, c.name) },
-                3: () => { console.warn("MD meeting", backend.chatMeetingJson.slice(0, 300), "shown", conversation.meetingDetailsShown, conversation.meetingDetailsInline); grab("header") },
-                4: () => { const m = JSON.parse(backend.chatMeetingJson || "{}"); console.warn("MD start", m.start); conversation.openMeetingDetails("", m.ical_uid, m.start || "") },
+                0: () => { rail.current = "chat"; if (c) chatBackend.selectChat(c.id, c.name) },
+                3: () => { console.warn("MD meeting", chatBackend.chatMeetingJson.slice(0, 300), "shown", conversation.meetingDetailsShown, conversation.meetingDetailsInline); grab("header") },
+                4: () => { const m = JSON.parse(chatBackend.chatMeetingJson || "{}"); console.warn("MD start", m.start); conversation.openMeetingDetails("", m.ical_uid, m.start || "") },
                 8: () => { console.warn("MD calendar", rail.current, JSON.stringify(needCalendar().pendingMeeting)); grab("calendar") },
-                9: () => { rail.current = "chat"; const g = chatList.chats.find(x => x.name === "OST group test"); if (g) backend.selectChat(g.id, g.name) },
+                9: () => { rail.current = "chat"; const g = chatList.chats.find(x => x.name === "OST group test"); if (g) chatBackend.selectChat(g.id, g.name) },
                 11: () => conversation.openChatMenuForTest(), 12: () => grab("chatmenu"),
                 13: () => { conversation.closeChatMenuForTest(); Qt.quit() }
             }
@@ -448,7 +448,7 @@ QtObject {
     // tooltip, the Communities rows, and the first community's page.
     Timer {
         readonly property string dir: (Qt.application.arguments.find(a => a.startsWith("--chatlist-parity-test=")) || "").slice(23)
-        running: dir.length > 0 && backend.signedIn && chatList.chats.length > 1 && backend.foldersJson.length > 2
+        running: dir.length > 0 && backend.signedIn && chatList.chats.length > 1 && chatBackend.foldersJson.length > 2
         interval: 2500
         property int step: 0
         property Item tipAt: null
@@ -497,26 +497,26 @@ QtObject {
                     chatList.enterToOpen = false; chatList.resetPages()
                 },
                 // GitHub #283: chats opened from below the page (as global
-                // search opens them: backend.selectChat) stay under it, in
+                // search opens them: chatBackend.selectChat) stay under it, in
                 // the order opened, after a chat on the page is opened.
                 () => {
                     const n = chatList.firstPage("RecentChats")
                     const below = chatList.others.slice(n).filter(c => chatList.isMeeting(c)).concat(chatList.others.slice(n)).filter((c, i, a) => a.indexOf(c) === i)
                     openedBelow = below.slice(0, 2).reverse().map(c => ({ id: c.id, name: c.name }))
-                    if (openedBelow[0]) backend.selectChat(openedBelow[0].id, openedBelow[0].name)
+                    if (openedBelow[0]) chatBackend.selectChat(openedBelow[0].id, openedBelow[0].name)
                 },
-                () => { if (openedBelow[1]) backend.selectChat(openedBelow[1].id, openedBelow[1].name) },
+                () => { if (openedBelow[1]) chatBackend.selectChat(openedBelow[1].id, openedBelow[1].name) },
                 () => {
                     // Its senders' presence on their pictures (Teams shows it
                     // in group and meeting chats too).
                     const seen = {}
-                    log("sender-presence", { chat: backend.currentChatName, senders: conversation.messages.filter(m => !m.mine && String(m.sender_mri || "").startsWith("8:orgid:") && !seen[m.sender_mri] && (seen[m.sender_mri] = true)).map(m => [m.sender, conversation.senderPresence(m)]) })
-                    const c = chatList.others[0]; if (c) backend.selectChat(c.id, c.name)
+                    log("sender-presence", { chat: chatBackend.currentChatName, senders: conversation.messages.filter(m => !m.mine && String(m.sender_mri || "").startsWith("8:orgid:") && !seen[m.sender_mri] && (seen[m.sender_mri] = true)).map(m => [m.sender, conversation.senderPresence(m)]) })
+                    const c = chatList.others[0]; if (c) chatBackend.selectChat(c.id, c.name)
                 },
                 () => {
                     const s = sec("RecentChats"), n = chatList.firstPage("RecentChats")
                     const names = s ? s.rows.filter(r => r.type === "chat").map(r => r.chat.name) : []
-                    log("opened-below", { opened: openedBelow.map(c => c.name), current: backend.currentChatName, page: n, afterPage: names.slice(n), held: chatList.openedBelow.length })
+                    log("opened-below", { opened: openedBelow.map(c => c.name), current: chatBackend.currentChatName, page: n, afterPage: names.slice(n), held: chatList.openedBelow.length })
                     const last = s && s.rows.length ? s.rows[s.rows.length - 1] : null
                     if (last && last.type === "seeMore" && names.length) chatList.revealForTest(chatList.rowsForTest[chatList.others.find(c => c.name === names[names.length - 1]).id])
                 },
@@ -550,7 +550,7 @@ QtObject {
                 },
                 // Teams' MarkAsRead for the picked community (it's read
                 // already here; a failure logs "community read:").
-                () => { if (chatList.communities[0]) backend.communityMarkRead(chatList.communities[0].id) },
+                () => { if (chatList.communities[0]) chatBackend.communityMarkRead(chatList.communities[0].id) },
                 () => {}, () => {}, () => {}, () => {}, () => {},
                 () => { log("community", { open: chatList.communityOpen, url: communityPage.url, visible: communityPage.visible, host: communityPage.item ? JSON.parse(communityPage.item.hostStateForTest()) : null }); grab("community") },
                 () => Qt.quit()
@@ -564,7 +564,7 @@ QtObject {
     // ost-test1's own sections only: OST group test into a new section
     // "OST test section", rename it, remove it; Hide and Unhide OST group test.
     Timer {
-        running: Qt.application.arguments.indexOf("--chatlist-test") >= 0 && backend.signedIn && chatList.chats.length > 1 && backend.foldersJson.length > 2
+        running: Qt.application.arguments.indexOf("--chatlist-test") >= 0 && backend.signedIn && chatList.chats.length > 1 && chatBackend.foldersJson.length > 2
         interval: 2500
         property int step: 0
         repeat: true
@@ -572,11 +572,11 @@ QtObject {
             const grab = n => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-cl-" + n + ".png")))
             const g = "19:ef213c7c46cf4036b11608300e96fee4@thread.v2"
             const log = n => console.warn("CHATLIST", step, n, JSON.stringify(chatList.sections.map(s => s.folder.title + ":" + s.rows.length)), "pills", JSON.stringify(chatList.pillRows.first.map(p => p.key)), "/", JSON.stringify(chatList.pillRows.second.map(p => p.key)))
-            const folders = () => JSON.parse(backend.foldersJson).folders
+            const folders = () => JSON.parse(chatBackend.foldersJson).folders
             const test = () => folders().find(f => (f.kind === "UserCreated" || f.kind === "UserDefined") && (f.title === "OST test section" || f.title === "OST renamed section"))
             const plan = {
                 // Clean up test sections a failed run left (ost-test1's own).
-                0: () => { rail.current = "chat"; for (const f of folders()) if ((f.kind === "UserCreated" || f.kind === "UserDefined") && /^(OST (test|renamed) section|UserCreated)$/.test(f.title)) backend.folderAction("delete", JSON.stringify({ id: f.id })) },
+                0: () => { rail.current = "chat"; for (const f of folders()) if ((f.kind === "UserCreated" || f.kind === "UserDefined") && /^(OST (test|renamed) section|UserCreated)$/.test(f.title)) chatBackend.folderAction("delete", JSON.stringify({ id: f.id })) },
                 1: () => { log("start"); grab("list") },
                 2: () => { chatList.setChip("unread"); log("unread") }, 3: () => grab("unread"),
                 4: () => { chatList.setChip("unread"); chatList.setChip("channels"); log("channels") }, 5: () => grab("channels"),
@@ -584,15 +584,15 @@ QtObject {
                 8: () => { chatList.setChip("meetings"); log("meetings") }, 9: () => grab("meetings"),
                 10: () => { chatList.clearFilters(); chatList.moreFiltersOpen = false },
                 11: () => chatList.openRowMenuForTest(g), 12: () => grab("menu"), 13: () => chatList.closeRowMenuForTest(),
-                14: () => { if (!test()) backend.folderAction("create", JSON.stringify({ name: "OST test section", item: g, from: "" })) },
+                14: () => { if (!test()) chatBackend.folderAction("create", JSON.stringify({ name: "OST test section", item: g, from: "" })) },
                 18: () => { log("created"); console.warn("CHATLIST section", JSON.stringify(test())); grab("section") },
-                19: () => { const t = test(); if (t) backend.folderAction("rename", JSON.stringify({ id: t.id, name: "OST renamed section" })) },
+                19: () => { const t = test(); if (t) chatBackend.folderAction("rename", JSON.stringify({ id: t.id, name: "OST renamed section" })) },
                 22: () => { log("renamed"); console.warn("CHATLIST renamed", JSON.stringify(test())); grab("renamed") },
-                23: () => { const t = test(); if (t) backend.folderAction("collapse", JSON.stringify({ id: t.id })) },
-                25: () => { console.warn("CHATLIST collapsed", JSON.stringify(test())); const t = test(); if (t) backend.folderAction("delete", JSON.stringify({ id: t.id })) },
+                23: () => { const t = test(); if (t) chatBackend.folderAction("collapse", JSON.stringify({ id: t.id })) },
+                25: () => { console.warn("CHATLIST collapsed", JSON.stringify(test())); const t = test(); if (t) chatBackend.folderAction("delete", JSON.stringify({ id: t.id })) },
                 28: () => { log("removed"); console.warn("CHATLIST gone", !test()) },
-                29: () => backend.setChatHidden(g, true), 32: () => { log("hidden"); grab("hidden"); console.warn("CHATLIST hidden", JSON.stringify(chatList.chats.find(c => c.id === g))) },
-                33: () => backend.setChatHidden(g, false), 36: () => { log("unhidden"); console.warn("CHATLIST unhidden", JSON.stringify(chatList.chats.find(c => c.id === g))) },
+                29: () => chatBackend.setChatHidden(g, true), 32: () => { log("hidden"); grab("hidden"); console.warn("CHATLIST hidden", JSON.stringify(chatList.chats.find(c => c.id === g))) },
+                33: () => chatBackend.setChatHidden(g, false), 36: () => { log("unhidden"); console.warn("CHATLIST unhidden", JSON.stringify(chatList.chats.find(c => c.id === g))) },
                 37: () => Qt.quit()
             }
             if (plan[step]) plan[step]()
@@ -627,13 +627,13 @@ QtObject {
             if (step === 0) {
                 chat = chatList.chats.find(x => x.name === want) || null
                 if (!chat) { console.warn("PRESEND no chat", want); Qt.quit(); return }
-                backend.selectChat(chat.id, chat.name)
+                chatBackend.selectChat(chat.id, chat.name)
                 step = 1; return
             }
             const i = Math.floor((step - 1) / 2)
             if (i >= cases.length) {
                 c.dryRun = false; c.clear(); c.scheduleAt = 0; c.videoClip = null; c.sendTo = ""
-                backend.setDraft(chat.id, ""); Qt.quit(); return
+                chatBackend.setDraft(chat.id, ""); Qt.quit(); return
             }
             if ((step - 1) % 2 === 0) {
                 c.dryRun = true; c.clear(); c.scheduleAt = 0; c.videoClip = null; c.sendTo = ""; c.bannerText = ""
@@ -671,7 +671,7 @@ QtObject {
             if (step === 0) {
                 chat = chatList.chats.find(x => want ? x.id === want : x.name === "OST group test") || null
                 if (!chat) { log("no chat", want || "OST group test"); Qt.quit(); return }
-                backend.selectChat(chat.id, chat.name)
+                chatBackend.selectChat(chat.id, chat.name)
             } else if (!restart) {
                 if (step === 2) {
                     c.clearForTest(); c.formatting = true
@@ -701,13 +701,13 @@ QtObject {
                     log("typed", typed); cap("typed")
                 } else if (step === 4) {
                     const other = chatList.chats.find(x => x.id !== chat.id)
-                    backend.selectChat(other.id, other.name)
+                    chatBackend.selectChat(other.id, other.name)
                 } else if (step === 5) {
-                    const d = (backend.draftsJson ? JSON.parse(backend.draftsJson) : []).find(x => x.id === chat.id)
+                    const d = (chatBackend.draftsJson ? JSON.parse(chatBackend.draftsJson) : []).find(x => x.id === chat.id)
                     log("listed", d ? d.text : null)
                     log("other chat's box empty", conversation.composeText() === "")
                     cap("other")
-                } else if (step === 6) backend.selectChat(chat.id, chat.name)
+                } else if (step === 6) chatBackend.selectChat(chat.id, chat.name)
                 else if (step === 7) {
                     const back = same(c.exportForTest())
                     log("same after switching", back === typed)
@@ -717,7 +717,7 @@ QtObject {
                 } else if (step === 8) { conversation.saveDraft(chat.id); Qt.quit() }
             } else {
                 if (step === 3) {
-                    const kept = JSON.parse(backend.draftJson(chat.id) || "{}")
+                    const kept = JSON.parse(chatBackend.draftJson(chat.id) || "{}")
                     const back = same(c.exportForTest())
                     log("kept", kept.html ? same(kept.html) : null)
                     log("same after restart", !!kept.html && back === same(kept.html))
@@ -726,8 +726,8 @@ QtObject {
                     log("regions", c.richRegions)
                     cap("restart")
                 } else if (step === 4) {
-                    c.clear(); backend.setDraft(chat.id, "")
-                    log("cleared", !(backend.draftsJson ? JSON.parse(backend.draftsJson) : []).some(x => x.id === chat.id))
+                    c.clear(); chatBackend.setDraft(chat.id, "")
+                    log("cleared", !(chatBackend.draftsJson ? JSON.parse(chatBackend.draftsJson) : []).some(x => x.id === chat.id))
                     Qt.quit()
                 }
             }
@@ -752,7 +752,7 @@ QtObject {
             else if (op === "click") { pointerTyper.hover(xy[0], xy[1], 0); pointerTyper.hover(xy[0], xy[1], 1); pointerTyper.hover(xy[0], xy[1], 2) }
             else if (op === "wait") until = Date.now() + Number(arg)
             else if (op === "shot") window.contentItem.grabToImage(r => r.saveToFile(dir + arg + ".png"))
-            else if (op === "open") backend.selectChat(arg, (chatList.chats.find(ch => ch.id === arg) || { name: "" }).name)
+            else if (op === "open") chatBackend.selectChat(arg, (chatList.chats.find(ch => ch.id === arg) || { name: "" }).name)
             console.warn("POINTER", c)
             step++
         }
@@ -768,23 +768,23 @@ QtObject {
         onTriggered: {
             const a = chatList.chats[0], b = chatList.chats[1]
             const conv = conversation
-            if (step === 0) { backend.selectChat(a.id, a.name) }
+            if (step === 0) { chatBackend.selectChat(a.id, a.name) }
             else if (step === 1) { conv.setComposeText("OST draft test") }
-            else if (step === 2) { backend.selectChat(b.id, b.name) }
+            else if (step === 2) { chatBackend.selectChat(b.id, b.name) }
             else if (step === 3) {
-                const d = backend.draftsJson ? JSON.parse(backend.draftsJson) : []
+                const d = chatBackend.draftsJson ? JSON.parse(chatBackend.draftsJson) : []
                 console.warn("DRAFT listed", d.some(x => x.id === a.id && x.text === "OST draft test"), "compose now", JSON.stringify(conv.composeText()))
                 chatList.openDrafts()
             }
             else if (step === 4) {
                 window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-drafts.png")))
-                backend.selectChat(a.id, a.name); chatList.draftsOpen = false; chatList.mentionsOpen = false
+                chatBackend.selectChat(a.id, a.name); chatList.draftsOpen = false; chatList.mentionsOpen = false
             }
             else if (step === 5) {
                 console.warn("DRAFT restored", JSON.stringify(conv.composeText()))
-                conv.setComposeText(""); backend.setDraft(a.id, "")
+                conv.setComposeText(""); chatBackend.setDraft(a.id, "")
             }
-            else { console.warn("DRAFT cleared", backend.draftsJson); Qt.quit() }
+            else { console.warn("DRAFT cleared", chatBackend.draftsJson); Qt.quit() }
             step++
         }
     },
@@ -801,12 +801,12 @@ QtObject {
             if (step === -1) {
                 const want = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
                 const c = chatList.chats.find(c => c.id === want) || chatList.chats[0]
-                backend.selectChat(c.id, c.name)
+                chatBackend.selectChat(c.id, c.name)
             } else if (step === 0) {
                 conversation.attachForTest([path]); conversation.setComposeText("OST test 24: file sent from OST")
                 conversation.sendForTest()
             } else if (step === 4) {
-                const msgs = JSON.parse(backend.messagesJson)
+                const msgs = JSON.parse(chatBackend.messagesJson)
                 const withFile = msgs.filter(m => (m.files || []).length > 0)
                 const last = withFile[withFile.length - 1]
                 console.warn("FILES sent", last ? last.text : "none", last ? JSON.stringify(last.files.map(f => f.name)) : "", "status", backend.statusText)
@@ -914,8 +914,8 @@ QtObject {
             // With --discover-feedback: Is this useful? Yes on the first post.
             else if (st === 31 && Qt.application.arguments.indexOf("--discover-feedback") < 0) Qt.quit()
             else if (st === 31) needDiscover().sendFeedback(needDiscover().itemsForTest()[0], true)
-            else if (st === 33) { shot("feedback"); const i0 = needDiscover().itemsForTest()[0]; backend.toggleReaction(i0.post_id, "like", true) }
-            else if (st === 37) { const i0 = needDiscover().itemsForTest()[0]; const p = (needDiscover().threads[i0.channel_id + ";messageid=" + i0.post_id] || []).find(m => m.id === i0.post_id); console.warn("DISCOVER reacted", JSON.stringify(p ? p.reactions : null)); shot("reacted"); backend.toggleReaction(i0.post_id, "like", false) }
+            else if (st === 33) { shot("feedback"); const i0 = needDiscover().itemsForTest()[0]; chatBackend.toggleReaction(i0.post_id, "like", true) }
+            else if (st === 37) { const i0 = needDiscover().itemsForTest()[0]; const p = (needDiscover().threads[i0.channel_id + ";messageid=" + i0.post_id] || []).find(m => m.id === i0.post_id); console.warn("DISCOVER reacted", JSON.stringify(p ? p.reactions : null)); shot("reacted"); chatBackend.toggleReaction(i0.post_id, "like", false) }
             else if (st === 41) { const i0 = needDiscover().itemsForTest()[0]; const p = (needDiscover().threads[i0.channel_id + ";messageid=" + i0.post_id] || []).find(m => m.id === i0.post_id); console.warn("DISCOVER unreacted", JSON.stringify(p ? p.reactions : null)); Qt.quit() }
         }
     },
@@ -959,7 +959,7 @@ QtObject {
                 shot("replied")
                 replyId = mine.length ? mine[mine.length - 1].id : ""
             }
-            else if (st === 17 && replyId) backend.deleteMessage(replyId)
+            else if (st === 17 && replyId) chatBackend.deleteMessage(replyId)
             else if (st === 21) {
                 const left = replies().filter(m => m.id === replyId)
                 console.warn("DISCOVER reply deleted", JSON.stringify(left.map(m => [m.id, !!m.deleted])))
@@ -1181,7 +1181,7 @@ QtObject {
             else if (step === 25) { const r = needSearch().rowsForTest().find(r => r.t === "message" && String(r.h.thread).endsWith("@thread.tacv2")); console.warn("SEARCH channel hit", !!r); if (r) needSearch().preview = r.h }
             else if (step === 28) cap("sp-preview-channel")
             else if (step === 29) { const r = needSearch().rowsForTest().find(r => r.t === "message"); if (r) needSearch().openHit(r.h) }
-            else if (step === 31) { cap("sp-open"); console.warn("SEARCH open", backend.currentChatName, JSON.stringify(conversation.findMark)) }
+            else if (step === 31) { cap("sp-open"); console.warn("SEARCH open", chatBackend.currentChatName, JSON.stringify(conversation.findMark)) }
             else if (step === 32) Qt.quit()
             step++
         }
@@ -1327,8 +1327,8 @@ QtObject {
                                                                           first: findPane.hits.length ? findPane.hits[0] : null, mark: conversation.findMark }))
             if (step === 0) {
                 const want = arg("open-chat")
-                if (want.indexOf("@thread.tacv2") > 0) backend.selectChat(want, "General")
-                else { const c = chatList.chats.find(c => c.id === want) || chatList.chats[1]; backend.selectChat(c.id, c.name) }
+                if (want.indexOf("@thread.tacv2") > 0) chatBackend.selectChat(want, "General")
+                else { const c = chatList.chats.find(c => c.id === want) || chatList.chats[1]; chatBackend.selectChat(c.id, c.name) }
             }
             else if (step === 1) { conversation.openFind() }
             else if (step === 2) { log("idle"); cap("find-idle") }
@@ -1378,7 +1378,7 @@ QtObject {
         onTriggered: {
             const want = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
-            if (step === 0) { const c = chatList.chats.find(c => c.id === want) || chatList.chats[1]; backend.selectChat(c.id, c.name) }
+            if (step === 0) { const c = chatList.chats.find(c => c.id === want) || chatList.chats[1]; chatBackend.selectChat(c.id, c.name) }
             else if (step === 1) { conversation.tab = "Shared" }
             else if (step === 2) { cap("shared") }
             else if (step === 3) { conversation.tab = "Recap" }
@@ -1400,13 +1400,13 @@ QtObject {
         repeat: true
         onTriggered: {
             const want = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
-            if (step === 0) { const c = chatList.chats.find(c => c.id === want) || chatList.chats[1]; backend.selectChat(c.id, c.name) }
+            if (step === 0) { const c = chatList.chats.find(c => c.id === want) || chatList.chats[1]; chatBackend.selectChat(c.id, c.name) }
             else if (step === 1) {
                 conversation.setComposeText("OST test 26: bold and plain")
                 conversation.formatForTest(13, 17, "b")
                 conversation.sendForTest()
             } else if (step === 3) {
-                const msgs = JSON.parse(backend.messagesJson)
+                const msgs = JSON.parse(chatBackend.messagesJson)
                 const m = msgs.filter(m => m.mine).pop()
                 console.warn("FORMAT", m ? m.text : "none", "html", m ? m.html : "")
                 Qt.quit()
@@ -1429,7 +1429,7 @@ QtObject {
             const send = Qt.application.arguments.indexOf("--table-send") >= 0
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const log = (tag, x) => console.warn("TABLE", tag, JSON.stringify(x))
-            if (step === 0) { const ch = chatList.chats.find(c => c.id === want); if (!ch) { log("no chat", want); Qt.quit(); return } backend.selectChat(ch.id, ch.name) }
+            if (step === 0) { const ch = chatList.chats.find(c => c.id === want); if (!ch) { log("no chat", want); Qt.quit(); return } chatBackend.selectChat(ch.id, ch.name) }
             const c = conversation.composeForTest()
             if (step === 2) { c.formatting = true; c.clearForTest() }
             else if (step === 3) c.formatBarForTest().openOverflowForTest()
@@ -1446,7 +1446,7 @@ QtObject {
             else if (step === 14) log("export", c.exportForTest())
             else if (step === 15 && !send) { c.clearForTest(); Qt.quit() }
             else if (step === 15) conversation.sendForTest()
-            else if (step === 18) { const m = JSON.parse(backend.messagesJson || "[]").filter(m => m.mine).pop(); log("sent", m ? { text: m.text, html: m.html } : null); cap("sent") }
+            else if (step === 18) { const m = JSON.parse(chatBackend.messagesJson || "[]").filter(m => m.mine).pop(); log("sent", m ? { text: m.text, html: m.html } : null); cap("sent") }
             else if (step === 19) Qt.quit()
             step++
         }
@@ -1463,7 +1463,7 @@ QtObject {
         onTriggered: {
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const log = (tag, x) => console.warn("HOVERCARD", tag, JSON.stringify(x))
-            if (step === 0) { const ch = chatList.chats.find(c => c.name === "OST Test 2"); if (!ch) { log("no chat", ""); Qt.quit(); return } backend.selectChat(ch.id, ch.name) }
+            if (step === 0) { const ch = chatList.chats.find(c => c.name === "OST Test 2"); if (!ch) { log("no chat", ""); Qt.quit(); return } chatBackend.selectChat(ch.id, ch.name) }
             else if (step === 2) conversation.hoverTitleForTest(true)
             else if (step === 3) log("open after 1.5 s", hoverCard.opened)
             else if (step === 4) {
@@ -1503,7 +1503,7 @@ QtObject {
             const prefix = (Qt.application.arguments.find(a => a.startsWith("--people-shots=")) || "").slice(15)
             const cap = tag => { if (prefix) window.contentItem.grabToImage(r => r.saveToFile(prefix + "-people-" + tag + ".png")) }
             const log = (tag, x) => console.warn("PEOPLE", tag, JSON.stringify(x))
-            if (step === 0) { const ch = chatList.chats.find(c => c.name === "OST Test 2"); if (!ch) { log("no chat", ""); Qt.quit(); return } backend.selectChat(ch.id, ch.name) }
+            if (step === 0) { const ch = chatList.chats.find(c => c.name === "OST Test 2"); if (!ch) { log("no chat", ""); Qt.quit(); return } chatBackend.selectChat(ch.id, ch.name) }
             else if (step === 2) conversation.hoverTitleForTest(true)
             else if (step === 3) {
                 if ((hoverCard.card.loading || !hoverCard.loaded) && waited++ < 10) return
@@ -1519,11 +1519,11 @@ QtObject {
                 const i = Math.floor((step - 10) / 4), k = (step - 10) % 4
                 if (i >= channels.length) { Qt.quit(); return }
                 if (k === 0) {
-                    const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+                    const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
                     const t = teams.find(t => (t.channels || []).some(c => c.id === channels[i]))
                     const c = t ? t.channels.find(c => c.id === channels[i]) : null
                     if (!c) { log("no channel", channels[i]); step += 3 }
-                    else backend.selectChat(c.id, c.general ? qsTr("General") : c.name)
+                    else chatBackend.selectChat(c.id, c.general ? qsTr("General") : c.name)
                 }
                 else if (k === 3) { log("channel", Object.assign({ id: channels[i] }, conversation.channelPeopleForTest())); cap("channel-" + i) }
             }
@@ -1539,7 +1539,7 @@ QtObject {
         property int step: 0
         onTriggered: {
             const want = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
-            if (step === 0) { const c = chatList.chats.find(c => c.id === want) || chatList.chats[0]; backend.selectChat(c.id, c.name) }
+            if (step === 0) { const c = chatList.chats.find(c => c.id === want) || chatList.chats[0]; chatBackend.selectChat(c.id, c.name) }
             else if (step === 3) window.contentItem.grabToImage(r => r.saveToFile(window.shotPath))
             else if (step === 4) Qt.quit()
             step++
@@ -1571,7 +1571,7 @@ QtObject {
                     if (want && firstId) { conversation.jumpToMessage(firstId); step = 1000; return }
                     console.warn("STAMP done"); Qt.quit(); return
                 }
-                backend.selectChat(c.id, c.name)
+                chatBackend.selectChat(c.id, c.name)
             } else {
                 const c = queue[(step - 1) / 2]
                 const ms = (conversation.messages || []).filter(m => m.time && !m.deleted)
@@ -1603,10 +1603,10 @@ QtObject {
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
             const cap = tag => window.contentItem.grabToImage(r => { r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")); log("shot", tag) })
             if (step === 0) {
-                const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+                const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
                 const ch = teams.reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
                 if (!ch) return
-                log("channel", ch.name); backend.selectChat(ch.id, ch.name)
+                log("channel", ch.name); chatBackend.selectChat(ch.id, ch.name)
             } else if (step === 3) {
                 const st = conversation.suggestionsForTest(false)
                 if (!st.found && waits++ < 10) return
@@ -1676,7 +1676,7 @@ QtObject {
             const want = (Qt.application.arguments.find(a => a.startsWith("--see-more-id=")) || "").slice(14)
             const cap = tag => window.contentItem.grabToImage(r => { r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")); log("shot", tag) })
             if (step === 0) {
-                const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+                const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
                 // By id, or by name (`--see-more-name=<team>/<channel>` or a
                 // chat's name; `~` for spaces).
                 const named = (Qt.application.arguments.find(a => a.startsWith("--see-more-name=")) || "").slice(16).replace(/~/g, " ")
@@ -1686,7 +1686,7 @@ QtObject {
                 const c = ch || chatList.chats.find(c => (id && c.id === id) || (named && parts.length === 1 && c.name === named))
                 if (!c) { if (waits++ > 20) Qt.quit(); return }
                 waits = 0
-                log("open", c.name, c.id); backend.selectChat(c.id, c.name)
+                log("open", c.name, c.id); chatBackend.selectChat(c.id, c.name)
             } else if (step === 3) {
                 const st = conversation.seeMoreForTest()
                 const cut = st.items.filter(i => i.cut)
@@ -1754,10 +1754,10 @@ QtObject {
             const cap = tag => window.contentItem.grabToImage(r => { r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")); log("shot", tag) })
             if (step === 0) {
                 const id = arg("--open-chat=")
-                const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+                const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
                 const ch = teams.reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
                 if (!ch) return
-                backend.selectChat(ch.id, ch.name)
+                chatBackend.selectChat(ch.id, ch.name)
             } else if (step === 3) conversation.openThread(arg("--agent-thread="))
             else if (step === 6) {
                 const t = threadsPane.threadForTest()
@@ -1786,7 +1786,7 @@ QtObject {
         property bool opened: false
         repeat: true
         onTriggered: {
-            if (!backend.currentChatId) { backend.selectChat(chatList.chats[1].id, chatList.chats[1].name); return }
+            if (!chatBackend.currentChatId) { chatBackend.selectChat(chatList.chats[1].id, chatList.chats[1].name); return }
             if (opened) return
             opened = true
             conversation.openEmojiForTest()
@@ -1832,7 +1832,7 @@ QtObject {
                 if (r) activityView.openItem(r)
             } else if (step === 1) {
                 const r = JSON.parse(chatBackend.activityJson).find(i => i.kind === "reaction")
-                console.warn("ACTIVITY open", activityView.selectedId === (r ? r.id : "?"), "chat", backend.currentChatId, "unread now", r ? r.unread : "?", "badge", chatBackend.activityUnread)
+                console.warn("ACTIVITY open", activityView.selectedId === (r ? r.id : "?"), "chat", chatBackend.currentChatId, "unread now", r ? r.unread : "?", "badge", chatBackend.activityUnread)
                 window.contentItem.grabToImage(g => { g.saveToFile(window.shotPath.replace(".png", "-open.png")); Qt.quit() })
             }
             step++
@@ -1858,45 +1858,45 @@ QtObject {
             }
             if (!backend.signedIn) { interval = 2000; restart(); return }
             interval = 15000
-            const chats = backend.chatsJson ? JSON.parse(backend.chatsJson) : []
+            const chats = chatBackend.chatsJson ? JSON.parse(chatBackend.chatsJson) : []
             // Push test: wait (unselected) for a chat to turn unread, capture
             // it, then open it and capture once the awaited text is shown.
             const waitText = window.positional.length > 2 ? window.positional[2] : ""
             if (waitText) {
                 interval = 1000
-                if (!backend.currentChatId) {
+                if (!chatBackend.currentChatId) {
                     const hit = chats.find(c => c.unread)
                     if (hit) {
                         console.warn("PUSH-UNREAD", hit.name)
                         window.contentItem.grabToImage(r => {
                             r.saveToFile(window.shotPath.replace(".png", "-unread.png"))
-                            backend.selectChat(hit.id, hit.name)
+                            chatBackend.selectChat(hit.id, hit.name)
                         })
                     }
                     restart()
                     return
                 }
-                if (backend.messagesJson.indexOf(waitText) < 0) { restart(); return }
+                if (chatBackend.messagesJson.indexOf(waitText) < 0) { restart(); return }
                 console.warn("PUSH-SHOWN")
                 window.contentItem.grabToImage(r => { r.saveToFile(window.shotPath); Qt.quit() })
                 return
             }
-            if (chats.length > 0 && !backend.currentChatId) {
+            if (chats.length > 0 && !chatBackend.currentChatId) {
                 // --open-chat=<id> picks the chat to capture; else the first.
                 const want = Qt.application.arguments.find(a => a.startsWith("--open-chat="))
                 // Channels are picked by id too (named "General" etc.).
                 const id = want ? want.slice(12) : ""
-                const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+                const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
                 const ch = id.endsWith("@thread.tacv2") ? teams.reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id) : null
                 const pick = ch ? ch : want ? (chats.find(c => c.id === id) || chats[0]) : chats[0]
-                backend.selectChat(pick.id, pick.name)
+                chatBackend.selectChat(pick.id, pick.name)
                 restart()
                 return
             }
             const sendText = window.positional.length > 1 ? window.positional[1] : ""
             if (sendText && !harness.sentTest) {
                 harness.sentTest = true
-                backend.sendMessage(sendText)
+                chatBackend.sendMessage(sendText)
                 restart()
                 return
             }
@@ -1914,10 +1914,10 @@ QtObject {
             // view first.
             const jump = (Qt.application.arguments.find(a => a.startsWith("--jump=")) || "").slice(7)
             if (jump && !harness.jumped) {
-                const m = (backend.messagesJson ? JSON.parse(backend.messagesJson) : []).filter(m => JSON.stringify(m).indexOf(jump) >= 0).pop()
+                const m = (chatBackend.messagesJson ? JSON.parse(chatBackend.messagesJson) : []).filter(m => JSON.stringify(m).indexOf(jump) >= 0).pop()
                 if (m) { harness.jumped = true; conversation.jumpToMessage(m.id); restart(); return }
             }
-            console.warn("shot: signedIn", backend.signedIn, "chats", backend.chatsJson.length, "status", backend.statusText, "tabs", JSON.stringify(conversation.tabNames))
+            console.warn("shot: signedIn", backend.signedIn, "chats", chatBackend.chatsJson.length, "status", backend.statusText, "tabs", JSON.stringify(conversation.tabNames))
             window.contentItem.grabToImage(r => { r.saveToFile(window.shotPath); Qt.quit() })
         }
     },
@@ -2163,12 +2163,12 @@ QtObject {
         interval: 2000; repeat: true
         onTriggered: {
             const id = Qt.application.arguments.find(a => a.startsWith("--open-chat=")).slice(12)
-            if (backend.currentChatId !== id) {
-                const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+            if (chatBackend.currentChatId !== id) {
+                const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
                 const ch = teams.reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
-                const chats = backend.chatsJson ? JSON.parse(backend.chatsJson) : []
+                const chats = chatBackend.chatsJson ? JSON.parse(chatBackend.chatsJson) : []
                 const pick = ch || chats.find(c => c.id === id)
-                if (pick) backend.selectChat(pick.id, pick.name)
+                if (pick) chatBackend.selectChat(pick.id, pick.name)
                 return
             }
             const tab = (Qt.application.arguments.find(a => a.startsWith("--tab=")) || "").slice(6)
@@ -2195,9 +2195,9 @@ QtObject {
         property string before: ""
         onTriggered: {
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
-            if (backend.currentChatId !== id) {
-                const ch = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
-                if (ch) { rail.current = "chat"; backend.selectChat(ch.id, ch.name) }
+            if (chatBackend.currentChatId !== id) {
+                const ch = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
+                if (ch) { rail.current = "chat"; chatBackend.selectChat(ch.id, ch.name) }
                 return
             }
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-tab-settings-" + n + ".png")))
@@ -2240,9 +2240,9 @@ QtObject {
         onTriggered: {
             const names = JSON.stringify(conversation.tabNames)
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
-            if (backend.currentChatId !== id) {
-                const ch = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
-                if (ch) backend.selectChat(ch.id, ch.name)
+            if (chatBackend.currentChatId !== id) {
+                const ch = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
+                if (ch) chatBackend.selectChat(ch.id, ch.name)
                 return
             }
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + n + ".png")))
@@ -2284,11 +2284,11 @@ QtObject {
             const id = Qt.application.arguments.find(a => a.startsWith("--attendance-test=")).slice(18)
             const chan = (Qt.application.arguments.find(a => a.startsWith("--attendance-channel=")) || "").slice(21).split(",")
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-att-" + n + ".png")))
-            const msgs = () => backend.messagesJson ? JSON.parse(backend.messagesJson) : []
-            if (step === 0) { backend.selectChat(id, "OST calendar test: created from OST") }
+            const msgs = () => chatBackend.messagesJson ? JSON.parse(chatBackend.messagesJson) : []
+            if (step === 0) { chatBackend.selectChat(id, "OST calendar test: created from OST") }
             else if (step === 3) {
                 const ends = msgs().filter(m => m.kind === "call" && m.call_id && m.call_state !== "started")
-                console.warn("ATT can", conversation.canSeeAttendance, "meeting", backend.chatMeetingJson.slice(0, 300), "ends", JSON.stringify(ends.map(m => [m.call_id, m.call_state, m.call_seconds])))
+                console.warn("ATT can", conversation.canSeeAttendance, "meeting", chatBackend.chatMeetingJson.slice(0, 300), "ends", JSON.stringify(ends.map(m => [m.call_id, m.call_state, m.call_seconds])))
                 shot("chat")
             }
             else if (step === 4) {
@@ -2300,7 +2300,7 @@ QtObject {
             else if (step === 8) shot("picker")
             else if (step === 9) { const v = conversation.attendanceViewForTest(); if (v) { v.children.forEach(c => c.close && c.close()); calendarBackend.downloadAttendanceReport(v.thread, v.organizer, v.callId) } }
             else if (step === 11) console.warn("ATT download", backend.statusText)
-            else if (step === 12) { if (chan.length === 2) backend.selectChat(chan[0], "General"); else Qt.quit() }
+            else if (step === 12) { if (chan.length === 2) chatBackend.selectChat(chan[0], "General"); else Qt.quit() }
             else if (step === 15) conversation.openPostView(chan[1])
             else if (step === 18) shot("post")
             else if (step === 19) { const pv = conversation.postViewForTest ? conversation.postViewForTest() : null; console.warn("ATT post view", !!pv) }
@@ -2320,10 +2320,10 @@ QtObject {
         property int step: 0
         onTriggered: {
             step++
-            const channel = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).reduce((a, t) => a.concat(t.channels || []), []).find(c => c.id === target)
-            if (step === 2) backend.selectChat(target, (chatList.chats.find(c => c.id === target) || channel || {}).name || "")
+            const channel = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).reduce((a, t) => a.concat(t.channels || []), []).find(c => c.id === target)
+            if (step === 2) chatBackend.selectChat(target, (chatList.chats.find(c => c.id === target) || channel || {}).name || "")
             else if (step === 5) {
-                console.warn("RMHIST check", JSON.stringify((JSON.parse(backend.messagesJson || "[]")).map(m => (m.text || m.content || "").slice(0, 60))), "layout", conversation.channelLayout, "threads", conversation.threadsLayout, "banner", appBanner.kind)
+                console.warn("RMHIST check", JSON.stringify((JSON.parse(chatBackend.messagesJson || "[]")).map(m => (m.text || m.content || "").slice(0, 60))), "layout", conversation.channelLayout, "threads", conversation.threadsLayout, "banner", appBanner.kind)
                 window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-rmhist-check.png")))
             }
             else if (step === 7) Qt.quit()
@@ -2341,11 +2341,11 @@ QtObject {
             const grab = n => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-rmhist-" + n + ".png")))
             const listed = () => chatList.chats.some(c => c.id === target && !c.hidden)
             step++
-            if (step === 2) { console.warn("RMHIST listed", listed()); backend.selectChat(target, (chatList.chats.find(c => c.id === target) || {}).name || "") }
-            else if (step === 4) { console.warn("RMHIST open", backend.currentChatId, "messages", (JSON.parse(backend.messagesJson || "[]")).length); grab("chat"); conversation.removeHistoryForTest().open() }
+            if (step === 2) { console.warn("RMHIST listed", listed()); chatBackend.selectChat(target, (chatList.chats.find(c => c.id === target) || {}).name || "") }
+            else if (step === 4) { console.warn("RMHIST open", chatBackend.currentChatId, "messages", (JSON.parse(chatBackend.messagesJson || "[]")).length); grab("chat"); conversation.removeHistoryForTest().open() }
             else if (step === 5) grab("dialog")
-            else if (step === 6) { conversation.removeHistoryForTest().close(); backend.removeChatHistory(target) }
-            else if (step === 9) { console.warn("RMHIST after listed", listed(), "open", backend.currentChatId); grab("after") }
+            else if (step === 6) { conversation.removeHistoryForTest().close(); chatBackend.removeChatHistory(target) }
+            else if (step === 9) { console.warn("RMHIST after listed", listed(), "open", chatBackend.currentChatId); grab("after") }
             else if (step === 30) { console.warn("RMHIST later listed", listed()); Qt.quit() }
         }
     },
@@ -2538,14 +2538,14 @@ QtObject {
         property string id: ""
         onTriggered: {
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
-            if (backend.currentChatId !== id) { backend.selectChat(id, "OST Test 1 (You)"); return }
-            const msgs = backend.messagesJson ? JSON.parse(backend.messagesJson) : []
+            if (chatBackend.currentChatId !== id) { chatBackend.selectChat(id, "OST Test 1 (You)"); return }
+            const msgs = chatBackend.messagesJson ? JSON.parse(chatBackend.messagesJson) : []
             const target = msgs.filter(m => m.mine && /OST test 40/.test(m.text || "")).pop()
                 || (this.id ? msgs.find(m => m.id === this.id) : null)
             const state = target ? JSON.stringify({ id: target.id, deleted: target.deleted, text: (target.text || "").slice(0, 30) }) : "none"
-            if (step === 0) { if (!target) return; this.id = target.id; console.warn("DELETE before", state); backend.deleteMessage(target.id) }
+            if (step === 0) { if (!target) return; this.id = target.id; console.warn("DELETE before", state); chatBackend.deleteMessage(target.id) }
             else if (step === 1) { console.warn("DELETE after", state); window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-tomb.png"))) }
-            else if (step === 2) backend.undoDeleteMessage(this.id)
+            else if (step === 2) chatBackend.undoDeleteMessage(this.id)
             else if (step === 3) { console.warn("DELETE undone", state); Qt.quit() }
             step++
         }
@@ -2559,14 +2559,14 @@ QtObject {
             harness.outStarted = true
             rail.current = "chat"
             window.callAfterOpen = true
-            backend.openChatWith(harness.callPersonOid, "")
+            chatBackend.openChatWith(harness.callPersonOid, "")
         }
     },
     Timer {
         running: harness.callOut && harness.callPersonOid === "" && backend.signedIn && !callBackend.callState
         interval: 4000
         onTriggered: {
-            const chats = backend.chatsJson ? JSON.parse(backend.chatsJson) : []
+            const chats = chatBackend.chatsJson ? JSON.parse(chatBackend.chatsJson) : []
             // --open-chat=<id or name> picks whom to call (even when another
             // chat opened at start); else the first chat. A 1:1 chat's id not
             // listed (no recent messages) opens all the same; a name not
@@ -2574,9 +2574,9 @@ QtObject {
             const want = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
             const wanted = want ? (chats.find(c => c.id === want || c.name === want) || (want.startsWith("19:") ? { id: want, name: "" } : null)) : null
             if (want && !wanted) { restart(); return }
-            if (chats.length > 0 && (wanted ? backend.currentChatId !== wanted.id : !backend.currentChatId)) {
+            if (chats.length > 0 && (wanted ? chatBackend.currentChatId !== wanted.id : !chatBackend.currentChatId)) {
                 const c = wanted || chats[0]
-                backend.selectChat(c.id, c.name); restart(); return
+                chatBackend.selectChat(c.id, c.name); restart(); return
             }
             if (harness.outStarted) return
             harness.outStarted = true
@@ -2592,14 +2592,14 @@ QtObject {
         running: harness.editTest && backend.signedIn
         interval: 3000; repeat: true
         onTriggered: {
-            const chats = backend.chatsJson ? JSON.parse(backend.chatsJson) : []
-            if (!backend.currentChatId && chats.length > 0) { backend.selectChat(chats[0].id, chats[0].name); return }
-            const msgs = backend.messagesJson ? JSON.parse(backend.messagesJson) : []
+            const chats = chatBackend.chatsJson ? JSON.parse(chatBackend.chatsJson) : []
+            if (!chatBackend.currentChatId && chats.length > 0) { chatBackend.selectChat(chats[0].id, chats[0].name); return }
+            const msgs = chatBackend.messagesJson ? JSON.parse(chatBackend.messagesJson) : []
             const find = t => msgs.filter(m => m.mine && m.text.indexOf(t) >= 0).pop()
-            if (harness.editStep === 0) { backend.sendMessage("OST test 14: this will be edited"); harness.editStep = 1; return }
-            if (harness.editStep === 1) { const m = find("OST test 14"); if (m) { backend.editMessage(m.id, "OST test 14: edited from OST"); harness.editStep = 2 } return }
-            if (harness.editStep === 2) { backend.sendMessage("OST test 15: this will be deleted"); harness.editStep = 3; return }
-            if (harness.editStep === 3) { const m = find("OST test 15"); if (m) { backend.deleteMessage(m.id); harness.editStep = 4 } return }
+            if (harness.editStep === 0) { chatBackend.sendMessage("OST test 14: this will be edited"); harness.editStep = 1; return }
+            if (harness.editStep === 1) { const m = find("OST test 14"); if (m) { chatBackend.editMessage(m.id, "OST test 14: edited from OST"); harness.editStep = 2 } return }
+            if (harness.editStep === 2) { chatBackend.sendMessage("OST test 15: this will be deleted"); harness.editStep = 3; return }
+            if (harness.editStep === 3) { const m = find("OST test 15"); if (m) { chatBackend.deleteMessage(m.id); harness.editStep = 4 } return }
             const edited = msgs.find(m => m.mine && m.edited && m.text.indexOf("edited from OST") >= 0)
             const deleted = msgs.find(m => m.mine && m.deleted)
             console.warn("EDIT-STATE", !!edited, !!deleted)
@@ -2620,12 +2620,12 @@ QtObject {
                 window.contentItem.grabToImage(r => {
                     r.saveToFile(window.shotPath.replace(".png", "-picker.png"))
                     window.composing = false
-                    backend.openChatWith(p.id, p.name)
+                    chatBackend.openChatWith(p.id, p.name)
                 })
                 return
             }
-            if (harness.newChatStep === 2 && backend.messagesJson && backend.messagesJson.length > 2) {
-                console.warn("OPENED", backend.currentChatId)
+            if (harness.newChatStep === 2 && chatBackend.messagesJson && chatBackend.messagesJson.length > 2) {
+                console.warn("OPENED", chatBackend.currentChatId)
                 window.contentItem.grabToImage(r => { r.saveToFile(window.shotPath); Qt.quit() })
                 stop()
             }
@@ -2655,8 +2655,8 @@ QtObject {
                 step = 3
                 return
             }
-            if (step === 3 && backend.currentChatId.indexOf("@thread") >= 0 && backend.messagesJson.indexOf("OST test 27") >= 0) {
-                console.warn("GROUP", backend.currentChatId.length > 0, backend.currentChatName)
+            if (step === 3 && chatBackend.currentChatId.indexOf("@thread") >= 0 && chatBackend.messagesJson.indexOf("OST test 27") >= 0) {
+                console.warn("GROUP", chatBackend.currentChatId.length > 0, chatBackend.currentChatName)
                 window.contentItem.grabToImage(r => { r.saveToFile(window.shotPath); Qt.quit() })
                 stop()
             }
@@ -2666,13 +2666,13 @@ QtObject {
     // --reply-test (with --open-chat=<channel>): reply in the newest
     // post's thread, capture once the reply shows.
     Timer {
-        running: Qt.application.arguments.indexOf("--reply-test") >= 0 && backend.signedIn && backend.currentChatId.endsWith("@thread.tacv2")
+        running: Qt.application.arguments.indexOf("--reply-test") >= 0 && backend.signedIn && chatBackend.currentChatId.endsWith("@thread.tacv2")
         interval: 3000; repeat: true
         property int step: 0
         onTriggered: {
-            if (step === 0 && backend.messagesJson.length > 2) { console.warn("REPLY sent", conversation.replyForTest("OST channel test 3: reply from OST")); step = 1; return }
-            if (step === 1 && backend.messagesJson.indexOf("OST channel test 3") >= 0) {
-                const m = JSON.parse(backend.messagesJson).find(m => m.text.indexOf("OST channel test 3") >= 0)
+            if (step === 0 && chatBackend.messagesJson.length > 2) { console.warn("REPLY sent", conversation.replyForTest("OST channel test 3: reply from OST")); step = 1; return }
+            if (step === 1 && chatBackend.messagesJson.indexOf("OST channel test 3") >= 0) {
+                const m = JSON.parse(chatBackend.messagesJson).find(m => m.text.indexOf("OST channel test 3") >= 0)
                 console.warn("REPLY shown, is a reply:", m.root_id !== m.id)
                 window.contentItem.grabToImage(r => { r.saveToFile(window.shotPath); Qt.quit() })
                 stop()
@@ -2690,7 +2690,7 @@ QtObject {
             if (step === 0) { chatList.openMentions(); console.warn("MENTIONS", mentionsView.mentions.length, "quick view shown", chatList.hasMentions) }
             else if (step === 1) window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-list.png")))
             else if (step === 2) mentionsView.openMention(mentionsView.shown[0])
-            else if (step === 4) { console.warn("MENTION opened", backend.currentChatId.length > 0, conversation.visible); window.contentItem.grabToImage(r => { r.saveToFile(window.shotPath); Qt.quit() }); stop() }
+            else if (step === 4) { console.warn("MENTION opened", chatBackend.currentChatId.length > 0, conversation.visible); window.contentItem.grabToImage(r => { r.saveToFile(window.shotPath); Qt.quit() }); stop() }
             step++
         }
     },
@@ -2751,14 +2751,14 @@ QtObject {
     // and 20 s (its live roster logged), then quit.
     Timer {
         readonly property string id: (Qt.application.arguments.find(a => a.startsWith("--open-channel=")) || "").slice(15)
-        running: id.length > 0 && backend.signedIn && !!backend.teamsJson
+        running: id.length > 0 && backend.signedIn && !!chatBackend.teamsJson
         interval: 2000; repeat: true
         property int step: 0
         onTriggered: {
             if (step === 0) {
-                const ch = JSON.parse(backend.teamsJson).reduce((a, t) => a.concat(t.channels || []), []).find(c => c.id === id)
+                const ch = JSON.parse(chatBackend.teamsJson).reduce((a, t) => a.concat(t.channels || []), []).find(c => c.id === id)
                 if (!ch) { console.warn("OPENCHANNEL not found"); return }
-                backend.selectChat(ch.id, ch.name)
+                chatBackend.selectChat(ch.id, ch.name)
             } else if (step === 5 || step === 10) {
                 console.warn("OPENCHANNEL live roster", callBackend.chatLiveRosterJson)
                 window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-channel" + step + ".png")))
@@ -2786,7 +2786,7 @@ QtObject {
         interval: 2000; repeat: true
         property int step: 0
         onTriggered: {
-            if (step === 0) { const c = chatList.chats.find(c => c.name.indexOf(name) === 0); backend.selectChat(c.id, c.name) }
+            if (step === 0) { const c = chatList.chats.find(c => c.name.indexOf(name) === 0); chatBackend.selectChat(c.id, c.name) }
             else if (step === 5 || step === 10) {
                 console.warn("OPENCHAT live roster", callBackend.chatLiveRosterJson)
                 window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-chat" + step + ".png")))
@@ -2794,7 +2794,7 @@ QtObject {
                 // Switch away: the watched call is left.
                 const other = chatList.chats.find(c => c.name.indexOf(name) !== 0)
                 console.warn("OPENCHAT switching to", other ? other.name : "none")
-                if (other) backend.selectChat(other.id, other.name)
+                if (other) chatBackend.selectChat(other.id, other.name)
             } else if (step === 11) Qt.quit()
             step++
         }
@@ -4124,7 +4124,7 @@ QtObject {
                 // --cal-location, --cal-body; --cal-save-only captures without sending.
                 const ch = arg("cal-channel").split("/")
                 const s = new Date(arg("cal-start", new Date(Date.now() + 86400000).toISOString()))
-                if (ch.length === 2) { const t = (JSON.parse(backend.teamsJson || "[]")).find(t => t.name === ch[0]); const c = t ? t.channels.find(c => c.name === ch[1]) : null; needCalendar().newChannelMeeting(t ? t.id : "", ch[0], c ? c.id : "", ch[1]) }
+                if (ch.length === 2) { const t = (JSON.parse(chatBackend.teamsJson || "[]")).find(t => t.name === ch[0]); const c = t ? t.channels.find(c => c.name === ch[1]) : null; needCalendar().newChannelMeeting(t ? t.id : "", ch[0], c ? c.id : "", ch[1]) }
                 else needCalendar().newMeeting()
                 const f = needCalendar().pageFormForTest()
                 f.typeTitleForTest(arg("cal-schedule"))
@@ -4284,8 +4284,8 @@ QtObject {
             // --cal-channel-header=<team>/<channel>: that channel's header ▸
             // Schedule a meeting; the form it opens (never sent).
             else if (arg("cal-channel-header") && step === 2) {
-                const p = arg("cal-channel-header").split("/"), t = JSON.parse(backend.teamsJson || "[]").find(t => t.name === p[0]), c = t ? t.channels.find(c => c.name === p[1]) : null
-                console.warn("CALTEST channel", !!c); if (c) { rail.current = "chat"; backend.selectChat(c.id, c.name) }
+                const p = arg("cal-channel-header").split("/"), t = JSON.parse(chatBackend.teamsJson || "[]").find(t => t.name === p[0]), c = t ? t.channels.find(c => c.name === p[1]) : null
+                console.warn("CALTEST channel", !!c); if (c) { rail.current = "chat"; chatBackend.selectChat(c.id, c.name) }
             } else if (arg("cal-channel-header") && step === 5) { console.warn("CALTEST header", conversation.isChannel, conversation.chatId); conversation.scheduleMeeting() }
             else if (arg("cal-channel-header") && step === 7) { console.warn("CALTEST form channel", JSON.stringify(needCalendar().pageFormForTest().channel)); cap("channel-header-form") }
             else if (arg("cal-channel-header") && step === 9) { needCalendar().formOpen = false; Qt.quit() }
@@ -4492,7 +4492,7 @@ QtObject {
         interval: 2500; repeat: true
         property int step: 0
         onTriggered: {
-            if (step === 0) { const c = chatList.chats.find(c => c.name === "OST group test"); backend.selectChat(c.id, c.name) }
+            if (step === 0) { const c = chatList.chats.find(c => c.name === "OST group test"); chatBackend.selectChat(c.id, c.name) }
             else if (step === 1) callBackend.startCall()
             else if (step === 20) {
                 console.warn("GROUPCALL state", callBackend.callState, "meeting", callBackend.callMeeting, "roster", callBackend.callRosterJson)
@@ -4517,22 +4517,22 @@ QtObject {
         property int step: 0
         onTriggered: {
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
-            const org = () => backend.customEmojiJson ? JSON.parse(backend.customEmojiJson) : []
+            const org = () => chatBackend.customEmojiJson ? JSON.parse(chatBackend.customEmojiJson) : []
             const want = (Qt.application.arguments.find(a => a.startsWith("--custom-emoji-name=")) || "--custom-emoji-name=ost-test").slice(20)
             const mine = () => org().find(e => e.shortcut === want)
             const add = conversation.customEmojiAddForTest(), p = conversation.funPickerForTest()
-            if (step === 0) { const c = chatList.chats.find(c => c.name === "OST group test"); backend.selectChat(c.id, c.name); backend.loadCustomEmoji() }
+            if (step === 0) { const c = chatList.chats.find(c => c.name === "OST group test"); chatBackend.selectChat(c.id, c.name); chatBackend.loadCustomEmoji() }
             else if (step === 2 && deleting) {
                 const e = mine(); console.warn("CUSTOM delete", e ? e.id : "none")
-                if (e) backend.deleteCustomEmoji(e.id)
+                if (e) chatBackend.deleteCustomEmoji(e.id)
             }
-            else if (step === 5 && deleting) { backend.loadCustomEmoji() }
+            else if (step === 5 && deleting) { chatBackend.loadCustomEmoji() }
             else if (step === 7 && deleting) { console.warn("CUSTOM after delete", JSON.stringify(org().map(e => e.shortcut))); Qt.quit() }
             else if (deleting) {}
             else if (step === 2) { console.warn("CUSTOM before", org().length); add.startWith("file://" + png) }
             else if (step === 4) { console.warn("CUSTOM name", add.nameForTest); cap("dialog") }
             else if (step >= 5 && step <= 8 && !mine() && !add.busyForTest) { if (add.nameForTest !== want) add.setNameForTest(want); console.warn("CUSTOM add pressed", add.addForTest()) }
-            else if (step === 9) { console.warn("CUSTOM result", backend.customEmojiResult, JSON.stringify(org())); cap("added") }
+            else if (step === 9) { console.warn("CUSTOM result", chatBackend.customEmojiResult, JSON.stringify(org())); cap("added") }
             else if (step === 10) { conversation.openEmojiForTest(); p.tab = "emoji" }
             else if (step === 11) p.tab = "emoji"
             else if (step === 12) { const e = mine(); if (e) backend.emoticonUrl(e.id, 20) }
@@ -4542,10 +4542,10 @@ QtObject {
             else if (step === 14) { const e = mine(); p.close(); conversation.insertTextForTest("OST test 58: our custom emoji "); if (e) p.pickedEmoji(e.id) }
             else if (step === 15) { console.warn("CUSTOM compose", JSON.stringify(conversation.composeMediaForTest())); conversation.sendForTest() }
             else if (step === 20) {
-                const e = mine(), msgs = JSON.parse(backend.messagesJson || "[]")
+                const e = mine(), msgs = JSON.parse(chatBackend.messagesJson || "[]")
                 const m = msgs.filter(m => (m.text || "").indexOf("OST test 58") >= 0).pop()
                 console.warn("CUSTOM sent", m ? m.id + " " + m.text : "not found")
-                if (m && e) backend.toggleReaction(m.id, e.id, true)
+                if (m && e) chatBackend.toggleReaction(m.id, e.id, true)
             }
             else if (step === 26) { cap("timeline"); }
             else if (step === 27) Qt.quit()
@@ -4575,13 +4575,13 @@ QtObject {
             switch (step) {
             case 0:
                 if (chan) {
-                    const team = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).find(t => t.name === "OST Test Team")
+                    const team = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).find(t => t.name === "OST Test Team")
                     const ch = team ? team.channels.find(c => c.name === "OST test channel 2") : null
                     if (!ch) return
-                    backend.selectChat(ch.id, ch.name)
-                } else { const c = chatList.chats.find(c => c.name === "OST group test"); backend.selectChat(c.id, c.name) }
+                    chatBackend.selectChat(ch.id, ch.name)
+                } else { const c = chatList.chats.find(c => c.name === "OST group test"); chatBackend.selectChat(c.id, c.name) }
                 break
-            case 2: log("state", backend.composeCopilotJson, "button", box.toolModel.map(t => t.id)); box.clearForTest(); box.openCopilot(null); break
+            case 2: log("state", chatBackend.composeCopilotJson, "button", box.toolModel.map(t => t.id)); box.clearForTest(); box.openCopilot(null); break
             case 3: log("empty", pop.stateForTest()); cap("empty"); pop.close(); break
             case 4: conversation.setComposeText("hey team can we meet tmrw at 10 to go over the test plan thx"); break
             case 5: box.openCopilot(null); break
@@ -4616,7 +4616,7 @@ QtObject {
             const log = (...a) => console.warn("ATTACHLINK", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const m = conversation.attachMenuForTest(), ca = conversation.cloudAttachForTest()
             switch (step) {
-            case 0: { const c = chatList.chats.find(c => c.name === "OST group test"); backend.selectChat(c.id, c.name); break }
+            case 0: { const c = chatList.chats.find(c => c.name === "OST group test"); chatBackend.selectChat(c.id, c.name); break }
             case 2: conversation.attachFile(); break
             case 4: { const st = m.stateForTest(); if (st.loading && waited++ < 10) return; waited = 0; log("menu", st); cap("menu"); break }
             case 5: { const h = m.hits[0]; log("pick", h || null); if (!h) { Qt.quit(); return } m.close(); m.picked(h); break }
@@ -4656,7 +4656,7 @@ QtObject {
                 if (waited > 20) Qt.quit()
                 return
             }
-            if (step === 0) { log("chat", { id: c.id, name: c.name, backroom: c.backroom || "", topic: c.topic || "", creator: !!c.isCreator }); backend.selectChat(c.id, c.name) }
+            if (step === 0) { log("chat", { id: c.id, name: c.name, backroom: c.backroom || "", topic: c.topic || "", creator: !!c.isCreator }); chatBackend.selectChat(c.id, c.name) }
             else if (step === 3) {
                 conversation.jumpToNewest()
                 for (const m of (conversation.messages || []).slice(-12))
@@ -4675,7 +4675,7 @@ QtObject {
         readonly property var where: ((Qt.application.arguments.find(a => a.startsWith("--delete-in=")) || "").slice(12).replace(/~/g, " ")).split("/")
         readonly property var channel: {
             if (where.length !== 2) return null
-            const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+            const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
             const t = teams.find(t => t.name === where[0])
             return t ? (t.channels.find(c => c.name === where[1]) || null) : null
         }
@@ -4685,8 +4685,8 @@ QtObject {
         interval: 3000; repeat: true
         property int step: 0
         onTriggered: {
-            if (step === 0) { const ch = selfChat || channel || chatList.chats.find(x => x.name === "OST group test"); console.warn("DELETETEST in", ch.name, ch.id); backend.selectChat(ch.id, ch.name) }
-            else if (step - 2 < ids.length && step >= 2) { console.warn("DELETETEST", ids[step - 2]); backend.deleteMessage(ids[step - 2]) }
+            if (step === 0) { const ch = selfChat || channel || chatList.chats.find(x => x.name === "OST group test"); console.warn("DELETETEST in", ch.name, ch.id); chatBackend.selectChat(ch.id, ch.name) }
+            else if (step - 2 < ids.length && step >= 2) { console.warn("DELETETEST", ids[step - 2]); chatBackend.deleteMessage(ids[step - 2]) }
             else if (step >= 2) { Qt.quit(); return }
             step++
         }
@@ -4707,7 +4707,7 @@ QtObject {
             const c = conversation.composeForTest(), t = conversation.composeAppsForTest()
             const app = name => t.apps.find(a => a.name === name)
             switch (step) {
-            case 0: { const ch = chatList.chats.find(x => x.name === "OST group test"); backend.selectChat(ch.id, ch.name); break }
+            case 0: { const ch = chatList.chats.find(x => x.name === "OST group test"); chatBackend.selectChat(ch.id, ch.name); break }
             case 2: c.openPlusForTest(); break
             case 5: log("apps", t.apps.map(a => a.name + ":" + (a.commands || []).map(k => k.type + (k.fetchTask ? "/fetch" : k.taskInfo && k.taskInfo.url ? "/page" : "")).join(","))); log("suggested", c.suggestedApps.map(a => a.name + " " + (a.count > 0 ? a.averageText + " (" + a.countText + ")" : "none") + (a.agent ? " agent" : ""))); cap("menu"); break
             case 6: c.closePlusForTest(); { const a = app("Polls"); if (a) conversation.runComposeCommand(a, a.commands[0], c) } break
@@ -4746,7 +4746,7 @@ QtObject {
             case 0: {
                 const open = args.find(a => a.startsWith("--open-chat="))
                 const ch = open ? { id: open.slice(12), name: "" } : chatList.chats.find(x => x.name === "OST group test")
-                backend.selectChat(ch.id, ch.name); break
+                chatBackend.selectChat(ch.id, ch.name); break
             }
             case 2: log("allowed", c.loopAllowed, "tools", c.toolModel.map(t => t.id)); c.toolClicked("popup-semo", null); break
             case 3: cap("inserted"); break
@@ -4772,7 +4772,7 @@ QtObject {
                 // (Teams keeps no draft with a Loop component in it).
                 if (args.indexOf("--loop-compose-switch") >= 0 && !switchDone) {
                     const other = chatList.chats.find(x => x.name !== "OST group test" && !x.id.startsWith("48:"))
-                    backend.selectChat(other.id, other.name); step = 60; return
+                    chatBackend.selectChat(other.id, other.name); step = 60; return
                 }
                 if (args.indexOf("--loop-compose-discard") >= 0) { c.loopDiscardDialogForTest().open(); break }
                 if (args.indexOf("--loop-compose-send") < 0) { log("left in the box (not sent)"); Qt.quit(); return }
@@ -4803,9 +4803,9 @@ QtObject {
                 log("relinked", { description: c.loop.description, url: c.loop.url.split("?")[0], share: c.loop.shareId || "" })
                 cap("relinked"); linkDone = true; step = 10; return
             }
-            case 60: { const ch = chatList.chats.find(x => x.name === "OST group test"); backend.selectChat(ch.id, ch.name); step = 61; return }
+            case 60: { const ch = chatList.chats.find(x => x.name === "OST group test"); chatBackend.selectChat(ch.id, ch.name); step = 61; return }
             case 61: case 62: step++; return
-            case 63: log("after switch", { loop: !!c.loop, draft: backend.draftJson(ch0()) || "none" }); cap("switched"); switchDone = true; Qt.quit(); return
+            case 63: log("after switch", { loop: !!c.loop, draft: chatBackend.draftJson(ch0()) || "none" }); cap("switched"); switchDone = true; Qt.quit(); return
             }
             step++
         }
@@ -4838,10 +4838,10 @@ QtObject {
             const mode = (Qt.application.arguments.find(a => a.startsWith("--recap-window-test")) || "").split("=")[1] || "transcript"
             const ended = () => (conversation.messages || []).find(m => m.recap && ((m.recap.recordings || []).length || m.recap.transcript))
             switch (step) {
-            case 0: { const ch = chatList.chats.find(x => x.name.indexOf(recapChat) >= 0); chosen = ch.id; log("chat", ch.name, ch.id); backend.selectChat(ch.id, ch.name); break }
+            case 0: { const ch = chatList.chats.find(x => x.name.indexOf(recapChat) >= 0); chosen = ch.id; log("chat", ch.name, ch.id); chatBackend.selectChat(ch.id, ch.name); break }
             case 3: {
                 // The chat's own messages (not the one open before).
-                const m = backend.currentChatId === chosen ? ended() : null
+                const m = chatBackend.currentChatId === chosen ? ended() : null
                 if (!m && waited++ < 15) return
                 waited = 0
                 if (!m) { log("no recap card"); Qt.quit(); return }
@@ -4890,16 +4890,16 @@ QtObject {
             case 110: {
                 const w = conversation.lastRecapWindow
                 if (!w) { log("no window"); Qt.quit(); return }
-                log("attendance listed", w.hasAttendance, "main before", rail.current, backend.currentChatId, conversation.tab)
+                log("attendance listed", w.hasAttendance, "main before", rail.current, chatBackend.currentChatId, conversation.tab)
                 w.openAttendance()
                 break
             }
             case 113: case 114: {
                 const w = conversation.lastRecapWindow
-                const thread = w ? (w.recap.thread_id || backend.currentChatId) : ""
+                const thread = w ? (w.recap.thread_id || chatBackend.currentChatId) : ""
                 const pop = window.chatWindows[thread]
                 if (step === 113) {
-                    log("attendance", "main:", rail.current, backend.currentChatId, conversation.tab, "window:", pop ? JSON.parse(pop.stateForTest()) : "none")
+                    log("attendance", "main:", rail.current, chatBackend.currentChatId, conversation.tab, "window:", pop ? JSON.parse(pop.stateForTest()) : "none")
                     if (pop) pop.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-recap-attendance.png")))
                 } else {
                     if (pop) pop.close()
@@ -5041,7 +5041,7 @@ QtObject {
             case 0: {
                 const open = Qt.application.arguments.find(a => a.startsWith("--open-chat="))
                 const ch = open ? { id: open.slice(12), name: "" } : chatList.chats.find(x => x.name === "OST group test")
-                backend.selectChat(ch.id, ch.name); break
+                chatBackend.selectChat(ch.id, ch.name); break
             }
             case 3: {
                 const ms = (conversation.messages || []).filter(m => (m.cards || []).some(c => ((c.content || {}).actions || []).some(a => a.title === title)))
@@ -5071,7 +5071,7 @@ QtObject {
         onTriggered: {
             const c = conversation.composeForTest()
             switch (step) {
-            case 0: { const ch = chatList.chats.find(x => x.name === "OST group test"); backend.selectChat(ch.id, ch.name); break }
+            case 0: { const ch = chatList.chats.find(x => x.name === "OST group test"); chatBackend.selectChat(ch.id, ch.name); break }
             case 2: { let t = ""; for (let i = 1; i <= 30; i++) t += (i > 1 ? "<br>" : "") + "OST_TEST_203_line_" + i; c.focusEditor(); c.insertText(t); break }
             case 3: {
                 const p = c.mapToItem(window.contentItem, 0, 0)
@@ -5079,7 +5079,7 @@ QtObject {
                 window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-compose-height.png")))
                 break
             }
-            case 4: c.clear(); backend.setDraft(backend.currentChatId, ""); break
+            case 4: c.clear(); chatBackend.setDraft(chatBackend.currentChatId, ""); break
             case 5: Qt.quit(); return
             }
             step++
@@ -5097,7 +5097,7 @@ QtObject {
         onTriggered: {
             const c = conversation.composeForTest()
             switch (step++) {
-            case 0: { const ch = chatList.chats[0]; rail.current = "chat"; backend.selectChat(ch.id, ch.name); break }
+            case 0: { const ch = chatList.chats[0]; rail.current = "chat"; chatBackend.selectChat(ch.id, ch.name); break }
             case 2: conversation.focusCompose(); linkTyper.typeText("\u0016"); break
             case 3: console.warn("PASTEHTML", JSON.stringify(c.formattedText())); break
             case 4: c.clear(); Qt.quit(); break
@@ -5132,12 +5132,12 @@ QtObject {
             case 0: {
                 if (inChannel) {
                     const parts = inChannel.split("/")
-                    const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+                    const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
                     const t = teams.find(x => x.name === parts[0])
                     const ch = t ? t.channels.find(x => x.name === parts[1]) : null
                     if (!ch) return
-                    log("channel", ch.id); backend.selectChat(ch.id, ch.name)
-                } else { const ch = chatList.chats.find(x => x.name === "OST group test"); backend.selectChat(ch.id, ch.name) }
+                    log("channel", ch.id); chatBackend.selectChat(ch.id, ch.name)
+                } else { const ch = chatList.chats.find(x => x.name === "OST group test"); chatBackend.selectChat(ch.id, ch.name) }
                 break
             }
             case 1: if (inChannel) { log("layout", conversation.channelLayout); conversation.posting = true } break
@@ -5177,7 +5177,7 @@ QtObject {
     // Teams and Channels) and the cloud file picker. Nothing is sent. Logs
     // THREADATTACH lines; pictures thread-attach-*.png.
     Timer {
-        running: Qt.application.arguments.indexOf("--thread-attach-test") >= 0 && backend.signedIn && !!backend.teamsJson
+        running: Qt.application.arguments.indexOf("--thread-attach-test") >= 0 && backend.signedIn && !!chatBackend.teamsJson
         interval: 2000; repeat: true
         property int step: 0
         property var view: null
@@ -5186,10 +5186,10 @@ QtObject {
             const log = (...a) => console.warn("THREADATTACH", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             switch (step) {
             case 0: {
-                const team = JSON.parse(backend.teamsJson).find(t => t.name === "OST Test Team")
+                const team = JSON.parse(chatBackend.teamsJson).find(t => t.name === "OST Test Team")
                 const ch = team ? team.channels.find(c => c.name === "General") : null
                 if (!ch) return
-                backend.selectChat(ch.id, ch.name); break
+                chatBackend.selectChat(ch.id, ch.name); break
             }
             case 3: {
                 const post = (conversation.messages || []).filter(p => !p.deleted && p.kind !== "call").slice(-1)[0]
@@ -5220,7 +5220,7 @@ QtObject {
             const log = (...a) => console.warn("PICKERBAR", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const p = conversation.cloudPickerForTest()
             switch (step) {
-            case 0: { const c = chatList.chats.find(c => c.name === "OST group test"); backend.selectChat(c.id, c.name); break }
+            case 0: { const c = chatList.chats.find(c => c.name === "OST group test"); chatBackend.selectChat(c.id, c.name); break }
             case 2: p.entry = "myfiles"; p.open(); break
             case 4: log("list", p.stateForTest()); cap("list"); break
             case 5: p.openForTest("view:compact"); break
@@ -5264,7 +5264,7 @@ QtObject {
             const picker = v.cloudAttachForTest().personalPickerNow()
             const files = () => v.messages.reduce((a, m) => a.concat((m.files || []).map(f => ({ name: f.name, share: f.share_url, preview: !!f.preview_url, local: !!f.preview_local, w: f.preview_width, h: f.preview_height }))), [])
             switch (step) {
-            case 0: { const c = chatList.chats.find(c => c.name === who); backend.selectChat(c.id, c.name); break }
+            case 0: { const c = chatList.chats.find(c => c.name === who); chatBackend.selectChat(c.id, c.name); break }
             case 2: log("tabs", v.tabNames); log("files", files()); cap("chat"); break
             case 3: v.attachFile(); break
             case 4: log("menu", v.attachMenuForTest().stateForTest()); cap("menu"); break
@@ -5333,7 +5333,7 @@ QtObject {
             const videos = () => Object.keys(v.videoCardsForTest).filter(k => { const c = v.videoCardsForTest[k]; return c && c.visible })
             const tab = () => v.personalFilesForTest()
             switch (step) {
-            case 0: { const c = chatList.chats.find(c => c.name === who); backend.selectChat(c.id, c.name); break }
+            case 0: { const c = chatList.chats.find(c => c.name === who); chatBackend.selectChat(c.id, c.name); break }
             case 2: log("files", v.messages.reduce((a, m) => a.concat((m.files || []).map(f => ({ name: f.name, poster: !!f.preview_local }))), [])); if (!sendPaths.length) { step = 6; return } v.attachForTest(sendPaths); break
             case 3: cap("video-compose"); v.sendForTest(); break
             case 4: if (backend.busy && waited++ < 40) return; waited = 0; log("sent; status", backend.statusText); break
@@ -5422,11 +5422,11 @@ QtObject {
             const chan = Qt.application.arguments.indexOf("--attach-channel") >= 0
             if (step === 0) {
                 if (chan) {
-                    const team = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).find(t => t.name === "OST Test Team")
+                    const team = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).find(t => t.name === "OST Test Team")
                     const ch = team ? team.channels.find(c => c.name === "OST layout test") : null
                     if (!ch) return
-                    backend.selectChat(ch.id, ch.name)
-                } else { const c = chatList.chats.find(c => c.name === "OST group test"); backend.selectChat(c.id, c.name) }
+                    chatBackend.selectChat(ch.id, ch.name)
+                } else { const c = chatList.chats.find(c => c.name === "OST group test"); chatBackend.selectChat(c.id, c.name) }
             }
             else if (step === 2) conversation.attachFile()
             else if (step === 4) { log("menu", m.stateForTest()); cap("menu") }
@@ -5470,7 +5470,7 @@ QtObject {
             const p = conversation.cloudPickerForTest()
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const log = (...a) => console.warn("ATTACHMEDIA", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
-            if (step === 0) { const c = chatList.chats.find(c => c.name === "OST group test"); backend.selectChat(c.id, c.name); before = settingsBackend.setting("photosUxSetting") }
+            if (step === 0) { const c = chatList.chats.find(c => c.name === "OST group test"); chatBackend.selectChat(c.id, c.name); before = settingsBackend.setting("photosUxSetting") }
             else if (step === 2) { p.entry = "home"; p.open() }
             else if (step === 4) p.openForTest("media")
             else if (step === 7) { log("open", p.mediaForTest("show", true)); cap("timeline") }
@@ -5501,8 +5501,8 @@ QtObject {
             const log = (...a) => console.warn("PROMPT", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const text = "Hello everyone, this is a short update on the OST project.\nWe finished the video clip recorder today, and the editing works as it does in Teams.\nNext we will build the effects."
             switch (step) {
-            case 0: { const c = chatList.chats.find(x => x.name === "OST Test 2"); backend.selectChat(c.id, c.name); break }
-            case 2: rec = conversation.clipRecorderForTest(); rec.testSilent = true; rec.openFor(backend.currentChatId); rec.cameraOn = false; break
+            case 0: { const c = chatList.chats.find(x => x.name === "OST Test 2"); chatBackend.selectChat(c.id, c.name); break }
+            case 2: rec = conversation.clipRecorderForTest(); rec.testSilent = true; rec.openFor(chatBackend.currentChatId); rec.cameraOn = false; break
             case 3: log("open", rec.teleprompterForTest(true)); break
             case 4: cap("empty"); rec.teleprompterForTest(true, text); break
             case 5: cap("typed"); log("typed", rec.teleprompterForTest(true, undefined, true)); break
@@ -5533,8 +5533,8 @@ QtObject {
             const log = (...a) => console.warn("RECEDIT", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const sendArg = Qt.application.arguments.find(a => a.startsWith("--recorder-edit-send="))
             switch (step) {
-            case 0: { const c = chatList.chats.find(x => x.name === "OST Test 2"); if (!c) { log("no chat"); Qt.quit(); return } backend.selectChat(c.id, c.name); break }
-            case 2: rec = conversation.clipRecorderForTest(); rec.testSilent = true; rec.openFor(backend.currentChatId); rec.cameraOn = false; break
+            case 0: { const c = chatList.chats.find(x => x.name === "OST Test 2"); if (!c) { log("no chat"); Qt.quit(); return } chatBackend.selectChat(c.id, c.name); break }
+            case 2: rec = conversation.clipRecorderForTest(); rec.testSilent = true; rec.openFor(chatBackend.currentChatId); rec.cameraOn = false; break
             case 4: rec.startRecording(); break
             case 10: rec.stopAndReview(); break
             case 12: log("review", rec.editForTest()); cap("review"); break
@@ -5594,7 +5594,7 @@ QtObject {
             if (step === 0) {
                 const c = chatList.chats.find(x => x.name === "OST Test 2")
                 if (!c) { log("no chat"); Qt.quit(); return }
-                backend.selectChat(c.id, c.name)
+                chatBackend.selectChat(c.id, c.name)
             } else if (step === 2) {
                 rec = conversation.clipRecorderForTest()
                 // --recorder-mic[=<device id>, "~" for spaces]: record with the
@@ -5603,7 +5603,7 @@ QtObject {
                 const micArg = Qt.application.arguments.find(a => a === "--recorder-mic" || a.startsWith("--recorder-mic="))
                 rec.testSilent = !micArg
                 if (micArg && micArg.indexOf("=") > 0) rec.micId = micArg.slice(micArg.indexOf("=") + 1).replace(/~/g, " ")
-                rec.openFor(backend.currentChatId)
+                rec.openFor(chatBackend.currentChatId)
                 rec.cameraOn = false
             } else if (step === 4) { log("audio", rec.stateForTest()); cap("audio") }
             else if (step === 5) rec.screenOn = true
@@ -5760,11 +5760,11 @@ QtObject {
                 const want = arg("--recorder-chat", "OST Test 2")
                 const c = chatList.chats.find(x => x.name === want)
                 if (!c) { log("no chat", chatList.chats.map(x => x.name).slice(0, 30)); Qt.quit(); return }
-                backend.selectChat(c.id, c.name)
+                chatBackend.selectChat(c.id, c.name)
             } else if (step === 2) {
                 rec = conversation.clipRecorderForTest()
                 rec.testSilent = true
-                rec.openFor(backend.currentChatId)
+                rec.openFor(chatBackend.currentChatId)
                 rec.pickCameraForTest(arg("--recorder-cam", "OST test camera A"))
                 if (screen) rec.screenOn = true
             } else if (step >= 4) {
@@ -5799,7 +5799,7 @@ QtObject {
             if (step === 0) {
                 const c = chatList.chats.find(x => x.name === "OST Test 2")
                 if (!c) { log("no chat"); Qt.quit(); return }
-                backend.selectChat(c.id, c.name)
+                chatBackend.selectChat(c.id, c.name)
             } else if (step === 2) {
                 const m = conversation.messages.filter(m => (m.videos || []).length > 0).pop()
                 if (!m) { if (waited++ < 10) return; log("no clip message"); Qt.quit(); return }
@@ -5831,7 +5831,7 @@ QtObject {
             else if (step === 25) { card.closeMenusForTest(); card.seekForTest(0.95); card.resumeForTest() }
             else if (step === 28) { log("end", card.stateForTest()); cap("ended") }
             // --videoclip-download: the ··· menu's Download video too.
-            else if (step === 29 && Qt.application.arguments.indexOf("--videoclip-download") >= 0) backend.videoClipDownload(card.videoClip.url)
+            else if (step === 29 && Qt.application.arguments.indexOf("--videoclip-download") >= 0) chatBackend.videoClipDownload(card.videoClip.url)
             else if (step === 32) { log("status", backend.statusText); Qt.quit() }
             step++
         }
@@ -5843,7 +5843,7 @@ QtObject {
     // takes it off again, then Undo and off once more: it ends as it began.
     // Logs FILECARD lines.
     Timer {
-        running: Qt.application.arguments.indexOf("--filecard-test") >= 0 && backend.signedIn && !!backend.teamsJson
+        running: Qt.application.arguments.indexOf("--filecard-test") >= 0 && backend.signedIn && !!chatBackend.teamsJson
         interval: 2500; repeat: true
         property int step: 0
         property int waited: 0
@@ -5853,10 +5853,10 @@ QtObject {
             const log = (...a) => console.warn("FILECARD", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const live = Qt.application.arguments.indexOf("--filecard-live") >= 0
             if (step === 0) {
-                const team = JSON.parse(backend.teamsJson).find(t => t.name === "OST Test Team")
+                const team = JSON.parse(chatBackend.teamsJson).find(t => t.name === "OST Test Team")
                 const ch = team ? team.channels.find(c => c.name === "OST layout test") : null
                 if (!ch) return
-                backend.selectChat(ch.id, ch.name)
+                chatBackend.selectChat(ch.id, ch.name)
             } else if (step === 3) {
                 const m = conversation.messages.filter(m => (m.files || []).some(f => f.name === "ost-share-test.txt")).pop()
                 if (!m) { if (waited++ < 10) return; log("no file message"); Qt.quit(); return }
@@ -5895,7 +5895,7 @@ QtObject {
     // those files from the channel's folder at the end. Logs POSTFILES
     // lines; shots are <shot>-<what>-<n>.png.
     Timer {
-        running: Qt.application.arguments.indexOf("--post-files-test") >= 0 && backend.signedIn && !!backend.teamsJson
+        running: Qt.application.arguments.indexOf("--post-files-test") >= 0 && backend.signedIn && !!chatBackend.teamsJson
         interval: 2500; repeat: true
         property int step: 0
         property int waited: 0
@@ -5911,19 +5911,19 @@ QtObject {
             const names = f => (f || []).map(x => x.name)
             const n = targets.length
             if (step === 0) {
-                team = JSON.parse(backend.teamsJson).find(t => t.name === "OST Test Team") || null
+                team = JSON.parse(chatBackend.teamsJson).find(t => t.name === "OST Test Team") || null
                 chan = team ? team.channels.find(c => c.name === (arg("channel") || "OST test channel 2")) || null : null
                 if (!chan) { if (waited++ < 10) return; log("no channel"); Qt.quit(); return }
                 waited = 0
-                backend.selectChat(chan.id, chan.name)
+                chatBackend.selectChat(chan.id, chan.name)
             } else if (step === 3 && send.length) {
-                backend.sendFiles(send[0], "OST TEST 421 new post with a file from this device, sent by OST")
+                chatBackend.sendFiles(send[0], "OST TEST 421 new post with a file from this device, sent by OST")
             } else if (step === 4 && send.length) {
                 const p = conversation.messages.filter(m => !m.root_id || m.root_id === m.id).filter(m => (m.text || "").indexOf("OST TEST 421 new post with a file from this device, sent by OST") >= 0 && (m.files || []).length).pop()
                 if (!p) { if (waited++ < 40) return; log("post not seen"); Qt.quit(); return }
                 waited = 0
                 log("post", p.id, p.files)
-                backend.sendThreadFilesHtml(chan.id, p.id, send.slice(1).join("\n"), "<p>OST TEST 421 reply with files from this device, sent by OST</p>", "[]", "")
+                chatBackend.sendThreadFilesHtml(chan.id, p.id, send.slice(1).join("\n"), "<p>OST TEST 421 reply with files from this device, sent by OST</p>", "[]", "")
                 targets = [p.id]
             } else if (step === 5 && send.length) {
                 const r = conversation.messages.find(m => m.root_id === targets[0] && m.id !== targets[0] && (m.files || []).length >= send.length - 1)
@@ -6007,7 +6007,7 @@ QtObject {
     // posts list at 588 x 493 and 1280 x 680. Shots are
     // <shot>-<what>.png.
     Timer {
-        running: Qt.application.arguments.indexOf("--post-view-test") >= 0 && backend.signedIn && !!backend.teamsJson
+        running: Qt.application.arguments.indexOf("--post-view-test") >= 0 && backend.signedIn && !!chatBackend.teamsJson
         interval: 2500; repeat: true
         property int step: 0
         property int waited: 0
@@ -6026,13 +6026,13 @@ QtObject {
             const view = () => conversation.postViewForTest()
             const filesOf = () => { const p = conversation.messages.find(m => m.id === rootId); return ((p && p.files) || []).map(f => f.name) }
             if (step === 0) {
-                team = JSON.parse(backend.teamsJson).find(t => t.name === "OST Test Team") || null
+                team = JSON.parse(chatBackend.teamsJson).find(t => t.name === "OST Test Team") || null
                 chan = team ? team.channels.find(c => c.name === (arg("channel") || "OST test channel")) || null : null
                 if (!chan) { if (waited++ < 10) return; log("no channel"); Qt.quit(); return }
                 waited = 0
-                backend.selectChat(chan.id, chan.name)
+                chatBackend.selectChat(chan.id, chan.name)
             } else if (step === 3 && send) {
-                backend.sendFiles(send, postText)
+                chatBackend.sendFiles(send, postText)
             } else if (step === 4) {
                 const kind = arg("kind")
                 const p = conversation.messages.filter(m => (!m.root_id || m.root_id === m.id) && (kind ? m.kind === kind : (m.text || "").indexOf(text) >= 0) && (!send || (m.files || []).length)).pop()
@@ -6110,7 +6110,7 @@ QtObject {
     // the post's and its first reply's name and time in the card's terms,
     // Post in channel and the compose box) and saves a shot of each.
     Timer {
-        running: Qt.application.arguments.indexOf("--popout-width-test") >= 0 && backend.signedIn && !!backend.teamsJson
+        running: Qt.application.arguments.indexOf("--popout-width-test") >= 0 && backend.signedIn && !!chatBackend.teamsJson
         interval: 2500; repeat: true
         property int step: 0
         property int waited: 0
@@ -6134,11 +6134,11 @@ QtObject {
             }
             const n = sizes.length
             if (step === 0) {
-                const team = JSON.parse(backend.teamsJson).find(t => t.name === "OST Test Team") || null
+                const team = JSON.parse(chatBackend.teamsJson).find(t => t.name === "OST Test Team") || null
                 chan = team ? team.channels.find(c => c.name === (arg ? arg.slice(arg.indexOf("=") + 1) : "OST test channel 2")) || null : null
                 if (!chan) { if (waited++ < 10) return; log("no channel"); Qt.quit(); return }
                 waited = 0
-                backend.selectChat(chan.id, chan.name)
+                chatBackend.selectChat(chan.id, chan.name)
             } else if (step === 1) {
                 const msgs = conversation.messages
                 const roots = msgs.filter(m => m.kind === "message" && (!m.root_id || m.root_id === m.id) && msgs.some(r => r.root_id === m.id && r.id !== m.id))
@@ -6193,7 +6193,7 @@ QtObject {
     // 121's file in Teams' viewer, its ··· menu, then Esc; then
     // ost-open-test.docx (My files) as PDF pages. Logs FILEVIEWER lines.
     Timer {
-        running: Qt.application.arguments.indexOf("--fileviewer-test") >= 0 && backend.signedIn && !!backend.teamsJson
+        running: Qt.application.arguments.indexOf("--fileviewer-test") >= 0 && backend.signedIn && !!chatBackend.teamsJson
         interval: 2500; repeat: true
         property int step: 0
         property int waited: 0
@@ -6202,10 +6202,10 @@ QtObject {
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const log = (...a) => console.warn("FILEVIEWER", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             if (step === 0) {
-                const team = JSON.parse(backend.teamsJson).find(t => t.name === "OST Test Team")
+                const team = JSON.parse(chatBackend.teamsJson).find(t => t.name === "OST Test Team")
                 const ch = team ? team.channels.find(c => c.name === "OST layout test") : null
                 if (!ch) return
-                backend.selectChat(ch.id, ch.name)
+                chatBackend.selectChat(ch.id, ch.name)
             } else if (step === 3) {
                 const m = conversation.messages.filter(m => (m.files || []).some(f => f.name === "ost-share-test.txt")).pop()
                 if (!m) { if (waited++ < 10) return; log("no file message"); Qt.quit(); return }
@@ -6241,7 +6241,7 @@ QtObject {
             const log = (...a) => console.warn("POLL", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const voteArg = Qt.application.arguments.find(a => a.startsWith("--poll-vote="))
             const card = m => (m.cards || []).findIndex(c => c.content && (c.content.actions || []).some(a => a.title === "Submit Vote"))
-            if (step === 0) { const c = chatList.chats.find(c => c.name === "OST group test"); backend.selectChat(c.id, c.name) }
+            if (step === 0) { const c = chatList.chats.find(c => c.name === "OST group test"); chatBackend.selectChat(c.id, c.name) }
             else if (step === 2) {
                 const m = conversation.messages.filter(m => card(m) >= 0).pop()
                 if (!m) { if (waited++ < 10) return; log("no poll"); Qt.quit(); return }
@@ -6273,7 +6273,7 @@ QtObject {
         onTriggered: {
             const p = conversation.funPickerForTest()
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
-            if (step === 0) { const c = chatList.chats.find(c => c.name === "OST group test"); backend.selectChat(c.id, c.name) }
+            if (step === 0) { const c = chatList.chats.find(c => c.name === "OST group test"); chatBackend.selectChat(c.id, c.name) }
             else if (step === 2) conversation.openEmojiForTest()
             else if (step === 4) { console.warn("FUN trending", p.trending.length, "stickers", p.catalog.stickers.length); cap("all") }
             else if (step === 5) p.tab = "emoji"
@@ -6308,7 +6308,7 @@ QtObject {
         onTriggered: {
             const p = conversation.funPickerForTest()
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
-            if (step === 0) { const c = chatList.chats.find(c => c.name === "OST group test"); backend.selectChat(c.id, c.name) }
+            if (step === 0) { const c = chatList.chats.find(c => c.name === "OST group test"); chatBackend.selectChat(c.id, c.name) }
             else if (step === 2) conversation.insertTextForTest("OST TEST 58 before the GIF")
             else if (step === 3) conversation.openEmojiForTest()
             else if (step === 4) p.tab = "gifs"
@@ -6316,7 +6316,7 @@ QtObject {
             else if (step === 7) conversation.insertTextForTest("and after it")
             else if (step === 8) { console.warn("ORDER compose media", JSON.stringify(conversation.composeMediaForTest())); cap("compose") }
             else if (step === 9) conversation.sendForTest()
-            else if (step === 14) { const m = JSON.parse(backend.messagesJson || "[]").filter(m => m.mine).pop(); console.warn("ORDER sent", JSON.stringify({ html: m.html, after: m.html_after, media: m.media, edit_media: m.edit_media })); cap("sent") }
+            else if (step === 14) { const m = JSON.parse(chatBackend.messagesJson || "[]").filter(m => m.mine).pop(); console.warn("ORDER sent", JSON.stringify({ html: m.html, after: m.html_after, media: m.media, edit_media: m.edit_media })); cap("sent") }
             else if (step === 16) Qt.quit()
             step++
         }
@@ -6334,7 +6334,7 @@ QtObject {
             const n = widths.length
             const chat = step < 4 * n + 2 ? "OST group test" : "Randy Northrup"
             const k = step < 4 * n + 2 ? step - 2 : step - (4 * n + 4)
-            if (step === 0 || step === 4 * n + 2) { const c = chatList.chats.find(c => c.name === chat); backend.selectChat(c.id, c.name) }
+            if (step === 0 || step === 4 * n + 2) { const c = chatList.chats.find(c => c.name === chat); chatBackend.selectChat(c.id, c.name) }
             else if (k >= 0 && k < 4 * n) {
                 const i = Math.floor(k / 4), phase = k % 4
                 const tag = (chat === "Randy Northrup" ? "oo-" : "gr-") + widths[i]
@@ -6356,10 +6356,10 @@ QtObject {
         property int step: 0
         onTriggered: {
             const cap = (w, tag) => w.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
-            if (step === 0) { const c = chatList.chats.find(c => c.id.indexOf("19:meeting_") === 0); backend.selectChat(c.id, c.name) }
-            else if (step === 3) { console.warn("MEETINGCHAT meeting", backend.chatMeetingJson, "tabs", JSON.stringify(conversation.tabNames)); cap(window, "header") }
-            else if (step === 4) { const m = JSON.parse(backend.chatMeetingJson); callBackend.joinMeeting(m.join_url, m.subject) }
-            else if (step === 10) { console.warn("MEETINGCHAT state", callBackend.callState, "thread", callBackend.callThreadId === backend.currentChatId); cap(window, "joined") }
+            if (step === 0) { const c = chatList.chats.find(c => c.id.indexOf("19:meeting_") === 0); chatBackend.selectChat(c.id, c.name) }
+            else if (step === 3) { console.warn("MEETINGCHAT meeting", chatBackend.chatMeetingJson, "tabs", JSON.stringify(conversation.tabNames)); cap(window, "header") }
+            else if (step === 4) { const m = JSON.parse(chatBackend.chatMeetingJson); callBackend.joinMeeting(m.join_url, m.subject) }
+            else if (step === 10) { console.warn("MEETINGCHAT state", callBackend.callState, "thread", callBackend.callThreadId === chatBackend.currentChatId); cap(window, "joined") }
             else if (step === 11) callBackend.hangUp()
             else if (step === 14) { console.warn("MEETINGCHAT after", callBackend.callState); Qt.quit() }
             step++
@@ -6375,7 +6375,7 @@ QtObject {
         property int step: 0
         onTriggered: {
             const cap = (w, tag) => w.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
-            if (step === 0) { const c = chatList.chats.find(c => c.name === "Randy Northrup"); backend.selectChat(c.id, c.name) }
+            if (step === 0) { const c = chatList.chats.find(c => c.name === "Randy Northrup"); chatBackend.selectChat(c.id, c.name) }
             else if (step === 2) { console.warn("VIDEOCALL choice before", callBackend.headerCallVideo); cap(window, "header") }
             else if (step === 3) callBackend.startVideoCall()
             else if (step === 4) console.warn("VIDEOCALL choice now", callBackend.headerCallVideo, "state", callBackend.callState)
@@ -6396,12 +6396,12 @@ QtObject {
         onTriggered: {
             const c = chatList.chats.find(c => c.name === "OST group test")
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
-            if (step === 0) { console.warn("MUTE before", c.muted); backend.setChatMuted(c.id, true) }
+            if (step === 0) { console.warn("MUTE before", c.muted); chatBackend.setChatMuted(c.id, true) }
             else if (step === 1) cap("optimistic")
             else if (step === 4) { console.warn("MUTE after reload", c.muted); backend.refresh() }
             else if (step === 6) { console.warn("MUTE server", c.muted); cap("muted"); chatList.openRowMenuForTest(c.id) }
             else if (step === 7) cap("menu")
-            else if (step === 8) { chatList.closeRowMenuForTest(); backend.setChatMuted(c.id, false) }
+            else if (step === 8) { chatList.closeRowMenuForTest(); chatBackend.setChatMuted(c.id, false) }
             else if (step === 10) backend.refresh()
             else if (step === 12) { console.warn("MUTE unmuted", c.muted); cap("unmuted"); Qt.quit() }
             step++
@@ -6421,12 +6421,12 @@ QtObject {
             const log = (...a) => console.warn("CLKEYS", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const key = k => { chatList.forceActiveFocus(); if (k === "down") chatList.moveFocus(1); else if (k === "enter") chatList.openFocused() }
             switch (step) {
-            case 0: before = chatList.enterToOpen; rail.current = "chat"; { const c = chatList.navItems[0]; backend.selectChat(c.id, c.name) } break
-            case 1: log("start", backend.currentChatName, "enterToOpen", chatList.enterToOpen); key("down"); break
-            case 2: log("down opens", backend.currentChatName, chatList.focusId === backend.currentChatId); window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-auto.png"))); needSettings().setPropForTest("userPersonalSettings", "messagingSettings.disableAutomaticConvSwitchOnKeyboardNav", true); break
+            case 0: before = chatList.enterToOpen; rail.current = "chat"; { const c = chatList.navItems[0]; chatBackend.selectChat(c.id, c.name) } break
+            case 1: log("start", chatBackend.currentChatName, "enterToOpen", chatList.enterToOpen); key("down"); break
+            case 2: log("down opens", chatBackend.currentChatName, chatList.focusId === chatBackend.currentChatId); window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-auto.png"))); needSettings().setPropForTest("userPersonalSettings", "messagingSettings.disableAutomaticConvSwitchOnKeyboardNav", true); break
             case 4: log("enterToOpen", chatList.enterToOpen); key("down"); break
-            case 5: log("down only moves", backend.currentChatName, "focus", chatList.focusId === backend.currentChatId); window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-moved.png"))); key("enter"); break
-            case 6: log("enter opens", backend.currentChatName, chatList.focusId === backend.currentChatId); needSettings().setPropForTest("userPersonalSettings", "messagingSettings.disableAutomaticConvSwitchOnKeyboardNav", before); break
+            case 5: log("down only moves", chatBackend.currentChatName, "focus", chatList.focusId === chatBackend.currentChatId); window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-moved.png"))); key("enter"); break
+            case 6: log("enter opens", chatBackend.currentChatName, chatList.focusId === chatBackend.currentChatId); needSettings().setPropForTest("userPersonalSettings", "messagingSettings.disableAutomaticConvSwitchOnKeyboardNav", before); break
             case 8: log("back", chatList.enterToOpen); Qt.quit(); return
             }
             step++
@@ -6493,17 +6493,17 @@ QtObject {
             // --link-preview-privacy: with Optional connected experiences off
             // (set, then restored), no card in compose or on messages.
             if (Qt.application.arguments.indexOf("--link-preview-privacy") >= 0) {
-                if (st === 0) { settingsBackend.changeSetting("prop", "controllerConnectedServicesEnabled", JSON.stringify("false")); const ch = chatList.chats.find(x => x.name === "OST group test"); rail.current = "chat"; backend.selectChat(ch.id, ch.name) }
+                if (st === 0) { settingsBackend.changeSetting("prop", "controllerConnectedServicesEnabled", JSON.stringify("false")); const ch = chatList.chats.find(x => x.name === "OST group test"); rail.current = "chat"; chatBackend.selectChat(ch.id, ch.name) }
                 else if (st === 2) { conversation.focusCompose(); linkTyper.typeText(text) }
                 else if (st === 4) { console.warn("LINKPREVIEW privacy-off compose", JSON.stringify(c.urlPreview), "shown", c.previewShown, "send", JSON.stringify(c.previewForSend()), "messages shown", conversation.previewsShown); window.contentItem.grabToImage(r => r.saveToFile("/tmp/act/link-privacy.png")) }
                 else if (st === 5) { c.clear(); settingsBackend.changeSetting("prop", "controllerConnectedServicesEnabled", JSON.stringify("true")) }
                 else if (st === 7) { console.warn("LINKPREVIEW privacy restored", conversation.previewsShown); Qt.quit() }
                 return
             }
-            if (st === 0) { const ch = chatList.chats.find(x => x.name === "OST group test"); rail.current = "chat"; backend.selectChat(ch.id, ch.name) }
+            if (st === 0) { const ch = chatList.chats.find(x => x.name === "OST group test"); rail.current = "chat"; chatBackend.selectChat(ch.id, ch.name) }
             else if (removeOnly) {
                 // Remove the preview from your newest message that has one.
-                if (st === 2) { const m = mine(); console.warn("LINKPREVIEW removing", m ? m.id : "none"); window.contentItem.grabToImage(r => r.saveToFile("/tmp/act/link-before-remove.png")); if (m) backend.removeUrlPreview(JSON.stringify(m)) }
+                if (st === 2) { const m = mine(); console.warn("LINKPREVIEW removing", m ? m.id : "none"); window.contentItem.grabToImage(r => r.saveToFile("/tmp/act/link-before-remove.png")); if (m) chatBackend.removeUrlPreview(JSON.stringify(m)) }
                 else if (st === 5) { const m = mine(); console.warn("LINKPREVIEW after remove", m ? m.id : "gone"); window.contentItem.grabToImage(r => r.saveToFile("/tmp/act/link-removed.png")) }
                 else if (st > 5) Qt.quit()
             }
@@ -6511,7 +6511,7 @@ QtObject {
             else if (st === 3) { console.warn("LINKPREVIEW compose", c.formattedText(), JSON.stringify(c.urlPreview), "shown", c.previewShown, "send", c.previewForSend()); window.contentItem.grabToImage(r => r.saveToFile("/tmp/act/link-compose.png")) }
             else if (st === 4 && Qt.application.arguments.indexOf("--link-preview-send") >= 0) conversation.sendCompose()
             else if (st === 7 && Qt.application.arguments.indexOf("--link-preview-send") >= 0) { const m = mine(); console.warn("LINKPREVIEW sent", m ? m.id + " " + JSON.stringify(m.url_preview) : "none"); window.contentItem.grabToImage(r => r.saveToFile("/tmp/act/link-sent.png")) }
-            else if (st === 8 && Qt.application.arguments.indexOf("--link-preview-remove") >= 0) { const m = mine(); if (m) backend.removeUrlPreview(JSON.stringify(m)) }
+            else if (st === 8 && Qt.application.arguments.indexOf("--link-preview-remove") >= 0) { const m = mine(); if (m) chatBackend.removeUrlPreview(JSON.stringify(m)) }
             else if (st === 11 && Qt.application.arguments.indexOf("--link-preview-remove") >= 0) { const m = mine(); console.warn("LINKPREVIEW after remove", m ? m.id : "gone"); window.contentItem.grabToImage(r => r.saveToFile("/tmp/act/link-removed.png")) }
             else if (st > 12 || (st > 4 && Qt.application.arguments.indexOf("--link-preview-send") < 0)) { c.clear(); Qt.quit() }
         }
@@ -6538,14 +6538,14 @@ QtObject {
             const text = arg ? arg.split("=").slice(1).join("=") : "OST app card test https://en.wikipedia.org/wiki/Lighthouse "
             const c = conversation.composeForTest()
             const linkCards = () => (conversation.messages || []).filter(m => (m.cards || []).some(k => k.link_card) || m.url_preview).slice(-3)
-            if (st === 0) { const ch = chatList.chats.find(x => x.name === "OST group test"); rail.current = "chat"; backend.selectChat(ch.id, ch.name) }
+            if (st === 0) { const ch = chatList.chats.find(x => x.name === "OST group test"); rail.current = "chat"; chatBackend.selectChat(ch.id, ch.name) }
             else if (args.indexOf("--app-card-messages") >= 0) {
                 if (st === 3) { conversation.jumpToNewest(); for (const m of linkCards()) console.warn("APPCARD message", m.id, JSON.stringify((m.cards || []).map(k => ({ link: k.link_card, app: k.app_name, type: k.content_type, title: (k.content || {}).title }))), "preview", JSON.stringify(m.url_preview || null)); shot("app-card-messages") }
                 else if (st > 3) Qt.quit()
             }
             else if (st === 1) {
                 // A draft left in the box (Teams takes the first link): start clean.
-                if (args.indexOf("--app-card-signin") >= 0 || args.indexOf("--app-card-clear") >= 0) { c.clear(); backend.setDraft(backend.currentChatId, "") }
+                if (args.indexOf("--app-card-signin") >= 0 || args.indexOf("--app-card-clear") >= 0) { c.clear(); chatBackend.setDraft(chatBackend.currentChatId, "") }
                 if (args.indexOf("--app-card-clear") >= 0) { Qt.quit(); return }
                 conversation.focusCompose(); linkTyper.typeText(text)
             }
@@ -6591,7 +6591,7 @@ QtObject {
             const arg = args.find(a => a.startsWith("--smart-reply-test="))
             const name = arg ? arg.split("=").slice(1).join("=") : "OST Test 1"
             const log = (...a) => console.warn("SMARTREPLY", ...a)
-            if (st === 0) { const ch = chatList.chats.find(x => x.name === name); rail.current = "chat"; if (ch) backend.selectChat(ch.id, ch.name); else log("no chat", name) }
+            if (st === 0) { const ch = chatList.chats.find(x => x.name === name); rail.current = "chat"; if (ch) chatBackend.selectChat(ch.id, ch.name); else log("no chat", name) }
             else if (st === 4) {
                 if (args.indexOf("--smart-reply-fake") >= 0) {
                     const m = (conversation.messages || []).filter(x => x.kind === "message").pop()
@@ -6797,7 +6797,7 @@ QtObject {
                 if (s1) needNewChat().pick(s1)
             }
             else if (st === 5) {
-                console.warn("NEWCHAT picked", JSON.stringify(needNewChat().picked), "history", needNewChat().history, needNewChat().existingChat, "current", backend.currentChatId)
+                console.warn("NEWCHAT picked", JSON.stringify(needNewChat().picked), "history", needNewChat().history, needNewChat().existingChat, "current", chatBackend.currentChatId)
                 shot("picked")
             }
             else if (st === 6) { needNewChat().naming = true }
@@ -6819,7 +6819,7 @@ QtObject {
     // (Delete, the checkbox ticked). TEAMLIVE lines; teamlive-*.png.
     Timer {
         readonly property string spec: (Qt.application.arguments.find(a => a.startsWith("--team-live=")) || "").slice(12)
-        running: spec.length > 0 && backend.signedIn && backend.teamsJson.length > 2
+        running: spec.length > 0 && backend.signedIn && chatBackend.teamsJson.length > 2
         interval: 3000; repeat: true
         property int step: 0
         onTriggered: {
@@ -6828,7 +6828,7 @@ QtObject {
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "teamlive-" + n + ".png"))
             const log = (...a) => console.warn("TEAMLIVE", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const parts = spec.split(":"), action = parts[0], name = parts[1] || "", who = parts[2] || ""
-            const team = () => JSON.parse(backend.teamsJson || "[]").find(t => t.name === name)
+            const team = () => JSON.parse(chatBackend.teamsJson || "[]").find(t => t.name === name)
             if (!name.startsWith("OST TEST") || (action === "add" && who !== "OST Test 2" && !who.startsWith("OST Guest"))) { log("refused", spec); Qt.quit(); return }
             if (action === "create") {
                 if (st === 0) { rail.current = "chat"; needCreateTeamDialog().startScratch(false) }
@@ -6839,8 +6839,8 @@ QtObject {
                 }
                 else if (st === 2) { shot("create-form"); log("body", JSON.stringify(needCreateTeamDialog().bodyForTest())); needCreateTeamDialog().create() }
                 else if (st === 4) { log("agent toast", JSON.stringify(channelAgentToast.stateForTest())); shot("agent-progress") }
-                else if (st === 8) { const t = team(); log("created", t ? t.thread_id : "not listed yet", "open", backend.currentChatName, backend.currentChatId); shot("created") }
-                else if (st === 12) { const t = team(); log("listed", !!t, t ? JSON.stringify(t.channels.map(c => c.name)) : "", "add members open", newTeamMembers.opened, "open", backend.currentChatName); shot("created-later"); newTeamMembers.close() }
+                else if (st === 8) { const t = team(); log("created", t ? t.thread_id : "not listed yet", "open", chatBackend.currentChatName, chatBackend.currentChatId); shot("created") }
+                else if (st === 12) { const t = team(); log("listed", !!t, t ? JSON.stringify(t.channels.map(c => c.name)) : "", "add members open", newTeamMembers.opened, "open", chatBackend.currentChatName); shot("created-later"); newTeamMembers.close() }
                 // With --team-live-agent: the toasts until the agent's welcome
                 // is in the channel (Teams waits up to 600 s).
                 else if (st === 13) { if (Qt.application.arguments.indexOf("--team-live-agent") < 0) Qt.quit() }
@@ -6854,7 +6854,7 @@ QtObject {
                 if (st === 0) { rail.current = "chat"; window.openTeamPage("join") }
                 else if (st === 2) needJoinTeamPage().searchForTest(name)
                 else if (st === 5) { log("found", JSON.stringify(needJoinTeamPage().results.map(t => [t.name, t.private]))); shot("join-search"); const t = needJoinTeamPage().results.find(t => t.name === name); if (t) needJoinTeamPage().join(t) }
-                else if (st === 9) { log("state", JSON.stringify(needJoinTeamPage().joinState), "listed", !!team(), "open", backend.currentChatName); shot("joined") }
+                else if (st === 9) { log("state", JSON.stringify(needJoinTeamPage().joinState), "listed", !!team(), "open", chatBackend.currentChatName); shot("joined") }
                 else if (st === 12) { log("listed later", !!team()); Qt.quit() }
             } else if (action === "add") {
                 const am = chatList.teamMenuForTest().addMembersForTest()
@@ -6889,22 +6889,22 @@ QtObject {
             const dir = ((Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=/tmp/act").slice(8)) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "leave-" + n + ".png"))
             const log = (...a) => console.warn("LEAVE", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
-            const others = () => (backend.chatMembersJson ? JSON.parse(backend.chatMembersJson) : []).filter(m => !m.me)
+            const others = () => (chatBackend.chatMembersJson ? JSON.parse(chatBackend.chatMembersJson) : []).filter(m => !m.me)
             if (st === 0) {
                 chat = chatList.chats.find(c => c.name === target)
                 if (!chat || !target.startsWith("OST TEST")) { log("no test chat", target); Qt.quit(); return }
-                rail.current = "chat"; backend.selectChat(chat.id, chat.name)
+                rail.current = "chat"; chatBackend.selectChat(chat.id, chat.name)
             }
             else if (st === 2) {
-                log("members", JSON.stringify((backend.chatMembersJson ? JSON.parse(backend.chatMembersJson) : []).map(m => m.name)))
-                if (Qt.application.arguments.indexOf("--leave-remove-others") >= 0) for (const m of others()) { log("remove", m.name); backend.removeChatMember(m.mri) }
+                log("members", JSON.stringify((chatBackend.chatMembersJson ? JSON.parse(chatBackend.chatMembersJson) : []).map(m => m.name)))
+                if (Qt.application.arguments.indexOf("--leave-remove-others") >= 0) for (const m of others()) { log("remove", m.name); chatBackend.removeChatMember(m.mri) }
             }
             else if (st === 5) { log("left with", JSON.stringify(others().map(m => m.name))); chatList.openRowMenuForTest(chat.id); const r = chatList.rowsForTest[chat.id]; log("menu", r ? JSON.stringify(r.menuItemsForTest().map(i => i.label || "-")) : "no row") }
             else if (st === 6) shot("menu")
             else if (st === 7) { chatList.closeRowMenuForTest(); const r = chatList.rowsForTest[chat.id]; if (r) r.leaveForTest().open() }
             else if (st === 8) shot("dialog")
-            else if (st === 9) { const r = chatList.rowsForTest[chat.id]; if (r) { r.leaveForTest().close(); backend.leaveChat(chat.id) } }
-            else if (st === 12) { log("still listed", chatList.chats.some(c => c.id === chat.id), "open", backend.currentChatName); shot("after") }
+            else if (st === 9) { const r = chatList.rowsForTest[chat.id]; if (r) { r.leaveForTest().close(); chatBackend.leaveChat(chat.id) } }
+            else if (st === 12) { log("still listed", chatList.chats.some(c => c.id === chat.id), "open", chatBackend.currentChatName); shot("after") }
             else if (st === 13) Qt.quit()
         }
     },
@@ -6941,8 +6941,8 @@ QtObject {
             const sel = () => view.selectedId !== undefined ? view.selectedId : view.selectedKey
             const tag = name + (window.enterToShow ? "-enter" : "-auto")
             if (phase === 0) { open(); log(tag, "open", "enterToShow", window.enterToShow, "rows", view.keysForTest().items.length) }
-            else if (phase === 1) { press(view, Qt.Key_Down); press(view, Qt.Key_Down); log(tag, "down x2: focus", view.keysForTest().focusKey, "selected", sel(), "ring", view.keysForTest().keyboardNav, "chat", backend.currentChatName) }
-            else if (phase === 2) { shot(tag); press(view, Qt.Key_Return); log(tag, "enter: selected", sel(), "same as focus", sel() === view.keysForTest().focusKey, "chat", backend.currentChatName) }
+            else if (phase === 1) { press(view, Qt.Key_Down); press(view, Qt.Key_Down); log(tag, "down x2: focus", view.keysForTest().focusKey, "selected", sel(), "ring", view.keysForTest().keyboardNav, "chat", chatBackend.currentChatName) }
+            else if (phase === 2) { shot(tag); press(view, Qt.Key_Return); log(tag, "enter: selected", sel(), "same as focus", sel() === view.keysForTest().focusKey, "chat", chatBackend.currentChatName) }
         }
     },
     // --reorder-test=<section name|teams> with --shots=<dir>: Teams'
@@ -7119,12 +7119,12 @@ QtObject {
                 if (st === n + 20 && shots) window.contentItem.grabToImage(r => r.saveToFile(shots + "/churn.png"))
                 return
             }
-            const list = JSON.parse(backend.chatsJson || "[]")
+            const list = JSON.parse(chatBackend.chatsJson || "[]")
             const shown = list.filter(c => !c.unlisted && !c.isSelf)
             if (!shown.length) return
             const c = shown[Math.floor(st / 2) % shown.length]
             c.hidden = !c.hidden
-            backend.chatsJson = JSON.stringify(list)
+            chatBackend.chatsJson = JSON.stringify(list)
             if (st % 50 === 0) console.warn("CHURN", st, "rows", Object.keys(chatList.rowsForTest).length)
         }
     },
@@ -7164,7 +7164,7 @@ QtObject {
                     log("menu", t.name, r ? JSON.stringify(r.menuItemsForTest().map(i => i.label || "-")) : "row not shown")
                 } else {
                     chatList.closeRowMenuForTest()
-                    if (!t.hidden) { backend.setChatHidden(t.id, true); log("hide", t.name, t.id) }
+                    if (!t.hidden) { chatBackend.setChatHidden(t.id, true); log("hide", t.name, t.id) }
                 }
             } else if (st === targets.length * 2 + 4) {
                 log("after", chatList.chats.filter(c => names.indexOf(c.name) >= 0).map(c => ({ name: c.name, hidden: !!c.hidden })))
@@ -7227,7 +7227,7 @@ QtObject {
             }
             else if (st === 16) {
                 const last = conversation.messages.slice(-2).map(m => ({ id: m.id, text: (m.text || "").slice(0, 80), html: (m.html || "").slice(0, 200), files: (m.files || []).map(f => f.name), importance: m.importance || "" }))
-                console.warn("NEWCHATSEND chat", backend.currentChatId, backend.currentChatName, JSON.stringify(last))
+                console.warn("NEWCHATSEND chat", chatBackend.currentChatId, chatBackend.currentChatName, JSON.stringify(last))
                 shot("sent")
             }
             else if (st === 17) Qt.quit()
@@ -7340,7 +7340,7 @@ QtObject {
             const arg = Qt.application.arguments.find(a => a.startsWith("--everyone-test="))
             const name = arg ? arg.split("=").slice(1).join("=") : "OST large chat test"
             const c = conversation.composeForTest()
-            if (st === 0) { const ch = chatList.chats.find(x => x.name === name); console.warn("EVERYONE chat", ch ? ch.id : "missing"); if (!ch) { Qt.quit(); return } rail.current = "chat"; backend.selectChat(ch.id, ch.name) }
+            if (st === 0) { const ch = chatList.chats.find(x => x.name === name); console.warn("EVERYONE chat", ch ? ch.id : "missing"); if (!ch) { Qt.quit(); return } rail.current = "chat"; chatBackend.selectChat(ch.id, ch.name) }
             else if (st >= 1 && st < 6) { if (c.memberCount > 0) { console.warn("EVERYONE roster after", st, "s"); step = 6 } else if (st === 5) step = 1 + (waited++ < 40 ? 0 : 5) }
             else if (st === 6) { console.warn("EVERYONE members", c.memberCount, "others", c.everyoneOthers, "allowed", c.everyoneAllowed); conversation.focusCompose(); everyoneTyper.typeText("@Everyone") }
             else if (st === 9) window.contentItem.grabToImage(r => r.saveToFile("/tmp/act/everyone-picker.png"))
@@ -7600,7 +7600,7 @@ QtObject {
         function shot(n) { window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + n + ".png"))) }
         function report(tag) {
             const s = activityView.shown
-            console.warn("NEWEST", tag, "open", JSON.stringify(activityView.selectedId), "top", JSON.stringify(s.length ? s[0].id : ""), "title", JSON.stringify(s.length ? s[0].title : ""), "chat", JSON.stringify(backend.currentChatId), "calls", window.activityCalls)
+            console.warn("NEWEST", tag, "open", JSON.stringify(activityView.selectedId), "top", JSON.stringify(s.length ? s[0].id : ""), "title", JSON.stringify(s.length ? s[0].title : ""), "chat", JSON.stringify(chatBackend.currentChatId), "calls", window.activityCalls)
         }
         onTriggered: {
             if (step === 0) rail.current = "activity"
@@ -7629,7 +7629,7 @@ QtObject {
     // -channel. Opening items
     // marks them read, as in Teams; nothing is sent.
     Timer {
-        running: Qt.application.arguments.indexOf("--activity-post-test") >= 0 && backend.signedIn && chatBackend.activityJson.length > 2 && backend.teamsJson.length > 2
+        running: Qt.application.arguments.indexOf("--activity-post-test") >= 0 && backend.signedIn && chatBackend.activityJson.length > 2 && chatBackend.teamsJson.length > 2
         interval: 2500; repeat: true
         property int step: 0
         property int waited: 0
@@ -7694,7 +7694,7 @@ QtObject {
             if (step === 8) { needActivityPost().goToChannel(); step++; waited = 0; return }
             if (step === 9) {
                 if (conversation.seekId && waited++ < 8) return
-                console.warn("POSTVIEW go to channel", rail.current, JSON.stringify(backend.currentChatId), "pick", JSON.stringify(window.activityPost), "seek", JSON.stringify(conversation.seekId), "posts", conversation.channelPostsForTest().posts.length)
+                console.warn("POSTVIEW go to channel", rail.current, JSON.stringify(chatBackend.currentChatId), "pick", JSON.stringify(window.activityPost), "seek", JSON.stringify(conversation.seekId), "posts", conversation.channelPostsForTest().posts.length)
                 shot("channel"); step++; return
             }
             Qt.quit()
@@ -7712,10 +7712,10 @@ QtObject {
         property int step: 0
         onTriggered: {
             const channel = arg[0], root = arg[1], text = arg.slice(2).join(" ")
-            if (step === 0) backend.openThreadWindow(channel, root)
-            else if (step === 1) backend.sendThreadReply(channel, root, "<p>" + theme.esc(text) + "</p>", "[]", "", false)
+            if (step === 0) chatBackend.openThreadWindow(channel, root)
+            else if (step === 1) chatBackend.sendThreadReply(channel, root, "<p>" + theme.esc(text) + "</p>", "[]", "", false)
             else {
-                const all = backend.threadWindowsJson ? JSON.parse(backend.threadWindowsJson) : {}
+                const all = chatBackend.threadWindowsJson ? JSON.parse(chatBackend.threadWindowsJson) : {}
                 const mine = (all[channel + ";messageid=" + root] || []).filter(m => m.mine && (m.text || "").indexOf(text) >= 0)
                 console.warn("THREADREPLY", mine.length ? mine[mine.length - 1].id : "pending", step)
                 if ((mine.length && /^[0-9]+$/.test(String(mine[mine.length - 1].id))) || step > 12) Qt.quit()
@@ -7729,31 +7729,31 @@ QtObject {
     // twice, replies to the second, then deletes both posts; logs SEED and
     // quits.
     Timer {
-        running: Qt.application.arguments.indexOf("--tombstone-seed") >= 0 && backend.signedIn && backend.teamsJson.length > 2
+        running: Qt.application.arguments.indexOf("--tombstone-seed") >= 0 && backend.signedIn && chatBackend.teamsJson.length > 2
         interval: 3000; repeat: true
         property int step: 0
         property var a: null
         property var b: null
         onTriggered: {
-            const team = JSON.parse(backend.teamsJson).find(t => t.name === "OST Test Team")
+            const team = JSON.parse(chatBackend.teamsJson).find(t => t.name === "OST Test Team")
             const ch = team ? team.channels.find(c => c.general) : null
             if (!ch) { console.warn("SEED no channel"); Qt.quit(); return }
             const p = t => "<p>" + t + "</p>"
-            const mine = t => JSON.parse(backend.messagesJson || "[]").filter(m => m.mine && (m.text || "").indexOf(t) >= 0 && /^[0-9]+$/.test(String(m.id))).pop() || null
+            const mine = t => JSON.parse(chatBackend.messagesJson || "[]").filter(m => m.mine && (m.text || "").indexOf(t) >= 0 && /^[0-9]+$/.test(String(m.id))).pop() || null
             if (step > 70) { console.warn("SEED timed out"); Qt.quit(); return }
-            if (step === 0) backend.selectChat(ch.id, ch.name)
-            else if (step === 2) backend.sendChannelPost(ch.id, p("OST TEST 410 post deleted with no replies"), "[]", "")
-            else if (step === 3) backend.sendChannelPost(ch.id, p("OST TEST 410 post deleted after a reply"), "[]", "")
+            if (step === 0) chatBackend.selectChat(ch.id, ch.name)
+            else if (step === 2) chatBackend.sendChannelPost(ch.id, p("OST TEST 410 post deleted with no replies"), "[]", "")
+            else if (step === 3) chatBackend.sendChannelPost(ch.id, p("OST TEST 410 post deleted after a reply"), "[]", "")
             else if (step >= 4 && step < 30) {
                 a = mine("OST TEST 410 post deleted with no replies"); b = mine("OST TEST 410 post deleted after a reply")
                 console.warn("SEED posts", JSON.stringify([a && a.id, b && b.id]))
-                if (a && b) { backend.sendThreadReply(ch.id, b.id, p("OST TEST 410 reply under a deleted post"), "[]", "", false); step = 30 }
+                if (a && b) { chatBackend.sendThreadReply(ch.id, b.id, p("OST TEST 410 reply under a deleted post"), "[]", "", false); step = 30 }
             } else if (step >= 31 && step < 50) {
                 const r = mine("OST TEST 410 reply under a deleted post")
                 console.warn("SEED reply", JSON.stringify(r && [r.id, r.root_id]))
-                if (r) { backend.deleteMessage(a.id); backend.deleteMessage(b.id); step = 50 }
+                if (r) { chatBackend.deleteMessage(a.id); chatBackend.deleteMessage(b.id); step = 50 }
             } else if (step === 54) {
-                const all = JSON.parse(backend.messagesJson || "[]").filter(m => m.id === a.id || m.id === b.id)
+                const all = JSON.parse(chatBackend.messagesJson || "[]").filter(m => m.id === a.id || m.id === b.id)
                 console.warn("SEED deleted", JSON.stringify(all.map(m => [m.id, !!m.deleted])))
                 Qt.quit(); return
             }
@@ -7768,7 +7768,7 @@ QtObject {
     // view, a Followed thread's post view, the threads channel "OST threads
     // test" and its thread shown as a chat. Nothing is sent.
     Timer {
-        running: Qt.application.arguments.indexOf("--tombstone-mention-test") >= 0 && backend.signedIn && backend.teamsJson.length > 2
+        running: Qt.application.arguments.indexOf("--tombstone-mention-test") >= 0 && backend.signedIn && chatBackend.teamsJson.length > 2
         interval: 2500; repeat: true
         property int step: 0
         property int waited: 0
@@ -7778,7 +7778,7 @@ QtObject {
         onTriggered: {
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=/tmp").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + n + ".png"))
-            const team = JSON.parse(backend.teamsJson).find(t => t.name === "OST Test Team")
+            const team = JSON.parse(chatBackend.teamsJson).find(t => t.name === "OST Test Team")
             const general = team ? team.channels.find(c => c.general) : null
             const threads = team ? team.channels.find(c => c.name === "OST threads test") : null
             if (!general) { console.warn("TOMB no channel"); Qt.quit(); return }
@@ -7791,7 +7791,7 @@ QtObject {
                 if (step === base + 3) { rows(where + " OST", c); shot("at-" + where + "-OST"); c.clearForTest(); return true }
                 return false
             }
-            if (step === 0) { rail.current = "chat"; backend.selectChat(general.id, general.name); step++; return }
+            if (step === 0) { rail.current = "chat"; chatBackend.selectChat(general.id, general.name); step++; return }
             if (step === 1) {
                 const cp = conversation.channelPostsForTest()
                 if (cp.posts.length === 0 && waited++ < 12) return
@@ -7824,11 +7824,11 @@ QtObject {
                 window.activityPost = null; activityView.selectedId = ""; rail.current = "chat"; chatList.quickOpen = "followed"
                 quickView.threadPick = { thread_id: general.id, reply_chain: designRoot, channel: true }
             })) { step++; return }
-            if (step === 218) { quickView.threadPick = null; chatList.quickOpen = ""; if (!threads) { Qt.quit(); return } backend.selectChat(threads.id, threads.name); step = 220; waited = 0; return }
+            if (step === 218) { quickView.threadPick = null; chatList.quickOpen = ""; if (!threads) { Qt.quit(); return } chatBackend.selectChat(threads.id, threads.name); step = 220; waited = 0; return }
             // The threads channel's compose, then its thread as a chat.
             if (atSteps(220, "threads", conversation.composeForTest(), null)) { step++; return }
             if (step === 224) {
-                const roots = JSON.parse(backend.messagesJson || "[]").filter(m => m.kind === "message" && !m.root_id || m.root_id === m.id)
+                const roots = JSON.parse(chatBackend.messagesJson || "[]").filter(m => m.kind === "message" && !m.root_id || m.root_id === m.id)
                 threadsRoot = roots.length ? roots[roots.length - 1].id : ""
                 chatList.quickOpen = "followed"
                 quickView.threadPick = { thread_id: threads.id, reply_chain: threadsRoot, channel: true }
@@ -7850,7 +7850,7 @@ QtObject {
     // formatted reply with a mention of OST Test 2 (and the file) and logs
     // it as it came back (SENT).
     Timer {
-        running: Qt.application.arguments.indexOf("--reply-compose-test") >= 0 && backend.signedIn && backend.teamsJson.length > 2
+        running: Qt.application.arguments.indexOf("--reply-compose-test") >= 0 && backend.signedIn && chatBackend.teamsJson.length > 2
         interval: 2000; repeat: true
         property int step: 0
         property int waited: 0
@@ -7862,7 +7862,7 @@ QtObject {
             const arg = k => { const a = args.find(a => a.startsWith(k + "=")); return a ? a.slice(k.length + 1) : "" }
             const dir = (arg("--shots") || "/tmp") + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "reply-" + n + ".png"))
-            const team = JSON.parse(backend.teamsJson).find(t => t.name === "OST Test Team")
+            const team = JSON.parse(chatBackend.teamsJson).find(t => t.name === "OST Test Team")
             const channel = team ? team.channels.find(c => c.name === (arg("--reply-channel") || "OST test channel 2")) : null
             if (!channel) { console.warn("REPLY no channel"); Qt.quit(); return }
             const cp = conversation.channelPostsForTest()
@@ -7873,7 +7873,7 @@ QtObject {
                     text: b ? b.plainText() : null, hint: b ? !b.empty : null,
                     tools: b ? b.toolModel.map(t => t.id).concat(b.endModel.map(t => t.id)) : null })))
             }
-            if (step === 0) { rail.current = "chat"; backend.selectChat(channel.id, channel.name); step++; return }
+            if (step === 0) { rail.current = "chat"; chatBackend.selectChat(channel.id, channel.name); step++; return }
             if (step === 1) {
                 const posts = cp.posts.filter(g => g.post && !g.post.deleted && g.post.kind !== "call")
                 if ((!conversation.postsLayout || posts.length < 2) && waited++ < 15) return
@@ -7927,7 +7927,7 @@ QtObject {
             if (step - 2 < acts.length) { acts[step - 2](); step++; return }
             // The reply as it came back.
             if (sentAt === "done") { Qt.quit(); return }
-            const r = JSON.parse(backend.messagesJson || "[]").filter(m => m.root_id === post && m.id !== post && /OST TEST 417/.test(m.text || "") && Number(m.id) >= Number(sentAt) - 60000)
+            const r = JSON.parse(chatBackend.messagesJson || "[]").filter(m => m.root_id === post && m.id !== post && /OST TEST 417/.test(m.text || "") && Number(m.id) >= Number(sentAt) - 60000)
             if (r.length) {
                 const m = r[r.length - 1]
                 console.warn("SENT", JSON.stringify(m).slice(0, 3000))
@@ -7944,17 +7944,17 @@ QtObject {
     // ("@own") and logs what the editor holds (PICKED lines; pictures
     // picked-*). Sends nothing.
     Timer {
-        running: Qt.application.arguments.indexOf("--owners-bots-mention-test") >= 0 && backend.signedIn && backend.teamsJson.length > 2
+        running: Qt.application.arguments.indexOf("--owners-bots-mention-test") >= 0 && backend.signedIn && chatBackend.teamsJson.length > 2
         interval: 2500; repeat: true
         property int step: 0
         readonly property var queries: ["team", "own", "forms", "micro", "t", "s", "OST", "tag", "surv", "polls"]
         onTriggered: {
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=/tmp").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + n + ".png"))
-            const team = JSON.parse(backend.teamsJson).find(t => t.name === "OST Test Team")
+            const team = JSON.parse(chatBackend.teamsJson).find(t => t.name === "OST Test Team")
             const ch = team ? team.channels.find(c => c.name === "OST test channel") : null
             if (!ch) { console.warn("MENTION no channel"); Qt.quit(); return }
-            if (step === 0) { rail.current = "chat"; backend.selectChat(ch.id, ch.name); step++; return }
+            if (step === 0) { rail.current = "chat"; chatBackend.selectChat(ch.id, ch.name); step++; return }
             if (step === 1) { conversation.posting = true; step = 10; return }
             const c = conversation.composeForTest()
             const pickRow = q => { c.clearForTest(); c.focusEditor(); c.mentionForTest("@" + q) }
@@ -8003,7 +8003,7 @@ QtObject {
     // edit form (POSTED lines), keeps it --keep=<seconds> (default 60) for
     // a look in Teams, then deletes it (DELETED). Deletes only its own post.
     Timer {
-        running: Qt.application.arguments.indexOf("--word-mention-test") >= 0 && backend.signedIn && backend.teamsJson.length > 2
+        running: Qt.application.arguments.indexOf("--word-mention-test") >= 0 && backend.signedIn && chatBackend.teamsJson.length > 2
         interval: 2500; repeat: true
         property int step: 0
         property int waited: 0
@@ -8013,11 +8013,11 @@ QtObject {
         onTriggered: {
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=/tmp").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + n + ".png"))
-            const team = JSON.parse(backend.teamsJson).find(t => t.name === "OST Test Team")
+            const team = JSON.parse(chatBackend.teamsJson).find(t => t.name === "OST Test Team")
             const ch = team ? team.channels.find(c => c.name === "OST test channel") : null
             if (!ch) { console.warn("WORDS no channel"); Qt.quit(); return }
             if (step > 200) { console.warn("WORDS timed out"); Qt.quit(); return }
-            if (step === 0) { rail.current = "chat"; backend.selectChat(ch.id, ch.name); step++; return }
+            if (step === 0) { rail.current = "chat"; chatBackend.selectChat(ch.id, ch.name); step++; return }
             if (step === 1) { conversation.posting = true; step = 10; return }
             const c = conversation.composeForTest()
             const text = "OST TEST 428 OST per-word " + runTag
@@ -8057,12 +8057,12 @@ QtObject {
                 console.warn("WORDS html", c.formattedText().replace(/\n/g, " ").replace(/^.*<body[^>]*>/, "").slice(0, 3000))
                 shot("words")
                 if (Qt.application.arguments.indexOf("--post") < 0) { c.clearForTest(); conversation.posting = false; console.warn("WORDS done"); Qt.quit(); return }
-                backend.sendChannelPost(ch.id, c.formattedText(), "[]", "")
+                chatBackend.sendChannelPost(ch.id, c.formattedText(), "[]", "")
                 c.clearForTest(); conversation.posting = false
                 waited = 0; step++; return
             }
             if (step === after + 1) {
-                const m = JSON.parse(backend.messagesJson || "[]").filter(m => m.mine && (m.text || "").indexOf(text) >= 0 && /^[0-9]+$/.test(String(m.id)) && m.id !== m.client_message_id && !m.send_state).pop()
+                const m = JSON.parse(chatBackend.messagesJson || "[]").filter(m => m.mine && (m.text || "").indexOf(text) >= 0 && /^[0-9]+$/.test(String(m.id)) && m.id !== m.client_message_id && !m.send_state).pop()
                 if (!m) { if (waited++ > 12) { console.warn("POSTED none"); Qt.quit() } return }
                 postId = m.id
                 console.warn("POSTED", postId, JSON.stringify({ html: m.html, text: m.text, mention_kind: m.mention_kind, edit_html: m.edit_html }))
@@ -8070,7 +8070,7 @@ QtObject {
             }
             if (step === after + 2) {
                 if (waited++ * 2.5 < keep) return
-                backend.deleteMessage(postId)
+                chatBackend.deleteMessage(postId)
                 console.warn("DELETED", postId)
                 step++; return
             }
@@ -8088,7 +8088,7 @@ QtObject {
     // (not installed) picked; then OST group test's "@w", "@c", "@a" and
     // Workflows picked. Sends nothing.
     Timer {
-        running: Qt.application.arguments.indexOf("--bot-commands-test") >= 0 && backend.signedIn && backend.teamsJson.length > 2
+        running: Qt.application.arguments.indexOf("--bot-commands-test") >= 0 && backend.signedIn && chatBackend.teamsJson.length > 2
         interval: 2500; repeat: true
         property int step: 0
         property var plan: null
@@ -8108,11 +8108,11 @@ QtObject {
             }
             const picked = name => () => { console.warn("PICKED", name, html()); shot("picked-" + name) }
             if (!plan) {
-                const team = JSON.parse(backend.teamsJson).find(t => t.name === "OST Test Team")
+                const team = JSON.parse(chatBackend.teamsJson).find(t => t.name === "OST Test Team")
                 const ch = team ? team.channels.find(c => c.name === "OST test channel") : null
                 if (!ch) { console.warn("CMD no channel"); Qt.quit(); return }
                 const p = [
-                    () => { rail.current = "chat"; backend.selectChat(ch.id, ch.name) },
+                    () => { rail.current = "chat"; chatBackend.selectChat(ch.id, ch.name) },
                     () => { conversation.posting = true }
                 ]
                 for (const l of "abcdefghijklmnopqrstuvwxyz") {
@@ -8141,7 +8141,7 @@ QtObject {
                             commands: [{ title: "help", description: "Tips" }], configuration: { fetchTask: false } }]) } },
                     at("@ost settings"), () => {}, pickRow("bot: OST Settings test bot"), log("CMD", "configurable"),
                     type("zz"), log("CMD", "configurable-zz"), pickRow("command: Settings"), picked("configurable-settings"),
-                    () => { c().clearForTest(); conversation.posting = false; backend.selectChat("19:ef213c7c46cf4036b11608300e96fee4@thread.v2", "OST group test") },
+                    () => { c().clearForTest(); conversation.posting = false; chatBackend.selectChat("19:ef213c7c46cf4036b11608300e96fee4@thread.v2", "OST group test") },
                     () => {}, () => {}, () => {}
                 )
                 for (const q of ["w", "c", "a"]) p.push(at("@" + q), () => {}, () => console.warn("MENTION chat", "@" + q, rows()))
@@ -8167,7 +8167,7 @@ QtObject {
     // left) and logs and pictures the tombstone it leaves (… after).
     Timer {
         readonly property string mode: { const a = Qt.application.arguments.find(a => a === "--post-view-check" || a.startsWith("--post-view-check=")); return a === undefined ? "" : a === "--post-view-check" ? "view" : a.slice(18) }
-        running: mode.length > 0 && backend.signedIn && backend.teamsJson.length > 2
+        running: mode.length > 0 && backend.signedIn && chatBackend.teamsJson.length > 2
         interval: 2000; repeat: true
         property int step: 0
         property int waited: 0
@@ -8177,14 +8177,14 @@ QtObject {
             const args = Qt.application.arguments
             const arg = k => { const a = args.find(a => a.startsWith(k + "=")); return a ? a.slice(k.length + 1) : "" }
             const dir = (arg("--shots") || "/tmp") + "/"
-            const team = JSON.parse(backend.teamsJson).find(t => t.name === "OST Test Team")
+            const team = JSON.parse(chatBackend.teamsJson).find(t => t.name === "OST Test Team")
             const channel = team ? team.channels.find(c => c.name === "OST test channel") : null
             if (!channel) { console.warn("PVCHECK no channel"); Qt.quit(); return }
             const cp = conversation.channelPostsForTest()
             const text = "OST TEST 448 scheduled reply in a narrow window"
-            const ours = () => JSON.parse(backend.windowScheduledJson || "[]").concat(JSON.parse(backend.scheduledJson || "[]")).filter(s => String(s.conversation) === channel.id + ";messageid=" + post && (s.message.text || "").indexOf(text) >= 0)
+            const ours = () => JSON.parse(chatBackend.windowScheduledJson || "[]").concat(JSON.parse(chatBackend.scheduledJson || "[]")).filter(s => String(s.conversation) === channel.id + ";messageid=" + post && (s.message.text || "").indexOf(text) >= 0)
             const tail = rows => rows.slice(-4)
-            if (step === 0) { rail.current = "chat"; backend.selectChat(channel.id, channel.name); step++; return }
+            if (step === 0) { rail.current = "chat"; chatBackend.selectChat(channel.id, channel.name); step++; return }
             if (step === 1) {
                 const want = (arg("--reply-post") || "OST TEST 420 post").replace(/~/g, " ")
                 const posts = cp.posts.filter(g => g.post && !g.post.deleted && (g.post.text || "").indexOf(want) >= 0)
@@ -8208,7 +8208,7 @@ QtObject {
                 console.warn("PVCHECK thread", JSON.stringify(tail((tw.thread || []).map(m => ({ id: m.id, deleted: !!m.deleted, kind: m.kind, text: (m.text || "").slice(0, 40) })))))
                 console.warn("PVCHECK window", tw.width, tw.height, JSON.stringify(tail(tw.viewForTest().replyRowsForTest())))
                 // TASK-0447: Open Copilot in the window's header, and why.
-                const cs = JSON.parse(backend.composeCopilotJson || "{}")
+                const cs = JSON.parse(chatBackend.composeCopilotJson || "{}")
                 const heads = []
                 const walk = it => { for (const k of it.children) { if (k.visible && k.Accessible && k.Accessible.name && k.width > 0 && k.width < 140 && k.height > 20 && k.height < 40 && k.mapToItem(tw.contentItem, 0, 0).y < 100) heads.push(k.Accessible.name); walk(k) } }
                 walk(tw.contentItem)
@@ -8220,7 +8220,7 @@ QtObject {
                 if (pv) { const pf = pv.flickForTest(); pf.contentY = Math.max(0, pf.contentHeight - pf.height) }
             }
             if (step === 16) { tw.contentItem.grabToImage(r => r.saveToFile(dir + "pvcheck-window.png")); window.contentItem.grabToImage(r => r.saveToFile(dir + "pvcheck-postview.png")) }
-            if (step === 17 && mode === "schedule") { for (const x of ours()) backend.cancelScheduled(x.id) }
+            if (step === 17 && mode === "schedule") { for (const x of ours()) chatBackend.cancelScheduled(x.id) }
             // (Cancelled: Teams' tombstone stays where the reply was.)
             if (step === 21 && mode === "schedule") {
                 console.warn("PVCHECK SC after", JSON.stringify(ours().map(x => x.id)))
@@ -8248,7 +8248,7 @@ QtObject {
     // with real Backspaces (MENTIONBS lines: the editor's links and text
     // after each). Sends nothing.
     Timer {
-        running: Qt.application.arguments.indexOf("--mention-edit-test") >= 0 && backend.signedIn && backend.teamsJson.length > 2
+        running: Qt.application.arguments.indexOf("--mention-edit-test") >= 0 && backend.signedIn && chatBackend.teamsJson.length > 2
         interval: 1500; repeat: true
         property int step: 0
         property var plan: null
@@ -8274,12 +8274,12 @@ QtObject {
                 return out
             }
             if (!plan) {
-                const team = JSON.parse(backend.teamsJson).find(t => t.name === "OST Test Team")
+                const team = JSON.parse(chatBackend.teamsJson).find(t => t.name === "OST Test Team")
                 const ch = team ? team.channels.find(c => c.name === "OST test channel") : null
                 if (!ch) { console.warn("MEDIT no channel"); Qt.quit(); return }
                 const person = (Qt.application.arguments.find(a => a.startsWith("--word-person=")) || "--word-person=OST Test 1").slice(14)
                 const p = [
-                    () => { rail.current = "chat"; backend.selectChat(ch.id, ch.name) },
+                    () => { rail.current = "chat"; chatBackend.selectChat(ch.id, ch.name) },
                     () => { conversation.posting = true },
                     () => {},
                     // TASK-0444: the command after a plain space.
@@ -8333,7 +8333,7 @@ QtObject {
     // and the person picked (NOTESPACE lines: its text and count), " y",
     // Backspaces; the page is closed unsaved. Sends and saves nothing.
     Timer {
-        running: Qt.application.arguments.indexOf("--mention-space-test") >= 0 && backend.signedIn && backend.teamsJson.length > 2
+        running: Qt.application.arguments.indexOf("--mention-space-test") >= 0 && backend.signedIn && chatBackend.teamsJson.length > 2
         interval: 1500; repeat: true
         property int step: 0
         property var plan: null
@@ -8353,12 +8353,12 @@ QtObject {
             const key = t => () => { c().focusEditor(); draftTyper.typeText(t) }
             const note = tag => () => { const n = titleBar.noteTextForTest(); console.warn("NOTESPACE", tag, cp(n.text), "count", n.count, "|", titleBar.noteHtmlForTest().replace(/\n/g, " ").replace(/^.*<body[^>]*>/, "").replace(/<\/body>.*$/, "")) }
             if (!plan) {
-                const team = JSON.parse(backend.teamsJson).find(t => t.name === "OST Test Team")
+                const team = JSON.parse(chatBackend.teamsJson).find(t => t.name === "OST Test Team")
                 const ch = team ? team.channels.find(c => c.name === "OST test channel") : null
                 if (!ch) { console.warn("SPACE no channel"); Qt.quit(); return }
                 const person = (Qt.application.arguments.find(a => a.startsWith("--word-person=")) || "--word-person=OST Test 1").slice(14)
                 const chatName = (Qt.application.arguments.find(a => a.startsWith("--space-chat=")) || "").slice(13)
-                const p = [() => { rail.current = "chat"; backend.selectChat(ch.id, ch.name) }, () => { conversation.posting = true }, () => {}]
+                const p = [() => { rail.current = "chat"; chatBackend.selectChat(ch.id, ch.name) }, () => { conversation.posting = true }, () => {}]
                 const each = (q, row, tag, n) => {
                     p.push(at("r "), () => c().mentionForTest(q), () => {}, pickRow(row), log(tag + " picked"), () => shot(tag),
                            key(" y"), log(tag + " typed"), key("\u0008\u0008"), log(tag + " bs2"))
@@ -8369,12 +8369,12 @@ QtObject {
                 if (chatName) {
                     p.push(() => {
                         // (auto: the first group chat that isn't a meeting's.)
-                        const chats = JSON.parse(backend.chatsJson || "[]")
+                        const chats = JSON.parse(chatBackend.chatsJson || "[]")
                         const chat = chatName === "auto" ? chats.find(x => /^19:(?!meeting_).*@thread\.v2$/.test(x.id || ""))
                             : chats.find(x => x.name === chatName || x.topic === chatName)
                         console.warn("SPACE chat", chat ? chat.id + " " + chat.name : "none", JSON.stringify(chats.filter(x => /@thread\.v2$/.test(x.id || "")).slice(0, 12).map(x => [x.name, (x.members || []).length, Object.keys(x).join(",")])))
                         conversation.posting = false
-                        if (chat) backend.selectChat(chat.id, chat.name || chatName)
+                        if (chat) chatBackend.selectChat(chat.id, chat.name || chatName)
                     }, () => {}, () => {})
                     each("@Ev", "everyone: Everyone", "everyone", 2)
                 }
@@ -8400,7 +8400,7 @@ QtObject {
     // --mention-queries=<q>|<q>... other queries; --mention-query-rows logs
     // the rows themselves (TASK-0437).
     Timer {
-        running: Qt.application.arguments.indexOf("--mention-query-test") >= 0 && backend.signedIn && backend.teamsJson.length > 2
+        running: Qt.application.arguments.indexOf("--mention-query-test") >= 0 && backend.signedIn && chatBackend.teamsJson.length > 2
         interval: 1500; repeat: true
         property int step: 0
         property int qi: 0
@@ -8409,13 +8409,13 @@ QtObject {
         readonly property var asked: ((Qt.application.arguments.find(a => a.startsWith("--mention-queries=")) || "").slice(18)).split("|").filter(q => q)
         readonly property var queries: asked.length ? asked : ["@OST test channel 2 xy", "@zzzzzzzzzzzzzz", "@zz zz zz", "x (@OST a@O"]
         onTriggered: {
-            const team = JSON.parse(backend.teamsJson).find(t => t.name === "OST Test Team")
-            const chats = backend.chatsJson ? JSON.parse(backend.chatsJson) : []
+            const team = JSON.parse(chatBackend.teamsJson).find(t => t.name === "OST Test Team")
+            const chats = chatBackend.chatsJson ? JSON.parse(chatBackend.chatsJson) : []
             const ch = inChat ? (chats.find(c => c.id === inChat || c.name === inChat) || (inChat.startsWith("19:") ? { id: inChat, name: "" } : null))
                 : team ? team.channels.find(c => c.name === "OST test channel") : null
             // (A chat's name may not be listed yet: waited for a while.)
             if (!ch) { if (inChat && step++ < 20) return; console.warn("QUERY no chat"); Qt.quit(); return }
-            if (step < 100) { rail.current = "chat"; backend.selectChat(ch.id, ch.name); step = 100; return }
+            if (step < 100) { rail.current = "chat"; chatBackend.selectChat(ch.id, ch.name); step = 100; return }
             if (step === 100) { if (!inChat) conversation.posting = true; step++; return }
             const c = conversation.composeForTest()
             // The last key's result (the roster's answer has had time).
@@ -8444,7 +8444,7 @@ QtObject {
     // an earlier run left deleted. The @ rows are also checked in a post's
     // Reply in thread box.
     Timer {
-        running: Qt.application.arguments.indexOf("--undo-mention-test") >= 0 && backend.signedIn && backend.teamsJson.length > 2
+        running: Qt.application.arguments.indexOf("--undo-mention-test") >= 0 && backend.signedIn && chatBackend.teamsJson.length > 2
         interval: 2500; repeat: true
         property int step: 0
         property int waited: 0
@@ -8475,13 +8475,13 @@ QtObject {
         onTriggered: {
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=/tmp").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + n + ".png"))
-            const team = JSON.parse(backend.teamsJson).find(t => t.name === "OST Test Team")
+            const team = JSON.parse(chatBackend.teamsJson).find(t => t.name === "OST Test Team")
             const ch = team ? team.channels.find(c => c.name === "OST test channel") : null
             const threads = team ? team.channels.find(c => c.name === "OST threads test") : null
             if (!ch || !threads) { console.warn("UNDO no channel"); Qt.quit(); return }
             const p = t => "<p>" + t + "</p>"
             // (Sent: its server id, not the client id it shows under until then.)
-            const mine = t => JSON.parse(backend.messagesJson || "[]").filter(m => m.mine && (m.text || "").indexOf(t) >= 0 && /^[0-9]+$/.test(String(m.id)) && m.id !== m.client_message_id && !m.send_state).pop() || null
+            const mine = t => JSON.parse(chatBackend.messagesJson || "[]").filter(m => m.mine && (m.text || "").indexOf(t) >= 0 && /^[0-9]+$/.test(String(m.id)) && m.id !== m.client_message_id && !m.send_state).pop() || null
             const report = (tag, buttons) => console.warn("UNDO", tag, JSON.stringify(buttons.map(b => { const o = Object.assign({}, b); delete o.item; return o })))
             // Each query: typed, then its rows and a picture, then cleared.
             const ask = (base, queries, c, where) => {
@@ -8492,7 +8492,7 @@ QtObject {
                 return true
             }
             if (step > 400) { console.warn("UNDO timed out"); Qt.quit(); return }
-            if (step === 0) { rail.current = "chat"; backend.selectChat(ch.id, ch.name); step = Qt.application.arguments.indexOf("--undo-only") >= 0 ? 70 : 1; return }
+            if (step === 0) { rail.current = "chat"; chatBackend.selectChat(ch.id, ch.name); step = Qt.application.arguments.indexOf("--undo-only") >= 0 ? 70 : 1; return }
             if (step === 1) { conversation.posting = true; step = 10; return }
             if (step >= 10 && step < 24) { if (ask(10, postQueries, conversation.composeForTest(), "posts")) { step++; return } conversation.posting = false; step = 24; return }
             // A post's Reply in thread box (TASK-0417's ComposeBox) offers the same.
@@ -8504,9 +8504,9 @@ QtObject {
                 step = replyBox ? 25 : 40; return
             }
             if (step >= 25 && step < 40) { if (ask(25, ["OST", "chan", "gen"], replyBox, "reply")) { step++; return } conversation.channelPostsForTest().closeReply(replyBox.postId); replyBox = null; step = 40; return }
-            if (step === 40) { backend.selectChat(threads.id, threads.name); step++; return }
+            if (step === 40) { chatBackend.selectChat(threads.id, threads.name); step++; return }
             if (step === 41) {
-                const roots = JSON.parse(backend.messagesJson || "[]").filter(m => m.kind === "message" && (!m.root_id || m.root_id === m.id) && !m.deleted)
+                const roots = JSON.parse(chatBackend.messagesJson || "[]").filter(m => m.kind === "message" && (!m.root_id || m.root_id === m.id) && !m.deleted)
                 if (!roots.length && waited++ < 8) return
                 threadsRoot = roots.length ? roots[roots.length - 1].id : ""
                 chatList.quickOpen = "followed"
@@ -8514,32 +8514,32 @@ QtObject {
                 step = 50; return
             }
             if (step >= 50 && step < 70) { if (ask(50, threadQueries, followedChat.composeForTest(), "thread")) { step++; return } step = 70; return }
-            if (step === 70) { quickView.threadPick = null; chatList.quickOpen = ""; backend.selectChat(ch.id, ch.name); waited = 0; step++; return }
+            if (step === 70) { quickView.threadPick = null; chatList.quickOpen = ""; chatBackend.selectChat(ch.id, ch.name); waited = 0; step++; return }
             // (--undo-restore=<id,…>: first restore what an earlier run left
             // deleted, by id; ours only.)
             if (step === 71 && restore.length) {
-                const shown = JSON.parse(backend.messagesJson || "[]")
+                const shown = JSON.parse(chatBackend.messagesJson || "[]")
                 if (!restore.every(id => shown.some(m => m.id === id)) && waited++ < 8) return
-                for (const id of restore) if (shown.some(m => m.id === id && m.deleted && m.mine)) backend.undoDeleteMessage(id)
+                for (const id of restore) if (shown.some(m => m.id === id && m.deleted && m.mine)) chatBackend.undoDeleteMessage(id)
                 console.warn("UNDO restore", JSON.stringify(restore.map(id => [id, shown.some(m => m.id === id && m.deleted && m.mine)])))
                 restore = []; return
             }
-            if (step === 71) { backend.sendChannelPost(ch.id, p("OST TEST 416 OST undo post " + runTag), "[]", ""); step++; return }
+            if (step === 71) { chatBackend.sendChannelPost(ch.id, p("OST TEST 416 OST undo post " + runTag), "[]", ""); step++; return }
             if (step >= 72 && step < 90) {
                 const m = mine("OST TEST 416 OST undo post " + runTag)
-                if (m) { postId = m.id; backend.sendThreadReply(ch.id, postId, p("OST TEST 416 OST undo reply " + runTag), "[]", "", false); step = 90 } else step++
+                if (m) { postId = m.id; chatBackend.sendThreadReply(ch.id, postId, p("OST TEST 416 OST undo reply " + runTag), "[]", "", false); step = 90 } else step++
                 return
             }
             if (step >= 90 && step < 110) {
                 const r = mine("OST TEST 416 OST undo reply " + runTag)
                 console.warn("UNDO posted", postId, r ? r.id : "pending")
-                if (r) { replyId = r.id; backend.deleteMessage(replyId); step = 110 } else step++
+                if (r) { replyId = r.id; chatBackend.deleteMessage(replyId); step = 110 } else step++
                 return
             }
             if (step === 112) {
                 const cp = conversation.channelPostsForTest()
                 cp.repliesForTest(postId)
-                report("list reply deleted", undoButtons(cp.undoRootForTest())); shot("undo-list-reply"); backend.deleteMessage(postId); step++; return
+                report("list reply deleted", undoButtons(cp.undoRootForTest())); shot("undo-list-reply"); chatBackend.deleteMessage(postId); step++; return
             }
             if (step === 115) {
                 const cp = conversation.channelPostsForTest()
@@ -8591,7 +8591,7 @@ QtObject {
             }
             if (step === 125) {
                 quickView.threadPick = null; chatList.quickOpen = ""
-                backend.selectChat(ch.id, ch.name)
+                chatBackend.selectChat(ch.id, ch.name)
                 step++; return
             }
             if (step === 128) {
@@ -8623,7 +8623,7 @@ QtObject {
     // reply as it came back.
     Timer {
         readonly property string mode: (Qt.application.arguments.find(a => a.startsWith("--reply-extras-test=")) || "").slice(20)
-        running: mode.length > 0 && backend.signedIn && backend.teamsJson.length > 2
+        running: mode.length > 0 && backend.signedIn && chatBackend.teamsJson.length > 2
         interval: 2000; repeat: true
         property int step: 0
         property int waited: 0
@@ -8637,14 +8637,14 @@ QtObject {
             const dir = (arg("--shots") || "/tmp") + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "replyx-" + n + ".png"))
             const log = (...a) => console.warn("REPLYX", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
-            const team = JSON.parse(backend.teamsJson).find(t => t.name === "OST Test Team")
+            const team = JSON.parse(chatBackend.teamsJson).find(t => t.name === "OST Test Team")
             const channel = team ? team.channels.find(c => c.name === (arg("--reply-channel") || "OST test channel").replace(/~/g, " ")) : null
             if (!channel) { log("no channel"); Qt.quit(); return }
             const cp = conversation.channelPostsForTest()
             const box = () => cp.replyBoxForTest(post)
-            const mine = () => JSON.parse(backend.scheduledJson || "[]").filter(s => String(s.conversation).indexOf(";messageid=" + post) > 0 && /OST TEST 420/.test(s.message.text || ""))
+            const mine = () => JSON.parse(chatBackend.scheduledJson || "[]").filter(s => String(s.conversation).indexOf(";messageid=" + post) > 0 && /OST TEST 420/.test(s.message.text || ""))
             const text = { important: "OST TEST 420 important reply from OST", schedule: "OST TEST 420 scheduled reply from OST", loop: "OST TEST 420 reply with a Loop component from OST", clip: "OST TEST 420 reply with a video clip from OST" }[mode] || ""
-            if (step === 0) { rail.current = "chat"; backend.selectChat(channel.id, channel.name); step++; return }
+            if (step === 0) { rail.current = "chat"; chatBackend.selectChat(channel.id, channel.name); step++; return }
             if (step === 1) {
                 const want = (arg("--reply-post") || "OST TEST 420 post").replace(/~/g, " ")
                 const posts = cp.posts.filter(g => g.post && !g.post.deleted && (g.post.text || "").indexOf(want) >= 0)
@@ -8657,7 +8657,7 @@ QtObject {
             // threadlog: the post's thread as OST has it (its call events).
             if (mode === "threadlog") {
                 if (waited++ < 3) return
-                const r = JSON.parse(backend.messagesJson || "[]").filter(m => m.root_id === post || m.id === post)
+                const r = JSON.parse(chatBackend.messagesJson || "[]").filter(m => m.root_id === post || m.id === post)
                 log("thread", r.map(m => ({ id: m.id, kind: m.kind, time: m.time, text: (m.text || "").slice(0, 60), call: m.call_state, secs: m.call_seconds })))
                 shot("threadlog"); Qt.quit(); return
             }
@@ -8673,7 +8673,7 @@ QtObject {
                 else if (step === 8) { pb().importance = "high"; pb().insertText("OST TEST 420 important reply from OST's post view"); sentAt = String(Date.now()) }
                 else if (step === 9) pb().trySubmit()
                 else if (step > 9) {
-                    const r = JSON.parse(backend.messagesJson || "[]").filter(m => m.root_id === post && /post view/.test(m.text || "") && !String(m.id).startsWith("lie"))
+                    const r = JSON.parse(chatBackend.messagesJson || "[]").filter(m => m.root_id === post && /post view/.test(m.text || "") && !String(m.id).startsWith("lie"))
                     if (!r.length) { if (waited++ > 30) { log("SENT none"); Qt.quit() } ; step++; return }
                     console.warn("SENT", JSON.stringify(r[r.length - 1]).slice(0, 1200)); shot("postview-sent"); Qt.quit()
                 }
@@ -8714,7 +8714,7 @@ QtObject {
             // replyx-win-*; WIN lines; SC lines as the schedule mode's.
             if (mode === "windows") {
                 const wtext = "OST TEST 424 scheduled reply from OST"
-                const ours = () => JSON.parse(backend.windowScheduledJson || "[]").filter(s => String(s.conversation) === channel.id + ";messageid=" + post && /OST TEST 424/.test(s.message.text || ""))
+                const ours = () => JSON.parse(chatBackend.windowScheduledJson || "[]").filter(s => String(s.conversation) === channel.id + ";messageid=" + post && /OST TEST 424/.test(s.message.text || ""))
                 const shownIn = list => (list || []).filter(m => !!m.scheduled_at && /OST TEST 424/.test(m.text || "")).map(m => ({ id: m.id, text: m.text, at: new Date(m.scheduled_at).toISOString() }))
                 if (!rec) rec = {}
                 if (step === 2) cp.openReplyForTest(post)
@@ -8742,20 +8742,20 @@ QtObject {
                 } else if (waited === 6) {
                     // The main window on another channel: the windows keep it.
                     const other = team.channels.find(c => c.id !== channel.id)
-                    if (other) backend.selectChat(other.id, other.name)
+                    if (other) chatBackend.selectChat(other.id, other.name)
                 } else if (waited === 10) {
-                    console.warn("WIN", "main on", backend.currentChatId, "thread window", JSON.stringify(shownIn(rec.tw.replies)))
+                    console.warn("WIN", "main on", chatBackend.currentChatId, "thread window", JSON.stringify(shownIn(rec.tw.replies)))
                     // Edit it from the thread window (its Edit, then Done).
                     rec.tw.hostForTest().editingId = "scheduled:" + draft
                 } else if (waited === 12) {
                     const s = ours()[0]
-                    backend.editScheduled(draft, s.message.client_message_id || "", "<p>OST TEST 424 scheduled reply edited in a thread window</p>", "[]", String(s.send_at_ms), "", "{}")
+                    chatBackend.editScheduled(draft, s.message.client_message_id || "", "<p>OST TEST 424 scheduled reply edited in a thread window</p>", "[]", String(s.send_at_ms), "", "{}")
                     rec.tw.hostForTest().editingId = ""
                 } else if (waited === 18) {
                     log("SC edited", ours().map(x => ({ id: x.id, conversation: x.conversation, at: new Date(x.send_at_ms).toISOString(), text: x.message.text })))
                     console.warn("WIN", "thread window after edit", JSON.stringify(shownIn(rec.tw.replies)))
                     rec.tw.contentItem.grabToImage(r => r.saveToFile(dir + "replyx-win-edited.png"))
-                } else if (waited === 19) { if (args.indexOf("--reply-keep") >= 0) { Qt.quit(); return } for (const x of ours()) backend.cancelScheduled(x.id) }
+                } else if (waited === 19) { if (args.indexOf("--reply-keep") >= 0) { Qt.quit(); return } for (const x of ours()) chatBackend.cancelScheduled(x.id) }
                 else if (waited === 24) {
                     log("SC after", ours().map(x => x.id))
                     console.warn("WIN", "thread window after delete", JSON.stringify(shownIn(rec.tw.replies)))
@@ -8783,7 +8783,7 @@ QtObject {
                 if (at === 0) { b.importance = "high"; b.insertText(text) }
                 else if (at === 1) { shot("important"); sentAt = String(Date.now()); b.trySubmit() }
                 else if (at >= 2) {
-                    const r = JSON.parse(backend.messagesJson || "[]").filter(m => m.root_id === post && m.text === text && !String(m.id).startsWith("lie"))
+                    const r = JSON.parse(chatBackend.messagesJson || "[]").filter(m => m.root_id === post && m.text === text && !String(m.id).startsWith("lie"))
                     if (!r.length) { if (waited++ > 30) { log("SENT none"); Qt.quit() } ; return }
                     console.warn("SENT", JSON.stringify(r[r.length - 1]).slice(0, 2000)); shot("important-sent"); Qt.quit()
                 }
@@ -8799,7 +8799,7 @@ QtObject {
                     log("SC pending", s.map(x => ({ id: x.id, conversation: x.conversation, at: new Date(x.send_at_ms).toISOString(), text: x.message.text })))
                     cp.showPost(post)
                 } else if (waited++ === 2) shot("schedule-thread")
-                else if (waited === 4) { if (args.indexOf("--reply-keep") >= 0) { Qt.quit(); return } backend.cancelScheduled(draft) }
+                else if (waited === 4) { if (args.indexOf("--reply-keep") >= 0) { Qt.quit(); return } chatBackend.cancelScheduled(draft) }
                 else if (waited > 6) { log("SC after", mine().map(x => x.id)); shot("schedule-cancelled"); Qt.quit() }
             } else if (mode === "loop") {
                 if (at === 0) b.insertLoop()
@@ -8808,7 +8808,7 @@ QtObject {
                     log("loop", b.loop); b.insertText(text); shot("loop"); sentAt = String(Date.now()); waited = 0
                     Qt.callLater(() => b.trySubmit())
                 } else {
-                    const r = JSON.parse(backend.messagesJson || "[]").filter(m => m.root_id === post && (m.text || "").indexOf(text) >= 0 && !String(m.id).startsWith("lie"))
+                    const r = JSON.parse(chatBackend.messagesJson || "[]").filter(m => m.root_id === post && (m.text || "").indexOf(text) >= 0 && !String(m.id).startsWith("lie"))
                     if (!r.length) { if (waited++ > 30) { log("SENT none"); Qt.quit() } ; return }
                     if (waited++ < 8) return
                     console.warn("SENT", JSON.stringify(r[r.length - 1]).slice(0, 3000)); shot("loop-sent"); Qt.quit()
@@ -8844,7 +8844,7 @@ QtObject {
                     log("stored", c); b.insertText(text); shot("clip"); sentAt = String(Date.now()); waited = 0
                     Qt.callLater(() => b.trySubmit())
                 } else {
-                    const r = JSON.parse(backend.messagesJson || "[]").filter(m => m.root_id === post && (m.text || "").indexOf(text) >= 0 && /^[0-9]+$/.test(String(m.id)) && Number(m.id) > Number(sentAt) - 120000)
+                    const r = JSON.parse(chatBackend.messagesJson || "[]").filter(m => m.root_id === post && (m.text || "").indexOf(text) >= 0 && /^[0-9]+$/.test(String(m.id)) && Number(m.id) > Number(sentAt) - 120000)
                     if (!r.length) { if (waited++ > 30) { log("SENT none"); Qt.quit() } ; return }
                     console.warn("SENT", JSON.stringify(r[r.length - 1]).slice(0, 3000)); shot("clip-sent"); Qt.quit()
                 }
@@ -8856,7 +8856,7 @@ QtObject {
                 else if (at < 18) { if (at % 3 === 0) log("call", { state: callBackend.callState, thread: callBackend.callThreadId, muted: callBackend.callMuted }) }
                 else if (at === 18) { log("ending", callBackend.callState); callBackend.endMeeting() }
                 else if (at === 22) { log("after", callBackend.callState); cp.showPost(post); shot("meet-after") }
-                else if (at === 45) { const r = JSON.parse(backend.messagesJson || "[]").filter(m => m.root_id === post || m.id === post || m.linked_root === post); log("thread", r.map(m => ({ id: m.id, kind: m.kind, root: m.root_id, text: (m.text || "").slice(0, 80), call: m.call_event || m.event || null }))); Qt.quit() }
+                else if (at === 45) { const r = JSON.parse(chatBackend.messagesJson || "[]").filter(m => m.root_id === post || m.id === post || m.linked_root === post); log("thread", r.map(m => ({ id: m.id, kind: m.kind, root: m.root_id, text: (m.text || "").slice(0, 80), call: m.call_event || m.event || null }))); Qt.quit() }
             }
             step++
         }
@@ -9386,17 +9386,17 @@ QtObject {
             if (step === 0) { rail.current = "settings"; needSettings().pageForTest("privacy") }
             else if (step === 1) shot("privacy")
             else if (step === 2) needSettings().pageForTest("privacy", "priority")
-            else if (step === 3) { shot("priority-empty"); backend.channelAction("people-list-add", "", "", JSON.stringify({ list: "priority", mri: test2 })) }
-            else if (step === 4) { console.warn("PRIVACY after add", backend.channelActionResult) }
-            else if (step === 5) { shot("priority-one"); backend.channelAction("people-list-remove", "", "", JSON.stringify({ list: "priority", mri: test2 })) }
-            else if (step === 6) { console.warn("PRIVACY after remove", backend.channelActionResult); needSettings().pageForTest("privacy", "blocked") }
+            else if (step === 3) { shot("priority-empty"); chatBackend.channelAction("people-list-add", "", "", JSON.stringify({ list: "priority", mri: test2 })) }
+            else if (step === 4) { console.warn("PRIVACY after add", chatBackend.channelActionResult) }
+            else if (step === 5) { shot("priority-one"); chatBackend.channelAction("people-list-remove", "", "", JSON.stringify({ list: "priority", mri: test2 })) }
+            else if (step === 6) { console.warn("PRIVACY after remove", chatBackend.channelActionResult); needSettings().pageForTest("privacy", "blocked") }
             else if (step === 7) shot("blocked")
             else if (step === 8) needSettings().pageForTest("privacy")
             else if (step === 9) shot("privacy-top")
             else if (step === 10) needSettings().scrollForTest()
             else if (step === 11) shot("privacy-lower")
             // Optional connected experiences off: the fun picker without GIPHY.
-            else if (step === 12) { settingsBackend.changeSetting("prop", "controllerConnectedServicesEnabled", JSON.stringify("false")); const c = chatList.chats.find(c => c.name === "OST group test"); rail.current = "chat"; backend.selectChat(c.id, c.name) }
+            else if (step === 12) { settingsBackend.changeSetting("prop", "controllerConnectedServicesEnabled", JSON.stringify("false")); const c = chatList.chats.find(c => c.name === "OST group test"); rail.current = "chat"; chatBackend.selectChat(c.id, c.name) }
             else if (step === 14) conversation.openEmojiForTest()
             else if (step === 15) { console.warn("PRIVACY gifsOn", conversation.funPickerForTest().gifsOn); shot("fun-no-gifs") }
             else if (step === 16) { conversation.funPickerForTest().close(); settingsBackend.changeSetting("prop", "controllerConnectedServicesEnabled", JSON.stringify("true")) }
@@ -9490,7 +9490,7 @@ QtObject {
             case 4: log("chat pane", chatList.pane, chatList.pillDefs.map(p => p.label), chatList.sections.map(s => s.folder.kind)); cap("chats"); break
             case 5: window.openCollab("teams"); break
             case 6: log("teams pane", chatList.pane, chatList.pillDefs.map(p => p.label), chatList.sections.map(s => s.folder.kind)); cap("teams"); break
-            case 7: { const t = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).find(t => (t.channels || []).length); const ch = t.channels[0]; window.openCollab("chats"); backend.selectChat(ch.id, ch.name); break }
+            case 7: { const t = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).find(t => (t.channels || []).length); const ch = t.channels[0]; window.openCollab("chats"); chatBackend.selectChat(ch.id, ch.name); break }
             case 9: log("after channel", window.collabPane); cap("channel"); break
             case 10: set(true); break
             case 12: log("restored split", window.splitView, chatList.pane); Qt.quit(); return
@@ -9545,14 +9545,14 @@ QtObject {
             const c = conversation.composeForTest()
             const words = () => c.critiques.map(x => x.word + "@" + x.start + "→" + x.suggestions.slice(0, 3).join("/"))
             switch (step) {
-            case 0: { const g = chatList.chats.find(c => c.name === "OST group test"); backend.selectChat(g.id, g.name); break }
+            case 0: { const g = chatList.chats.find(c => c.name === "OST group test"); chatBackend.selectChat(g.id, g.name); break }
             case 2: c.setPlain("Thsi is a tset of teh speling"); break
             case 6: log("critiques", words()); cap("squiggles"); break
             case 7: c.critiqueCardForTest(0); break
             case 8: cap("card"); break
             case 9: { const cr = c.critiques[0]; c.closeCardForTest(); c.applySuggestion(cr, cr.suggestions[0]); break }
             case 12: log("fixed", c.plainText(), words()); cap("fixed"); break
-            case 13: { const t = c.critiques.find(x => x.word === "teh"); if (t) backend.editorIgnoreWord(t.word); break }
+            case 13: { const t = c.critiques.find(x => x.word === "teh"); if (t) chatBackend.editorIgnoreWord(t.word); break }
             case 14: log("ignored teh", words()); break
             case 15: c.setPlain(""); break
             case 16: log("cleared", JSON.stringify(c.plainText())); before = settingsBackend.setting("editorCritiques"); showEditorSettings(true); break
@@ -9605,17 +9605,17 @@ QtObject {
             } else {
                 if (step === 1 && cstep < 3 * chats.length) {
                     const i = Math.floor(cstep / 3), c = chatList.chats.find(x => x.name === chats[i])
-                    if (cstep % 3 === 0 && c) backend.selectChat(c.id, c.name)
+                    if (cstep % 3 === 0 && c) chatBackend.selectChat(c.id, c.name)
                     if (cstep % 3 === 2) {
                         cap("after-chat-" + i)
-                        log("rows", chats[i], c ? JSON.parse(backend.messagesJson || "[]").filter(m => m.event || m.call_state).map(m => m.event ? m.text : m.call_state + " " + m.call_seconds + "s") : "no such chat")
+                        log("rows", chats[i], c ? JSON.parse(chatBackend.messagesJson || "[]").filter(m => m.event || m.call_state).map(m => m.event ? m.text : m.call_state + " " + m.call_seconds + "s") : "no such chat")
                     }
                     cstep++
                     return
                 }
                 switch (step) {
                 case 0: log("after restart", theme.regional, "now", theme.dateTime(new Date()), theme.dateMaybeYear(new Date(2025, 2, 4)), theme.time(new Date(2026, 0, 31, 16, 9))); log("chat list", chatList.chats.slice(0, 12).map(c => c.name + " | " + (c.preview || ""))); break
-                case 1: { const c = chatList.chats.find(c => /^OST TEST/.test(c.name)) || chatList.chats.find(c => c.name === "OST Test 2"); backend.selectChat(c.id, c.name); break }
+                case 1: { const c = chatList.chats.find(c => /^OST TEST/.test(c.name)) || chatList.chats.find(c => c.name === "OST Test 2"); chatBackend.selectChat(c.id, c.name); break }
                 case 3: cap("after-chat"); break
                 case 4: rail.current = "settings"; needSettings().pageForTest("general"); break
                 case 5: needSettings().scrollToRegionalForTest(); break
@@ -9647,14 +9647,14 @@ QtObject {
         onTriggered: {
             const log = (...a) => console.warn("TRANSLATION", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
-            const msg = () => (backend.messagesJson ? JSON.parse(backend.messagesJson) : []).find(m => (m.text || "").indexOf("OST TEST 139") >= 0 || m.id === "1794701380280")
+            const msg = () => (chatBackend.messagesJson ? JSON.parse(chatBackend.messagesJson) : []).find(m => (m.text || "").indexOf("OST TEST 139") >= 0 || m.id === "1794701380280")
             const show = m => m ? { text: (m.text || "").slice(0, 60), suggest: m.suggest_translation, name: m.suggest_translation_name, translated: m.translated, from: m.translated_from } : null
             switch (step) {
             case 0: before = ["translationTarget", "translationMode", "translationKnown"].map(k => settingsBackend.setting(k)); ["translationTarget", "translationMode", "translationKnown"].forEach(k => settingsBackend.setSetting(k, "")); rail.current = "settings"; needSettings().pageForTest("general"); break
             case 2: needSettings().scrollToTranslationForTest(); log("settings", settingsBackend.translationSettingsJson(), "languages", JSON.parse(settingsBackend.translationLanguagesJson()).length); break
             case 3: cap("settings"); needSettings().openTranslationTargetForTest(true); break
             case 4: cap("languages"); break
-            case 5: { needSettings().openTranslationTargetForTest(false); rail.current = "chat"; const c = chatList.chats.find(c => c.name === "OST Test 2"); backend.selectChat(c.id, c.name); break }
+            case 5: { needSettings().openTranslationTargetForTest(false); rail.current = "chat"; const c = chatList.chats.find(c => c.name === "OST Test 2"); chatBackend.selectChat(c.id, c.name); break }
             case 6: log("ask", show(msg())); cap("ask"); break
             case 7: conversation.neverTranslate(msg().suggest_translation); break
             case 8: log("never", settingsBackend.translationSettingsJson(), show(msg())); cap("never"); break
@@ -9663,7 +9663,7 @@ QtObject {
             case 11: log("languages", JSON.parse(settingsBackend.translationLanguagesJson()).slice(0, 3)); cap("chips"); settingsBackend.setSetting("translationKnown", ""); settingsBackend.setSetting("translationMode", "ALWAYS_TRANSLATE"); break
             case 12: rail.current = "chat"; break
             case 15: log("auto", show(msg())); cap("auto"); break
-            case 16: backend.translateMessage(msg().id, false); break
+            case 16: chatBackend.translateMessage(msg().id, false); break
             case 17: log("original", show(msg())); cap("original"); break
             case 18: ["translationTarget", "translationMode", "translationKnown"].forEach((k, i) => settingsBackend.setSetting(k, before[i])); log("restored", settingsBackend.translationSettingsJson()); break
             case 19: Qt.quit(); return
@@ -9687,7 +9687,7 @@ QtObject {
             case 0: before = settingsBackend.setting("leaveConfirmation"); settingsBackend.setSetting("leaveConfirmation", "true"); rail.current = "settings"; needSettings().pageForTest("general"); break
             case 1: needSettings().scrollForTest(); break
             case 2: window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-general.png"))); break
-            case 3: { rail.current = "chat"; const c = chatList.chats.find(c => c.name === "OST group test"); backend.selectChat(c.id, c.name); break }
+            case 3: { rail.current = "chat"; const c = chatList.chats.find(c => c.name === "OST group test"); chatBackend.selectChat(c.id, c.name); break }
             case 4: callBackend.meetNow(); break
             case 9: log("call", callBackend.callState, "meeting", needCallWindow().meeting); needCallWindow().leaveAsked(); break
             case 10: needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-ask.png"))); log("still in call", callBackend.callState); break
@@ -10009,7 +10009,7 @@ QtObject {
             case 30: needPreJoin().effectsPaneOpen = false; needPreJoin().cameraOn = false; break
             case 31: capPre("cameraoff"); break
             case 32: needPreJoin().cancel(); if (!inCall) step = 61; break
-            case 33: { const c = chatList.chats.find(c => c.name === "OST group test"); backend.selectChat(c.id, c.name); break }
+            case 33: { const c = chatList.chats.find(c => c.name === "OST group test"); chatBackend.selectChat(c.id, c.name); break }
             case 34: callBackend.meetNow(); break
             case 40: log("call", callBackend.callState); if (!needCallWindow().cameraOn) needCallWindow().runControl("VideoButton"); break
             case 43: needCallWindow().videoOptionsForTest(); break
@@ -10044,7 +10044,7 @@ QtObject {
         interval: 2500; repeat: true
         property int step: 0
         onTriggered: {
-            if (step === 0) { const c = chatList.chats.find(c => c.name === "OST group test"); backend.selectChat(c.id, c.name) }
+            if (step === 0) { const c = chatList.chats.find(c => c.name === "OST group test"); chatBackend.selectChat(c.id, c.name) }
             else if (step === 1) window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-header.png")))
             else if (step === 2) { if (Qt.application.arguments.indexOf("--meet-join") >= 0) callBackend.joinGroupCall(); else callBackend.meetNow() }
             else if (step === 6) window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-incall.png")))
@@ -10076,7 +10076,7 @@ QtObject {
                                           "organizer", needCallWindow().organizer, "role", needCallWindow().myRole, JSON.stringify(needCallWindow().ubar))
             const setNmc = on => { settingsBackend.setSetting("newMeetingControls", on ? "true" : "false"); needCallWindow().newControls = on }
             const answer = Qt.application.arguments.indexOf("--group-call-answer") >= 0
-            if (step === 0) { const c = chatList.chats.find(c => c.name === chat); backend.selectChat(c.id, c.name) }
+            if (step === 0) { const c = chatList.chats.find(c => c.name === chat); chatBackend.selectChat(c.id, c.name) }
             else if (step === 1) {
                 // --group-call-answer: wait for the chat's call to ring here, then answer it (audio only).
                 if (answer && callBackend.callState !== "ringing") return
@@ -11305,7 +11305,7 @@ QtObject {
                 rail.current = "chat"
                 console.warn("TFLPEOPLE chats", JSON.stringify(chatList.chats.filter(c => !c.isGroup && !c.isSelf).map(c => ({ name: c.name, peer: c.peerMri, presence: c.presence || "" }))))
                 const c = chatList.chats.find(c => !c.isGroup && !c.isSelf && Mri.isConsumer(c.peerMri || ""))
-                if (c) backend.selectChat(c.id, c.name)
+                if (c) chatBackend.selectChat(c.id, c.name)
             }
             else if (step === 11) { cap("chat"); chatBackend.newChatPeople(Qt.application.arguments.find(a => a.startsWith("--tfl-search=")) ? Qt.application.arguments.find(a => a.startsWith("--tfl-search=")).slice(13) : "ost-test3@scnetsolutions.com") }
             else if (step === 12 && ++wait < 4) return
@@ -11512,17 +11512,17 @@ QtObject {
     // --channel-files-test: OST Test Team's General channel, Shared tab:
     // make a folder, capture, delete it.
     Timer {
-        running: Qt.application.arguments.indexOf("--channel-files-test") >= 0 && backend.signedIn && backend.teamsJson.length > 2
+        running: Qt.application.arguments.indexOf("--channel-files-test") >= 0 && backend.signedIn && chatBackend.teamsJson.length > 2
         interval: 3000; repeat: true
         property int step: 0
         onTriggered: {
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const cf = conversation.channelFilesForTest()
             if (step === 0) {
-                const team = JSON.parse(backend.teamsJson).find(t => t.name === "OST Test Team")
+                const team = JSON.parse(chatBackend.teamsJson).find(t => t.name === "OST Test Team")
                 const ch = team && (team.channels || []).find(c => c.name === "General")
                 console.warn("CF channel", !!ch)
-                if (ch) { rail.current = "chat"; backend.selectChat(ch.id, ch.name) }
+                if (ch) { rail.current = "chat"; chatBackend.selectChat(ch.id, ch.name) }
             } else if (step === 2) conversation.tab = "Shared"
             else if (step === 4) { console.warn("CF folder", cf.here ? cf.here.name : "-", "items", cf.items.length, cf.error, "busy", cf.busy, "empty shown", cf.emptyShownForTest()); cap("shared") }
             // --channel-files-share: Share instead (OneDrive's dialog), captured.
@@ -11728,12 +11728,12 @@ QtObject {
     // id>, delete:<channel name>. Quits when done unless --share-stay.
     Timer {
         readonly property var ops: (Qt.application.arguments.find(a => a.startsWith("--channel-share-test=")) || "").slice(21).split(",").filter(s => s.length)
-        running: ops.length > 0 && backend.signedIn && !!backend.teamsJson
+        running: ops.length > 0 && backend.signedIn && !!chatBackend.teamsJson
         interval: 6000; repeat: true
         property int idx: 0
         property string lastOp: ""
         readonly property string teamName: (Qt.application.arguments.find(a => a.startsWith("--share-team=")) || "--share-team=OST Test Team").slice(13)
-        function team(n) { return (JSON.parse(backend.teamsJson || "[]")).find(t => t.name === (n || teamName)) }
+        function team(n) { return (JSON.parse(chatBackend.teamsJson || "[]")).find(t => t.name === (n || teamName)) }
         function channel(n) { const t = team(); return t ? (t.channels || []).find(c => c.name === n) : null }
         onTriggered: {
             if (idx >= ops.length) { if (Qt.application.arguments.indexOf("--share-stay") < 0) Qt.quit(); stop(); return }
@@ -11741,29 +11741,29 @@ QtObject {
             const p = op.split(":")
             // createteam:<name> (a private team from scratch, you its owner),
             // deleteteam:<name>.
-            if (p[0] === "createteam") { backend.channelAction("create-team", "", "", JSON.stringify({ mode: "scratch", name: p.slice(1).join(":"), description: "", "public": false, firstChannel: "" })); console.warn("CHSHARE", op); return }
-            if (p[0] === "deleteteam") { const d = team(p.slice(1).join(":")); if (d) backend.channelAction("team-delete", d.id, d.thread_id, ""); console.warn("CHSHARE", op, d ? d.id : "(no team)"); return }
+            if (p[0] === "createteam") { chatBackend.channelAction("create-team", "", "", JSON.stringify({ mode: "scratch", name: p.slice(1).join(":"), description: "", "public": false, firstChannel: "" })); console.warn("CHSHARE", op); return }
+            if (p[0] === "deleteteam") { const d = team(p.slice(1).join(":")); if (d) chatBackend.channelAction("team-delete", d.id, d.thread_id, ""); console.warn("CHSHARE", op, d ? d.id : "(no team)"); return }
             const t = team()
             if (!t) { console.warn("CHSHARE no team", teamName); return }
             const ch = p.length > 1 ? channel(p[1]) : null
             lastOp = p[0]
             if (p[0] === "create") {
                 const general = (t.channels || []).find(c => c.general)
-                backend.channelAction("create-channel", t.id, general ? general.id : "", JSON.stringify({ name: p.slice(2).join(":"), description: "", type: p[1], layout: "Conversational", recommend: false }))
-            } else if (p[0] === "members" && ch) backend.channelAction("channel-add-members", t.id, t.thread_id, JSON.stringify({ channel: ch.id, users: [{ mri: p.slice(2).join(":"), owner: false }] }))
-            else if (p[0] === "invite" && ch) backend.channelAction("share-team-owner", t.id, ch.id, JSON.stringify({ users: [p.slice(2).join(":")] }))
-            else if (p[0] === "own" && ch) { const o = team(p[2]); backend.channelAction("share-own-team", t.id, ch.id, JSON.stringify({ team: o ? o.id : "", thread: o ? o.thread_id : "" })) }
-            else if (p[0] === "sharedwith" && ch) backend.channelAction("shared-with", t.id, ch.id, "")
+                chatBackend.channelAction("create-channel", t.id, general ? general.id : "", JSON.stringify({ name: p.slice(2).join(":"), description: "", type: p[1], layout: "Conversational", recommend: false }))
+            } else if (p[0] === "members" && ch) chatBackend.channelAction("channel-add-members", t.id, t.thread_id, JSON.stringify({ channel: ch.id, users: [{ mri: p.slice(2).join(":"), owner: false }] }))
+            else if (p[0] === "invite" && ch) chatBackend.channelAction("share-team-owner", t.id, ch.id, JSON.stringify({ users: [p.slice(2).join(":")] }))
+            else if (p[0] === "own" && ch) { const o = team(p[2]); chatBackend.channelAction("share-own-team", t.id, ch.id, JSON.stringify({ team: o ? o.id : "", thread: o ? o.thread_id : "" })) }
+            else if (p[0] === "sharedwith" && ch) chatBackend.channelAction("shared-with", t.id, ch.id, "")
             // answer:<channel>:<invitation id>:<approve|deny|remove> (the host's side).
-            else if (p[0] === "answer" && ch) backend.channelAction("channel-invitation", t.id, ch.id, JSON.stringify({ id: p[2], action: p[3] }))
+            else if (p[0] === "answer" && ch) chatBackend.channelAction("channel-invitation", t.id, ch.id, JSON.stringify({ id: p[2], action: p[3] }))
             // manage:<channel>: Manage channel on it (members, invites), with pictures.
             else if (p[0] === "manage" && ch) { window.openManageChannel(ch.id); Qt.callLater(() => window.contentItem.grabToImage(g => g.saveToFile(window.shotPath.replace(".png", "-share-manage.png")))) }
             else if (p[0] === "shot") window.contentItem.grabToImage(g => g.saveToFile(window.shotPath.replace(".png", "-share-" + (p[1] || "x") + ".png")))
             else if (p[0] === "mtab") needManageChannel().tab = p[1]
-            else if (p[0] === "invites") backend.channelAction("invitations", "", "", "")
-            else if (p[0] === "accept") { const o = team(p[2]); backend.channelAction("invitation-answer", "", "", JSON.stringify({ id: p[1], thread: o ? o.thread_id : "" })) }
-            else if (p[0] === "decline") backend.channelAction("invitation-answer", "", "", JSON.stringify({ id: p[1] }))
-            else if (p[0] === "delete" && ch) backend.channelAction("delete-channel", t.id, ch.id, "")
+            else if (p[0] === "invites") chatBackend.channelAction("invitations", "", "", "")
+            else if (p[0] === "accept") { const o = team(p[2]); chatBackend.channelAction("invitation-answer", "", "", JSON.stringify({ id: p[1], thread: o ? o.thread_id : "" })) }
+            else if (p[0] === "decline") chatBackend.channelAction("invitation-answer", "", "", JSON.stringify({ id: p[1] }))
+            else if (p[0] === "delete" && ch) chatBackend.channelAction("delete-channel", t.id, ch.id, "")
             else console.warn("CHSHARE skipped", op, ch ? "" : "(no channel)")
             console.warn("CHSHARE", op)
         }
@@ -11960,7 +11960,7 @@ QtObject {
                     if (arg && w.showChat) {
                         const cid = op.slice(op.indexOf(arg))
                         let ch = chatList.chats.find(c => c.id === cid)
-                        for (const t of (backend.teamsJson ? JSON.parse(backend.teamsJson) : [])) if (!ch) ch = (t.channels || []).find(c => c.id === cid)
+                        for (const t of (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : [])) if (!ch) ch = (t.channels || []).find(c => c.id === cid)
                         w.showChat(cid, ch ? ch.name : "")
                     }
                     r = JSON.stringify({ title: w.title, size: [w.width, w.height], chat: w.chatId || "" })
@@ -12256,9 +12256,9 @@ QtObject {
                 if (tick === 0) {
                     rail.current = "chat"; chatList.copilotOpen = false
                     // (A channel, such as a Threads-layout one, too.)
-                    const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+                    const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
                     const c = chatList.chats.find(c => c.id === chatId) || teams.reduce((a, t) => a.concat(t.channels || []), []).find(c => c.id === chatId)
-                    if (c) backend.selectChat(c.id, c.name)
+                    if (c) chatBackend.selectChat(c.id, c.name)
                 }
                 else if (tick === 3) {
                     const m = newest(); const h = conversation.messageHostForTest()
@@ -12599,7 +12599,7 @@ QtObject {
         property int fails: 0
         function check(name, ok) { console.warn("TOASTCHECK", ok ? "ok  " : "FAIL", name); if (!ok) fails++ }
         onTriggered: {
-            if (step === 1) { toast.toastData = null; backend.channelActionResult = JSON.stringify({ op: "notify-on", ok: false }) }
+            if (step === 1) { toast.toastData = null; chatBackend.channelActionResult = JSON.stringify({ op: "notify-on", ok: false }) }
             else if (step === 2) {
                 check("a failed notification change shows Teams' error toast (" + JSON.stringify(toast.toastData) + ")",
                       !!toast.toastData && toast.toastData.text === qsTr("Something went wrong on our end. Please try again.") && toast.toastData.intent === "error")
@@ -12687,7 +12687,7 @@ QtObject {
                     const thread = conversation.lastRecapWindow ? conversation.lastRecapWindow.recap.thread_id : ""
                     const pop = window.chatWindows[thread]
                     if (step === 416) {
-                        console.warn("RECAPS home attendance", "main:", rail.current, backend.currentChatId, "window:", pop ? pop.stateForTest() : "none")
+                        console.warn("RECAPS home attendance", "main:", rail.current, chatBackend.currentChatId, "window:", pop ? pop.stateForTest() : "none")
                         if (pop) pop.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-recaps-home-attendance.png")))
                     } else if (step === 417) {
                         console.warn("RECAPS home attendance report", pop ? pop.stateForTest() : "none", calendarBackend.attendanceJson.slice(0, 300))
@@ -12701,7 +12701,7 @@ QtObject {
                     }
                 }
                 else if (step === 419) { const w = conversation.lastRecapWindow; if (w) w.close(); console.warn("RECAPS home chat", v.homeOpenForTest(subj, "chat")) }
-                else if (step === 420) { console.warn("RECAPS home chat open", rail.current, backend.currentChatId); Qt.quit() }
+                else if (step === 420) { console.warn("RECAPS home chat open", rail.current, chatBackend.currentChatId); Qt.quit() }
             }
             else if (step === 303) { console.warn("RECAPS detail chosen", recapsView.item.chooseDoneForTest()); }
             // Listen on mobile (its QR dialog), then the chapters.
@@ -12822,7 +12822,7 @@ QtObject {
                 return
             }
             if (step === 103) { log("private tabs", JSON.stringify(needCallWindow().privateTabs.map(t => t.title)), "tab", needCallWindow().chatTab, "messages", needCallWindow().privatePaneForTest.messages.length, "tabsAllowed", needCallWindow().chatTabsAllowed); shot(needCallWindow(), "private-tab") }
-            else if (step === 104 && needCallWindow().privateTab) backend.sendChatWindowMessage(needCallWindow().privateTab.threadId, "OST TEST 356 private tab", "[]", "")
+            else if (step === 104 && needCallWindow().privateTab) chatBackend.sendChatWindowMessage(needCallWindow().privateTab.threadId, "OST TEST 356 private tab", "[]", "")
             else if (step === 107) { log("after send", needCallWindow().privatePaneForTest.messages.length); shot(needCallWindow(), "private-sent"); needCallWindow().privatePaneForTest.paneActionForTest("options") }
             else if (step === 108) shot(needCallWindow(), "private-options")
             else if (step === 109) { needCallWindow().privatePaneForTest.paneActionForTest("options"); needCallWindow().chatTab = "everyone"; step = 16; return }
@@ -12839,7 +12839,7 @@ QtObject {
             else if (step === 10) log("joined", callBackend.callState, "adhoc", needCallWindow().adhoc, "meetNow", needCallWindow().meetNow, "organizer", needCallWindow().organizer, "side", JSON.stringify(needCallWindow().side), "invite", needCallWindow().inviteDialogForTest().visible, "thread", callBackend.callThreadId.slice(0, 30))
             else if (step === 11) shot(needCallWindow(), "landing")
             else if (step === 12) { needCallWindow().inviteDialogForTest().close(); needCallWindow().runControl("ChatButton") }
-            else if (step === 15) { log("chat", needCallWindow().side, "shows meeting chat", backend.currentChatId === callBackend.callThreadId, "title", needCallWindow().chatPane.paneTitle, "actions", JSON.stringify(needCallWindow().chatPane.paneActions.map(a => a.key)), "tabsAllowed", needCallWindow().chatTabsAllowed); shot(needCallWindow(), "chat") }
+            else if (step === 15) { log("chat", needCallWindow().side, "shows meeting chat", chatBackend.currentChatId === callBackend.callThreadId, "title", needCallWindow().chatPane.paneTitle, "actions", JSON.stringify(needCallWindow().chatPane.paneActions.map(a => a.key)), "tabsAllowed", needCallWindow().chatTabsAllowed); shot(needCallWindow(), "chat") }
             else if (step === 16) { needCallWindow().chatPane.paneActionForTest("options"); Qt.callLater(() => shot(needCallWindow(), "chat-options")) }
             else if (step === 17) { const o = needCallWindow().chatOptionsForTest(); log("options", o.visible, o.opened, o.width, o.height, o.x, o.y, o.parent); shot(needCallWindow(), "chat-options2"); needCallWindow().chatPane.paneActionForTest("options"); needCallWindow().chatPane.paneActionForTest("tab"); Qt.callLater(() => shot(needCallWindow(), "chat-picker")) }
             else if (step === 18) { needCallWindow().chatPane.paneActionForTest("tab"); needCallWindow().newMoreForTest() }
@@ -12912,12 +12912,12 @@ QtObject {
                 if (needCallWindow().inviteDialogForTest().visible) needCallWindow().inviteDialogForTest().close()
                 if (needCallWindow().side !== "chat") needCallWindow().runControl("ChatButton")
             }
-            else if (step === 11) { log("pane chat", backend.currentChatId === thread, "tools", tools(needCallWindow().chatPane)); log("pane rows", rows(needCallWindow().chatPane)); shot(needCallWindow(), "pane") }
+            else if (step === 11) { log("pane chat", chatBackend.currentChatId === thread, "tools", tools(needCallWindow().chatPane)); log("pane rows", rows(needCallWindow().chatPane)); shot(needCallWindow(), "pane") }
             else if (step === 12 && held * 4 < stay) { held++; if (held % 5 === 0) log("pane rows", rows(needCallWindow().chatPane)); return }
             else if (step >= 13 && step <= 18) { if (withLoop) loopStep(needCallWindow().chatPane, needCallWindow(), step - 13, "pane"); else step = 18 }
             else if (step === 19) { log("pane rows before leaving", rows(needCallWindow().chatPane)); callBackend.hangUp() }
-            else if (step === 24) { log("left", callBackend.callState); backend.selectChat(thread, rowsOf || subject) }
-            else if (step === 27) { log("ended rows", backend.currentChatId === thread, rows(conversation)); shot(window, "ended") }
+            else if (step === 24) { log("left", callBackend.callState); chatBackend.selectChat(thread, rowsOf || subject) }
+            else if (step === 27) { log("ended rows", chatBackend.currentChatId === thread, rows(conversation)); shot(window, "ended") }
             else if (step === 28) chatWin = window.openChatWindow(thread, rowsOf || subject, "", "")
             else if (step === 31) { const c = chatWin.conversationForTest(); log("window tools", tools(c)); log("window rows", rows(c)); shot(chatWin, "window") }
             else if (step >= 32 && step <= 37) { if (withLoop) loopStep(chatWin.conversationForTest(), chatWin, step - 32, "window"); else step = 37 }
@@ -13464,7 +13464,7 @@ QtObject {
             const log = (...a) => console.warn("CAMPRIV", "t=" + step, new Date().toISOString().slice(11, 23), ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const t = step++
             if (t === 0) log("idle")
-            else if (t === 8) { rec = conversation.clipRecorderForTest(); rec.testSilent = true; rec.openFor(backend.currentChatId); log("recorder open") }
+            else if (t === 8) { rec = conversation.clipRecorderForTest(); rec.testSilent = true; rec.openFor(chatBackend.currentChatId); log("recorder open") }
             else if (t === 13) log("recorder", rec.stateForTest())
             else if (t === 14) { rec.reset(); rec.close(); log("recorder closed") }
             else if (t === 20) { rail.current = "settings"; needSettings().pageForTest("recognition") }
@@ -13581,7 +13581,7 @@ QtObject {
             // kind and log where it went (SEARCHPICK).
             const pickArg = Qt.application.arguments.find(a => a.startsWith("--search-pick=")) || ""
             if (picked) {
-                console.warn("SEARCHPICK", rail.current, backend.currentChatId, backend.currentChatName, needSearch().visible ? needSearch().query + " / " + needSearch().tab : "")
+                console.warn("SEARCHPICK", rail.current, chatBackend.currentChatId, chatBackend.currentChatName, needSearch().visible ? needSearch().query + " / " + needSearch().tab : "")
                 window.contentItem.grabToImage(r => { r.saveToFile(window.shotPath.replace(".png", "-pick.png")); Qt.quit() })
                 stop()
                 return
@@ -13614,7 +13614,7 @@ QtObject {
         interval: 3500; repeat: true
         property int n: 0
         onTriggered: {
-            if (n > 0) console.warn("SEARCHSTATE", steps[n - 1], titleBar.searchStateForTest(), rail.current, backend.currentChatId, "windows=" + Object.keys(window.chatWindows || {}).join(","), needSearch().visible ? needSearch().query + " / " + needSearch().tab + " / " + JSON.stringify(needSearch().filters()) : "")
+            if (n > 0) console.warn("SEARCHSTATE", steps[n - 1], titleBar.searchStateForTest(), rail.current, chatBackend.currentChatId, "windows=" + Object.keys(window.chatWindows || {}).join(","), needSearch().visible ? needSearch().query + " / " + needSearch().tab + " / " + JSON.stringify(needSearch().filters()) : "")
             if (n >= steps.length) { stop(); Qt.quit(); return }
             const st = steps[n++]
             if (st.indexOf("shot:") === 0) window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + st.slice(5) + ".png")))
@@ -13626,17 +13626,17 @@ QtObject {
     // --title-test: the window title for an app, a chat and a channel
     // (Teams' taskbar label), logged as TITLE lines; reads only.
     Timer {
-        running: Qt.application.arguments.indexOf("--title-test") >= 0 && backend.signedIn && chatList.chats.length > 1 && backend.teamsJson.length > 2
+        running: Qt.application.arguments.indexOf("--title-test") >= 0 && backend.signedIn && chatList.chats.length > 1 && chatBackend.teamsJson.length > 2
         interval: 3000; repeat: true
         property int step: 0
         onTriggered: {
-            const teams = JSON.parse(backend.teamsJson)
+            const teams = JSON.parse(chatBackend.teamsJson)
             const team = teams.find(t => t.name === "OST Test Team")
             const group = chatList.chats.find(c => c.name === "OST group test")
             if (step === 0) console.warn("TITLE start", window.title)
-            else if (step === 1) backend.selectChat(group.id, group.name)
+            else if (step === 1) chatBackend.selectChat(group.id, group.name)
             else if (step === 2) console.warn("TITLE chat", window.title)
-            else if (step === 3) { const ch = team.channels.find(c => c.name === "General"); backend.selectChat(ch.id, ch.name) }
+            else if (step === 3) { const ch = team.channels.find(c => c.name === "General"); chatBackend.selectChat(ch.id, ch.name) }
             else if (step === 4) console.warn("TITLE channel", window.title)
             else if (step === 5) rail.current = "calendar"
             else if (step === 6) console.warn("TITLE calendar", window.title)
@@ -13649,13 +13649,13 @@ QtObject {
         interval: 3000; repeat: true
         property int step: 0
         onTriggered: {
-            const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+            const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
             const team = teams.find(t => t.name === "OST Test Team")
             if (!team) return
             const ch = team.channels.find(c => c.name === "General")
-            if (step === 0) { backend.selectChat(ch.id, ch.name); step = 1; return }
-            if (step === 1) { backend.sendMessage("OST channel test 1: first post from OST"); step = 2; return }
-            if (backend.messagesJson.indexOf("OST channel test 1") >= 0) {
+            if (step === 0) { chatBackend.selectChat(ch.id, ch.name); step = 1; return }
+            if (step === 1) { chatBackend.sendMessage("OST channel test 1: first post from OST"); step = 2; return }
+            if (chatBackend.messagesJson.indexOf("OST channel test 1") >= 0) {
                 window.contentItem.grabToImage(r => { r.saveToFile(window.shotPath); Qt.quit() })
                 stop()
             }
@@ -13666,9 +13666,9 @@ QtObject {
         running: harness.reactTest && backend.signedIn
         interval: 3000; repeat: true
         onTriggered: {
-            const chats = backend.chatsJson ? JSON.parse(backend.chatsJson) : []
-            if (!backend.currentChatId && chats.length > 0) { backend.selectChat(chats[0].id, chats[0].name); return }
-            const msgs = backend.messagesJson ? JSON.parse(backend.messagesJson) : []
+            const chats = chatBackend.chatsJson ? JSON.parse(chatBackend.chatsJson) : []
+            if (!chatBackend.currentChatId && chats.length > 0) { chatBackend.selectChat(chats[0].id, chats[0].name); return }
+            const msgs = chatBackend.messagesJson ? JSON.parse(chatBackend.messagesJson) : []
             const target = msgs.filter(m => !m.mine && m.kind === "message").pop()
             if (!target) return
             const heart = (target.reactions || []).find(r => r.key === "heart" && r.mine)
@@ -13678,7 +13678,7 @@ QtObject {
                 stop()
             } else if (!harness.reacted) {
                 harness.reacted = true
-                backend.toggleReaction(target.id, "heart", true)
+                chatBackend.toggleReaction(target.id, "heart", true)
             }
         }
     },
@@ -13687,9 +13687,9 @@ QtObject {
         running: harness.typingTest && backend.signedIn
         interval: 2000; repeat: true
         onTriggered: {
-            const chats = backend.chatsJson ? JSON.parse(backend.chatsJson) : []
-            if (!backend.currentChatId && chats.length > 0) { backend.selectChat(chats[0].id, chats[0].name); return }
-            if (harness.typingTicks++ < 6) { backend.userTyping(); console.warn("TYPING-SENT") }
+            const chats = chatBackend.chatsJson ? JSON.parse(chatBackend.chatsJson) : []
+            if (!chatBackend.currentChatId && chats.length > 0) { chatBackend.selectChat(chats[0].id, chats[0].name); return }
+            if (harness.typingTicks++ < 6) { chatBackend.userTyping(); console.warn("TYPING-SENT") }
         }
     },
 
@@ -13700,7 +13700,7 @@ QtObject {
         property real openedAt: 0
         onTriggered: {
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
-            if (backend.currentChatId !== id) { backend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST send test" }).name); openedAt = Date.now(); return }
+            if (chatBackend.currentChatId !== id) { chatBackend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST send test" }).name); openedAt = Date.now(); return }
             // --send-delay=<ms>: wait that long after opening the chat.
             const delay = parseInt((Qt.application.arguments.find(a => a.startsWith("--send-delay=")) || "--send-delay=0").slice(13))
             if (sent || Date.now() - openedAt < delay) return
@@ -13708,10 +13708,10 @@ QtObject {
             console.warn("SEND-TEST sending", new Date().toISOString())
             // --quote-newest: quote the newest message from someone else.
             if (Qt.application.arguments.indexOf("--quote-newest") >= 0) {
-                const q = JSON.parse(backend.messagesJson || "[]").filter(m => m.kind === "message" && !m.mine && !m.deleted).pop()
-                if (q) backend.setReplyQuote(JSON.stringify({ message_id: q.id, sender_mri: q.sender_mri, sender_name: q.sender, preview: q.quote_text || q.text }))
+                const q = JSON.parse(chatBackend.messagesJson || "[]").filter(m => m.kind === "message" && !m.mine && !m.deleted).pop()
+                if (q) chatBackend.setReplyQuote(JSON.stringify({ message_id: q.id, sender_mri: q.sender_mri, sender_name: q.sender, preview: q.quote_text || q.text }))
             }
-            backend.sendMessage(harness.sendTestText)
+            chatBackend.sendMessage(harness.sendTestText)
             sendTestQuit.start()
         }
     },
@@ -13728,9 +13728,9 @@ QtObject {
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "actions-" + n + ".png"))
-            const msgs = JSON.parse(backend.messagesJson || "[]").filter(m => m.kind === "message" && !m.deleted)
+            const msgs = JSON.parse(chatBackend.messagesJson || "[]").filter(m => m.kind === "message" && !m.deleted)
             const theirs = msgs.filter(m => !m.mine).pop(), mine = msgs.filter(m => m.mine).pop()
-            if (backend.currentChatId !== id) { backend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST actions test" }).name); return }
+            if (chatBackend.currentChatId !== id) { chatBackend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST actions test" }).name); return }
             if (step === 0 && theirs) conversation.forceBarId = theirs.id
             else if (step === 1) shot("bar-theirs")
             else if (step === 2 && mine) conversation.forceBarId = mine.id
@@ -13757,8 +13757,8 @@ QtObject {
         onTriggered: {
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
-            if (backend.currentChatId !== id) { backend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST who reacted test" }).name); return }
-            const m = JSON.parse(backend.messagesJson || "[]").filter(m => (m.reactions || []).length > 0).pop()
+            if (chatBackend.currentChatId !== id) { chatBackend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST who reacted test" }).name); return }
+            const m = JSON.parse(chatBackend.messagesJson || "[]").filter(m => (m.reactions || []).length > 0).pop()
             if (!m) return
             if (step === 0) { console.warn("WHO-TEST", m.id, JSON.stringify(m.reactions)); conversation.jumpToMessage(m.id) }
             else if (step === 1) conversation.forceWhoId = m.id
@@ -13780,8 +13780,8 @@ QtObject {
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "tones-" + n + ".png"))
-            if (backend.currentChatId !== id) { backend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST tones test" }).name); return }
-            const m = JSON.parse(backend.messagesJson || "[]").filter(m => (m.reactions || []).length > 0).pop()
+            if (chatBackend.currentChatId !== id) { chatBackend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST tones test" }).name); return }
+            const m = JSON.parse(chatBackend.messagesJson || "[]").filter(m => (m.reactions || []).length > 0).pop()
             if (!m) return
             if (step === 0) { conversation.jumpToMessage(m.id); conversation.openReactionPicker(m.id, conversation) }
             else if (step === 2) shot("picker-none")
@@ -13809,7 +13809,7 @@ QtObject {
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const save = (Qt.application.arguments.find(a => a.startsWith("--customize-save=")) || "").slice(17)
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "customize-" + n + ".png"))
-            if (backend.currentChatId !== id) { backend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST customize test" }).name); return }
+            if (chatBackend.currentChatId !== id) { chatBackend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST customize test" }).name); return }
             if (step === 0) conversation.customizeForTest()
             else if (step === 1) shot("dialog")
             else if (step === 2) conversation.customizeSlotForTest(0)
@@ -13840,23 +13840,23 @@ QtObject {
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
             const keys = (Qt.application.arguments.find(a => a.startsWith("--react-test=")) || "").slice(13).split(",")
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
-            if (backend.currentChatId !== id) { backend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST react test" }).name); return }
-            const msgs = JSON.parse(backend.messagesJson || "[]")
+            if (chatBackend.currentChatId !== id) { chatBackend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST react test" }).name); return }
+            const msgs = JSON.parse(chatBackend.messagesJson || "[]")
             if (!target) { const m = msgs.filter(m => (m.reactions || []).length > 0).pop(); if (!m) return; target = m.id; conversation.jumpToMessage(m.id) }
             const m = msgs.find(m => m.id === target)
             // Keys starting with "-" are only removed (cleanup).
             if (keys[0].startsWith("-")) {
-                if (step === 0) { console.warn("REACT-TEST remove only", keys); keys.forEach(k => backend.toggleReaction(target, k.slice(1), false)) }
+                if (step === 0) { console.warn("REACT-TEST remove only", keys); keys.forEach(k => chatBackend.toggleReaction(target, k.slice(1), false)) }
                 else if (step === 4) { console.warn("REACT-TEST after remove", JSON.stringify(m.reactions.map(r => [r.key, r.my_key, r.count]))); Qt.quit() }
                 step++
                 return
             }
-            if (step === 0) { console.warn("REACT-TEST add", keys); keys.forEach(k => backend.toggleReaction(target, k, true)) }
+            if (step === 0) { console.warn("REACT-TEST add", keys); keys.forEach(k => chatBackend.toggleReaction(target, k, true)) }
             else if (step === 2) { conversation.jumpToMessage(target); console.warn("REACT-TEST after add", JSON.stringify(m.reactions.map(r => [r.key, r.my_key, r.variants, r.count]))); window.contentItem.grabToImage(r => r.saveToFile(dir + "react-on.png")) }
             else if (step === 3) conversation.forceWhoOverflowId = target
             else if (step === 4) window.contentItem.grabToImage(r => r.saveToFile(dir + "react-overflow.png"))
             else if (step === 5 && Qt.application.arguments.indexOf("--react-hold") >= 0 && !hold) { hold = true; console.warn("REACT-TEST holding 90 s"); interval = 90000; return }
-            else if (step === 5) { interval = 4000; conversation.forceWhoOverflowId = ""; const mine = m.reactions.filter(r => r.mine && keys.indexOf(r.my_key) >= 0); console.warn("REACT-TEST remove", mine.map(r => r.my_key)); mine.forEach(r => backend.toggleReaction(target, r.my_key, false)) }
+            else if (step === 5) { interval = 4000; conversation.forceWhoOverflowId = ""; const mine = m.reactions.filter(r => r.mine && keys.indexOf(r.my_key) >= 0); console.warn("REACT-TEST remove", mine.map(r => r.my_key)); mine.forEach(r => chatBackend.toggleReaction(target, r.my_key, false)) }
             else if (step === 7) { console.warn("REACT-TEST after remove", JSON.stringify(m.reactions.map(r => [r.key, r.my_key, r.count]))); Qt.quit() }
             step++
         }
@@ -13877,8 +13877,8 @@ QtObject {
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const cancel = Qt.application.arguments.indexOf("--edit-cancel") >= 0
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "edit-" + n + ".png"))
-            if (backend.currentChatId !== id) { backend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST edit test" }).name); return }
-            const msgs = JSON.parse(backend.messagesJson || "[]")
+            if (chatBackend.currentChatId !== id) { chatBackend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST edit test" }).name); return }
+            const msgs = JSON.parse(chatBackend.messagesJson || "[]")
             if (!target) { const m = msgs.filter(m => m.mine && m.kind === "message" && !m.deleted).pop(); if (!m) return; target = m.id; conversation.jumpToMessage(m.id); conversation.startEdit(m); return }
             const box = conversation.editBoxForTest()
             if (step === 0) shot("open")
@@ -13903,11 +13903,11 @@ QtObject {
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
             const text = (Qt.application.arguments.find(a => a.startsWith("--compose-send-test=")) || "").slice(20)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
-            if (backend.currentChatId !== id) { backend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST compose test" }).name); return }
+            if (chatBackend.currentChatId !== id) { chatBackend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST compose test" }).name); return }
             if (step === 0) { conversation.setPlain(text); conversation.formatForTest(0, text.indexOf(" "), "b"); conversation.focusCompose() }
             else if (step === 1) window.contentItem.grabToImage(r => r.saveToFile(dir + "compose-typed.png"))
             else if (step === 2) conversation.sendForTest()
-            else if (step === 4) { const m = JSON.parse(backend.messagesJson || "[]").filter(m => m.mine).pop(); console.warn("COMPOSE-TEST newest", JSON.stringify({ html: m.html, state: m.send_state })); Qt.quit() }
+            else if (step === 4) { const m = JSON.parse(chatBackend.messagesJson || "[]").filter(m => m.mine).pop(); console.warn("COMPOSE-TEST newest", JSON.stringify({ html: m.html, state: m.send_state })); Qt.quit() }
             step++
         }
     },
@@ -13923,8 +13923,8 @@ QtObject {
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "channel-" + n + ".png"))
-            if (backend.currentChatId !== id) { backend.selectChat(id, "General"); return }
-            const msgs = JSON.parse(backend.messagesJson || "[]").filter(m => m.kind === "message")
+            if (chatBackend.currentChatId !== id) { chatBackend.selectChat(id, "General"); return }
+            const msgs = JSON.parse(chatBackend.messagesJson || "[]").filter(m => m.kind === "message")
             const posts = msgs.filter(m => !m.root_id || m.root_id === m.id), replies = msgs.filter(m => m.root_id && m.root_id !== m.id)
             const post = posts.find(p => replies.some(r => r.root_id === p.id)) || posts.pop(), reply = replies.filter(r => r.root_id === post.id).pop()
             if (step === 0) conversation.forceChannelBarForTest(post.id)
@@ -13952,12 +13952,12 @@ QtObject {
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
             const text = (Qt.application.arguments.find(a => a.startsWith("--channel-edit-test=")) || "").slice(20)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
-            if (backend.currentChatId !== id) { backend.selectChat(id, "General"); return }
-            const msgs = JSON.parse(backend.messagesJson || "[]").filter(m => m.kind === "message")
+            if (chatBackend.currentChatId !== id) { chatBackend.selectChat(id, "General"); return }
+            const msgs = JSON.parse(chatBackend.messagesJson || "[]").filter(m => m.kind === "message")
             if (!target) { target = msgs.filter(m => m.mine && m.root_id && m.root_id !== m.id && !m.deleted).pop(); if (!target) return }
             if (step === 0) conversation.startEdit(target)
             else if (step === 1) window.contentItem.grabToImage(r => r.saveToFile(dir + "channel-edit-open.png"))
-            else if (step === 2) { conversation.editingId = ""; backend.editMessageRich(target.id, "<p>" + text + "</p>", "", "") }
+            else if (step === 2) { conversation.editingId = ""; chatBackend.editMessageRich(target.id, "<p>" + text + "</p>", "", "") }
             else if (step === 4) { const m = msgs.find(m => m.id === target.id); console.warn("CHANNEL-EDIT after", JSON.stringify({ text: m.text, edited: m.edited })); window.contentItem.grabToImage(r => r.saveToFile(dir + "channel-edit-after.png")) }
             else if (step === 5) Qt.quit()
             step++
@@ -13973,12 +13973,12 @@ QtObject {
         property string target: ""
         onTriggered: {
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
-            if (backend.currentChatId !== id) { backend.selectChat(id, "General"); return }
-            const msgs = JSON.parse(backend.messagesJson || "[]").filter(m => m.kind === "message")
+            if (chatBackend.currentChatId !== id) { chatBackend.selectChat(id, "General"); return }
+            const msgs = JSON.parse(chatBackend.messagesJson || "[]").filter(m => m.kind === "message")
             if (!target) { const p = msgs.filter(m => (!m.root_id || m.root_id === m.id) && msgs.some(r => r.root_id === m.id && r.id !== m.id)).pop(); if (!p) return; target = p.id }
             const post = msgs.find(m => m.id === target)
-            if (step === 0) { console.warn("FOLLOW-TEST before", post.following); backend.setThreadFollowing(target, false) }
-            else if (step === 2) { console.warn("FOLLOW-TEST after unfollow", post.following); backend.setThreadFollowing(target, true) }
+            if (step === 0) { console.warn("FOLLOW-TEST before", post.following); chatBackend.setThreadFollowing(target, false) }
+            else if (step === 2) { console.warn("FOLLOW-TEST after unfollow", post.following); chatBackend.setThreadFollowing(target, true) }
             else if (step === 4) { console.warn("FOLLOW-TEST after follow", post.following); Qt.quit() }
             step++
         }
@@ -13996,7 +13996,7 @@ QtObject {
             const text = (Qt.application.arguments.find(a => a.startsWith("--delivery-test=")) || "").slice(16)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "delivery-" + n + ".png"))
-            if (backend.currentChatId !== id) { backend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST delivery test" }).name); return }
+            if (chatBackend.currentChatId !== id) { chatBackend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST delivery test" }).name); return }
             if (step === 0) conversation.composeForTest().plusForTest()
             else if (step === 1) shot("plus")
             else if (step === 2) conversation.composeForTest().deliveryForTest()
@@ -14004,7 +14004,7 @@ QtObject {
             else if (step === 4) { conversation.composeForTest().importance = "high"; conversation.setPlain(text) }
             else if (step === 5) shot("compose")
             else if (step === 6) conversation.sendForTest()
-            else if (step === 8) { const m = JSON.parse(backend.messagesJson || "[]").filter(m => m.mine).pop(); console.warn("DELIVERY-TEST newest", JSON.stringify({ text: m.text, importance: m.importance, state: m.send_state })); shot("sent"); Qt.quit() }
+            else if (step === 8) { const m = JSON.parse(chatBackend.messagesJson || "[]").filter(m => m.mine).pop(); console.warn("DELIVERY-TEST newest", JSON.stringify({ text: m.text, importance: m.importance, state: m.send_state })); shot("sent"); Qt.quit() }
             step++
         }
     },
@@ -14018,9 +14018,9 @@ QtObject {
         onTriggered: {
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
             const name = (Qt.application.arguments.find(a => a.startsWith("--tab-link-test=")) || "").slice(16)
-            if (backend.currentChatId !== id) {
-                const ch = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
-                if (ch) backend.selectChat(ch.id, ch.name)
+            if (chatBackend.currentChatId !== id) {
+                const ch = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
+                if (ch) chatBackend.selectChat(ch.id, ch.name)
                 return
             }
             if (step === 0 && conversation.tabNames.indexOf(name) < 0) return
@@ -14043,9 +14043,9 @@ QtObject {
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
             const name = (Qt.application.arguments.find(a => a.startsWith("--tab-perms-test=")) || "").slice(17)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
-            if (backend.currentChatId !== id) {
-                const ch = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
-                if (ch) backend.selectChat(ch.id, ch.name)
+            if (chatBackend.currentChatId !== id) {
+                const ch = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
+                if (ch) chatBackend.selectChat(ch.id, ch.name)
                 return
             }
             if (step === 0 && conversation.tabNames.indexOf(name) < 0) return
@@ -14073,9 +14073,9 @@ QtObject {
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
             const name = (Qt.application.arguments.find(a => a.startsWith("--tab-window-test=")) || "").slice(18)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
-            if (backend.currentChatId !== id) {
-                const ch = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
-                if (ch) backend.selectChat(ch.id, ch.name)
+            if (chatBackend.currentChatId !== id) {
+                const ch = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
+                if (ch) chatBackend.selectChat(ch.id, ch.name)
                 return
             }
             if (step === 0 && conversation.tabNames.indexOf(name) < 0) return
@@ -14109,9 +14109,9 @@ QtObject {
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
             const name = (Qt.application.arguments.find(a => a.startsWith("--tab-conversation-test=")) || "").slice(24)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
-            if (backend.currentChatId !== id) {
-                const ch = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
-                if (ch) backend.selectChat(ch.id, ch.name)
+            if (chatBackend.currentChatId !== id) {
+                const ch = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
+                if (ch) chatBackend.selectChat(ch.id, ch.name)
                 return
             }
             if (step === 0 && conversation.tabNames.indexOf(name) < 0) return
@@ -14140,9 +14140,9 @@ QtObject {
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
             const name = (Qt.application.arguments.find(a => a.startsWith("--tab-conversation-start-test=")) || "").slice(30)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
-            if (backend.currentChatId !== id) {
-                const ch = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
-                if (ch) backend.selectChat(ch.id, ch.name)
+            if (chatBackend.currentChatId !== id) {
+                const ch = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
+                if (ch) chatBackend.selectChat(ch.id, ch.name)
                 return
             }
             const t = conversation.channelTabs.find(x => x.name === name)
@@ -14168,9 +14168,9 @@ QtObject {
         onTriggered: {
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
-            if (backend.currentChatId !== id) {
-                const ch = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
-                if (ch) backend.selectChat(ch.id, ch.name)
+            if (chatBackend.currentChatId !== id) {
+                const ch = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
+                if (ch) chatBackend.selectChat(ch.id, ch.name)
                 return
             }
             if (step === 0) { if (!conversation.teamName) return; conversation.channelMeetNow() }
@@ -14203,7 +14203,7 @@ QtObject {
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + n + ".png"))
             if (step === 0) { window.openManageChannel(id); if (!window.manage) return }
             else if (step === 2) { console.warn("MANAGE general", needManageChannel().generalSetting); shot("mc-settings") }
-            else if (step === 3 && pick !== "") backend.channelAction("moderation", window.manage.teamId, id, pick)
+            else if (step === 3 && pick !== "") chatBackend.channelAction("moderation", window.manage.teamId, id, pick)
             else if (step === 6 && pick !== "") { needManageChannel().loadModeration() }
             else if (step === 8) { console.warn("MANAGE general now", needManageChannel().generalSetting); needManageChannel().tab = "analytics" }
             else if (step === 11) { const a = needManageChannel().analyticsForTest(); console.warn("MANAGE analytics", a.failed, JSON.stringify(a.result)); shot("mc-analytics") }
@@ -14264,9 +14264,9 @@ QtObject {
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const send = Qt.application.arguments.indexOf("--post-send") >= 0
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + n + ".png"))
-            if (backend.currentChatId !== id) {
-                const ch = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
-                if (ch) backend.selectChat(ch.id, ch.name)
+            if (chatBackend.currentChatId !== id) {
+                const ch = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
+                if (ch) chatBackend.selectChat(ch.id, ch.name)
                 return
             }
             const c = conversation.composeForTest()
@@ -14281,7 +14281,7 @@ QtObject {
             else if (step === 11) c.openSchemesForTest()
             else if (step === 12) shot("pc-schemes")
             else if (step === 13) { c.closeSchemesForTest(); if (send) c.submit(); else { c.clear(); c.resetPost(); conversation.posting = false } }
-            else if (step === 18) { const m = JSON.parse(backend.messagesJson || "[]").filter(m => /OST TEST 7[67]/.test(m.text || "")); console.warn("POSTS", JSON.stringify(m.map(m => ({ id: m.id, subject: m.subject, announcement: m.announcement, state: m.send_state })))); shot("pc-sent") }
+            else if (step === 18) { const m = JSON.parse(chatBackend.messagesJson || "[]").filter(m => /OST TEST 7[67]/.test(m.text || "")); console.warn("POSTS", JSON.stringify(m.map(m => ({ id: m.id, subject: m.subject, announcement: m.announcement, state: m.send_state })))); shot("pc-sent") }
             else if (step === 19) Qt.quit()
             step++
         }
@@ -14301,9 +14301,9 @@ QtObject {
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const send = Qt.application.arguments.indexOf("--post-send") >= 0
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + n + ".png"))
-            if (backend.currentChatId !== id) {
-                const ch = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
-                if (ch) backend.selectChat(ch.id, ch.name)
+            if (chatBackend.currentChatId !== id) {
+                const ch = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
+                if (ch) chatBackend.selectChat(ch.id, ch.name)
                 return
             }
             const c = conversation.composeForTest()
@@ -14318,7 +14318,7 @@ QtObject {
             else if (step === 8) { c.headline = "OST TEST 79 picture"; c.insertText("OST TEST 79 body from OST"); console.warn("BANNER", c.bannerImage, c.bannerImageW, c.bannerImageH) }
             else if (step === 9) shot("bn-composer")
             else if (step === 10) { if (send) c.submit(); else { c.clear(); c.resetPost(); conversation.posting = false } }
-            else if (step === 16) { const m = JSON.parse(backend.messagesJson || "[]").filter(m => /OST TEST 7[89]/.test(m.text || "")); console.warn("BANNERPOST", JSON.stringify(m.map(m => ({ id: m.id, announcement: m.announcement, state: m.send_state })))); shot("bn-sent") }
+            else if (step === 16) { const m = JSON.parse(chatBackend.messagesJson || "[]").filter(m => /OST TEST 7[89]/.test(m.text || "")); console.warn("BANNERPOST", JSON.stringify(m.map(m => ({ id: m.id, announcement: m.announcement, state: m.send_state })))); shot("bn-sent") }
             else if (step === 17) Qt.quit()
             step++
         }
@@ -14336,18 +14336,18 @@ QtObject {
             const id = (Qt.application.arguments.find(a => a.startsWith("--posts-top-test=")) || "").slice(17)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + n + ".png"))
-            const team = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).find(t => (t.channels || []).some(c => c.id === id))
+            const team = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).find(t => (t.channels || []).some(c => c.id === id))
             if (!team) return
-            if (backend.currentChatId !== id) { backend.selectChat(id, "General"); return }
+            if (chatBackend.currentChatId !== id) { chatBackend.selectChat(id, "General"); return }
             const c = conversation.composeForTest()
-            if (step === 0) backend.channelAction("posts-at-top", team.id, id, "")
-            else if (step === 3) { console.warn("TOP", backend.channelPostsAtTop); shot("top-list") }
+            if (step === 0) chatBackend.channelAction("posts-at-top", team.id, id, "")
+            else if (step === 3) { console.warn("TOP", chatBackend.channelPostsAtTop); shot("top-list") }
             else if (step === 4) { conversation.posting = true; c.focusSubject() }
             else if (step === 5) { const cp = conversation.channelPostsForTest(); console.warn("TOPLAYOUT", c.atTop, c.post, c.y, c.height, c.boxHeight, cp.composerY, cp.composerHeight, cp.posting, cp.headerHeightForTest()); shot("top-compose") }
             else if (step === 6) { c.announcement = true }
             else if (step === 7) shot("top-announce")
-            else if (step === 8) { c.resetPost(); conversation.posting = false; backend.channelAction("posts-at-bottom", team.id, id, "") }
-            else if (step === 11) { console.warn("TOP after", backend.channelPostsAtTop); Qt.quit() }
+            else if (step === 8) { c.resetPost(); conversation.posting = false; chatBackend.channelAction("posts-at-bottom", team.id, id, "") }
+            else if (step === 11) { console.warn("TOP after", chatBackend.channelPostsAtTop); Qt.quit() }
             step++
         }
     },
@@ -14362,7 +14362,7 @@ QtObject {
         onTriggered: {
             const id = (Qt.application.arguments.find(a => a.startsWith("--compose-rules-test=")) || "").slice(21)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
-            if (backend.currentChatId !== id) { backend.selectChat(id, "General"); return }
+            if (chatBackend.currentChatId !== id) { chatBackend.selectChat(id, "General"); return }
             const c = conversation.composeForTest()
             if (step === 0) {
                 const r = [[3, false], [51, false], [251, false], [251, true], [1001, true]].map(x => x[0] + (x[1] ? "m" : "g") + ":" + JSON.stringify(c.everyoneRowForTest(x[0], x[1])))
@@ -14387,7 +14387,7 @@ QtObject {
             const id = (Qt.application.arguments.find(a => a.startsWith("--manage-team-test=")) || "").slice(19)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + n + ".png"))
-            const team = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).find(t => t.id === id)
+            const team = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).find(t => t.id === id)
             if (!team) return
             if (step === 0) window.openManageTeam(id, "channels")
             else if (step === 2) { console.warn("MTEAM rows", JSON.stringify(needManageTeam().rowsForTest().map(c => [c.name, c.last_active, c.channel_type, c.shown]))); shot("mt-channels") }
@@ -14413,7 +14413,7 @@ QtObject {
             const name = (Qt.application.arguments.find(a => a.startsWith("--create-name=")) || "").slice(14)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + n + ".png"))
-            const team = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).find(t => t.id === id)
+            const team = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).find(t => t.id === id)
             if (!team) return
             const d = chatList.teamMenuForTest().createChannelForTest()
             if (step === 0) d.start(team.id, team.name)
@@ -14423,7 +14423,7 @@ QtObject {
             else if (step === 4) d.fillForTest(name || "OST harness channel", (Qt.application.arguments.find(a => a.startsWith("--create-type=")) || "--create-type=Standard").slice(14), "PostReply", false)
             else if (step === 5) shot("cc-filled")
             else if (step === 6) { if (name) d.create(); else d.close() }
-            else if (step === 10) console.warn("CREATE", backend.channelActionResult)
+            else if (step === 10) console.warn("CREATE", chatBackend.channelActionResult)
             else if (step === 11) shot("cc-member-step")
             else if (step === 12) { console.warn("MEMBER STEP", d.memberStepForTest().opened); d.memberStepForTest().close() }
             else if (step === 14) Qt.quit()
@@ -14444,7 +14444,7 @@ QtObject {
             const id = (Qt.application.arguments.find(a => a.startsWith("--add-members-test=")) || "").slice(19)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + n + ".png"))
-            const team = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).find(t => t.id === id)
+            const team = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).find(t => t.id === id)
             if (!team) return
             const d = chatList.teamMenuForTest().addMembersForTest()
             if (step === 0) d.start(team.id, team.thread_id, team.name)
@@ -14521,7 +14521,7 @@ QtObject {
             const leave = Qt.application.arguments.indexOf("--team-leave") >= 0
             const archive = Qt.application.arguments.indexOf("--team-archive") >= 0
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + n + ".png"))
-            const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+            const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
             const team = teams.find(t => t.id === id)
             if (!team) return
             const tm = chatList.teamMenuForTest(), d = tm.teamActionForTest()
@@ -14533,12 +14533,12 @@ QtObject {
             else if (step === 5) shot("ta-leave")
             else if (step === 6) { d.close(); d.start("delete", team.name); d.checked = true }
             else if (step === 7) shot("ta-delete")
-            else if (step === 8) { d.close(); if (leave) { tm.team = team; backend.channelAction("team-leave", team.id, team.thread_id, "") } }
-            else if (step === 10) { console.warn("TEAM leave", backend.channelActionResult); if (leave) shot("ta-lastowner") }
-            else if (step === 11) { d.close(); if (!archive) Qt.quit(); else backend.channelAction("team-archive", team.id, team.thread_id, JSON.stringify({ readOnly: false })) }
-            else if (step === 16) console.warn("TEAM archived", backend.channelActionResult, JSON.stringify((JSON.parse(backend.teamsJson || "[]").find(t => t.id === id) || {}).archived))
-            else if (step === 17) backend.channelAction("team-restore", team.id, team.thread_id, "")
-            else if (step === 22) { console.warn("TEAM restored", backend.channelActionResult, JSON.stringify((JSON.parse(backend.teamsJson || "[]").find(t => t.id === id) || {}).archived)); Qt.quit() }
+            else if (step === 8) { d.close(); if (leave) { tm.team = team; chatBackend.channelAction("team-leave", team.id, team.thread_id, "") } }
+            else if (step === 10) { console.warn("TEAM leave", chatBackend.channelActionResult); if (leave) shot("ta-lastowner") }
+            else if (step === 11) { d.close(); if (!archive) Qt.quit(); else chatBackend.channelAction("team-archive", team.id, team.thread_id, JSON.stringify({ readOnly: false })) }
+            else if (step === 16) console.warn("TEAM archived", chatBackend.channelActionResult, JSON.stringify((JSON.parse(chatBackend.teamsJson || "[]").find(t => t.id === id) || {}).archived))
+            else if (step === 17) chatBackend.channelAction("team-restore", team.id, team.thread_id, "")
+            else if (step === 22) { console.warn("TEAM restored", chatBackend.channelActionResult, JSON.stringify((JSON.parse(chatBackend.teamsJson || "[]").find(t => t.id === id) || {}).archived)); Qt.quit() }
             step++
         }
     },
@@ -14662,7 +14662,7 @@ QtObject {
             else if (step === 13) { console.warn("CM workflows", workflowsDialog.url.replace(/userId=[^&]*/, "userId=X").replace(/tenantId=[^&]*/, "tenantId=X")); shot("cm-workflows") }
             else if (step === 14) { workflowsDialog.close(); row.removeHistoryForTest().open() }
             else if (step === 15) shot("cm-remove")
-            else if (step === 16) { row.removeHistoryForTest().close(); backend.selectChat(id, chat.name) }
+            else if (step === 16) { row.removeHistoryForTest().close(); chatBackend.selectChat(id, chat.name) }
             else if (step === 19) conversation.chatMenuForTest().open()
             else if (step === 20) { console.warn("CM header", JSON.stringify(conversation.chatMenuForTest().items.map(i => i.separator ? "|" : i.label + (i.keys ? " " + i.keys : "")))); shot("cm-header") }
             else if (step === 21) { conversation.chatMenuForTest().close(); if (chatList.isMeeting(chat)) chatList.reportMeetingChat(id); else Qt.quit() }
@@ -14682,7 +14682,7 @@ QtObject {
         onTriggered: {
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + n + ".png"))
-            if (step === 0) { console.warn("QV team order", JSON.stringify(JSON.parse(backend.teamsJson || "[]").map(t => t.name))); chatList.openQuick("followed") }
+            if (step === 0) { console.warn("QV team order", JSON.stringify(JSON.parse(chatBackend.teamsJson || "[]").map(t => t.name))); chatList.openQuick("followed") }
             else if (step === 2) { console.warn("QV followed", JSON.stringify(quickView.itemsForTest())); shot("qv-followed") }
             else if (step === 3) { const i = quickView.itemsForTest()[0]; if (i) { quickView.selectedKey = quickView.key(i); quickView.openItem(i) } }
             else if (step === 5) shot("qv-followed-open")
@@ -14741,14 +14741,14 @@ QtObject {
             // --team-picture-file=<png>: upload that picture instead.
             const picFile = (Qt.application.arguments.find(a => a.startsWith("--team-picture-file=")) || "").slice(20)
             if (Qt.application.arguments.indexOf("--team-picture-default") >= 0 || picFile) {
-                const t = (JSON.parse(backend.teamsJson || "[]").find(t => t.id === id) || {})
-                if (step === 2) backend.channelAction("team-picture", t.id, t.thread_id, JSON.stringify({ path: picFile }))
-                else if (step === 5) { console.warn("TSET picture", backend.channelActionResult); shot("ts-picture-after") }
+                const t = (JSON.parse(chatBackend.teamsJson || "[]").find(t => t.id === id) || {})
+                if (step === 2) chatBackend.channelAction("team-picture", t.id, t.thread_id, JSON.stringify({ path: picFile }))
+                else if (step === 5) { console.warn("TSET picture", chatBackend.channelActionResult); shot("ts-picture-after") }
                 else if (step === 6) Qt.quit()
                 step++
                 return
             }
-            const team = (JSON.parse(backend.teamsJson || "[]").find(t => t.id === id) || {})
+            const team = (JSON.parse(chatBackend.teamsJson || "[]").find(t => t.id === id) || {})
             if (step === 3) { console.warn("TSET", JSON.stringify(v.settings).slice(0, 400), JSON.stringify(v.tags), v.code); v.openAllForTest() }
             else if (step === 4) shot("ts-all")
             else if (step === 5) v.editDialogForTest().start(team)
@@ -14758,9 +14758,9 @@ QtObject {
             else if (step === 9) { v.pictureDialogForTest().close(); if (!write) Qt.quit(); else v.change("userSettings", { uploadCustomApp: false }) }
             else if (step === 11) { console.warn("TSET custom off", v.user.uploadCustomApp); v.change("userSettings", { uploadCustomApp: true }) }
             else if (step === 13) { console.warn("TSET custom on", v.user.uploadCustomApp); const d = v.editDialogForTest(); d.start(team); d.setDescriptionForTest("Test team for the OST desktop client (safe to delete)."); d.done() }
-            else if (step === 16) { console.warn("TSET description", team.description); backend.channelAction("team-code", team.id, team.thread_id, "generate") }
+            else if (step === 16) { console.warn("TSET description", team.description); chatBackend.channelAction("team-code", team.id, team.thread_id, "generate") }
             else if (step === 18) { console.warn("TSET code", v.code); shot("ts-code") }
-            else if (step === 22) backend.channelAction("team-code", team.id, team.thread_id, "remove")
+            else if (step === 22) chatBackend.channelAction("team-code", team.id, team.thread_id, "remove")
             else if (step === 24) { console.warn("TSET code removed", JSON.stringify(v.code)); Qt.quit() }
             step++
         }
@@ -14857,7 +14857,7 @@ QtObject {
     // placeholder and "Ask Copilot about …", then the results with Copilot
     // asked (nothing is sent to anyone). Logs SETF lines; pictures sf-*.png.
     Timer {
-        running: Qt.application.arguments.indexOf("--setf-test") >= 0 && backend.signedIn && !!backend.teamsJson && settingsBackend.settingsJson.length > 0
+        running: Qt.application.arguments.indexOf("--setf-test") >= 0 && backend.signedIn && !!chatBackend.teamsJson && settingsBackend.settingsJson.length > 0
         interval: 2500; repeat: true
         property int step: 0
         onTriggered: {
@@ -14869,7 +14869,7 @@ QtObject {
             const wl = Qt.application.arguments.indexOf("--setf-worklocation") >= 0
             if (step === 0 && wl) settingsBackend.changeSetting("prop", "placesSettings", JSON.stringify({ autoUpdateLocationPreference: "Enabled", autoLocationFirstEngagement: "SETTING_TOGGLE" }))
             if (step === 34 && wl) settingsBackend.changeSetting("prop", "placesSettings", JSON.stringify({ autoUpdateLocationPreference: "Disabled", autoLocationFirstEngagement: "SETTING_TOGGLE" }))
-            if (step === 0) { console.warn("SETF copilot", backend.composeCopilotJson, "installed", window.copilotInstalled, "chatList", window.copilotInChatList, "workLocationAuto", window.workLocationAuto); rail.current = "settings"; needSettings().pageForTest("general") }
+            if (step === 0) { console.warn("SETF copilot", chatBackend.composeCopilotJson, "installed", window.copilotInstalled, "chatList", window.copilotInChatList, "workLocationAuto", window.workLocationAuto); rail.current = "settings"; needSettings().pageForTest("general") }
             else if (step === 1) { needSettings().scrollToForTest(250); }
             else if (step === 2) shot("general")
             else if (step === 3) needSettings().pageForTest("chats")
@@ -14909,7 +14909,7 @@ QtObject {
     // call (about 25 s, then hangs up); finally turns the feature off again
     // if it was off. SETIPA lines; pictures sp-*.png.
     Timer {
-        running: Qt.application.arguments.indexOf("--seti-pa") >= 0 && backend.signedIn && !!backend.teamsJson && settingsBackend.settingsJson.length > 0
+        running: Qt.application.arguments.indexOf("--seti-pa") >= 0 && backend.signedIn && !!chatBackend.teamsJson && settingsBackend.settingsJson.length > 0
         interval: 2000; repeat: true
         property int step: 0
         property var before: null
@@ -15058,7 +15058,7 @@ QtObject {
     // with custom hours (saved, read back, a second Monday slot), and puts
     // the hours and the feature back. SETJPA lines; pictures sj-*.png.
     Timer {
-        running: Qt.application.arguments.indexOf("--setj-pa") >= 0 && backend.signedIn && !!backend.teamsJson && settingsBackend.settingsJson.length > 0
+        running: Qt.application.arguments.indexOf("--setj-pa") >= 0 && backend.signedIn && !!chatBackend.teamsJson && settingsBackend.settingsJson.length > 0
         interval: 2000; repeat: true
         property int step: 0
         property bool wasOn: false
@@ -15107,7 +15107,7 @@ QtObject {
     // office and a teams.microsoft.com/l/settings link. SETI lines;
     // pictures si-*.png.
     Timer {
-        running: Qt.application.arguments.indexOf("--seti-test") >= 0 && backend.signedIn && !!backend.teamsJson && settingsBackend.settingsJson.length > 0
+        running: Qt.application.arguments.indexOf("--seti-test") >= 0 && backend.signedIn && !!chatBackend.teamsJson && settingsBackend.settingsJson.length > 0
         interval: 1500; repeat: true
         property int step: 0
         onTriggered: {
@@ -15215,10 +15215,10 @@ QtObject {
                 else if (c === "newchat-pick") needNewChat().pickFirstForTest()
                 else if (c === "newchat-send") { needNewChat().setMessage(arg); needNewChat().submit() }
                 else if (c === "refused") console.warn("RQ refused", JSON.stringify(needNewChat().refused), "composing", window.composing, "status", backend.statusText)
-                // (The form as backend.newChatRefused leaves it, for a look
+                // (The form as chatBackend.newChatRefused leaves it, for a look
                 // without the service's 403: refused-show <mri> <name>.)
-                else if (c === "refused-show") { const sp = arg.indexOf(" "); window.newChatAsked = { people: [{ id: arg.slice(0, sp), name: arg.slice(sp + 1), mail: "" }], topic: "" }; window.newGroupMessage = JSON.stringify({ text: "OST TEST 389 refused look" }); backend.newChatRefused() }
-                else if (c === "accept") backend.answerChatRequest(conversation.chatId, (conversation.chatEntry || {}).inviter || "", "accept")
+                else if (c === "refused-show") { const sp = arg.indexOf(" "); window.newChatAsked = { people: [{ id: arg.slice(0, sp), name: arg.slice(sp + 1), mail: "" }], topic: "" }; window.newGroupMessage = JSON.stringify({ text: "OST TEST 389 refused look" }); chatBackend.newChatRefused() }
+                else if (c === "accept") chatBackend.answerChatRequest(conversation.chatId, (conversation.chatEntry || {}).inviter || "", "accept")
             }
         }
     },
@@ -15232,7 +15232,7 @@ QtObject {
     // Small window then Large window, a ringtone, the unanswered delay, and
     // the first app row Off then as it was. SETH lines; pictures sh-*.png.
     Timer {
-        running: Qt.application.arguments.indexOf("--seth-test") >= 0 && backend.signedIn && !!backend.teamsJson && settingsBackend.settingsJson.length > 0
+        running: Qt.application.arguments.indexOf("--seth-test") >= 0 && backend.signedIn && !!chatBackend.teamsJson && settingsBackend.settingsJson.length > 0
         interval: 2500; repeat: true
         property int step: 0
         property var firstApp: null
@@ -15312,7 +15312,7 @@ QtObject {
     // --app-permissions-test --shots=<dir>: Settings ▸ App permissions (its
     // apps, Teams' rule), Bookable desks opened (ap-open). Logs APPPERMS.
     Timer {
-        running: Qt.application.arguments.indexOf("--app-permissions-test") >= 0 && backend.signedIn && !!backend.teamsJson
+        running: Qt.application.arguments.indexOf("--app-permissions-test") >= 0 && backend.signedIn && !!chatBackend.teamsJson
         interval: 3000; repeat: true
         property int step: 0
         onTriggered: {
@@ -15473,7 +15473,7 @@ QtObject {
             // =compact: Message density Compact (cp-compact), then Comfy again.
             if (mode === "compact") {
                 const c = chatList.chats.find(c => (c.peerMri || "").indexOf("5050c9d6") >= 0)
-                if (step === 1) { if (!c) { step = 0; return } rail.current = "chat"; backend.selectChat(c.id, c.name); settingsBackend.changeSetting("prop", "messageDensity", JSON.stringify("COMPACT")) }
+                if (step === 1) { if (!c) { step = 0; return } rail.current = "chat"; chatBackend.selectChat(c.id, c.name); settingsBackend.changeSetting("prop", "messageDensity", JSON.stringify("COMPACT")) }
                 else if (step === 5) shot("cp-compact")
                 else if (step === 6) settingsBackend.changeSetting("prop", "messageDensity", JSON.stringify("COMFY"))
                 else if (step === 8) { console.warn("CP", JSON.parse(settingsBackend.settingsJson).props.messageDensity); Qt.quit() }
@@ -15482,14 +15482,14 @@ QtObject {
             // =threads: open "OST threads test" (th-channel), its first thread
             // with a reply (th-pane).
             if (mode === "threads") {
-                if (step === 1) { const t = JSON.parse(backend.teamsJson || "[]").find(t => t.name === "OST Test Team"); const c = t && t.channels.find(c => c.name === "OST threads test"); if (!c) { step = 0; return } rail.current = "chat"; backend.selectChat(c.id, c.name) }
+                if (step === 1) { const t = JSON.parse(chatBackend.teamsJson || "[]").find(t => t.name === "OST Test Team"); const c = t && t.channels.find(c => c.name === "OST threads test"); if (!c) { step = 0; return } rail.current = "chat"; chatBackend.selectChat(c.id, c.name) }
                 else if (step === 5) { console.warn("TH layout", conversation.channelLayout, conversation.threadsLayout, JSON.stringify(conversation.threadStarters(conversation.messages).map(m => [m.text, m.thread_replies, !!m.shared_in_main, m.thread_title || ""]))); shot("th-channel") }
                 else if (step === 6) conversation.toggleThreads()
                 else if (step === 8) { console.warn("TH list", threadsPane.shown, JSON.stringify(threadsPane.threads.map(t => [t.text, t.thread_replies, t.following, t.thread_last_text]))); shot("th-list") }
                 else if (step === 9) { const s = threadsPane.threads[0]; if (s) threadsPane.openThread(s.id) }
                 else if (step === 12) { console.warn("TH pane", threadsPane.rootId, threadsPane.shown, conversation.openThreadRoot); shot("th-pane") }
-                else if (step === 13 && Qt.application.arguments.indexOf("--threads-send") >= 0) backend.sendThreadReply(threadsPane.channelId, threadsPane.rootId, "<p>" + Qt.application.arguments.find(a => a.startsWith("--threads-text=")).slice(15) + "</p>", "[]", "", Qt.application.arguments.indexOf("--threads-channel") >= 0)
-                else if (step === 14 && Qt.application.arguments.some(a => a.startsWith("--threads-html="))) { backend.setNextPost(JSON.stringify({ threads: true })); backend.sendRich(decodeURIComponent(Qt.application.arguments.find(a => a.startsWith("--threads-html=")).slice(15))) }
+                else if (step === 13 && Qt.application.arguments.indexOf("--threads-send") >= 0) chatBackend.sendThreadReply(threadsPane.channelId, threadsPane.rootId, "<p>" + Qt.application.arguments.find(a => a.startsWith("--threads-text=")).slice(15) + "</p>", "[]", "", Qt.application.arguments.indexOf("--threads-channel") >= 0)
+                else if (step === 14 && Qt.application.arguments.some(a => a.startsWith("--threads-html="))) { chatBackend.setNextPost(JSON.stringify({ threads: true })); chatBackend.sendRich(decodeURIComponent(Qt.application.arguments.find(a => a.startsWith("--threads-html=")).slice(15))) }
                 else if (step === 14 && Qt.application.arguments.some(a => a.startsWith("--threads-subject="))) { conversation.composeBox.formatting = true; conversation.composeBox.subject = Qt.application.arguments.find(a => a.startsWith("--threads-subject=")).slice(18); const body = Qt.application.arguments.find(a => a.startsWith("--threads-root=")); conversation.input.text = body ? body.slice(15) : "" }
                 else if (step === 15 && Qt.application.arguments.some(a => a.startsWith("--threads-code"))) {
                     const mode = (Qt.application.arguments.find(a => a.startsWith("--threads-code=")) || "=rust").split("=")[1]
@@ -15505,15 +15505,15 @@ QtObject {
                 }
                 
                 // Leave no draft behind.
-                else if (step === 19 && (Qt.application.arguments.some(a => a.startsWith("--threads-code")) || Qt.application.arguments.indexOf("--threads-clear") >= 0)) { conversation.composeBox.clear(); conversation.composeBox.resetPost(); conversation.composeBox.formatting = false; backend.setDraft(backend.currentChatId, "") }
+                else if (step === 19 && (Qt.application.arguments.some(a => a.startsWith("--threads-code")) || Qt.application.arguments.indexOf("--threads-clear") >= 0)) { conversation.composeBox.clear(); conversation.composeBox.resetPost(); conversation.composeBox.formatting = false; chatBackend.setDraft(chatBackend.currentChatId, "") }
                 else if (step === 16 && Qt.application.arguments.some(a => a.startsWith("--threads-subject="))) shot("th-subject")
                 else if (step === 16 && Qt.application.arguments.some(a => a.startsWith("--threads-code"))) shot("th-code")
                 else if (step === 18 && Qt.application.arguments.some(a => a.startsWith("--threads-subject=")) && Qt.application.arguments.some(a => a.startsWith("--threads-root="))) conversation.sendCompose()
                 else if (step === 14 && Qt.application.arguments.some(a => a.startsWith("--threads-root="))) { conversation.input.text = Qt.application.arguments.find(a => a.startsWith("--threads-root=")).slice(15); conversation.sendCompose() }
-                else if (step === 15 && Qt.application.arguments.indexOf("--threads-unread") >= 0) { const t = threadsPane.threads.find(t => t.id === threadsPane.rootId); backend.setThreadRead(t.id, "unread", t.thread_last_id) }
+                else if (step === 15 && Qt.application.arguments.indexOf("--threads-unread") >= 0) { const t = threadsPane.threads.find(t => t.id === threadsPane.rootId); chatBackend.setThreadRead(t.id, "unread", t.thread_last_id) }
                 else if (step === 17) threadsPane.closed()
                 else if (step === 20) { console.warn("TH sent", JSON.stringify(conversation.threadStarters(conversation.messages).map(m => [m.text, m.thread_replies, !!m.shared_in_main, m.thread_read_to, m.thread_bookmark, m.thread_unread]))); shot("th-sent") }
-                else if (step === 21 && Qt.application.arguments.indexOf("--threads-unread") >= 0) { const s = threadsPane.threads[0]; threadsPane.channelId = backend.currentChatId; threadsPane.openThread(s.id) }
+                else if (step === 21 && Qt.application.arguments.indexOf("--threads-unread") >= 0) { const s = threadsPane.threads[0]; threadsPane.channelId = chatBackend.currentChatId; threadsPane.openThread(s.id) }
                 else if (step === 24) { console.warn("TH reopened", threadsPane.rootId); shot("th-reopen") }
                 else if (step === 25) Qt.quit()
                 step++; return
@@ -15523,27 +15523,27 @@ QtObject {
             // sc-pending), then --schedule-cancel cancels it (sc-cancelled).
             if (mode === "schedule") {
                 const c = conversation.composeBox, has = f => Qt.application.arguments.indexOf(f) >= 0
-                const mine = () => JSON.parse(backend.scheduledJson || "[]").filter(x => /OST TEST 9[0-9]/.test(x.message.text || ""))
-                if (step === 1) { const ch = JSON.parse(backend.chatsJson || "[]").find(x => x.name === "OST group test"); if (!ch) { step = 0; return } rail.current = "chat"; backend.selectChat(ch.id, ch.name) }
-                else if (step === 5) { console.warn("SC pending before", backend.scheduledJson); c.scheduleAt = c.nextEight() + (c.nextEight() - Date.now() < 3600000 ? 86400000 : 0); conversation.input.text = "OST TEST 94 scheduled from OST"; shot("sc-compose") }
+                const mine = () => JSON.parse(chatBackend.scheduledJson || "[]").filter(x => /OST TEST 9[0-9]/.test(x.message.text || ""))
+                if (step === 1) { const ch = JSON.parse(chatBackend.chatsJson || "[]").find(x => x.name === "OST group test"); if (!ch) { step = 0; return } rail.current = "chat"; chatBackend.selectChat(ch.id, ch.name) }
+                else if (step === 5) { console.warn("SC pending before", chatBackend.scheduledJson); c.scheduleAt = c.nextEight() + (c.nextEight() - Date.now() < 3600000 ? 86400000 : 0); conversation.input.text = "OST TEST 94 scheduled from OST"; shot("sc-compose") }
                 else if (step === 6 && has("--schedule-send")) conversation.sendCompose()
                 else if (step === 6 && has("--schedule-popup")) c.openScheduleForTest(c)
                 else if (step === 8 && has("--schedule-popup")) shot("sc-popup")
-                else if (step === 12) { console.warn("SC pending", backend.scheduledJson); shot("sc-pending") }
+                else if (step === 12) { console.warn("SC pending", chatBackend.scheduledJson); shot("sc-pending") }
                 else if (step === 13 && has("--schedule-edit")) { const it = conversation.scheduledItems[0]; if (it) conversation.startEdit(it) }
                 else if (step === 15 && has("--schedule-edit")) shot("sc-edit")
-                else if (step === 16 && has("--schedule-edit")) { const x = mine()[0]; if (x) backend.editScheduled(x.id, x.message.client_message_id || "", "<p>OST TEST 94 scheduled from OST, edited</p>", "[]", String(x.send_at_ms + 1800000), "", "{}"); conversation.editingId = "" }
+                else if (step === 16 && has("--schedule-edit")) { const x = mine()[0]; if (x) chatBackend.editScheduled(x.id, x.message.client_message_id || "", "<p>OST TEST 94 scheduled from OST, edited</p>", "[]", String(x.send_at_ms + 1800000), "", "{}"); conversation.editingId = "" }
                 else if (step === 21) { console.warn("SC edited", JSON.stringify(mine().map(x => [x.message.text, new Date(x.send_at_ms).toString()]))); shot("sc-edited") }
-                else if (step === 22 && has("--schedule-cancel")) { for (const x of mine()) backend.cancelScheduled(x.id) }
-                else if (step === 27) { console.warn("SC after", backend.scheduledJson); shot("sc-cancelled") }
-                else if (step === 28) { c.scheduleAt = 0; c.clear(); backend.setDraft(backend.currentChatId, ""); Qt.quit() }
+                else if (step === 22 && has("--schedule-cancel")) { for (const x of mine()) chatBackend.cancelScheduled(x.id) }
+                else if (step === 27) { console.warn("SC after", chatBackend.scheduledJson); shot("sc-cancelled") }
+                else if (step === 28) { c.scheduleAt = 0; c.clear(); chatBackend.setDraft(chatBackend.currentChatId, ""); Qt.quit() }
                 step++; return
             }
             // =chat:<name>[|<text>]: open that chat, jump to the first message
             // containing <text>, and shot it (chat-open).
             if (mode.startsWith("chat:")) {
                 const [name, text] = mode.slice(5).split("|")
-                if (step === 1) { const c = JSON.parse(backend.chatsJson || "[]").find(c => c.name === name); if (!c) { if (++chatTries > 60) Qt.quit(); step = 0; return } console.warn("CHAT id", c.id); rail.current = "chat"; backend.selectChat(c.id, c.name) }
+                if (step === 1) { const c = JSON.parse(chatBackend.chatsJson || "[]").find(c => c.name === name); if (!c) { if (++chatTries > 60) Qt.quit(); step = 0; return } console.warn("CHAT id", c.id); rail.current = "chat"; chatBackend.selectChat(c.id, c.name) }
                 else if (step === 7 && text) { const m = conversation.messages.find(m => (m.text || "").indexOf(text) >= 0 || (m.html || "").indexOf(text) >= 0); console.warn("CHAT jump", m ? m.id : "none"); if (m) conversation.jumpToMessage(m.id) }
                 else if (step === 9) { console.warn("CHAT kinds", JSON.stringify(conversation.messages.filter(m => (m.text || m.html || "").indexOf(text || "~") >= 0).slice(0, 6).map(m => [m.kind, (m.text || "").slice(0, 80)]))); shot("chat-open") }
                 else if (step === 10) Qt.quit()
@@ -15551,26 +15551,26 @@ QtObject {
             }
             // =livecall: log the chats' live calls.
             if (mode === "livecall") {
-                if (step === 10) { console.warn("LIVE chats", JSON.parse(backend.chatsJson || "[]").length); for (const c of JSON.parse(backend.chatsJson || "[]")) if (c.liveCall) console.warn("LIVE", c.name, JSON.stringify(c.liveCall)) }
+                if (step === 10) { console.warn("LIVE chats", JSON.parse(chatBackend.chatsJson || "[]").length); for (const c of JSON.parse(chatBackend.chatsJson || "[]")) if (c.liveCall) console.warn("LIVE", c.name, JSON.stringify(c.liveCall)) }
                 else if (step === 11) Qt.quit()
                 step++; return
             }
             // =layouts: log every channel's layout.
             if (mode === "layouts") {
-                if (step === 3) { console.warn("LAY", JSON.stringify(JSON.parse(backend.teamsJson || "[]").map(t => [t.name, (t.channels || []).map(c => [c.name, c.layout, c.id.slice(0, 16)])]))); Qt.quit() }
+                if (step === 3) { console.warn("LAY", JSON.stringify(JSON.parse(chatBackend.teamsJson || "[]").map(t => [t.name, (t.channels || []).map(c => [c.name, c.layout, c.id.slice(0, 16)])]))); Qt.quit() }
                 step++; return
             }
             // =followed: log Quick views ▸ Followed threads' rows.
             if (mode === "followed") {
-                if (step === 1) backend.channelAction("quick-followed", "", "", "")
-                else if (step === 4) { const r = JSON.parse(backend.channelActionResult || "{}"); console.warn("FT", JSON.stringify((r.data || []).map(i => [i.parent_preview, i.thread_id.slice(0, 12)]).slice(0, 6))); Qt.quit() }
+                if (step === 1) chatBackend.channelAction("quick-followed", "", "", "")
+                else if (step === 4) { const r = JSON.parse(chatBackend.channelActionResult || "{}"); console.warn("FT", JSON.stringify((r.data || []).map(i => [i.parent_preview, i.thread_id.slice(0, 12)]).slice(0, 6))); Qt.quit() }
                 step++; return
             }
             if (mode === "landing") {
                 const c = chatList.chats.find(c => (c.peerMri || "").indexOf("5050c9d6") >= 0)
-                if (step === 1) { if (!c) { step = 0; return } backend.setChatUnread(c.id, true) }
-                else if (step === 6) { rail.current = "chat"; backend.selectChat(c.id, c.name) }
-                else if (step === 10) { console.warn("LR", JSON.stringify(JSON.parse(backend.messagesJson || "[]").filter(m => m.first_unread).map(m => m.id))); shot("lr-open") }
+                if (step === 1) { if (!c) { step = 0; return } chatBackend.setChatUnread(c.id, true) }
+                else if (step === 6) { rail.current = "chat"; chatBackend.selectChat(c.id, c.name) }
+                else if (step === 10) { console.warn("LR", JSON.stringify(JSON.parse(chatBackend.messagesJson || "[]").filter(m => m.first_unread).map(m => m.id))); shot("lr-open") }
                 else if (step === 16) Qt.quit()
                 step++; return
             }
@@ -15629,11 +15629,11 @@ QtObject {
         property int step: 0
         onTriggered: {
             const arg = k => (Qt.application.arguments.find(a => a.startsWith("--" + k + "=")) || "").slice(k.length + 3)
-            const team = (JSON.parse(backend.teamsJson || "[]").find(t => t.id === arg("channel-team")))
+            const team = (JSON.parse(chatBackend.teamsJson || "[]").find(t => t.id === arg("channel-team")))
             if (!team) return
             const ch = (team.channels || []).find(c => c.name === arg("channel-name"))
-            if (step === 0) { if (!ch) { console.warn("CHANNEL-OP no channel", arg("channel-name")); Qt.quit(); return } backend.channelAction(arg("channel-op"), team.id, ch.id, arg("channel-arg")) }
-            else if (step === 3) { console.warn("CHANNEL-OP", backend.channelActionResult); Qt.quit() }
+            if (step === 0) { if (!ch) { console.warn("CHANNEL-OP no channel", arg("channel-name")); Qt.quit(); return } chatBackend.channelAction(arg("channel-op"), team.id, ch.id, arg("channel-arg")) }
+            else if (step === 3) { console.warn("CHANNEL-OP", chatBackend.channelActionResult); Qt.quit() }
             step++
         }
     },
@@ -15653,10 +15653,10 @@ QtObject {
             const id = (Qt.application.arguments.find(a => a.startsWith("--channel-owner-test=")) || "").slice(21)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + n + ".png"))
-            const team = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).find(t => t.id === id)
+            const team = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).find(t => t.id === id)
             if (!team) return
             const ch = n => team.channels.find(c => c.name === n) || {}
-            const log = tag => console.warn("OWNER", tag, backend.channelActionResult, JSON.stringify(team.channels.map(c => [c.name, c.archived, c.recommended])))
+            const log = tag => console.warn("OWNER", tag, chatBackend.channelActionResult, JSON.stringify(team.channels.map(c => [c.name, c.archived, c.recommended])))
             const m = chatList.channelMenuForTest()
             if (step === 0) { chatList.openChannelMenu(ch("OST test channel"), team, chatList, 250, 300) }
             else if (step === 1) { console.warn("OWNER menu", JSON.stringify(m.menu.items.map(i => i.label || "-"))); shot("co-menu") }
@@ -15664,13 +15664,13 @@ QtObject {
             else if (step === 3) shot("co-archive")
             else if (step === 4) { m.closeAllForTest(); m.deleteForTest() }
             else if (step === 5) shot("co-delete")
-            else if (step === 6) { m.closeAllForTest(); backend.channelAction("restore", team.id, ch("OST test channel 2").id || "19:e1974817d2fe48858ad1cb8f9df219bb@thread.tacv2", "") }
-            else if (step === 9) { log("restore 2"); backend.channelAction("archive", team.id, ch("OST test channel").id, "{}") }
-            else if (step === 12) { log("archive 1"); backend.channelAction("restore", team.id, ch("OST test channel").id, "") }
-            else if (step === 15) { log("restore 1"); backend.channelAction("create-channel", team.id, ch("General").id, JSON.stringify({ name: "OST test channel 4", type: "Standard", layout: "PostReply" })) }
-            else if (step === 17) { log("create 4"); const r = JSON.parse(backend.channelActionResult); made = r.data ? r.data.id : ""; if (made) backend.channelAction("delete-channel", team.id, made, "") }
-            else if (step === 19) { log("delete 4"); backend.channelAction("hide-all", team.id, ch("General").id, "") }
-            else if (step === 22) { log("hide-all"); team.channels.forEach(c => backend.channelAction("show", team.id, c.id, "")) }
+            else if (step === 6) { m.closeAllForTest(); chatBackend.channelAction("restore", team.id, ch("OST test channel 2").id || "19:e1974817d2fe48858ad1cb8f9df219bb@thread.tacv2", "") }
+            else if (step === 9) { log("restore 2"); chatBackend.channelAction("archive", team.id, ch("OST test channel").id, "{}") }
+            else if (step === 12) { log("archive 1"); chatBackend.channelAction("restore", team.id, ch("OST test channel").id, "") }
+            else if (step === 15) { log("restore 1"); chatBackend.channelAction("create-channel", team.id, ch("General").id, JSON.stringify({ name: "OST test channel 4", type: "Standard", layout: "PostReply" })) }
+            else if (step === 17) { log("create 4"); const r = JSON.parse(chatBackend.channelActionResult); made = r.data ? r.data.id : ""; if (made) chatBackend.channelAction("delete-channel", team.id, made, "") }
+            else if (step === 19) { log("delete 4"); chatBackend.channelAction("hide-all", team.id, ch("General").id, "") }
+            else if (step === 22) { log("hide-all"); team.channels.forEach(c => chatBackend.channelAction("show", team.id, c.id, "")) }
             else if (step === 25) { log("show all"); Qt.quit() }
             step++
         }
@@ -15685,10 +15685,10 @@ QtObject {
         onTriggered: {
             const id = (Qt.application.arguments.find(a => a.startsWith("--row-menu-test=")) || "").slice(16)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
-            const team = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).find(t => (t.channels || []).some(c => c.id === id))
+            const team = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).find(t => (t.channels || []).some(c => c.id === id))
             if (!team) return
-            if (step === 0) backend.selectChat("19:ef213c7c46cf4036b11608300e96fee4@thread.v2", "OST group test")
-            else if (step === 2) { const m = chatList.channelMenuForTest(); chatList.openChannelMenu(team.channels.find(c => c.id === id), team, chatList, 200, 400); console.warn("ROWMENU", backend.currentChatId, chatList.currentId, JSON.stringify(m.menu.items.map(i => i.label || "-"))) }
+            if (step === 0) chatBackend.selectChat("19:ef213c7c46cf4036b11608300e96fee4@thread.v2", "OST group test")
+            else if (step === 2) { const m = chatList.channelMenuForTest(); chatList.openChannelMenu(team.channels.find(c => c.id === id), team, chatList, 200, 400); console.warn("ROWMENU", chatBackend.currentChatId, chatList.currentId, JSON.stringify(m.menu.items.map(i => i.label || "-"))) }
             else if (step === 3) window.contentItem.grabToImage(r => r.saveToFile(dir + "rowmenu.png"))
             else if (step === 4) Qt.quit()
             step++
@@ -15725,10 +15725,10 @@ QtObject {
             const shot = n => { if (w) w.contentItem.grabToImage(r => r.saveToFile(dir + n + ".png")) }
             if (step === 0) { w = window.openChannelWindow(id); if (!w) return }
             else if (step === 3) { console.warn("CWIN", w.title, w.messages.length); shot("cwin") }
-            else if (step === 4) backend.selectChat("19:ef213c7c46cf4036b11608300e96fee4@thread.v2", "OST group test")
+            else if (step === 4) chatBackend.selectChat("19:ef213c7c46cf4036b11608300e96fee4@thread.v2", "OST group test")
             else if (step === 5) { w.postsForTest().startPost(); w.composeForTest().insertText("OST TEST 73 post from OST's channel window") }
             else if (step === 6) w.composeForTest().submit()
-            else if (step === 11) { const p = w.messages.filter(m => (m.text || "").indexOf("OST TEST 73") >= 0); console.warn("CWIN posted", p.length, p.length ? p[0].id + " " + (p[0].send_state || "") : "", "main", backend.currentChatId); shot("cwin-posted") }
+            else if (step === 11) { const p = w.messages.filter(m => (m.text || "").indexOf("OST TEST 73") >= 0); console.warn("CWIN posted", p.length, p.length ? p[0].id + " " + (p[0].send_state || "") : "", "main", chatBackend.currentChatId); shot("cwin-posted") }
             else if (step === 12) w.close()
             else if (step === 13) Qt.quit()
             step++
@@ -15744,12 +15744,12 @@ QtObject {
         onTriggered: {
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
             const op = (Qt.application.arguments.find(a => a.startsWith("--channel-visibility-test=")) || "").slice(26)
-            const team = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).find(t => (t.channels || []).some(c => c.id === id))
+            const team = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).find(t => (t.channels || []).some(c => c.id === id))
             if (!team) return
             const ch = team.channels.find(c => c.id === id)
-            if (step === 0) { console.warn("CVIS before", ch.shown); backend.channelAction(op, team.id, id, "") }
-            else if (step === 5) backend.channelAction("notify-load", team.id, id, "")
-            else if (step === 6) { console.warn("CVIS after", ch.shown, backend.channelActionResult); Qt.quit() }
+            if (step === 0) { console.warn("CVIS before", ch.shown); chatBackend.channelAction(op, team.id, id, "") }
+            else if (step === 5) chatBackend.channelAction("notify-load", team.id, id, "")
+            else if (step === 6) { console.warn("CVIS after", ch.shown, chatBackend.channelActionResult); Qt.quit() }
             step++
         }
     },
@@ -15764,19 +15764,19 @@ QtObject {
         property int step: 0
         onTriggered: {
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
-            if (backend.currentChatId !== id) {
-                const ch = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
-                if (ch) backend.selectChat(ch.id, ch.name)
+            if (chatBackend.currentChatId !== id) {
+                const ch = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
+                if (ch) chatBackend.selectChat(ch.id, ch.name)
                 return
             }
             if (!conversation.teamName) return
             const c = () => JSON.stringify({ notify: conversation.channelInfo.notify, shown: conversation.channelInfo.shown })
-            const act = (op, arg) => backend.channelAction(op, conversation.teamId, id, arg || "")
+            const act = (op, arg) => chatBackend.channelAction(op, conversation.teamId, id, arg || "")
             if (step === 0) { console.warn("CACT start", c()); act("notify", "all") }
-            else if (step === 2) { console.warn("CACT after all", c(), backend.channelActionResult); act("notify", "mentions") }
-            else if (step === 4) { console.warn("CACT after mentions", c(), backend.channelActionResult); act("hide") }
-            else if (step === 6) { console.warn("CACT after hide", c(), backend.channelActionResult); act("show") }
-            else if (step === 8) { console.warn("CACT after show", c(), backend.channelActionResult); act("copy-link", conversation.chatName); console.warn("CACT copied") }
+            else if (step === 2) { console.warn("CACT after all", c(), chatBackend.channelActionResult); act("notify", "mentions") }
+            else if (step === 4) { console.warn("CACT after mentions", c(), chatBackend.channelActionResult); act("hide") }
+            else if (step === 6) { console.warn("CACT after hide", c(), chatBackend.channelActionResult); act("show") }
+            else if (step === 8) { console.warn("CACT after show", c(), chatBackend.channelActionResult); act("copy-link", conversation.chatName); console.warn("CACT copied") }
             else if (step === 14) Qt.quit()
             step++
         }
@@ -15794,9 +15794,9 @@ QtObject {
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + n + ".png"))
-            if (backend.currentChatId !== id) {
-                const ch = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
-                if (ch) backend.selectChat(ch.id, ch.name)
+            if (chatBackend.currentChatId !== id) {
+                const ch = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
+                if (ch) chatBackend.selectChat(ch.id, ch.name)
                 return
             }
             const cm = conversation.channelMenuForTest2()
@@ -15809,7 +15809,7 @@ QtObject {
             else if (step === 7) { cm.closeAllForTest(); cm.editForTest() }
             else if (step === 8) shot("cedit")
             else if (step === 9) { cm.closeAllForTest(); cm.emailForTest() }
-            else if (step === 11) { console.warn("CMENU email", backend.channelActionResult); shot("cemail") }
+            else if (step === 11) { console.warn("CMENU email", chatBackend.channelActionResult); shot("cemail") }
             else if (step === 12) { cm.closeAllForTest(); Qt.quit() }
             step++
         }
@@ -15828,9 +15828,9 @@ QtObject {
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + n + ".png"))
-            if (backend.currentChatId !== id) {
-                const ch = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
-                if (ch) { rail.current = "chat"; backend.selectChat(ch.id, ch.name) }
+            if (chatBackend.currentChatId !== id) {
+                const ch = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
+                if (ch) { rail.current = "chat"; chatBackend.selectChat(ch.id, ch.name) }
                 return
             }
             const log = tag => console.warn("CHDR", tag, JSON.stringify(conversation.channelHeaderForTest("")))
@@ -15904,7 +15904,7 @@ QtObject {
     // Pictures cwclip-*.
     Timer {
         readonly property string mode: (Qt.application.arguments.find(a => a.startsWith("--channel-window-clip-test=")) || "").slice(27)
-        running: mode.length > 0 && backend.signedIn && backend.teamsJson.length > 2
+        running: mode.length > 0 && backend.signedIn && chatBackend.teamsJson.length > 2
         interval: 2000; repeat: true
         property int step: 0
         property int waited: 0
@@ -15920,7 +15920,7 @@ QtObject {
             const dir = (arg("--shots") || "/tmp") + "/"
             const log = (...a) => console.warn("CWCLIP", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const shot = n => { if (w) w.grabForTest(dir + "cwclip-" + n + ".png") }
-            const team = JSON.parse(backend.teamsJson).find(t => t.name === "OST Test Team")
+            const team = JSON.parse(chatBackend.teamsJson).find(t => t.name === "OST Test Team")
             const channel = team ? team.channels.find(c => c.name === (arg("--clip-channel") || "OST test channel").replace(/~/g, " ")) : null
             if (!channel) { log("no channel"); Qt.quit(); return }
             const text = mode === "reply" ? "OST TEST 434 reply with a video clip from OST's channel window" : "OST TEST 434 post with a video clip from OST's channel window"
@@ -15939,7 +15939,7 @@ QtObject {
                     const isReply = id => { const m = w.messages.find(m => String(m.id) === id); return !!m && !!m.root_id && m.root_id !== m.id }
                     all.sort((a, b) => (isReply(b) ? 1 : 0) - (isReply(a) ? 1 : 0))
                     log("to delete", all, shown().map(m => ({ id: m.id, root: m.root_id || "", deleted: !!m.deleted, videos: (m.videos || []).length, text: (m.text || "").slice(0, 80) })))
-                    for (const id of all) backend.deleteMessage(id)
+                    for (const id of all) chatBackend.deleteMessage(id)
                     waited = 0; step++; return
                 }
                 if (waited++ < 5) return
@@ -16010,7 +16010,7 @@ QtObject {
                 console.warn("SENT", JSON.stringify({ id: m.id, root: m.root_id || "", post: mode === "reply" ? post : "", text: m.text, videos: m.videos, box: b ? !!b.videoClip : "closed" }))
                 shot(mode + "-sent")
                 if (args.indexOf("--clip-delete") < 0) { Qt.quit(); return }
-                backend.deleteMessage(sentId)
+                chatBackend.deleteMessage(sentId)
                 waited = 0; step++; return
             }
             if (step === 11) {
@@ -16037,9 +16037,9 @@ QtObject {
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + n + ".png"))
-            if (backend.currentChatId !== id) {
-                const ch = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
-                if (ch) { rail.current = "chat"; backend.selectChat(ch.id, ch.name) }
+            if (chatBackend.currentChatId !== id) {
+                const ch = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
+                if (ch) { rail.current = "chat"; chatBackend.selectChat(ch.id, ch.name) }
                 return
             }
             const log = (tag, what, arg) => console.warn("MPANE", tag, JSON.stringify(channelMeetings.forTest(what || "", arg || "")))
@@ -16089,9 +16089,9 @@ QtObject {
             const dir = (arg("shots") || ".") + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + n + ".png"))
             const log = (tag, v) => console.warn("CMPAGE", tag, JSON.stringify(v === undefined ? "" : v))
-            if (backend.currentChatId !== id) {
-                const ch = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
-                if (ch) { rail.current = "chat"; backend.selectChat(ch.id, ch.name) }
+            if (chatBackend.currentChatId !== id) {
+                const ch = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
+                if (ch) { rail.current = "chat"; chatBackend.selectChat(ch.id, ch.name) }
                 return
             }
             const form = needCalendar().pageFormForTest()
@@ -16243,9 +16243,9 @@ QtObject {
             const rootId = (Qt.application.arguments.find(a => a.startsWith("--thread-window-view=")) || "").slice(21)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             if (step === 0) {
-                if (backend.currentChatId !== id) {
-                    const ch = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
-                    if (ch) backend.selectChat(ch.id, ch.name)
+                if (chatBackend.currentChatId !== id) {
+                    const ch = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
+                    if (ch) chatBackend.selectChat(ch.id, ch.name)
                     return
                 }
                 if (!conversation.teamName) return
@@ -16272,7 +16272,7 @@ QtObject {
     // change.
     Timer {
         readonly property bool on: Qt.application.arguments.some(a => a === "--replies-watch" || a.startsWith("--replies-watch="))
-        running: on && backend.signedIn && backend.teamsJson.length > 2
+        running: on && backend.signedIn && chatBackend.teamsJson.length > 2
         interval: 5000; repeat: true
         property int tick: 0
         property string last: ""
@@ -16286,10 +16286,10 @@ QtObject {
             const dir = (args.find(a => a.startsWith("--shots=")) || "").slice(8)
             const log = (...a) => console.warn("REPLIESWATCH", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             if (tick === 0) {
-                const teams = JSON.parse(backend.teamsJson)
+                const teams = JSON.parse(chatBackend.teamsJson)
                 const ch = teams.reduce((a, t) => a.concat(t.channels || []), []).find(c => c.id === id)
                 if (!ch) return
-                rail.current = "chat"; backend.selectChat(ch.id, ch.name)
+                rail.current = "chat"; chatBackend.selectChat(ch.id, ch.name)
             } else {
                 const cp = conversation.channelPostsForTest()
                 const lines = (cp.posts || []).filter(g => g.replies.length > 3).map(g => {
@@ -16316,17 +16316,17 @@ QtObject {
     // shown (REPLIESLINES lines: post id, text, replies, the line or ""),
     // then quits.
     Timer {
-        running: Qt.application.arguments.indexOf("--replies-lines") >= 0 && backend.signedIn && backend.teamsJson.length > 2
+        running: Qt.application.arguments.indexOf("--replies-lines") >= 0 && backend.signedIn && chatBackend.teamsJson.length > 2
         interval: 3000; repeat: true
         property int tick: 0
         onTriggered: {
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
             if (tick === 0) {
-                const ch = JSON.parse(backend.teamsJson).reduce((a, t) => a.concat(t.channels || []), []).find(c => c.id === id)
+                const ch = JSON.parse(chatBackend.teamsJson).reduce((a, t) => a.concat(t.channels || []), []).find(c => c.id === id)
                 if (!ch) return
-                rail.current = "chat"; backend.selectChat(ch.id, ch.name)
-            } else if (tick < 3 || (backend.messagesHasOlder && tick < 40)) {
-                if (tick >= 3 && !backend.messagesLoadingOlder) backend.loadOlderMessages()
+                rail.current = "chat"; chatBackend.selectChat(ch.id, ch.name)
+            } else if (tick < 3 || (chatBackend.messagesHasOlder && tick < 40)) {
+                if (tick >= 3 && !chatBackend.messagesLoadingOlder) chatBackend.loadOlderMessages()
             } else {
                 const cp = conversation.channelPostsForTest()
                 for (const g of cp.posts || []) {
@@ -16363,9 +16363,9 @@ QtObject {
             const h = conversation.messageHostForTest()
             const labels = () => JSON.stringify(h.messageMenuNow().items.map(i => i.separator ? "----" : i.label + (i.enabled === false ? " (off)" : "") + (i.more ? " > " + i.more.map(x => x.label).join(", ") : "")))
             if (step === 0) {
-                if (backend.currentChatId !== id) {
-                    const ch = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
-                    if (ch) backend.selectChat(ch.id, ch.name)
+                if (chatBackend.currentChatId !== id) {
+                    const ch = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
+                    if (ch) chatBackend.selectChat(ch.id, ch.name)
                     return
                 }
                 if (!conversation.teamName || !conversation.postRepliesForTest(rootId)) return
@@ -16384,10 +16384,10 @@ QtObject {
             else if (step === 7 && theirs) { console.warn("CHROWS menu reply theirs", labels()); shot("cr-replymenu") }
             else if (step === 8) { h.messageMenuNow().close(); if (mine) conversation.openMessageMenu(mine, conversation, false, conversation.width - 400, 150, "reply") }
             else if (step === 9 && mine) { console.warn("CHROWS menu reply mine", labels()); shot("cr-myreplymenu") }
-            else if (step === 10) { h.messageMenuNow().close(); if (theirs) { backend.reportResult = ""; h.reportDialogNow().message = theirs; h.reportDialogNow().open() } }
+            else if (step === 10) { h.messageMenuNow().close(); if (theirs) { chatBackend.reportResult = ""; h.reportDialogNow().message = theirs; h.reportDialogNow().open() } }
             else if (step === 11) { console.warn("CHROWS report open", h.reportDialogNow().opened); shot("cr-report") }
             // Cancel: the report is never sent.
-            else if (step === 12) { h.reportDialogNow().close(); console.warn("CHROWS report cancelled", JSON.stringify(backend.reportResult)) }
+            else if (step === 12) { h.reportDialogNow().close(); console.warn("CHROWS report cancelled", JSON.stringify(chatBackend.reportResult)) }
             else if (step === 13 && post) h.shareToOutlookNow().start(post)
             else if (step === 19) {
                 const d = h.shareToOutlookNow().dialog
@@ -16426,9 +16426,9 @@ QtObject {
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const shot = n => { if (w) w.contentItem.grabToImage(r => r.saveToFile(dir + n + ".png")) }
             if (step === 0) {
-                if (backend.currentChatId !== id) {
-                    const ch = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
-                    if (ch) backend.selectChat(ch.id, ch.name)
+                if (chatBackend.currentChatId !== id) {
+                    const ch = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
+                    if (ch) chatBackend.selectChat(ch.id, ch.name)
                     return
                 }
                 if (!conversation.teamName) return
@@ -16438,8 +16438,8 @@ QtObject {
             if (step === 3) { console.warn("THREADWIN", w.title, w.width, w.height, t.length, JSON.stringify(t.map(m => m.text))); shot("thread") }
             else if (step === 4) w.moreMenuForTest()
             else if (step === 5) shot("thread-menu")
-            else if (step === 6) { w.contentItem.forceActiveFocus(); const g = JSON.parse(backend.chatsJson || "[]").find(c => c.title === "OST group test" || c.name === "OST group test"); backend.selectChat(g ? g.id : "19:ef213c7c46cf4036b11608300e96fee4@thread.v2", "OST group test") }
-            else if (step === 8) { console.warn("THREADWIN main now", backend.currentChatId); w.composeForTest().insertText("OST TEST 71 reply from OST's thread window") }
+            else if (step === 6) { w.contentItem.forceActiveFocus(); const g = JSON.parse(chatBackend.chatsJson || "[]").find(c => c.title === "OST group test" || c.name === "OST group test"); chatBackend.selectChat(g ? g.id : "19:ef213c7c46cf4036b11608300e96fee4@thread.v2", "OST group test") }
+            else if (step === 8) { console.warn("THREADWIN main now", chatBackend.currentChatId); w.composeForTest().insertText("OST TEST 71 reply from OST's thread window") }
             else if (step === 9) w.send()
             else if (step === 14) {
                 const r = t.filter(m => m.mine && (m.text || "").indexOf("OST TEST 71") >= 0).pop()
@@ -16449,8 +16449,8 @@ QtObject {
             }
             else if (step === 15 && replyId) w.hostForTest().react(replyId, "yes", true)
             else if (step === 19) { const r = t.find(m => m.id === replyId); console.warn("THREADWIN reacted", r ? JSON.stringify((r.reactions || []).map(x => x.key + ":" + x.count)) : "none"); shot("thread-reacted") }
-            else if (step === 20 && replyId) backend.editMessageRich(replyId, "<p>OST TEST 71 reply from OST's thread window (edited)</p>", "", "[]")
-            else if (step === 24) { const r = t.find(m => m.id === replyId); console.warn("THREADWIN edited", r ? r.text + " edited=" + r.edited : "none", "main", backend.currentChatId); shot("thread-edited") }
+            else if (step === 20 && replyId) chatBackend.editMessageRich(replyId, "<p>OST TEST 71 reply from OST's thread window (edited)</p>", "", "[]")
+            else if (step === 24) { const r = t.find(m => m.id === replyId); console.warn("THREADWIN edited", r ? r.text + " edited=" + r.edited : "none", "main", chatBackend.currentChatId); shot("thread-edited") }
             else if (step === 25 && replyId) { const r = t.find(m => m.id === replyId); w.hostForTest().openMessageMenu(r, w.contentItem, false, 100, 100, "reply") }
             else if (step === 26) shot("thread-reply-menu")
             else if (step === 27) { w.hostForTest().messageMenuNow().close(); w.close() }
@@ -16469,9 +16469,9 @@ QtObject {
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
             const name = (Qt.application.arguments.find(a => a.startsWith("--tab-shot=")) || "").slice(11)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
-            if (backend.currentChatId !== id) {
-                const ch = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
-                if (ch) backend.selectChat(ch.id, ch.name)
+            if (chatBackend.currentChatId !== id) {
+                const ch = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).reduce((a, t) => a.concat(t.channels), []).find(c => c.id === id)
+                if (ch) chatBackend.selectChat(ch.id, ch.name)
                 return
             }
             if (step === 0 && conversation.tabNames.indexOf(name) < 0) return
@@ -16546,9 +16546,9 @@ QtObject {
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const jump = (Qt.application.arguments.find(a => a.startsWith("--jump=")) || "").slice(7)
-            if (backend.currentChatId !== id) { backend.selectChat(id, "OST chat"); return }
+            if (chatBackend.currentChatId !== id) { chatBackend.selectChat(id, "OST chat"); return }
             if (step === 1 && jump) {
-                const m = (backend.messagesJson ? JSON.parse(backend.messagesJson) : []).filter(m => JSON.stringify(m).indexOf(jump) >= 0).pop()
+                const m = (chatBackend.messagesJson ? JSON.parse(chatBackend.messagesJson) : []).filter(m => JSON.stringify(m).indexOf(jump) >= 0).pop()
                 console.warn("chat-shot jump:", jump, m ? m.id : "not loaded")
                 if (m) conversation.jumpToMessage(m.id)
             }
@@ -16570,7 +16570,7 @@ QtObject {
             const name = (Qt.application.arguments.find(a => a.startsWith("--agent-add-test=")) || "").slice(17)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "agentadd-" + n + ".png"))
-            if (backend.currentChatId !== id) { backend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST agent test" }).name); return }
+            if (chatBackend.currentChatId !== id) { chatBackend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST agent test" }).name); return }
             const s = agentStore.store
             if (step === 0) agentStore.show(id, conversation.isChannel)
             else if (step < 12 && (!s || s.loading)) { step++; return }
@@ -16610,12 +16610,12 @@ QtObject {
             const dir = (arg("--shots") || ".") + "/"
             const url = arg("--add-tab-url"), name = arg("--add-tab-name") || "Website"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "add-tab-" + n + ".png"))
-            if (backend.currentChatId !== id) {
-                const ch = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).reduce((a, t) => a.concat(t.channels || []), []).find(c => c.id === id)
-                const cc = chatList.chats.find(c => c.id === id); backend.selectChat(id, ch ? ch.name : (cc ? cc.name : "")); return
+            if (chatBackend.currentChatId !== id) {
+                const ch = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).reduce((a, t) => a.concat(t.channels || []), []).find(c => c.id === id)
+                const cc = chatList.chats.find(c => c.id === id); chatBackend.selectChat(id, ch ? ch.name : (cc ? cc.name : "")); return
             }
             const s = tabPicker.store
-            if (step === 0) { console.warn("ADDTAB tabs", JSON.stringify(conversation.tabNames), "meeting", backend.chatMeetingJson); shot("header") }
+            if (step === 0) { console.warn("ADDTAB tabs", JSON.stringify(conversation.tabNames), "meeting", chatBackend.chatMeetingJson); shot("header") }
             else if (step === 1) { if (conversation.isChannel) { conversation.addTabMenuForTest(); } else conversation.addTab() }
             else if (step === 2) { shot(conversation.isChannel ? "menu" : "picker-loading"); if (conversation.isChannel) { conversation.addTabMenuForTest().close(); tabPicker.showTabs(id, "channel", conversation.teamThread) } }
             else if (step > 2 && step < 14) {
@@ -16684,8 +16684,8 @@ QtObject {
             const id = arg("--open-chat"), which = arg("--meeting-tab-test").replace(/_/g, " ").replace("QnA", "Q&A")
             const dir = (arg("--shots") || ".") + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "meeting-tab-" + n + ".png"))
-            if (backend.currentChatId !== id) { backend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST meeting tab test" }).name); return }
-            if (step === 1) { console.warn("MEETINGTAB tabs", JSON.stringify(conversation.tabNames), "meeting", backend.chatMeetingJson); shot("header") }
+            if (chatBackend.currentChatId !== id) { chatBackend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST meeting tab test" }).name); return }
+            if (step === 1) { console.warn("MEETINGTAB tabs", JSON.stringify(conversation.tabNames), "meeting", chatBackend.chatMeetingJson); shot("header") }
             else if (step === 2) conversation.overflowMenuForTest()
             else if (step === 3) shot("overflow")
             else if (step === 4) { conversation.closeOverflowForTest(); conversation.tab = which }
@@ -16714,9 +16714,9 @@ QtObject {
             const id = arg("--open-chat"), which = arg("--add-tab-choice"), link = arg("--add-tab-link")
             const dir = (arg("--shots") || ".") + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "add-tab-choice-" + n + ".png"))
-            if (backend.currentChatId !== id) {
-                const ch = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).reduce((a, t) => a.concat(t.channels || []), []).find(c => c.id === id)
-                backend.selectChat(id, ch ? ch.name : ""); return
+            if (chatBackend.currentChatId !== id) {
+                const ch = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).reduce((a, t) => a.concat(t.channels || []), []).find(c => c.id === id)
+                chatBackend.selectChat(id, ch ? ch.name : ""); return
             }
             const dlg = conversation.existingPageDialogForTest()
             if (step === 1) { console.warn("ADDTAB choice tabs", JSON.stringify(conversation.tabNames)); conversation.addTabMenuForTest() }
@@ -16747,9 +16747,9 @@ QtObject {
         onTriggered: {
             const arg = k => (Qt.application.arguments.find(a => a.startsWith(k + "=")) || "").slice(k.length + 1)
             const id = arg("--open-chat"), names = arg("--tab-cleanup").split("|")
-            if (backend.currentChatId !== id) {
-                const ch = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).reduce((a, t) => a.concat(t.channels || []), []).find(c => c.id === id)
-                backend.selectChat(id, ch ? ch.name : ""); return
+            if (chatBackend.currentChatId !== id) {
+                const ch = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).reduce((a, t) => a.concat(t.channels || []), []).find(c => c.id === id)
+                chatBackend.selectChat(id, ch ? ch.name : ""); return
             }
             if (step === 0) { step++; return }
             const left = names.filter(n => conversation.channelTabs.some(t => t.name === n))
@@ -16777,7 +16777,7 @@ QtObject {
             else if (step === 2) needNewChat().setFieldForTest(q)
             else if (step === 5) { console.warn("NEWCHATSEARCH", q, needNewChat().suggestions.length, JSON.stringify(needNewChat().suggestions.map(x => (x.kind || (x.chat ? "chat" : "person")) + ":" + x.name + (x.sub ? " / " + x.sub : "")))); window.contentItem.grabToImage(r => r.saveToFile(dir + "newchat-search.png")) }
             else if (step === 6 && Qt.application.arguments.indexOf("--new-chat-search-pick") >= 0) { const c = needNewChat().suggestions.find(x => x.chat); if (c) needNewChat().pick(c) }
-            else if (step === 8) { console.warn("NEWCHATSEARCH after", window.composing, backend.currentChatId); Qt.quit() }
+            else if (step === 8) { console.warn("NEWCHATSEARCH after", window.composing, chatBackend.currentChatId); Qt.quit() }
             step++
         }
     },
@@ -16809,12 +16809,12 @@ QtObject {
                 request: c.chatRequest, person: c.externalPerson, photo: c.chatPhotoId, callsDisabled: c.callsDisabled, callsTip: c.callsOffTip,
                 tools: c.composeBox.toolModel.map(t => t.id), note: c.composeBox.noteText, members: c.chatMembers.map(m => m.name + " " + m.mri + " " + (m.mail || "")),
                 messages: c.messages.filter(m => m.kind === "message").slice(-3).map(m => (m.sender || "") + ": " + (m.text || "").slice(0, 60)) })
-            if (step === 0) { rail.current = "chat"; const e = chatList.chats.find(x => x.id === id); log("listed", e ? { name: e.name, isGroup: e.isGroup, peerMri: e.peerMri, request: e.request, external: e.external } : null); backend.selectChat(id, e ? e.name : "") }
+            if (step === 0) { rail.current = "chat"; const e = chatList.chats.find(x => x.id === id); log("listed", e ? { name: e.name, isGroup: e.isGroup, peerMri: e.peerMri, request: e.request, external: e.external } : null); chatBackend.selectChat(id, e ? e.name : "") }
             else if (step === 2 && has("--external-request-look")) c.requestLookForTest = true
             else if (step === 3) { log("state", state()); shot("external-chat") }
             else if (step === 4 && has("--external-preview") && c.chatRequest) { c.requestPreview = true }
             else if (step === 6 && has("--external-preview") && c.chatRequest) { log("preview", state()); shot("external-preview") }
-            else if (step === 7 && has("--external-accept") && c.chatRequest) { log("accepting"); backend.answerChatRequest(c.chatId, c.externalPerson.mri, "accept") }
+            else if (step === 7 && has("--external-accept") && c.chatRequest) { log("accepting"); chatBackend.answerChatRequest(c.chatId, c.externalPerson.mri, "accept") }
             else if (step === 10 && has("--external-accept")) { log("after accept", state()); shot("external-accepted") }
             else if (step === 11 && arg("--external-send")) { c.setComposeText(decodeURIComponent(arg("--external-send"))); c.sendForTest(); log("sent") }
             else if (step === 14 && arg("--external-send")) { log("after send", state()); shot("external-sent") }
@@ -16848,7 +16848,7 @@ QtObject {
             else if (step === 5) { log("suggestions", needNewChat().suggestions.map(x => ({ id: x.id, name: x.name, sub: x.sub, external: !!x.external }))); window.contentItem.grabToImage(r => r.saveToFile(dir + "external-search.png")) }
             else if (step === 6 && text) { const p = needNewChat().suggestions.find(x => x.external); log("pick", p || null); if (p) { needNewChat().pick(p); needNewChat().setMessage(text) } }
             else if (step === 7 && text) { needNewChat().submit() }
-            else if (step === 12 && text) { log("after send", backend.currentChatId, conversation.chatName, conversation.externalOneOnOne, conversation.messages.filter(m => m.kind === "message").slice(-2).map(m => (m.sender || "") + ": " + (m.text || ""))); window.contentItem.grabToImage(r => r.saveToFile(dir + "external-search-sent.png")) }
+            else if (step === 12 && text) { log("after send", chatBackend.currentChatId, conversation.chatName, conversation.externalOneOnOne, conversation.messages.filter(m => m.kind === "message").slice(-2).map(m => (m.sender || "") + ": " + (m.text || ""))); window.contentItem.grabToImage(r => r.saveToFile(dir + "external-search-sent.png")) }
             else if (step === 13) Qt.quit()
             step++
         }
@@ -16872,7 +16872,7 @@ QtObject {
                 rail.current = "chat"
                 log("existing", needNewChat().chatWith(mri))
                 window.newGroupMessage = JSON.stringify({ text: text, html: "<p>" + theme.esc(text) + "</p>", media: [], importance: "", files: [], cloud: [], clip: null })
-                backend.startExternalChat(mri, decodeURIComponent(arg("--external-start-name")))
+                chatBackend.startExternalChat(mri, decodeURIComponent(arg("--external-start-name")))
             }
             else if (step === 6) { const c = conversation; log("chat", c.chatId, c.chatName, c.isGroup, c.externalOneOnOne, c.chatRequest, c.messages.filter(m => m.kind === "message").map(m => (m.sender || "") + ": " + m.text)); window.contentItem.grabToImage(r => r.saveToFile(dir + "external-start.png")) }
             else if (step === 7) Qt.quit()
@@ -16897,12 +16897,12 @@ QtObject {
             const arg = k => (Qt.application.arguments.find(a => a.startsWith(k + "=")) || "").slice(k.length + 1)
             const dir = (arg("--shots") || ".") + "/"
             const id = decodeURIComponent(arg("--realtime-test"))
-            if (ticks++ === 0) { rail.current = "chat"; const e = chatList.chats.find(x => x.id === id); backend.selectChat(id, e ? e.name : ""); return }
-            const msgs = (backend.messagesJson ? JSON.parse(backend.messagesJson) : []).filter(m => m.kind === "message")
+            if (ticks++ === 0) { rail.current = "chat"; const e = chatList.chats.find(x => x.id === id); chatBackend.selectChat(id, e ? e.name : ""); return }
+            const msgs = (chatBackend.messagesJson ? JSON.parse(chatBackend.messagesJson) : []).filter(m => m.kind === "message")
             const mine = msgs.filter(m => m.mine)
             const acts = chatBackend.activityJson ? JSON.parse(chatBackend.activityJson) : []
-            const state = JSON.stringify({ chat: backend.currentChatId, newest: msgs.slice(-2).map(m => (m.sender || "") + ": " + (m.text || "").slice(0, 50)),
-                mineSeen: mine.length ? !!mine[mine.length - 1].seen : null, typing: backend.typingText,
+            const state = JSON.stringify({ chat: chatBackend.currentChatId, newest: msgs.slice(-2).map(m => (m.sender || "") + ": " + (m.text || "").slice(0, 50)),
+                mineSeen: mine.length ? !!mine[mine.length - 1].seen : null, typing: chatBackend.typingText,
                 unread: chatList.chats.filter(c => c.unread).map(c => c.name), activity: chatBackend.activityUnread,
                 activityTop: acts.length ? acts[0].title + " | " + acts[0].preview + " | " + acts[0].context : "", call: callBackend.callState + " " + callBackend.callPeer })
             if (state !== last) { last = state; console.warn("REALTIME", new Date().toISOString().slice(11, 19), state); window.contentItem.grabToImage(r => r.saveToFile(dir + "realtime-" + (shots++) + ".png")) }
@@ -16932,9 +16932,9 @@ QtObject {
             else if (step === 5) shot("flyout")
             else if (step === 6) { row.closeMenuForTest(); row.notifyCustomizeForTest() }
             else if (step === 11) shot("customize")
-            else if (step === 12 && set) backend.channelAction("chat-notify", "", id, set)
-            else if (step === 15) { backend.channelAction("chat-notify-load", "", id, "") }
-            else if (step === 17) { console.warn("CHATNOTIFY state", backend.channelActionResult); Qt.quit() }
+            else if (step === 12 && set) chatBackend.channelAction("chat-notify", "", id, set)
+            else if (step === 15) { chatBackend.channelAction("chat-notify-load", "", id, "") }
+            else if (step === 17) { console.warn("CHATNOTIFY state", chatBackend.channelActionResult); Qt.quit() }
             step++
         }
     },
@@ -16954,7 +16954,7 @@ QtObject {
             const id = arg("--open-chat"), page = arg("--task-dialog-test")
             const dir = (arg("--shots") || ".") + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "task-dialog-" + n + ".png"))
-            if (backend.currentChatId !== id) { backend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST dialog test" }).name); return }
+            if (chatBackend.currentChatId !== id) { chatBackend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST dialog test" }).name); return }
             if (step === 1) conversation.openWorkflowDialog(page, { title: "OST test" })
             else if (step === 7) { console.warn("TASKDIALOG 15s", conversation.workflowDialog ? conversation.workflowDialog.stateForTest() : "none"); shot("15s") }
             else if (step === 13) { console.warn("TASKDIALOG 30s", conversation.workflowDialog ? conversation.workflowDialog.stateForTest() : "none"); shot("30s") }
@@ -16979,15 +16979,15 @@ QtObject {
             const id = arg("--open-chat"), which = arg("--chat-tab-test")
             const dir = (arg("--shots") || ".") + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "chat-tab-" + which.toLowerCase() + "-" + n + ".png"))
-            if (backend.currentChatId !== id) { backend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST chat tab test" }).name); return }
+            if (chatBackend.currentChatId !== id) { chatBackend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST chat tab test" }).name); return }
             const notes = conversation.notesTabForTest(), recap = conversation.recapTabForTest(), story = conversation.storylineTabForTest()
             const web = which === "Storyline" ? story : null
             const page = () => web && web.view ? { url: String(web.view.url).slice(0, 160), title: web.view.title, progress: web.view.loadProgress, host: web.hostStateForTest() }
                 : notes ? { state: notes.state_, file: notes.pageUrl.split("?")[0] } : null
             if (step === 1) { console.warn("CHATTAB tabs", JSON.stringify(conversation.tabNames)); shot("header") }
             else if (step === 2) conversation.tab = which
-            else if (step === 6) { console.warn("CHATTAB open-10s", which, backend.chatNotesJson ? backend.chatNotesJson.slice(0, 300) : "", JSON.stringify(page())); shot("open-10s") }
-            else if (step === 12) { console.warn("CHATTAB open-25s", which, backend.chatNotesJson ? backend.chatNotesJson.slice(0, 300) : "", JSON.stringify(page())); shot("open-25s") }
+            else if (step === 6) { console.warn("CHATTAB open-10s", which, chatBackend.chatNotesJson ? chatBackend.chatNotesJson.slice(0, 300) : "", JSON.stringify(page())); shot("open-10s") }
+            else if (step === 12) { console.warn("CHATTAB open-25s", which, chatBackend.chatNotesJson ? chatBackend.chatNotesJson.slice(0, 300) : "", JSON.stringify(page())); shot("open-25s") }
             // Notes' other pages, drawn from a set state (nothing is sent).
             else if (step >= 13 && step <= 18 && notes) {
                 const st = ["preparing", "deleted", "failed"][Math.floor((step - 13) / 2)]
@@ -17109,7 +17109,7 @@ QtObject {
             const id = arg("--open-chat")
             const dir = (arg("--shots") || ".") + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "breakout-tab-" + n + ".png"))
-            if (backend.currentChatId !== id) { backend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST breakout tab test" }).name); return }
+            if (chatBackend.currentChatId !== id) { chatBackend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST breakout tab test" }).name); return }
             const tab = conversation.breakoutTabForTest()
             const st = () => tab ? JSON.stringify({ rooms: tab.rooms.map(r => ({ name: r.name, n: (r.participants || []).length, options: !!r.options_url })), people: tab.people.map(p => p.name), busy: tab.busy, error: tab.state_ ? tab.state_.error : null, settings: tab.state_ ? tab.state_.settings : null }) : "no tab"
             // No tab (the meeting isn't known, or we don't organize it).
@@ -17186,13 +17186,13 @@ QtObject {
             const F = fmt && text ? (create ? 34 : 22) : 0, P = paste ? 32 : 0
             const dir = (arg("--shots") || ".") + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "loop-" + which + "-" + n + ".png"))
-            if (backend.currentChatId !== id) {
-                const ch = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).reduce((a, t) => a.concat(t.channels || []), []).find(c => c.id === id)
+            if (chatBackend.currentChatId !== id) {
+                const ch = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).reduce((a, t) => a.concat(t.channels || []), []).find(c => c.id === id)
                 const chat = chatList.chats.find(c => c.id === id)
                 // A channel opens once its team is known (else it would
                 // open as a chat).
                 if (which !== "notes" && !ch) return
-                backend.selectChat(id, ch ? ch.name : chat ? chat.name : "OST Loop test"); return
+                chatBackend.selectChat(id, ch ? ch.name : chat ? chat.name : "OST Loop test"); return
             }
             if (which !== "notes" && !conversation.isChannel) return
             const view = which === "notes" ? conversation.notesTabForTest() : conversation.pageTabForTest()
@@ -17349,9 +17349,9 @@ QtObject {
             const id = arg("--open-chat"), which = arg("--app-host-test") || "Notes"
             const dir = (arg("--shots") || ".") + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "app-host-" + n + ".png"))
-            if (backend.currentChatId !== id) {
-                const ch = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).reduce((a, t) => a.concat(t.channels || []), []).find(c => c.id === id)
-                backend.selectChat(id, ch ? ch.name : "OST app host test"); return
+            if (chatBackend.currentChatId !== id) {
+                const ch = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).reduce((a, t) => a.concat(t.channels || []), []).find(c => c.id === id)
+                chatBackend.selectChat(id, ch ? ch.name : "OST app host test"); return
             }
             const host = conversation.hostedTabForTest()
             const state = () => host ? host.hostStateForTest() : "no host"
@@ -17388,9 +17388,9 @@ QtObject {
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "agents-" + n + ".png"))
-            if (backend.currentChatId !== id) {
-                const ch = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).flatMap(t => t.channels).find(c => c.id === id)
-                backend.selectChat(id, ch ? ch.name : (chatList.chats.find(c => c.id === id) || { name: "OST agent test" }).name); return
+            if (chatBackend.currentChatId !== id) {
+                const ch = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).flatMap(t => t.channels).find(c => c.id === id)
+                chatBackend.selectChat(id, ch ? ch.name : (chatList.chats.find(c => c.id === id) || { name: "OST agent test" }).name); return
             }
             const c = conversation.composeForTest()
             const s = agentStore.store
@@ -17427,9 +17427,9 @@ QtObject {
             const q = (Qt.application.arguments.find(a => a.startsWith("--mention-test=")) || "").slice(15)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "mention-" + n + ".png"))
-            if (backend.currentChatId !== id) {
-                const ch = (backend.teamsJson ? JSON.parse(backend.teamsJson) : []).flatMap(t => t.channels).find(c => c.id === id)
-                backend.selectChat(id, ch ? ch.name : (chatList.chats.find(c => c.id === id) || { name: "OST mention test" }).name); return
+            if (chatBackend.currentChatId !== id) {
+                const ch = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).flatMap(t => t.channels).find(c => c.id === id)
+                chatBackend.selectChat(id, ch ? ch.name : (chatList.chats.find(c => c.id === id) || { name: "OST mention test" }).name); return
             }
             const c = conversation.composeForTest()
             const text = (Qt.application.arguments.find(a => a.startsWith("--mention-text=")) || "--mention-text=OST test 54: mention for ").slice(15)
@@ -17438,7 +17438,7 @@ QtObject {
             else if (step === 2) c.pickMentionForTest(parseInt((Qt.application.arguments.find(a => a.startsWith("--mention-pick=")) || "--mention-pick=0").slice(15)))
             else if (step === 3) { c.insertText("check"); shot("picked"); console.warn("MENTION-TEST editor", c.formattedText().replace(/\n/g, " ").slice(-400)) }
             else if (step === 4) conversation.sendForTest()
-            else if (step === 6) { const m = JSON.parse(backend.messagesJson || "[]").filter(m => m.mine).pop(); console.warn("MENTION-TEST newest", JSON.stringify({ html: m.html, state: m.send_state })); Qt.quit() }
+            else if (step === 6) { const m = JSON.parse(chatBackend.messagesJson || "[]").filter(m => m.mine).pop(); console.warn("MENTION-TEST newest", JSON.stringify({ html: m.html, state: m.send_state })); Qt.quit() }
             step++
         }
     },
@@ -17455,7 +17455,7 @@ QtObject {
             const q = (Qt.application.arguments.find(a => a.startsWith("--share-contact-test=")) || "").slice(21)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "share-" + n + ".png"))
-            if (backend.currentChatId !== id) { const c0 = chatList.chats.find(c => c.id === id); backend.selectChat(id, c0 ? c0.name : "OST share test"); return }
+            if (chatBackend.currentChatId !== id) { const c0 = chatList.chats.find(c => c.id === id); chatBackend.selectChat(id, c0 ? c0.name : "OST share test"); return }
             const c = conversation.composeForTest()
             const d = c.shareContactForTest()
             if (step === 0) { c.focusEditor(); c.mentionForTest("@") }
@@ -17468,7 +17468,7 @@ QtObject {
             else if (step === 8) d.okForTest()
             else if (step === 9) { c.insertText("OST TEST 65 shared from OST"); shot("compose"); console.warn("SHARE-TEST editor", c.formattedText().replace(/\n/g, " ").slice(-500)) }
             else if (step === 10) conversation.sendForTest()
-            else if (step === 13) { const m = JSON.parse(backend.messagesJson || "[]").filter(m => m.mine).pop(); console.warn("SHARE-TEST newest", JSON.stringify({ html: m.html, state: m.send_state })); shot("sent") }
+            else if (step === 13) { const m = JSON.parse(chatBackend.messagesJson || "[]").filter(m => m.mine).pop(); console.warn("SHARE-TEST newest", JSON.stringify({ html: m.html, state: m.send_state })); shot("sent") }
             else if (step === 14) Qt.quit()
             step++
         }
@@ -17487,7 +17487,7 @@ QtObject {
             const q = (Qt.application.arguments.find(a => a.startsWith("--add-people-test=")) || "").slice(18)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "add-" + n + ".png"))
-            if (backend.currentChatId !== id) { const c0 = chatList.chats.find(c => c.id === id); backend.selectChat(id, c0 ? c0.name : "OST add test"); return }
+            if (chatBackend.currentChatId !== id) { const c0 = chatList.chats.find(c => c.id === id); chatBackend.selectChat(id, c0 ? c0.name : "OST add test"); return }
             const d = conversation.addPeopleForTest()
             if (step === 1) conversation.openParticipantsForTest()
             else if (step === 2) shot("roster")
@@ -17497,7 +17497,7 @@ QtObject {
             else if (step === 7) { d.pickFirstForTest(); d.history = 1; d.days = 3 }
             else if (step === 8) shot("picked")
             else if (step === 9) { if (Qt.application.arguments.indexOf("--add-people-confirm") >= 0) d.finish(); else d.close() }
-            else if (step === 12) { console.warn("ADD-TEST members", backend.chatMembersJson); Qt.quit() }
+            else if (step === 12) { console.warn("ADD-TEST members", chatBackend.chatMembersJson); Qt.quit() }
             step++
         }
     },
@@ -17515,8 +17515,8 @@ QtObject {
             const mail = (Qt.application.arguments.find(a => a.startsWith("--remove-member-test=")) || "").slice(21).toLowerCase()
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "remove-" + n + ".png"))
-            if (backend.currentChatId !== id) { const c0 = chatList.chats.find(c => c.id === id); backend.selectChat(id, c0 ? c0.name : "OST remove test"); return }
-            const roster = JSON.parse(backend.chatMembersJson || "[]")
+            if (chatBackend.currentChatId !== id) { const c0 = chatList.chats.find(c => c.id === id); chatBackend.selectChat(id, c0 ? c0.name : "OST remove test"); return }
+            const roster = JSON.parse(chatBackend.chatMembersJson || "[]")
             const m = roster.find(x => (x.mail || "").toLowerCase() === mail)
             const d = conversation.memberRemoveDialogForTest()
             if (step === 1) conversation.openParticipantsForTest()
@@ -17528,7 +17528,7 @@ QtObject {
             }
             else if (step === 4) shot("dialog")
             else if (step === 5) d.confirm()
-            else if (step === 8) { console.warn("REMOVE-TEST members", backend.chatMembersJson); shot("after") }
+            else if (step === 8) { console.warn("REMOVE-TEST members", chatBackend.chatMembersJson); shot("after") }
             else if (step === 9) Qt.quit()
             step++
         }
@@ -17548,7 +17548,7 @@ QtObject {
             const label = (Qt.application.arguments.find(a => a.startsWith("--format-bar-test=")) || "").slice(18)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "fmt-" + n + ".png"))
-            if (backend.currentChatId !== id) { const c0 = chatList.chats.find(c => c.id === id); backend.selectChat(id, c0 ? c0.name : "OST format test"); return }
+            if (chatBackend.currentChatId !== id) { const c0 = chatList.chats.find(c => c.id === id); chatBackend.selectChat(id, c0 ? c0.name : "OST format test"); return }
             const c = conversation.composeForTest()
             const bar = c.formatBarForTest()
             // --format-skip=quote,codeblock leaves those out.
@@ -17567,7 +17567,7 @@ QtObject {
             else if (step === 10) { line("", "codeblock", ""); if (skip.indexOf("codeblock") < 0) c.insertText("let x = 1;") }
             else if (step === 11) { shot("compose"); console.warn("FMT-TEST export", c.formattedText()) }
             else if (step === 12) { if (Qt.application.arguments.indexOf("--format-send") >= 0) conversation.sendForTest(); else Qt.quit() }
-            else if (step === 16) { const m = JSON.parse(backend.messagesJson || "[]").filter(m => m.mine).pop(); console.warn("FMT-TEST sent", JSON.stringify({ html: m.html, flow: m.flow })); shot("sent") }
+            else if (step === 16) { const m = JSON.parse(chatBackend.messagesJson || "[]").filter(m => m.mine).pop(); console.warn("FMT-TEST sent", JSON.stringify({ html: m.html, flow: m.flow })); shot("sent") }
             else if (step === 17) Qt.quit()
             step++
         }
@@ -17582,9 +17582,9 @@ QtObject {
         onTriggered: {
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
             const name = (Qt.application.arguments.find(a => a.startsWith("--rename-test=")) || "").slice(14)
-            if (backend.currentChatId !== id) { backend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST rename test" }).name); return }
-            if (step === 0) backend.renameChat(name)
-            else if (step === 2) { const c = JSON.parse(backend.chatsJson || "[]").find(c => c.id === id); console.warn("RENAME-TEST", c ? c.name : "?", backend.currentChatName); Qt.quit() }
+            if (chatBackend.currentChatId !== id) { chatBackend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST rename test" }).name); return }
+            if (step === 0) chatBackend.renameChat(name)
+            else if (step === 2) { const c = JSON.parse(chatBackend.chatsJson || "[]").find(c => c.id === id); console.warn("RENAME-TEST", c ? c.name : "?", chatBackend.currentChatName); Qt.quit() }
             step++
         }
     },
@@ -17600,19 +17600,19 @@ QtObject {
         onTriggered: {
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
-            if (backend.currentChatId !== id) { backend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST menu test" }).name); return }
-            const msgs = JSON.parse(backend.messagesJson || "[]").filter(m => m.kind === "message" && !m.deleted)
+            if (chatBackend.currentChatId !== id) { chatBackend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST menu test" }).name); return }
+            const msgs = JSON.parse(chatBackend.messagesJson || "[]").filter(m => m.kind === "message" && !m.deleted)
             const theirs = msgs.filter(m => !m.mine).pop(), mine = msgs.filter(m => m.mine).pop()
-            if (step === 0) { console.warn("MENU-TEST save", theirs.id); backend.setMessageSaved(theirs.id, true) }
-            else if (step === 1) { const sv = msgs.filter(m => m.saved && m.id !== theirs.id); console.warn("MENU-TEST unsave", sv.map(m => m.id)); sv.forEach(m => backend.setMessageSaved(m.id, false)) }
-            else if (step === 2) { console.warn("MENU-TEST pin", theirs.id); backend.setMessagePinned(theirs.id, true) }
-            else if (step === 4) { console.warn("MENU-TEST pinned now", msgs.filter(m => m.pinned).map(m => m.id)); backend.setMessagePinned(theirs.id, false) }
-            else if (step === 6) { console.warn("MENU-TEST pinned after unpin", msgs.filter(m => m.pinned).map(m => m.id)); backend.loadMessageReaders(mine.id) }
-            else if (step === 7) { console.warn("MENU-TEST readers", backend.messageReadersJson); conversation.openMessageMenu(mine, conversation, false, 0, 150) }
+            if (step === 0) { console.warn("MENU-TEST save", theirs.id); chatBackend.setMessageSaved(theirs.id, true) }
+            else if (step === 1) { const sv = msgs.filter(m => m.saved && m.id !== theirs.id); console.warn("MENU-TEST unsave", sv.map(m => m.id)); sv.forEach(m => chatBackend.setMessageSaved(m.id, false)) }
+            else if (step === 2) { console.warn("MENU-TEST pin", theirs.id); chatBackend.setMessagePinned(theirs.id, true) }
+            else if (step === 4) { console.warn("MENU-TEST pinned now", msgs.filter(m => m.pinned).map(m => m.id)); chatBackend.setMessagePinned(theirs.id, false) }
+            else if (step === 6) { console.warn("MENU-TEST pinned after unpin", msgs.filter(m => m.pinned).map(m => m.id)); chatBackend.loadMessageReaders(mine.id) }
+            else if (step === 7) { console.warn("MENU-TEST readers", chatBackend.messageReadersJson); conversation.openMessageMenu(mine, conversation, false, 0, 150) }
             else if (step === 8) window.contentItem.grabToImage(r => r.saveToFile(dir + "menu-full-mine.png"))
             else if (step === 9) { conversation.closeMessageMenuForTest(); conversation.openMessageMenu(theirs, conversation, true, 500, 150) }
             else if (step === 10) window.contentItem.grabToImage(r => r.saveToFile(dir + "menu-full-theirs.png"))
-            else if (step === 11) { conversation.closeMessageMenuForTest(); console.warn("MENU-TEST unread", theirs.id); backend.markMessageUnread(theirs.id, theirs.client_message_id || "") }
+            else if (step === 11) { conversation.closeMessageMenuForTest(); console.warn("MENU-TEST unread", theirs.id); chatBackend.markMessageUnread(theirs.id, theirs.client_message_id || "") }
             else if (step === 13) { console.warn("MENU-TEST saved now", msgs.filter(m => m.saved).map(m => m.id)); Qt.quit() }
             step++
         }
@@ -17631,8 +17631,8 @@ QtObject {
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "fwd-" + n + ".png"))
             const d = conversation.forwardDialogForTest()
-            if (step === 0 && backend.currentChatId !== id) { backend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST forward test" }).name); return }
-            const msgs = JSON.parse(backend.messagesJson || "[]").filter(m => m.kind === "message" && !m.deleted)
+            if (step === 0 && chatBackend.currentChatId !== id) { chatBackend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST forward test" }).name); return }
+            const msgs = JSON.parse(chatBackend.messagesJson || "[]").filter(m => m.kind === "message" && !m.deleted)
             if (step === 0) { who = msgs.filter(m => !m.mine && !m.forward).pop(); if (!who) return; d.message = who; d.open() }
             else if (step === 1) d.typeForTest(who.sender.split(" ")[0])
             else if (step === 2) shot("suggest")
@@ -17640,8 +17640,8 @@ QtObject {
             else if (step === 4) shot("picked")
             else if (step === 5) { console.warn("FWD-TEST forwarding", who.id, JSON.stringify(d.picked)); d.forwardForTest() }
             else if (step === 6) { console.warn("FWD-TEST toast", backend.toastJson); shot("toast") }
-            else if (step === 7) backend.openChatWith(who.sender_mri.replace(/^8:orgid:/, ""), who.sender)
-            else if (step === 9) { const f = JSON.parse(backend.messagesJson || "[]").filter(m => m.forward); console.warn("FWD-TEST forwards in 1:1", f.length, f.length ? JSON.stringify(f[f.length - 1].forward).slice(0, 200) : ""); shot("card") }
+            else if (step === 7) chatBackend.openChatWith(who.sender_mri.replace(/^8:orgid:/, ""), who.sender)
+            else if (step === 9) { const f = JSON.parse(chatBackend.messagesJson || "[]").filter(m => m.forward); console.warn("FWD-TEST forwards in 1:1", f.length, f.length ? JSON.stringify(f[f.length - 1].forward).slice(0, 200) : ""); shot("card") }
             else if (step === 10) Qt.quit()
             step++
         }
@@ -17657,11 +17657,11 @@ QtObject {
         onTriggered: {
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
-            if (backend.currentChatId !== id) { backend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST pin test" }).name); return }
-            if (step === 0 && !backend.pinnedJson) return
-            if (step === 0) { pinned = JSON.parse(backend.pinnedJson).id; console.warn("PIN-TEST banner", backend.pinnedJson); window.contentItem.grabToImage(r => r.saveToFile(dir + "pin-banner.png")) }
-            else if (step === 1) { console.warn("PIN-TEST unpin", pinned); backend.setMessagePinned(pinned, false) }
-            else if (step === 3) { console.warn("PIN-TEST banner after", JSON.stringify(backend.pinnedJson)); window.contentItem.grabToImage(r => r.saveToFile(dir + "pin-after.png")) }
+            if (chatBackend.currentChatId !== id) { chatBackend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST pin test" }).name); return }
+            if (step === 0 && !chatBackend.pinnedJson) return
+            if (step === 0) { pinned = JSON.parse(chatBackend.pinnedJson).id; console.warn("PIN-TEST banner", chatBackend.pinnedJson); window.contentItem.grabToImage(r => r.saveToFile(dir + "pin-banner.png")) }
+            else if (step === 1) { console.warn("PIN-TEST unpin", pinned); chatBackend.setMessagePinned(pinned, false) }
+            else if (step === 3) { console.warn("PIN-TEST banner after", JSON.stringify(chatBackend.pinnedJson)); window.contentItem.grabToImage(r => r.saveToFile(dir + "pin-after.png")) }
             else if (step === 4) Qt.quit()
             step++
         }
@@ -17677,12 +17677,12 @@ QtObject {
         onTriggered: {
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
-            if (backend.currentChatId !== id) { backend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST translate test" }).name); return }
-            const m = () => JSON.parse(backend.messagesJson || "[]").find(x => x.id === target)
+            if (chatBackend.currentChatId !== id) { chatBackend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST translate test" }).name); return }
+            const m = () => JSON.parse(chatBackend.messagesJson || "[]").find(x => x.id === target)
             if (step === 0 && !m()) return
-            if (step === 0) backend.translateMessage(target, true)
+            if (step === 0) chatBackend.translateMessage(target, true)
             else if (step === 2) { console.warn("TRANSLATE-TEST", JSON.stringify({ text: m().text, translated: m().translated, failed: m().translation_failed })); window.contentItem.grabToImage(r => r.saveToFile(dir + "translated.png")) }
-            else if (step === 3) backend.translateMessage(target, false)
+            else if (step === 3) chatBackend.translateMessage(target, false)
             else if (step === 4) { console.warn("TRANSLATE-TEST original", m().text); Qt.quit() }
             step++
         }
@@ -17698,8 +17698,8 @@ QtObject {
         onTriggered: {
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
-            if (backend.currentChatId !== id) { backend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST report test" }).name); return }
-            const theirs = JSON.parse(backend.messagesJson || "[]").filter(m => m.kind === "message" && !m.mine && !m.deleted).pop()
+            if (chatBackend.currentChatId !== id) { chatBackend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST report test" }).name); return }
+            const theirs = JSON.parse(chatBackend.messagesJson || "[]").filter(m => m.kind === "message" && !m.mine && !m.deleted).pop()
             if (step === 0 && !theirs) return
             const d = conversation.reportDialogForTest()
             if (step === 0) { d.message = theirs; d.open() }
@@ -18087,7 +18087,7 @@ QtObject {
                 if (ticks < 8) return
                 const c = chatList.chats.find(c => c.name === name)
                 if (!c) { log("no chat", name); stage++; ticks = 0; return }
-                if (backend.currentChatId !== c.id) { rail.current = "chat"; backend.selectChat(c.id, c.name); return }
+                if (chatBackend.currentChatId !== c.id) { rail.current = "chat"; chatBackend.selectChat(c.id, c.name); return }
                 if (ticks < 12) return
                 log("placing", how, "in", name)
                 if (how === "video") callBackend.startVideoCall(); else if (how === "audio") callBackend.startCall(); else callBackend.meetNow()
@@ -18120,24 +18120,24 @@ QtObject {
             const pane = threadMode ? threadsPane.copilotForTest() : chatCopilot
             if (step === 0) {
                 if (threadMode) {
-                    const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+                    const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
                     let ch = null
                     for (const t of teams) { ch = (t.channels || []).find(c => c.name === target) || null; if (ch) break }
                     if (!ch) { log("no channel", target); Qt.quit(); return }
-                    rail.current = "chat"; backend.selectChat(ch.id, ch.name)
+                    rail.current = "chat"; chatBackend.selectChat(ch.id, ch.name)
                 } else {
                     const c = chatList.chats.find(c => c.name === target) || chatList.chats.find(c => c.name.indexOf(target) >= 0)
                     if (!c) { log("no chat", target); Qt.quit(); return }
-                    rail.current = "chat"; backend.selectChat(c.id, c.name)
+                    rail.current = "chat"; chatBackend.selectChat(c.id, c.name)
                 }
             } else if (step === 3) {
-                log("state", { gate: JSON.parse(backend.composeCopilotJson || "{}"), button: conversation.copilotButton, meeting: conversation.isMeetingChat, width: conversation.width })
+                log("state", { gate: JSON.parse(chatBackend.composeCopilotJson || "{}"), button: conversation.copilotButton, meeting: conversation.isMeetingChat, width: conversation.width })
                 if (threadMode) {
                     const t = threadsPane.threads.length ? threadsPane.threads : []
                     if (!t.length && waited++ < 10) return
                     waited = 0
                     if (!t.length) { log("no threads"); Qt.quit(); return }
-                    threadsPane.channelId = backend.currentChatId
+                    threadsPane.channelId = chatBackend.currentChatId
                     threadsPane.openThread(t[0].id)
                 } else if (!conversation.copilotButton) { log("no Copilot button"); if (Qt.application.arguments.indexOf("--chat-copilot-quit") >= 0) Qt.quit(); return }
                 else conversation.toggleCopilot()
@@ -18185,7 +18185,7 @@ QtObject {
             if (step === 0) {
                 const c = chatList.chats.find(c => c.name === "OST Test 1 (You)") || chatList.chats.find(c => c.name.indexOf("(You)") >= 0)
                 if (!c) { log("no self chat"); Qt.quit(); return }
-                rail.current = "chat"; backend.selectChat(c.id, c.name)
+                rail.current = "chat"; chatBackend.selectChat(c.id, c.name)
             } else if (step === 2) {
                 target = (conversation.messages || []).filter(m => m.mine && m.kind === "message" && !m.deleted && (m.text || "").length > 0).pop() || null
                 if (!target && waited++ < 10) return
@@ -18252,9 +18252,9 @@ QtObject {
             if (step === 0) {
                 const c = chatList.chats.find(c => c.name === "OST Test 1 (You)") || chatList.chats.find(c => c.name.indexOf("(You)") >= 0)
                 if (!c) { log("no self chat"); Qt.quit(); return }
-                rail.current = "chat"; backend.selectChat(c.id, c.name)
+                rail.current = "chat"; chatBackend.selectChat(c.id, c.name)
             } else if (step === 2) {
-                if (phase === "send") { backend.sendMessage("OST TEST 263 edit tools"); log("sent"); step = 90; return }
+                if (phase === "send") { chatBackend.sendMessage("OST TEST 263 edit tools"); log("sent"); step = 90; return }
                 target = (conversation.messages || []).filter(m => m.mine && m.kind === "message" && !m.deleted && String(m.text || "").indexOf("OST TEST 263") === 0).pop() || null
                 if (!target && waited++ < 10) return
                 waited = 0
@@ -18285,7 +18285,7 @@ QtObject {
                 } else if (phase === "clip") {
                     conversation.clipBox = box
                     box.videoClip = { path: clipArg[0], thumb: clipArg[1], duration: Number(clipArg[2] || 3000), width: 1280, height: 720, uploading: true, id: "", url: "" }
-                    backend.videoClipUpload(conversation.chatId, clipArg[0], clipArg[1])
+                    chatBackend.videoClipUpload(conversation.chatId, clipArg[0], clipArg[1])
                 }
             } else if (step === 4) {
                 if (phase === "measure") {
@@ -18361,16 +18361,16 @@ QtObject {
                 return out.filter(o => o[1].y < 61)
             }
             if (step === 0) {
-                const teams = backend.teamsJson ? JSON.parse(backend.teamsJson) : []
+                const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
                 const t = teams.find(t => t.name === arg[0])
                 const ch = t ? (t.channels || []).find(c => c.name === arg[1]) : null
                 if (!ch) { log("no channel", arg); Qt.quit(); return }
-                rail.current = "chat"; backend.selectChat(ch.id, ch.name)
+                rail.current = "chat"; chatBackend.selectChat(ch.id, ch.name)
             } else if (step === 3) {
                 conversation.openPostView(arg[2])
             } else if (step === 5) {
                 if (!view) { log("no post view"); Qt.quit(); return }
-                log("gate", JSON.parse(backend.composeCopilotJson || "{}").channelPost, "view", geo(view), "header", header(view), "findInline", view.findInline)
+                log("gate", JSON.parse(chatBackend.composeCopilotJson || "{}").channelPost, "view", geo(view), "header", header(view), "findInline", view.findInline)
                 shot()
             } else if (step === 6 && !view.copilotOpen) {
                 view.toggleCopilot()
@@ -18425,7 +18425,7 @@ QtObject {
         readonly property string phase: (Qt.application.arguments.find(a => a.startsWith("--post-edit-test=")) || "").slice(17)
         // (--post-edit-subject=<the post's subject start>, ~ for spaces.)
         readonly property string subjectArg: ((Qt.application.arguments.find(a => a.startsWith("--post-edit-subject=")) || "").slice(20) || "OST TEST 265 plain post").replace(/~/g, " ")
-        running: phase.length > 0 && backend.signedIn && chatList.chats.length > 0 && !!backend.teamsJson
+        running: phase.length > 0 && backend.signedIn && chatList.chats.length > 0 && !!chatBackend.teamsJson
         interval: 2000; repeat: true
         property int step: 0
         property int waited: 0
@@ -18438,14 +18438,14 @@ QtObject {
             const find = (it, pred) => { for (const c of it.children) { if (pred(c)) return c; const f = find(c, pred); if (f) return f } return null }
             const named = (it, out) => { for (const c of it.children) { if (c.visible && c.Accessible && c.Accessible.name && c.width > 0 && c.width < 200 && c.height > 15 && c.height < 45) out.push([c.Accessible.name, geo(c)]); named(c, out) } return out }
             const show = m => m ? ({ id: m.id, subject: m.subject, text: m.text, reply_permission: m.reply_permission, cross_post_id: m.cross_post_id, edited: !!m.edited, cards: (m.cards || []).map(c => c.content_type), videos: (m.videos || []).map(v => v.id) }) : null
-            const teams = JSON.parse(backend.teamsJson || "[]")
+            const teams = JSON.parse(chatBackend.teamsJson || "[]")
             const team = teams.find(t => t.name === "OST Test Team")
             const channel = team ? team.channels.find(c => c.name === "OST test channel") : null
             const channel2 = team ? team.channels.find(c => c.name === "OST test channel 2") : null
             const pick = () => (conversation.messages || []).filter(m => m.mine && !m.deleted && String(m.subject || "").indexOf(subjectArg) === 0).pop() || null
             if (phase === "new") {
                 // A new post with You and moderators (Teams' post composer).
-                if (step === 0) { rail.current = "chat"; backend.selectChat(channel.id, channel.name) }
+                if (step === 0) { rail.current = "chat"; chatBackend.selectChat(channel.id, channel.name) }
                 else if (step === 2) {
                     conversation.posting = true
                     const c = conversation.composeForTest()
@@ -18460,7 +18460,7 @@ QtObject {
                     Qt.quit(); return
                 }
             } else if (phase === "edit" || phase === "restore") {
-                if (step === 0) { rail.current = "chat"; backend.selectChat(channel.id, channel.name) }
+                if (step === 0) { rail.current = "chat"; chatBackend.selectChat(channel.id, channel.name) }
                 else if (step === 2) {
                     target = pick()
                     if (!target && waited++ < 10) return
@@ -18524,7 +18524,7 @@ QtObject {
                     Qt.quit(); return
                 }
             } else if (phase === "history") {
-                if (step === 0) { rail.current = "chat"; backend.selectChat(channel.id, channel.name) }
+                if (step === 0) { rail.current = "chat"; chatBackend.selectChat(channel.id, channel.name) }
                 else if (step === 2) {
                     target = pick()
                     if (!target && waited++ < 10) return
@@ -18593,7 +18593,7 @@ QtObject {
             } else if (phase === "existing") {
                 if (step === 0) {
                     const c = chatList.chats.find(c => c.name === "OST Test 1 (You)") || chatList.chats.find(c => c.name.indexOf("(You)") >= 0)
-                    rail.current = "chat"; backend.selectChat(c.id, c.name)
+                    rail.current = "chat"; chatBackend.selectChat(c.id, c.name)
                 } else if (step === 2) {
                     target = (conversation.messages || []).filter(m => m.mine && !m.deleted && String(m.text || "").indexOf("OST TEST 263 edit tools") >= 0).pop() || null
                     if (!target && waited++ < 10) return
@@ -18649,7 +18649,7 @@ QtObject {
         id: meetPostTest
         readonly property string phase: (Qt.application.arguments.find(a => a.startsWith("--meeting-post-test=")) || "").slice(20)
         readonly property string subjectArg: ((Qt.application.arguments.find(a => a.startsWith("--meeting-post-subject=")) || "").slice(23) || "OST TEST 265 channel meeting").replace(/~/g, " ")
-        running: phase.length > 0 && backend.signedIn && chatList.chats.length > 0 && !!backend.teamsJson
+        running: phase.length > 0 && backend.signedIn && chatList.chats.length > 0 && !!chatBackend.teamsJson
         interval: 2000; repeat: true
         property int step: 0
         property int waited: 0
@@ -18670,7 +18670,7 @@ QtObject {
             const findAll = (it, pred, out) => { for (const c of it.children) { if (pred(c)) out.push(c); findAll(c, pred, out) } return out }
             const named = (it, out) => { for (const c of it.children) { if (c.visible && c.Accessible && c.Accessible.name && c.width > 0 && c.width < 300 && c.height > 15 && c.height < 75) out.push([c.Accessible.name, geo(c)]); named(c, out) } return out }
             const cards = it => findAll(it, c => c.visible && c.meeting !== undefined && c.organizer !== undefined && c.openDetails !== undefined, [])
-            const teams = JSON.parse(backend.teamsJson || "[]")
+            const teams = JSON.parse(chatBackend.teamsJson || "[]")
             const team = teams.find(t => t.name === "OST Test Team")
             const channel = team ? team.channels.find(c => c.name === "OST test channel") : null
             const threadsChannel = team ? team.channels.find(c => c.name === "OST threads test") : null
@@ -18689,7 +18689,7 @@ QtObject {
                 } else if (!done && waited++ < 30) return
                 else { log("done", done); Qt.quit(); return }
             } else if (phase === "show") {
-                if (step === 0) { rail.current = "chat"; backend.selectChat(channel.id, channel.name) }
+                if (step === 0) { rail.current = "chat"; chatBackend.selectChat(channel.id, channel.name) }
                 else if (step === 2) {
                     target = pick()
                     if (!target && waited++ < 15) return
@@ -18742,16 +18742,16 @@ QtObject {
                     Qt.quit(); return
                 }
             } else if (phase === "reply") {
-                if (step === 0) { rail.current = "chat"; backend.selectChat(channel.id, channel.name) }
+                if (step === 0) { rail.current = "chat"; chatBackend.selectChat(channel.id, channel.name) }
                 else if (step === 2) {
                     target = pick()
                     if (!target && waited++ < 15) return
                     waited = 0
                     if (!target) { log("no meeting post"); Qt.quit(); return }
                     log("reply to", target.id, target.meeting_title)
-                    backend.sendThreadReply(channel.id, target.id, "<p>" + subjectArg + " reply</p>", "[]", "", false)
+                    chatBackend.sendThreadReply(channel.id, target.id, "<p>" + subjectArg + " reply</p>", "[]", "", false)
                 } else if (step === 5) {
-                    backend.setThreadFollowing(target.id, true)
+                    chatBackend.setThreadFollowing(target.id, true)
                     log("follow", target.id)
                 } else if (step === 8) {
                     const t = (conversation.messages || []).find(m => m.id === target.id)
@@ -18791,7 +18791,7 @@ QtObject {
                     Qt.quit(); return
                 }
             } else if (phase === "cancel") {
-                if (step === 0) { rail.current = "chat"; backend.selectChat(channel.id, channel.name) }
+                if (step === 0) { rail.current = "chat"; chatBackend.selectChat(channel.id, channel.name) }
                 else if (step === 2) {
                     target = pick()
                     if (!target && waited++ < 15) return
@@ -18812,11 +18812,11 @@ QtObject {
                     if (!done && waited++ < 30) return
                     waited = 0
                     log("cancelled", done)
-                    rail.current = "chat"; backend.selectChat(channel.id, channel.name)
+                    rail.current = "chat"; chatBackend.selectChat(channel.id, channel.name)
                 } else if (step === 8) {
                     const mine = (conversation.messages || []).filter(m => !m.deleted && m.mine && (m.id === target.id || m.root_id === target.id))
                     log("delete", mine.map(m => [m.id, (m.text || "").slice(0, 40)]))
-                    for (const m of mine.reverse()) backend.deleteMessage(m.id)
+                    for (const m of mine.reverse()) chatBackend.deleteMessage(m.id)
                 } else if (step === 11) {
                     log("left", (conversation.messages || []).filter(m => !m.deleted && (m.id === target.id || m.root_id === target.id)).map(m => m.id))
                     Qt.quit(); return
@@ -18824,7 +18824,7 @@ QtObject {
             } else if (phase === "ended") {
                 // TASK-0378: a Meet now's post in the channel ("Meeting in
                 // … ended") has no calendar card, as in Teams.
-                if (step === 0) { rail.current = "chat"; backend.selectChat(channel.id, channel.name) }
+                if (step === 0) { rail.current = "chat"; chatBackend.selectChat(channel.id, channel.name) }
                 else if (step === 2) {
                     const calls = (conversation.messages || []).filter(m => !m.deleted && m.kind === "call")
                     target = calls.length ? calls[calls.length - 1] : null
@@ -18918,7 +18918,7 @@ QtObject {
             const made = holders.every(h => h.status === Loader.Ready || h.status === Loader.Error)
             if (round > 0 && !made) {
                 if (ticks <= 10) {
-                    if (ticks % 2 === 0) { const c = chatList.chats[(round + ticks) % Math.min(chatList.chats.length, 6)]; backend.selectChat(c.id, c.name) }
+                    if (ticks % 2 === 0) { const c = chatList.chats[(round + ticks) % Math.min(chatList.chats.length, 6)]; chatBackend.selectChat(c.id, c.name) }
                     return
                 }
                 const h = holders.find(h => !h.active)
@@ -18966,11 +18966,11 @@ QtObject {
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(dir + "draft-roam-" + mode + "-" + tag + ".png"))
             const log = (tag, x) => console.warn("DRAFTROAM", mode, tag, JSON.stringify(x))
             const c = conversation.composeForTest()
-            const kept = () => JSON.parse(backend.draftJson(chat.id) || "null")
+            const kept = () => JSON.parse(chatBackend.draftJson(chat.id) || "null")
             if (step === 0) {
                 chat = chatList.chats.find(x => x.name === want) || null
                 if (!chat) { log("no chat", want); Qt.quit(); return }
-                backend.selectChat(chat.id, chat.name)
+                chatBackend.selectChat(chat.id, chat.name)
             } else if (mode === "out") {
                 if (step === 2) {
                     c.clearForTest(); c.insertText("OST draft roam test ")
@@ -18982,9 +18982,9 @@ QtObject {
                 else if (step === 4) { c.insertText(" and a change"); conversation.saveDraft(chat.id) }
                 else if (step === 6) {
                     const other = chatList.chats.find(x => x.id !== chat.id)
-                    backend.selectChat(other.id, other.name); chatList.openDrafts()
-                } else if (step === 7) { log("listed", (backend.draftsJson ? JSON.parse(backend.draftsJson) : []).find(x => x.id === chat.id)); cap("drafts") }
-                else if (step === 8) { chatList.draftsOpen = false; backend.selectChat(chat.id, chat.name) }
+                    chatBackend.selectChat(other.id, other.name); chatList.openDrafts()
+                } else if (step === 7) { log("listed", (chatBackend.draftsJson ? JSON.parse(chatBackend.draftsJson) : []).find(x => x.id === chat.id)); cap("drafts") }
+                else if (step === 8) { chatList.draftsOpen = false; chatBackend.selectChat(chat.id, chat.name) }
                 else if (step === 9) { log("back", c.plainText()); cap("back") }
                 else if (step === 10) { c.clear(); conversation.saveDraft(chat.id) }
                 else if (step === 13) { log("cleared", kept()); Qt.quit() }
@@ -18993,9 +18993,9 @@ QtObject {
                     log("box", c.plainText()); log("kept", kept()); cap("box")
                     chatList.openDrafts(); step = 20
                 } else if (step === 21) {
-                    log("listed", (backend.draftsJson ? JSON.parse(backend.draftsJson) : []).find(x => x.id === chat.id)); cap("drafts")
+                    log("listed", (chatBackend.draftsJson ? JSON.parse(chatBackend.draftsJson) : []).find(x => x.id === chat.id)); cap("drafts")
                 } else if (step === 22) {
-                    chatList.draftsOpen = false; backend.selectChat(chat.id, chat.name)
+                    chatList.draftsOpen = false; chatBackend.selectChat(chat.id, chat.name)
                 } else if (step === 23) {
                     if (args.indexOf("--draft-roam-clear") >= 0) { c.clear(); conversation.saveDraft(chat.id) }
                 } else if (step === 25) { log("end", kept()); Qt.quit() }
@@ -19008,8 +19008,8 @@ QtObject {
                 else if (step >= 3 && step < 30) {
                     // Opening the chat again reads the service's drafts.
                     const other = chatList.chats.find(x => x.id !== chat.id)
-                    if (step % 3 === 0) backend.selectChat(other.id, other.name)
-                    else if (step % 3 === 1) backend.selectChat(chat.id, chat.name)
+                    if (step % 3 === 0) chatBackend.selectChat(other.id, other.name)
+                    else if (step % 3 === 1) chatBackend.selectChat(chat.id, chat.name)
                 } else if (step === 31) cap("dialog")
                 else if (step === 32) { c.conflictDialogForTest().close(); c.conflictResolved(args.indexOf("--draft-roam-use") >= 0) }
                 else if (step === 33) { log("resolved", kept()); log("box", c.plainText()); cap("resolved") }
@@ -19091,7 +19091,7 @@ QtObject {
     // window with it; --join-watch-reaction: capture the first reaction
     // from someone else.
     Connections {
-        target: backend
+        target: chatBackend
         enabled: Qt.application.arguments.indexOf("--join-chat-bubble") >= 0 || Qt.application.arguments.indexOf("--join-watch-reaction") >= 0
         function onChatBubble(mri, name, text) {
             if (Qt.application.arguments.indexOf("--join-chat-bubble") < 0) return
@@ -19404,7 +19404,7 @@ QtObject {
             const cap = tag => (window.contentItem.parent || window.contentItem).grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const log = (...a) => console.warn("RESHARE", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             switch (step) {
-            case 0: { const ch = chatList.chats.find(x => x.name === who); backend.selectChat(ch.id, ch.name); break }
+            case 0: { const ch = chatList.chats.find(x => x.name === who); chatBackend.selectChat(ch.id, ch.name); break }
             case 2: v.attachForTest([path]); break
             case 3: { const st = v.fileConflictForTest(); if (!st.path && waited++ < 12) return; waited = 0; log("conflict", st); log("banner", c.conflictBannerForTest()); log("chips", v.fileLabels); cap("banner"); break }
             case 4: c.showOlderCardForTest(true); break
@@ -19493,22 +19493,22 @@ QtObject {
                     const ids = list.split("|").map(idOf)
                     log("items", list.split("|"), ids)
                     if (ids.some(i => !i)) { log("not found"); Qt.quit(); return }
-                    backend.folderAction("create", JSON.stringify({ name: name, item: ids[0] }))
+                    chatBackend.folderAction("create", JSON.stringify({ name: name, item: ids[0] }))
                     queue = ids.slice(1).map(i => ({ item: i, section: name }))
                     for (const n of arg("--sections-fav").split("|").filter(n => n)) queue.push({ item: idOf(n), fav: true })
                 } else {
                     const f = chatList.folders.find(f => f.title === teardown && chatList.isUsers(f))
-                    if (f) backend.folderAction("delete", JSON.stringify({ id: f.id }))
+                    if (f) chatBackend.folderAction("delete", JSON.stringify({ id: f.id }))
                     else log("no section", teardown)
                     for (const n of arg("--sections-unfav").split("|").filter(n => n)) queue.push({ item: idOf(n), unfav: true })
                 }
             } else if (st >= 2 && queue.length) {
                 const q = queue.shift()
-                if (q.unfav) backend.folderAction("remove", JSON.stringify({ item: q.item, from: fav.id }))
+                if (q.unfav) chatBackend.folderAction("remove", JSON.stringify({ item: q.item, from: fav.id }))
                 else {
                     const to = q.fav ? fav : chatList.folders.find(f => f.title === q.section && chatList.isUsers(f))
                     if (!to) { log("section not there yet"); queue.unshift(q); return }
-                    backend.folderAction("move", JSON.stringify({ item: q.item, to: to.id }))
+                    chatBackend.folderAction("move", JSON.stringify({ item: q.item, to: to.id }))
                 }
                 log("moved", nameOf(q.item), q.fav ? "Favorites" : q.unfav ? "out of Favorites" : q.section)
             } else if (st >= 2 && !queue.length) { step = 100 }
@@ -19709,8 +19709,8 @@ QtObject {
         interval: 4000
         onTriggered: {
             const text = (Qt.application.arguments.find(a => a.startsWith("--notif-banner-live-test=")) || "").slice(25) || "OST quick reply"
-            backend.bannerReact(chat, message, "heart")
-            backend.bannerReply(chat, text)
+            chatBackend.bannerReact(chat, message, "heart")
+            chatBackend.bannerReply(chat, text)
             banners.dismiss(banner)
             console.warn("BANNER-LIVE answered", chat, message)
         }
@@ -19901,14 +19901,14 @@ QtObject {
             const cap = tag => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             if (!harness.consultFirst) { cap("before"); callBackend.transferCall(harness.transferTarget); return }
             if (step === 0) { needCallWindow().consultForTest(harness.transferTarget, "OST Test 1"); step = 1; restart() }
-            else if (step === 1) { console.warn("XFER consulting", !!needCallWindow().consulting, "held", callBackend.callHeld, "chat", backend.currentChatName); cap("consult"); step = 2; restart() }
+            else if (step === 1) { console.warn("XFER consulting", !!needCallWindow().consulting, "held", callBackend.callHeld, "chat", chatBackend.currentChatName); cap("consult"); step = 2; restart() }
             else if (step === 2) { needCallWindow().transferFromConsultForTest() }
         }
     },
     Connections {
-        target: backend
+        target: chatBackend
         enabled: Qt.application.arguments.some(a => a.startsWith("--channel-share-test="))
-        function onChannelActionResultChanged() { console.warn("CHSHARE result", backend.channelActionResult.slice(0, 6000)) }
+        function onChannelActionResultChanged() { console.warn("CHSHARE result", chatBackend.channelActionResult.slice(0, 6000)) }
     },
     // --onedrive-fold-test (TASK-0414): OneDrive's window (Open in new
     // window) narrowed width by width in Home, Shared and My files (FOLD
@@ -20247,19 +20247,19 @@ QtObject {
         function onCallNotesReply(id, json) { if (id === "notescleanup") console.warn("MEETINGNOTES cleanup", json) }
     },
     Connections {
-        target: backend
+        target: chatBackend
         enabled: harness.typingTest
         function onTypingTextChanged() {
-            if (!backend.typingText) return
-            console.warn("TYPING-SHOWN", backend.typingText)
+            if (!chatBackend.typingText) return
+            console.warn("TYPING-SHOWN", chatBackend.typingText)
             window.contentItem.grabToImage(r => { r.saveToFile(window.shotPath); Qt.quit() })
         }
     },
     Connections {
-        target: backend
+        target: chatBackend
         enabled: harness.sendTestText.length > 0
         function onMessagesJsonChanged() {
-            const all = JSON.parse(backend.messagesJson || "[]")
+            const all = JSON.parse(chatBackend.messagesJson || "[]")
             const m = harness.sendTestCmid ? all.find(x => x.client_message_id === harness.sendTestCmid)
                 : all.find(x => x.mine && x.text === harness.sendTestText && x.send_state === "sending")
             if (!m) return
@@ -20277,7 +20277,7 @@ QtObject {
     },
     Timer {
         id: deleteFailedLater; interval: 4000
-        onTriggered: { console.warn("SEND-TEST deleting", harness.sendTestCmid); backend.deleteFailedMessage(harness.sendTestCmid) }
+        onTriggered: { console.warn("SEND-TEST deleting", harness.sendTestCmid); chatBackend.deleteFailedMessage(harness.sendTestCmid) }
     },
     // A settled capture of the failed message, once its icons have loaded.
     Timer {
@@ -20337,11 +20337,11 @@ QtObject {
         }
     },
     Connections {
-        target: backend
+        target: chatBackend
         enabled: harness.typingWatch.length > 0
         function onTypingTextChanged() {
             const n = harness.typingShots++
-            console.warn("TYPING-WATCH", n, new Date().toISOString(), JSON.stringify(backend.typingText))
+            console.warn("TYPING-WATCH", n, new Date().toISOString(), JSON.stringify(chatBackend.typingText))
             window.contentItem.grabToImage(r => r.saveToFile(harness.typingWatch + "/typing-" + n + ".png"))
         }
     }

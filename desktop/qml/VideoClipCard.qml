@@ -84,8 +84,8 @@ Item {
         if (state_ === "ended") { player.position = 0; player.play(); state_ = "playback"; return }
         if (localPath) { player.source = localPath; state_ = "playback"; player.play(); surface.forceActiveFocus(); return }
         state_ = "loading"
-        if (oneDrive) { backend.personalVideoLoad(videoClip.id || "", videoClip.url || "", videoClip.name || ""); return }
-        backend.videoClipLoad(videoClip.id || "", videoClip.url || "", fromQuality === undefined ? quality : fromQuality)
+        if (oneDrive) { chatBackend.personalVideoLoad(videoClip.id || "", videoClip.url || "", videoClip.name || ""); return }
+        chatBackend.videoClipLoad(videoClip.id || "", videoClip.url || "", fromQuality === undefined ? quality : fromQuality)
     }
     function setQuality(q) {
         if (q === quality) return
@@ -107,7 +107,7 @@ Item {
     }
 
     Connections {
-        target: backend
+        target: chatBackend
         function onVideoClipReady(id, json) {
             if (id !== root.videoClip.id || root.state_ !== "loading") return
             const r = JSON.parse(json)
@@ -306,7 +306,7 @@ Item {
         // (Placed in the card's own coordinates, under the button, its end
         // at the button's.)
         function popup(item, px, py) { const p = item.mapToItem(root, px, py); x = p.x; y = p.y; open() }
-        onPicked: backend.videoClipDownload(root.videoClip.url || "")
+        onPicked: chatBackend.videoClipDownload(root.videoClip.url || "")
     }
 
     // ---- End screen ----
