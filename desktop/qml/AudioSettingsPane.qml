@@ -54,15 +54,15 @@ Rectangle {
     readonly property bool spatialUsable: spatialCapable && !oneToOne
 
     function reload() {
-        devices = JSON.parse(backend.audioDevices())
+        devices = JSON.parse(callBackend.audioDevices())
         mic = settingsBackend.setting("micDevice") || ""
         speaker = settingsBackend.setting("speakerDevice") || ""
-        volume = backend.speakerVolume()
+        volume = callBackend.speakerVolume()
         noiseSuppression = settingsBackend.setting("noiseSuppression") !== "off"
         musicMode = settingsBackend.setting("musicMode") === "on"
         musicInFlyout = settingsBackend.setting("musicModeInFlyout") === "on"
         musicEcho = settingsBackend.setting("musicModeEcho") !== "off"
-        spatialCapable = backend.spatialAudioCapable()
+        spatialCapable = callBackend.spatialAudioCapable()
         spatialOn = settingsBackend.setting("spatialAudio") === "true"
     }
     // Teams' setSpatialAudio: the device setting Settings ▸ Devices and the
@@ -81,7 +81,7 @@ Rectangle {
     }
     onVisibleChanged: if (visible) { reload(); flick.contentY = 0 }
     function scrollToEndForTest() { flick.contentY = Math.max(0, flick.contentHeight - flick.height) }
-    Timer { running: root.visible; interval: 100; repeat: true; onTriggered: root.level = root.muted ? 0 : backend.micLevel() }
+    Timer { running: root.visible; interval: 100; repeat: true; onTriggered: root.level = root.muted ? 0 : callBackend.micLevel() }
 
     // Teams: turning music mode on turns noise suppression off, and
     // turning it off brings back what noise suppression was.
@@ -89,12 +89,12 @@ Rectangle {
         if (on === musicMode) return
         if (on) { settingsBackend.setSetting("noiseSuppressionBeforeMusic", noiseSuppression ? "on" : "off"); setNoise(false) }
         musicMode = on
-        backend.setMusicMode(on, musicEcho)
+        callBackend.setMusicMode(on, musicEcho)
         if (!on) setNoise(settingsBackend.setting("noiseSuppressionBeforeMusic") !== "off")
     }
     function setNoise(on) {
         noiseSuppression = on
-        backend.setNoiseSuppression(on)
+        callBackend.setNoiseSuppression(on)
     }
 
     Item {
@@ -169,7 +169,7 @@ Rectangle {
                         color: spkHover.hovered ? theme.menuHover : "transparent"
                         FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "flyout-speaker-20"; size: 20; color: theme.onFill(hcFill2, theme.textStrong) }
                         HoverHandler { id: spkHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: { root.volume = root.volume > 0 ? 0 : 100; backend.setSpeakerVolume(root.volume) } }
+                        TapHandler { onTapped: { root.volume = root.volume > 0 ? 0 : 100; callBackend.setSpeakerVolume(root.volume) } }
                         Accessible.role: Accessible.Button
                         Accessible.name: root.volume > 0 ? qsTr("Mute speaker") : qsTr("Unmute speaker")
                     }
@@ -190,7 +190,7 @@ Rectangle {
                             cursorShape: Qt.PointingHandCursor
                             function setFrom(mx) {
                                 root.volume = Math.round(Math.max(0, Math.min(1, (mx - slider.trackX) / slider.trackW)) * 100)
-                                backend.setSpeakerVolume(root.volume)
+                                callBackend.setSpeakerVolume(root.volume)
                             }
                             onPressed: m => setFrom(m.x)
                             onPositionChanged: m => { if (pressed) setFrom(m.x) }
@@ -298,7 +298,7 @@ Rectangle {
                     label: qsTr("Enable echo cancellation")
                     checked: root.musicEcho
                     enabled: root.musicMode
-                    onToggled: { root.musicEcho = !root.musicEcho; backend.setMusicMode(root.musicMode, root.musicEcho) }
+                    onToggled: { root.musicEcho = !root.musicEcho; callBackend.setMusicMode(root.musicMode, root.musicEcho) }
                 }
             }
         }

@@ -26,7 +26,7 @@ Popup {
     property string path: ""
     property string cameraName: ""
     property var controls: []
-    function reload() { controls = JSON.parse(backend.cameraControlsJson(path) || "[]") }
+    function reload() { controls = JSON.parse(callBackend.cameraControlsJson(path) || "[]") }
     function show(p, name) { path = p; cameraName = name; reload(); open() }
     function controlsForTest() { return controls }
 
@@ -101,7 +101,7 @@ Popup {
                 HoverHandler { id: autoHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler {
                     onTapped: {
-                        backend.setCameraControl(dlg.path, row.modelData.autoId, row.modelData.auto ? 0 : 1)
+                        callBackend.setCameraControl(dlg.path, row.modelData.autoId, row.modelData.auto ? 0 : 1)
                         dlg.reload()
                     }
                 }
@@ -119,7 +119,7 @@ Popup {
                 value: row.modelData.value
                 enabled: row.manual && !row.modelData.inactive
                 leftPadding: 10; rightPadding: 10
-                onMoved: backend.setCameraControl(dlg.path, row.modelData.id, Math.round(value))
+                onMoved: callBackend.setCameraControl(dlg.path, row.modelData.id, Math.round(value))
                 onPressedChanged: if (!pressed) dlg.reload()
                 background: Item {
                     x: slider.leftPadding; y: (slider.height - 4) / 2
@@ -142,7 +142,7 @@ Popup {
                 y: 28
                 on: row.modelData.value !== 0
                 accessibleName: row.modelData.name
-                onToggled: v => { backend.setCameraControl(dlg.path, row.modelData.id, v ? 1 : 0); dlg.reload() }
+                onToggled: v => { callBackend.setCameraControl(dlg.path, row.modelData.id, v ? 1 : 0); dlg.reload() }
             }
             OutlineDropdown {
                 visible: row.modelData.kind === "menu"
@@ -150,13 +150,13 @@ Popup {
                 options: (row.modelData.items || []).map(i => ({ label: i[1] }))
                 current: Math.max(0, (row.modelData.items || []).findIndex(i => i[0] === row.modelData.value))
                 accessibleName: row.modelData.name
-                onPicked: i => { backend.setCameraControl(dlg.path, row.modelData.id, row.modelData.items[i][0]); dlg.reload() }
+                onPicked: i => { callBackend.setCameraControl(dlg.path, row.modelData.id, row.modelData.items[i][0]); dlg.reload() }
             }
         }
     }
     Row {
         x: dlg.width - 24 - width; y: dlg.height - 24 - 31.3; spacing: 8
-        SettingsParts.Button { label: qsTr("Restore defaults"); onClicked: { backend.resetCameraControls(dlg.path); dlg.reload() } }
+        SettingsParts.Button { label: qsTr("Restore defaults"); onClicked: { callBackend.resetCameraControls(dlg.path); dlg.reload() } }
         SettingsParts.Button { label: qsTr("Close"); primary: true; onClicked: dlg.close() }
     }
 }

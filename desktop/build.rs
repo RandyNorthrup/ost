@@ -545,6 +545,7 @@ fn main() {
         .file("src/backend_files.rs")
         .file("src/backend_app_host.rs")
         .file("src/backend_chat.rs")
+        .file("src/backend_calling.rs")
         .file("src/video_item.rs")
         .file("src/key_typer.rs")
         .file("src/window_tool.rs")

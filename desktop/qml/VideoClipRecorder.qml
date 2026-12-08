@@ -332,7 +332,7 @@ Popup {
     /// device's chosen one, and never another (ClipFrames).
     property var micList: []
     function loadMics() {
-        micList = JSON.parse(backend.audioDevices()).inputDevices || []
+        micList = JSON.parse(callBackend.audioDevices()).inputDevices || []
     }
     // ---- Effects (Stream's Backdrop and Effects menu; TASK-0137) ----
     ClipEffectsState { id: fx }
@@ -364,7 +364,7 @@ Popup {
     /// The cameras (Settings > Devices' list): [{path, name}].
     property var cameraList: []
     function loadCameras() {
-        cameraList = JSON.parse(backend.videoDevices()).devices || []
+        cameraList = JSON.parse(callBackend.videoDevices()).devices || []
     }
     onOpenedChanged: if (opened) { loadCameras(); loadMics() }
     /// The camera the menu checks: the one picked here, else the one open
@@ -1409,12 +1409,12 @@ Popup {
     function pickSong(cat, song) {
         const url = musicBase + "audio/" + song[2] + ".aac"
         music = { id: song[2], name: song[0], artist: song[1], url: url, cover: musicBase + cat.cover, path: "", level: music ? music.level : 15 }
-        backend.fetchMusic(url)
+        callBackend.fetchMusic(url)
         songPreview.stop()
         musicPanel.visible = false
     }
     Connections {
-        target: backend
+        target: callBackend
         function onMusicReady(url, path) {
             if (!rec.music || rec.music.url !== url) return
             if (!path) { rec.music = null; return }

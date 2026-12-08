@@ -196,7 +196,7 @@ Window {
     }
     /// The avatar is previewed in the camera panel.
     readonly property bool avatarPreview: visible && !cameraOn && avatarsOffered && videoEffects.avatarCamera && !!videoEffects.avatarId
-    onAvatarPreviewChanged: if (!cameraOn) backend.setCameraPreview(avatarPreview)
+    onAvatarPreviewChanged: if (!cameraOn) callBackend.setCameraPreview(avatarPreview)
     onEffectsPaneOpenChanged: if (effectsPaneOpen) lobbyPaneOpen = false
     onLobbyPaneOpenChanged: if (lobbyPaneOpen) effectsPaneOpen = false
     readonly property real sidePaneW: lobbyPaneW > 0 ? lobbyPaneW : effectsPaneOpen ? 360 : 0
@@ -313,7 +313,7 @@ Window {
     // Teams names the devices in use (the system's default by its own
     // name), as their pickers do.
     property int devicesRev: 0
-    readonly property var audioDevices: { devicesRev; try { return JSON.parse(backend.audioDevices()) } catch (e) { return {} } }
+    readonly property var audioDevices: { devicesRev; try { return JSON.parse(callBackend.audioDevices()) } catch (e) { return {} } }
     // (A saved device that isn't connected: the one in use, the default.)
     readonly property string mic: { devicesRev; const v = settingsBackend.setting("micDevice"); return v && v !== "default" && (audioDevices.inputs || []).indexOf(v) >= 0 ? v : audioDevices.defaultInput || qsTr("Default microphone") }
     readonly property string speaker: { devicesRev; const v = settingsBackend.setting("speakerDevice"); return v && v !== "default" && (audioDevices.outputs || []).indexOf(v) >= 0 ? v : audioDevices.defaultOutput || qsTr("Default speaker") }
@@ -342,10 +342,10 @@ Window {
     onCameraOnChanged: {
         // Your camera on: your camera again, not the avatar ("To enable
         // avatars, turn off camera").
-        if (cameraOn && videoEffects.avatarCamera) { backend.setCameraPreview(false); videoEffects.setAvatarCamera(false) }
+        if (cameraOn && videoEffects.avatarCamera) { callBackend.setCameraPreview(false); videoEffects.setAvatarCamera(false) }
         pickerTab = cameraOn || !avatarsOffered ? "effects" : "avatars"
-        if (cameraOn && !backend.setCameraPreview(true)) cameraOn = false
-        else if (!cameraOn) backend.setCameraPreview(avatarPreview)
+        if (cameraOn && !callBackend.setCameraPreview(true)) cameraOn = false
+        else if (!cameraOn) callBackend.setCameraPreview(avatarPreview)
     }
     // The camera is free again for the call (or for nobody) once we go
     // (closed by the time setCameraPreview returns). Shown again for the
@@ -353,8 +353,8 @@ Window {
     onVisibleChanged: {
         // The device rows name what's in use now.
         if (visible) devicesRev++
-        if (!visible && (cameraOn || avatarPreview)) backend.setCameraPreview(false)
-        else if (visible && cameraOn && !backend.setCameraPreview(true)) cameraOn = false
+        if (!visible && (cameraOn || avatarPreview)) callBackend.setCameraPreview(false)
+        else if (visible && cameraOn && !callBackend.setCameraPreview(true)) cameraOn = false
         // Bluetooth room discovery stops with the pre-join screen.
         if (!visible) backend.nearbyRooms(false)
     }
@@ -1516,7 +1516,7 @@ Window {
     function openDeviceFlyout(trigger, mode) {
         deviceFlyout.mode = mode
         // Its meter needs the microphone open (no call yet).
-        backend.audioTestMeter(mode === "mic")
+        callBackend.audioTestMeter(mode === "mic")
         deviceFlyout.parent = trigger
         deviceFlyout.x = 0; deviceFlyout.y = trigger.height + 4
         deviceFlyout.open()
@@ -1526,7 +1526,7 @@ Window {
         muted: !win.micOn
         onToggleMute: win.micOn = !win.micOn
         onMoreAudioSettings: win.moreAudioSettings()
-        onClosed: { win.devicesRev++; backend.audioTestMeter(false) }
+        onClosed: { win.devicesRev++; callBackend.audioTestMeter(false) }
     }
     // The camera ⌄: "Camera" and your cameras (Teams' video flyout in its
     // pre-join mode).
@@ -1538,7 +1538,7 @@ Window {
         background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
         property var cameras: []
         property string current: ""
-        onOpened: { try { const d = JSON.parse(backend.videoDevices()); cameras = d.devices || []; current = d.current || "" } catch (e) { cameras = [] } }
+        onOpened: { try { const d = JSON.parse(callBackend.videoDevices()); cameras = d.devices || []; current = d.current || "" } catch (e) { cameras = [] } }
         Column {
             id: camCol
             x: 16.7; y: 13.7; width: 326
@@ -1576,12 +1576,12 @@ Window {
                         onTapped: {
                             if (camRow.chosen) return
                             cameraFlyout.current = camRow.modelData.path
-                            backend.setCameraDevice(camRow.modelData.path)
+                            callBackend.setCameraDevice(camRow.modelData.path)
                             // The preview follows the new camera (off if it
                             // can't open).
                             if (win.cameraOn) {
-                                backend.setCameraPreview(false)
-                                if (!backend.setCameraPreview(true)) win.cameraOn = false
+                                callBackend.setCameraPreview(false)
+                                if (!callBackend.setCameraPreview(true)) win.cameraOn = false
                             }
                         }
                     }

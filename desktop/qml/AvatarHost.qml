@@ -55,7 +55,7 @@ Item {
     /// (video.mediaStream.audioInferenceDiscardStatusChange), and OST's
     /// lip sync rests.
     property bool muted: false
-    onMutedChanged: { backend.setAvatarMuted(muted); send("video.mediaStream.audioInferenceDiscardStatusChange", [{ discardAudioInferenceResult: muted }]) }
+    onMutedChanged: { callBackend.setAvatarMuted(muted); send("video.mediaStream.audioInferenceDiscardStatusChange", [{ discardAudioInferenceResult: muted }]) }
     /// Your own meeting reaction (like, heart, laugh, surprised,
     /// applause): the app plays it as an emote.
     function reaction(type) { send("meeting.meetingReactionReceived", [{ meetingReactionType: type }]) }
@@ -79,7 +79,7 @@ Item {
             // Teams desktop's video extensibility: WebView2's texture
             // streams; meetings for the reactions the app plays as emotes.
             runtimeSupports: ({ video: { mediaStream: {}, sharedFrame: {} }, meeting: {} })
-            videoApp: ({ socket: backend.avatarSocket(), appOrigin: "https://mesh.public.onecdn.static.microsoft" })
+            videoApp: ({ socket: callBackend.avatarSocket(), appOrigin: "https://mesh.public.onecdn.static.microsoft" })
             frameScript: (Qt.application.arguments.indexOf("--avatar-test") >= 0 ? "window.__ostDebug = 1;\n" : "") + appHostBackend.videoAppFrameScript()
             onHostEvent: (name, json) => {
                 let a = null

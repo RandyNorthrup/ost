@@ -1810,7 +1810,7 @@ QtObject {
                 settingsBackend.setSetting("theme", before)
                 settingsBackend.loadReadReceipts()
             } else if (step === 2) {
-                const d = JSON.parse(backend.audioDevices())
+                const d = JSON.parse(callBackend.audioDevices())
                 console.warn("SETTINGS restored", settingsBackend.themeMode, "receipts", settingsBackend.readReceipts, "mics", d.inputs.length, "speakers", d.outputs.length)
                 Qt.quit()
             }
@@ -3452,13 +3452,13 @@ QtObject {
                 // back (captured), then off.
                 const shot = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-video-" + n + ".png")))
                 if (step === 8) needCallWindow().videoOptionsForTest()
-                else if (step === 10) { shot("flyout"); console.warn("JOIN video devices", backend.videoDevices()) }
+                else if (step === 10) { shot("flyout"); console.warn("JOIN video devices", callBackend.videoDevices()) }
                 else if (step === 11) needCallWindow().closeMenusForTest()
                 else if (step === 12) backend.toggleCamera()
                 else if (step === 15) { shot("on-a"); console.warn("JOIN video camera on", backend.callCameraOn) }
-                else if (step === 16) backend.setCameraDevice("/dev/video21")
+                else if (step === 16) callBackend.setCameraDevice("/dev/video21")
                 else if (step === 19) shot("on-b")
-                else if (step === 20) backend.setCameraDevice("/dev/video20")
+                else if (step === 20) callBackend.setCameraDevice("/dev/video20")
                 else if (step === 22) { shot("on-a2"); backend.toggleCamera() }
                 else if (step === 23) needCallWindow().audioOptionsForTest()
                 else if (step === 24) shot("audio-flyout")
@@ -3698,7 +3698,7 @@ QtObject {
                     9: () => needCallWindow().moreSubmenuForTest("SettingsMenuControl"), 10: () => grab("menu"),
                     11: () => { needCallWindow().closeMenusForTest(); needCallWindow().recordControl("CallHealth") },
                     13: () => { log("root"); grab("root") },
-                    14: () => { backend.setCameraDevice("/dev/video20"); backend.toggleCamera() },
+                    14: () => { callBackend.setCameraDevice("/dev/video20"); backend.toggleCamera() },
                     26: () => { log("camera"); grab("root-camera") },
                     27: () => pane.pageForTest("Network"), 28: () => { log("net"); grab("network") },
                     29: () => pane.pageForTest("Audio"), 30: () => grab("audio"),
@@ -7465,7 +7465,7 @@ QtObject {
             else if (st - 3 <= states.length * 2) {
                 const k = st - 3
                 const i = Math.floor((k - 1) / 2)
-                if (k % 2 === 1) backend.recognitionJson = JSON.stringify(states[i])
+                if (k % 2 === 1) callBackend.recognitionJson = JSON.stringify(states[i])
                 else {
                     console.warn("CARDS recognition-" + i, JSON.stringify(needSettings().cardsForTest()))
                     console.warn("CARDROWS voice-" + i, JSON.stringify(needSettings().cardRowsForTest("Voice Recognition")))
@@ -7512,7 +7512,7 @@ QtObject {
             const face = needSettings().faceDialogForTest(), voice = needSettings().voiceDialogForTest()
             const st = step++
             if (st === 0) { rail.current = "settings"; needSettings().pageForTest("recognition") }
-            else if (st === 2) { console.warn("CARDS recognition", JSON.stringify(needSettings().cardsForTest()), backend.recognitionJson); shot("page") }
+            else if (st === 2) { console.warn("CARDS recognition", JSON.stringify(needSettings().cardsForTest()), callBackend.recognitionJson); shot("page") }
             else if (st === 3) { face.testPhoto = files[0]; needSettings().startRecognition("face") }
             else if (st === 4) shot("face")
             else if (st === 5) { face.started = true; face.countdownForTest() }
@@ -7524,8 +7524,8 @@ QtObject {
             else if (wait && st === wait + 3) voice.start()
             else if (wait && st === wait + 4) voice.end()
             else if (wait && st > wait + 4 && st < wait + 30 && !voice.finished) { if (st % 3 === 0) console.warn("RECOG voice", voice.phase, voice.errorCode) }
-            else if (wait && voice.finished && st < wait + 40) { shot("voice-done"); voice.close(); backend.loadRecognition(); step = 200 }
-            else if (st === 202) { console.warn("CARDS recognition-after", JSON.stringify(needSettings().cardsForTest()), backend.recognitionJson); shot("page-after") }
+            else if (wait && voice.finished && st < wait + 40) { shot("voice-done"); voice.close(); callBackend.loadRecognition(); step = 200 }
+            else if (st === 202) { console.warn("CARDS recognition-after", JSON.stringify(needSettings().cardsForTest()), callBackend.recognitionJson); shot("page-after") }
             else if (st >= 204 || st === 60) Qt.quit()
         }
     },
@@ -8998,8 +8998,8 @@ QtObject {
         function shot(n) { if (!device) window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + n + ".png"))) }
         function path() { return device || needSettings().cameraForTest().camera }
         function log(what) {
-            const list = JSON.parse(backend.cameraControlsJson(path()) || "[]")
-            console.warn("CAMCTL", what, "auto", JSON.stringify(backend.cameraAutoControls(path())), "setting", JSON.stringify(settingsBackend.setting("autoCameraControls")),
+            const list = JSON.parse(callBackend.cameraControlsJson(path()) || "[]")
+            console.warn("CAMCTL", what, "auto", JSON.stringify(callBackend.cameraAutoControls(path())), "setting", JSON.stringify(settingsBackend.setting("autoCameraControls")),
                 "controls", JSON.stringify(list.map(c => c.name + "=" + c.value + (c.autoId ? (c.auto ? "(auto)" : "(manual)") : "") + (c.inactive ? "[inactive]" : ""))))
             return list
         }
@@ -9007,21 +9007,21 @@ QtObject {
             if (step === 0) { if (!device) { rail.current = "settings"; needSettings().pageForTest("devices") } }
             else if (step === 2) { if (!device) needSettings().scrollToCardForTest("video"); log("start") }
             else if (step === 3) { if (!device) console.warn("CAMCTL row", JSON.stringify(needSettings().cameraForTest())); shot("cam-start") }
-            else if (step === 4) { if (device) backend.setCameraAutoControls(device, false); else needSettings().toggleAutoCameraForTest(false) }
+            else if (step === 4) { if (device) callBackend.setCameraAutoControls(device, false); else needSettings().toggleAutoCameraForTest(false) }
             else if (step === 5) { before = log("switch off"); if (!device) console.warn("CAMCTL row", JSON.stringify(needSettings().cameraForTest())); shot("cam-off") }
             else if (step === 6) { if (!device) needSettings().openCameraSettingsForTest() }
             else if (step === 7) shot("cam-settings")
             else if (step === 8) {
                 const b = (before || []).find(c => c.kind === "int" && !c.inactive && !c.auto)
-                if (b) { console.warn("CAMCTL set", b.name, "to", b.min + Math.round((b.max - b.min) * 0.75), "ok", backend.setCameraControl(path(), b.id, b.min + Math.round((b.max - b.min) * 0.75))) }
+                if (b) { console.warn("CAMCTL set", b.name, "to", b.min + Math.round((b.max - b.min) * 0.75), "ok", callBackend.setCameraControl(path(), b.id, b.min + Math.round((b.max - b.min) * 0.75))) }
             }
             else if (step === 9) { log("changed"); shot("cam-settings-changed") }
             else if (step === 10) {
                 const b = (before || []).find(c => c.kind === "int" && !c.inactive && !c.auto)
-                if (b) console.warn("CAMCTL restore", b.name, b.value, backend.setCameraControl(path(), b.id, b.value))
+                if (b) console.warn("CAMCTL restore", b.name, b.value, callBackend.setCameraControl(path(), b.id, b.value))
                 if (!device) needSettings().cameraSettingsForTest().close()
             }
-            else if (step === 11) { if (device) backend.setCameraAutoControls(device, true); else needSettings().toggleAutoCameraForTest(true) }
+            else if (step === 11) { if (device) callBackend.setCameraAutoControls(device, true); else needSettings().toggleAutoCameraForTest(true) }
             else if (step === 12) { log("switch on"); if (!device) console.warn("CAMCTL row", JSON.stringify(needSettings().cameraForTest())); shot("cam-on") }
             else if (step >= 13) { Qt.quit(); return }
             step++
@@ -9731,7 +9731,7 @@ QtObject {
         interval: 250; repeat: true
         property double until: 0
         onTriggered: {
-            if (Date.now() > until || !backend.avatarCamera()) { stop(); return }
+            if (Date.now() > until || !callBackend.avatarCamera()) { stop(); return }
             backend.saveVideoFrame("self", window.shotPath.replace(".png", "-self-" + Date.now() + ".png"))
         }
     },
@@ -9768,10 +9768,10 @@ QtObject {
         onTriggered: {
             // (Never a picture of your camera: only while the avatar is the
             // camera.)
-            const capPre = tag => { if (!backend.avatarCamera() || needPreJoin().cameraOn) { console.warn("AVATAR skipped capture", tag); return }
+            const capPre = tag => { if (!callBackend.avatarCamera() || needPreJoin().cameraOn) { console.warn("AVATAR skipped capture", tag); return }
                 needPreJoin().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png"))) }
             const capMain = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
-            const capCall = tag => { if (!backend.avatarCamera()) { console.warn("AVATAR skipped capture", tag); return }
+            const capCall = tag => { if (!callBackend.avatarCamera()) { console.warn("AVATAR skipped capture", tag); return }
                 needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png"))) }
             const log = (...a) => console.warn("AVATAR", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             switch (step) {
@@ -9801,9 +9801,9 @@ QtObject {
                 videoEffects.selectAvatar(avatarHost.avatars[0].id)
                 break
             case 3:
-                if (!backend.avatarDrawing() && ++waited < 90) return
+                if (!callBackend.avatarDrawing() && ++waited < 90) return
                 waited = 0
-                log("drawing", backend.avatarDrawing(), "registered", avatarHost.registered, "applied", avatarHost.applied, "preview", needPreJoin().avatarPreview)
+                log("drawing", callBackend.avatarDrawing(), "registered", avatarHost.registered, "applied", avatarHost.applied, "preview", needPreJoin().avatarPreview)
                 break
             case 5: capPre("prejoin"); break
             case 6: needPreJoin().effectsPaneKind = "avatars"; needPreJoin().effectsPaneOpen = true; break
@@ -9844,7 +9844,7 @@ QtObject {
             // (While the Likes run.)
             case 34:
                 if (likeLoop.running) return
-                log("drawing in call", backend.avatarDrawing()); capCall("call"); break
+                log("drawing in call", callBackend.avatarDrawing()); capCall("call"); break
             case 35: needCallWindow().videoOptionsForTest(); break
             case 36: capCall("flyout"); break
             case 37: needCallWindow().videoFlyoutForTest().close(); needCallWindow().videoEffectsPaneForTest().tab = "avatars"; needCallWindow().side = "video"; break
@@ -9944,7 +9944,7 @@ QtObject {
             const cap = tag => needPreJoin().contentItem.grabToImage(r => r.saveToFile("/tmp/t357-denoise-" + tag + ".png"))
             const log = (...a) => console.warn("DENOISE", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             switch (step++) {
-            case 0: before = { d: videoEffects.denoising, cam: settingsBackend.setting("cameraDevice") }; log("before", before); backend.setCameraDevice(cam); needPreJoin().openMeetNow("", "OST denoise test"); break
+            case 0: before = { d: videoEffects.denoising, cam: settingsBackend.setting("cameraDevice") }; log("before", before); callBackend.setCameraDevice(cam); needPreJoin().openMeetNow("", "OST denoise test"); break
             case 1: needPreJoin().cameraOn = true; videoEffects.setDenoising(true); break
             case 6: cap("on1"); samples = grid(); break
             case 7: cap("on2"); log("on", settingsBackend.setting("videoDenoising"), stats(samples, grid())); break
@@ -9952,7 +9952,7 @@ QtObject {
             case 12: cap("off1"); samples = grid(); break
             case 13: cap("off2"); log("off", settingsBackend.setting("videoDenoising"), stats(samples, grid())); break
             case 14: needPreJoin().cameraOn = false; needPreJoin().cancel(); break
-            case 15: settingsBackend.setSetting("videoDenoising", before.d ? "true" : "false"); backend.setCameraDevice(before.cam || ""); log("restored", settingsBackend.setting("videoDenoising"), settingsBackend.setting("cameraDevice")); break
+            case 15: settingsBackend.setSetting("videoDenoising", before.d ? "true" : "false"); callBackend.setCameraDevice(before.cam || ""); log("restored", settingsBackend.setting("videoDenoising"), settingsBackend.setting("cameraDevice")); break
             case 16: Qt.quit(); break
             }
         }
@@ -12735,12 +12735,12 @@ QtObject {
             else if (step === 6) needPreJoin().deviceFlyoutForTest("camera")
             else if (step === 7) shot(needPreJoin(), "camera-flyout")
             else if (step === 8) { needPreJoin().deviceFlyoutForTest(""); t.start() }
-            else if (step === 10) { log("speaker step", t.page, backend.audioTestJson, t.speakerLeft, t.actionButton ? t.actionButton.text : "-", t.proceedButton.text); shot(needPreJoin(), "speaker") }
+            else if (step === 10) { log("speaker step", t.page, callBackend.audioTestJson, t.speakerLeft, t.actionButton ? t.actionButton.text : "-", t.proceedButton.text); shot(needPreJoin(), "speaker") }
             else if (step === 11) t.proceedButton.run()
-            else if (step === 14) { log("mic step", t.page, backend.audioTestJson, t.micLeft, t.actionButton ? t.actionButton.text : "-", t.proceedButton.text); shot(needPreJoin(), "mic") }
+            else if (step === 14) { log("mic step", t.page, callBackend.audioTestJson, t.micLeft, t.actionButton ? t.actionButton.text : "-", t.proceedButton.text); shot(needPreJoin(), "mic") }
             else if (step === 16) t.proceedButton.run()
-            else if (step === 17) { log("summary", t.page, t.allGood, backend.audioTestJson); shot(needPreJoin(), "summary") }
-            else if (step === 18) { t.proceedButton.run(); log("closed", t.visible, backend.audioTestJson) }
+            else if (step === 17) { log("summary", t.page, t.allGood, callBackend.audioTestJson); shot(needPreJoin(), "summary") }
+            else if (step === 18) { t.proceedButton.run(); log("closed", t.visible, callBackend.audioTestJson) }
             else if (step === 19) { needPreJoin().cancel(); Qt.quit() }
             step++
         }
@@ -14758,7 +14758,7 @@ QtObject {
                 else if (k === 1) {
                     shot("st-" + pages[i])
                     // Devices: then its camera list, open, and logged.
-                    if (pages[i] === "devices") { console.warn("ST cameras", backend.videoDevices()); needSettings().openCameraListForTest() }
+                    if (pages[i] === "devices") { console.warn("ST cameras", callBackend.videoDevices()); needSettings().openCameraListForTest() }
                 } else if (pages[i] === "devices") shot("st-devices-cameras")
                 else { needSettings().scrollForTest(); shot("st-" + pages[i] + "-2") }
             } else if (step === 1 + pages.length * 3) { console.warn("ST settings", settingsBackend.settingsJson.slice(0, 1500)); needSettings().pageForTest("general", "oof") }

@@ -39,7 +39,7 @@ Popup {
 
     readonly property var mics: {
         let d = { inputs: [] }
-        try { d = JSON.parse(backend.audioDevices()) } catch (e) {}
+        try { d = JSON.parse(callBackend.audioDevices()) } catch (e) {}
         return (d.inputs || []).filter(m => m !== "default" && m !== "communications")
     }
     property int micIndex: 0
@@ -52,25 +52,25 @@ Popup {
         open()
     }
     onClosed: {
-        if (phase === "listening") backend.voiceCaptureCancel()
+        if (phase === "listening") callBackend.voiceCaptureCancel()
         phase = "idle"
     }
 
     function start() {
         errorCode = ""
         if (testWav) { phase = "listening"; return }
-        if (!backend.voiceCaptureStart(mics.length ? mics[micIndex] : "")) {
+        if (!callBackend.voiceCaptureStart(mics.length ? mics[micIndex] : "")) {
             phase = "error"; errorCode = "MicrophoneInitialization"; return
         }
         phase = "listening"
     }
     function end() {
         phase = "learning"
-        if (testWav) backend.voiceCaptureFile(testWav)
-        else backend.voiceCaptureEnd()
+        if (testWav) callBackend.voiceCaptureFile(testWav)
+        else callBackend.voiceCaptureEnd()
     }
     Connections {
-        target: backend
+        target: callBackend
         enabled: root.opened
         function onVoiceCaptureResult(result) {
             if (result === "COMPLETE") { root.finished = true; root.phase = "idle"; return }
@@ -81,7 +81,7 @@ Popup {
     Timer {
         running: root.phase === "listening"
         interval: 100; repeat: true
-        onTriggered: root.level = backend.micLevel()
+        onTriggered: root.level = callBackend.micLevel()
         onRunningChanged: if (!running) root.level = 0
     }
 

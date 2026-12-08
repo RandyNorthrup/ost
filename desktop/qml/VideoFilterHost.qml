@@ -35,7 +35,7 @@ Item {
     property string hostOrigin: ""
     onRunningChanged: {
         ready = false
-        backend.setVideoFilterActive(false)
+        callBackend.setVideoFilterActive(false)
         if (running && !hostAdded) hostAdded = true
         else if (web) {
             if (running) setHostScript(web)
@@ -54,7 +54,7 @@ Item {
         // closure, never in a global of the page's (Q25, TASK-0572); OST's
         // server takes only this origin's page, one connection at a time.
         script.sourceCode = "if (location.origin === " + JSON.stringify(appOrigin) + ") {\n" + host.shim
-            + "(" + JSON.stringify(backend.videoFilterSocket(appOrigin)) + ")\n}"
+            + "(" + JSON.stringify(callBackend.videoFilterSocket(appOrigin)) + ")\n}"
         script.injectionPoint = WebEngineScript.DocumentCreation
         script.worldId = WebEngineScript.MainWorld
         script.runsOnSubFrames = false
@@ -192,7 +192,7 @@ Item {
                 stop()
                 host.ready = true
                 host.web.runJavaScript("window.ostSelectEffect(" + JSON.stringify(host.effectId) + ")")
-                backend.setVideoFilterActive(true)
+                callBackend.setVideoFilterActive(true)
             } else if (++tries > 120) { stop(); console.warn("filter app: never asked for frames") }
         })
         onRunningChanged: if (running) tries = 0

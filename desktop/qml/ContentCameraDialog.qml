@@ -82,7 +82,7 @@ Popup {
 
     function openFor(t) {
         type = t
-        const d = JSON.parse(backend.videoDevices() || "{}")
+        const d = JSON.parse(callBackend.videoDevices() || "{}")
         devices = d.devices || []
         device = d.current || (devices[0] ? devices[0].path : "")
         const m = {}
@@ -232,7 +232,7 @@ Popup {
     function pickCamera(path) {
         if (path === device) return
         device = path
-        backend.setCameraDevice(path)
+        callBackend.setCameraDevice(path)
         console.warn("CCAM camera", path)
         if (!infoView) startPreview(true)
     }

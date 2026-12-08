@@ -383,10 +383,6 @@ pub mod qobject {
         /// The call is a channel's Meet now: a meeting, ad hoc (Teams shows
         /// it a meeting's controls but Notes).
         #[qproperty(bool, call_adhoc_meeting)]
-        /// The pre-join's "Test mic and speaker" (audio_test_tone /
-        /// audio_test_monitor): {tone: "" | "loading" | "playing" |
-        /// "error", monitor: "" | "starting" | "ready" | "error"}.
-        #[qproperty(QString, audio_test_json)]
         /// The meeting is a Meet now (its meetingType MeetNow): Teams'
         /// ad hoc meeting, so its stage asks you to invite people and it
         /// opens with the invite dialog (or People) on landing.
@@ -655,11 +651,6 @@ pub mod qobject {
         /// The user's quick reactions for the hover bar (Teams' roamed
         /// defaultMessageReactions, else its default four), as a JSON array.
         #[qproperty(QString, quick_reactions_json)]
-        /// Settings ▸ Recognition: {loaded, voice, voiceRecording, face,
-        /// faceCapture, passiveVoice, error, busy}.
-        #[qproperty(QString, recognition_json)]
-        /// An incoming call is ringing here (the ringer plays).
-        #[qproperty(bool, ringer_on)]
         /// Your work-location detection policy (Teams maps
         /// teamsWorkLocationDetectionPolicy onto places settings):
         /// {detection: bool, userDefault: "Enabled"|"Disabled"|""}.
@@ -1595,10 +1586,6 @@ pub mod qobject {
         /// clip_rendered({path, duration, error}) follows.
         #[qinvokable]
         fn render_clip(self: Pin<&mut Backend>, spec_json: &QString);
-        /// A track of the recorder's music library, cached; music_ready
-        /// (url, local file URL or "") follows.
-        #[qinvokable]
-        fn fetch_music(self: Pin<&mut Backend>, url: &QString);
         /// The recorder's Backdrops and Stickers panels: Microsoft's stock
         /// content (Hubble over AugLoop, as Stream asks for it).
         /// `searches_json`: [{query, pivot: "images"|"videos"|"stickers",
@@ -1606,58 +1593,6 @@ pub mod qobject {
         /// thumb, url, width, height}], …]) follows.
         #[qinvokable]
         fn hubble_search(self: Pin<&mut Backend>, tag: &QString, searches_json: &QString);
-        /// Teams' background catalog ([{id, name, animated, thumb}]) as
-        /// loaded; when it isn't yet, loading starts and
-        /// video_backgrounds_ready follows.
-        #[qinvokable]
-        fn video_backgrounds(self: Pin<&mut Backend>) -> QString;
-        /// Your own backgrounds ([{id, thumb (file URL)}], oldest first).
-        #[qinvokable]
-        fn video_uploads(self: Pin<&mut Backend>) -> QString;
-        /// Teams' Add new: keep the picture at `url` (a decoded file URL or
-        /// a path) as one of your backgrounds, on a worker (decoding and
-        /// scaling a large picture takes a while); `eventsReply(tag, …)`
-        /// answers {id} or {error: Teams' message}.
-        #[qinvokable]
-        fn add_video_background(self: Pin<&mut Backend>, url: &QString, tag: &QString);
-        /// Remove one of your backgrounds.
-        #[qinvokable]
-        fn remove_video_background(self: Pin<&mut Backend>, id: &QString) -> bool;
-        /// Teams' Filters from its Custom Filters app: {url, filters: [{id,
-        /// name, category, thumb}]}, empty until loaded (video_filters_ready
-        /// follows the first call).
-        #[qinvokable]
-        fn video_filters(self: Pin<&mut Backend>) -> QString;
-        /// The filter app is ready (or stopped): camera frames go to it.
-        #[qinvokable]
-        fn set_video_filter_active(self: Pin<&mut Backend>, on: bool);
-        /// Where the filter app's page gets camera frames (a localhost
-        /// WebSocket with a secret path), for its page of `origin` (the
-        /// only one the server takes).
-        #[qinvokable]
-        fn video_filter_socket(self: Pin<&mut Backend>, origin: &QString) -> QString;
-        /// Microsoft's Avatars app (Teams' avatarAppId) from its definition:
-        /// {appId, url (videoAppContentUrl), studio (the Avatar builder
-        /// tab's address), name}, empty until loaded (avatars_app_ready
-        /// follows the first call).
-        #[qinvokable]
-        fn avatars_app(self: Pin<&mut Backend>) -> QString;
-        /// Where the Avatars app's host page asks for and hands back
-        /// frames (a localhost WebSocket with a secret path).
-        #[qinvokable]
-        fn avatar_socket(self: Pin<&mut Backend>) -> QString;
-        /// Your avatar is the camera (Teams' avatar mode with an avatar
-        /// applied) or not; a camera that is on switches over.
-        #[qinvokable]
-        fn set_avatar_camera(self: Pin<&mut Backend>, on: bool);
-        #[qinvokable]
-        fn avatar_camera(self: &Backend) -> bool;
-        /// Muted: the avatar's lip sync rests.
-        #[qinvokable]
-        fn set_avatar_muted(self: Pin<&mut Backend>, on: bool);
-        /// Whether the Avatars app has drawn a frame lately.
-        #[qinvokable]
-        fn avatar_drawing(self: &Backend) -> bool;
         /// Test hook: write the newest decoded frame of a video stream
         /// ("self", "slot-2"…) to a PNG file, as decoded (no overlays).
         #[qinvokable]
@@ -1957,10 +1892,6 @@ pub mod qobject {
         #[qinvokable]
         fn undo_delete_message(self: Pin<&mut Backend>, message_id: &QString);
 
-        /// Ring (or stop ringing) for an incoming call.
-        #[qinvokable]
-        fn set_ringer(self: Pin<&mut Backend>, on: bool);
-
         /// The user is typing in the open chat; tells the others (at most
         /// every few seconds).
         #[qinvokable]
@@ -1986,23 +1917,6 @@ pub mod qobject {
         /// Turn the camera on or off in the current call.
         #[qinvokable]
         fn toggle_camera(self: Pin<&mut Backend>);
-        /// Pre-join: show your camera as the "self" preview, or stop.
-        /// False when the camera can't be opened.
-        #[qinvokable]
-        fn set_camera_preview(self: Pin<&mut Backend>, on: bool) -> bool;
-        /// Whether that preview still runs (false once its camera stopped
-        /// by itself: unplugged, or its stream failed).
-        #[qinvokable]
-        fn camera_preview_running(self: &Backend) -> bool;
-        /// The cameras: JSON {devices: [{path, name}], current: path (the
-        /// chosen camera, else the first), opens: path (the camera that
-        /// opens: "" while the chosen one is missing)}.
-        #[qinvokable]
-        fn video_devices(self: Pin<&mut Backend>) -> QString;
-        /// Use this camera (a V4L2 path), switching a running call's camera
-        /// to it at once.
-        #[qinvokable]
-        fn set_camera_device(self: Pin<&mut Backend>, path: &QString);
 
         /// Put the call on hold, or resume it.
         #[qinvokable]
@@ -2417,25 +2331,13 @@ pub mod qobject {
         /// A render_clip finished: {path, duration, error}.
         #[qsignal]
         fn clip_rendered(self: Pin<&mut Backend>, json: QString);
-        /// A fetch_music finished.
-        #[qsignal]
-        fn music_ready(self: Pin<&mut Backend>, url: QString, path: QString);
         /// A hubble_search finished (an empty list per failed search).
         #[qsignal]
         fn hubble_results(self: Pin<&mut Backend>, tag: QString, json: QString);
-        /// Teams' background catalog loaded (video_backgrounds).
-        #[qsignal]
-        fn video_backgrounds_ready(self: Pin<&mut Backend>);
         /// Open this chat in a window of its own (a notification, with
         /// Settings ▸ General's "Opening content" on New window).
         #[qsignal]
         fn open_chat_window_requested(self: Pin<&mut Backend>, chat_id: QString, name: QString);
-        /// The Custom Filters app's definition loaded (video_filters).
-        #[qsignal]
-        fn video_filters_ready(self: Pin<&mut Backend>);
-        /// The Avatars app's definition loaded (avatars_app).
-        #[qsignal]
-        fn avatars_app_ready(self: Pin<&mut Backend>);
         /// Teams' Editor: a compose box's critiques (JSON [{id, start,
         /// length, category, word, suggestions}]).
         #[qsignal]
@@ -2604,39 +2506,6 @@ pub mod qobject {
         /// place: its file isn't deleted to make room while it shows.
         #[qinvokable]
         fn pin_fun_image(self: &Backend, url: &QString, on: bool);
-        /// Teams' Noise suppression switch (Mic ▾): on or off, kept.
-        #[qinvokable]
-        fn set_noise_suppression(self: Pin<&mut Backend>, on: bool);
-        /// Teams' High fidelity music mode ("musicMode") and its "Enable
-        /// echo cancellation" ("musicModeEcho"): saved and applied to the
-        /// call's audio at once.
-        #[qinvokable]
-        fn set_music_mode(self: Pin<&mut Backend>, on: bool, echo_cancellation: bool);
-        /// Teams' Spatial audio (Settings ▸ Devices): whether the speaker
-        /// can play it (stereo, not Bluetooth; Teams' isSpatialCapable).
-        #[qinvokable]
-        fn spatial_audio_capable(self: &Backend) -> bool;
-        /// The call window's spatial audio state: whether it applies now
-        /// (layout, call type, people) and the tiles' centres on the stage
-        /// as [{id: mri, x, y}] in percent (Teams'
-        /// updateSpatialAudioParticipantsPosition).
-        #[qinvokable]
-        fn set_spatial_state(self: Pin<&mut Backend>, valid: bool, positions: &QString);
-        /// Teams' "Automatically adjust camera controls" as the camera is
-        /// set now: "true", "false", or "" (it has no automatic controls).
-        #[qinvokable]
-        fn camera_auto_controls(self: &Backend, path: &QString) -> QString;
-        /// Put the camera's automatic controls on or off (kept on this
-        /// device as Teams' automaticCameraSettingsSelected).
-        #[qinvokable]
-        fn set_camera_auto_controls(self: Pin<&mut Backend>, path: &QString, on: bool) -> bool;
-        /// The camera's own controls (OST's camera settings), as JSON.
-        #[qinvokable]
-        fn camera_controls_json(self: &Backend, path: &QString) -> QString;
-        #[qinvokable]
-        fn set_camera_control(self: &Backend, path: &QString, id: i64, value: i64) -> bool;
-        #[qinvokable]
-        fn reset_camera_controls(self: &Backend, path: &QString);
         /// Teams' taskbar badge: the app bar's unread total on the window
         /// icon, else your presence glyph (kind as the tray's).
         #[qinvokable]
@@ -3135,9 +3004,6 @@ pub mod qobject {
             custom: &QString,
         );
 
-        /// Microphones and speakers: {"inputs": [...], "outputs": [...]}.
-        #[qinvokable]
-        fn audio_devices(self: Pin<&mut Backend>) -> QString;
         /// Teams' connected room devices for the pre-join screen's Room
         /// audio: {devices, select, suggest} (meeting room mode is
         /// Settings ▸ Devices' pushToRoomAudio, on unless turned off).
@@ -3188,26 +3054,6 @@ pub mod qobject {
         /// (code -1 when the room wasn't heard over Bluetooth).
         #[qinvokable]
         fn add_room_to_meeting(self: &Backend, mri: &QString, name: &QString, code: i32);
-        /// The call's speaker volume, 0-100 (Teams' in-call slider).
-        #[qinvokable]
-        fn speaker_volume(self: Pin<&mut Backend>) -> i32;
-        #[qinvokable]
-        fn set_speaker_volume(self: Pin<&mut Backend>, volume: i32);
-        /// The microphone's current level, 0-100 (Teams' in-call meter).
-        #[qinvokable]
-        fn mic_level(self: Pin<&mut Backend>) -> i32;
-        /// "Test mic and speaker"'s speaker step: loop Teams' test sound on
-        /// the chosen speaker (fetched from Teams' CDN once), or stop it.
-        #[qinvokable]
-        fn audio_test_tone(self: Pin<&mut Backend>, on: bool);
-        /// Its microphone step: play back what you say once you pause, or
-        /// stop.
-        #[qinvokable]
-        fn audio_test_monitor(self: Pin<&mut Backend>, on: bool);
-        /// The pre-join's microphone flyout: keep the microphone open for
-        /// its level meter (nothing played), or let it go.
-        #[qinvokable]
-        fn audio_test_meter(self: Pin<&mut Backend>, on: bool);
 
         /// Ask for someone's profile card to open (a picture was clicked).
         #[qinvokable]
@@ -3275,16 +3121,6 @@ pub mod qobject {
         /// A meeting-started notification's Join.
         #[qinvokable]
         fn join_from_notification(self: Pin<&mut Backend>, chat_id: &QString, chat_name: &QString);
-        /// Settings ▸ Recognition: your profiles and consent, into
-        /// recognition_json.
-        #[qinvokable]
-        fn load_recognition(self: Pin<&mut Backend>);
-        /// Recognition's voice "Start voice capture" (on) and "Opt out" (off).
-        #[qinvokable]
-        fn recognition_passive_voice(self: Pin<&mut Backend>, on: bool);
-        /// Recognition's face "Opt out": remove the face profile.
-        #[qinvokable]
-        fn recognition_remove_face(self: Pin<&mut Backend>);
         /// A link's preview from Teams' URL preview service, for compose:
         /// url_preview_fetched(url, json) ("" when there is none).
         #[qinvokable]
@@ -3358,45 +3194,10 @@ pub mod qobject {
         /// for it (Teams writes them only once the pill renders).
         #[qinvokable]
         fn premium_pill_shown(self: Pin<&mut Backend>);
-        /// Recognition's voice "Opt out" with a profile made by hand: remove
-        /// the voice profile.
-        #[qinvokable]
-        fn recognition_remove_voice(self: Pin<&mut Backend>);
-        /// Recognition's Export ("voice" or "face"): the zip into Downloads.
-        #[qinvokable]
-        fn recognition_export(self: Pin<&mut Backend>, kind: &QString);
-        /// The face capture's photo (a JPEG file) for `pose`: signed and,
-        /// when accepted, stored as your face profile; the outcome comes
-        /// as face_capture_result ("Success" or Teams' reason).
-        #[qinvokable]
-        fn face_capture_submit(self: Pin<&mut Backend>, path: &QString, pose: &QString);
-        #[qsignal]
-        fn face_capture_result(self: Pin<&mut Backend>, result: QString);
-        /// The face capture was cancelled: drop its photos.
-        #[qinvokable]
-        fn face_capture_cancel(self: Pin<&mut Backend>);
         /// Where the face capture saves a photo named `name` (a private
         /// cache folder).
         #[qinvokable]
         fn capture_path(self: &Backend, name: &QString) -> QString;
-        /// Start recording your voice (16 kHz mono) from `mic` ("" for the
-        /// call microphone). Whether it started.
-        #[qinvokable]
-        fn voice_capture_start(self: Pin<&mut Backend>, mic: &QString) -> bool;
-        /// End the recording: signed and, when accepted, stored as your
-        /// voice profile; the outcome comes as voice_capture_result
-        /// ("COMPLETE" or Teams' error code).
-        #[qinvokable]
-        fn voice_capture_end(self: Pin<&mut Backend>);
-        /// Drop the recording.
-        #[qinvokable]
-        fn voice_capture_cancel(self: Pin<&mut Backend>);
-        /// Enroll from a 16 kHz mono WAV file instead of the microphone
-        /// (the Recognition harness).
-        #[qinvokable]
-        fn voice_capture_file(self: Pin<&mut Backend>, path: &QString);
-        #[qsignal]
-        fn voice_capture_result(self: Pin<&mut Backend>, result: QString);
         /// The desktop's app for Word files (its name), empty when there
         /// is none: Settings ▸ Files and links offers "Desktop app" then.
         #[qinvokable]
@@ -3434,6 +3235,8 @@ mod app_host;
 mod calendar;
 #[path = "backend_calendar_logic.rs"]
 mod calendar_logic;
+#[path = "backend_calling.rs"]
+mod calling;
 #[path = "backend_chat.rs"]
 mod chat;
 use chat::CHAT;
@@ -3702,7 +3505,6 @@ pub struct BackendRust {
     call_network_strength: QString,
     call_scheduled: bool,
     call_adhoc_meeting: bool,
-    audio_test_json: QString,
     call_group: bool,
     call_invites_json: QString,
     call_lobby_presenter: bool,
@@ -3875,8 +3677,6 @@ pub struct BackendRust {
     pinned_json: QString,
     report_result: QString,
     quick_reactions_json: QString,
-    recognition_json: QString,
-    ringer_on: bool,
     work_location_policy_json: QString,
     buildings_json: QString,
     premium_json: QString,

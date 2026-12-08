@@ -66,15 +66,15 @@ Rectangle {
     property string filterCategory: "Frames"
 
     function reload() {
-        const d = JSON.parse(backend.videoDevices())
+        const d = JSON.parse(callBackend.videoDevices())
         cameras = d.devices || []
         currentCamera = d.current || ""
         videoEffects.load()
     }
     function setPreview(on) {
         if (on === previewing) return
-        previewing = on && backend.setCameraPreview(true)
-        if (!on) backend.setCameraPreview(false)
+        previewing = on && callBackend.setCameraPreview(true)
+        if (!on) callBackend.setCameraPreview(false)
     }
     onVisibleChanged: {
         if (visible) { reload(); flick.contentY = 0 }
@@ -83,7 +83,7 @@ Rectangle {
     // Turning the camera on ends the private preview (the call's video
     // shows the effects now).
     onCameraOnChanged: if (cameraOn) setPreview(false)
-    Component.onDestruction: if (previewing) backend.setCameraPreview(false)
+    Component.onDestruction: if (previewing) callBackend.setCameraPreview(false)
 
     readonly property bool footer: inCall && !cameraOn && !avatarPanel.visible
 
@@ -414,8 +414,8 @@ Rectangle {
                             onTapped: {
                                 if (cam.chosen) return
                                 root.currentCamera = cam.modelData.path
-                                backend.setCameraDevice(cam.modelData.path)
-                                if (root.previewing) { backend.setCameraPreview(false); backend.setCameraPreview(true) }
+                                callBackend.setCameraDevice(cam.modelData.path)
+                                if (root.previewing) { callBackend.setCameraPreview(false); callBackend.setCameraPreview(true) }
                             }
                         }
                         Accessible.role: Accessible.RadioButton
