@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "people_picker.mjs" as PeoplePicker
 
 // The meeting People pane (calling-right-side-panel "Participants"), laid
 // out as Teams desktop draws it on winpc: a 58 px header, the "Type a name"
@@ -254,10 +255,11 @@ Rectangle {
                 root.query = text.trim()
                 picker.results = []
                 picker.highlighted = 0
+                picker.keyed = false
                 if (root.canInvite && root.query.length > 0) pickDebounce.restart()
             }
-            Keys.onDownPressed: picker.highlighted = Math.min(picker.options.length - 1, picker.highlighted + 1)
-            Keys.onUpPressed: picker.highlighted = Math.max(0, picker.highlighted - 1)
+            Keys.onDownPressed: { picker.highlighted = Math.min(picker.options.length - 1, picker.highlighted + 1); picker.keyed = true }
+            Keys.onUpPressed: { picker.highlighted = Math.max(0, picker.highlighted - 1); picker.keyed = true }
             Keys.onReturnPressed: if (picker.shown) picker.choose(picker.options[picker.highlighted])
             Keys.onEscapePressed: field.text = ""
             Accessible.role: Accessible.EditableText
@@ -330,23 +332,39 @@ Rectangle {
     Item {
         id: picker
         property var results: []
+        /// The active option, which Enter picks: the first one until the
+        /// arrow keys move it, as Teams (TASK-0568).
         property int highlighted: 0
+        /// The arrow keys moved the active option: only then is it drawn
+        /// highlighted (Fluent's TagPicker; people_picker.mjs).
+        property bool keyed: false
         readonly property string tag: "callinvite" + Math.floor(Math.random() * 1e9).toString(36)
-        /// The number what's typed reads as (TASK-0347): Teams' picker puts
-        /// it first for any text while you may dial numbers ("OST Test 2"
-        /// is +167883782), with Teams' External badge; picking it rings the
-        /// number into the call.
-        readonly property var numberRow: {
-            // (Only once your dial plan is read, so the number is the one
-            // Teams makes of it; the row comes up as soon as it is.)
+        /// The number what's typed reads as (pickerPhoneNumber's {mri,
+        /// display}), once your dial plan is read, so the number is the
+        /// one Teams makes of it.
+        readonly property var typedNumber: {
             if (!root.canInvite || !root.dialNumbers || root.query.length === 0 || !backend.dialPlanReady) return null
             let n = null
             try { n = JSON.parse(backend.pickerPhoneNumber(root.query)) } catch (e) {}
-            return n && n.mri ? { kind: "phone", mri: n.mri, name: n.display || "" } : null
+            return n && n.mri ? n : null
         }
+        /// Whose number it is ({q, mri, person}), as the engine last answered.
+        property var numberLookup: null
+        /// The number row (TASK-0347): Teams' picker puts it first for any
+        /// text while you may dial numbers ("OST Test 2" is +167883782),
+        /// with Teams' External badge; picking it rings the number into the
+        /// call. A Teams user's number shows that person instead, and
+        /// picking rings them (TASK-0568; people_picker.mjs); you and those
+        /// already in the call are left out below, as Teams.
+        readonly property var numberRow: PeoplePicker.numberRow(typedNumber, numberLookup, root.query)
         readonly property var options: {
+            // (You and whoever is in the call are left out, the number's
+            // person too, as Teams' picker excludes them; a directory row
+            // for the number's person goes, as Teams dedupes its results.)
             const taken = root.people.map(p => (p.id || "").toLowerCase()).concat([root.selfKey.toLowerCase()])
-            return (numberRow ? [numberRow] : []).concat(results).filter(r => taken.indexOf((r.mri || "").toLowerCase()) < 0)
+            const row = numberRow
+            const rest = row ? results.filter(r => (r.mri || "").toLowerCase() !== (row.mri || "").toLowerCase()) : results
+            return (row ? [row] : []).concat(rest).filter(r => taken.indexOf((r.mri || "").toLowerCase()) < 0)
         }
         /// The test harness types without the window focused.
         property bool forTest: false
@@ -356,16 +374,36 @@ Rectangle {
             root.invite(o.mri, o.name || "")
             field.text = ""
         }
-        Timer { id: pickDebounce; interval: 300; onTriggered: backend.eventsRequest("contactsSearch", picker.tag, JSON.stringify({ q: root.query })) }
+        Timer {
+            id: pickDebounce; interval: 300
+            onTriggered: {
+                backend.eventsRequest("contactsSearch", picker.tag, JSON.stringify({ q: root.query }))
+                const n = picker.typedNumber
+                if (n && PeoplePicker.e164Mri(n.mri))
+                    backend.eventsRequest("pickerNumberPerson", picker.tag + ":number", JSON.stringify({ q: root.query, mri: n.mri }))
+            }
+        }
         Connections {
             target: backend
             function onEventsReply(id, json) {
+                if (id === picker.tag + ":number") {
+                    let n = {}
+                    try { n = JSON.parse(json) } catch (e) {}
+                    const typed = picker.typedNumber
+                    if (!typed) return
+                    // A failed lookup leaves the number row, as Teams falls
+                    // back to the number.
+                    if (n.error) picker.numberLookup = { q: root.query, mri: typed.mri, person: null }
+                    else if (n.q === root.query && n.mri === typed.mri) picker.numberLookup = { q: n.q, mri: n.mri, person: n.person || null }
+                    return
+                }
                 if (id !== picker.tag) return
                 let v = {}
                 try { v = JSON.parse(json) } catch (e) {}
                 if (v.q !== root.query) return
                 picker.results = v.people || []
                 picker.highlighted = 0
+                picker.keyed = false
             }
         }
         visible: shown
@@ -389,9 +427,10 @@ Rectangle {
                 required property var modelData
                 required property int index
                 width: ListView.view.width; height: 50; radius: 4
-                color: picker.highlighted === index || optHover.hovered ? theme.menuHover : "transparent"
+                readonly property bool lit: PeoplePicker.highlighted(index, picker.highlighted, picker.keyed)
+                color: opt.lit || optHover.hovered ? theme.menuHover : "transparent"
                 // Fluent's StrokeFocus2 around the highlighted one.
-                border.width: picker.highlighted === index && field.activeFocus ? 2 : 0
+                border.width: opt.lit && field.activeFocus ? 2 : 0
                 border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
                 readonly property bool phone: opt.modelData.kind === "phone"
                 Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: opt.modelData.name || ""; photoId: opt.phone ? "" : (opt.modelData.mri || ""); phone: opt.phone }

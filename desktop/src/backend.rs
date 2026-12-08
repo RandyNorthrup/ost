@@ -8518,10 +8518,35 @@ pub(crate) fn random_token_string() -> String {
     uuid::Uuid::new_v4().simple().to_string()
 }
 
-/// Whether a call invitee is a phone number (`4:` and something): the
-/// People picker's number row (TASK-0347).
+/// Whether a call invitee is a phone number: the People picker's number
+/// row (TASK-0347), a number's characters only (`identity::is_phone_mri`,
+/// TASK-0568). Teams' row for text that isn't a number (`4:5646.363` for
+/// "john.doe") rings nobody.
 fn is_phone_invitee(mri: &str) -> bool {
-    mri.len() > 2 && mri.starts_with("4:")
+    teams_cli::identity::is_phone_mri(mri)
+}
+
+/// Who a dialed number (`number`, a `4:` id) rings once its Teams user is
+/// known (`user`, from teamsidentity): that work account, as Teams' call
+/// People picker shows and rings them in the number's place (869978
+/// pstnLookupHelper); the number when it is no one's. Nobody when the
+/// account is you (`me`) or the 1:1 call's other person (`peer`): Teams'
+/// picker leaves both out of its results (TASK-0568).
+fn dialed_number_invitee(
+    number: &str,
+    user: Option<String>,
+    me: &str,
+    peer: &str,
+) -> Option<String> {
+    match user.filter(|u| teams_cli::identity::is_work_mri(u)) {
+        Some(u)
+            if u.eq_ignore_ascii_case(me) || (!peer.is_empty() && u.eq_ignore_ascii_case(peer)) =>
+        {
+            None
+        }
+        Some(u) => Some(u),
+        None => Some(number.to_string()),
+    }
 }
 
 /// Whether `number` is an E.164 number ("+" and digits), the form Teams

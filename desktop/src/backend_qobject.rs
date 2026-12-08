@@ -7791,6 +7791,9 @@ impl qobject::Backend {
     pub fn invite_to_call(self: Pin<&mut Self>, mri: &QString, name: &QString) {
         let (mri, name) = (mri.to_string(), name.to_string());
         let phone = is_phone_invitee(&mri);
+        if mri.starts_with("4:") && !phone {
+            tracing::info!("the picked number isn't a phone number; not rung");
+        }
         if (teams_cli::identity::work_object_id(&mri).is_none() && !phone)
             || self.rust().call_state.to_string() != "connected"
         {
@@ -7804,23 +7807,31 @@ impl qobject::Backend {
             let qt = self.qt_thread();
             // The call this is for: switching calls meanwhile drops it.
             let generation = CALL_GENERATION.load(Ordering::SeqCst);
+            let peer = self.rust().call_peer_id.to_string();
             runtime().spawn(async move {
-                let user = match mri.strip_prefix("4:").filter(|n| is_e164(n)) {
+                let (user, me) = match mri.strip_prefix("4:").filter(|n| is_e164(n)) {
                     Some(number) => async {
                         let client = TeamsClient::new().await?;
-                        api::directory::phone_teams_identity(&client, number).await
+                        let me = client.self_mri().unwrap_or_default();
+                        let user = api::directory::phone_teams_identity(&client, number).await?;
+                        anyhow::Ok((user, me))
                     }
                     .await
                     .unwrap_or_else(|e| {
                         tracing::debug!("number's Teams identity: {}", short_error(&e));
-                        None
+                        (None, String::new())
                     }),
-                    None => None,
+                    None => (None, String::new()),
                 };
-                tracing::info!(teams_user = user.is_some(), "inviting a phone number");
+                let teams_user = user.is_some();
+                let Some(invitee) = dialed_number_invitee(&mri, user, &me, &peer) else {
+                    tracing::info!("the number is yours or the other person's; not rung");
+                    return;
+                };
+                tracing::info!(teams_user, "inviting a phone number");
                 let _ = qt.queue(move |this| {
                     if CALL_GENERATION.load(Ordering::SeqCst) == generation {
-                        this.invite_checked(user.unwrap_or(mri), name);
+                        this.invite_checked(invitee, name);
                     } else {
                         tracing::info!("the call changed before the number was rung; dropped");
                     }
@@ -20961,6 +20972,18 @@ impl qobject::Backend {
                         let q = s("q");
                         let people = api::contacts::search_people(&client, &q).await?;
                         Ok(json!({ "q": q, "people": people, "number": api::contacts::typed_number(&q) }))
+                    }
+                    // A call's People picker: the Teams user the typed
+                    // number belongs to, shown in the number's place as
+                    // Teams' pstnLookupHelper does (TASK-0568); none when
+                    // it's no one's.
+                    "pickerNumberPerson" => {
+                        let (q, mri) = (s("q"), s("mri"));
+                        let person = match mri.strip_prefix("4:").filter(|n| is_e164(n)) {
+                            Some(number) => api::directory::phone_person(&client, number).await?,
+                            None => None,
+                        };
+                        Ok(json!({ "q": q, "mri": mri, "person": person }))
                     }
                     // OneDrive ▸ For you ▸ Summarize: the file as OneDrive's
                     // Copilot pane takes it (updateDataSources), and where

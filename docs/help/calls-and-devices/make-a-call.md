@@ -22,6 +22,8 @@ In a call, select **People** and type in **Invite someone or dial a
 number**. If you can call phone numbers, the first suggestion is the number
 your typing reads as (letters become their keypad digits, so 1-800-FLOWERS
 is +1 800-356-9377), marked **External**; people from your directory follow.
-Select one to ring them into the call. A 1:1 call becomes a group call with
+When the number belongs to someone in your organization, that person shows
+in its place instead. Pressing Enter picks the first suggestion; use the
+arrow keys to pick another. Select one to ring them into the call. A 1:1 call becomes a group call with
 its own group chat. Without phone calling, the box says **Type a name** and
 lists people only.

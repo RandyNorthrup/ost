@@ -2001,7 +2001,7 @@ fn group_chat_body(members: &[String], topic: &str) -> Result<serde_json::Value>
         // number is invited into a 1:1 call has the number in it
         // (TASK-0347).
         .filter(|m| {
-            (crate::identity::is_person_mri(m) || (m.len() > 2 && m.starts_with("4:")))
+            (crate::identity::is_person_mri(m) || crate::identity::is_phone_mri(m))
                 && seen.insert(m.clone())
         })
         .map(|m| serde_json::json!({ "id": m, "role": "Admin" }))
@@ -2078,6 +2078,8 @@ mod group_chat_tests {
                 "8:orgid:bbbb".into(),
                 "4:+18056971662".into(),
                 "4:".into(),
+                // What Teams' picker makes of "john.doe": not a number.
+                "4:5646.363".into(),
             ],
             "",
         )
