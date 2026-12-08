@@ -527,7 +527,8 @@ WebView2's debugging port: the TeamsJS calls each app made, and which
 - **Showing it again:** Teams posts `load [{entityId, contentUrl}]`
   (Copilot's: its entity and its chat address) to the address's origin,
   and the app answers `appInitialization.success` without a new
-  `initialize`.
+  `initialize`. (OST posts it to the frame's current origin, which differs
+  only when the app moved to another of its valid domains.)
 - **Limits** (Teams' `extensibility` ECS settings, config-prod defaults;
   the live ECS sets `appCachingMaxSizeCopilotNS` 2 and turns memory
   monitoring on): the main window keeps `appCachingMaxSize` 2 hidden apps,

@@ -497,6 +497,23 @@ test("an app that opted in to caching gets beforeUnload, then load when shown ag
     assert.deepEqual(load.map(p => [p.target, p.data.args]), [[APP, [{ entityId: "home", contentUrl: APP + "/Home/Planner" }]]]);
 });
 
+test("a kept app that moved to another of its domains gets load there", async () => {
+    const h = await host();
+    await h.ask("initialize", APP);
+    // The app's frame moved to one of its valid domains, which registers.
+    h.message({ func: "registerHandler", args: ["load"] }, VALID);
+    h.message({ func: "registerHandler", args: ["beforeUnload"] }, VALID);
+    await settle();
+    h.signals.suspendRequested();
+    await settle();
+    h.message({ func: "readyToUnload", args: [] }, VALID);
+    await settle();
+    h.signals.resumeRequested();
+    await settle();
+    const sent = h.posted.filter(p => p.data && (p.data.func === "beforeUnload" || p.data.func === "load"));
+    assert.deepEqual(sent.map(p => [p.data.func, p.target]), [["beforeUnload", VALID], ["load", VALID]]);
+});
+
 test("an app that didn't opt in to caching is reported, not asked to unload", async () => {
     const h = await host();
     await h.ask("initialize", APP);
