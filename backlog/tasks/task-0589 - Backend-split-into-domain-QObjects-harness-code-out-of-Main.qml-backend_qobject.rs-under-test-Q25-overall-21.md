@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-08T00:05:00Z'
-updated_date: '2026-12-08T21:31:00Z'
+updated_date: '2026-12-08T22:28:00Z'
 labels:
   - maintainability
   - testing
@@ -62,4 +62,6 @@ Built so far: HarnessTimers.qml holds most harness timers and is compiled only i
 - Chat (search, people, activity, reminders) and Calling parts 1-2 (devices and media; the call's 107 properties) on one PR. Live on linuxlt (OST Test 3, no camera): perf suite incl. echo-bot call (call_connect 3.4 s), calendar windows, settings, Planner window, `--test-call-test` (connecting → connected through callBackend.callState), quick views. A check that every `backend.X`/`<domain>Backend.X` in QML resolves found the e2ee names (cxx-qt spells call_e2ee callE2Ee) and 22 calls that never resolved on main either (TASK-0595).
 
 - Calling, third part (the call engine): 154 invokables, 25 signals and callsJson move to CallBackend with their state (CallRust) and helpers; backend.rs's call handlers and the impl files call_waiting.rs, presenting.rs, content_share.rs, other_device.rs, room_remote.rs and better_together.rs take CallBackend's thread. Calling reads the core through core_* functions (backend.rs) and writes to the chat side only with with_core; share_action/share_done went to FilesBackend, the clip recorder's file calls stay on Backend.
+
+- Chat, the rest: the chat list and its sections, the open chat's messages, compose and drafts, scheduled messages, chat/channel/thread windows, channels and teams, communities, custom emoji, link previews, message clips and Trouter's chat pushes move to ChatBackend (122 invokables, 16 signals, 38 properties, ChatRust). Backend keeps the account and the app's shell (docs/desktop-backend.md); the core hands the chat list and pushes to CHAT, chat reads the account through core_* and writes to it with with_core.
 <!-- SECTION:NOTES:END -->
