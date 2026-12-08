@@ -412,7 +412,10 @@ where
     heartbeat.tick().await;
     let re_register = Duration::from_secs(registrar::PERSONAL_TTL_SECS.saturating_sub(30));
     let mut re_register_deadline = Box::pin(time::sleep(re_register));
-    let mut re_registering: Option<tokio::task::JoinHandle<Result<()>>> = None;
+    // A renewal in progress, aborted when the session ends (also when its
+    // future is dropped), so a retry can't register a dead socket's
+    // address over the next session's.
+    let mut re_registering: Option<crate::calling::task_guard::AbortOnDrop<Result<()>>> = None;
     let mut session_deadline = Box::pin(time::sleep(SESSION_MAX_AGE));
     let reason = loop {
         tokio::select! {
@@ -428,7 +431,7 @@ where
             }
             _ = &mut re_register_deadline => {
                 let (h, tok, surl, ep) = (http.clone(), token.clone(), session.surl.clone(), epid.clone());
-                re_registering = Some(tokio::spawn(renew_registration(tok, move |t| {
+                re_registering = Some(crate::calling::task_guard::AbortOnDrop::spawn(renew_registration(tok, move |t| {
                     let (h, surl, ep) = (h.clone(), surl.clone(), ep.clone());
                     async move { registrar::register_personal_calling(&h, &t, &surl, &ep).await }
                 })));
@@ -591,7 +594,10 @@ where
     // ([`defer_rotation`]), so a session can outlive its registrations.
     let re_register_interval = Duration::from_secs(registrar_ttl_secs.saturating_sub(30));
     let mut re_register_deadline = Box::pin(time::sleep(re_register_interval));
-    let mut re_registering: Option<tokio::task::JoinHandle<Result<()>>> = None;
+    // A renewal in progress, aborted when the session ends (also when its
+    // future is dropped), so a retry can't register a dead socket's
+    // address over the next session's.
+    let mut re_registering: Option<crate::calling::task_guard::AbortOnDrop<Result<()>>> = None;
 
     // Stability threshold: reset backoff after 60s of successful connection.
     // We communicate this via the return value — the caller checks timing.
@@ -711,7 +717,7 @@ where
                     epid.clone(),
                     opts.better_together,
                 );
-                re_registering = Some(tokio::spawn(renew_registration(tok, move |t| {
+                re_registering = Some(crate::calling::task_guard::AbortOnDrop::spawn(renew_registration(tok, move |t| {
                     let (h, reg, surl, ep) = (h.clone(), reg.clone(), surl.clone(), ep.clone());
                     async move {
                         register_endpoint(&h, &t, personal, reg.as_deref(), &surl, &ep, btt).await
