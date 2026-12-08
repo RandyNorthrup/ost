@@ -41,7 +41,7 @@ Correctness, robustness and maintainability findings from the Q25 audit's overal
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-PR (b) #295 (chat, outbox, auth, Trouter, TUI):
+Built so far (PR (b) #295: chat, outbox, auth, Trouter, TUI):
 - AC #1 (#4): editor::visible checks start+length with checked_add/get (test critique_ranges_past_the_text_are_dropped_not_panicked_on).
 - AC #4: #6 manual Retry failure goes back to Error (a_retry_that_fails_again_can_be_retried); 401 forces oauth::refresh before its one retry (an_unauthorized_send_goes_again_with_a_renewed_token). #8 ecs licence saves go through oauth::save_license_details under REFRESHING + SESSION.commit (licence_details_are_kept_over_the_current_sign_in_only). #33 outbox: RunGuard frees running on any task end (a_run_frees_its_conversation_however_it_ends); arrived() takes one lock.
 - AC #6 (#14): a failed Trouter reply fails the socket (reconnect), a frame already read first (a_reply_that_cant_be_sent_fails_the_socket); re-registration uses the current token, 3 attempts, then reconnect or retry in 60 s during a call, and the task is aborted with its session (re_registration_uses_the_current_token_and_tries_again).
