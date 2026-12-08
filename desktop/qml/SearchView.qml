@@ -114,7 +114,7 @@ Rectangle {
     onPreviewChanged: if (preview) copilotOpen = false
     readonly property real resultsWidth: width - previewWidth
     readonly property string key: tab + "#" + query + "#" + generation
-    readonly property var result: { try { const r = JSON.parse(backend.searchPageJson || "{}"); return r.key === key ? r : null } catch (e) { return null } }
+    readonly property var result: { try { const r = JSON.parse(chatBackend.searchPageJson || "{}"); return r.key === key ? r : null } catch (e) { return null } }
     readonly property var page: result && result.page ? result.page : null
     readonly property var terms: page && page.terms && page.terms.length ? page.terms : query.split(/\s+/).filter(t => !!t)
     readonly property bool hasFilters: !!kind || !!inPlace || !!person || !!dateKey || mentions || attachment || hideBots || !!fileType
@@ -154,13 +154,13 @@ Rectangle {
     function run() {
         preview = null
         generation++
-        if (query || hasFilters) backend.searchPage(key, tab, personKeywords || query, JSON.stringify(filters()), 0)
+        if (query || hasFilters) chatBackend.searchPage(key, tab, personKeywords || query, JSON.stringify(filters()), 0)
         list.contentY = 0
     }
     function more() {
         if (!page || !result || result.loading) return
         const set = tab === "files" ? page.files : tab === "images" ? page.images : page.messages
-        if (set && set.more) backend.searchPage(key, tab, personKeywords || query, JSON.stringify(filters()), set.hits.length)
+        if (set && set.more) chatBackend.searchPage(key, tab, personKeywords || query, JSON.stringify(filters()), set.hits.length)
     }
     // `f`: the search box's KQL filters (TitleBar.resultFilters: person,
     // inPlace, fileType, mentions, attachment), which replace the tab's.
@@ -432,7 +432,7 @@ Rectangle {
         background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
         readonly property var items: {
             try {
-                const r = JSON.parse(backend.searchInJson || "{}")
+                const r = JSON.parse(chatBackend.searchInJson || "{}")
                 if (!inField.text.trim() || r.keyword !== inField.text.trim()) return []
                 return (r.groups || []).reduce((a, g) => a.concat(g.items || []), [])
             } catch (e) { return [] }
@@ -451,7 +451,7 @@ Rectangle {
                 Accessible.role: Accessible.EditableText
                 Accessible.name: qsTr("Filter by Group chats, Teams and Channels")
             }
-            Timer { id: inTimer; interval: 250; onTriggered: backend.searchInSuggest(inField.text) }
+            Timer { id: inTimer; interval: 250; onTriggered: chatBackend.searchInSuggest(inField.text) }
         }
         ListView {
             id: inList
@@ -491,7 +491,7 @@ Rectangle {
         property bool from: false
         onOpened: { picked = root.person; from = !!(root.person && root.person.from); pField.text = ""; pField.forceActiveFocus() }
         background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
-        readonly property var people: { try { return pField.text.trim().length >= 2 ? JSON.parse(backend.peopleJson || "[]") : [] } catch (e) { return [] } }
+        readonly property var people: { try { return pField.text.trim().length >= 2 ? JSON.parse(chatBackend.peopleJson || "[]") : [] } catch (e) { return [] } }
         Rectangle {
             x: 12.7; y: 16.7; width: parent.width - 25.4; height: 33.3; radius: 4
             color: theme.pick("#F5F5F5", "#141414", "#000000")
@@ -510,7 +510,7 @@ Rectangle {
                 id: pField
                 x: pickedChip.visible ? pickedChip.x + pickedChip.width + 6 : 12; width: parent.width - x - 12; anchors.verticalCenter: parent.verticalCenter
                 font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true
-                onTextChanged: backend.searchPeopleWithMe(text)
+                onTextChanged: chatBackend.searchPeopleWithMe(text)
                 Keys.onEscapePressed: personPop.close()
                 Text { visible: !pField.text && !personPop.picked; text: qsTr("Filter by person"); font: pField.font; color: theme.textSecondary }
                 Accessible.role: Accessible.EditableText

@@ -28,7 +28,7 @@ Rectangle {
     id: root
     /// The directory search (fallback while Teams' picker answers nothing).
     property var people: []
-    /// Teams' people picker for this form (backend.newChatPeopleJson):
+    /// Teams' people picker for this form (chatBackend.newChatPeopleJson):
     /// {query, items: [{id, name, sub, guest, upn}]}.
     property var suggested: ({ query: "", items: [] })
     /// The chat list (suggestions, and the chat you already have with a

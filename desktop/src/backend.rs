@@ -319,20 +319,6 @@ pub mod qobject {
         /// their own (thread windows and channel pop-outs), as
         /// scheduled_json (TASK-0424).
         #[qproperty(QString, window_scheduled_json)]
-        /// Find in chat's results: {key, loading, error, total, more,
-        /// terms, hits: [{id, parent_id, sender_mri, sender_name,
-        /// sender_mail, time, text, file_name, file_type, url}]}.
-        #[qproperty(QString, find_json)]
-        /// The search results page: {key, tab, loading, error, page:
-        /// {order, terms, messages, files, images, chats, channels, people,
-        /// events, …}} (api::search::Page).
-        #[qproperty(QString, search_page_json)]
-        /// The search page's In ▾ suggestions: {keyword, groups: [{type,
-        /// items: [{name, thread, group, team, kind}]}]}.
-        #[qproperty(QString, search_in_json)]
-        /// Find in channel's From filter matches: {keyword, people: [{mri,
-        /// name, mail}]}.
-        #[qproperty(QString, find_people_json)]
         /// The engagement-surface actions you've done (Teams' first-run
         /// tips): ["ThreadedChannelInteraction", …].
         #[qproperty(QString, esp_actions_json)]
@@ -361,8 +347,6 @@ pub mod qobject {
         /// The open chat shows the messages loaded on its last visit while
         /// they load again (TASK-0457).
         #[qproperty(bool, messages_cached)]
-        #[qproperty(QString, contacts_json)]
-        #[qproperty(bool, contacts_busy)]
         /// The current call can carry our video, and whether the camera is on.
         #[qproperty(bool, call_can_video)]
         #[qproperty(bool, call_camera_on)]
@@ -713,25 +697,9 @@ pub mod qobject {
         #[qproperty(i32, activity_unread)]
         /// Calls history as JSON (newest first).
         #[qproperty(QString, calls_json)]
-        /// People search results for the new-chat picker, as JSON.
-        #[qproperty(QString, people_json)]
         /// The status message's @ people (note_mention_people): {query,
         /// people: [{mri, name, mail}]}.
         #[qproperty(QString, note_people_json)]
-        /// The new chat form's suggestions, as Teams' people picker lists
-        /// them: {query, items: [{id, name, sub, guest, upn}]} (Teams' top-N
-        /// people before anything is typed, else its search).
-        #[qproperty(QString, new_chat_people_json)]
-        /// The title bar search's suggestions (Teams' powerbar): {query,
-        /// groups: [{id, title, items}]} (teams_cli::api::autosuggest).
-        #[qproperty(QString, suggest_json)]
-        /// Your affinity with your chats, channels and teams, for Teams'
-        /// go-to ranking: {scores: {thread: 0…1}, means: {UCMean, UGCMean,
-        /// UTMean}} (api::autosuggest::affinity_scores).
-        #[qproperty(QString, goto_affinity_json)]
-        /// Go-to's top people: Teams' stored top-N in ItemRank order
-        /// (api::search::goto_people), [{kind, oid, mri, name, sub, upn, rank}].
-        #[qproperty(QString, goto_people_json)]
         /// The open chat's members (Teams' roster): [{mri, name, mail, me}].
         #[qproperty(QString, chat_members_json)]
         /// The call's chat members, with presence (People pane: "People
@@ -990,42 +958,10 @@ pub mod qobject {
         /// Cancel a scheduled message (Teams' Delete on it).
         #[qinvokable]
         fn cancel_scheduled(self: Pin<&mut Backend>, id: &QString);
-        /// Search a chat or channel as Teams' Find in chat: `filters_json`
-        /// is {files, start, end, attachment, mentions, from_mail,
-        /// from_oid}; `from` the first result (25 a page, appended).
-        /// Results land in find_json under `key`.
-        #[qinvokable]
-        fn find_in_chat(
-            self: Pin<&mut Backend>,
-            key: &QString,
-            thread: &QString,
-            keywords: &QString,
-            filters_json: &QString,
-            from: i32,
-        );
         /// A Find in chat file result's ··· action: "download" or
         /// "favorite" (Teams' Download and Favorite), by its address.
         #[qinvokable]
         fn find_file_action(self: Pin<&mut Backend>, op: &QString, url: &QString);
-        /// Search as Teams' results page: `tab` (api::search::TABS),
-        /// `filters_json` (api::search::Filters); `from` pages Messages and
-        /// Files (appended). Results land in search_page_json under `key`.
-        #[qinvokable]
-        fn search_page(
-            self: Pin<&mut Backend>,
-            key: &QString,
-            tab: &QString,
-            keywords: &QString,
-            filters_json: &QString,
-            from: i32,
-        );
-        /// In ▾'s suggestions (chats, channels, teams) for `keyword`.
-        #[qinvokable]
-        fn search_in_suggest(self: Pin<&mut Backend>, keyword: &QString);
-        /// Find in channel's From filter: the channel's people matching
-        /// `keyword`, into find_people_json ([{mri, name, mail}]).
-        #[qinvokable]
-        fn find_people(self: Pin<&mut Backend>, channel: &QString, keyword: &QString);
         /// Feedback (Report a problem / Give a compliment): the repo's new
         /// issue form filled in from `report_json` ({kind, text, area,
         /// context, share_logs, contact, files, dir, blank}) with only the
@@ -1936,39 +1872,11 @@ pub mod qobject {
         #[qinvokable]
         fn refresh_receipts(self: Pin<&mut Backend>);
 
-        /// Search the directory for the new-chat picker.
-        #[qinvokable]
-        fn search_people(self: Pin<&mut Backend>, query: &QString);
-        /// The title bar search's suggestions for `query` ("" when the box
-        /// is focused with nothing typed) into suggest_json.
-        #[qinvokable]
-        fn search_suggest(self: Pin<&mut Backend>, query: &QString);
-        /// The suggestions for a scoped or KQL box, or go-to mode
-        /// (api::autosuggest::kql_request's spec as JSON, with `key`, the
-        /// answer's `query`) into suggest_json.
-        #[qinvokable]
-        fn search_suggest_kql(self: Pin<&mut Backend>, spec: &QString);
-        /// Read your affinity scores into goto_affinity_json (go-to mode;
-        /// once a day, as Teams keeps them).
-        #[qinvokable]
-        fn load_goto_affinity(self: Pin<&mut Backend>);
-        /// Read Teams' stored top-N people into goto_people_json (go-to
-        /// mode; the store is read again once it is a day old).
-        #[qinvokable]
-        fn load_goto_people(self: Pin<&mut Backend>);
-        /// As search_people, with you among the results (the status
-        /// message picker).
-        #[qinvokable]
-        fn search_people_with_me(self: Pin<&mut Backend>, query: &QString);
         /// The status message's @ people for `query` ("@" and what follows
         /// it) into note_people_json: Teams' top-N people for "@" alone,
         /// else its statusNote search (TASK-0439).
         #[qinvokable]
         fn note_mention_people(self: Pin<&mut Backend>, query: &QString);
-        /// The new chat form's suggestions for `query` ("" before anything
-        /// is typed) into new_chat_people_json.
-        #[qinvokable]
-        fn new_chat_people(self: Pin<&mut Backend>, query: &QString);
 
         /// Open (or start) the 1:1 chat with a person by object id.
         #[qinvokable]
@@ -3169,33 +3077,6 @@ pub mod qobject {
             payload: &QString,
         );
 
-        /// People: load your contacts and categories into contacts_json.
-        #[qinvokable]
-        fn contacts_load(self: Pin<&mut Backend>);
-
-        /// People: add a contact (NewContact as JSON).
-        #[qinvokable]
-        fn contacts_add(self: Pin<&mut Backend>, contact_json: &QString);
-
-        /// People: mark a contact as a favorite, or not (the contact as
-        /// JSON: its id, mri and email).
-        #[qinvokable]
-        fn contacts_favorite(self: Pin<&mut Backend>, contact_json: &QString, on: bool);
-
-        /// People: delete a contact.
-        #[qinvokable]
-        fn contacts_delete(self: Pin<&mut Backend>, id: &QString);
-
-        /// People: one of the People app's changes, as Teams makes them
-        /// ("add" a picked person or number, "edit", "favorite",
-        /// "speedDial", "category"); the list reloads with Teams' notice.
-        #[qinvokable]
-        fn contacts_op(self: Pin<&mut Backend>, op: &QString, json: &QString);
-
-        /// People (a personal account): copy your Invite to Teams link.
-        #[qinvokable]
-        fn people_invite_link(self: Pin<&mut Backend>);
-
         /// Open http(s) links in the browser chosen in Settings ▸ Files and
         /// links (Qt's handler for http and https once install_link_handler
         /// has run, for what reaches QDesktopServices directly, such as a
@@ -3630,6 +3511,8 @@ mod app_host;
 mod calendar;
 #[path = "backend_calendar_logic.rs"]
 mod calendar_logic;
+#[path = "backend_chat.rs"]
+mod chat;
 #[path = "backend_files.rs"]
 mod files;
 #[path = "backend_files_logic.rs"]
@@ -3680,6 +3563,12 @@ pub(crate) fn with_core<R>(f: impl FnOnce(Pin<&mut qobject::Backend>) -> R) -> O
 /// on the Qt thread.
 pub(crate) fn set_status(text: &str) {
     core_status(QString::from(text));
+}
+
+/// A value read from the core Backend, from a domain's code on the Qt
+/// thread (the default before it's made or after it's gone).
+pub(crate) fn core_get<R: Default>(f: impl FnOnce(Pin<&mut qobject::Backend>) -> R) -> R {
+    with_core(f).unwrap_or_default()
 }
 
 /// A toast (the core Backend's), from a domain's code on the Qt thread.
@@ -3837,13 +3726,6 @@ pub struct BackendRust {
     profile_card_json: QString,
     scheduled_json: QString,
     window_scheduled_json: QString,
-    find_json: QString,
-    search_page_json: QString,
-    search_in_json: QString,
-    search_page_key: String,
-    find_people_json: QString,
-    /// The search Find in chat shows (newer searches drop older replies).
-    find_key: String,
     /// The next message from the compose goes at this time (Schedule
     /// message), epoch ms.
     next_schedule_ms: Option<i64>,
@@ -3872,8 +3754,6 @@ pub struct BackendRust {
     /// The open chat's scheduled messages are asked for once its messages
     /// are in: off the open's critical path (TASK-0493).
     scheduled_after_load: bool,
-    contacts_json: QString,
-    contacts_busy: bool,
     call_can_video: bool,
     call_camera_on: bool,
     call_roster_json: QString,
@@ -4096,17 +3976,8 @@ pub struct BackendRust {
     activity_json: QString,
     activity_unread: i32,
     calls_json: QString,
-    people_json: QString,
     note_people_json: QString,
     note_people_generation: u64,
-    new_chat_people_json: QString,
-    new_chat_people_generation: u64,
-    suggest_json: QString,
-    suggest_generation: u64,
-    goto_affinity_json: QString,
-    goto_people_json: QString,
-    /// When goto_affinity_json was last asked for.
-    goto_affinity_at: Option<std::time::Instant>,
     chat_members_json: QString,
     call_chat_members_json: QString,
     chat_meeting_json: QString,
@@ -4125,7 +3996,6 @@ pub struct BackendRust {
     custom_emoji_can_add: bool,
     custom_emoji_can_delete: bool,
     teams_json: QString,
-    people_query_generation: u64,
     /// Bumped on every typing change so a stale clear timer does nothing.
     typing_generation: u64,
     /// Who is typing in the open chat (key: MRI, else name), shown as

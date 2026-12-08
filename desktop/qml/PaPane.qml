@@ -387,13 +387,13 @@ Item {
                         Text { visible: !vipField.text; text: qsTr("Add people"); color: theme.textTertiary; font: vipField.font }
                         Accessible.name: qsTr("Add people")
                     }
-                    Timer { id: vipDelay; interval: 300; onTriggered: backend.searchPeople(vipField.text.trim()) }
+                    Timer { id: vipDelay; interval: 300; onTriggered: chatBackend.searchPeople(vipField.text.trim()) }
                 }
                 Column {
                     visible: vipField.text.trim().length > 1
                     width: parent.width
                     Repeater {
-                        model: { const p = backend.peopleJson ? JSON.parse(backend.peopleJson) : []; return p.slice(0, 5) }
+                        model: { const p = chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson) : []; return p.slice(0, 5) }
                         Rectangle {
                             id: hcVipHit
                             required property var modelData

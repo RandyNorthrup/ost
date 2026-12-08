@@ -158,6 +158,7 @@ Item {
 
     // ---- Helpers ----
     readonly property var be: refs ? refs.kBackend : null
+    readonly property var chatBe: refs ? refs.kChatBackend : null
     readonly property var files: refs ? refs.kFilesBackend : null
     readonly property var cal: refs ? refs.kCalendarBackend : null
     function messages() { try { return JSON.parse(be.messagesJson || "[]") } catch (e) { return [] } }
@@ -590,10 +591,10 @@ Item {
             tb.searchStepForTest("type:" + q)
             timed(start, people, 30000, (ms, ok) => {
                 log("search_people", ok ? ms : "timeout")
-                const before = be.searchPageJson
+                const before = chatBe.searchPageJson
                 const hits = () => {
-                    if (be.searchPageJson === before) return false
-                    return /"hits":\s*\[\s*\{/.test(be.searchPageJson)
+                    if (chatBe.searchPageJson === before) return false
+                    return /"hits":\s*\[\s*\{/.test(chatBe.searchPageJson)
                 }
                 tb.searchStepForTest("esc")
                 tb.searchStepForTest("focus")

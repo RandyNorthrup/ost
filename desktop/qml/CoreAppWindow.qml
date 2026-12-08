@@ -216,8 +216,8 @@ Window {
             active: win.app === "calls"
             sourceComponent: CallsView {
                 calls: backend.callsJson ? JSON.parse(backend.callsJson) : []
-                people: backend.peopleJson ? JSON.parse(backend.peopleJson) : []
-                onSearchPeople: q => backend.searchPeople(q)
+                people: chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson) : []
+                onSearchPeople: q => chatBackend.searchPeople(q)
                 onOpenChatWith: (mri, name) => win.openInMain("chatWithMri", { mri: mri, name: name })
                 onCallPerson: (oid, name) => win.openInMain("callBack", { oid: oid, name: name })
                 // More Settings, Device settings and the delegation pane's
@@ -251,14 +251,14 @@ Window {
             sourceComponent: CalendarView {
                 events: win.calendarEvents
                 teams: backend.teamsJson ? JSON.parse(backend.teamsJson) : []
-                people: backend.peopleJson ? JSON.parse(backend.peopleJson) : []
+                people: chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson) : []
                 me: ({ name: backend.userName, mail: backend.userMail, mri: backend.userMri })
                 // Its actions are marked as this window's, so their answers
                 // come back here (calendar_place.mjs).
                 onCalendarAction: (op, args) => calendarBackend.calendarAction(op, CalPlace.tag(args, win.calendarKey))
                 onJoinWithId: (id, pass) => calendarBackend.calendarAction("joinById", CalPlace.tag(JSON.stringify({ meetingId: id, passcode: pass }), win.calendarKey))
                 onRangeChanged: (s, e) => calendarBackend.loadCalendarWindow(win.calendarKey, s, e)
-                onSearchPeople: q => backend.searchPeople(q)
+                onSearchPeople: q => chatBackend.searchPeople(q)
                 onCreateEvent: (subject, s, e, who, teams) => backend.createEvent(subject, s, e, who, teams)
                 onDeleteEvent: id => backend.deleteEvent(id)
                 onUpdateEvent: (id, subject, s, e) => backend.updateEvent(id, subject, s, e)

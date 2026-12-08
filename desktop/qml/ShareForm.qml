@@ -35,7 +35,7 @@ Popup {
     readonly property var info: { const r = appHostBackend.appDetailsJson ? JSON.parse(appHostBackend.appDetailsJson) : null; return r && r.app === appId ? r : null }
     readonly property var d: info && info.details ? info.details : null
 
-    readonly property var people: query.trim().length === 0 ? [] : (backend.peopleJson ? JSON.parse(backend.peopleJson) : []).filter(p => !picked.some(x => x.oid === p.id)).slice(0, 5)
+    readonly property var people: query.trim().length === 0 ? [] : (chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson) : []).filter(p => !picked.some(x => x.oid === p.id)).slice(0, 5)
     readonly property var chats: {
         const q = query.trim().toLowerCase()
         if (q.length < 1) return []
@@ -183,7 +183,7 @@ Popup {
                         placeholderTextColor: theme.textTertiary
                         background: null
                         font.family: theme.font; font.pixelSize: 14; color: theme.text
-                        onTextChanged: { root.query = text; if (text.trim().length > 0) backend.searchPeople(text) }
+                        onTextChanged: { root.query = text; if (text.trim().length > 0) chatBackend.searchPeople(text) }
                         Keys.onReturnPressed: if (root.groups.length > 0) root.pick(root.groups[0].items[0])
                         Accessible.name: qsTr("Share to")
                     }

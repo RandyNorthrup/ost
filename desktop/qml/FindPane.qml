@@ -25,7 +25,7 @@ import QtQuick.Controls.Basic
 //   chat." (12, #616161); with none found, the exclamation picture with
 //   "We couldn't find any results in this chat" and "Check for spelling,
 //   try another search keyword, or search in another chat."
-// The search is Substrate's (backend.findInChat); a message opens in the
+// The search is Substrate's (chatBackend.findInChat); a message opens in the
 // conversation with the terms marked.
 Rectangle {
     id: pane
@@ -81,7 +81,7 @@ Rectangle {
     property int generation: 0
     readonly property string key: chatId + "#" + generation
     readonly property var result: {
-        try { const r = JSON.parse(backend.findJson || "{}"); return r.key === key ? r : null } catch (e) { return null }
+        try { const r = JSON.parse(chatBackend.findJson || "{}"); return r.key === key ? r : null } catch (e) { return null }
     }
     readonly property string query: field.text.trim()
     readonly property bool hasFilters: !!dateKey || !!person || (files ? !!fileType : (attachment || mentions))
@@ -128,12 +128,12 @@ Rectangle {
     function run() {
         selectedId = ""
         generation++
-        if (!idle) backend.findInChat(key, chatId, query, JSON.stringify(filters()), 0)
+        if (!idle) chatBackend.findInChat(key, chatId, query, JSON.stringify(filters()), 0)
         list.contentY = 0
     }
     function more() {
         if (result && result.more && !result.loading && !idle)
-            backend.findInChat(key, chatId, query, JSON.stringify(filters()), hits.length)
+            chatBackend.findInChat(key, chatId, query, JSON.stringify(filters()), hits.length)
     }
     function reset() {
         field.text = ""; files = false; dateKey = ""; person = null; attachment = false; mentions = false
@@ -546,7 +546,7 @@ Rectangle {
             if (pane.isChannel) {
                 if (!q) return []
                 try {
-                    const r = JSON.parse(backend.findPeopleJson || "{}")
+                    const r = JSON.parse(chatBackend.findPeopleJson || "{}")
                     return r.keyword && r.keyword.toLowerCase() === q ? r.people || [] : []
                 } catch (e) { return [] }
             }
@@ -571,7 +571,7 @@ Rectangle {
                 Accessible.role: Accessible.EditableText
                 Accessible.name: qsTr("Filter by person")
             }
-            Timer { id: peopleTimer; interval: 250; onTriggered: backend.findPeople(pane.chatId, who.text) }
+            Timer { id: peopleTimer; interval: 250; onTriggered: chatBackend.findPeople(pane.chatId, who.text) }
         }
         function pick(p) { pane.person = { name: p.name, mail: p.mail, mri: p.mri }; pane.setActive("from", true); close(); pane.run() }
         Column {

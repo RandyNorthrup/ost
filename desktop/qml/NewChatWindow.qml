@@ -31,7 +31,7 @@ Window {
         id: form
         anchors { top: titleRow.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
         people: win.people
-        suggested: backend.newChatPeopleJson ? JSON.parse(backend.newChatPeopleJson) : ({ query: "", items: [] })
+        suggested: chatBackend.newChatPeopleJson ? JSON.parse(chatBackend.newChatPeopleJson) : ({ query: "", items: [] })
         chats: chatStore.list
         myMri: backend.userMri
         myName: backend.userName

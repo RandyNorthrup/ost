@@ -16,12 +16,12 @@ Item {
     property int current: 0
     readonly property string query: field.text.trim()
     readonly property var results: {
-        if (query.length < 2 || !backend.peopleJson) return []
-        const list = JSON.parse(backend.peopleJson)
+        if (query.length < 2 || !chatBackend.peopleJson) return []
+        const list = JSON.parse(chatBackend.peopleJson)
         return list.map(p => ({ mri: Mri.work(p.id), name: p.name, sub: p.job_title || p.mail || "" }))
             .filter(p => !root.picked.some(x => x.mri === p.mri) && root.exclude.indexOf(p.mri) < 0)
     }
-    onQueryChanged: { current = 0; if (query.length >= 2) backend.searchPeople(query) }
+    onQueryChanged: { current = 0; if (query.length >= 2) chatBackend.searchPeople(query) }
     function reset() { picked = []; field.text = ""; current = 0 }
     function focusField() { field.forceActiveFocus() }
     function pick(p) {
