@@ -11899,7 +11899,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
             } else if let Some(rooms) = teams_cli::calling::breakout::all_rooms(json) {
                 drop(slot);
                 let text = serde_json::to_string(&rooms).unwrap_or_default();
-                let _ = qt.queue(move |this| {
+                let _ = qt.queue(move |_| {
                     calling::set_call_breakout_all_json(QString::from(text.as_str()))
                 });
             }
@@ -13327,7 +13327,7 @@ async fn load_controls(
             json!({ "options": [], "error": short_error(&e) }).to_string()
         }
     };
-    let _ = qt.queue(move |this| calling::set_call_controls_json(QString::from(json.as_str())));
+    let _ = qt.queue(move |_| calling::set_call_controls_json(QString::from(json.as_str())));
 }
 
 /// The names Meeting options' people pickers show ({mri: name}: the

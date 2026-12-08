@@ -624,7 +624,7 @@ impl qobject::Backend {
     /// call with the service's hold, so the other side hears it; a meeting
     /// locally, as the service's hold is for 1:1 calls) and the window
     /// turns to the second call.
-    pub fn accept_waiting_call(mut self: Pin<&mut Self>, with_video: bool) {
+    pub fn accept_waiting_call(self: Pin<&mut Self>, with_video: bool) {
         let r = self.rust();
         let ui = Ui {
             peer: calling::call_peer().clone(),
@@ -721,7 +721,7 @@ impl qobject::Backend {
                         &c.caller_id().unwrap_or_default(),
                         c.has_video(),
                     );
-                    let _ = qt.queue(move |mut this| {
+                    let _ = qt.queue(move |_| {
                         calling::set_call_waiting_json(QString::from(toast.as_str()));
                     });
                 }
