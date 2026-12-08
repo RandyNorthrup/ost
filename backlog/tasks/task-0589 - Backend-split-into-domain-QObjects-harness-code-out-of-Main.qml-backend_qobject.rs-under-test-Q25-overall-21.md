@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-08T00:05:00Z'
-updated_date: '2026-12-08T15:50:00Z'
+updated_date: '2026-12-08T17:01:00Z'
 labels:
   - maintainability
   - testing
@@ -50,4 +50,6 @@ Built so far: HarnessTimers.qml holds most harness timers and is compiled only i
 - Rebuild after a one-property change (testpc2, debug harness, -j 6, median of 3): before (Backend) 396 s whole, 284.5 s build script, 111.3 s rustc; after (CalendarBackend) 380 s, 271.8 s, 104.8 s. qmlcachegen is 169–187 s of the build script (741 runs, sequential).
 
 - Build (PR #311): qt-build-utils vendored with its QML step changed: one qmlcachegen check, outputs kept when a fingerprint of qmlcachegen's inputs is unchanged, compiled on NUM_JOBS threads otherwise. One-property change to Backend, testpc2 debug harness -j 6, median of 3: 396 s → 240 s whole (−39%), build script 284.5 → 125.2 s.
+
+- Settings domain: SettingsBackend (settingsBackend): settings, policies shown with them, theme, read receipts, translation and Editor settings, the update check; 546 QML references; logic (what a change touches, how it shows before the service answers) in backend_settings_logic.rs with tests.
 <!-- SECTION:NOTES:END -->
