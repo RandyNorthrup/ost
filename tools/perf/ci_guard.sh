@@ -16,6 +16,12 @@
 # (2026-12-03: qml_ready 23.3-24.2 s, first_frame 24.2-25.1 s); lower them
 # as TASK-0491 makes the startup faster.
 set -eu
+# Epoch milliseconds: %s%N less the nanoseconds' last six digits. Not %3N:
+# uutils' date (Ubuntu 25.10 and later, CI's image) drops %N's leading
+# zeros before taking three digits, so 0.042 s read as 420 ms, and a
+# launch in the first tenth of a second was timed from up to a second
+# too late (a negative qml_ready, 2026-12-08).
+epoch_ms() { ns=$(date +%s%N); echo "${ns%??????}"; }
 bin=${1:?usage: ci_guard.sh <ost-desktop built with --features test-harness>}
 qml_limit=${PERF_GUARD_QML_READY_MS:-60000}
 frame_limit=${PERF_GUARD_FIRST_FRAME_MS:-65000}
@@ -26,7 +32,7 @@ for i in 1 2 3; do
   H="$T/home$i"
   mkdir -p "$H/run"
   chmod 700 "$H/run"
-  t0=$(date +%s%3N)
+  t0=$(epoch_ms)
   set +e
   env HOME="$H" XDG_RUNTIME_DIR="$H/run" XDG_CONFIG_HOME="$H/config" XDG_STATE_HOME="$H/state" \
     XDG_CACHE_HOME="$H/cache" XDG_DATA_HOME="$H/data" BROWSER=/bin/true \
@@ -34,8 +40,8 @@ for i in 1 2 3; do
     timeout -k 5 240 "$bin" --perf-test --perf-startup "--perf-t0=$t0" >"$T/run$i.log" 2>&1
   status=$?
   set -e
-  q=$(sed -n 's/.*PERF qml_ready \([0-9]*\).*/\1/p' "$T/run$i.log" | head -n 1)
-  f=$(sed -n 's/.*PERF first_frame \([0-9]*\).*/\1/p' "$T/run$i.log" | head -n 1)
+  q=$(sed -n 's/.*PERF qml_ready \(-\{0,1\}[0-9][0-9]*\).*/\1/p' "$T/run$i.log" | head -n 1)
+  f=$(sed -n 's/.*PERF first_frame \(-\{0,1\}[0-9][0-9]*\).*/\1/p' "$T/run$i.log" | head -n 1)
   echo "run $i: exit $status, qml_ready ${q:-none} ms, first_frame ${f:-none} ms"
   if [ -z "$q" ]; then
     echo "::error::ost-desktop --perf-test --perf-startup logged no qml_ready; its output:"
@@ -45,6 +51,13 @@ for i in 1 2 3; do
   # (No first frame by --perf-startup-deadline: "first_frame timeout".)
   if [ -z "$f" ]; then
     echo "::error::no first frame within the deadline (run $i); its output:"
+    cat "$T/run$i.log"
+    exit 1
+  fi
+  # A time before the launch is no timing: --perf-t0 or the clock is
+  # wrong (the wall clock stepped back). Fail rather than count it.
+  if [ "$q" -lt 0 ] || [ "$f" -lt 0 ]; then
+    echo "::error::run $i timed itself from after its launch (qml_ready $q ms, first_frame $f ms, --perf-t0=$t0): the time origin is wrong, not the startup; its output:"
     cat "$T/run$i.log"
     exit 1
   fi

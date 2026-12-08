@@ -15,7 +15,8 @@ cli=$1; chat=$2; n=${3:-6}; every=${4:-15}
 i=0
 while [ "$i" -lt "$n" ]; do
   sleep "$every"
-  now=$(date +%s%3N)
+  # (Epoch ms as in ci_guard.sh: not %3N, which uutils' date gets wrong.)
+  now=$(date +%s%N); now=${now%??????}
   "$cli" send --to "$chat" "OST perf ping $now" >/dev/null
   echo "sent $now"
   i=$((i + 1))
