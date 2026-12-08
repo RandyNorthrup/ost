@@ -218,11 +218,11 @@ Item {
             else if (k === "window") root.openInNewWindow()
             else if (k === "reorder") root.startReordering(root.reorderGroup, root.channel.id)
             else if (k === "hide" || k === "show") root.act(k)
-            else if (k === "addMembers") { const team = JSON.parse(backend.teamsJson || "[]").find(x => x.id === root.teamId) || {}; shareMembers.shareMode = false; shareMembers.startChannel(root.teamId, team.thread_id || "", root.teamName, root.channel.id, root.channel.name) }
-            else if (k === "edit") editDialog.start(root.channel)
+            else if (k === "addMembers") { const team = JSON.parse(backend.teamsJson || "[]").find(x => x.id === root.teamId) || {}; needShareMembers().shareMode = false; needShareMembers().startChannel(root.teamId, team.thread_id || "", root.teamName, root.channel.id, root.channel.name) }
+            else if (k === "edit") needEditDialog().start(root.channel)
             else if (k === "manage") root.manageChannel()
             else if (k === "link") root.act("copy-link", root.channel.name)
-            else if (k === "email") emailDialog.start(root.channel)
+            else if (k === "email") needEmailDialog().start(root.channel)
             else if (k === "workflows") root.workflows()
             else if (k === "recommend" || k === "unrecommend" || k === "restore") root.act(k)
             else if (k === "archive") archiveDialog.start(root.channel)
@@ -230,13 +230,30 @@ Item {
         }
         onSubPicked: (i, j) => {
             const t = items[i].submenu[j]
-            if (t.newSection) sectionDialog.create(root.channel.id, root.holder)
+            if (t.newSection) needSectionDialog().create(root.channel.id, root.holder)
             else if (t.to) backend.folderAction("move", JSON.stringify({ item: root.channel.id, to: t.to, from: root.holder }))
         }
     }
-    SectionDialog { id: sectionDialog; existing: root.folderList.map(f => f.title) }
+    // Made when first opened (TASK-0492).
+    LazyObject {
+        id: sectionDialogHolder
+        parentItem: root
+        component: Component {
+            SectionDialog { id: sectionDialogSelf; existing: root.folderList.map(f => f.title) }
+        }
+    }
+    readonly property var sectionDialog: sectionDialogHolder.item
+    function needSectionDialog() { return sectionDialogHolder.get() }
     // A private channel's Add members (Teams' item before Edit channel).
-    AddMembersDialog { id: shareMembers; parent: Overlay.overlay }
+    LazyObject {
+        id: shareMembersHolder
+        parentItem: root
+        component: Component {
+            AddMembersDialog { id: shareMembersSelf; parent: Overlay.overlay }
+        }
+    }
+    readonly property var shareMembers: shareMembersHolder.item
+    function needShareMembers() { return shareMembersHolder.get() }
 
     // Manage notifications ▸
     Popup {
@@ -292,7 +309,7 @@ Item {
                 FluentIcon { x: 24; anchors.verticalCenter: parent.verticalCenter; size: 20; name: "options-20"; color: theme.onFill(hcFill1, customHover.hovered ? theme.text : theme.textStrong) }
                 Text { x: 48; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Customize"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill1, customHover.hovered ? theme.text : theme.textStrong) }
                 HoverHandler { id: customHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: { notifyFlyout.close(); menu.close(); notifyDialog.start(root.channel) } }
+                TapHandler { onTapped: { notifyFlyout.close(); menu.close(); needNotifyDialog().start(root.channel) } }
                 Accessible.role: Accessible.MenuItem
                 Accessible.name: qsTr("Customize")
             }
@@ -301,9 +318,34 @@ Item {
 
     // Its "notifications settings for all channels" link: Teams'
     // launchSection(Notifications), the page at its top.
-    ChannelNotifyDialog { id: notifyDialog; teamId: root.teamId; teamName: root.teamName; newestPost: root.newestPost; onOpenNotificationSettings: window.launchSettings("notifications") }
-    ChannelEditDialog { id: editDialog; teamId: root.teamId }
-    ChannelEmailDialog { id: emailDialog; teamId: root.teamId; teamName: root.teamName }
+    // Made when first opened (TASK-0492).
+    LazyObject {
+        id: notifyDialogHolder
+        parentItem: root
+        component: Component {
+            ChannelNotifyDialog { id: notifyDialogSelf; teamId: root.teamId; teamName: root.teamName; newestPost: root.newestPost; onOpenNotificationSettings: window.launchSettings("notifications") }
+        }
+    }
+    readonly property var notifyDialog: notifyDialogHolder.item
+    function needNotifyDialog() { return notifyDialogHolder.get() }
+    LazyObject {
+        id: editDialogHolder
+        parentItem: root
+        component: Component {
+            ChannelEditDialog { id: editDialogSelf; teamId: root.teamId }
+        }
+    }
+    readonly property var editDialog: editDialogHolder.item
+    function needEditDialog() { return editDialogHolder.get() }
+    LazyObject {
+        id: emailDialogHolder
+        parentItem: root
+        component: Component {
+            ChannelEmailDialog { id: emailDialogSelf; teamId: root.teamId; teamName: root.teamName }
+        }
+    }
+    readonly property var emailDialog: emailDialogHolder.item
+    function needEmailDialog() { return emailDialogHolder.get() }
 
     // Teams' channel dialogs (measured 2026-11-09): 600 wide, padding 20 30
     // 32, the title 18/28 semibold, the text 14/20, Cancel and the action
@@ -411,10 +453,10 @@ Item {
 
     // Test hooks.
     function openNotifyForTest() { menu.open(); notifyFlyout.parent = menu.contentItem; notifyFlyout.x = -notifyFlyout.width + 4; notifyFlyout.y = 60; notifyFlyout.open() }
-    function customizeForTest() { notifyDialog.start(root.channel) }
-    function editForTest() { editDialog.start(root.channel) }
-    function emailForTest() { emailDialog.start(root.channel) }
-    function closeAllForTest() { notifyFlyout.close(); menu.close(); notifyDialog.close(); editDialog.close(); emailDialog.close(); archiveDialog.close(); deleteDialog.close() }
+    function customizeForTest() { needNotifyDialog().start(root.channel) }
+    function editForTest() { needEditDialog().start(root.channel) }
+    function emailForTest() { needEmailDialog().start(root.channel) }
+    function closeAllForTest() { notifyFlyout.close(); menu.close(); if (notifyDialog) notifyDialog.close(); if (editDialog) editDialog.close(); if (emailDialog) emailDialog.close(); archiveDialog.close(); deleteDialog.close() }
     function archiveForTest() { archiveDialog.start(root.channel) }
     function deleteForTest() { deleteDialog.start(root.channel) }
 }

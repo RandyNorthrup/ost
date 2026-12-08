@@ -32,7 +32,7 @@ Item {
         menu.x = px; menu.y = py
         menu.open()
     }
-    function addMember() { addMembers.start(root.team.id, root.team.thread_id, root.team.name) }
+    function addMember() { root.needAddMembers().start(root.team.id, root.team.thread_id, root.team.name) }
     function act(op) { backend.channelAction(op, root.team.id, root.team.thread_id, "") }
 
     MenuPopup {
@@ -56,8 +56,8 @@ Item {
             const k = items[i].key
             if (k === "hide-all") hideAll.open()
             else if (k === "reorder") root.startReordering(root.team.thread_id)
-            else if (k === "add-member") addMembers.start(root.team.id, root.team.thread_id, root.team.name)
-            else if (k === "add-channel") createChannel.start(root.team.id, root.team.name)
+            else if (k === "add-member") root.needAddMembers().start(root.team.id, root.team.thread_id, root.team.name)
+            else if (k === "add-channel") root.needCreateChannel().start(root.team.id, root.team.name)
             else if (k === "manage") root.manageTeam(root.team.id)
             else if (k === "tags") root.manageTags(root.team.id)
             else if (k === "link") root.act("team-link")
@@ -78,7 +78,16 @@ Item {
         onConfirmed: root.act("hide-all")
     }
 
-    AddMembersDialog { id: addMembers }
+    // Made when first opened (TASK-0492).
+    LazyObject {
+        id: addMembersHolder
+        parentItem: root
+        component: Component {
+            AddMembersDialog { id: addMembersSelf }
+        }
+    }
+    readonly property var addMembers: addMembersHolder.item
+    function needAddMembers() { return addMembersHolder.get() }
     TeamActionDialog {
         id: teamAction
         onConfirmed: checked => {
@@ -105,11 +114,24 @@ Item {
             }
         }
     }
-    CreateChannelDialog { id: createChannel; onCreated: (id, name) => root.channelCreated(id, name) }
+    // Made when first opened (TASK-0492).
+    LazyObject {
+        id: createChannelHolder
+        parentItem: root
+        component: Component {
+            CreateChannelDialog { id: createChannelSelf }
+        }
+    }
+    Connections {
+        target: root.createChannel
+        function onCreated(id, name) { root.channelCreated(id, name) }
+    }
+    readonly property var createChannel: createChannelHolder.item
+    function needCreateChannel() { return createChannelHolder.get() }
 
     // Test hooks.
-    function createChannelForTest() { return createChannel }
-    function addMembersForTest() { return addMembers }
+    function createChannelForTest() { return needCreateChannel() }
+    function addMembersForTest() { return needAddMembers() }
     function teamActionForTest() { return teamAction }
     function hideAllForTest() { hideAll.open() }
     function closeAllForTest() { hideAll.close(); menu.close() }

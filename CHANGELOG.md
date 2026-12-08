@@ -7,6 +7,19 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ## [Unreleased]
 
+### Changed
+
+- Memory: OST holds far less while it sits idle. What isn't on screen is
+  made the first time it's opened instead of at start: OneDrive, search
+  results, Calls, Meet, Your teams, the create and join team pages, the
+  meeting form and the personal event page in Calendar, the call and
+  pre-join windows (no longer made ahead of a call), closed dialogs such
+  as the profile card, app details and keyboard shortcuts, the Move to and
+  Copy to picker, and the rows of closed menus, dropdown lists and hidden
+  lists. Icons are drawn at the screen's own pixel size for the zoom
+  instead of always twice it. The objects OST keeps at idle went from
+  about 55,000 to 18,000 (TASK-0492).
+
 ### Fixed
 
 - Calls: incoming call and meeting audio no longer crackles, stalls and

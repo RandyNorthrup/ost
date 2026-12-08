@@ -17,6 +17,8 @@ Window {
         classic: window.appTheme.classic
         highContrast: window.appTheme.highContrast
         hoverCard: window.appTheme.hoverCard
+        // (The app's zoom, as this window's title row applies it.)
+        zoom: titleRow.zoom
     }
     property string peer
     property string selfName
