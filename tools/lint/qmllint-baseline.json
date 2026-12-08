@@ -344,7 +344,7 @@
    "unqualified": 134
   },
   "desktop/qml/DetailsPane.qml": {
-   "missing-property": 9,
+   "missing-property": 6,
    "unqualified": 167
   },
   "desktop/qml/DeviceCartDialog.qml": {
@@ -431,7 +431,6 @@
    "unqualified": 81
   },
   "desktop/qml/FileViewer.qml": {
-   "missing-property": 1,
    "unqualified": 20
   },
   "desktop/qml/FilterMarks.qml": {
@@ -753,7 +752,7 @@
   },
   "desktop/qml/PreJoin.qml": {
    "import": 3,
-   "missing-property": 23,
+   "missing-property": 22,
    "unqualified": 236
   },
   "desktop/qml/PremiumDialog.qml": {
@@ -861,8 +860,7 @@
    "unqualified": 32
   },
   "desktop/qml/SearchPreview.qml": {
-   "missing-property": 20,
-   "unqualified": 29
+   "unqualified": 49
   },
   "desktop/qml/SearchSuggest.qml": {
    "unqualified": 158
@@ -943,8 +941,7 @@
    "unqualified": 109
   },
   "desktop/qml/TabConversationPane.qml": {
-   "missing-property": 10,
-   "unqualified": 30
+   "unqualified": 40
   },
   "desktop/qml/TabWindow.qml": {
    "missing-property": 4,
@@ -993,8 +990,8 @@
    "unqualified": 1
   },
   "desktop/qml/ThreadsPane.qml": {
-   "missing-property": 22,
-   "unqualified": 67
+   "missing-property": 6,
+   "unqualified": 83
   },
   "desktop/qml/ThumbFeed.qml": {
    "unqualified": 2
