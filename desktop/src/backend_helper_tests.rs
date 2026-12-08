@@ -131,6 +131,41 @@ fn a_number_invited_into_a_call_is_a_chat_target_as_teams() {
     assert!(!is_e164("8056971662;ext=5"));
     assert!(!is_e164("+"));
     assert!(!is_e164("5646.363"));
+    // What Teams' picker makes of text that isn't a number rings nobody
+    // (TASK-0568).
+    assert!(!is_phone_invitee("4:5646.363"));
+    assert!(!is_phone_invitee("4:2@2.266"));
+    assert_eq!(invitee_target("4:5646.363"), None);
+}
+
+/// A dialed number rings its Teams user, a work account only, and never
+/// you or the 1:1 call's other person (TASK-0568).
+#[test]
+fn a_dialed_number_rings_its_work_user_but_not_you_or_the_peer() {
+    let me = "8:orgid:aaaaaaaa-0000-4000-8000-000000000001";
+    let peer = "8:orgid:bbbbbbbb-0000-4000-8000-000000000002";
+    let other = "8:orgid:cccccccc-0000-4000-8000-000000000003";
+    let n = "4:+18056971662";
+    assert_eq!(dialed_number_invitee(n, None, me, peer).as_deref(), Some(n));
+    assert_eq!(
+        dialed_number_invitee(n, Some(other.into()), me, peer).as_deref(),
+        Some(other)
+    );
+    assert_eq!(dialed_number_invitee(n, Some(me.into()), me, peer), None);
+    assert_eq!(
+        dialed_number_invitee(n, Some(peer.to_uppercase()), me, peer),
+        None
+    );
+    // No peer known (a group call): only you are left out.
+    assert_eq!(
+        dialed_number_invitee(n, Some(other.into()), me, "").as_deref(),
+        Some(other)
+    );
+    // Anything but a work account: the number itself.
+    assert_eq!(
+        dialed_number_invitee(n, Some("8:live:.cid.1".into()), me, peer).as_deref(),
+        Some(n)
+    );
 }
 
 /// The @ picker gets each bot's configuration, so a configurable bot's

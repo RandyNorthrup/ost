@@ -204,6 +204,41 @@ pub fn is_person_mri(mri: &str) -> bool {
     mri.starts_with("8:") && mri.len() > 2
 }
 
+/// The longest phone number id ([`is_phone_mri`]) OST sends or accepts:
+/// E.164 allows 15 digits; this leaves room for a dial string's `*` and
+/// `#` and an extension.
+pub const MAX_PHONE_MRI: usize = 64;
+
+/// Whether an id is a phone number's (`4:`): an optional `+`, then digits,
+/// `*` and `#` only, then an optional `;ext=` and digits, at most
+/// [`MAX_PHONE_MRI`] long. Teams' people picker makes `4:` ids of any
+/// typed text ("john.doe" is `4:5646.363`); only these are rung, put in a
+/// chat or sent anywhere.
+pub fn is_phone_mri(mri: &str) -> bool {
+    let Some(rest) = mri.strip_prefix("4:") else {
+        return false;
+    };
+    if mri.len() > MAX_PHONE_MRI {
+        return false;
+    }
+    let (number, ext) = match rest.split_once(";ext=") {
+        Some((n, e)) => (n, Some(e)),
+        None => (rest, None),
+    };
+    let digits = number.strip_prefix('+').unwrap_or(number);
+    !digits.is_empty()
+        && digits
+            .bytes()
+            .all(|b| b.is_ascii_digit() || b == b'*' || b == b'#')
+        && ext.is_none_or(|e| !e.is_empty() && e.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Whether an id is a work account's (`8:orgid:` and an Entra object id:
+/// hex digits and dashes).
+pub fn is_work_mri(mri: &str) -> bool {
+    work_object_id(mri).is_some_and(|o| o.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'))
+}
+
 /// Whether an MRI names someone on Teams free (a personal Microsoft
 /// account, `8:live:…`, or one of Teams free's other consumer kinds), whom
 /// a work account sees as an external, unmanaged Teams user. Teams' work
@@ -431,5 +466,40 @@ mod tests {
         .unwrap();
         assert!(s.contains("kind = \"work\""));
         assert_eq!(toml::from_str::<W>(&s).unwrap().identity, me);
+    }
+
+    /// A `4:` id is a number's characters only (TASK-0568): what Teams'
+    /// picker makes of any other text isn't one.
+    #[test]
+    fn phone_ids_are_numbers_only() {
+        for ok in [
+            "4:+18056971662",
+            "4:8056971662",
+            "4:*123#",
+            "4:8056971662;ext=5",
+            "4:+11",
+        ] {
+            assert!(is_phone_mri(ok), "{ok}");
+        }
+        let long = format!("4:+{}", "1".repeat(MAX_PHONE_MRI));
+        for bad in [
+            "4:",
+            "4:+",
+            "4:5646.363",
+            "4:2@2.266",
+            "4:+1 805",
+            "4:8056971662;ext=",
+            "4:8056971662;ext=5a",
+            "4:<b>",
+            "4:+1\"}",
+            "8:orgid:x",
+            long.as_str(),
+        ] {
+            assert!(!is_phone_mri(bad), "{bad}");
+        }
+        assert!(is_work_mri("8:orgid:9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5"));
+        for bad in ["8:orgid:", "8:live:.cid.1", "8:orgid:x/y", "28:bot", "4:+1"] {
+            assert!(!is_work_mri(bad), "{bad}");
+        }
     }
 }

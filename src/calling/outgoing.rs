@@ -1527,7 +1527,7 @@ impl OutgoingCall {
     /// the start (its outcome may come before the reply), and no longer if
     /// the request fails.
     pub fn call_me_back_op(&mut self, phone_mri: &str) -> Op<Self, ()> {
-        if !phone_mri.starts_with("4:") || phone_mri.len() < 4 {
+        if !crate::identity::is_phone_mri(phone_mri) {
             return Op::fail(anyhow::anyhow!("Not a phone number"));
         }
         let Some(link) = self.add_modality_link.clone() else {
@@ -4837,7 +4837,7 @@ pub async fn call_phone(
     cancel: tokio::sync::oneshot::Receiver<()>,
 ) -> Result<OutgoingCall> {
     anyhow::ensure!(
-        phone_mri.starts_with("4:") && phone_mri.len() > 2,
+        crate::identity::is_phone_mri(phone_mri),
         "Not a phone number"
     );
     start_tagged(

@@ -50,3 +50,15 @@ test("the bot's config answer opens its page, shows its message or closes", () =
     assert.deepEqual(M.answer({}), { kind: "done" });
     assert.deepEqual(M.answer(null), { kind: "done" });
 });
+
+test("Settings doesn't depend on the bot's installation state, as Teams", () => {
+    // Teams' bot input menu (930187 `In`) reads the bot from the
+    // conversation's app entitlements whatever their state and checks only
+    // ECS enableBotConfiguration, the scope and the configuration (627711
+    // `r8`): SurveyMonkey, not installed in OST Test Team, opens its
+    // command menu there (Teams on the web as ost-test1, 2026-12-07).
+    for (const state of ["Installed", "NotInstalled", "PreConsented"]) {
+        const rows = M.rows(Object.assign({ state }, standup), "", true, texts);
+        assert.equal(rows[rows.length - 1].settings, true, state);
+    }
+});
