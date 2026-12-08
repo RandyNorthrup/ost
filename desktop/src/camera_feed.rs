@@ -87,6 +87,17 @@ pub struct CameraFeedRust {
     shown: u64,
 }
 
+impl Drop for CameraFeedRust {
+    /// A feed destroyed while its camera is open (its page went away
+    /// without closing it): an open under way stops, the camera closes,
+    /// and its last frame doesn't stay behind under the feed's key.
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+        drop(self.capture.take());
+        frames::clear(&self.source.to_string());
+    }
+}
+
 impl cxx_qt::Constructor<()> for qobject::CameraFeed {
     type BaseArguments = ();
     type InitializeArguments = ();
@@ -302,5 +313,31 @@ impl qobject::CameraFeed {
         // SAFETY: `rgba` holds w * h RGBA pixels (just checked); `path` is
         // a C string for the call.
         unsafe { ost_camera_feed_save(rgba.as_ptr(), w, h, path.as_ptr()) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dropped_feed_leaves_no_frame_behind() {
+        let key = "camera-feed-test-drop";
+        frames::publish(key, 2, 2, vec![0; 16]);
+        assert!(frames::latest(key).is_some());
+        let feed = CameraFeedRust {
+            source: QString::from(key),
+            running: true,
+            opening: false,
+            camera: QString::default(),
+            capture: None,
+            generation: 0,
+            cancel: Arc::new(AtomicBool::new(false)),
+            shown: 0,
+        };
+        let cancel = feed.cancel.clone();
+        drop(feed);
+        assert!(frames::latest(key).is_none());
+        assert!(cancel.load(Ordering::Relaxed));
     }
 }

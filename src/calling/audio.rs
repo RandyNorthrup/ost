@@ -119,6 +119,19 @@ fn note_mic_frame(peak: u32) {
 
 /// Wait while the stream should run: returns `true` to rebuild it on newly
 /// chosen devices, `false` when the owner dropped it.
+/// How long a call waits for its microphone or speaker to open. A
+/// Bluetooth headset switching to its call profile, or a PipeWire device
+/// linking, can take most of a second.
+const OPEN_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Whether a device thread's first open succeeded, waiting for it no
+/// longer than [`OPEN_WAIT`] (and no longer than the open takes: it used
+/// to be a fixed 100 ms, which a slow open missed, starting the call
+/// without that device).
+fn opened_in_time(ready: &mpsc::Receiver<bool>) -> bool {
+    ready.recv_timeout(OPEN_WAIT).unwrap_or(false)
+}
+
 fn park_until_switch(keep_rx: &mpsc::Receiver<()>, generation: u64) -> bool {
     loop {
         match keep_rx.recv_timeout(std::time::Duration::from_millis(100)) {
@@ -615,20 +628,26 @@ impl AudioCapture {
         // Channel to keep the stream-owning thread alive; dropping sender kills it.
         let (keep_tx, keep_rx) = mpsc::channel::<()>();
 
-        let started = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let started2 = started.clone();
+        // The first open's outcome.
+        let (ready_tx, ready_rx) = mpsc::sync_channel::<bool>(1);
 
         thread::spawn(move || {
+            let mut ready = Some(ready_tx);
             loop {
                 let generation = GENERATION.load(std::sync::atomic::Ordering::SeqCst);
                 let Some(stream) = open_capture(frame_tx.clone(), rate) else {
+                    if let Some(r) = ready.take() {
+                        let _ = r.send(false);
+                    }
                     // Keep the call's channel; try again when devices change.
                     if !park_until_switch(&keep_rx, generation) {
                         return;
                     }
                     continue;
                 };
-                started2.store(true, std::sync::atomic::Ordering::SeqCst);
+                if let Some(r) = ready.take() {
+                    let _ = r.send(true);
+                }
                 let again = park_until_switch(&keep_rx, generation);
                 drop(stream);
                 MIC_LEVEL.store(0, std::sync::atomic::Ordering::Relaxed);
@@ -641,10 +660,7 @@ impl AudioCapture {
             }
         });
 
-        // Give the thread a moment to initialize.
-        thread::sleep(std::time::Duration::from_millis(100));
-
-        if started.load(std::sync::atomic::Ordering::SeqCst) {
+        if opened_in_time(&ready_rx) {
             Some((
                 AudioCapture {
                     _keep_alive: keep_tx,
@@ -723,8 +739,8 @@ impl AudioPlayback {
         let (frame_tx, frame_rx) = mpsc::sync_channel::<Vec<[i16; 2]>>(50);
         let (keep_tx, keep_rx) = mpsc::channel::<()>();
 
-        let started = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let started2 = started.clone();
+        // The first open's outcome.
+        let (ready_tx, ready_rx) = mpsc::sync_channel::<bool>(1);
 
         // The call writes frames here; a feeder resamples them into the
         // playout buffer the current output stream drains (at that
@@ -801,6 +817,7 @@ impl AudioPlayback {
         }
 
         thread::spawn(move || {
+            let mut ready = Some(ready_tx);
             loop {
                 let generation = GENERATION.load(std::sync::atomic::Ordering::SeqCst);
                 let Some(stream) = open_playback(
@@ -809,12 +826,17 @@ impl AudioPlayback {
                     call_rate,
                     device.as_deref(),
                 ) else {
+                    if let Some(r) = ready.take() {
+                        let _ = r.send(false);
+                    }
                     if !park_until_switch(&keep_rx, generation) {
                         return;
                     }
                     continue;
                 };
-                started2.store(true, std::sync::atomic::Ordering::SeqCst);
+                if let Some(r) = ready.take() {
+                    let _ = r.send(true);
+                }
                 let again = park_until_switch(&keep_rx, generation);
                 drop(stream);
                 if !again {
@@ -823,9 +845,7 @@ impl AudioPlayback {
             }
         });
 
-        thread::sleep(std::time::Duration::from_millis(100));
-
-        if started.load(std::sync::atomic::Ordering::SeqCst) {
+        if opened_in_time(&ready_rx) {
             Some((
                 AudioPlayback {
                     _keep_alive: keep_tx,
@@ -1215,6 +1235,32 @@ fn rms_level(samples: &[i16]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slow_device_open_is_waited_for() {
+        use std::time::{Duration, Instant};
+        // An open that takes 400 ms (a headset switching profile) still
+        // counts; the old fixed 100 ms wait gave up on it.
+        let (tx, rx) = mpsc::sync_channel::<bool>(1);
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(400));
+            let _ = tx.send(true);
+        });
+        assert!(opened_in_time(&rx));
+        // A quick answer isn't held to any fixed wait.
+        let (tx, rx) = mpsc::sync_channel::<bool>(1);
+        tx.send(true).unwrap();
+        let t = Instant::now();
+        assert!(opened_in_time(&rx));
+        assert!(t.elapsed() < Duration::from_millis(50));
+        // A failed open, or a thread gone without saying: no device.
+        let (tx, rx) = mpsc::sync_channel::<bool>(1);
+        tx.send(false).unwrap();
+        assert!(!opened_in_time(&rx));
+        let (tx, rx) = mpsc::sync_channel::<bool>(1);
+        drop(tx);
+        assert!(!opened_in_time(&rx));
+    }
 
     #[test]
     fn paces_frames_to_real_time() {

@@ -64,7 +64,27 @@ impl MediaSession {
         let socket = UdpSocket::bind(&bind_addr)
             .await
             .with_context(|| format!("Failed to bind UDP socket on {}", bind_addr))?;
+        Self::start_with_ice_on(
+            socket,
+            remote_candidates,
+            local_creds,
+            remote_creds,
+            local_material,
+            remote_material,
+        )
+        .await
+    }
 
+    /// [`Self::start_with_ice`] on a socket bound already (the port an
+    /// answer named).
+    pub async fn start_with_ice_on(
+        socket: UdpSocket,
+        remote_candidates: &[ice::IceCandidate],
+        local_creds: &ice::IceCredentials,
+        remote_creds: &ice::IceCredentials,
+        local_material: &srtp::SdesKeys,
+        remote_material: &srtp::SdesKeys,
+    ) -> Result<Self> {
         let local_addr = socket.local_addr()?;
         tracing::info!("Media session bound to {} for ICE checks", local_addr);
 
@@ -416,7 +436,17 @@ impl VideoMediaSession {
         let socket = UdpSocket::bind(&bind_addr)
             .await
             .with_context(|| format!("Failed to bind video UDP socket on {}", bind_addr))?;
+        Self::start_on(socket, remote_addr, local_material, remote_material).await
+    }
 
+    /// [`Self::start`] on a socket bound already (the port an answer
+    /// named).
+    pub async fn start_on(
+        socket: UdpSocket,
+        remote_addr: SocketAddr,
+        local_material: &srtp::SdesKeys,
+        remote_material: &srtp::SdesKeys,
+    ) -> Result<Self> {
         let local_addr = socket.local_addr()?;
         tracing::info!(
             "Video session bound to {}, remote: {}",

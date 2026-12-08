@@ -27,8 +27,12 @@ pub struct RtpRecvStats {
     pub packets_lost: u32,
     pub expected_prior: u32,
     pub received_prior: u32,
-    /// Previous transit time for jitter calculation.
-    prev_transit: i64,
+    /// Previous packet's relative transit time (arrival minus RTP
+    /// timestamp, wrapping), once a packet has been seen.
+    prev_transit: Option<u32>,
+    /// The jitter estimate times 16 (RFC 3550 A.8's integer form, which
+    /// keeps the fractions `jitter` drops).
+    jitter_q4: u64,
 }
 
 /// Statistics for tracking sent RTP packets (used to build SR).
@@ -59,15 +63,16 @@ pub enum RtcpBlock {
 
 /// Check if a UDP packet is RTCP (demux from RTP/STUN on same port).
 ///
-/// RTCP packets have payload type 200-204 in byte[1].
-/// RTP packets use payload types 0-127 (or with marker bit: 128-255 but PT field is 0-127).
-/// We check byte[1] (which in RTP is M|PT, in RTCP is PT directly).
+/// RTCP packet types in use are 200-207 in byte[1] (SR, RR, SDES, BYE,
+/// APP, RTPFB, PSFB and XR; RFC 5761 section 4). RTP packets carry M|PT
+/// there, and the payload types that would collide (72-79 with the
+/// marker bit) are the ones RFC 5761 tells senders not to use.
 pub fn is_rtcp_packet(data: &[u8]) -> bool {
     if data.len() < 8 {
         return false;
     }
     let pt = data[1];
-    (200..=204).contains(&pt)
+    (200..=207).contains(&pt)
 }
 
 /// Get current NTP timestamp (seconds since 1900-01-01, 32.32 fixed point).
@@ -84,16 +89,20 @@ pub fn ntp_timestamp() -> u64 {
 ///
 /// `rtp_timestamp` is the RTP timestamp from the received packet.
 /// `arrival_clock` is a monotonic clock value in the same units as RTP timestamp (8kHz for PCMU).
+/// Both wrap, as RTP timestamps do, so the transit times are compared
+/// modulo 2^32.
 pub fn update_jitter(stats: &mut RtpRecvStats, rtp_timestamp: u32, arrival_clock: u32) {
-    let transit = arrival_clock as i64 - rtp_timestamp as i64;
-    if stats.prev_transit != 0 {
-        let d = (transit - stats.prev_transit).unsigned_abs() as u32;
-        // jitter += (1/16) * (|d| - jitter)
-        stats.jitter = stats
-            .jitter
-            .wrapping_add(d.wrapping_sub(stats.jitter).wrapping_add(8) >> 4);
+    let transit = arrival_clock.wrapping_sub(rtp_timestamp);
+    if let Some(prev) = stats.prev_transit {
+        // D(i-1, i): the difference of the two transit times, signed.
+        let d = u64::from((transit.wrapping_sub(prev) as i32).unsigned_abs());
+        // J(i) = J(i-1) + (|D(i-1,i)| - J(i-1)) / 16, in A.8's integer
+        // form on 16 * J: it falls again when |D| is below the estimate.
+        let j = stats.jitter_q4;
+        stats.jitter_q4 = (j + d - ((j + 8) >> 4)).min(u64::from(u32::MAX) << 4);
+        stats.jitter = (stats.jitter_q4 >> 4) as u32;
     }
-    stats.prev_transit = transit;
+    stats.prev_transit = Some(transit);
 }
 
 /// Build a compound RTCP Sender Report + SDES packet.

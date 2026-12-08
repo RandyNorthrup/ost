@@ -192,6 +192,20 @@ pub async fn read_capped(mut resp: reqwest::Response, max: usize) -> anyhow::Res
     Ok(out)
 }
 
+/// The first `max` bytes of a response's body (all of it when shorter);
+/// the rest isn't read.
+pub async fn read_head(mut resp: reqwest::Response, max: usize) -> anyhow::Result<Vec<u8>> {
+    let mut out = Vec::new();
+    while out.len() < max {
+        let Some(chunk) = resp.chunk().await? else {
+            break;
+        };
+        let take = chunk.len().min(max - out.len());
+        out.extend_from_slice(&chunk[..take]);
+    }
+    Ok(out)
+}
+
 /// Whether an address is on the public internet: not loopback, private,
 /// link-local, carrier-grade NAT, multicast, documentation or reserved.
 pub(crate) fn public_ip(ip: std::net::IpAddr) -> bool {
@@ -352,6 +366,39 @@ mod tests {
         .await;
         let r = reqwest::get(&url).await.unwrap();
         assert_eq!(read_capped(r, 1000).await.unwrap().len(), 800);
+    }
+
+    #[tokio::test]
+    async fn a_head_is_read_without_the_rest() {
+        use mock::{chunk, serve};
+        let ms = std::time::Duration::from_millis(1);
+        // A long body (and a length past any cap): only its head is read.
+        let piece = vec![b'x'; 400];
+        let url = serve(
+            "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked",
+            vec![chunk(&piece); 100],
+            ms,
+        )
+        .await;
+        let r = reqwest::get(&url).await.unwrap();
+        assert_eq!(read_head(r, 1000).await.unwrap(), vec![b'x'; 1000]);
+        let url = serve(
+            "HTTP/1.1 200 OK\r\ncontent-length: 1000000",
+            vec![vec![b'y'; 5000]],
+            ms,
+        )
+        .await;
+        let r = reqwest::get(&url).await.unwrap();
+        assert_eq!(read_head(r, 4096).await.unwrap().len(), 4096);
+        // A shorter body: all of it.
+        let url = serve(
+            "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked",
+            vec![chunk(&piece), b"0\r\n\r\n".to_vec()],
+            ms,
+        )
+        .await;
+        let r = reqwest::get(&url).await.unwrap();
+        assert_eq!(read_head(r, 1000).await.unwrap().len(), 400);
     }
 
     /// Loopback, private, link-local and the other non-public ranges are
