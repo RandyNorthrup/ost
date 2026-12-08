@@ -72,7 +72,7 @@ Popup {
         // Teams starts from the file's default link (its driveItem/commands
         // description, as the compose card's): "Anyone with the link can
         // edit" once the file has one.
-        if (objectUrl) backend.driveAction(defaultTag + "attach_prepare", JSON.stringify({ web_url: objectUrl, name: fileName }), "{}")
+        if (objectUrl) filesBackend.driveAction(defaultTag + "attach_prepare", JSON.stringify({ web_url: objectUrl, name: fileName }), "{}")
         open()
         pickerInput.text = ""; note.text = ""
         pickerInput.forceActiveFocus()
@@ -112,7 +112,7 @@ Popup {
         else if (d.startsWith("People with existing access")) scope = 3
     }
     Connections {
-        target: backend
+        target: filesBackend
         function onDriveActionDone(op, result, error) {
             if (op !== root.defaultTag + "attach_prepare" || error || !result || !root.opened) return
             const v = JSON.parse(result)

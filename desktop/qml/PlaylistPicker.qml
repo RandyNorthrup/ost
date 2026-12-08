@@ -50,7 +50,7 @@ Popup {
         place = p; picked = null; error = ""; lists = []; site = null
         if (p === "mine" || p === "recent") {
             loading = true
-            backend.driveAction(actions.tag + "playlists", JSON.stringify(target), JSON.stringify({ place: p }))
+            filesBackend.driveAction(actions.tag + "playlists", JSON.stringify(target), JSON.stringify({ place: p }))
         } else loading = false
     }
     function done() {
@@ -58,13 +58,13 @@ Popup {
         const t = target, l = picked
         close()
         actions.notice("progress", qsTr("Adding to the playlist"))
-        backend.driveAction(actions.tag + "playlist_add", JSON.stringify(t), JSON.stringify({ list: l }))
+        filesBackend.driveAction(actions.tag + "playlist_add", JSON.stringify(t), JSON.stringify({ list: l }))
     }
     function create(name, description) {
         const t = target
         close()
         actions.notice("progress", qsTr("Adding to the playlist"))
-        backend.driveAction(actions.tag + "playlist_create", JSON.stringify(t), JSON.stringify({ name: name, description: description }))
+        filesBackend.driveAction(actions.tag + "playlist_create", JSON.stringify(t), JSON.stringify({ name: name, description: description }))
     }
     /// FileActions hands over the backend's answers.
     function reply(kind, v, err) {

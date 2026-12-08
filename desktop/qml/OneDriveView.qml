@@ -55,7 +55,7 @@ Item {
         // After another view's place the backend has dropped this view's
         // filters, or kept the other view's on the same folder: set this
         // view's (none included; it loads the place again with them).
-        if (otherServed && (keep.length || v === "folder")) backend.driveSetFilters(JSON.stringify(keep))
+        if (otherServed && (keep.length || v === "folder")) filesBackend.driveSetFilters(JSON.stringify(keep))
     }
     onFeedChanged: {
         const f = feed || {}
@@ -150,7 +150,7 @@ Item {
         // (The backend's last answer may be it already: an unchanged
         // answer doesn't come back as a change.)
         if (isAnswer(feed || {})) driveData = feed
-        backend.driveSetFilters(JSON.stringify(list))
+        filesBackend.driveSetFilters(JSON.stringify(list))
     }
     function removeFilterValue(field, value) {
         const f = filterOf(field)
@@ -1258,7 +1258,7 @@ Item {
                         function activate() {
                             if (modelData.remote_id && modelData.is_folder) root.openFolder(modelData.name, modelData.remote_drive_id, modelData.remote_id)
                             else if (modelData.is_folder) root.openFolder(modelData.name, modelData.drive_id, modelData.id)
-                            else if (modelData.web_url) backend.openFile(modelData.web_url, modelData.name, JSON.stringify(modelData))
+                            else if (modelData.web_url) filesBackend.openFile(modelData.web_url, modelData.name, JSON.stringify(modelData))
                         }
                         HoverHandler { id: fh; onHoveredChanged: hovered ? rowDwell.restart() : rowDwell.stop() }
                         Timer { id: rowDwell; interval: 250; onTriggered: root.prefetch(frow.modelData) }
@@ -1354,15 +1354,15 @@ Item {
     /// (TASK-0470).
     function prefetch(f) {
         if (!f || !f.is_folder || view !== "folder") return
-        if (f.remote_id) backend.drivePrefetch(f.remote_drive_id, f.remote_id)
-        else backend.drivePrefetch(f.drive_id, f.id)
+        if (f.remote_id) filesBackend.drivePrefetch(f.remote_drive_id, f.remote_id)
+        else filesBackend.drivePrefetch(f.drive_id, f.id)
     }
     /// Opens a row or chip's file (a folder opens in the app).
     function openSharedFile(f) {
         if (!f) return
         if (f.remote_id && f.is_folder) root.openFolder(f.name, f.remote_drive_id, f.remote_id)
         else if (f.is_folder) root.openFolder(f.name, f.drive_id, f.id)
-        else if (f.web_url) backend.openFile(f.web_url, f.name, JSON.stringify(f))
+        else if (f.web_url) filesBackend.openFile(f.web_url, f.name, JSON.stringify(f))
     }
     /// A row's place line opens the folder the file is in.
     function openPlace(f) {
@@ -2428,7 +2428,7 @@ Item {
         Timer { id: tileDwell; interval: 250; onTriggered: root.prefetch(tile.modelData) }
         TapHandler {
             onTapped: (ev, button) => (ev.modifiers & Qt.ControlModifier) ? root.toggle(tile.modelData) : tile.modelData.remote_id && tile.modelData.is_folder ? root.openFolder(tile.modelData.name, tile.modelData.remote_drive_id, tile.modelData.remote_id) : tile.modelData.is_folder ? root.openFolder(tile.modelData.name, tile.modelData.drive_id, tile.modelData.id) : root.selectOnly(tile.modelData)
-            onDoubleTapped: if (!tile.modelData.is_folder && tile.modelData.web_url) backend.openFile(tile.modelData.web_url, tile.modelData.name, JSON.stringify(tile.modelData))
+            onDoubleTapped: if (!tile.modelData.is_folder && tile.modelData.web_url) filesBackend.openFile(tile.modelData.web_url, tile.modelData.name, JSON.stringify(tile.modelData))
         }
         TapHandler { acceptedButtons: Qt.RightButton; onTapped: (ev) => actions.popup(tile.modelData, tile, ev.position.x, ev.position.y) }
         Accessible.role: Accessible.ListItem
@@ -2678,16 +2678,16 @@ Item {
         /// (OneDrive's own window may ask for its folder's meanwhile).
         property var served: ({})
         Connections {
-            target: backend
+            target: filesBackend
             function onDriveFilterValuesJsonChanged() {
                 if (!filterPane.open || Place.owner() !== root.placeToken) return
-                try { const v = JSON.parse(backend.driveFilterValuesJson || "{}"); if (v.field === filterPane.field) filterPane.served = v } catch (e) {}
+                try { const v = JSON.parse(filesBackend.driveFilterValuesJson || "{}"); if (v.field === filterPane.field) filterPane.served = v } catch (e) {}
             }
         }
         /// Asks for the options again (taking the backend back).
-        function reload() { if (open) { served = {}; backend.driveFilterValues(field) } }
+        function reload() { if (open) { served = {}; filesBackend.driveFilterValues(field) } }
         readonly property var people: {
-            try { const v = JSON.parse(backend.driveFilterPeopleJson || "{}"); return v.query === peopleBox.text && peopleBox.text.length ? v.people || [] : [] } catch (e) { return [] }
+            try { const v = JSON.parse(filesBackend.driveFilterPeopleJson || "{}"); return v.query === peopleBox.text && peopleBox.text.length ? v.people || [] : [] } catch (e) { return [] }
         }
         property var added: []
         readonly property var rows: (field === "Editor" ? [{ value: "@Me", label: qsTr("@Me", "x.odsp.fb.i:2011.FilterByMeFilterOptionLabel") }] : [])
@@ -2702,7 +2702,7 @@ Item {
             root.own()
             served = {}
             open = true
-            backend.driveFilterValues(f)
+            filesBackend.driveFilterValues(f)
         }
         function toggle(o) {
             const i = picked.indexOf(o.value)
@@ -2751,7 +2751,7 @@ Item {
                     leftPadding: 6; background: null
                     placeholderText: qsTr("Enter a name or email address")
                     font.family: theme.font; font.pixelSize: 13
-                    onTextEdited: if (text.length) backend.driveFilterPeople(text)
+                    onTextEdited: if (text.length) filesBackend.driveFilterPeople(text)
                 }
             }
             Column {
@@ -2853,7 +2853,7 @@ Item {
     function closeFilterPaneForTest() { filterPane.open = false }
     function filterPaneStateForTest() { return { open: filterPane.open, field: filterPane.field, rows: filterPane.rows, picked: filterPane.picked, changed: filterPane.changed, served: filterPane.served } }
     function filterTickForTest(value) { const o = filterPane.rows.find(r => r.value === value); if (o) filterPane.toggle(o); return filterPane.picked }
-    function filterTypeForTest(text) { peopleBox.text = text; backend.driveFilterPeople(text) }
+    function filterTypeForTest(text) { peopleBox.text = text; filesBackend.driveFilterPeople(text) }
     function filterPickPersonForTest(name) { const p = filterPane.people.find(x => x.name === name); if (p) filterPane.pickPerson(p); return !!p }
     function filterApplyForTest() { filterPane.apply() }
     function filterClearAllForTest() { filterPane.picked = []; filterPane.pickedLabels = [] }

@@ -555,7 +555,7 @@
    "import": 3
   },
   "desktop/qml/Main.qml": {
-   "import": 5,
+   "import": 6,
    "missing-property": 1
   },
   "desktop/qml/ManageAppsView.qml": {

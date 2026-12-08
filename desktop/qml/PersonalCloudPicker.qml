@@ -46,11 +46,11 @@ Popup {
     function load() {
         loading = true
         items = []
-        backend.driveAction(tag + "personal_picker", "{}", JSON.stringify({ place: place, folder: path.length ? path[path.length - 1].id : "", drive: path.length ? path[path.length - 1].drive : "" }))
+        filesBackend.driveAction(tag + "personal_picker", "{}", JSON.stringify({ place: place, folder: path.length ? path[path.length - 1].id : "", drive: path.length ? path[path.length - 1].drive : "" }))
     }
     onOpened: { picked = ({}); go("recent") }
     Connections {
-        target: backend
+        target: filesBackend
         function onDriveActionDone(op, result, error) {
             if (op !== root.tag + "personal_picker") return
             if (error) { root.loading = false; console.warn("personal picker:", error); return }

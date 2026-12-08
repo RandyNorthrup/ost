@@ -402,18 +402,8 @@ pub mod qobject {
         /// they load again (TASK-0457).
         #[qproperty(bool, messages_cached)]
         #[qproperty(bool, store_busy)]
-        #[qproperty(QString, channel_files_json)]
-        #[qproperty(bool, channel_files_busy)]
         #[qproperty(QString, contacts_json)]
         #[qproperty(bool, contacts_busy)]
-        /// The OneDrive view last loaded: {view, drive_id, item_id, items, libraries, error}.
-        #[qproperty(QString, drive_json)]
-        #[qproperty(bool, drive_busy)]
-        /// OneDrive Filter by: a pane's values {field, values: [{value,
-        /// label}], error} and its people box's suggestions {query, people:
-        /// [{name, email}]}.
-        #[qproperty(QString, drive_filter_values_json)]
-        #[qproperty(QString, drive_filter_people_json)]
         /// The current call can carry our video, and whether the camera is on.
         #[qproperty(bool, call_can_video)]
         #[qproperty(bool, call_camera_on)]
@@ -744,8 +734,6 @@ pub mod qobject {
         /// Teams Premium's trial: {policy, eligible, offered, entity,
         /// inTrial, daysLeft, starting, started, canceling, canceled, error}.
         #[qproperty(QString, premium_json)]
-        /// Settings and more ▸ Downloads: [{path, name, at, exists}].
-        #[qproperty(QString, downloads_json)]
         #[qproperty(QString, typing_text)]
         /// The typer whose avatar the typing indicator shows (the latest).
         #[qproperty(QString, typing_avatar)]
@@ -2691,16 +2679,6 @@ pub mod qobject {
         #[qsignal]
         fn prejoin_requested(self: Pin<&mut Backend>, join_url: QString, title: QString);
 
-        /// A drive_action finished: its op, its result (JSON) and an error.
-        #[qsignal]
-        fn drive_action_done(self: Pin<&mut Backend>, op: QString, result: QString, error: QString);
-
-        /// Settings ▸ Files and links ▸ "Always ask where to save downloaded
-        /// file": a download waits for a place; QML shows a save dialog
-        /// (`name` suggested, in `folder`) and answers with save_as_answer.
-        #[qsignal]
-        fn save_as_requested(self: Pin<&mut Backend>, id: i32, name: QString, folder: QString);
-
         /// Someone in the meeting reacted (Teams' meeting reactions):
         /// their MRI and the reaction's name.
         #[qsignal]
@@ -3536,31 +3514,6 @@ pub mod qobject {
             post: bool,
         );
 
-        /// A channel's Shared tab: list folder `item_id` of `drive_id`, or,
-        /// with both empty, the channel's own folder (found from the team
-        /// and channel), into channel_files_json.
-        #[qinvokable]
-        fn channel_files_load(
-            self: Pin<&mut Backend>,
-            team_id: &QString,
-            channel_id: &QString,
-            drive_id: &QString,
-            item_id: &QString,
-        );
-
-        /// A channel's Shared tab: "upload" (paths, one per line), "folder"
-        /// (a name), "delete" (an item id) or "shortcut" (add the folder to
-        /// OneDrive, `arg` its name) in folder `item_id` of `drive_id`;
-        /// then the folder reloads.
-        #[qinvokable]
-        fn channel_files_change(
-            self: Pin<&mut Backend>,
-            op: &QString,
-            drive_id: &QString,
-            item_id: &QString,
-            arg: &QString,
-        );
-
         /// People: load your contacts and categories into contacts_json.
         #[qinvokable]
         fn contacts_load(self: Pin<&mut Backend>);
@@ -3587,46 +3540,6 @@ pub mod qobject {
         /// People (a personal account): copy your Invite to Teams link.
         #[qinvokable]
         fn people_invite_link(self: Pin<&mut Backend>);
-
-        /// OneDrive: load a view into drive_json. `view` is "recent",
-        /// "shared", "libraries" or "folder" (with `drive_id` and
-        /// `item_id`; both empty for your OneDrive's root).
-        #[qinvokable]
-        fn drive_load(
-            self: Pin<&mut Backend>,
-            view: &QString,
-            drive_id: &QString,
-            item_id: &QString,
-        );
-
-        /// OneDrive: list a folder ahead (the pointer rests on it), into
-        /// the kept listings drive_load shows at once (TASK-0470).
-        #[qinvokable]
-        fn drive_prefetch(self: Pin<&mut Backend>, drive_id: &QString, item_id: &QString);
-
-        /// OneDrive Filter by: the folder's column filters ([{field,
-        /// values, labels}], OneDrive's order of ticking); reloads it.
-        #[qinvokable]
-        fn drive_set_filters(self: Pin<&mut Backend>, filters_json: &QString);
-
-        /// OneDrive Filter by: the values a column's pane offers ("Modified"
-        /// or "Editor") into drive_filter_values_json.
-        #[qinvokable]
-        fn drive_filter_values(self: Pin<&mut Backend>, field: &QString);
-
-        /// OneDrive Filter by: people for the Modified By pane's box into
-        /// drive_filter_people_json.
-        #[qinvokable]
-        fn drive_filter_people(self: Pin<&mut Backend>, query: &QString);
-
-        /// OneDrive: download a file (a DriveItem as JSON) to Downloads.
-        #[qinvokable]
-        fn drive_download(self: Pin<&mut Backend>, item_json: &QString);
-
-        /// The place picked for a waiting download (save_as_requested's
-        /// id); "" cancels it.
-        #[qinvokable]
-        fn save_as_answer(self: Pin<&mut Backend>, id: i32, path: &QString);
 
         /// Open http(s) links in the browser chosen in Settings ▸ Files and
         /// links (Qt's handler for http and https once install_link_handler
@@ -3704,55 +3617,6 @@ pub mod qobject {
         /// ("Default browser", and "Microsoft Edge" when it is installed).
         #[qinvokable]
         fn web_browsers(self: &Backend) -> QString;
-
-        /// OneDrive: upload local files (newline-separated paths) to a folder.
-        #[qinvokable]
-        fn drive_upload(
-            self: Pin<&mut Backend>,
-            drive_id: &QString,
-            folder_id: &QString,
-            paths: &QString,
-        );
-
-        /// OneDrive: add an item to favorites, or take it off.
-        #[qinvokable]
-        fn drive_favorite(self: Pin<&mut Backend>, drive_id: &QString, item_id: &QString, on: bool);
-
-        /// OneDrive: restore recycle-bin items (comma-separated ids).
-        #[qinvokable]
-        fn drive_restore(self: Pin<&mut Backend>, ids: &QString);
-
-        /// OneDrive: delete recycle-bin items for good (comma-separated ids).
-        #[qinvokable]
-        fn drive_purge(self: Pin<&mut Backend>, ids: &QString);
-
-        /// OneDrive: make a folder.
-        #[qinvokable]
-        fn drive_new_folder(
-            self: Pin<&mut Backend>,
-            drive_id: &QString,
-            parent_id: &QString,
-            name: &QString,
-        );
-
-        /// OneDrive: move an item to the recycle bin.
-        #[qinvokable]
-        fn drive_delete(self: Pin<&mut Backend>, drive_id: &QString, item_id: &QString);
-
-        /// A Files item's More actions (docs/spec/file-actions.md) on a
-        /// DriveItem (JSON): "rename" {name}; "move" / "copy" {dest} (a
-        /// folder's web address); "duplicate"; "open_app" (a local copy,
-        /// its path); "folders" {drive_id, item_id} (the Move to / Copy
-        /// to picker's folder: {here, items}); "libraries" (the picker's
-        /// Quick access). Ops may carry a "<tag>:" prefix. The answer comes back in
-        /// drive_action_done.
-        #[qinvokable]
-        fn drive_action(
-            self: Pin<&mut Backend>,
-            op: &QString,
-            item_json: &QString,
-            args_json: &QString,
-        );
 
         /// Change an event's title and time (UTC).
         #[qinvokable]
@@ -4035,11 +3899,6 @@ pub mod qobject {
         /// for it (Teams writes them only once the pill renders).
         #[qinvokable]
         fn premium_pill_shown(self: Pin<&mut Backend>);
-        /// Downloads: "load", "open" (path), "folder" (path: its folder;
-        /// empty: the Downloads folder), "delete" (path: the file) or
-        /// "clear" (the history).
-        #[qinvokable]
-        fn downloads_action(self: Pin<&mut Backend>, action: &QString, path: &QString);
         /// Recognition's voice "Opt out" with a profile made by hand: remove
         /// the voice profile.
         #[qinvokable]
@@ -4079,22 +3938,10 @@ pub mod qobject {
         fn voice_capture_file(self: Pin<&mut Backend>, path: &QString);
         #[qsignal]
         fn voice_capture_result(self: Pin<&mut Backend>, result: QString);
-        /// Where downloads are saved now (Settings ▸ Files and links).
-        #[qinvokable]
-        fn download_location(self: Pin<&mut Backend>) -> QString;
         /// The desktop's app for Word files (its name), empty when there
         /// is none: Settings ▸ Files and links offers "Desktop app" then.
         #[qinvokable]
         fn office_app_name(self: Pin<&mut Backend>) -> QString;
-        /// Open a file as Teams' "Always open Word, PowerPoint, and Excel
-        /// files in" says (setting "fileOpenIn"): Word, PowerPoint and
-        /// Excel files in OST (Office for the web, "teams", the default;
-        /// open_in_teams_requested), in the desktop app (a downloaded copy,
-        /// "desktop") or in the browser ("web"); other files in the
-        /// browser. `item_json` is its DriveItem when known (else the
-        /// file is found by its address).
-        #[qinvokable]
-        fn open_file(self: Pin<&mut Backend>, url: &QString, name: &QString, item_json: &QString);
 
         /// Send files (newline-separated paths or file:// URLs) to the open
         /// chat, with optional text, the way Teams does.
@@ -4104,10 +3951,6 @@ pub mod qobject {
         /// and the next message's delivery option.
         #[qinvokable]
         fn send_files_html(self: Pin<&mut Backend>, paths: &QString, editor_html: &QString);
-
-        /// Save an attachment into the Downloads folder.
-        #[qinvokable]
-        fn download_file(self: Pin<&mut Backend>, file_json: &QString);
 
         /// Send a formatted message (the compose editor's rich text).
         #[qinvokable]
@@ -4130,10 +3973,15 @@ pub mod qobject {
 mod calendar;
 #[path = "backend_calendar_logic.rs"]
 mod calendar_logic;
+#[path = "backend_files.rs"]
+mod files;
+#[path = "backend_files_logic.rs"]
+mod files_logic;
 #[path = "backend_settings.rs"]
 mod settings;
 #[path = "backend_settings_logic.rs"]
 mod settings_logic;
+use files::FILES;
 use settings::SETTINGS_BACKEND;
 #[path = "backend_domain.rs"]
 pub(crate) mod domain;
@@ -4174,7 +4022,18 @@ pub(crate) fn with_core<R>(f: impl FnOnce(Pin<&mut qobject::Backend>) -> R) -> O
 /// The status line (the core Backend's status_text), from a domain's code
 /// on the Qt thread.
 pub(crate) fn set_status(text: &str) {
-    with_core(|b| b.set_status_text(QString::from(text)));
+    core_status(QString::from(text));
+}
+
+/// [`set_status`] with a QString.
+pub(crate) fn core_status(text: QString) {
+    with_core(|b| b.set_status_text(text));
+}
+
+/// Your MRI (`8:orgid:…`), once signed in, from a domain's code on the Qt
+/// thread.
+pub(crate) fn my_mri() -> Option<String> {
+    with_core(|b| b.rust().my_mri.clone()).flatten()
 }
 
 /// A download waiting for "Always ask where to save downloaded file".
@@ -4243,8 +4102,6 @@ fn place_download(
 
 #[derive(Default)]
 pub struct BackendRust {
-    pending_saves: std::collections::HashMap<i32, PendingSave>,
-    next_save: i32,
     busy: bool,
     signed_in: bool,
     user_name: QString,
@@ -4304,8 +4161,6 @@ pub struct BackendRust {
     dial_plan_ready: bool,
     call_video_offered: bool,
     call_meeting: bool,
-    drive_json: QString,
-    drive_busy: bool,
     store_json: QString,
     channel_tabs_json: QString,
     channel_tab_result: QString,
@@ -4376,18 +4231,8 @@ pub struct BackendRust {
     /// The channel name channel_tabs_load was last given (reloads reuse it).
     channel_tabs_name: String,
     store_busy: bool,
-    channel_files_json: QString,
-    channel_files_busy: bool,
     contacts_json: QString,
     contacts_busy: bool,
-    /// The OneDrive view last asked for, to reload after a change.
-    drive_view: (String, String, String),
-    /// Its column filters (Filter by), kept while the folder is shown.
-    drive_filters: Vec<api::list_rows::ColumnFilter>,
-    /// The channel files folder last asked for (its kept-listing key).
-    channel_files_place: String,
-    drive_filter_values_json: QString,
-    drive_filter_people_json: QString,
     call_can_video: bool,
     call_camera_on: bool,
     call_roster_json: QString,
@@ -4602,7 +4447,6 @@ pub struct BackendRust {
     /// The account and the device's Premium marks to keep once the
     /// title bar's pill shows (premium_pill_shown).
     premium_pending_marks: Option<(String, api::premium::EntryMarks)>,
-    downloads_json: QString,
     typing_avatar: QString,
     typing_avatar_id: QString,
     window_active: bool,

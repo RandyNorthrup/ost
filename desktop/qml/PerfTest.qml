@@ -158,6 +158,7 @@ Item {
 
     // ---- Helpers ----
     readonly property var be: refs ? refs.kBackend : null
+    readonly property var files: refs ? refs.kFilesBackend : null
     readonly property var cal: refs ? refs.kCalendarBackend : null
     function messages() { try { return JSON.parse(be.messagesJson || "[]") } catch (e) { return [] } }
     function chats() { return refs.kChatList.chats }
@@ -628,7 +629,7 @@ Item {
         // (OneDrive is made when first opened: its making is timed too.)
         const od = refs.kOneDrive
         od.open("myfiles")
-        timed(start, () => !be.driveBusy && driveItems().length > 0, 30000, (ms, ok) => {
+        timed(start, () => !files.driveBusy && driveItems().length > 0, 30000, (ms, ok) => {
             log("onedrive_root", ok ? ms : "timeout", "items", driveItems().length)
             const f = driveItems().find(i => i.name === "OST perf 300")
             if (!f) { log("onedrive_folder300 nofolder"); refs.kRail.pickNow("chat"); done(); return }
@@ -636,7 +637,7 @@ Item {
                 const s2 = Date.now()
                 od.openFolder(f.name, f.drive_id, f.id)
                 // Its first screen (OST lists 200 a page, Teams fewer).
-                timed(s2, () => !be.driveBusy && driveItems().some(i => (i.name || "").startsWith("perf-")), 60000, (ms2, ok2) => {
+                timed(s2, () => !files.driveBusy && driveItems().some(i => (i.name || "").startsWith("perf-")), 60000, (ms2, ok2) => {
                     log("onedrive_folder300", ok2 ? ms2 : "timeout", "items", driveItems().length)
                     refs.kRail.pickNow("chat")
                     done()
@@ -673,12 +674,12 @@ Item {
         refs.kRail.pickNow("onedrive")
         const od = refs.kOneDrive
         od.open("myfiles")
-        waitFor(() => !be.driveBusy && driveItems().length > 0, 30000, () => {
+        waitFor(() => !files.driveBusy && driveItems().length > 0, 30000, () => {
             const make = () => {
                 const f = driveItems().find(i => i.name === "OST perf 300")
                 if (!f) { od.newFolderForTest("OST perf 300"); waitFor(() => driveItems().some(i => i.name === "OST perf 300"), 30000, make); return }
                 od.openFolder(f.name, f.drive_id, f.id)
-                waitFor(() => !be.driveBusy, 30000, () => {
+                waitFor(() => !files.driveBusy, 30000, () => {
                     // One at a time: each create (drive_busy until the
                     // folder's reload, or its error in the status text)
                     // finishes before the next, and failures are counted.
@@ -694,7 +695,7 @@ Item {
                         const status = be.statusText
                         od.newFolderForTest("perf-" + ("00" + n).slice(-3))
                         n++
-                        waitFor(() => be.driveBusy, 2000, () => waitFor(() => !be.driveBusy, 60000, ok => {
+                        waitFor(() => files.driveBusy, 2000, () => waitFor(() => !files.driveBusy, 60000, ok => {
                             if (ok && be.statusText === status) made++
                             else failed++
                             later(200, one)
@@ -711,11 +712,11 @@ Item {
         refs.kRail.pickNow("onedrive")
         const od = refs.kOneDrive
         od.open("myfiles")
-        waitFor(() => !be.driveBusy && driveItems().length > 0, 30000, () => {
+        waitFor(() => !files.driveBusy && driveItems().length > 0, 30000, () => {
             log("unseed300_deleted", od.deleteForTest("OST perf 300"))
             later(5000, () => {
                 od.open("recycle")
-                waitFor(() => !be.driveBusy && !!(od.driveData || {}).deleted, 30000, () => {
+                waitFor(() => !files.driveBusy && !!(od.driveData || {}).deleted, 30000, () => {
                     const ids = ((od.driveData || {}).deleted || []).filter(d => d.name === "OST perf 300").map(d => d.id)
                     if (ids.length) od.purge(ids.join(","))
                     log("unseed300_purged", ids.length)

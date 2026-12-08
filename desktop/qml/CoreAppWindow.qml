@@ -230,18 +230,18 @@ Window {
             anchors.fill: parent
             active: win.app === "onedrive"
             sourceComponent: OneDriveView {
-                feed: backend.driveJson ? JSON.parse(backend.driveJson) : ({})
-                busy: backend.driveBusy
+                feed: filesBackend.driveJson ? JSON.parse(filesBackend.driveJson) : ({})
+                busy: filesBackend.driveBusy
                 userName: backend.userName
                 copilotOn: win.copilotOn
-                onLoad: (v, d, i) => backend.driveLoad(v, d, i)
-                onDownload: json => backend.driveDownload(json)
-                onUpload: (d, f, paths) => backend.driveUpload(d, f, paths)
-                onNewFolder: (d, p, name) => backend.driveNewFolder(d, p, name)
-                onRemove: (d, i) => backend.driveDelete(d, i)
-                onFavorite: (d, i, on) => backend.driveFavorite(d, i, on)
-                onRestore: ids => backend.driveRestore(ids)
-                onPurge: ids => backend.drivePurge(ids)
+                onLoad: (v, d, i) => filesBackend.driveLoad(v, d, i)
+                onDownload: json => filesBackend.driveDownload(json)
+                onUpload: (d, f, paths) => filesBackend.driveUpload(d, f, paths)
+                onNewFolder: (d, p, name) => filesBackend.driveNewFolder(d, p, name)
+                onRemove: (d, i) => filesBackend.driveDelete(d, i)
+                onFavorite: (d, i, on) => filesBackend.driveFavorite(d, i, on)
+                onRestore: ids => filesBackend.driveRestore(ids)
+                onPurge: ids => filesBackend.drivePurge(ids)
             }
         }
         Loader {
