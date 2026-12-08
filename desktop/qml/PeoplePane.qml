@@ -353,6 +353,32 @@ Rectangle {
         }
         /// Whose number it is ({q, mri, person}), as the engine last answered.
         property var numberLookup: null
+        /// The lookup asked last ({id, q, mri}): only its answer counts.
+        property var numberAsked: null
+        property int numberSeq: 0
+        // Asked once the number is known and the typing has paused: the
+        // dial plan may come after the text (Codex on #296).
+        onTypedNumberChanged: if (typedNumber && PeoplePicker.e164Mri(typedNumber.mri)) numberDebounce.restart()
+        Timer {
+            id: numberDebounce; interval: 300
+            onTriggered: {
+                const n = picker.typedNumber
+                if (!n || !PeoplePicker.e164Mri(n.mri)) return
+                picker.numberSeq++
+                picker.numberAsked = { id: picker.tag + ":number:" + picker.numberSeq, q: root.query, mri: n.mri }
+                backend.eventsRequest("pickerNumberPerson", picker.numberAsked.id, JSON.stringify({ q: root.query, mri: n.mri }))
+            }
+        }
+        /// The number's answer came: the active option stays the one the
+        /// arrow keys picked, by its id (Codex on #296).
+        function takeNumberLookup(lookup) {
+            const before = picker.keyed ? (picker.options[picker.highlighted] || {}).mri : ""
+            picker.numberLookup = lookup
+            if (!before) return
+            const i = picker.options.findIndex(o => o.mri === before)
+            picker.highlighted = i >= 0 ? i : 0
+            if (i < 0) picker.keyed = false
+        }
         /// The number row (TASK-0347): Teams' picker puts it first for any
         /// text while you may dial numbers ("OST Test 2" is +167883782),
         /// with Teams' External badge; picking it rings the number into the
@@ -379,25 +405,20 @@ Rectangle {
         }
         Timer {
             id: pickDebounce; interval: 300
-            onTriggered: {
-                backend.eventsRequest("contactsSearch", picker.tag, JSON.stringify({ q: root.query }))
-                const n = picker.typedNumber
-                if (n && PeoplePicker.e164Mri(n.mri))
-                    backend.eventsRequest("pickerNumberPerson", picker.tag + ":number", JSON.stringify({ q: root.query, mri: n.mri }))
-            }
+            onTriggered: backend.eventsRequest("contactsSearch", picker.tag, JSON.stringify({ q: root.query }))
         }
         Connections {
             target: backend
             function onEventsReply(id, json) {
-                if (id === picker.tag + ":number") {
+                if (id.indexOf(picker.tag + ":number:") === 0) {
+                    const asked = picker.numberAsked
+                    // (Only the latest lookup's answer, failed or not.)
+                    if (!asked || id !== asked.id) return
                     let n = {}
                     try { n = JSON.parse(json) } catch (e) {}
-                    const typed = picker.typedNumber
-                    if (!typed) return
                     // A failed lookup leaves the number row, as Teams falls
                     // back to the number.
-                    if (n.error) picker.numberLookup = { q: root.query, mri: typed.mri, person: null }
-                    else if (n.q === root.query && n.mri === typed.mri) picker.numberLookup = { q: n.q, mri: n.mri, person: n.person || null }
+                    picker.takeNumberLookup({ q: asked.q, mri: asked.mri, person: n.error ? null : (n.person || null) })
                     return
                 }
                 if (id !== picker.tag) return
