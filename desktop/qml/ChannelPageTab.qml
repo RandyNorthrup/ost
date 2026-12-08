@@ -36,7 +36,7 @@ Rectangle {
     function createdForTest() { return page.item ? page.item.createdInfo : null }
 
     Connections {
-        target: backend
+        target: appHostBackend
         function onLoopHostReply(id, json) {
             if (id === root.hostId + ":name") {
                 let r = {}
@@ -52,7 +52,7 @@ Rectangle {
     }
     Component.onCompleted: {
         if (create) pageName = "Loop paragraph"
-        else if (link) backend.loopHostRequest("pageName", hostId + ":name", JSON.stringify({ url: link }))
+        else if (link) appHostBackend.loopHostRequest("pageName", hostId + ":name", JSON.stringify({ url: link }))
     }
 
     // Teams' header.
@@ -115,8 +115,8 @@ Rectangle {
             componentUrl: root.create ? "" : root.link
             onCreated: url => {
                 root.createdUrl = url
-                backend.loopHostRequest("saveComponentUrl", root.hostId + ":save", JSON.stringify({ channel: root.channel, tab: root.tab ? root.tab.id : "", url: url, lie: !!(root.tab && root.tab.lie) }))
-                backend.loopHostRequest("pageName", root.hostId + ":name", JSON.stringify({ url: url }))
+                appHostBackend.loopHostRequest("saveComponentUrl", root.hostId + ":save", JSON.stringify({ channel: root.channel, tab: root.tab ? root.tab.id : "", url: url, lie: !!(root.tab && root.tab.lie) }))
+                appHostBackend.loopHostRequest("pageName", root.hostId + ":name", JSON.stringify({ url: url }))
             }
         }
     }

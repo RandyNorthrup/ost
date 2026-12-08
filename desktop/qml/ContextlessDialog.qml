@@ -81,7 +81,7 @@ Popup {
     background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
     Overlay.modal: Rectangle { color: theme.hc("#66000000", "#000000") }
 
-    readonly property var info: { const r = backend.appDetailsJson ? JSON.parse(backend.appDetailsJson) : null; return r && app && r.app === app.id ? r : null }
+    readonly property var info: { const r = appHostBackend.appDetailsJson ? JSON.parse(appHostBackend.appDetailsJson) : null; return r && app && r.app === app.id ? r : null }
     readonly property var d: info && info.details ? info.details : null
     readonly property var places: d && d.places ? d.places : ({})
     /// The places it supports, in Teams' order: the app's preferred place
@@ -120,7 +120,7 @@ Popup {
         app = a; expanded = ""; picked = null; bubble = null; scope = ""; query = ""; search.text = ""; cfetIds = []; cfetChecked = false
         found = []; fresh = []; powerQuery = ""; meetingHits = []
         flick.contentY = 0
-        backend.appDetailsLoad(a.id)
+        appHostBackend.appDetailsLoad(a.id)
         backend.eventsRequest("appPlaceMeetings", meetingsTag, "{}")
         // (Hidden ones too: a search can offer them.)
         backend.eventsRequest("appPlaceChats", chatsTag, JSON.stringify({ chats: chatsList.filter(c => c.isGroup === true && !c.unlisted && !isMeetingChat(c)).map(c => c.id) }))

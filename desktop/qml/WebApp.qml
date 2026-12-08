@@ -70,14 +70,14 @@ Item {
     property bool presentNow: personalApp && appId.length > 0
     signal presentRequested()
     Connections {
-        target: backend
+        target: appHostBackend
         enabled: root.appId.length > 0 && root.tileUrl.length === 0
         function onAppAboutJsonChanged() {
-            const r = backend.appAboutJson ? JSON.parse(backend.appAboutJson) : null
+            const r = appHostBackend.appAboutJson ? JSON.parse(appHostBackend.appAboutJson) : null
             if (r && r.app === root.appId && r.about && r.about.icon) root.tileUrl = r.about.icon
         }
     }
-    onAppIdChanged: if (appId.length > 0) backend.appAboutLoad(appId)
+    onAppIdChanged: if (appId.length > 0) appHostBackend.appAboutLoad(appId)
     function moreMenuForTest() { teamsMore.openMenu() }
     /// Test hook: the page's visibility and size as Chromium sees them.
     function stateForTest(cb) { web.runJavaScript("JSON.stringify({v: document.visibilityState, w: innerWidth, h: innerHeight, f: !!document.querySelector('iframe')})", r => cb(String(r))) }
@@ -99,10 +99,10 @@ Item {
     // is read before the view's page loads (whenMediaReady).
     function markMedia() {
         for (const old of web.userScripts.find("ost-media-app")) web.userScripts.remove(old)
-        if (!root.appId || !backend.appPermission(root.appId, "media")) return
+        if (!root.appId || !appHostBackend.appPermission(root.appId, "media")) return
         const media = WebEngine.script()
         media.name = "ost-media-app"
-        media.sourceCode = backend.mediaAllowScript(root.appId)
+        media.sourceCode = appHostBackend.mediaAllowScript(root.appId)
         media.injectionPoint = WebEngineScript.DocumentCreation
         media.worldId = WebEngineScript.MainWorld
         media.runsOnSubFrames = true
@@ -112,7 +112,7 @@ Item {
     /// at once, or when the app's definition has been read (or failed).
     property var mediaWaiting: null
     function whenMediaReady(load) {
-        if (root.appId && backend.appPermission(root.appId, "media") && !backend.appFactsReady(root.appId)) {
+        if (root.appId && appHostBackend.appPermission(root.appId, "media") && !appHostBackend.appFactsReady(root.appId)) {
             root.mediaWaiting = load
             return
         }
@@ -121,7 +121,7 @@ Item {
         load()
     }
     Connections {
-        target: backend
+        target: appHostBackend
         enabled: root.mediaWaiting !== null
         function onAppFactsVersionChanged() { if (root.mediaWaiting) root.whenMediaReady(root.mediaWaiting) }
     }
@@ -278,17 +278,17 @@ Item {
         markMedia()
         // A personal app: its personal tab from the app's definition first.
         if (root.personalApp && !root.personalTab) {
-            backend.appHostRequest(root.appId, "", "", "", "personalTab", root.hostId + ":tab", JSON.stringify({ entity: root.personalEntity }))
+            appHostBackend.appHostRequest(root.appId, "", "", "", "personalTab", root.hostId + ":tab", JSON.stringify({ entity: root.personalEntity }))
             return
         }
         const address = root.personalTab && !root.homeTemplate ? root.personalTab.content_url : root.hostAddress
         if (!address) return
         root.hostUrl = address
         if (root.meetingBoard)
-            backend.appHostRequest(root.appId, root.hostThread, root.hostTeamThread, root.hostTabId, "board", root.hostId + ":board",
+            appHostBackend.appHostRequest(root.appId, root.hostThread, root.hostTeamThread, root.hostTabId, "board", root.hostId + ":board",
                                    JSON.stringify({ organizer: root.meetingBoard.organizer || "", title: root.meetingBoard.title || "", message: root.meetingBoard.message || "" }))
         else
-            backend.appHostRequest(root.appId, root.hostThread, root.hostTeamThread, root.hostTabId, "context", root.hostId + ":ctx", JSON.stringify({ mySite: root.ssr }))
+            appHostBackend.appHostRequest(root.appId, root.hostThread, root.hostTeamThread, root.hostTabId, "context", root.hostId + ":ctx", JSON.stringify({ mySite: root.ssr }))
     }
     /// Valid domains the launch itself names (Teams passes `validDomains`
     /// and `isMicrosoftOwned` with a task module it launches, as for the
@@ -323,7 +323,7 @@ Item {
         root.hostLoading = true
         // (A new page: it opts in to caching afresh.)
         root.hostCacheable = false; root.hostCacheState = ""; unloadTimer.stop()
-        whenMediaReady(() => web.loadHtml(backend.appHostPage(root.appName), "https://teams.cloud.microsoft/"))
+        whenMediaReady(() => web.loadHtml(appHostBackend.appHostPage(root.appName), "https://teams.cloud.microsoft/"))
     }
     /// The TeamsJS context the frame was given (its keys and the values
     /// that name no one), for comparing with Teams'.
@@ -358,7 +358,7 @@ Item {
         signal resumeRequested()
         function request(kind, id, json) {
             if (id.indexOf(root.hostId + ":") !== 0) return
-            backend.appHostRequest(root.appId, root.hostThread, root.hostTeamThread, root.hostTabId, kind, id, json)
+            appHostBackend.appHostRequest(root.appId, root.hostThread, root.hostTeamThread, root.hostTabId, kind, id, json)
         }
         function event(name, json) {
             // A frame's print (window.print in it or in a child frame, as
@@ -372,7 +372,7 @@ Item {
     }
     WebChannel { id: hostChannel; registeredObjects: [hostBridge] }
     Connections {
-        target: backend
+        target: appHostBackend
         enabled: root.teamsHost
         function onAppHostReply(id, json) {
             if (id === root.hostId + ":tab") {
@@ -413,7 +413,7 @@ Item {
                 try { r = JSON.parse(json) } catch (e) {}
                 if (r.url) root.hostUrl = backend.meetingBoardFrameUrl(r.url, JSON.stringify(root.meetingBoard.params || {}))
                 console.info("APPHOST " + root.appName + " board " + (r.url ? "meeting's" : "none: " + (r.error || "")))
-                backend.appHostRequest(root.appId, root.hostThread, root.hostTeamThread, root.hostTabId, "context", root.hostId + ":ctx", "{}")
+                appHostBackend.appHostRequest(root.appId, root.hostThread, root.hostTeamThread, root.hostTabId, "context", root.hostId + ":ctx", "{}")
             } else if (id.indexOf(root.hostId + ":") === 0) hostBridge.reply(id, json)
         }
     }
@@ -893,7 +893,7 @@ Item {
             if (root.pageOnly && req.status === WebEngineView.LoadSucceededStatus) web.runJavaScript(root.pageOnlyScript)
             if (root.teamsHost && root.hostLoading && req.status === WebEngineView.LoadSucceededStatus) {
                 root.hostLoading = false
-                web.runJavaScript(root.channelJs + "\n" + backend.appHostScript(), WebEngineScript.ApplicationWorld)
+                web.runJavaScript(root.channelJs + "\n" + appHostBackend.appHostScript(), WebEngineScript.ApplicationWorld)
             }
         }
         // https only (and the host page OST itself loads); frames inside a
@@ -963,14 +963,14 @@ Item {
                         [WebEnginePermission.PermissionType.MediaAudioVideoCapture]: "media",
                         [WebEnginePermission.PermissionType.Geolocation]: "geolocation",
                         [WebEnginePermission.PermissionType.Notifications]: "notifications" })[p.permissionType] || ""
-        const verdict = root.appId && kind ? backend.appPermissionFor(root.appId, kind, p.origin.toString()) : "deny"
+        const verdict = root.appId && kind ? appHostBackend.appPermissionFor(root.appId, kind, p.origin.toString()) : "deny"
         console.info("WEBAPP permission", root.appName, kind || p.permissionType, p.origin.toString(), verdict)
         if (verdict === "grant") p.grant()
         else if (verdict === "pending") root.pendingPermissions = root.pendingPermissions.concat([p])
         else p.deny()
     }
     Connections {
-        target: backend
+        target: appHostBackend
         enabled: root.pendingPermissions.length > 0
         function onAppFactsVersionChanged() {
             const list = root.pendingPermissions

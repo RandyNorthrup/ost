@@ -285,43 +285,6 @@ pub mod qobject {
         /// picker shows its number row from then on (TASK-0347).
         #[qproperty(bool, dial_plan_ready)]
         #[qproperty(bool, call_video_offered)]
-        /// The Planner view last loaded: {view, plan, tasks, plans, error}.
-        #[qproperty(QString, store_json)]
-        /// A channel's tabs: {channel, tabs: [{id, name, app, url}], error}.
-        #[qproperty(QString, channel_tabs_json)]
-        /// The last tab change's outcome: {op, tab, ok} (its dialog shows
-        /// Teams' failure text, or closes).
-        #[qproperty(QString, channel_tab_result)]
-        /// A pasted Loop link for Add an existing page: {link, page:
-        /// {name, edited_by, web_url, …}} or {link, error}.
-        #[qproperty(QString, page_link_json)]
-        /// About this tab: {app, about} once loaded.
-        #[qproperty(QString, app_about_json)]
-        /// Teams' About dialog for an app: {app, details} or {app, error}.
-        #[qproperty(QString, app_details_json)]
-        /// Its reviews: {app, sort, count, reviews[], next, more} or {app, error}.
-        #[qproperty(QString, app_reviews_json)]
-        /// Its "More like this": {app, apps[]}.
-        #[qproperty(QString, app_similar_json)]
-        /// Teams' "Add agent" Store for a conversation: {conversation,
-        /// loading, installed: [app], collections: [{id, title, apps}],
-        /// error}.
-        #[qproperty(QString, agent_store_json)]
-        /// A Store page (See all, a menu entry): {id, loading | title,
-        /// description, apps, sections | error}.
-        #[qproperty(QString, store_page_json)]
-        /// An app's App permissions (Teams' device permissions dialog):
-        /// {app, name, icon, preapproved, items: [{kind, title, subtitle,
-        /// on}]}.
-        #[qproperty(QString, app_permissions_json)]
-        #[qproperty(QString, permission_apps_json)]
-        /// The Store's search: {query, loading | results}.
-        #[qproperty(QString, store_search_json)]
-        /// The agent Store's search: {query, results: [app], loading}.
-        #[qproperty(QString, agent_search_json)]
-        /// The last Add: {app, conversation, busy | ok, name, bot,
-        /// notificationOnly | error}.
-        #[qproperty(QString, app_added_json)]
         /// The chat list's sections from the server (Teams' conversation
         /// folders): {version, folders: [{id, kind, title, sort, expanded, items}]}.
         #[qproperty(QString, folders_json)]
@@ -335,9 +298,6 @@ pub mod qobject {
         /// Each team's tags by its General thread id:
         /// {threadId: [{id, name, count, mine}]}.
         #[qproperty(QString, team_tags_json)]
-        /// Apps' privacy and terms links for shared app cards:
-        /// {appId: {privacy, terms, name}}.
-        #[qproperty(QString, app_links_json)]
         /// Share form: "" (idle), "sharing", "shared", or "error".
         #[qproperty(QString, share_state)]
         /// The last status message save: {ok, message, pinned} or {ok, error}.
@@ -401,7 +361,6 @@ pub mod qobject {
         /// The open chat shows the messages loaded on its last visit while
         /// they load again (TASK-0457).
         #[qproperty(bool, messages_cached)]
-        #[qproperty(bool, store_busy)]
         #[qproperty(QString, contacts_json)]
         #[qproperty(bool, contacts_busy)]
         /// The current call can carry our video, and whether the camera is on.
@@ -684,9 +643,6 @@ pub mod qobject {
         /// "Randy Northrup is typing" for the open chat, or "".
         /// Bumped when emoticon images or the catalogue arrive.
         #[qproperty(i32, emoticons_version)]
-        /// Bumped when an app's definition (its valid domains) has been
-        /// read for a page's device permission request.
-        #[qproperty(i32, app_facts_version)]
         /// The user's Recent emoticons (Teams' roamed recentReactions, else
         /// its defaults), as a JSON array of ids.
         #[qproperty(QString, recent_reactions_json)]
@@ -1777,10 +1733,6 @@ pub mod qobject {
         /// frames (a localhost WebSocket with a secret path).
         #[qinvokable]
         fn avatar_socket(self: Pin<&mut Backend>) -> QString;
-        /// The script for a video app's frames (WebView2's texture
-        /// streams, as Teams desktop gives them).
-        #[qinvokable]
-        fn video_app_frame_script(self: &Backend) -> QString;
         /// Your avatar is the camera (Teams' avatar mode with an avatar
         /// applied) or not; a camera that is on switches over.
         #[qinvokable]
@@ -2545,14 +2497,6 @@ pub mod qobject {
         #[qsignal]
         fn smart_replies_ready(self: Pin<&mut Backend>, chat_id: QString, json: QString);
 
-        /// A TeamsJS host's native call answered (tokens may be in `json`:
-        /// pass it on, never log it).
-        #[qsignal]
-        fn app_host_reply(self: Pin<&mut Backend>, id: QString, json: QString);
-
-        /// A Store request (store_request) answered: {…} or {error}.
-        #[qsignal]
-        fn store_reply(self: Pin<&mut Backend>, id: QString, json: QString);
         /// Open a Word, Excel or PowerPoint file in OST (Office for the
         /// web in Teams' app host), as Teams' "Teams" choice does.
         #[qsignal]
@@ -2562,15 +2506,6 @@ pub mod qobject {
             name: QString,
             item_json: QString,
         );
-
-        /// The Loop page host's native call answered (a token may be in
-        /// `json`: pass it on, never log it).
-        #[qsignal]
-        fn loop_host_reply(self: Pin<&mut Backend>, id: QString, json: QString);
-
-        /// An installed app's compose action answered (compose_app_request).
-        #[qsignal]
-        fn compose_app_reply(self: Pin<&mut Backend>, id: QString, json: QString);
 
         /// The Events app's request answered (events_request).
         #[qsignal]
@@ -3098,71 +3033,15 @@ pub mod qobject {
             first_message: &QString,
         );
 
-        /// Store: load the app catalog into store_json.
-        #[qinvokable]
-        fn store_load(self: Pin<&mut Backend>);
-        /// Load a Store page (a collection's See all, or a menu entry).
-        #[qinvokable]
-        fn store_page_load(self: Pin<&mut Backend>, id: &QString);
-        /// The Store's other data, answered by store_reply with `id`:
-        /// `devices` ({key}: a Devices page), `device` ({id}: its details),
-        /// `manageApps` ({sort}: Manage your apps' list), `uninstall` ({app,
-        /// thread}: Remove an app from you or a team), `submitApp` ({file}:
-        /// an app package for your admin), `appBar` (your personal apps for
-        /// the app bar and View more apps), `appBarChange` ({app, op: pin |
-        /// unpin | move, target}: Teams' pinned apps).
-        #[qinvokable]
-        fn store_request(self: Pin<&mut Backend>, kind: &QString, id: &QString, payload: &QString);
-        /// Settings ▸ App permissions' apps (api::app_details::permission_apps)
-        /// for your teams (thread ids, JSON array), into permission_apps_json.
-        #[qinvokable]
-        fn load_permission_apps(self: Pin<&mut Backend>, team_threads_json: &QString);
-
         /// `json` (JSON text) re-serialized for an inline script of a page
         /// OST builds (api::app_host::script_json: `<`, `>`, `&`, U+2028/9
         /// escaped), "null" for invalid JSON.
         #[qinvokable]
         fn script_json(self: &Backend, json: &QString) -> QString;
-        /// Load an app's App permissions into app_permissions_json.
-        #[qinvokable]
-        fn app_permissions_load(self: Pin<&mut Backend>, app_id: &QString);
-        /// Whether `kind` (media, geolocation, …) is allowed for an app,
-        /// as App permissions has it.
-        #[qinvokable]
-        fn app_permission(self: Pin<&mut Backend>, app_id: &QString, kind: &QString) -> bool;
-        /// A page's request for one of an app's device permissions
-        /// (`kind`: media, geolocation, notifications) from `origin`:
-        /// "grant" when the app's App permissions allow it and the page is
-        /// one of the app's own (its valid domains), "deny", or "pending"
-        /// while the app's definition is read (app_facts_version is bumped
-        /// then; ask again).
-        #[qinvokable]
-        fn app_permission_for(
-            self: Pin<&mut Backend>,
-            app_id: &QString,
-            kind: &QString,
-            origin: &QString,
-        ) -> QString;
         /// Whether a Loop page's frame from `origin` may use the clipboard
         /// (Loop's own sites and the host page only, token_hosts.rs).
         #[qinvokable]
         fn loop_clipboard_allowed(self: &Backend, origin: &QString) -> bool;
-        /// Turn one of an app's device permissions on or off (kept on this
-        /// device, as Teams keeps it).
-        #[qinvokable]
-        fn set_app_permission(self: Pin<&mut Backend>, app_id: &QString, kind: &QString, on: bool);
-        /// Search the Store.
-        #[qinvokable]
-        fn store_search(self: Pin<&mut Backend>, query: &QString);
-
-        /// A channel's tabs (Page, Notes, apps) into channel_tabs_json.
-        #[qinvokable]
-        fn channel_tabs_load(
-            self: Pin<&mut Backend>,
-            team_id: &QString,
-            channel_id: &QString,
-            channel_name: &QString,
-        );
 
         /// Help › Collect Support Files, as Teams: OST's log in an
         /// "OST Support Logs <time>" folder on the Desktop, then the Desktop opened.
@@ -3176,37 +3055,6 @@ pub mod qobject {
         /// Load the page of messages before the oldest shown.
         #[qinvokable]
         fn load_older_messages(self: Pin<&mut Backend>);
-        /// About this tab: load the app's About (Teams' app definition).
-        #[qinvokable]
-        fn app_about_load(self: Pin<&mut Backend>, app_id: &QString);
-        /// The TeamsJS host page (docs/spec/app-host.md), loaded with
-        /// Teams' origin; its script runs in an isolated world.
-        #[qinvokable]
-        fn app_host_page(self: &Backend, title: &QString) -> QString;
-        /// Teams' app caching limits for the main window's hosted apps
-        /// (api::app_caching::Limits as JSON).
-        #[qinvokable]
-        fn app_caching_limits(self: &Backend) -> QString;
-        #[qinvokable]
-        fn app_host_script(self: &Backend) -> QString;
-        /// The script every embedded page gets: no camera device is
-        /// touched before the page holds the camera or microphone
-        /// (src/media_gate.js).
-        #[qinvokable]
-        fn media_gate_script(self: &Backend) -> QString;
-        /// The script a view whose app has its Media permission on adds
-        /// for its own frames: it opens the media gate for video, with
-        /// this run's key, which the page never sees (review L-03), in
-        /// frames on the app's own pages only (Q25): the origins OST's
-        /// permission handler would let have the camera, none while the
-        /// app's definition is being read.
-        #[qinvokable]
-        fn media_allow_script(self: Pin<&mut Backend>, app_id: &QString) -> QString;
-        /// Whether the app's definition has been read (or its read
-        /// failed); starts reading it if not, and app_facts_version is
-        /// bumped when that ends.
-        #[qinvokable]
-        fn app_facts_ready(self: Pin<&mut Backend>, app_id: &QString) -> bool;
         /// A meeting board's address in the Whiteboard tab: the stored
         /// address with Teams' parameters (`params` JSON: tabStart,
         /// correlation, initiator, meetingId, user, tenant).
@@ -3225,33 +3073,6 @@ pub mod qobject {
             active: i32,
             index: i32,
         ) -> QString;
-        /// A native call from the TeamsJS host of `app_id` (a tab of
-        /// `thread`, in the team `team_thread`): `kind` context, naa, sso
-        /// or saveTab; answered by app_host_reply with the same `id`.
-        #[qinvokable]
-        fn app_host_request(
-            self: Pin<&mut Backend>,
-            app_id: &QString,
-            thread: &QString,
-            team_thread: &QString,
-            tab_id: &QString,
-            kind: &QString,
-            id: &QString,
-            payload: &QString,
-        );
-        /// Load an app's details for Teams' About dialog.
-        #[qinvokable]
-        fn app_details_load(self: Pin<&mut Backend>, app_id: &QString);
-        /// Load an app's reviews: `sort` "recent", "highest" or "lowest",
-        /// `first` of them; `append` adds the next page to what's shown.
-        #[qinvokable]
-        fn app_reviews_load(
-            self: Pin<&mut Backend>,
-            app_id: &QString,
-            sort: &QString,
-            first: i32,
-            append: bool,
-        );
         /// Hide a chat from the list until something newer is said, or show
         /// it again (Teams' Hide / Unhide).
         #[qinvokable]
@@ -3294,33 +3115,6 @@ pub mod qobject {
         /// Teams' drag and drop and Start reordering save it.
         #[qinvokable]
         fn reorder_teams(self: Pin<&mut Backend>, thread_ids: &QString);
-        /// Look up an app's privacy and terms links (shared app cards).
-        #[qinvokable]
-        fn app_links_load(self: Pin<&mut Backend>, app_id: &QString);
-        /// Load an app's "More like this".
-        #[qinvokable]
-        fn app_similar_load(self: Pin<&mut Backend>, app_id: &QString);
-        /// Load Teams' "Add agent to the chat/channel" Store for a
-        /// conversation (a channel when `channel`).
-        #[qinvokable]
-        fn agent_store_load(self: Pin<&mut Backend>, conversation_id: &QString, channel: bool);
-        /// Search the agent Store for a conversation.
-        #[qinvokable]
-        fn agent_store_search(
-            self: Pin<&mut Backend>,
-            conversation_id: &QString,
-            channel: bool,
-            query: &QString,
-        );
-        /// Add an app as Teams' Add does: for you, and to a conversation
-        /// when `conversation_id` isn't empty.
-        #[qinvokable]
-        fn add_app(
-            self: Pin<&mut Backend>,
-            app_id: &QString,
-            conversation_id: &QString,
-            channel: bool,
-        );
         /// Share an app (Teams' Share form): `targets_json` as the Forward
         /// dialog's picks.
         #[qinvokable]
@@ -3335,34 +3129,6 @@ pub mod qobject {
         /// View opens it).
         #[qinvokable]
         fn shared_conversation(self: &Backend) -> QString;
-        /// Report a review of an app (Teams' Report review).
-        #[qinvokable]
-        fn report_app_review(
-            self: Pin<&mut Backend>,
-            app_id: &QString,
-            review_id: &QString,
-            reason: &QString,
-            comment: &QString,
-        );
-        /// Post a review of an app (Teams' Write a review).
-        #[qinvokable]
-        fn post_app_review(
-            self: Pin<&mut Backend>,
-            app_id: &QString,
-            rating: i32,
-            title: &QString,
-            content: &QString,
-            anonymous: bool,
-        );
-        /// Copy link to tab: Teams' deep link, as rich text with the tab's
-        /// name (`tab_json` is the tab as channelTabsJson gives it).
-        #[qinvokable]
-        fn copy_tab_link(
-            self: &Backend,
-            team_id: &QString,
-            channel_id: &QString,
-            tab_json: &QString,
-        );
         /// A channel tab's menu: "rename" (to `arg`), "left", "right" or
         /// "remove" tab `tab_id`, or "converse" (Start conversation in its
         /// Conversation pane; the outcome carries the new root post); the
@@ -3383,97 +3149,10 @@ pub mod qobject {
             channel_id: &QString,
             arg: &QString,
         );
-        #[qinvokable]
-        fn channel_tab_change(
-            self: Pin<&mut Backend>,
-            op: &QString,
-            team_id: &QString,
-            channel_id: &QString,
-            tab_id: &QString,
-            arg: &QString,
-        );
-        /// A chat's own tabs (its `tab::` thread properties) into
-        /// channel_tabs_json, keyed by the chat.
-        #[qinvokable]
-        fn chat_tabs_load(self: Pin<&mut Backend>, chat_id: &QString);
-        /// Teams' Add a tab picker for a conversation into agent_store_json
-        /// (with `mode: "tab"`): `kind` "chat", "meeting" or "channel";
-        /// `team_thread` is a channel's team (its General thread).
-        #[qinvokable]
-        fn tab_store_load(
-            self: Pin<&mut Backend>,
-            conversation_id: &QString,
-            team_thread: &QString,
-            kind: &QString,
-        );
-        /// Search the Add a tab picker (agent_search_json, `mode: "tab"`).
-        #[qinvokable]
-        fn tab_store_search(
-            self: Pin<&mut Backend>,
-            conversation_id: &QString,
-            kind: &QString,
-            query: &QString,
-        );
         /// Teams' Website configuration's error for a URL (empty when it's
         /// fine or empty).
         #[qinvokable]
         fn website_url_error(self: &Backend, url: &QString) -> QString;
-        /// Save another app's tab once its configuration page saved
-        /// (`settings` what the page set: contentUrl, entityId,
-        /// websiteUrl, removeUrl, suggestedDisplayName); a channel when
-        /// `team_id` is set. Outcome as add_website_tab's.
-        #[qinvokable]
-        fn add_app_tab(
-            self: Pin<&mut Backend>,
-            team_id: &QString,
-            conversation_id: &QString,
-            app_id: &QString,
-            app_name: &QString,
-            settings: &QString,
-            post: bool,
-        );
-        /// A channel's New list (`existing` false) or Existing list tab.
-        #[qinvokable]
-        fn add_list_tab(
-            self: Pin<&mut Backend>,
-            team_id: &QString,
-            channel_id: &QString,
-            existing: bool,
-        );
-        /// A channel's New page: the "Untitled page" tab, which Loop's page
-        /// container then makes the page for (docs/spec/loop-host.md).
-        #[qinvokable]
-        fn add_new_page_tab(self: Pin<&mut Backend>, team_id: &QString, channel_id: &QString);
-        /// The Loop page host's page (loaded with Teams' origin) and its
-        /// scripts: the main world's (the Fluid loader and OST's host) and
-        /// the isolated world's bridge.
-        #[qinvokable]
-        fn loop_host_page(self: &Backend) -> QString;
-        #[qinvokable]
-        fn loop_host_script(self: &Backend) -> QString;
-        #[qinvokable]
-        fn loop_bridge_script(self: &Backend) -> QString;
-        /// A native call from the Loop page host: `kind` config, token,
-        /// pageName or saveComponentUrl; answered by loop_host_reply with
-        /// the same `id`.
-        #[qinvokable]
-        fn loop_host_request(
-            self: Pin<&mut Backend>,
-            kind: &QString,
-            id: &QString,
-            payload: &QString,
-        );
-        /// Installed apps' compose actions ("+"): `kind` "list" (your apps
-        /// with compose commands) or "invoke" ({bot, appId, kind
-        /// fetchTask | submitAction | query | fetchCommands, command, args,
-        /// conversation}); answered by compose_app_reply with the same `id`.
-        #[qinvokable]
-        fn compose_app_request(
-            self: Pin<&mut Backend>,
-            kind: &QString,
-            id: &QString,
-            payload: &QString,
-        );
         /// The Events app (docs/spec/events.md): `kind` discover, manage,
         /// features, create, overview or cancel; answered by events_reply
         /// with the same `id`.
@@ -3488,30 +3167,6 @@ pub mod qobject {
             kind: &QString,
             id: &QString,
             payload: &QString,
-        );
-        /// Look a pasted Loop link up for Add an existing page (to
-        /// pageLinkJson).
-        #[qinvokable]
-        fn resolve_page_link(self: Pin<&mut Backend>, link: &QString);
-        /// Add an existing Loop page as a channel tab (Confirm).
-        #[qinvokable]
-        fn add_existing_page(
-            self: Pin<&mut Backend>,
-            team_id: &QString,
-            channel_id: &QString,
-            link: &QString,
-        );
-        /// Save a website tab as Teams' Website configuration does (a
-        /// channel when `team_id` is set); the outcome goes to
-        /// channelTabResult as op "add", and the tabs reload.
-        #[qinvokable]
-        fn add_website_tab(
-            self: Pin<&mut Backend>,
-            team_id: &QString,
-            conversation_id: &QString,
-            name: &QString,
-            url: &QString,
-            post: bool,
         );
 
         /// People: load your contacts and categories into contacts_json.
@@ -3969,6 +3624,8 @@ pub mod qobject {
 
 // The Backend's domain QObjects (docs/desktop-backend.md): each is a QML
 // object of its own (Main.qml), registered in its slot when made.
+#[path = "backend_app_host.rs"]
+mod app_host;
 #[path = "backend_calendar.rs"]
 mod calendar;
 #[path = "backend_calendar_logic.rs"]
@@ -4023,6 +3680,11 @@ pub(crate) fn with_core<R>(f: impl FnOnce(Pin<&mut qobject::Backend>) -> R) -> O
 /// on the Qt thread.
 pub(crate) fn set_status(text: &str) {
     core_status(QString::from(text));
+}
+
+/// A toast (the core Backend's), from a domain's code on the Qt thread.
+pub(crate) fn core_toast(text: &str, intent: &str) {
+    with_core(|b| b.toast(text, intent));
 }
 
 /// [`set_status`] with a QString.
@@ -4161,29 +3823,11 @@ pub struct BackendRust {
     dial_plan_ready: bool,
     call_video_offered: bool,
     call_meeting: bool,
-    store_json: QString,
-    channel_tabs_json: QString,
-    channel_tab_result: QString,
-    page_link_json: QString,
-    app_about_json: QString,
-    app_details_json: QString,
-    app_reviews_json: QString,
-    app_similar_json: QString,
-    agent_store_json: QString,
-    store_page_json: QString,
-    app_permissions_json: QString,
-    permission_apps_json: QString,
-    store_search_json: QString,
-    agent_search_json: QString,
-    app_added_json: QString,
-    app_links_json: QString,
     folders_json: QString,
     communities_json: QString,
     chat_member_counts_json: QString,
     team_tags_json: QString,
     folders: teams_cli::api::folders::Folders,
-    /// Apps whose links were asked for already.
-    app_links_asked: std::collections::HashSet<String>,
     share_state: QString,
     /// Where the last share went (the "View" button opens it).
     shared_to: String,
@@ -4228,9 +3872,6 @@ pub struct BackendRust {
     /// The open chat's scheduled messages are asked for once its messages
     /// are in: off the open's critical path (TASK-0493).
     scheduled_after_load: bool,
-    /// The channel name channel_tabs_load was last given (reloads reuse it).
-    channel_tabs_name: String,
-    store_busy: bool,
     contacts_json: QString,
     contacts_busy: bool,
     call_can_video: bool,
@@ -4420,7 +4061,6 @@ pub struct BackendRust {
     room_remote_json: QString,
     typing_text: QString,
     emoticons_version: i32,
-    app_facts_version: i32,
     recent_reactions_json: QString,
     skin_tone: i32,
     header_call_video: bool,

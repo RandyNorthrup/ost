@@ -932,7 +932,7 @@ Item {
             const lc = (m.cards || []).find(c => c.content_type === "application/vnd.microsoft.card.fluidEmbedCard" && c.content && c.content.componentUrl)
             root.editLoop = lc ? { url: String(lc.content.componentUrl), name: "", description: "" } : null
             root.removedLoops = []
-            if (root.editLoop) backend.loopHostRequest("editLoopInfo", "editloop:" + root.editorDoc, JSON.stringify({ url: root.editLoop.url }))
+            if (root.editLoop) appHostBackend.loopHostRequest("editLoopInfo", "editloop:" + root.editorDoc, JSON.stringify({ url: root.editLoop.url }))
             if (root.post) {
                 root.subject = m.subject || ""
                 root.replyPermission = m.reply_permission === "AuthorAndOwners" ? "AuthorAndOwners" : ""
@@ -1813,7 +1813,7 @@ Item {
                 onCreated: info => {
                     if (!root.loop) return
                     root.setLoop({ driveId: info.driveId || "", itemId: info.itemId || "", linking: true })
-                    backend.loopHostRequest("composeLink", root.loop.key + ":link", JSON.stringify({ driveId: info.driveId, itemId: info.itemId, url: info.componentUrl }))
+                    appHostBackend.loopHostRequest("composeLink", root.loop.key + ":link", JSON.stringify({ driveId: info.driveId, itemId: info.itemId, url: info.componentUrl }))
                 }
                 onTitleChanged: t => root.setLoop({ title: t })
                 onDiscardRequested: { root.discardingEditLoop = false; loopDiscardDialog.open() }
@@ -2223,13 +2223,13 @@ Item {
         loopTitleWait.stop()
         root.loopSending = null
         console.info("LOOPCOMPOSE title", JSON.stringify(title))
-        backend.loopHostRequest("composeRename", "compose-rename", JSON.stringify({ driveId: l.driveId, itemId: l.itemId, title: title, chatTitle: l.chatTitle, kindName: qsTr("Loop paragraph") }))
+        appHostBackend.loopHostRequest("composeRename", "compose-rename", JSON.stringify({ driveId: l.driveId, itemId: l.itemId, title: title, chatTitle: l.chatTitle, kindName: qsTr("Loop paragraph") }))
     }
     Timer { id: loopTitleWait; interval: 5000; onTriggered: root.loopTitleRead("") }
     function discardLoop() {
         const l = root.loop
         root.loop = null
-        if (l && l.itemId) backend.loopHostRequest("composeDiscard", "compose-discard", JSON.stringify({ driveId: l.driveId, itemId: l.itemId }))
+        if (l && l.itemId) appHostBackend.loopHostRequest("composeDiscard", "compose-discard", JSON.stringify({ driveId: l.driveId, itemId: l.itemId }))
     }
     // The header's link description opens Link settings, as Teams'
     // (fluid compose's file permission button, the attachment card's
@@ -2237,17 +2237,17 @@ Item {
     // old one).
     function openLoopLinkSettings() {
         if (!root.loop || !root.loop.itemId || root.loop.linking) return
-        backend.loopHostRequest("composeFileRef", root.loop.key + ":ref", JSON.stringify({ driveId: root.loop.driveId, itemId: root.loop.itemId }))
+        appHostBackend.loopHostRequest("composeFileRef", root.loop.key + ":ref", JSON.stringify({ driveId: root.loop.driveId, itemId: root.loop.itemId }))
     }
     function applyLoopLink(scope, edit, expiration, password, line) {
         const l = root.loop
         if (!l || !l.itemId) return
         root.setLoop({ linking: true, wantLine: line, linkScope: scope, linkEdit: edit })
-        backend.loopHostRequest("composeRelink", l.key + ":relink", JSON.stringify({ driveId: l.driveId, itemId: l.itemId, url: l.url, shareId: l.shareId || "",
+        appHostBackend.loopHostRequest("composeRelink", l.key + ":relink", JSON.stringify({ driveId: l.driveId, itemId: l.itemId, url: l.url, shareId: l.shareId || "",
             scope: scope, edit: edit, expiration: expiration || "", password: password || "", chatId: String(root.chatId || backend.currentChatId) }))
     }
     Connections {
-        target: backend
+        target: appHostBackend
         function onLoopHostReply(id, json) {
             if (!root.loop || id.indexOf(root.loop.key + ":") !== 0) return
             let r = {}
@@ -2339,7 +2339,7 @@ Item {
     property bool discardingEditLoop: false
     // The edit's Loop component: its file's name and its link's words.
     Connections {
-        target: backend
+        target: appHostBackend
         enabled: !!root.editLoop
         function onLoopHostReply(id, json) {
             if (id !== "editloop:" + root.editorDoc || !root.editLoop) return
@@ -2361,7 +2361,7 @@ Item {
         if (!l) return
         root.removedLoops = root.removedLoops.concat([l.url])
         root.editLoop = null
-        backend.loopHostRequest("composeDiscardUrl", "compose-discard-url", JSON.stringify({ url: l.url }))
+        appHostBackend.loopHostRequest("composeDiscardUrl", "compose-discard-url", JSON.stringify({ url: l.url }))
     }
     // Write with Copilot (Teams' compose Copilot): for a Microsoft 365
     // Copilot licence where Teams' settings turn it on, between Attach
@@ -2517,7 +2517,7 @@ Item {
     /// its name (as a sent one does).
     function editSent() {
         const l = root.loop
-        if (l && l.itemId) backend.loopHostRequest("composeRename", "compose-rename", JSON.stringify({ driveId: l.driveId, itemId: l.itemId, title: l.title || "", chatTitle: root.chatTitle, kindName: qsTr("Loop paragraph") }))
+        if (l && l.itemId) appHostBackend.loopHostRequest("composeRename", "compose-rename", JSON.stringify({ driveId: l.driveId, itemId: l.itemId, title: l.title || "", chatTitle: root.chatTitle, kindName: qsTr("Loop paragraph") }))
         root.loop = null
         root.editLocalFiles = []
         if (root.editAttach) root.editAttach.clear()
@@ -3005,7 +3005,7 @@ Item {
             Accessible.name: qsTr("Get more apps")
         }
     }
-    // Your installed apps' compose commands (backend.composeAppRequest
+    // Your installed apps' compose commands (appHostBackend.composeAppRequest
     // "list"), most recently used first by the apps usage Teams keeps on
     // the server, then by name; and "Add a new app" ("suggested").
     property var composeApps: []
@@ -3021,8 +3021,8 @@ Item {
         if (root.composeAppsLoading) return
         root.composeAppsLoading = true
         const here = JSON.stringify({ conversation: String(root.chatId || backend.currentChatId) })
-        backend.composeAppRequest("list", "compose-apps", here)
-        backend.composeAppRequest("suggested", "compose-apps-suggested", here)
+        appHostBackend.composeAppRequest("list", "compose-apps", here)
+        appHostBackend.composeAppRequest("suggested", "compose-apps-suggested", here)
     }
     // Add (a suggested app): installed for you, then its compose command
     // opens as an installed app's would.
@@ -3031,10 +3031,10 @@ Item {
         if (root.addingApp) return
         root.addingApp = app.id
         root.addAnchor = anchor
-        backend.composeAppRequest("add", "compose-apps-add", JSON.stringify({ appId: app.id }))
+        appHostBackend.composeAppRequest("add", "compose-apps-add", JSON.stringify({ appId: app.id }))
     }
     Connections {
-        target: backend
+        target: appHostBackend
         function onComposeAppReply(id, json) {
             let r = {}
             try { r = JSON.parse(json) } catch (e) {}
@@ -3062,7 +3062,7 @@ Item {
     function openComposeApp(app, anchor) {
         // Teams records the use where its "+" order comes from (the apps
         // usage it shares with this account's other devices).
-        backend.composeAppRequest("usage", "compose-apps-usage", JSON.stringify({ appId: app.id }))
+        appHostBackend.composeAppRequest("usage", "compose-apps-usage", JSON.stringify({ appId: app.id }))
         const id = String(app.id).toLowerCase()
         root.composeApps = [app].concat(root.composeApps.filter(a => String(a.id).toLowerCase() !== id))
         const cmds = app.commands || []

@@ -29,11 +29,11 @@ Popup {
     function launch(c) {
         chunks = c
         state_ = "token"
-        backend.appHostRequest("", "", "", "", "irToken", requestId, "{}")
+        appHostBackend.appHostRequest("", "", "", "", "irToken", requestId, "{}")
     }
     function stateForTest() { return state_ }
     Connections {
-        target: backend
+        target: appHostBackend
         function onAppHostReply(id, json) {
             if (id !== root.requestId) return
             const token = JSON.parse(json).token || "anonymous"

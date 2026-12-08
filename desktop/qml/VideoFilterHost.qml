@@ -66,7 +66,7 @@ Item {
         // (src/media_gate.js; this view isn't in OST's web profile).
         const gate = WebEngine.script()
         gate.name = "ost-media-gate"
-        gate.sourceCode = backend.mediaGateScript()
+        gate.sourceCode = appHostBackend.mediaGateScript()
         gate.injectionPoint = WebEngineScript.DocumentCreation
         gate.worldId = WebEngineScript.MainWorld
         gate.runsOnSubFrames = true

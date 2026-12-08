@@ -90,10 +90,10 @@ Item {
         menu.close(); manage.visible = false
         page = ""; devicePage = key; deviceData = null; deviceShown = 24; tab = "devices"
         devFlick.contentY = 0
-        backend.storeRequest("devices", deviceCall, JSON.stringify({ key: key }))
+        appHostBackend.storeRequest("devices", deviceCall, JSON.stringify({ key: key }))
     }
     Connections {
-        target: backend
+        target: appHostBackend
         function onStoreReply(id, json) {
             if (id !== root.deviceCall) return
             const r = JSON.parse(json)
@@ -112,9 +112,9 @@ Item {
     readonly property var native_: ({ "Planner": "planner", "OneNote": "onenote", "People": "people", "Whiteboard": "whiteboard", "Clipchamp": "clipchamp", "Help": "help" })
     /// The page shown over the home: a collection id, or "search".
     property string page: ""
-    readonly property var pageData: { const p = backend.storePageJson ? JSON.parse(backend.storePageJson) : null; return p && p.id === page ? p : null }
+    readonly property var pageData: { const p = appHostBackend.storePageJson ? JSON.parse(appHostBackend.storePageJson) : null; return p && p.id === page ? p : null }
     readonly property string query: search.text.trim()
-    readonly property var found: { const r = backend.storeSearchJson ? JSON.parse(backend.storeSearchJson) : null; return r && r.query === query ? r : null }
+    readonly property var found: { const r = appHostBackend.storeSearchJson ? JSON.parse(appHostBackend.storeSearchJson) : null; return r && r.query === query ? r : null }
     property string tab: "home"
     /// Teams' Platform staticsPath (its public evergreen assets).
     readonly property string statics: "https://teams.public.onecdn.static.microsoft"
@@ -125,12 +125,12 @@ Item {
     // Teams marks the header tab whose menu lists the collection (Popular
     // on Teams' See all: Featured).
     function openPage(id) {
-        devicePage = ""; manage.visible = false; page = id; menu.close(); backend.storePageLoad(id); pageFlick.contentY = 0
+        devicePage = ""; manage.visible = false; page = id; menu.close(); appHostBackend.storePageLoad(id); pageFlick.contentY = 0
         if (root.featuredNav.some(g => g.some(n => n.id === id))) tab = "featured"
         else if (root.categoryNav.some(n => n.id === id)) tab = "categories"
     }
     function home() { devicePage = ""; manage.visible = false; page = ""; tab = "home"; search.text = ""; feedFlick.contentY = 0 }
-    Timer { id: searchDelay; interval: 300; onTriggered: if (root.query) { root.devicePage = ""; root.page = "search"; backend.storeSearch(root.query) } else if (root.page === "search") root.page = "" }
+    Timer { id: searchDelay; interval: 300; onTriggered: if (root.query) { root.devicePage = ""; root.page = "search"; appHostBackend.storeSearch(root.query) } else if (root.page === "search") root.page = "" }
 
     Rectangle { anchors.fill: parent; color: theme.surface }
 
@@ -211,10 +211,10 @@ Item {
     readonly property string yoursCall: "yours:" + Math.floor(Math.random() * 1e9).toString(36)
     function openYours() {
         menu.close(); manage.visible = false; devicePage = ""; page = "yours"; tab = ""; yourChip = ""
-        backend.storeRequest("manageApps", yoursCall, JSON.stringify({ sort: "recent" }))
+        appHostBackend.storeRequest("manageApps", yoursCall, JSON.stringify({ sort: "recent" }))
     }
     Connections {
-        target: backend
+        target: appHostBackend
         function onStoreReply(id, json) {
             if (id !== root.yoursCall) return
             const r = JSON.parse(json)

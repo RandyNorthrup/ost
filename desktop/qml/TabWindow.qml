@@ -39,12 +39,12 @@ Window {
     flags: Qt.Window | (pinned ? Qt.WindowStaysOnTopHint : 0)
 
     function takeAbout() {
-        const r = backend.appAboutJson ? JSON.parse(backend.appAboutJson) : null
+        const r = appHostBackend.appAboutJson ? JSON.parse(appHostBackend.appAboutJson) : null
         if (r && r.app === win.tab.app_id && r.about) win.about = r.about
     }
-    Component.onCompleted: { takeAbout(); if (tab.app_id && !about) backend.appAboutLoad(tab.app_id) }
+    Component.onCompleted: { takeAbout(); if (tab.app_id && !about) appHostBackend.appAboutLoad(tab.app_id) }
     Connections {
-        target: backend
+        target: appHostBackend
         enabled: !win.about
         function onAppAboutJsonChanged() { win.takeAbout() }
     }
@@ -56,7 +56,7 @@ Window {
         if (key === "conversation") win.conversationOpen = !win.conversationOpen
         else if (key === "reloadTab") win.reload()
         else if (key === "goToWebsite") { if (tab.website_url) backend.openExternal(tab.website_url) }
-        else if (key === "copyLink") backend.copyTabLink(win.teamId, win.channelId, JSON.stringify(win.tab))
+        else if (key === "copyLink") appHostBackend.copyTabLink(win.teamId, win.channelId, JSON.stringify(win.tab))
         else if (key === "aboutTab") aboutDialog.start(win.tab)
         else if (key === "devicePermissions") appPermissions.show(win.tab.app_id)
     }

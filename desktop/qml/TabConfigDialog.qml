@@ -115,17 +115,17 @@ Popup {
         conversationId = id; teamId = team || ""; channel = isChannel
         saving = false; failure = ""; appValid = false; appSettings = null
         takeAppName()
-        if (!app.name) backend.appAboutLoad(t.app_id)
+        if (!app.name) appHostBackend.appAboutLoad(t.app_id)
         open()
     }
     // The app's name (the dialog's header) from its definition.
     function takeAppName() {
-        const r = backend.appAboutJson ? JSON.parse(backend.appAboutJson) : null
+        const r = appHostBackend.appAboutJson ? JSON.parse(appHostBackend.appAboutJson) : null
         if (root.updating && r && r.app === root.app.id && r.about && r.about.name)
             root.app = Object.assign({}, root.app, { name: r.about.name, icon: root.app.icon || r.about.icon || "" })
     }
     Connections {
-        target: backend
+        target: appHostBackend
         enabled: root.update && root.opened && !root.app.name
         function onAppAboutJsonChanged() { root.takeAppName() }
     }
@@ -136,10 +136,10 @@ Popup {
     function appUpdated(settings) {
         const s = Object.assign({}, settings || appSettings || {})
         delete s.suggestedDisplayName
-        backend.appHostRequest(app.id, conversationId, "", updating.id, "saveTab", updateCall, JSON.stringify({ settings: s }))
+        appHostBackend.appHostRequest(app.id, conversationId, "", updating.id, "saveTab", updateCall, JSON.stringify({ settings: s }))
     }
     Connections {
-        target: backend
+        target: appHostBackend
         enabled: root.update && root.saving
         function onAppHostReply(id, json) {
             if (id !== root.updateCall) return
@@ -152,18 +152,18 @@ Popup {
     function save() {
         if (!valid || saving) return
         saving = true; failure = ""
-        if (website) backend.addWebsiteTab(teamId, conversationId, nameField.text.trim(), urlField.text, post.checked && !meetingPost)
+        if (website) appHostBackend.addWebsiteTab(teamId, conversationId, nameField.text.trim(), urlField.text, post.checked && !meetingPost)
         else configPage.item.requestSave()
     }
     function appSaved(settings) {
-        backend.addAppTab(teamId, conversationId, app.id, app.name || "", JSON.stringify(settings || appSettings || {}), post.checked && !meetingPost)
+        appHostBackend.addAppTab(teamId, conversationId, app.id, app.name || "", JSON.stringify(settings || appSettings || {}), post.checked && !meetingPost)
     }
     onOpened: urlField.forceActiveFocus()
     Connections {
-        target: backend
+        target: appHostBackend
         enabled: root.opened && root.saving
         function onChannelTabResultChanged() {
-            const r = JSON.parse(backend.channelTabResult || "{}")
+            const r = JSON.parse(appHostBackend.channelTabResult || "{}")
             if (r.op !== "add" || r.conversation !== root.conversationId) return
             root.saving = false
             if (r.ok) { root.close(); root.saved(r.tab) }

@@ -15,8 +15,8 @@ Item {
     width: parent ? parent.width : 324
     height: 72
 
-    readonly property var links: { const m = backend.appLinksJson ? JSON.parse(backend.appLinksJson) : ({}); return m[appId] || null }
-    Component.onCompleted: if (!links && appId) backend.appLinksLoad(appId)
+    readonly property var links: { const m = appHostBackend.appLinksJson ? JSON.parse(appHostBackend.appLinksJson) : ({}); return m[appId] || null }
+    Component.onCompleted: if (!links && appId) appHostBackend.appLinksLoad(appId)
 
     component SmallLink: Text {
         id: sl

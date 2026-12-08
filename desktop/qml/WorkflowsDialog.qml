@@ -38,20 +38,20 @@ Popup {
     function startChat(id, name) {
         chatId = id; chatName = name; channelId = ""
         takeAbout()
-        if (!about) backend.appAboutLoad(appId)
+        if (!about) appHostBackend.appAboutLoad(appId)
         open()
     }
     function start(cid, cname, tid, tname) {
         chatId = ""; channelId = cid; channelName = cname; teamId = tid; teamName = tname
         takeAbout()
-        if (!about) backend.appAboutLoad(appId)
+        if (!about) appHostBackend.appAboutLoad(appId)
         open()
     }
     function takeAbout() {
-        const r = backend.appAboutJson ? JSON.parse(backend.appAboutJson) : null
+        const r = appHostBackend.appAboutJson ? JSON.parse(appHostBackend.appAboutJson) : null
         if (r && r.app === dlg.appId && r.about) dlg.about = r.about
     }
-    Connections { target: backend; enabled: !dlg.about; function onAppAboutJsonChanged() { dlg.takeAbout() } }
+    Connections { target: appHostBackend; enabled: !dlg.about; function onAppAboutJsonChanged() { dlg.takeAbout() } }
 
     anchors.centerIn: Overlay.overlay
     modal: true; width: 900; height: 634.4; padding: 0

@@ -254,11 +254,11 @@ Item {
         return entries.map(e => e.key === "divider" ? { separator: true } : { label: e.label, icon: icons[e.key] || "", enabled: e.enabled })
     }
     Connections {
-        target: backend
+        target: appHostBackend
         enabled: !!root.tabHome
         // A tab added, renamed or removed here: the post's tabs read again.
         function onChannelTabResultChanged() {
-            const r = JSON.parse(backend.channelTabResult || "{}")
+            const r = JSON.parse(appHostBackend.channelTabResult || "{}")
             const mine = r.op === "add" ? r.conversation === root.tabHome : root.addedTabs.some(t => t.id === r.tab)
             if (!mine || !r.ok) return
             if (r.op === "add") root.pendingAddedTab = r.tab
@@ -2813,17 +2813,17 @@ Item {
                         onCreated: info => {
                             if (!root.bodyLoop) return
                             root.bodyLoop = Object.assign({}, root.bodyLoop, { driveId: info.driveId || "", itemId: info.itemId || "", linking: true })
-                            backend.loopHostRequest("composeLink", root.bodyLoop.key + ":link", JSON.stringify({ driveId: info.driveId, itemId: info.itemId, url: info.componentUrl }))
+                            appHostBackend.loopHostRequest("composeLink", root.bodyLoop.key + ":link", JSON.stringify({ driveId: info.driveId, itemId: info.itemId, url: info.componentUrl }))
                         }
                         onTitleChanged: t => { if (root.bodyLoop) root.bodyLoop = Object.assign({}, root.bodyLoop, { title: t }) }
                         onDiscardRequested: {
                             const l = root.bodyLoop
                             root.bodyLoop = null; root.docLinks = []
-                            if (l && l.itemId) backend.loopHostRequest("composeDiscard", "compose-discard", JSON.stringify({ driveId: l.driveId, itemId: l.itemId }))
+                            if (l && l.itemId) appHostBackend.loopHostRequest("composeDiscard", "compose-discard", JSON.stringify({ driveId: l.driveId, itemId: l.itemId }))
                         }
                     }
                     Connections {
-                        target: backend
+                        target: appHostBackend
                         function onLoopHostReply(id, json) {
                             const l = root.bodyLoop
                             if (!l || id !== l.key + ":link") return

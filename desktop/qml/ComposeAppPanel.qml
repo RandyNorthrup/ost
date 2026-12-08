@@ -45,7 +45,7 @@ Popup {
         if (!command) return
         root.loading = true; root.error = ""
         const param = ((command.parameters || [])[0] || {}).name || "query"
-        backend.composeAppRequest("invoke", nextReq(), JSON.stringify({ bot: app.botId, appId: app.id, kind: "query", command: command.id,
+        appHostBackend.composeAppRequest("invoke", nextReq(), JSON.stringify({ bot: app.botId, appId: app.id, kind: "query", command: command.id,
             args: { text: text || "", parameter: param }, conversation: conversation }))
     }
     function openFor(a, cmd, anchor) {
@@ -55,11 +55,11 @@ Popup {
         if (cmd && (cmd.initialRun || true)) ask("")
         else if (!cmd && (a.commands || []).length === 0) {
             root.loading = true
-            backend.composeAppRequest("invoke", nextReq(), JSON.stringify({ bot: a.botId, appId: a.id, kind: "fetchCommands", command: "", args: {}, conversation: conversation }))
+            appHostBackend.composeAppRequest("invoke", nextReq(), JSON.stringify({ bot: a.botId, appId: a.id, kind: "fetchCommands", command: "", args: {}, conversation: conversation }))
         }
     }
     Connections {
-        target: backend
+        target: appHostBackend
         function onComposeAppReply(id, json) {
             if (!RequestIds.isAnswerTo(id, root.reqId) || !root.opened) return
             root.loading = false

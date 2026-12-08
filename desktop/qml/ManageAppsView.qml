@@ -38,11 +38,11 @@ Item {
 
     function load() {
         loading = true; error = ""
-        backend.storeRequest("manageApps", call, JSON.stringify({ sort: sort }))
+        appHostBackend.storeRequest("manageApps", call, JSON.stringify({ sort: sort }))
     }
     onSortChanged: load()
     Connections {
-        target: backend
+        target: appHostBackend
         function onStoreReply(id, json) {
             if (id === root.call) {
                 const r = JSON.parse(json)
@@ -241,7 +241,7 @@ Item {
             open()
         }
         confirmText: qsTr("Remove")
-        onConfirmed: backend.storeRequest("uninstall", root.call + ":rm", JSON.stringify({ app: app.id, thread: place.thread || "" }))
+        onConfirmed: appHostBackend.storeRequest("uninstall", root.call + ":rm", JSON.stringify({ app: app.id, thread: place.thread || "" }))
     }
 
     // Upload an app (measured: 600 x 216.7, padding 24.7, "Upload an app"
@@ -285,10 +285,10 @@ Item {
         id: packagePicker
         title: qsTr("Upload an app")
         nameFilters: ["*.zip"]
-        onAccepted: backend.storeRequest("submitApp", root.call + ":submit", JSON.stringify({ file: selectedFile.toString() }))
+        onAccepted: appHostBackend.storeRequest("submitApp", root.call + ":submit", JSON.stringify({ file: selectedFile.toString() }))
     }
     Connections {
-        target: backend
+        target: appHostBackend
         function onStoreReply(id, json) {
             if (id !== root.call + ":submit") return
             const r = JSON.parse(json)

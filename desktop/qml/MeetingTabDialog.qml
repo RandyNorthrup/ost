@@ -37,13 +37,13 @@ Popup {
     function commit() {
         if (busy || error || !tab) return
         busy = true
-        backend.channelTabChange(kind, "", home, tab.id, kind === "rename" ? field.text.trim() : "")
+        appHostBackend.channelTabChange(kind, "", home, tab.id, kind === "rename" ? field.text.trim() : "")
     }
     Connections {
-        target: backend
+        target: appHostBackend
         enabled: root.opened && root.busy
         function onChannelTabResultChanged() {
-            const r = JSON.parse(backend.channelTabResult || "{}")
+            const r = JSON.parse(appHostBackend.channelTabResult || "{}")
             if (r.op !== root.kind || !root.tab || r.tab !== root.tab.id) return
             root.busy = false
             if (r.ok) root.close()

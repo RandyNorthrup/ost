@@ -32,7 +32,7 @@ Popup {
     signal backToStore()
     /// The app was added to `addTo` (the Add's result).
     signal addedTo(var result)
-    readonly property var adding: { const a = backend.appAddedJson ? JSON.parse(backend.appAddedJson) : null; return a && a.app === appId ? a : null }
+    readonly property var adding: { const a = appHostBackend.appAddedJson ? JSON.parse(appHostBackend.appAddedJson) : null; return a && a.app === appId ? a : null }
     modal: true; focus: true
     width: Math.min(899, (parent ? parent.width : 899) - 32)
     height: Math.min(564, (parent ? parent.height : 564) - 32)
@@ -51,34 +51,34 @@ Popup {
     property string sort: "recent"
     property int rating: 0
 
-    readonly property var info: { const r = backend.appDetailsJson ? JSON.parse(backend.appDetailsJson) : null; return r && r.app === appId ? r : null }
+    readonly property var info: { const r = appHostBackend.appDetailsJson ? JSON.parse(appHostBackend.appDetailsJson) : null; return r && r.app === appId ? r : null }
     readonly property var d: info && info.details ? info.details : null
-    readonly property var revs: { const r = backend.appReviewsJson ? JSON.parse(backend.appReviewsJson) : null; return r && r.app === appId ? r : null }
-    readonly property var similar: { const r = backend.appSimilarJson ? JSON.parse(backend.appSimilarJson) : null; return r && r.app === appId ? (r.apps || []) : [] }
+    readonly property var revs: { const r = appHostBackend.appReviewsJson ? JSON.parse(appHostBackend.appReviewsJson) : null; return r && r.app === appId ? r : null }
+    readonly property var similar: { const r = appHostBackend.appSimilarJson ? JSON.parse(appHostBackend.appSimilarJson) : null; return r && r.app === appId ? (r.apps || []) : [] }
     readonly property string name: d ? d.name : ""
 
     function show(id, target) { history = []; addTo = target || null; load(id); open() }
     function load(id) {
         appId = id; view = "main"; languagesOpen = false; rating = 0
-        backend.appDetailsLoad(id)
-        backend.appReviewsLoad(id, "highest", 2, false)
-        backend.appSimilarLoad(id)
+        appHostBackend.appDetailsLoad(id)
+        appHostBackend.appReviewsLoad(id, "highest", 2, false)
+        appHostBackend.appSimilarLoad(id)
         mainFlick.contentY = 0
     }
     function addOrOpen() {
         if (root.adding && root.adding.busy) return
         // Teams' Add: for you, and into the conversation it was opened for.
-        if (root.addTo) backend.addApp(root.appId, root.addTo.id, root.addTo.channel)
+        if (root.addTo) appHostBackend.addApp(root.appId, root.addTo.id, root.addTo.channel)
         else if (root.d && root.d.installed) { root.openApp(root.appId, root.name); root.close() }
-        else backend.addApp(root.appId, "", false)
+        else appHostBackend.addApp(root.appId, "", false)
     }
     Connections {
-        target: backend
+        target: appHostBackend
         function onAppAddedJsonChanged() {
             const a = root.adding
             if (!a || !a.ok) return
             if (root.addTo && a.conversation === root.addTo.id) { root.close(); root.addedTo(a) }
-            else if (!root.addTo) backend.appDetailsLoad(root.appId)
+            else if (!root.addTo) appHostBackend.appDetailsLoad(root.appId)
         }
     }
     function leaveToStore() { root.close(); root.backToStore() }
@@ -88,13 +88,13 @@ Popup {
         if (view !== "main") {
             const from = view
             view = "main"
-            if (from === "reviews") backend.appReviewsLoad(appId, "highest", 2, false)
+            if (from === "reviews") appHostBackend.appReviewsLoad(appId, "highest", 2, false)
             return
         }
         if (history.length > 0) { const h = history.slice(); const id = h.pop(); history = h; load(id) }
     }
-    function showReviews() { view = "reviews"; sort = "recent"; backend.appReviewsLoad(appId, sort, 10, false); reviewsFlick.contentY = 0 }
-    function sortReviews(s) { sort = s; backend.appReviewsLoad(appId, s, 10, false); reviewsFlick.contentY = 0 }
+    function showReviews() { view = "reviews"; sort = "recent"; appHostBackend.appReviewsLoad(appId, sort, 10, false); reviewsFlick.contentY = 0 }
+    function sortReviews(s) { sort = s; appHostBackend.appReviewsLoad(appId, s, 10, false); reviewsFlick.contentY = 0 }
     function showWrite() { view = "write"; rating = 0; reviewTitle.text = ""; reviewBody.text = ""; publicBox.checked = false }
     property var reportReview: null
     property string reportReason: "OffensiveContent"
@@ -728,7 +728,7 @@ Popup {
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
                 // Teams loads the next page as you reach the end.
-                onContentYChanged: if (root.revs && root.revs.more && contentY + height > contentHeight - 200 && !pageTimer.running) { pageTimer.start(); backend.appReviewsLoad(root.appId, root.sort, 10, true) }
+                onContentYChanged: if (root.revs && root.revs.more && contentY + height > contentHeight - 200 && !pageTimer.running) { pageTimer.start(); appHostBackend.appReviewsLoad(root.appId, root.sort, 10, true) }
                 Timer { id: pageTimer; interval: 800 }
                 Column {
                     id: reviewList
@@ -874,7 +874,7 @@ Popup {
                     HoverHandler { id: rsHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler {
                         onTapped: {
-                            backend.reportAppReview(root.appId, root.reportReview ? root.reportReview.id : "", root.reportReason, reportComment.text)
+                            appHostBackend.reportAppReview(root.appId, root.reportReview ? root.reportReview.id : "", root.reportReason, reportComment.text)
                             root.view = "reviews"
                         }
                     }
@@ -980,7 +980,7 @@ Popup {
                         TapHandler {
                             enabled: parent.on
                             onTapped: {
-                                backend.postAppReview(root.appId, root.rating, reviewTitle.text, reviewBody.text, !publicBox.checked)
+                                appHostBackend.postAppReview(root.appId, root.rating, reviewTitle.text, reviewBody.text, !publicBox.checked)
                                 root.view = "main"
                             }
                         }

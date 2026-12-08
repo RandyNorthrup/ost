@@ -86,7 +86,7 @@ Window {
             gated = true
             const gate = WebEngine.script()
             gate.name = "ost-media-gate"
-            gate.sourceCode = (Qt.application.arguments.indexOf("--media-gate-log") >= 0 ? "const __OST_MEDIA_LOG = true;\n" : "") + backend.mediaGateScript()
+            gate.sourceCode = (Qt.application.arguments.indexOf("--media-gate-log") >= 0 ? "const __OST_MEDIA_LOG = true;\n" : "") + appHostBackend.mediaGateScript()
             gate.injectionPoint = WebEngineScript.DocumentCreation
             gate.worldId = WebEngineScript.MainWorld
             gate.runsOnSubFrames = true
@@ -905,6 +905,7 @@ Window {
     CalendarBackend { id: calendarBackend }
     SettingsBackend { id: settingsBackend }
     FilesBackend { id: filesBackend }
+    AppHostBackend { id: appHostBackend }
 
     Backend {
         id: backend
@@ -2577,9 +2578,9 @@ Window {
         onPopOutRequested: key => window.popOutApp(key)
         onAboutRequested: key => needAppDetails().show(rail.idOf(key))
         onShareRequested: key => needAppShare().start(rail.idOf(key))
-        onBarChangeRequested: (appId, op, target) => backend.storeRequest("appBarChange", "appbar:change", JSON.stringify({ app: appId, op: op, target: target }))
+        onBarChangeRequested: (appId, op, target) => appHostBackend.storeRequest("appBarChange", "appbar:change", JSON.stringify({ app: appId, op: op, target: target }))
         onUninstallRequested: (appId, name) => appUninstall.start(appId, name)
-        onBlockBotRequested: (chatId, block) => backend.storeRequest("blockBotChat", "appbar:block", JSON.stringify({ chat: chatId, block: block }))
+        onBlockBotRequested: (chatId, block) => appHostBackend.storeRequest("blockBotChat", "appbar:block", JSON.stringify({ chat: chatId, block: block }))
         onNewMessageRequested: inWindow => { chatList.draftsOpen = false; chatList.mentionsOpen = false; window.startNewChat(inWindow) }
         // Customize app bar: Settings ▸ Appearance at the App bar card
         // (Teams' openSettingPage settingId "app-bar-settings").
@@ -3205,10 +3206,10 @@ Window {
     // window), one per app.
     // Your personal apps for the app bar and View more apps (api::app_bar),
     // loaded once signed in and after each change.
-    function loadAppBar() { backend.storeRequest("appBar", "appbar:load", "{}") }
+    function loadAppBar() { appHostBackend.storeRequest("appBar", "appbar:load", "{}") }
     Timer { running: backend.hasCredentials; interval: 1500; onTriggered: window.loadAppBar() }
     Connections {
-        target: backend
+        target: appHostBackend
         function onStoreReply(id, json) {
             if (id.indexOf("appbar:") !== 0) return
             const r = JSON.parse(json || "{}")
@@ -3237,7 +3238,7 @@ Window {
         onConfirmed: {
             const key = rail.keyOf(appUninstall.appId)
             if (rail.current === key) rail.current = "chat"
-            backend.storeRequest("uninstall", "appbar:uninstall", JSON.stringify({ app: appUninstall.appId, thread: "" }))
+            appHostBackend.storeRequest("uninstall", "appbar:uninstall", JSON.stringify({ app: appUninstall.appId, thread: "" }))
         }
     }
     property var appWindows: ({})
@@ -3379,7 +3380,7 @@ Window {
     // pages (not TeamsJS apps) are kept within the same limits. The one
     // shown is never unloaded.
     function webAppLimits() {
-        try { return JSON.parse(backend.appCachingLimits()) } catch (e) { return { enabled: true, maxSize: 2, expireMs: 30 * 60 * 1000, unloadTimeoutMs: 15000, excluded: [] } }
+        try { return JSON.parse(appHostBackend.appCachingLimits()) } catch (e) { return { enabled: true, maxSize: 2, expireMs: 30 * 60 * 1000, unloadTimeoutMs: 15000, excluded: [] } }
     }
     function webAppLoaders() {
         const all = [communityPage, copilotView]
@@ -3454,11 +3455,14 @@ Window {
     function openInTeams(url, name, itemJson) {
         let item = {}
         try { item = JSON.parse(itemJson || "{}") } catch (e) {}
-        backend.appHostRequest("", "", "", "", "officeOpen", "office:" + Date.now(), JSON.stringify({ url: url, driveId: item.drive_id || "", itemId: item.id || "" }))
+        appHostBackend.appHostRequest("", "", "", "", "officeOpen", "office:" + Date.now(), JSON.stringify({ url: url, driveId: item.drive_id || "", itemId: item.id || "" }))
     }
     Connections {
         target: backend
         function onOpenInTeamsRequested(url, name, itemJson) { window.openInTeams(url, name, itemJson) }
+    }
+    Connections {
+        target: appHostBackend
         function onAppHostReply(id, json) {
             if (id.indexOf("office:") !== 0) return
             const r = JSON.parse(json)
@@ -3575,9 +3579,9 @@ Window {
         sourceComponent: Component {
             StoreView {
                 id: storeSelf
-                reply: backend.storeJson ? JSON.parse(backend.storeJson) : ({})
-                busy: backend.storeBusy
-                onLoad: backend.storeLoad()
+                reply: appHostBackend.storeJson ? JSON.parse(appHostBackend.storeJson) : ({})
+                busy: appHostBackend.storeBusy
+                onLoad: appHostBackend.storeLoad()
                 onOpenApp: key => rail.openApp(key)
                 onToast: d => window.showToast(d)
                 onUseAppIn: (app, place) => window.useAppIn(app, place)
@@ -4753,16 +4757,16 @@ Window {
             tabConfig.backTo = app
         } else {
             pendingUse = { app: app.id, conversation: place.id, name: app.name }
-            backend.addApp(app.id, place.id, channel)
+            appHostBackend.addApp(app.id, place.id, channel)
         }
     }
     Connections {
-        target: backend
+        target: appHostBackend
         function onAppAddedJsonChanged() {
             const u = window.pendingUse
             if (!u) return
             let a = null
-            try { a = JSON.parse(backend.appAddedJson || "null") } catch (e) { a = null }
+            try { a = JSON.parse(appHostBackend.appAddedJson || "null") } catch (e) { a = null }
             if (!a || a.app !== u.app || a.conversation !== u.conversation || a.busy) return
             window.pendingUse = null
             if (!a.ok) { window.showToast({ text: qsTr("Something went wrong and we couldn't add %1.").arg(u.name), intent: "error" }); return }
@@ -4778,7 +4782,7 @@ Window {
     function openAppById(id, name) {
         const byId = { "5a0e35f9-d3c8-45b6-9dd9-983ab47f1b83": "help" }
         const byName = { "Planner": "planner", "OneNote": "onenote", "People": "people", "Whiteboard": "whiteboard", "Clipchamp": "clipchamp", "Help": "help" }
-        const links = backend.appLinksJson ? JSON.parse(backend.appLinksJson) : ({})
+        const links = appHostBackend.appLinksJson ? JSON.parse(appHostBackend.appLinksJson) : ({})
         const key = byId[id] || byName[name || (links[id] ? links[id].name : "")] || ""
         if (key) rail.openApp(key)
         else backend.openExternal("https://teams.microsoft.com/l/app/" + encodeURIComponent(id))
