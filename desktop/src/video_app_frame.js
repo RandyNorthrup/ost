@@ -58,6 +58,10 @@
         if (e.source !== window.parent || e.origin !== HOST_ORIGIN || !d || d.ostTexture !== "in") return;
         const w = inputs.get(d.streamId);
         if (!w || !(d.header instanceof ArrayBuffer)) return;
+        // A frame of whole pixels, at most 4096 a side (as the cameo
+        // stream's), its header rows inside its picture.
+        const side = n => Number.isInteger(n) && n > 0 && n <= 4096;
+        if (!side(d.width) || !side(d.height) || d.header.byteLength > d.width * d.height) return;
         try {
             // Teams' camera-less frame: the header rows over a blank picture.
             const size = d.width * d.height * 3 / 2;

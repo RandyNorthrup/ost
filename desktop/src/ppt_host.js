@@ -183,6 +183,7 @@
         ost.goToSlide.connect(json => {
             let g;
             try { g = JSON.parse(json); } catch (e) { return; }
+            if (!g || typeof g !== "object") return;
             const msg = { m_type: 9, m_slideIndex: g.slideIndex, m_timeLineMappings: g.timeLineMappings || [], m_metadata: g.metadata || null };
             if (ready) post(msg); else pending = msg;
         });
@@ -195,7 +196,7 @@
             if (mode === "Cameo" && cameo.key) post({ m_type: 64, m_bufferName: "ost-cameo" });
         });
         // Cameo's pictures: {url, key} (the camera's frames), or {} to stop.
-        ost.cameo.connect(json => { let c = {}; try { c = JSON.parse(json); } catch (e) {} cameoSet(c.url || "", c.key || ""); });
+        ost.cameo.connect(json => { let c = {}; try { c = JSON.parse(json) || {}; } catch (e) {} cameoSet(String(c.url || ""), String(c.key || "")); });
         ost.token.connect((resource, token) => { if (ready) post({ m_type: 49, m_token: token, m_resourceId: resource }); });
     });
 })();
