@@ -76,7 +76,7 @@ impl qobject::Backend {
             if let Some(qt) = QT_THREAD.get() {
                 let _ = qt.queue(move |this| {
                     // Teams' mute from the device acts on a call only.
-                    let state = this.call_state.to_string();
+                    let state = calling::call_state().to_string();
                     if matches!(
                         state.as_str(),
                         "calling" | "connecting" | "connected" | "lobby"
@@ -6625,7 +6625,7 @@ impl qobject::Backend {
     }
 
     pub fn headset_state(&self, prejoin: bool, prejoin_muted: bool) {
-        let state = self.call_state.to_string();
+        let state = calling::call_state().to_string();
         // Teams' appState: hooked until a call connects (a ringing call is
         // still on hook, "pulsing").
         let hooked = matches!(state.as_str(), "" | "ended" | "ringing");
@@ -6633,10 +6633,10 @@ impl qobject::Backend {
             teams_cli::calling::hid_telephony::AppState {
                 hooked,
                 ringing: state == "ringing",
-                muted: !hooked && self.call_muted,
+                muted: !hooked && calling::call_muted(),
                 in_prejoin: prejoin,
                 prejoin_muted,
-                held: !hooked && self.call_held,
+                held: !hooked && calling::call_held(),
             },
         );
         // The Bluetooth headset's view of the call, and the app's mute as
@@ -6648,17 +6648,17 @@ impl qobject::Backend {
             _ => {}
         }
         let incoming = HFP_INCOMING.load(Ordering::SeqCst);
-        let phase = teams_cli::calling::hfp::Phase::of(&state, self.call_held, incoming);
+        let phase = teams_cli::calling::hfp::Phase::of(&state, calling::call_held(), incoming);
         crate::hfp_calls::set_call(crate::hfp_calls::CallView {
             phase,
             incoming,
-            peer: self.call_peer.to_string(),
+            peer: calling::call_peer().to_string(),
         });
         let in_call = matches!(
             state.as_str(),
             "calling" | "connecting" | "connected" | "lobby"
         );
-        let muted = in_call && self.call_muted;
+        let muted = in_call && calling::call_muted();
         teams_cli::calling::hfp::sync_app_mute(in_call, muted);
     }
 
@@ -6680,7 +6680,7 @@ impl qobject::Backend {
         action: teams_cli::calling::hid_telephony::Action,
     ) {
         use teams_cli::calling::hid_telephony::{Action, AspEvent};
-        let state = self.call_state.to_string();
+        let state = calling::call_state().to_string();
         let in_call = matches!(
             state.as_str(),
             "calling" | "connecting" | "connected" | "lobby"
@@ -6692,7 +6692,7 @@ impl qobject::Backend {
             Action::HangUp if in_call => self.hang_up(),
             Action::SetMuted(muted) => {
                 if in_call {
-                    if self.call_muted != muted {
+                    if calling::call_muted() != muted {
                         self.toggle_mute();
                     }
                 } else {
@@ -6703,7 +6703,7 @@ impl qobject::Backend {
             Action::TeamsButton { long: true, .. } => {
                 // Teams' long press raises or lowers your hand in a
                 // meeting that isn't on hold.
-                if state == "connected" && self.call_meeting && !self.call_held {
+                if state == "connected" && calling::call_meeting() && !calling::call_held() {
                     self.toggle_hand();
                 } else {
                     tracing::info!("headset: Teams button long press with no meeting");
@@ -14622,7 +14622,10 @@ impl qobject::Backend {
 
     pub fn sync_call_presence(&self) {
         use teams_cli::api::presence::CallState;
-        let state = match (self.call_state.to_string().as_str(), self.call_sharing) {
+        let state = match (
+            calling::call_state().to_string().as_str(),
+            calling::call_sharing(),
+        ) {
             ("connected", true) => CallState::Presenting,
             ("connected", false) => CallState::InCall,
             _ => CallState::NotInCall,
