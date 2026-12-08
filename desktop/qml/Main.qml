@@ -1501,8 +1501,8 @@ Window {
                 chatUrl: callBackend.callChatUrl
                 onOpenApp: key => { rail.openApp(key); window.raise(); window.requestActivate() }
                 canDtmf: callBackend.callCanDtmf
-                e2ee: backend.callE2Ee
-                e2eeNumbers: backend.callE2EeNumbers ? backend.callE2EeNumbers.split(" ") : []
+                e2ee: callBackend.callE2Ee
+                e2eeNumbers: callBackend.callE2EeNumbers ? callBackend.callE2EeNumbers.split(" ") : []
                 canPark: callBackend.callCanPark
                 callContinues: callBackend.callContinues
                 voicemail: callBackend.callVoicemail
