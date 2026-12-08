@@ -836,7 +836,7 @@ QElapsedTimer &inputClock()
     static QElapsedTimer clock;
     return clock;
 }
-std::atomic<qint64> lastInputMs{0};
+std::atomic<qint64> lastInputMs {0};
 
 class InputWatch : public QObject
 {
