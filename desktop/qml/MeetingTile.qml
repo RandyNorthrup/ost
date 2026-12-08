@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import com.ost.desktop
+import "raised_hands.mjs" as RaisedHands
 
 // One person's meeting tile, as Teams draws it: a 2 px inset, rounded
 // surface; their camera cropped to fill it (yours mirrored), else their
@@ -212,7 +213,7 @@ Item {
             Row {
                 id: handRow
                 anchors.centerIn: parent; spacing: 4
-                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: mt.handAt + 1; font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.handBadgeText }
+                Text { anchors.verticalCenter: parent.verticalCenter; visible: RaisedHands.handNumber(mt.handAt) > 0; textFormat: Text.PlainText; text: RaisedHands.handNumber(mt.handAt); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.handBadgeText }
                 Text { anchors.verticalCenter: parent.verticalCenter; text: "\u270B"; font.pixelSize: 16 }
             }
             Accessible.role: Accessible.StaticText

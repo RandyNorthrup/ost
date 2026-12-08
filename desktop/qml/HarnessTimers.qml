@@ -3999,7 +3999,8 @@ QtObject {
             } else if (harness.joinRaise && step === 11) {
                 console.warn("JOIN hand raised", callBackend.callHandRaised, "hands", needCallWindow().hands.length, "status", backend.statusText)
                 needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-raised.png")))
-            } else if (harness.joinRaise && step === 16) {
+            } else if (harness.joinRaise && step === 16 && Qt.application.arguments.indexOf("--join-raise-hold") < 0) {
+                // (--join-raise-hold: keep it up until the end.)
                 callBackend.toggleHand()
             } else if (harness.joinRaise && step === 19) {
                 console.warn("JOIN hand lowered", !callBackend.callHandRaised, "hands", needCallWindow().hands.length, "status", backend.statusText)
@@ -12570,6 +12571,20 @@ QtObject {
             case 91: if (Qt.application.arguments.indexOf("--events-stay") < 0) Qt.quit(); break
             }
             step++
+        }
+    },
+
+    // --hands-log (with --join-test; TASK-0597): the call window's raised
+    // hands as numbered, logged whenever they change (HANDS lines: name,
+    // number and the service's rank).
+    Timer {
+        running: Qt.application.arguments.indexOf("--hands-log") >= 0 && callBackend.callState === "connected"
+        interval: 1000; repeat: true
+        property string last: ""
+        onTriggered: {
+            const w = needCallWindow()
+            const now = JSON.stringify(w.hands.map((id, i) => { const p = w.roster.find(r => r.id === id) || {}; return [i + 1, p.name, p.hand_rank] }))
+            if (now !== last) { last = now; console.warn("HANDS", now) }
         }
     },
 
