@@ -246,7 +246,7 @@ pub(super) fn ring(
     tracing::info!(video, "call waiting: a second call rings");
     slot.waiting = Some(call);
     let toast = toast_json(&name, &id, video);
-    let _ = qt.queue(move |mut this| calling::set_call_waiting_json(QString::from(toast.as_str())));
+    let _ = qt.queue(move |_| calling::set_call_waiting_json(QString::from(toast.as_str())));
     // Unanswered, it rings out (the service sends it to voicemail and
     // Activity gets the missed call): the toast goes.
     let qt = qt.clone();
@@ -257,7 +257,7 @@ pub(super) fn ring(
             slot.waiting = None;
             drop(slot);
             tracing::info!("call waiting: the second call rang out");
-            let _ = qt.queue(|mut this| calling::set_call_waiting_json(QString::default()));
+            let _ = qt.queue(|_| calling::set_call_waiting_json(QString::default()));
         }
     });
 }
@@ -306,7 +306,7 @@ pub(super) fn ended(
     {
         slot.waiting = None;
         tracing::info!("call waiting: the second call ended before it was answered");
-        let _ = qt.queue(|mut this| calling::set_call_waiting_json(QString::default()));
+        let _ = qt.queue(|_| calling::set_call_waiting_json(QString::default()));
         return true;
     }
     false
@@ -909,7 +909,7 @@ impl qobject::Backend {
     }
 
     /// Decline the waiting call; the call goes on.
-    pub fn decline_waiting_call(mut self: Pin<&mut Self>) {
+    pub fn decline_waiting_call(self: Pin<&mut Self>) {
         calling::set_call_waiting_json(QString::default());
         runtime().spawn(async {
             let Some(call) = call_slot().lock().await.waiting.take() else {

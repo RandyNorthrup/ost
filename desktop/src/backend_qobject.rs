@@ -4431,8 +4431,8 @@ impl qobject::Backend {
                     return;
                 }
                 match action.as_str() {
-                    "mic" if this.rust().call_muted => this.as_mut().toggle_mute(),
-                    "camera" if !this.rust().call_camera_on => this.as_mut().toggle_camera(),
+                    "mic" if calling::call_muted() => this.as_mut().toggle_mute(),
+                    "camera" if !calling::call_camera_on() => this.as_mut().toggle_camera(),
                     a => {
                         if let Some(kind) = a.strip_prefix("share:") {
                             this.as_mut().start_share(&QString::from(kind));
@@ -5296,7 +5296,7 @@ impl qobject::Backend {
 
     pub fn rtt_commit(mut self: Pin<&mut Self>, manual: bool) -> bool {
         match self.as_mut().rust_mut().rtt_box.commit(manual) {
-            Ok(Some(chunk)) if self.rust().call_rtt_on => {
+            Ok(Some(chunk)) if calling::call_rtt_on() => {
                 self.send_rtt_chunk(chunk);
                 true
             }

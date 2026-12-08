@@ -347,7 +347,7 @@ fn one_to_one_peer(meeting: bool, source: Option<u32>, peer_id: &str) -> Option<
 }
 
 impl qobject::Backend {
-    fn show_presenting(mut self: Pin<&mut Self>) {
+    fn show_presenting(self: Pin<&mut Self>) {
         let p = &self.rust().presenting;
         let mode = match p.mode {
             Mode::ContentOnly => "ContentOnly",

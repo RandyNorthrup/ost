@@ -3874,8 +3874,7 @@ fn interpreter_json() -> String {
 
 fn emit_interpreter(qt: &cxx_qt::CxxQtThread<qobject::Backend>) {
     let text = interpreter_json();
-    let _ =
-        qt.queue(move |mut this| calling::set_call_interpreter_json(QString::from(text.as_str())));
+    let _ = qt.queue(move |_| calling::set_call_interpreter_json(QString::from(text.as_str())));
 }
 
 /// Balance the interpretation while we're in a group with an interpreter
@@ -4522,7 +4521,7 @@ fn spawn_share_watch(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
                 if held {
                     tracing::info!(lost = gone, "our share ended with the call's hold");
                 }
-                let _ = qt.queue(move |mut this| {
+                let _ = qt.queue(move |_| {
                     if call_generation() == generation && SHARE_TURNS.load(Ordering::SeqCst) == turn
                     {
                         calling::set_call_sharing(false)
@@ -4541,7 +4540,7 @@ fn spawn_share_watch(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
 /// on #239).
 async fn call_on_hold(qt: &cxx_qt::CxxQtThread<qobject::Backend>, peer_held: bool) -> (bool, bool) {
     let (tx, rx) = tokio::sync::oneshot::channel();
-    let _ = qt.queue(move |this| {
+    let _ = qt.queue(move |_| {
         let _ = tx.send((calling::call_held(), calling::call_held_by_peer()));
     });
     let (ours, theirs) = rx.await.unwrap_or((false, false));
@@ -5035,7 +5034,7 @@ fn update_stream(
             _ => String::new(),
         };
         let text = stream_json(lobby, &url, &player);
-        let _ = qt.queue(move |mut this| calling::set_call_stream_json(QString::from(text.as_str())));
+        let _ = qt.queue(move |_| calling::set_call_stream_json(QString::from(text.as_str())));
     });
 }
 
@@ -5182,7 +5181,7 @@ async fn preheat_for_prejoin(
             tracing::info!(available, how, "pre-join phone audio");
             let json = serde_json::json!({ "checked": true, "available": available }).to_string();
             let _ =
-                qt.queue(move |this| calling::set_prejoin_phone_json(QString::from(json.as_str())));
+                qt.queue(move |_| calling::set_prejoin_phone_json(QString::from(json.as_str())));
         }
     };
     let mut events = teams_cli::event_hub::subscribe();
@@ -5213,7 +5212,7 @@ async fn preheat_for_prejoin(
                                     "end": i.end.map(|t| t.to_string()).unwrap_or_default(),
                                 })
                                 .to_string();
-                                let _ = qt.queue(move |this| calling::set_prejoin_info_json(QString::from(info.as_str())));
+                                let _ = qt.queue(move |_| calling::set_prejoin_info_json(QString::from(info.as_str())));
                             }
                         }
                         // A town hall we present in: Teams' split Join now.
@@ -5225,7 +5224,7 @@ async fn preheat_for_prejoin(
                         } else {
                             String::new()
                         };
-                        let _ = qt.queue(move |this| calling::set_prejoin_event_json(QString::from(ev.as_str())));
+                        let _ = qt.queue(move |_| calling::set_prejoin_event_json(QString::from(ev.as_str())));
                         if let Some(p) = slot.preheat.as_mut() {
                             p.cancel = None;
                             p.call = Some(call);
@@ -6375,7 +6374,7 @@ async fn take_transfer(
             // mute change made from here on (toggle_mute works on the slot,
             // then queues its own update) comes after this one, never
             // under it.
-            let _ = qt.queue(move |this| calling::set_call_muted(muted));
+            let _ = qt.queue(move |_| calling::set_call_muted(muted));
             drop(slot);
             if let Err(e) = tell.await {
                 tracing::warn!("transferred call's mute state: {}", short_error(&e));
@@ -6386,7 +6385,7 @@ async fn take_transfer(
                 .or_else(|| answered_by.clone())
                 .unwrap_or_default();
             let mri = request.target_mri.clone();
-            let _ = qt.queue(move |this| {
+            let _ = qt.queue(move |_| {
                 calling::set_call_continues(true);
                 calling::set_call_held(false);
                 calling::set_call_held_by_peer(false);
@@ -6453,7 +6452,7 @@ fn publish_consult(qt: &cxx_qt::CxxQtThread<qobject::Backend>, slot: &CallSlot) 
     } else {
         view.to_string()
     };
-    let _ = qt.queue(move |mut this| calling::set_call_consult_json(QString::from(text.as_str())));
+    let _ = qt.queue(move |_| calling::set_call_consult_json(QString::from(text.as_str())));
 }
 
 /// The consult call is over (they hung up or didn't answer, or you ended
@@ -6901,7 +6900,7 @@ fn spawn_call_park_check(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
         match park {
             Ok(on) => {
                 tracing::info!(on, "call park available");
-                let _ = qt.queue(move |mut this| calling::set_call_can_park(on));
+                let _ = qt.queue(move |_| calling::set_call_can_park(on));
             }
             Err(e) => tracing::warn!("call park: {}", short_error(&e)),
         }
@@ -6956,7 +6955,7 @@ fn spawn_call_stats_logger(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
                 if now != speaking_muted {
                     speaking_muted = now;
                     tracing::info!(speaking_muted = now, "speaking while muted");
-                    let _ = qt.queue(move |mut this| calling::set_call_speaking_while_muted(now));
+                    let _ = qt.queue(move |_| calling::set_call_speaking_while_muted(now));
                 }
             }
             // Teams' network strength (your name tag's bars), each second.
@@ -6970,12 +6969,12 @@ fn spawn_call_stats_logger(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
             };
             let Some(strength) = strength else {
                 if speaking_muted {
-                    let _ = qt.queue(|mut this| calling::set_call_speaking_while_muted(false));
+                    let _ = qt.queue(|_| calling::set_call_speaking_while_muted(false));
                 }
                 return;
             };
             let name = strength.name();
-            let _ = qt.queue(move |mut this| {
+            let _ = qt.queue(move |_| {
                 if calling::call_network_strength().to_string() != name {
                     calling::set_call_network_strength(QString::from(name));
                 }
@@ -11742,7 +11741,7 @@ fn event_call_tag(json: &str) -> Option<String> {
 fn shared_call_gone(qt: &cxx_qt::CxxQtThread<qobject::Backend>) {
     presenting::set_control_granted(false);
     teams_cli::calling::meeting_media::clear_control_role();
-    let _ = qt.queue(|mut this| {
+    let _ = qt.queue(|_| {
         if calling::call_sharing() {
             calling::set_call_sharing(false);
         }
@@ -11896,7 +11895,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                 tracing::info!("the held main meeting ended");
                 slot.held_main = None;
                 drop(slot);
-                let _ = qt.queue(|this| calling::set_call_held_meeting_json(QString::default()));
+                let _ = qt.queue(|_| calling::set_call_held_meeting_json(QString::default()));
             } else if let Some(rooms) = teams_cli::calling::breakout::all_rooms(json) {
                 drop(slot);
                 let text = serde_json::to_string(&rooms).unwrap_or_default();
@@ -11945,9 +11944,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
             None => None,
         };
         if let Some(json) = roster {
-            let _ = qt.queue(move |this| {
-                calling::set_chat_live_roster_json(QString::from(json.as_str()))
-            });
+            let _ =
+                qt.queue(move |_| calling::set_chat_live_roster_json(QString::from(json.as_str())));
         }
         return;
     }
@@ -12148,8 +12146,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
             allow_return = state.allow_return,
             "in a breakout room"
         );
-        let _ = qt
-            .queue(move |this| calling::set_call_breakout_room_json(QString::from(text.as_str())));
+        let _ =
+            qt.queue(move |_| calling::set_call_breakout_room_json(QString::from(text.as_str())));
     }
     // The meeting's rooms, as its organizer sees them.
     if json.contains("allBreakoutRooms")
@@ -12162,7 +12160,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
             "meeting breakout rooms"
         );
         let _ =
-            qt.queue(move |this| calling::set_call_breakout_all_json(QString::from(text.as_str())));
+            qt.queue(move |_| calling::set_call_breakout_all_json(QString::from(text.as_str())));
     }
     // Breakout rooms assigned to us (opened, closed, changed).
     if json.contains("breakoutDetails")
@@ -12174,7 +12172,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
             open = rooms.iter().filter(|r| r.open).count(),
             "breakout rooms"
         );
-        let _ = qt.queue(move |this| calling::set_call_breakout_json(QString::from(text.as_str())));
+        let _ = qt.queue(move |_| calling::set_call_breakout_json(QString::from(text.as_str())));
     }
     // Waiting in a lobby: once an organizer writes, the lobby chat thread
     // arrives (activeModalities.groupChat.lobbyThreadId) and Teams offers
@@ -12188,7 +12186,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
     {
         let id = id.to_string();
         tracing::info!("lobby chat thread from the call");
-        let _ = qt.queue(move |this| {
+        let _ = qt.queue(move |_| {
             if calling::call_lobby_thread().to_string() != id {
                 calling::set_call_lobby_thread(QString::from(id.as_str()));
             }
@@ -12492,7 +12490,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
             if json.contains("conversation/conversationUpdate")
                 && teams_cli::calling::incoming::is_group_call(&v)
             {
-                let _ = qt.queue(|this| {
+                let _ = qt.queue(|_| {
                     if calling::call_meeting()
                         && !calling::call_group()
                         && !calling::call_scheduled()
@@ -12541,8 +12539,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                 .and_then(|call| call.apply_event(&v).then(|| call.event()));
             if let Some(e) = event {
                 let text = event_json(&e, "", "");
-                let _ = qt
-                    .queue(move |this| calling::set_call_event_json(QString::from(text.as_str())));
+                let _ =
+                    qt.queue(move |_| calling::set_call_event_json(QString::from(text.as_str())));
             }
             // The meeting's notes were made or claimed.
             if let Some(d) = [
@@ -12589,8 +12587,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
             });
             if let Some(uri) = notes {
                 tracing::info!(shared = !uri.is_empty(), "meeting notes changed");
-                let _ =
-                    qt.queue(move |this| calling::set_call_notes_url(QString::from(uri.as_str())));
+                let _ = qt.queue(move |_| calling::set_call_notes_url(QString::from(uri.as_str())));
                 // As Teams' Notes panel (its load and create flows): while
                 // the notes are open, whenever the call names you
                 // auto-elected (status 0) you acknowledge it, also after
@@ -12633,7 +12630,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                 })
             };
             if let Some((p, dial)) = phone {
-                let _ = qt.queue(move |this| {
+                let _ = qt.queue(move |_| {
                     let mut j: serde_json::Value =
                         serde_json::from_str(&calling::call_phone_json().to_string())
                             .unwrap_or_else(|_| serde_json::json!({}));
@@ -12879,7 +12876,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                 video,
             ));
         } else {
-            let _ = qt.queue(move |this| {
+            let _ = qt.queue(move |_| {
                 calling::set_call_peer(QString::from(peer.as_str()));
                 calling::set_call_peer_id(QString::from(peer_id.as_str()));
                 calling::set_call_video_offered(video);
@@ -12925,7 +12922,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
                 drop(slot);
                 tracing::info!(video, "incoming call probed");
                 if video {
-                    let _ = qt.queue(move |this| calling::set_call_video_offered(true));
+                    let _ = qt.queue(move |_| calling::set_call_video_offered(true));
                 }
             });
         }
@@ -13094,7 +13091,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
         tracing::info!(held, "call retargeted");
         // Only a music bot says "held"; the roster tells when it ends.
         if held {
-            let _ = qt.queue(move |this| calling::set_call_held_by_peer(true));
+            let _ = qt.queue(move |_| calling::set_call_held_by_peer(true));
         }
         return;
     }
@@ -13190,7 +13187,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
         // retry screen saying so.
         if let Some(r) = teams_cli::calling::incoming::end_reason(json) {
             tracing::info!(reason = r.key(), "call ended for a reason");
-            let _ = qt.queue(move |this| calling::set_call_end_reason(QString::from(r.key())));
+            let _ = qt.queue(move |_| calling::set_call_end_reason(QString::from(r.key())));
         }
         let was_ringing = slot.ringing.take().is_some();
         // The other side ended it: drop media without signalling an end.
@@ -13214,7 +13211,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<qobject::Backend>, json: &str) {
             slot.outgoing = Some(consult);
             publish_consult(qt, &slot);
             drop(slot);
-            let _ = qt.queue(move |this| {
+            let _ = qt.queue(move |_| {
                 calling::set_call_held(false);
                 if let Some((n, m)) = name {
                     calling::set_call_peer(QString::from(n.as_str()));

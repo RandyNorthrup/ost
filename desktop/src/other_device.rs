@@ -121,7 +121,7 @@ impl qobject::Backend {
 
     /// The banner's call: the first call in the store that isn't ours here
     /// and wasn't dismissed.
-    pub fn update_other_device_banner(mut self: Pin<&mut Self>) {
+    pub fn update_other_device_banner(self: Pin<&mut Self>) {
         let (ids, threads) = self.as_ref().own_calls();
         let own_ids: Vec<&str> = ids.iter().map(String::as_str).collect();
         let own_threads: Vec<&str> = threads.iter().map(String::as_str).collect();
