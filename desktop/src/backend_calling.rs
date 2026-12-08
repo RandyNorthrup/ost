@@ -2584,15 +2584,9 @@ impl qobject::CallBackend {
         let list: Vec<serde_json::Value> =
             serde_json::from_str(&positions.to_string()).unwrap_or_default();
         let roster = &self.rust().roster;
-        let placed: Vec<(u32, f32, f32)> = list
-            .iter()
-            .filter_map(|p| {
-                let id = p.get("id")?.as_str()?;
-                let source = roster.iter().find(|r| r.id == id)?.audio_source?;
-                let num = |k: &str| p.get(k).and_then(|v| v.as_f64()).map(|v| v as f32);
-                Some((u32::try_from(source).ok()?, num("x")?, num("y")?))
-            })
-            .collect();
+        let placed = calling_logic::spatial_placements(&list, |id| {
+            u32::try_from(roster.iter().find(|r| r.id == id)?.audio_source?).ok()
+        });
         let capable = spatial_capable();
         teams_cli::calling::spatial::set_capable(capable);
         let valid = valid && capable;

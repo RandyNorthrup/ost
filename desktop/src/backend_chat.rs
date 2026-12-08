@@ -7088,11 +7088,7 @@ impl qobject::ChatBackend {
 
     pub fn set_next_importance(mut self: Pin<&mut Self>, importance: &QString) {
         let v = importance.to_string();
-        self.as_mut().rust_mut().next_importance = if v == "high" || v == "urgent" {
-            v
-        } else {
-            String::new()
-        };
+        self.as_mut().rust_mut().next_importance = chat_logic::delivery_option(&v);
     }
 
     pub fn set_next_post(mut self: Pin<&mut Self>, post_json: &QString) {
@@ -9546,35 +9542,16 @@ impl qobject::ChatBackend {
         // the unread set.
         let mut teams: serde_json::Value =
             serde_json::from_str(&self.rust().teams_json.to_string()).unwrap_or_default();
-        let channel_ids: HashSet<String> = teams
-            .as_array()
-            .into_iter()
-            .flatten()
-            .flat_map(|t| t["channels"].as_array().into_iter().flatten())
-            .filter_map(|c| c["id"].as_str().map(String::from))
-            .collect();
-        let mut unread: Vec<String> = self.rust().unread.iter().cloned().collect();
-        for t in teams.as_array().into_iter().flatten() {
-            for c in t["channels"].as_array().into_iter().flatten() {
-                if c["unread"] == json!(true)
-                    && let Some(id) = c["id"].as_str()
-                    && !unread.iter().any(|u| u == id)
-                {
-                    unread.push(id.to_string());
-                }
-            }
-        }
+        let channel_ids = chat_logic::team_channel_ids(&teams);
+        let unread =
+            chat_logic::with_unread_channels(self.rust().unread.iter().cloned().collect(), &teams);
         let ids = mark_all_targets(&app_type, &unread, &channel_ids);
         // Communities: All, the Teams list's All and All communities mark
         // the unread ones read too (Teams' markAsReadEngageCommunity each).
         let mut communities: Vec<serde_json::Value> =
             serde_json::from_str(&self.rust().communities_json.to_string()).unwrap_or_default();
         let community_ids: Vec<String> = if marks_communities(&app_type) {
-            communities
-                .iter()
-                .filter(|c| c["unread"] == json!(true))
-                .filter_map(|c| c["id"].as_str().map(String::from))
-                .collect()
+            chat_logic::unread_community_ids(&communities)
         } else {
             Vec::new()
         };
@@ -9599,20 +9576,7 @@ impl qobject::ChatBackend {
         if ids.is_empty() {
             return;
         }
-        let mut teams_changed = false;
-        for t in teams.as_array_mut().into_iter().flatten() {
-            for c in t["channels"].as_array_mut().into_iter().flatten() {
-                if c["unread"] == json!(true)
-                    && c["id"]
-                        .as_str()
-                        .is_some_and(|id| ids.iter().any(|i| i == id))
-                {
-                    c["unread"] = json!(false);
-                    teams_changed = true;
-                }
-            }
-        }
-        if teams_changed {
+        if chat_logic::clear_channel_unread(&mut teams, &ids) {
             self.as_mut()
                 .set_teams_json(QString::from(teams.to_string().as_str()));
         }
