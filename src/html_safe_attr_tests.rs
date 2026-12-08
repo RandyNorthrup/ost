@@ -143,6 +143,9 @@ fn only_raster_data_pictures_are_kept() {
         "data:image/png;base64,",
         "data:image/png;base64,abc$",
         "data:image/png;base64",
+        // Judged by its bytes: an SVG or a cut-off header declared as PNG.
+        "data:image/png;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4=",
+        "data:image/png;base64,iVBORw==",
     ] {
         assert_eq!(data_image(bad), None, "{bad}");
     }

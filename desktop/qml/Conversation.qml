@@ -4,6 +4,7 @@ import QtQuick.Dialogs
 import "hover_bar.js" as HoverPlace
 import "request_ids.mjs" as RequestIds
 import "html_attr.mjs" as HtmlAttr
+import "html_text.mjs" as HtmlText
 import "bot_menu.mjs" as BotMenu
 
 // The open chat: header with tabs and actions, message list, compose box.
@@ -2964,10 +2965,10 @@ Rectangle {
                             return root.escapeHtml(t.slice(0, i)) + "<b>" + root.escapeHtml(v) + "</b>" + root.escapeHtml(t.slice(i + v.length))
                         }
                         if (msg.isEvent && unverified.length > 0) {
-                            let t = root.escapeHtml(msg.modelData.text)
                             const badge = "&nbsp;<img src=\"../assets/icons/person-unverified-16-" + (theme.dark ? "dark" : "light") + ".svg\" width=\"16\" height=\"16\" style=\"vertical-align: middle\">"
-                            for (const n of unverified) { const e = root.escapeHtml(n), i = t.indexOf(e); if (i >= 0) t = t.slice(0, i + e.length) + badge + t.slice(i + e.length) }
-                            return t
+                            // (Each name is found in the text before it is
+                            // escaped: never inside a badge put in already.)
+                            return HtmlText.afterNames(msg.modelData.text, unverified, root.escapeHtml, badge)
                         }
                         if (notesRow) return qsTr("%1 have been created in this chat.", "messaging:kctkghgyc").arg("<a href=\"ost:notes-tab\" style=\"text-decoration: none; color: " + theme.textSecondary + "\">" + qsTr("Notes", "messaging:k9lem59qr") + "</a>")
                         if (msg.isEvent) return msg.modelData.text

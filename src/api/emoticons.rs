@@ -457,12 +457,43 @@ pub fn is_raster(bytes: &[u8]) -> bool {
     raster_kind(bytes).is_some()
 }
 
+/// Whether base64 text (standard or URL-safe alphabet, whitespace
+/// skipped) starts with a raster picture's magic bytes ([`is_raster`]):
+/// what a `data:` picture holds, whatever type it declares, since Qt's
+/// image reader goes by the bytes (an SVG declared as PNG is still read as
+/// an SVG). Only the first 24 characters are decoded.
+pub fn base64_raster(text: &str) -> bool {
+    let mut bytes = Vec::with_capacity(18);
+    let (mut acc, mut bits) = (0u32, 0u32);
+    for c in text.bytes().filter(|b| !b.is_ascii_whitespace()).take(24) {
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            // Padding, or anything else, ends the data.
+            _ => break,
+        };
+        acc = (acc << 6) | u32::from(v);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            bytes.push((acc >> bits) as u8);
+            acc &= (1 << bits) - 1;
+        }
+    }
+    is_raster(&bytes)
+}
+
 /// Every extension [`raster_kind`] gives, plus `svg` for icons that may be.
 const CACHED_EXTS: &[&str] = &["png", "jpg", "gif", "webp", "bmp", "svg"];
 
 /// Whether a card's `data:` picture may be shown: a base64 raster image
-/// (PNG, JPEG, GIF, WebP or BMP) no bigger than a remote one may be. An SVG
-/// (which Qt renders with its own loader) or any other type is refused.
+/// (PNG, JPEG, GIF, WebP or BMP), by its declared type and by its bytes
+/// ([`base64_raster`]), no bigger than a remote one may be. An SVG (which
+/// Qt renders with its own loader), even one declared as PNG, or any other
+/// type is refused.
 pub fn raster_data_url(url: &str) -> bool {
     let Some(rest) = url
         .get(..5)
@@ -485,6 +516,7 @@ pub fn raster_data_url(url: &str) -> bool {
         && data
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=' | b'-' | b'_'))
+        && base64_raster(data)
 }
 
 /// A card's remote image on disk (Teams fetches these through its URL
@@ -580,6 +612,23 @@ pub fn fun_media_folder() -> String {
 /// The first account's GIF folder (another profile's adds `-<profile>`).
 pub const FUN_MEDIA_DIR: &str = "fun-media";
 
+/// How old a temporary file in the GIF folder must be before making room
+/// may delete it: well past a download's [`FUN_MEDIA_TIMEOUT`].
+const STALE_TEMP: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// Remove this profile's GIF and sticker folder from the cache
+/// (`cache_dir`): it goes with the account at sign-out, as the profile's
+/// other kept data does (release candidate 2 M-3). Another profile's
+/// folder stays.
+pub fn forget_fun_media(cache_dir: &Path) {
+    let dir = cache_dir.join(fun_media_folder());
+    match std::fs::remove_dir_all(&dir) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => tracing::warn!("couldn't remove the GIF cache: {e}"),
+    }
+}
+
 /// A GIF or sticker wasn't downloaded because the ones on screen fill the
 /// GIF folder. Nothing failed: it is asked for again once one goes
 /// ([`take_fun_media_waiting`]).
@@ -631,7 +680,10 @@ fn pinned_fun_media() -> Vec<String> {
 
 /// Delete the oldest files in `dir` (by modification time), except those
 /// whose stem is in `keep`, until what is left takes at most `budget`
-/// bytes. False when the kept files alone don't leave that much.
+/// bytes. False when the kept files alone don't leave that much. Another
+/// download's temporary file (`private_fs::write_private`'s `.name…tmp`)
+/// is never taken while it may still be written: only once it is older
+/// than [`STALE_TEMP`] (left by a run that stopped).
 fn make_room(
     dir: &Path,
     budget: u64,
@@ -640,11 +692,17 @@ fn make_room(
     let Ok(rd) = std::fs::read_dir(dir) else {
         return true;
     };
+    let now = std::time::SystemTime::now();
     let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = rd
         .flatten()
         .filter_map(|e| {
             let m = e.metadata().ok().filter(|m| m.is_file())?;
-            Some((m.modified().ok()?, m.len(), e.path()))
+            let modified = m.modified().ok()?;
+            let temp = e.file_name().to_string_lossy().starts_with('.');
+            if temp && now.duration_since(modified).unwrap_or_default() < STALE_TEMP {
+                return None;
+            }
+            Some((modified, m.len(), e.path()))
         })
         .collect();
     let mut total: u64 = files.iter().map(|f| f.1).sum();
@@ -1027,9 +1085,44 @@ mod tests {
         assert_eq!(left(&dir), ["c"]);
         assert!(!make_room(&dir, 50, &keep));
         assert_eq!(left(&dir), ["c"]);
+        // Another download's temporary file isn't taken while it may still
+        // be written, however little room is asked for (release candidate
+        // 2 M-2); one left long ago by a stopped run is.
+        let writing = dir.join(".e.gif.1.x.tmp");
+        let stale = dir.join(".f.gif.1.y.tmp");
+        for p in [&writing, &stale] {
+            std::fs::write(p, vec![0u8; 100]).unwrap();
+        }
+        std::fs::File::options()
+            .write(true)
+            .open(&stale)
+            .unwrap()
+            .set_modified(now - STALE_TEMP - std::time::Duration::from_secs(1))
+            .unwrap();
+        assert!(make_room(&dir, 0, &none));
+        assert_eq!(left(&dir), [".e.gif.1.x.tmp"]);
         std::fs::remove_dir_all(&dir).unwrap();
         // A missing folder is nothing to do.
         assert!(make_room(&dir, 0, &none));
+    }
+
+    /// Signing out removes this profile's GIF folder; another profile's
+    /// stays.
+    #[test]
+    fn signing_out_removes_this_profiles_gif_folder() {
+        let cache = std::env::temp_dir().join(format!("ost-fun-forget-{}", std::process::id()));
+        let mine = cache.join(fun_media_folder());
+        let other = cache.join(format!("{FUN_MEDIA_DIR}-someone-else"));
+        for d in [&mine, &other] {
+            std::fs::create_dir_all(d).unwrap();
+            std::fs::write(d.join("0123456789abcdef.gif"), b"GIF89a").unwrap();
+        }
+        forget_fun_media(&cache);
+        assert!(!mine.exists());
+        assert!(other.join("0123456789abcdef.gif").exists());
+        // Nothing left to remove is fine.
+        forget_fun_media(&cache);
+        std::fs::remove_dir_all(&cache).unwrap();
     }
 
     /// Places showing a GIF pin it; it is unpinned when the last one goes.
@@ -1090,10 +1183,25 @@ mod tests {
             "data:image/png;base64,iVBORw0KGgo=",
             "DATA:IMAGE/JPEG;BASE64,/9j/4AAQ",
             "data:image/gif;base64,R0lGODlh",
-            "data:image/webp;base64,UklGRg==",
+            "data:image/webp;base64,UklGRiQAAABXRUJQVlA4IA==",
+            // (URL-safe base64.)
+            "data:image/jpeg;base64,_9j_4P__",
         ] {
             assert!(raster_data_url(u), "{u}");
         }
+        // The bytes count, not the declared type (release candidate 1 #4):
+        // an SVG, a truncated header or text declared as a raster picture
+        // is refused.
+        for u in [
+            "data:image/png;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4=",
+            "data:image/png;base64,iVBORw==",
+            "data:image/webp;base64,UklGRg==",
+            "data:image/gif;base64,PGh0bWw+",
+        ] {
+            assert!(!raster_data_url(u), "{u}");
+        }
+        assert!(base64_raster("iVBO Rw0K\nGgo="));
+        assert!(!base64_raster(""));
         for u in [
             "data:image/svg+xml;base64,PHN2Zz4=",
             "data:image/svg+xml,<svg onload=x>",

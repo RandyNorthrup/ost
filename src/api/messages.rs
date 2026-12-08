@@ -157,6 +157,28 @@ pub fn swift_payload(content: &str) -> Option<serde_json::Value> {
         .flatten()
 }
 
+/// How deep a card's JSON may nest (objects and arrays) before the rest is
+/// left out: about 24 levels of containers or columns inside each other,
+/// well past what a card's designer makes, and a bound for the card
+/// renderer, which builds an item per level (Q25 preview #29).
+pub const MAX_CARD_JSON_DEPTH: usize = 48;
+
+/// A card's content with anything nested past [`MAX_CARD_JSON_DEPTH`]
+/// emptied (an object or array that deep keeps its place, empty).
+pub fn bounded_card(mut card: serde_json::Value) -> serde_json::Value {
+    fn prune(v: &mut serde_json::Value, depth: usize) {
+        match v {
+            serde_json::Value::Array(a) if depth >= MAX_CARD_JSON_DEPTH => a.clear(),
+            serde_json::Value::Object(o) if depth >= MAX_CARD_JSON_DEPTH => o.clear(),
+            serde_json::Value::Array(a) => a.iter_mut().for_each(|x| prune(x, depth + 1)),
+            serde_json::Value::Object(o) => o.values_mut().for_each(|x| prune(x, depth + 1)),
+            _ => {}
+        }
+    }
+    prune(&mut card, 0);
+    card
+}
+
 /// The cards of a SWIFT payload, its text, and whether it is a carousel.
 pub fn swift_cards(swift: &serde_json::Value) -> (Vec<Card>, String, bool) {
     let cards = swift
@@ -172,7 +194,7 @@ pub fn swift_cards(swift: &serde_json::Value) -> (Vec<Card>, String, bool) {
             };
             Some(Card {
                 content_type,
-                content,
+                content: bounded_card(content),
                 app_id: a
                     .get("appId")
                     .and_then(|v| v.as_str())
@@ -3679,10 +3701,13 @@ fn sanitize_core(
     let mut spans: Vec<bool> = Vec::new();
     // How many of them are kept (true): counted, not rescanned per tag.
     let mut open_spans = 0usize;
-    // Kept elements open now, tables among them, and the opening tags
-    // dropped for nesting too deep (by name: their closing tags go too),
-    // as html_safe limits nesting: Qt's rich text has no limit of its own.
-    let mut depth = 0usize;
+    // Kept elements open now (by name, innermost last), tables among
+    // them, and the opening tags dropped for nesting too deep (by name:
+    // their closing tags go too), as html_safe limits nesting: Qt's rich
+    // text has no limit of its own. Only a closing tag that matches an
+    // open element closes anything (a stray `</b>` can't make room for
+    // more nesting, release candidate 3 M-5).
+    let mut open: Vec<String> = Vec::new();
     let mut tables = 0usize;
     let mut too_deep: std::collections::HashMap<String, usize> = Default::default();
     while let Some(start) = rest.find('<') {
@@ -3814,7 +3839,7 @@ fn sanitize_core(
             } else if !tag.ends_with('/') {
                 let mention =
                     attr(tag, "itemtype").is_some_and(|t| t.ends_with("schema.skype.com/Mention"));
-                if depth + open_spans >= crate::html_safe::MAX_DEPTH {
+                if open.len() + open_spans >= crate::html_safe::MAX_DEPTH {
                     spans.push(false);
                 } else if mention {
                     let me = attr(tag, "itemid").is_some_and(|id| mine.contains(&id));
@@ -3852,11 +3877,11 @@ fn sanitize_core(
         // A code block keeps its language.
         if name == "pre" && !closing {
             // (Nesting as for the other kept elements below.)
-            if depth + open_spans >= crate::html_safe::MAX_DEPTH {
+            if open.len() + open_spans >= crate::html_safe::MAX_DEPTH {
                 *too_deep.entry(name.clone()).or_default() += 1;
                 continue;
             }
-            depth += 1;
+            open.push(name.clone());
             match attr(tag, "class")
                 .and_then(|c| c.strip_prefix("language-").map(str::to_string))
                 .filter(|l| {
@@ -3904,17 +3929,30 @@ fn sanitize_core(
                     *n -= 1;
                     continue;
                 }
-                depth = depth.saturating_sub(1);
-                if name == "table" {
-                    tables = tables.saturating_sub(1);
-                }
-            } else if depth + open_spans >= crate::html_safe::MAX_DEPTH
-                || (name == "table" && tables >= crate::html_safe::MAX_TABLE_DEPTH)
-            {
-                *too_deep.entry(name.clone()).or_default() += 1;
-                continue;
+                // It closes the innermost open element of its name and
+                // those inside it; one with none open is dropped.
+                let Some(at) = open.iter().rposition(|n| *n == name) else {
+                    continue;
+                };
+                tables -= open.drain(at..).filter(|n| n == "table").count();
             } else {
-                depth += 1;
+                // A list item, paragraph, row or cell closes the one before
+                // it left open, as HTML does (`<li>a<li>b`).
+                let sibling = |top: &str| match name.as_str() {
+                    "li" | "p" | "tr" => top == name,
+                    "td" | "th" => top == "td" || top == "th",
+                    _ => false,
+                };
+                if open.last().is_some_and(|t| sibling(t)) {
+                    open.pop();
+                }
+                if open.len() + open_spans >= crate::html_safe::MAX_DEPTH
+                    || (name == "table" && tables >= crate::html_safe::MAX_TABLE_DEPTH)
+                {
+                    *too_deep.entry(name.clone()).or_default() += 1;
+                    continue;
+                }
+                open.push(name.clone());
                 if name == "table" {
                     tables += 1;
                 }
@@ -4646,11 +4684,33 @@ pub const CUSTOM_EMOJI_SRC: &str = "ost-custom-emoji:";
 
 /// The custom emoji pictures (document ids) a message's HTML needs.
 pub fn custom_emoji_docs(html: &str) -> Vec<String> {
-    html.split(CUSTOM_EMOJI_SRC)
-        .skip(1)
-        .filter_map(|r| r.split('"').next())
-        .map(str::to_string)
-        .collect()
+    marker_ids(html, CUSTOM_EMOJI_SRC)
+}
+
+/// The ids in sanitized HTML's `<img>` sources that are `prefix` and an id
+/// (letters, digits, `-` and `_`, as the cleaner writes them): only an
+/// `<img>`'s own `src`, never the same text in a message's words or
+/// another attribute (release candidate 3 M-5, round 6 M-04).
+fn marker_ids(html: &str, prefix: &str) -> Vec<String> {
+    let mut ids = Vec::new();
+    let mut rest = html;
+    while let Some(i) = rest.find("<img") {
+        let end = rest[i..].find('>').map_or(rest.len(), |e| i + e + 1);
+        if let Some(id) = super::tag_attr(&rest[i..end], "src")
+            .and_then(|v| v.strip_prefix(prefix))
+            .filter(|id| {
+                !id.is_empty()
+                    && id.len() <= 200
+                    && id
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            })
+        {
+            ids.push(id.to_string());
+        }
+        rest = &rest[end..];
+    }
+    ids
 }
 
 /// Sanitised HTML with each custom emoji as `:name:` (Teams' plain-text
@@ -4681,11 +4741,7 @@ pub const EMOTICON_SRC: &str = "ost-emoticon:";
 
 /// The emoticon ids a message's HTML shows.
 pub fn emoticon_ids(html: &str) -> Vec<String> {
-    html.split(EMOTICON_SRC)
-        .skip(1)
-        .filter_map(|r| r.split('"').next())
-        .map(str::to_string)
-        .collect()
+    marker_ids(html, EMOTICON_SRC)
 }
 
 /// Teams' big emoticons (async-entry BigEmoticonPreprocessor): a message of
@@ -4738,11 +4794,14 @@ fn media_kind(tag: &str) -> Option<(&'static str, String)> {
     {
         Some(("sticker", u))
     } else {
-        super::qt_picture_url(&src, |h| {
-            h.starts_with("media") && h.ends_with(".giphy.com")
-        })
-        .map(|u| ("gif", u))
+        gif_picture_url(&src).map(|u| ("gif", u))
     }
+}
+
+/// A GIF's address as QML may load it: Giphy's media hosts only, however
+/// Qt reads it (`qt_picture_url`); None for any other address.
+pub fn gif_picture_url(src: &str) -> Option<String> {
+    super::qt_picture_url(src, |h| h.starts_with("media") && h.ends_with(".giphy.com"))
 }
 
 /// GIFs and stickers in a message's HTML.
@@ -7648,6 +7707,26 @@ mod quote_tests {
         let out = sanitize_html_marking(&spans, &[]);
         assert_eq!(out.matches("<span").count(), MAX_DEPTH);
         assert_eq!(out.matches("</span>").count(), MAX_DEPTH);
+        // A closing tag with nothing of its name open makes no room
+        // (release candidate 3 M-5: `<ul><li></b>` repeated nested past
+        // the limit).
+        let stray = format!("{}x", "<ul><li></b></i>".repeat(500));
+        let out = sanitize_html_marking(&stray, &[]);
+        assert_eq!(
+            out.matches("<ul>").count() + out.matches("<li>").count(),
+            MAX_DEPTH,
+            "{out}"
+        );
+        assert!(!out.contains("</b>") && !out.contains("</i>"), "{out}");
+        // A list's items left open are siblings, not nesting.
+        let items = format!("<ul>{}</ul>", "<li>x".repeat(100));
+        assert_eq!(
+            sanitize_html_marking(&items, &[]).matches("<li>").count(),
+            100
+        );
+        // Closing an outer element closes what was left open inside it.
+        let out = sanitize_html_marking(&"<ol><li><b>x</ol>".repeat(100), &[]);
+        assert_eq!(out.matches("<ol>").count(), 100, "{out}");
         // Siblings aren't nesting: a long flat message keeps every tag.
         let flat = "<p><b>x</b></p>".repeat(500);
         assert_eq!(
@@ -8086,6 +8165,35 @@ mod quote_tests {
 
 #[cfg(test)]
 mod tests {
+    /// A card nests no deeper than MAX_CARD_JSON_DEPTH: what is deeper is
+    /// emptied, what is shallower kept (Q25 preview #29).
+    #[test]
+    fn card_nesting_is_bounded() {
+        let mut deep = serde_json::json!({"type": "TextBlock", "text": "bottom"});
+        for _ in 0..60 {
+            deep = serde_json::json!({"type": "Container", "items": [deep]});
+        }
+        let swift = serde_json::json!({"attachments": [
+            {"contentType": "application/vnd.microsoft.card.adaptive",
+             "content": {"type": "AdaptiveCard", "body": [deep.clone()]}}
+        ]});
+        let (cards, _, _) = swift_cards(&swift);
+        fn depth(v: &serde_json::Value) -> usize {
+            match v {
+                serde_json::Value::Array(a) => 1 + a.iter().map(depth).max().unwrap_or(0),
+                serde_json::Value::Object(o) => 1 + o.values().map(depth).max().unwrap_or(0),
+                _ => 0,
+            }
+        }
+        assert!(depth(&cards[0].content) <= MAX_CARD_JSON_DEPTH + 1);
+        assert!(!cards[0].content.to_string().contains("bottom"));
+        // An ordinary card is unchanged.
+        let card = serde_json::json!({"type": "AdaptiveCard", "body": [
+            {"type": "ColumnSet", "columns": [{"type": "Column", "items": [{"type": "TextBlock", "text": "hi"}]}]}
+        ]});
+        assert_eq!(bounded_card(card.clone()), card);
+    }
+
     #[test]
     fn channel_agent_is_named_after_its_app() {
         // The Channel Agent's welcome in "OST TEST 206 agent F2" (2026-11-21):
@@ -8832,6 +8940,19 @@ mod tests {
         let ce = r#"<p>hi <span contenteditable="false"><img alt="ost-test" itemid="ost-test;0-wus-d1-ab" itemtype="http://schema.skype.com/CustomEmoji" src="https://gw/v1/objects/0-wus-d1-ab/views/imgt2_anim" style="width:20px;height:20px;"></span></p>"#;
         let v = view_of(&m(ce), "8:orgid:me", "Me").unwrap();
         assert_eq!(custom_emoji_docs(&v.html), ["0-wus-d1-ab"]);
+        // Marker text in a message's words, or in another attribute, is no
+        // picture to fetch (round 6 M-04, release candidate 3 M-5).
+        let words = view_of(
+            &m("<p>ost-custom-emoji:zz-1 and ost-emoticon:smile and <a href=\"https://x.example/ost-emoticon:cool\">x</a></p>"),
+            "8:orgid:me",
+            "Me",
+        )
+        .unwrap();
+        assert!(custom_emoji_docs(&words.html).is_empty(), "{}", words.html);
+        assert!(emoticon_ids(&words.html).is_empty(), "{}", words.html);
+        let other_attr = r#"<img alt="x" data-src="ost-emoticon:cool" src="ost-emoticon:smile">"#;
+        assert_eq!(emoticon_ids(other_attr), ["smile"]);
+        assert!(custom_emoji_docs(r#"<img src="ost-custom-emoji:a/../b">"#).is_empty());
         assert_eq!(v.text, "hi :ost-test:");
         assert!(
             v.html.contains(

@@ -42,7 +42,10 @@ FluentSurface {
     property int asks: 0
     property string askTag: ""
     readonly property string tag: "odspchat" + Math.floor(Math.random() * 1e9).toString(36)
-    readonly property string nonce: "ostodsp" + Math.floor(Math.random() * 1e12).toString(36) + Math.floor(Math.random() * 1e12).toString(36)
+    /// The prefix of the console lines the host's isolated world sends:
+    /// from the OS's random source, so the page's own code can't guess it
+    /// and forge them (overall #17.2).
+    readonly property string nonce: "ostodsp" + backend.randomToken()
     property string channelId: ""
     /// OneDrive's knowledge agent (TASK-0379), when your OneDrive enables
     /// it: {state, tools} from the backend, else null.

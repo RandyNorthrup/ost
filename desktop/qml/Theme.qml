@@ -2,6 +2,7 @@ import QtQuick
 import "message_date.mjs" as MessageDate
 import "markdown_safe.mjs" as MarkdownSafe
 import "local_date.mjs" as LocalDate
+import "html_text.mjs" as HtmlText
 
 // Design tokens, read from the Teams desktop client (its Fluent CSS
 // variables and computed colours, light and dark, at 1x).
@@ -219,12 +220,22 @@ QtObject {
     // Message HTML as shown: a shared contact's card icon in brand colour.
     // Headings as paragraphs of class h1-h3: Qt adds its own heading size on
     // top of a stylesheet's, so only Teams' measured sizes apply this way.
+    // (Each edit is made on a whole tag the message cleaner wrote, never
+    // on the markup as a string: html_text.mjs.)
     function messageHtml(h) {
-        return String(h || "").replace(/src="ost-contact-card"/g, 'style="vertical-align: middle" src="' + Qt.resolvedUrl("../assets/icons/contact-card-inline-" + (dark ? "dark" : "light") + ".svg") + '"')
-            .replace(/<h([123])>/g, '<p class="h$1">').replace(/<\/h[123]>/g, "</p>")
+        const html = String(h || "")
+        // (Most messages have none of these tags: nothing to do.)
+        if (html.indexOf("ost-contact-card") < 0 && html.indexOf("<h") < 0 && html.indexOf("</h") < 0 && html.indexOf("<table") < 0) return html
+        const icon = Qt.resolvedUrl("../assets/icons/contact-card-inline-" + (dark ? "dark" : "light") + ".svg")
+        return HtmlText.rewriteTags(html, tag => {
+            if (/^<img\s/i.test(tag)) return tag.replace(/(\s)src="ost-contact-card"/, '$1style="vertical-align: middle" src="' + icon + '"')
+            const head = /^<(\/?)h([123])>$/i.exec(tag)
+            if (head) return head[1] ? "</p>" : '<p class="h' + head[2] + '">'
             // Table borders: 0.67 px, but at least one device pixel (a
             // thinner line falls between pixel rows and vanishes).
-            .replace(/<table border="0\.67"/g, '<table border="' + tableBorder + '"')
+            if (/^<table border="0\.67"/.test(tag)) return tag.replace('border="0.67"', 'border="' + tableBorder + '"')
+            return tag
+        })
     }
     readonly property real tableBorder: Math.max(0.67, 1 / ((Qt.application.screens[0] || { devicePixelRatio: 1 }).devicePixelRatio || 1))
 
@@ -237,12 +248,12 @@ QtObject {
         const t = (terms || []).filter(x => !!x).map(x => String(x).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
         return t.length ? new RegExp("(^|[^A-Za-z0-9_])(" + t.join("|") + ")", "gi") : null
     }
-    // HTML with the search terms marked in its text (not inside tags).
+    // HTML with the search terms marked in its text (not inside tags or
+    // entities).
     function markTerms(h, terms) {
         const re = termPattern(terms)
         if (!re) return h
-        return String(h || "").replace(/(<[^>]*>)|([^<]+)/g, (m, tag, text) => tag ? tag
-            : text.replace(re, '$1<span style="background-color:' + findMark + '; color:#242424">$2</span>'))
+        return HtmlText.replaceInText(h, re, '$1<span style="background-color:' + findMark + '; color:#242424">$2</span>')
     }
 
     // Brand

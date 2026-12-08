@@ -1457,6 +1457,10 @@ impl qobject::Backend {
         });
     }
 
+    pub fn random_token(&self) -> QString {
+        QString::from(random_token_string().as_str())
+    }
+
     pub fn picker_phone_number(&self, text: &QString) -> QString {
         let n = dial_plan().picker_number(&text.to_string());
         QString::from(

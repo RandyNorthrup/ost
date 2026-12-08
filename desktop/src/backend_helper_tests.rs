@@ -663,23 +663,6 @@ fn swap_src_changes_only_a_pictures_own_src() {
     );
 }
 
-/// Only an `<img>`'s src changes (either quote), not the same text in a
-/// link or the words.
-#[test]
-fn with_img_src_changes_only_pictures() {
-    let html = r#"<a href="u">u</a><img src="u" alt="u"><img src='u'><img src="v">"#;
-    assert_eq!(
-        with_img_src(html, "u", "w"),
-        r#"<a href="u">u</a><img src="w" alt="u"><img src='w'><img src="v">"#
-    );
-    // An unclosed tag is still handled to the end.
-    assert_eq!(
-        with_img_src(r#"x<img src="u""#, "u", "w"),
-        r#"x<img src="w""#
-    );
-    assert_eq!(with_img_src("no pictures", "u", "w"), "no pictures");
-}
-
 /// With connected experiences allowed (no policy here), a draft's GIF
 /// stand-ins get their kept address back; real GIFs stay.
 #[test]
@@ -706,6 +689,50 @@ fn giphy_stand_ins_come_back_when_allowed() {
         media[3]["src"],
         format!("{}1", api::messages::BLOCKED_GIF_SRC)
     );
+}
+
+/// A draft's GIFs go and come back only as an `<img>`'s own `src`: not the
+/// same text in a link, the words or `data-src`; and only from Giphy's
+/// media hosts as Qt reads them, escaped as an attribute value (release
+/// candidate 3 M-13).
+#[test]
+fn draft_gif_stand_ins_touch_only_image_sources() {
+    let url = "https://media.giphy.com/media/x/giphy.gif?a=1&b=2";
+    let esc = url.replace('&', "&amp;");
+    let html = format!(
+        r#"<p>see {esc} <a href="{esc}">{esc}</a><img data-src="{esc}" src="{esc}" width="10"></p>"#
+    );
+    let media = vec![json!({"kind": "gif", "src": url, "url": url})];
+    let (masked, m) = gif_stand_ins(&html, &media, false);
+    let blocked = format!("{}0", api::messages::BLOCKED_GIF_SRC);
+    assert!(
+        masked.contains(&format!(
+            r#"<img data-src="{esc}" src="{blocked}" width="10">"#
+        )),
+        "{masked}"
+    );
+    assert_eq!(masked.matches(esc.as_str()).count(), 4, "{masked}");
+    assert_eq!(m[0]["src"], blocked);
+    let (back, m) = gif_stand_ins(&masked, &m, true);
+    assert_eq!(back, html);
+    assert_eq!(m[0]["src"], url);
+    // A kept address that isn't a Giphy picture as Qt reads it, or that
+    // would break out of the attribute, stays a stand-in.
+    for bad in [
+        r"https://media.giphy.com\@evil.example/a.gif",
+        "https://evil.example/a.gif",
+        "https://media.giphy.com:8443/a.gif",
+        "https://x@media.giphy.com/a.gif",
+    ] {
+        let kept = vec![json!({"kind": "gif", "src": blocked, "url": bad})];
+        let (h, m) = gif_stand_ins(&masked, &kept, true);
+        assert_eq!(h, masked, "{bad}");
+        assert_eq!(m[0]["src"], blocked, "{bad}");
+    }
+    let quote =
+        vec![json!({"kind": "gif", "src": blocked, "url": "https://media.giphy.com/a.gif?q=\"x"})];
+    let (h, _) = gif_stand_ins(&format!(r#"<img src="{blocked}">"#), &quote, true);
+    assert!(!h.contains("\"x"), "{h}");
 }
 
 /// Presences are refreshed in any case of the MRI; only a change gives a
