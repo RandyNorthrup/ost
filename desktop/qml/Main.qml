@@ -517,7 +517,6 @@ Window {
         confirmText: qsTr("Transfer controls")
         onConfirmed: callBackend.headsetTakeControl()
     }
-    Shortcut { sequence: "Ctrl+Alt+Z"; onActivated: chatList.clearFilters() }
     Shortcut { sequence: "Ctrl+Alt+C"; onActivated: { rail.current = "chat"; chatList.setChip("chats") } }
     Shortcut { sequence: "Ctrl+Alt+A"; onActivated: { rail.current = "chat"; chatList.setChip(window.slackShortcuts ? "unread" : "channels") } }
     Shortcut { sequence: "Ctrl+Alt+U"; onActivated: { rail.current = "chat"; chatList.setChip(window.slackShortcuts ? "channels" : "unread") } }

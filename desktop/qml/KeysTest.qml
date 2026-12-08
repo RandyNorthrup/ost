@@ -28,8 +28,8 @@ Item {
             else if (s === 5) { root.check("Esc closes the shortcuts", !root.refs.kShortcuts.visible); t.keyClick(Qt.Key_3, Qt.ControlModifier) }
             else if (s === 6) { root.check("Ctrl+3 opens Calendar", root.refs.kRail.current === "calendar"); t.keyClick(Qt.Key_2, Qt.ControlModifier) }
             else if (s === 7) { root.check("Ctrl+2 opens Chat", root.refs.kRail.current === "chat"); t.keyClick(Qt.Key_U, Qt.ControlModifier | Qt.AltModifier) }
-            else if (s === 8) { root.check("Ctrl+Alt+U shows unread", root.refs.kChatList.chipFilter === "unread"); t.keyClick(Qt.Key_Z, Qt.ControlModifier | Qt.AltModifier) }
-            else if (s === 9) { root.check("Ctrl+Alt+Z clears filters", root.refs.kChatList.chipFilter === ""); t.keyClick(Qt.Key_F, Qt.ControlModifier | Qt.ShiftModifier) }
+            else if (s === 8) { root.check("Ctrl+Alt+U shows unread", root.refs.kChatList.unreadOn); t.keyClick(Qt.Key_Z, Qt.ControlModifier | Qt.AltModifier) }
+            else if (s === 9) { root.check("Ctrl+Alt+Z clears filters", !root.refs.kChatList.unreadOn && root.refs.kChatList.category === ""); t.keyClick(Qt.Key_F, Qt.ControlModifier | Qt.ShiftModifier) }
             else if (s === 10) { root.check("Ctrl+Shift+F opens the filter", root.refs.kChatList.filtering); t.keyClick(Qt.Key_Escape) }
             else if (s === 11) { const c = root.refs.kChatList.chats.find(c => c.peerMri && c.peerMri !== "8:orgid:me") || root.refs.kChatList.chats[0]; root.refs.kBackend.selectChat(c.id, c.name) }
             else if (s === 13) { t.keyClick(Qt.Key_2, Qt.AltModifier) }
