@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude-q25'
 created_date: '2026-12-05T22:47:00Z'
-updated_date: '2026-12-08T01:29:00Z'
+updated_date: '2026-12-08T02:12:00Z'
 labels:
   - security
 dependencies: []
@@ -35,7 +35,7 @@ Low-severity findings from the Q25 pre-0.5.0 security re-audit that weren't fixe
 - [x] #13 Off-path DTLS datagrams from addresses other than the ICE peer are dropped (overall #11.1)
 - [x] #14 Trouter's session client uses the shared TLS 1.2 minimum (overall #35) and the ODSP console nonce comes from a CSPRNG (overall #17.2)
 - [x] #15 The remaining static caches (picture_cookie, ecs, chat_sync, link_unfurl entitlements) are keyed by or cleared with the sign-in (overall #3)
-- [ ] #16 Tab, task-module and stage-view addresses outside an app's valid domains get no TeamsJS answers or NAA tokens beyond what Teams gives them (round-2 preview #1)
+- [x] #16 Tab, task-module and stage-view addresses outside an app's valid domains get no TeamsJS answers or NAA tokens beyond what Teams gives them (round-2 preview #1)
 - [x] #17 A call's media starts muted or held when asked, instead of being muted just after its send loop starts (preview #4)
 - [x] #18 The knowledge agent's files.read and the HLS proxy's playlists are read with a byte cap and a depth limit (preview #17, overall #10)
 - [x] #19 Pre-authorized downloads (plain_client) refuse a redirect to http (preview #20)
@@ -105,4 +105,7 @@ Low-severity findings from the Q25 pre-0.5.0 security re-audit that weren't fixe
 - Tag stack detail: an element closed by an outer closing tag, or a list item/paragraph/row/cell closed by its next sibling, gets its closing tag written, and elements still open at the end are closed, so the cleaner's output is balanced (the first run showed a dropped nested table leaving two </table> unwritten). The nesting test measures the output's real depth.
 - Tests: teams-cli lib (app_host, messages, emoticons, html_safe, meeting_info, link_unfurl, bot_invoke: 252 passed) and ost-desktop bins (gif, paste_tests, net_guard, sign_out: 5 passed) on linuxlt via wslbuild; node --test desktop/tests (all pass, incl. new html_text and qml_nonces); qmllint of the changed QML; cargo fmt.
 - Live (linuxlt, OST harness build of this branch, profile test3, --paste-html-test): wl-copy put HTML from another app on the clipboard (a tracker picture, an SVG declared as PNG, a javascript: link, an onclick); Ctrl+V into the compose box gave `<p>OST paste check <b>bold</b> <a href="https://example.com/">link</a>logosvgjs</p>`: text, bold and the https link kept, both pictures their alt text, the script link its text. Nothing sent; the box was cleared.
+
+- #16: the tab and stage-view remainder is done by #297 (TASK-0574, merged 2026-12-07: Teams desktop measured, a first address outside the app's valid domains gets no account answers or NAA tokens beyond Teams'); the task-module part was #269.
+- CI on #299: Lint needed clang-format's include order and one fewer unqualified QML access (the ODSP pane's two source requests share askSource); Clippy wanted the SAFETY comment on its statement. Build and test (full suite) passed.
 <!-- SECTION:NOTES:END -->
