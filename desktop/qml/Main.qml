@@ -1461,9 +1461,10 @@ Window {
     }
     LazyView {
         id: preJoinHolder
-        // (A window: shown by its callers, made by needPreJoin() or the
-        // idle preload.)
-        shown: false
+        // (A window: shown by its callers, made by needPreJoin(), and made
+        // when a call waits in the lobby, which it shows even for a join
+        // that didn't go through it: a room's or a cast's.)
+        shown: backend.callState === "lobby"
         sourceComponent: Component {
             PreJoin {
                 id: preJoinSelf

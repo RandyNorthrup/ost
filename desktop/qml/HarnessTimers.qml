@@ -869,9 +869,9 @@ QtObject {
             if (step === 1) rail.current = "calendar"
             else if (step === 3) needCalendar().openNewMenuForTest()
             else if (step === 4) { shot("menu"); needCalendar().closeNewMenuForTest(); needCalendar().openVirtualAppointment() }
-            else if (step === 6) { console.warn("VA form", JSON.stringify(needCalendar().formForTest.form(true))); shot("form") }
-            else if (step === 7) needCalendar().formForTest.guests = needCalendar().formForTest.guests.concat([{ name: "", email: "" }])
-            else if (step === 8) { shot("form-two-guests"); needCalendar().formForTest.closed() }
+            else if (step === 6) { console.warn("VA form", JSON.stringify(needCalendar().pageFormForTest().form(true))); shot("form") }
+            else if (step === 7) needCalendar().pageFormForTest().guests = needCalendar().pageFormForTest().guests.concat([{ name: "", email: "" }])
+            else if (step === 8) { shot("form-two-guests"); needCalendar().pageFormForTest().closed() }
             else if (step === 9) needCalendar().liveEventDialogForTest().open()
             else if (step === 10) { shot("live-event-dialog"); needCalendar().liveEventDialogForTest().close(); needCalendar().newLiveEventForTest().show() }
             else if (step === 11) { const w = needCalendar().newLiveEventForTest(); w.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-va-live-event-window.png"))) }
@@ -3938,18 +3938,18 @@ QtObject {
                 const s = new Date(arg("cal-start", new Date(Date.now() + 86400000).toISOString()))
                 if (ch.length === 2) { const t = (JSON.parse(backend.teamsJson || "[]")).find(t => t.name === ch[0]); const c = t ? t.channels.find(c => c.name === ch[1]) : null; needCalendar().newChannelMeeting(t ? t.id : "", ch[0], c ? c.id : "", ch[1]) }
                 else needCalendar().newMeeting()
-                const f = needCalendar().formForTest
+                const f = needCalendar().pageFormForTest()
                 f.typeTitleForTest(arg("cal-schedule"))
                 f.setTimesForTest(s, new Date(s.getTime() + parseInt(arg("cal-minutes", "30")) * 60000))
                 if (arg("cal-attendee")) f.addAttendeeForTest(arg("cal-attendee"), arg("cal-attendee"))
                 if (arg("cal-location")) f.setLocationForTest(arg("cal-location"))
                 if (arg("cal-body")) f.typeBodyForTest(arg("cal-body"))
             } else if (arg("cal-schedule") && step === 3 && arg("cal-repeat")) {
-                needCalendar().formForTest.pickRepeatForTest(parseInt(arg("cal-repeat")))
+                needCalendar().pageFormForTest().pickRepeatForTest(parseInt(arg("cal-repeat")))
             } else if (arg("cal-schedule") && step === 4 && arg("cal-repeat")) {
-                cap("recurrence"); needCalendar().formForTest.saveRecurrenceForTest(arg("cal-until") ? new Date(arg("cal-until") + "T00:00:00") : null)
+                cap("recurrence"); needCalendar().pageFormForTest().saveRecurrenceForTest(arg("cal-until") ? new Date(arg("cal-until") + "T00:00:00") : null)
             } else if (arg("cal-schedule") && step === 5) cap("form-filled")
-            else if (arg("cal-schedule") && step === 6) { if (args.indexOf("--cal-save-only") < 0) needCalendar().formForTest.submitForTest(); else Qt.quit() }
+            else if (arg("cal-schedule") && step === 6) { if (args.indexOf("--cal-save-only") < 0) needCalendar().pageFormForTest().submitForTest(); else Qt.quit() }
             else if (arg("cal-schedule") && step === 12) { const e = ev(arg("cal-schedule")); console.warn("CALTEST scheduled", arg("cal-schedule"), !!e, e ? JSON.stringify({ join: !!e.join_url, channel: e.channel_id, attendees: e.attendees.length, type: e.event_type }) : ""); if (e) needCalendar().cardForTest(e.subject) }
             else if (arg("cal-schedule") && step === 13) cap("scheduled")
             else if (arg("cal-schedule") && step === 14) Qt.quit()
@@ -3976,13 +3976,13 @@ QtObject {
             // page (Outlook's form): its layout and shots, the time panel,
             // then it quits.
             else if (arg("cal-page") && step === 5) console.warn("CALTEST page", needCalendar().pageForTest(arg("cal-page").split("|")[0], arg("cal-page").split("|")[1] || ""))
-            else if (arg("cal-page") && step === 7) { const f = needCalendar().formForTest; console.warn("CALTEST page charm", f.charm, JSON.stringify(f.event.charm || ""), f.reminder, f.sentAt, f.showAs, f.sensitivity, JSON.stringify(f.eventCategories)); console.warn("CALTEST page layout", f.outlookPage, f.mode, f.scope, JSON.stringify(needCalendar().layoutForTest(f, f))); cap("page") }
-            else if (arg("cal-page") && step === 8) { const f = needCalendar().formForTest; if (f.outlookEdit) f.timeOpen = true; f.moreSuggestions = true }
-            else if (arg("cal-page") && step === 9) { const f = needCalendar().formForTest; console.warn("CALTEST page open layout", JSON.stringify(needCalendar().layoutForTest(f, f))); cap("page-open") }
+            else if (arg("cal-page") && step === 7) { const f = needCalendar().pageFormForTest(); console.warn("CALTEST page charm", f.charm, JSON.stringify(f.event.charm || ""), f.reminder, f.sentAt, f.showAs, f.sensitivity, JSON.stringify(f.eventCategories)); console.warn("CALTEST page layout", f.outlookPage, f.mode, f.scope, JSON.stringify(needCalendar().layoutForTest(f, f))); cap("page") }
+            else if (arg("cal-page") && step === 8) { const f = needCalendar().pageFormForTest(); if (f.outlookEdit) f.timeOpen = true; f.moreSuggestions = true }
+            else if (arg("cal-page") && step === 9) { const f = needCalendar().pageFormForTest(); console.warn("CALTEST page open layout", JSON.stringify(needCalendar().layoutForTest(f, f))); cap("page-open") }
             // --cal-page-menus=share,busy,…: each of the page's menus, opened
             // and captured in turn (cal-page-menu-<name>.png).
             else if (arg("cal-page") && arg("cal-page-menus") && step >= 10 && step < 10 + arg("cal-page-menus").split(",").length * 2) {
-                const f = needCalendar().formForTest, names = arg("cal-page-menus").split(","), k = Math.floor((step - 10) / 2), m = f.pageMenuForTest(names[k])
+                const f = needCalendar().pageFormForTest(), names = arg("cal-page-menus").split(","), k = Math.floor((step - 10) / 2), m = f.pageMenuForTest(names[k])
                 f.timeOpen = false
                 if ((step - 10) % 2 === 0) { const prev = k > 0 ? f.pageMenuForTest(names[k - 1]) : null; if (prev) prev.close(); f.moreSuggestions = false; if (m) m.open(); console.warn("CALTEST page menu", names[k], !!m) }
                 else { if (m) console.warn("CALTEST page menu geometry", names[k], JSON.stringify(m.contentItem.mapToItem(f, 0, 0)), m.width, m.height); cap("page-menu-" + names[k]) }
@@ -3991,21 +3991,21 @@ QtObject {
             // form does (Graph PATCH), then the page reopened from the
             // refreshed calendar.
             else if (arg("cal-page") && arg("cal-page-set") && step === 10) {
-                const f = needCalendar().formForTest, p = arg("cal-page-set").split(":")
+                const f = needCalendar().pageFormForTest(), p = arg("cal-page-set").split(":")
                 if (p[0] === "reminder") f.pickReminderForTest(parseInt(p[1])); else if (p[0] === "showAs") f.pickShowAsForTest(p[1])
             }
             else if (arg("cal-page") && arg("cal-page-set") && step === 13) console.warn("CALTEST page set done", calTest.done)
             // --cal-page-popout: Open in new window, captured, closed again.
-            else if (arg("cal-page") && args.indexOf("--cal-page-popout") >= 0 && step === 10) needCalendar().formForTest.command("popout")
-            else if (arg("cal-page") && args.indexOf("--cal-page-popout") >= 0 && step === 11) { const w = needCalendar().popoutForTest; console.warn("CALTEST page popout", !!w, w ? w.visible + " " + w.width + "x" + w.height : "", needCalendar().formForTest.poppedOut, needCalendar().formOpen); if (w) w.contentItem.grabToImage(r => r.saveToFile(dir + "cal-page-popout.png")) }
+            else if (arg("cal-page") && args.indexOf("--cal-page-popout") >= 0 && step === 10) needCalendar().pageFormForTest().command("popout")
+            else if (arg("cal-page") && args.indexOf("--cal-page-popout") >= 0 && step === 11) { const w = needCalendar().popoutForTest; console.warn("CALTEST page popout", !!w, w ? w.visible + " " + w.width + "x" + w.height : "", needCalendar().pageFormForTest().poppedOut, needCalendar().formOpen); if (w) w.contentItem.grabToImage(r => r.saveToFile(dir + "cal-page-popout.png")) }
             else if (arg("cal-page") && args.indexOf("--cal-page-popout") >= 0 && step === 12) { const w = needCalendar().popoutForTest; if (w) w.close() }
-            else if (arg("cal-page") && args.indexOf("--cal-page-popout") >= 0 && step === 13) console.warn("CALTEST page popin", needCalendar().formForTest.poppedOut, needCalendar().formForTest.parent === null ? "none" : "back")
+            else if (arg("cal-page") && args.indexOf("--cal-page-popout") >= 0 && step === 13) console.warn("CALTEST page popin", needCalendar().pageFormForTest().poppedOut, needCalendar().pageFormForTest().parent === null ? "none" : "back")
             // --cal-page-steps=<step>;;<step>…: from step 10, one a tick:
             // "cap:<name>" captures, "log:<expression>" logs it, "wait"
             // waits, anything else runs with f (the page) and cv (the
             // calendar) (Outlook's form's parts, TASK-0274..0276).
             else if (arg("cal-page") && arg("cal-page-steps") && step >= 10 && step < 10 + arg("cal-page-steps").split(";;").length) {
-                const f = needCalendar().formForTest, s = arg("cal-page-steps").split(";;")[step - 10]
+                const f = needCalendar().pageFormForTest(), s = arg("cal-page-steps").split(";;")[step - 10]
                 const hs = harnessScript.item
                 if (!hs) return
                 try {
@@ -4017,16 +4017,16 @@ QtObject {
             else if (arg("cal-page") && step === Math.max(10, arg("cal-page-menus") ? 10 + arg("cal-page-menus").split(",").length * 2 : 0, arg("cal-page-set") || args.indexOf("--cal-page-popout") >= 0 ? 14 : 0,
                                                         arg("cal-page-steps") ? 10 + arg("cal-page-steps").split(";;").length : 0)) Qt.quit()
             else if (arg("cal-page-cancel") && step === 5) console.warn("CALTEST page-cancel page", needCalendar().pageForTest(arg("cal-page-cancel").split("|")[0]))
-            else if (arg("cal-page-cancel") && step === 6) { console.warn("CALTEST page-cancel layout", JSON.stringify(needCalendar().layoutForTest(needCalendar().formForTest, needCalendar().formForTest).slice(0, 160))); cap("pagecancel-page") }
-            else if (arg("cal-page-cancel") && step === 7) { const f = needCalendar().formForTest; console.warn("CALTEST page-cancel menu", f.seriesScoped, JSON.stringify(f.pageCancelItemsForTest())); f.openCancelForTest(arg("cal-page-cancel").split("|")[1]) }
-            else if (arg("cal-page-cancel") && step === 8) { console.warn("CALTEST page-cancel dialog", needCalendar().formForTest.cancelOpenForTest); cap("pagecancel-dialog") }
-            else if (arg("cal-page-cancel") && step === 9) { if (args.indexOf("--cal-no-send") < 0) needCalendar().formForTest.confirmCancelForTest(arg("cal-page-cancel").split("|")[2] || ""); else Qt.quit() }
+            else if (arg("cal-page-cancel") && step === 6) { console.warn("CALTEST page-cancel layout", JSON.stringify(needCalendar().layoutForTest(needCalendar().pageFormForTest(), needCalendar().pageFormForTest()).slice(0, 160))); cap("pagecancel-page") }
+            else if (arg("cal-page-cancel") && step === 7) { const f = needCalendar().pageFormForTest(); console.warn("CALTEST page-cancel menu", f.seriesScoped, JSON.stringify(f.pageCancelItemsForTest())); f.openCancelForTest(arg("cal-page-cancel").split("|")[1]) }
+            else if (arg("cal-page-cancel") && step === 8) { console.warn("CALTEST page-cancel dialog", needCalendar().pageFormForTest().cancelOpenForTest); cap("pagecancel-dialog") }
+            else if (arg("cal-page-cancel") && step === 9) { if (args.indexOf("--cal-no-send") < 0) needCalendar().pageFormForTest().confirmCancelForTest(arg("cal-page-cancel").split("|")[2] || ""); else Qt.quit() }
             else if (arg("cal-page-cancel") && step === 14) { const s = arg("cal-page-cancel").split("|")[0]; console.warn("CALTEST page-cancel done", calTest.done, JSON.stringify(JSON.parse(backend.calendarJson).filter(e => e.subject === s).map(e => e.start_utc))); Qt.quit() }
             else if (arg("cal-cancel") && step === 2) {
                 // --cal-cancel=<subject> [--cal-cancel-note=<text>]: the event page's Cancel meeting.
                 console.warn("CALTEST cancel page", needCalendar().pageForTest(arg("cal-cancel")))
-            } else if (arg("cal-cancel") && step === 3) { needCalendar().formForTest.openCancelForTest(); }
-            else if (arg("cal-cancel") && step === 4) { cap("cancel"); needCalendar().formForTest.confirmCancelForTest(arg("cal-cancel-note")) }
+            } else if (arg("cal-cancel") && step === 3) { needCalendar().pageFormForTest().openCancelForTest(); }
+            else if (arg("cal-cancel") && step === 4) { cap("cancel"); needCalendar().pageFormForTest().confirmCancelForTest(arg("cal-cancel-note")) }
             else if (arg("cal-cancel") && step === 9) { console.warn("CALTEST cancelled", !ev(arg("cal-cancel")) || ev(arg("cal-cancel")).is_cancelled); Qt.quit() }
             // --cal-joinid=<meeting ID>|<passcode>: Join with an ID, its
             // pre-join captured, then cancelled (never joined).
@@ -4037,41 +4037,41 @@ QtObject {
             // --cal-rsvp-note=<subject>|<Accept|Tentative|Decline|Follow>|<note>:
             // the invitation's page ▸ RSVP with note ▸ Confirm.
             else if (arg("cal-rsvp-note") && step === 2) console.warn("CALTEST rsvp page", needCalendar().pageForTest(arg("cal-rsvp-note").split("|")[0]))
-            else if (arg("cal-rsvp-note") && step === 4) needCalendar().formForTest.openRsvpNoteForTest()
-            else if (arg("cal-rsvp-note") && step === 5) { console.warn("CALTEST rsvp-note open", needCalendar().formForTest.rsvpNoteOpen); cap("rsvp-note-open") }
-            else if (arg("cal-rsvp-note") && step === 6) { const p = arg("cal-rsvp-note").split("|"); needCalendar().formForTest.confirmRsvpNoteForTest(p[1], p[2] || "") }
+            else if (arg("cal-rsvp-note") && step === 4) needCalendar().pageFormForTest().openRsvpNoteForTest()
+            else if (arg("cal-rsvp-note") && step === 5) { console.warn("CALTEST rsvp-note open", needCalendar().pageFormForTest().rsvpNoteOpen); cap("rsvp-note-open") }
+            else if (arg("cal-rsvp-note") && step === 6) { const p = arg("cal-rsvp-note").split("|"); needCalendar().pageFormForTest().confirmRsvpNoteForTest(p[1], p[2] || "") }
             else if (arg("cal-rsvp-note") && step === 11) { const s = arg("cal-rsvp-note").split("|")[0], e = ev(s) || ev("Following: " + s); console.warn("CALTEST rsvp-note answered", e ? e.response : "gone", e ? e.show_as : "") }
             else if (arg("cal-rsvp-note") && step === 12) Qt.quit()
             // --cal-edit=<subject>|<new title>[|<occurrence|series>]: your
             // meeting's page (a series' occurrence's or all events'), a new
             // title, Send update (Teams' update request).
             else if (arg("cal-edit") && step === 2) console.warn("CALTEST edit page", needCalendar().pageForTest(arg("cal-edit").split("|")[0], arg("cal-edit").split("|")[2] || ""))
-            else if (arg("cal-edit") && step === 4) needCalendar().formForTest.typeTitleForTest(arg("cal-edit").split("|")[1])
-            else if (arg("cal-edit") && step === 5) { cap("edit"); needCalendar().formForTest.submitForTest() }
+            else if (arg("cal-edit") && step === 4) needCalendar().pageFormForTest().typeTitleForTest(arg("cal-edit").split("|")[1])
+            else if (arg("cal-edit") && step === 5) { cap("edit"); needCalendar().pageFormForTest().submitForTest() }
             else if (arg("cal-edit") && step === 11) { const t = arg("cal-edit").split("|")[1]; console.warn("CALTEST edited", !!ev(t), JSON.stringify(JSON.parse(backend.calendarJson).filter(e => e.subject === t).map(e => e.start_utc))); Qt.quit() }
             // --cal-buttons=<subject>: the event page's primary button as it
             // opens, once changed, and on a new form before and after an
             // attendee (nothing sent).
             else if (arg("cal-buttons") && step === 2) console.warn("CALTEST buttons page", needCalendar().pageForTest(arg("cal-buttons")))
-            else if (arg("cal-buttons") && step === 4) { const f = needCalendar().formForTest; console.warn("CALTEST buttons opened", JSON.stringify(f.primaryLabel), f.wasMeeting); cap("buttons-opened") }
-            else if (arg("cal-buttons") && step === 5) needCalendar().formForTest.typeTitleForTest(arg("cal-buttons") + " x")
-            else if (arg("cal-buttons") && step === 6) { console.warn("CALTEST buttons changed", JSON.stringify(needCalendar().formForTest.primaryLabel)); cap("buttons-changed") }
+            else if (arg("cal-buttons") && step === 4) { const f = needCalendar().pageFormForTest(); console.warn("CALTEST buttons opened", JSON.stringify(f.primaryLabel), f.wasMeeting); cap("buttons-opened") }
+            else if (arg("cal-buttons") && step === 5) needCalendar().pageFormForTest().typeTitleForTest(arg("cal-buttons") + " x")
+            else if (arg("cal-buttons") && step === 6) { console.warn("CALTEST buttons changed", JSON.stringify(needCalendar().pageFormForTest().primaryLabel)); cap("buttons-changed") }
             else if (arg("cal-buttons") && step === 7) { needCalendar().formOpen = false; needCalendar().newMeeting() }
-            else if (arg("cal-buttons") && step === 8) { const f = needCalendar().formForTest; console.warn("CALTEST buttons new", JSON.stringify(f.primaryLabel)); f.addAttendeeForTest("ost-test3@scnetsolutions.com", "OST Test 3") }
-            else if (arg("cal-buttons") && step === 9) { console.warn("CALTEST buttons new-attendee", JSON.stringify(needCalendar().formForTest.primaryLabel)); needCalendar().formOpen = false; Qt.quit() }
+            else if (arg("cal-buttons") && step === 8) { const f = needCalendar().pageFormForTest(); console.warn("CALTEST buttons new", JSON.stringify(f.primaryLabel)); f.addAttendeeForTest("ost-test3@scnetsolutions.com", "OST Test 3") }
+            else if (arg("cal-buttons") && step === 9) { console.warn("CALTEST buttons new-attendee", JSON.stringify(needCalendar().pageFormForTest().primaryLabel)); needCalendar().formOpen = false; Qt.quit() }
             // --cal-repeat=<subject>|<weekdays, 0 = Sunday, e.g. 2,5>: your
             // series' page, a new weekly repeat, Send ▸ Edit series ▸ Save.
             else if (arg("cal-repeat") && step === 2) console.warn("CALTEST repeat page", needCalendar().pageForTest(arg("cal-repeat").split("|")[0]))
-            else if (arg("cal-repeat") && step === 5) { const f = needCalendar().formForTest; console.warn("CALTEST repeat loaded", f.summary(f.recurrence), JSON.stringify(f.primaryLabel)); f.setWeeklyDaysForTest(arg("cal-repeat").split("|")[1].split(",").map(Number)) }
-            else if (arg("cal-repeat") && step === 6) { const f = needCalendar().formForTest; console.warn("CALTEST repeat set", f.summary(f.recurrence), f.recurrenceEdited, JSON.stringify(f.primaryLabel)); cap("repeat-form"); f.submitForTest() }
-            else if (arg("cal-repeat") && step === 7) { console.warn("CALTEST repeat dialog", needCalendar().formForTest.editSeriesOpen); cap("repeat-edit-series"); needCalendar().formForTest.confirmEditSeriesForTest() }
+            else if (arg("cal-repeat") && step === 5) { const f = needCalendar().pageFormForTest(); console.warn("CALTEST repeat loaded", f.summary(f.recurrence), JSON.stringify(f.primaryLabel)); f.setWeeklyDaysForTest(arg("cal-repeat").split("|")[1].split(",").map(Number)) }
+            else if (arg("cal-repeat") && step === 6) { const f = needCalendar().pageFormForTest(); console.warn("CALTEST repeat set", f.summary(f.recurrence), f.recurrenceEdited, JSON.stringify(f.primaryLabel)); cap("repeat-form"); f.submitForTest() }
+            else if (arg("cal-repeat") && step === 7) { console.warn("CALTEST repeat dialog", needCalendar().pageFormForTest().editSeriesOpen); cap("repeat-edit-series"); needCalendar().pageFormForTest().confirmEditSeriesForTest() }
             else if (arg("cal-repeat") && step === 12) { console.warn("CALTEST repeat done", needCalendar().formOpen); Qt.quit() }
             // --cal-audience=<subject>|<address>|<name>|<1 all, 2 only added/removed>:
             // add an attendee on your event's page, Send ▸ Send update.
             else if (arg("cal-audience") && step === 2) console.warn("CALTEST audience page", needCalendar().pageForTest(arg("cal-audience").split("|")[0]))
-            else if (arg("cal-audience") && step === 4) { const p = arg("cal-audience").split("|"); needCalendar().formForTest.addAttendeeForTest(p[1], p[2]) }
-            else if (arg("cal-audience") && step === 5) { const f = needCalendar().formForTest; console.warn("CALTEST audience asks", f.asksAudience(), JSON.stringify(f.primaryLabel)); f.submitForTest() }
-            else if (arg("cal-audience") && step === 6) { console.warn("CALTEST audience dialog", needCalendar().formForTest.audienceOpen); cap("audience-dialog"); needCalendar().formForTest.chooseAudienceForTest(Number(arg("cal-audience").split("|")[3] || 2)) }
+            else if (arg("cal-audience") && step === 4) { const p = arg("cal-audience").split("|"); needCalendar().pageFormForTest().addAttendeeForTest(p[1], p[2]) }
+            else if (arg("cal-audience") && step === 5) { const f = needCalendar().pageFormForTest(); console.warn("CALTEST audience asks", f.asksAudience(), JSON.stringify(f.primaryLabel)); f.submitForTest() }
+            else if (arg("cal-audience") && step === 6) { console.warn("CALTEST audience dialog", needCalendar().pageFormForTest().audienceOpen); cap("audience-dialog"); needCalendar().pageFormForTest().chooseAudienceForTest(Number(arg("cal-audience").split("|")[3] || 2)) }
             else if (arg("cal-audience") && step === 11) { console.warn("CALTEST audience done", needCalendar().formOpen); Qt.quit() }
             // --cal-following=<subject>|<new title>[|<weekdays, 0 = Sunday>]:
             // your series' card ▸ Edit ▾ ▸ This and all following events, a
@@ -4079,27 +4079,27 @@ QtObject {
             else if (arg("cal-following") && step === 2) { const s = arg("cal-following").split("|")[0]; console.warn("CALTEST following card", needCalendar().cardForTest(s), JSON.stringify(needCalendar().editScopeItemsForTest())); cap("following-card") }
             else if (arg("cal-following") && step === 3) { const e = needCalendar().eventBySubject(arg("cal-following").split("|")[0]); needCalendar().detailsForTest.close(); if (e) needCalendar().openPage(e, "following") }
             else if (arg("cal-following") && step === 5) {
-                const p = arg("cal-following").split("|"), f = needCalendar().formForTest
+                const p = arg("cal-following").split("|"), f = needCalendar().pageFormForTest()
                 console.warn("CALTEST following form", f.scope, f.attendeesLocked, f.summary(f.recurrence), JSON.stringify(f.repeatItemsForTest()))
                 cap("following-form")
                 f.typeTitleForTest(p[1])
                 if (p[2]) f.setWeeklyDaysForTest(p[2].split(",").map(Number))
             }
-            else if (arg("cal-following") && step === 6) { const f = needCalendar().formForTest; console.warn("CALTEST following changed", f.summary(f.recurrence), f.recurrenceEdited, JSON.stringify(f.primaryLabel)); cap("following-changed"); f.submitForTest() }
-            else if (arg("cal-following") && step === 7) console.warn("CALTEST following edit-series dialog", needCalendar().formForTest.editSeriesOpen)
+            else if (arg("cal-following") && step === 6) { const f = needCalendar().pageFormForTest(); console.warn("CALTEST following changed", f.summary(f.recurrence), f.recurrenceEdited, JSON.stringify(f.primaryLabel)); cap("following-changed"); f.submitForTest() }
+            else if (arg("cal-following") && step === 7) console.warn("CALTEST following edit-series dialog", needCalendar().pageFormForTest().editSeriesOpen)
             else if (arg("cal-following") && step === 12) { console.warn("CALTEST following done", needCalendar().formOpen); Qt.quit() }
             // --cal-norepeat=<subject>: your series' page (All events in the
             // series): the repeat menu and "Does not repeat" (nothing sent).
             else if (arg("cal-norepeat") && step === 2) { const e = needCalendar().eventBySubject(arg("cal-norepeat")); console.warn("CALTEST norepeat page", !!e); if (e) needCalendar().openPage(e, "series") }
-            else if (arg("cal-norepeat") && step === 4) { const f = needCalendar().formForTest; console.warn("CALTEST norepeat menu", f.scope, f.summary(f.recurrence), JSON.stringify(f.repeatItemsForTest())); f.pickRepeatForTest(0); cap("norepeat-form") }
-            else if (arg("cal-norepeat") && step === 5) { const f = needCalendar().formForTest; console.warn("CALTEST norepeat after", f.summary(f.recurrence), f.recurrenceEdited, f.dirty); needCalendar().formOpen = false; Qt.quit() }
+            else if (arg("cal-norepeat") && step === 4) { const f = needCalendar().pageFormForTest(); console.warn("CALTEST norepeat menu", f.scope, f.summary(f.recurrence), JSON.stringify(f.repeatItemsForTest())); f.pickRepeatForTest(0); cap("norepeat-form") }
+            else if (arg("cal-norepeat") && step === 5) { const f = needCalendar().pageFormForTest(); console.warn("CALTEST norepeat after", f.summary(f.recurrence), f.recurrenceEdited, f.dirty); needCalendar().formOpen = false; Qt.quit() }
             // --cal-channel-header=<team>/<channel>: that channel's header ▸
             // Schedule a meeting; the form it opens (never sent).
             else if (arg("cal-channel-header") && step === 2) {
                 const p = arg("cal-channel-header").split("/"), t = JSON.parse(backend.teamsJson || "[]").find(t => t.name === p[0]), c = t ? t.channels.find(c => c.name === p[1]) : null
                 console.warn("CALTEST channel", !!c); if (c) { rail.current = "chat"; backend.selectChat(c.id, c.name) }
             } else if (arg("cal-channel-header") && step === 5) { console.warn("CALTEST header", conversation.isChannel, conversation.chatId); conversation.scheduleMeeting() }
-            else if (arg("cal-channel-header") && step === 7) { console.warn("CALTEST form channel", JSON.stringify(needCalendar().formForTest.channel)); cap("channel-header-form") }
+            else if (arg("cal-channel-header") && step === 7) { console.warn("CALTEST form channel", JSON.stringify(needCalendar().pageFormForTest().channel)); cap("channel-header-form") }
             else if (arg("cal-channel-header") && step === 9) { needCalendar().formOpen = false; Qt.quit() }
             // --cal-live (with --cal-wait=<seconds>): stay for a meeting to
             // start, capturing its start notification and the join bar.
@@ -4138,7 +4138,7 @@ QtObject {
                 if (e) needCalendar().cardForTest(e.subject)
             } else if (arg("cal-proposals") && step === 4) cap("proposals-card")
             else if (arg("cal-proposals") && step === 5) { needCalendar().detailsForTest.close(); console.warn("CALTEST proposals page", needCalendar().pageForTest(arg("cal-proposals"))) }
-            else if (arg("cal-proposals") && step === 8) { console.warn("CALTEST proposals detail", JSON.stringify(needCalendar().formForTest.detail.attendees || [])); cap("proposals-page"); Qt.quit() }
+            else if (arg("cal-proposals") && step === 8) { console.warn("CALTEST proposals detail", JSON.stringify(needCalendar().pageFormForTest().detail.attendees || [])); cap("proposals-page"); Qt.quit() }
             else if (args.indexOf("--cal-event-form") >= 0) {
                 // New ▸ Event's form, kept open for --cal-wait seconds (drive
                 // it over QTWEBENGINE_REMOTE_DEBUGGING), then the calendar.
@@ -4282,11 +4282,11 @@ QtObject {
                     () => { needCalendar().view = "month"; if (d) needCalendar().start = needCalendar().startFor(new Date(d + "T12:00:00")) }, () => {}, () => {}, () => { console.warn("CALTEST month", JSON.stringify(needCalendar().monthDebug())); cap("month-view") },
                     () => { needCalendar().view = "workweek"; if (d) needCalendar().start = needCalendar().startFor(new Date(d + "T12:00:00")) },
                     () => console.warn("CALTEST peek", peek, needCalendar().cardForTest(peek)), () => { console.warn("CALTEST peek layout", JSON.stringify(needCalendar().cardLayoutForTest())); cap("peek") },
-                    () => { needCalendar().detailsForTest.close(); console.warn("CALTEST page", needCalendar().pageForTest(peek)) }, () => { console.warn("CALTEST page layout", JSON.stringify(needCalendar().layoutForTest(needCalendar().formForTest, needCalendar().formForTest))); cap("page") },
+                    () => { needCalendar().detailsForTest.close(); console.warn("CALTEST page", needCalendar().pageForTest(peek)) }, () => { console.warn("CALTEST page layout", JSON.stringify(needCalendar().layoutForTest(needCalendar().pageFormForTest(), needCalendar().pageFormForTest()))); cap("page") },
                     // RSVP with note only on an invitation's page that opened.
-                    () => { const e = needCalendar().eventBySubject(peek); if (needCalendar().formOpen && e && !e.is_organizer) needCalendar().formForTest.openRsvpNoteForTest(); else console.warn("CALTEST rsvp-note skipped: no invitation", peek) },
-                    () => { if (needCalendar().formForTest.rsvpNoteOpen) cap("rsvp-note") },
-                    () => { needCalendar().formForTest.closeRsvpNoteForTest(); needCalendar().formOpen = false; needCalendar().newMeeting() }, () => cap("form"),
+                    () => { const e = needCalendar().eventBySubject(peek); if (needCalendar().formOpen && e && !e.is_organizer) needCalendar().pageFormForTest().openRsvpNoteForTest(); else console.warn("CALTEST rsvp-note skipped: no invitation", peek) },
+                    () => { if (needCalendar().pageFormForTest().rsvpNoteOpen) cap("rsvp-note") },
+                    () => { needCalendar().pageFormForTest().closeRsvpNoteForTest(); needCalendar().formOpen = false; needCalendar().newMeeting() }, () => cap("form"),
                     () => { needCalendar().formOpen = false; needCalendar().meetNowForTest.openFresh() }, () => cap("meetnow"),
                     () => { needCalendar().meetNowForTest.close(); needCalendar().joinIdForTest.openFresh() }, () => cap("joinid"),
                     () => { needCalendar().joinIdForTest.close(); Qt.quit() }
@@ -17766,7 +17766,7 @@ QtObject {
         onTriggered: {
             const shot = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const log = (...a) => console.warn("PMEET2", ...a)
-            const f = needCalendar().formForTest
+            const f = needCalendar().pageFormForTest()
             step++
             if (step === 3) { rail.current = "meet"; needMeet().page = "calls"; needMeet().loadCalls() }
             else if (step === 6) { log("calls", needMeet().recentCalls.length, JSON.stringify(needMeet().recentCalls.slice(0, 4).map(c => [c.peer_name, c.direction, c.state, needMeet().callLength(c), needMeet().callWhen(c)]))); shot("calls") }
