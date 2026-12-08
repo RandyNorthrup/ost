@@ -120,8 +120,8 @@ fn keep_meeting_sessions(
 async fn room_call() -> Option<(String, String)> {
     on_qt(|this| {
         (
-            calling::call_state().to_string(),
-            calling::call_thread_id().to_string(),
+            crate::backend::calling::call_state().to_string(),
+            crate::backend::calling::call_thread_id().to_string(),
         )
     })
     .await
@@ -275,14 +275,15 @@ fn room_layouts(sharing: bool, current: &str) -> (Vec<String>, &'static str) {
 async fn room_now() -> Option<(RoomState, Capabilities, String)> {
     let captions = crate::backend::call_has_captions().await;
     on_qt(move |this| {
-        let sharing = calling::room_remote_content();
-        let current = calling::room_remote_layout().to_string();
+        let sharing = crate::backend::calling::room_remote_content();
+        let current = crate::backend::calling::room_remote_layout().to_string();
         let video_allowed = crate::room_host::settings().video_allowed;
         let (layouts, shown) = room_layouts(sharing, &current);
         let state = RoomState {
-            muted: calling::call_muted() || !calling::call_has_audio(),
-            camera: calling::call_camera_on(),
-            captions: calling::call_captions_on(),
+            muted: crate::backend::calling::call_muted()
+                || !crate::backend::calling::call_has_audio(),
+            camera: crate::backend::calling::call_camera_on(),
+            captions: crate::backend::calling::call_captions_on(),
             layout: shown.to_string(),
         };
         let caps = Capabilities {
@@ -291,7 +292,11 @@ async fn room_now() -> Option<(RoomState, Capabilities, String)> {
             captions,
             layouts,
         };
-        (state, caps, calling::call_state().to_string())
+        (
+            state,
+            caps,
+            crate::backend::calling::call_state().to_string(),
+        )
     })
     .await
 }
@@ -828,8 +833,9 @@ fn publish(view: &str, error: Option<u8>) {
         .to_string()
     };
     if let Some(qt) = QT.get() {
-        let _ =
-            qt.queue(move |mut this| calling::set_room_remote_json(QString::from(json.as_str())));
+        let _ = qt.queue(move |mut this| {
+            crate::backend::calling::set_room_remote_json(QString::from(json.as_str()))
+        });
     }
 }
 
