@@ -1820,19 +1820,19 @@ QtObject {
 
     // --activity-test: open the reaction item, capture, report.
     Timer {
-        running: Qt.application.arguments.indexOf("--activity-test") >= 0 && backend.activityJson.length > 2
+        running: Qt.application.arguments.indexOf("--activity-test") >= 0 && chatBackend.activityJson.length > 2
         interval: 3000
         property int step: 0
         repeat: true
         onTriggered: {
-            const items = JSON.parse(backend.activityJson)
+            const items = JSON.parse(chatBackend.activityJson)
             if (step === 0) {
                 rail.current = "activity"
                 const r = items.find(i => i.kind === "reaction")
                 if (r) activityView.openItem(r)
             } else if (step === 1) {
-                const r = JSON.parse(backend.activityJson).find(i => i.kind === "reaction")
-                console.warn("ACTIVITY open", activityView.selectedId === (r ? r.id : "?"), "chat", backend.currentChatId, "unread now", r ? r.unread : "?", "badge", backend.activityUnread)
+                const r = JSON.parse(chatBackend.activityJson).find(i => i.kind === "reaction")
+                console.warn("ACTIVITY open", activityView.selectedId === (r ? r.id : "?"), "chat", backend.currentChatId, "unread now", r ? r.unread : "?", "badge", chatBackend.activityUnread)
                 window.contentItem.grabToImage(g => { g.saveToFile(window.shotPath.replace(".png", "-open.png")); Qt.quit() })
             }
             step++
@@ -6913,7 +6913,7 @@ QtObject {
     // content" on (synced, put back after) Down only moves and Enter opens.
     // LISTKEYS lines; listkeys-*.png.
     Timer {
-        running: Qt.application.arguments.indexOf("--list-keys-test") >= 0 && backend.signedIn && settingsBackend.settingsJson.length > 0 && backend.activityJson.length > 2
+        running: Qt.application.arguments.indexOf("--list-keys-test") >= 0 && backend.signedIn && settingsBackend.settingsJson.length > 0 && chatBackend.activityJson.length > 2
         interval: 2500; repeat: true
         property int step: 0
         property bool before: false
@@ -7593,7 +7593,7 @@ QtObject {
     // items' titles and deleted previews. Pictures -open, -again. Opening
     // items marks them read, as in Teams.
     Timer {
-        running: Qt.application.arguments.indexOf("--activity-newest-test") >= 0 && backend.signedIn && backend.activityJson.length > 2
+        running: Qt.application.arguments.indexOf("--activity-newest-test") >= 0 && backend.signedIn && chatBackend.activityJson.length > 2
         interval: 2500; repeat: true
         property int step: 0
         function shot(n) { window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + n + ".png"))) }
@@ -7628,7 +7628,7 @@ QtObject {
     // -channel. Opening items
     // marks them read, as in Teams; nothing is sent.
     Timer {
-        running: Qt.application.arguments.indexOf("--activity-post-test") >= 0 && backend.signedIn && backend.activityJson.length > 2 && backend.teamsJson.length > 2
+        running: Qt.application.arguments.indexOf("--activity-post-test") >= 0 && backend.signedIn && chatBackend.activityJson.length > 2 && backend.teamsJson.length > 2
         interval: 2500; repeat: true
         property int step: 0
         property int waited: 0
@@ -14990,7 +14990,7 @@ QtObject {
     // --activity-dump [--shots=<dir>]: the Activity feed's items as shown
     // (title, place, preview, time), ACTIVITY lines; a picture of the view.
     Timer {
-        running: Qt.application.arguments.indexOf("--activity-dump") >= 0 && backend.signedIn && !!backend.activityJson
+        running: Qt.application.arguments.indexOf("--activity-dump") >= 0 && backend.signedIn && !!chatBackend.activityJson
         interval: 4000; repeat: true
         property int step: 0
         onTriggered: {
@@ -14998,7 +14998,7 @@ QtObject {
             switch (step) {
             case 0: rail.current = "activity"; break
             case 1:
-                JSON.parse(backend.activityJson).forEach((a, i) => console.warn("ACTIVITY", i, JSON.stringify({ kind: a.kind, title: a.title,
+                JSON.parse(chatBackend.activityJson).forEach((a, i) => console.warn("ACTIVITY", i, JSON.stringify({ kind: a.kind, title: a.title,
                     place: theme.activityPlace(a.context) + (a.channel ? " > " + a.channel : ""), preview: (a.preview || "").slice(0, 60), time: a.time, unread: a.unread, icon: !!a.icon })))
                 window.contentItem.grabToImage(r => r.saveToFile(dir + "activity.png"))
                 break
@@ -16356,7 +16356,7 @@ QtObject {
             else if (step === 28) h.immersiveReaderNow().close()
             else if (step === 29) { rail.current = "chat"; chatList.openQuick("reminders") }
             else if (step === 32) {
-                const items = JSON.parse(backend.remindersJson || "[]")
+                const items = JSON.parse(chatBackend.remindersJson || "[]")
                 console.warn("CHROWS reminders", JSON.stringify(items.map(r => ({ channel: r.channel, topic: r.topic, chain: r.reply_chain === r.message_id ? "post" : "reply", subject: r.parent_subject, sender: r.sender, preview: (r.preview || "").slice(0, 40), due: r.is_due, completed: r.completed > 0 }))))
                 shot("cr-reminders")
             }
@@ -16856,10 +16856,10 @@ QtObject {
             if (ticks++ === 0) { rail.current = "chat"; const e = chatList.chats.find(x => x.id === id); backend.selectChat(id, e ? e.name : ""); return }
             const msgs = (backend.messagesJson ? JSON.parse(backend.messagesJson) : []).filter(m => m.kind === "message")
             const mine = msgs.filter(m => m.mine)
-            const acts = backend.activityJson ? JSON.parse(backend.activityJson) : []
+            const acts = chatBackend.activityJson ? JSON.parse(chatBackend.activityJson) : []
             const state = JSON.stringify({ chat: backend.currentChatId, newest: msgs.slice(-2).map(m => (m.sender || "") + ": " + (m.text || "").slice(0, 50)),
                 mineSeen: mine.length ? !!mine[mine.length - 1].seen : null, typing: backend.typingText,
-                unread: chatList.chats.filter(c => c.unread).map(c => c.name), activity: backend.activityUnread,
+                unread: chatList.chats.filter(c => c.unread).map(c => c.name), activity: chatBackend.activityUnread,
                 activityTop: acts.length ? acts[0].title + " | " + acts[0].preview + " | " + acts[0].context : "", call: backend.callState + " " + backend.callPeer })
             if (state !== last) { last = state; console.warn("REALTIME", new Date().toISOString().slice(11, 19), state); window.contentItem.grabToImage(r => r.saveToFile(dir + "realtime-" + (shots++) + ".png")) }
             if (ticks > 60 * (Number(arg("--realtime-minutes")) || 5)) Qt.quit()
@@ -18985,11 +18985,11 @@ QtObject {
     KeyTyper { id: pointerTyper; parent: window.contentItem; anchors.fill: parent }, // qmllint disable import unresolved-type missing-property
     // --activity-watch: log each change to the feed (live-update check).
     Connections {
-        target: backend
+        target: chatBackend
         enabled: Qt.application.arguments.indexOf("--activity-watch") >= 0
         function onActivityJsonChanged() {
-            const items = backend.activityJson ? JSON.parse(backend.activityJson) : []
-            console.warn("ACTIVITY-FEED", items.length, items.length ? items[0].title : "", "badge", backend.activityUnread)
+            const items = chatBackend.activityJson ? JSON.parse(chatBackend.activityJson) : []
+            console.warn("ACTIVITY-FEED", items.length, items.length ? items[0].title : "", "badge", chatBackend.activityUnread)
         }
     },
     // --activity-calendar-test=<dir>: Activity's menu, filter and a missed
@@ -19001,7 +19001,7 @@ QtObject {
         id: t367
         readonly property var args: Qt.application.arguments
         readonly property string dir: (args.find(a => a.startsWith("--activity-calendar-test=")) || "").slice(25)
-        running: dir.length > 0 && backend.signedIn && backend.activityJson.length > 2
+        running: dir.length > 0 && backend.signedIn && chatBackend.activityJson.length > 2
         interval: 2500
         repeat: true
         property int step: 0
@@ -19009,7 +19009,7 @@ QtObject {
         function shot(name) { window.contentItem.grabToImage(g => g.saveToFile(dir + "/" + name + ".png")) }
         function arg(n) { const a = args.find(x => x.startsWith("--" + n + "=")); return a ? a.slice(n.length + 3) : "" }
         onTriggered: {
-            const items = JSON.parse(backend.activityJson)
+            const items = JSON.parse(chatBackend.activityJson)
             const missed = items.find(i => i.kind === "missedCall")
             const only = arg("t367-only")
             if (only === "calendar" && step < 10) step = 10

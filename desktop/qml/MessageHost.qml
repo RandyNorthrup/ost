@@ -461,8 +461,8 @@ Item {
     signal forwarded()
     // Remind me: set (or move) the reminder, or remove it; Teams flips the
     // message's marker at once and says "A reminder has been set."
-    function setReminder(m, due) { backend.setMessageReminder(m.id, m.root_id || "", Math.round(due.getTime())) }
-    function removeReminder(m) { backend.removeMessageReminder(m.id, m.root_id || "") }
+    function setReminder(m, due) { chatBackend.setMessageReminder(m.id, m.root_id || "", Math.round(due.getTime())) }
+    function removeReminder(m) { chatBackend.removeMessageReminder(m.id, m.root_id || "") }
     function messageSubPicked(it, sub, m) {
         if (it.key === "forward") {
             if (sub.key === "forward-one") root.forwardOne(m)

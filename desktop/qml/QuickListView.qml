@@ -75,7 +75,7 @@ Rectangle {
     readonly property bool reminders: kind === "reminders"
     /// The Reminders pills turned on.
     property var pills: []
-    readonly property var reminderItems: { try { return JSON.parse(backend.remindersJson || "[]") } catch (e) { return [] } }
+    readonly property var reminderItems: { try { return JSON.parse(chatBackend.remindersJson || "[]") } catch (e) { return [] } }
     function reminderState(r) { return r.completed > 0 ? "completed" : r.is_due ? "due" : "upcoming" }
     function dueLabel(r) {
         if (r.completed > 0) return qsTr("Completed")
@@ -107,7 +107,7 @@ Rectangle {
     // (kind, not followed: kind's change handler runs before followed
     // is updated.)
     function load() {
-        if (kind === "reminders") { backend.loadReminders(); return }
+        if (kind === "reminders") { chatBackend.loadReminders(); return }
         backend.channelAction(kind === "followed" ? "quick-followed" : "quick-saved", "", "", "")
     }
     onVisibleChanged: if (visible) { selectedKey = ""; load(); forceActiveFocus() }
@@ -384,7 +384,7 @@ Rectangle {
                         color: doneHover.hovered ? theme.menuHover : "transparent"
                         FluentIcon { anchors.centerIn: parent; name: doneHover.hovered ? "checkmark-circle-20-filled" : "checkmark-circle-20"; size: 20; color: theme.onFill(hcFillDone, theme.text) }
                         HoverHandler { id: doneHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: backend.completeReminder(row.modelData.thread_id, row.modelData.message_id, row.modelData.reply_chain || "") }
+                        TapHandler { onTapped: chatBackend.completeReminder(row.modelData.thread_id, row.modelData.message_id, row.modelData.reply_chain || "") }
                         ToolTip.visible: doneHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Mark as completed")
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Mark as completed")
@@ -424,15 +424,15 @@ Rectangle {
                             submenuMinWidth: 162
                             onPicked: i => {
                                 const m = row.modelData, k = items[i].key
-                                if (k === "remove") backend.removeReminderAt(m.thread_id, m.message_id, m.reply_chain || "")
-                                else if (k === "save" || k === "unsave") backend.setSavedAt(m.thread_id, m.message_id, m.reply_chain || "", k === "save")
+                                if (k === "remove") chatBackend.removeReminderAt(m.thread_id, m.message_id, m.reply_chain || "")
+                                else if (k === "save" || k === "unsave") chatBackend.setSavedAt(m.thread_id, m.message_id, m.reply_chain || "", k === "save")
                                 else if (k === "open") { root.selectedKey = root.key(m); root.openItem(m) }
                                 else if (k === "window") root.openInWindow(m)
                             }
                             onSubPicked: (i, j) => {
                                 const m = row.modelData, k = items[i].submenu[j].key, t = remMenu.times
                                 const at = presets.at(k, t)
-                                if (at) backend.setReminderAt(m.thread_id, m.message_id, m.reply_chain || "", at.getTime())
+                                if (at) chatBackend.setReminderAt(m.thread_id, m.message_id, m.reply_chain || "", at.getTime())
                                 else if (k === "custom") { remCustom.item = m; remCustom.open() }
                             }
                         }
@@ -503,7 +503,7 @@ Rectangle {
         id: remCustom
         property var item: null
         due: item && item.due > Date.now() ? new Date(item.due) : null
-        onAdded: when => backend.setReminderAt(item.thread_id, item.message_id, item.reply_chain || "", when.getTime())
+        onAdded: when => chatBackend.setReminderAt(item.thread_id, item.message_id, item.reply_chain || "", when.getTime())
     }
 
     Item {

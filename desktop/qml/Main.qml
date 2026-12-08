@@ -727,7 +727,7 @@ Window {
     // Teams' taskbar badge (Windows' overlay on its taskbar button): the
     // app bar's badges added up (Activity, Chat), else your presence.
     readonly property int taskbarCount: !backend.signedIn ? 0
-        : chatList.chats.filter(c => c.unread && !c.muted).length + backend.activityUnread
+        : chatList.chats.filter(c => c.unread && !c.muted).length + chatBackend.activityUnread
     function refreshTaskbarBadge() { backend.setTaskbarBadge(taskbarCount, backend.signedIn ? trayKind : "") }
     onTaskbarCountChanged: refreshTaskbarBadge()
     Component.onCompleted: {
@@ -906,7 +906,10 @@ Window {
     SettingsBackend { id: settingsBackend }
     FilesBackend { id: filesBackend }
     AppHostBackend { id: appHostBackend }
-    ChatBackend { id: chatBackend }
+    ChatBackend {
+        id: chatBackend
+        onRemindersRequested: { rail.current = "chat"; chatList.openQuick("reminders") }
+    }
 
     Backend {
         id: backend
@@ -915,7 +918,6 @@ Window {
         onWindowActiveChanged: if (windowActive) markCurrentRead()
         Component.onCompleted: start()
         onActivateRequested: { window.show(); window.raise(); window.requestActivate() }
-        onRemindersRequested: { rail.current = "chat"; chatList.openQuick("reminders") }
         // A Teams link from the command line, the browser's "Join on the
         // Teams app" or another launch (TASK-0369): opened once signed in.
         onTeamsLinkRequested: if (signedIn) window.openTeamsLink(takeTeamsLink())
@@ -2604,7 +2606,7 @@ Window {
         unreadChats: chatList.badgeChats + (window.splitView
             ? mentionsView.mentions.filter(m => m.unread && !(m.thread_id || "").endsWith("@thread.tacv2")).length
             : chatList.mentionsUnread + chatList.followedUnread)
-        unreadActivity: backend.activityUnread
+        unreadActivity: chatBackend.activityUnread
         // --view=<app> opens that rail app (for captures).
         Component.onCompleted: {
             const v = Qt.application.arguments.find(a => a.startsWith("--view="))
@@ -2614,7 +2616,7 @@ Window {
         onCurrentChanged: {
             window.navRecord()
             if (current === "calls") backend.loadCalls()
-            if (current === "activity") backend.markActivityRead()
+            if (current === "activity") chatBackend.markActivityRead()
             Qt.callLater(window.focusApp)
         }
     }
@@ -2714,7 +2716,7 @@ Window {
         property string last: ""
         interval: 3000; running: backend.signedIn
         onTriggered: {
-            const acts = (backend.activityJson ? JSON.parse(backend.activityJson) : []).filter(a => a.unread).map(a => ({
+            const acts = (chatBackend.activityJson ? JSON.parse(chatBackend.activityJson) : []).filter(a => a.unread).map(a => ({
                 kind: "activity", activity: a.kind, id: a.id, time: a.time, title: a.title, unread: true,
                 subtitle: theme.activityPlace(a.context) + (a.channel ? " > " + a.channel : ""),
                 thread: a.thread_id || "", actorName: a.actor_name || "", actorOid: (a.actor_mri || "").startsWith("8:orgid:") ? a.actor_mri.slice(8) : "",
@@ -2727,13 +2729,14 @@ Window {
                 meeting: !!c.meeting, group: !!c.isGroup, avatarName: c.name,
                 photoId: (c.peerMri || "").startsWith("8:orgid:") && !c.isGroup ? c.peerMri.slice(8) : "" }))
             const items = acts.concat(chats).sort((a, b) => new Date(b.time) - new Date(a.time)).slice(0, 40)
-            const missed = chatList.chats.filter(c => c.unread && !c.muted).length + backend.activityUnread
+            const missed = chatList.chats.filter(c => c.unread && !c.muted).length + chatBackend.activityUnread
             // (written only when it changed; "updated" is when it last did)
             const body = JSON.stringify({ missed: missed, items: items })
             if (body !== hubPublisher.last) { hubPublisher.last = body; backend.publishHub(JSON.stringify({ missed: missed, items: items, updated: new Date().toISOString() })) }
         }
     }
-    Connections { target: backend; function onActivityJsonChanged() { hubPublisher.restart() } function onChatsJsonChanged() { hubPublisher.restart() } function onSignedInChanged() { hubPublisher.restart() } }
+    Connections { target: backend; function onChatsJsonChanged() { hubPublisher.restart() } function onSignedInChanged() { hubPublisher.restart() } }
+    Connections { target: chatBackend; function onActivityJsonChanged() { hubPublisher.restart() } }
     // Another account's hub picked one of this account's chats (or a
     // missed caller's Call / Chat).
     Connections {
@@ -4155,7 +4158,7 @@ Window {
         id: mentionsView
         visible: rail.current === "chat" && chatList.mentionsOpen
         anchors { top: appBanner.bottom; bottom: statusBar.top; left: chatList.right; right: parent.right }
-        items: backend.activityJson ? JSON.parse(backend.activityJson) : []
+        items: chatBackend.activityJson ? JSON.parse(chatBackend.activityJson) : []
         chats: chatList.chats
         teams: quickView.teams
         myName: backend.userName
@@ -4593,11 +4596,11 @@ Window {
         id: activityView
         visible: rail.current === "activity"
         anchors { top: appBanner.bottom; bottom: parent.bottom; left: rail.right }
-        items: backend.activityJson ? JSON.parse(backend.activityJson) : []
+        items: chatBackend.activityJson ? JSON.parse(chatBackend.activityJson) : []
         enterToOpen: window.enterToShow
         onMarkAllRead: {
-            for (const it of items) if (it.unread) backend.markActivityItemRead(it.id)
-            backend.markActivityRead()
+            for (const it of items) if (it.unread) chatBackend.markActivityItemRead(it.id)
+            chatBackend.markActivityRead()
         }
         onNotificationSettings: window.launchSettings("notifications")
         // An item opens its chat or channel beside the feed; a missed call
@@ -4610,7 +4613,7 @@ Window {
             if (activityPostView && activityPostView.visible && activityPostView.selecting) { activityPostView.guardLeave(() => activityView.openItem(item)); return }
             selectedId = item.id
             selectedKind = item.kind || ""
-            backend.markActivityItemRead(item.id)
+            chatBackend.markActivityItemRead(item.id)
             window.activityPost = null
             if (item.kind === "missedCall" || item.kind === "voicemail") {
                 needCalls().showFilter(item.kind === "voicemail" ? "voicemail" : "missed")

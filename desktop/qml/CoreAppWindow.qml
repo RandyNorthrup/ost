@@ -152,15 +152,15 @@ Window {
             ActivityView {
                 // Teams' Activity window keeps the feed 280 wide.
                 width: 280
-                items: backend.activityJson ? JSON.parse(backend.activityJson) : []
+                items: chatBackend.activityJson ? JSON.parse(chatBackend.activityJson) : []
                 onMarkAllRead: {
-                    for (const it of items) if (it.unread) backend.markActivityItemRead(it.id)
-                    backend.markActivityRead()
+                    for (const it of items) if (it.unread) chatBackend.markActivityItemRead(it.id)
+                    chatBackend.markActivityRead()
                 }
                 onNotificationSettings: win.openInMain("notificationSettings", {})
                 onOpenItem: item => {
                     selectedId = item.id
-                    backend.markActivityItemRead(item.id)
+                    chatBackend.markActivityItemRead(item.id)
                     if (item.kind === "missedCall" || item.kind === "voicemail") {
                         win.openInMain("callsHistory", { filter: item.kind === "voicemail" ? "voicemail" : "missed" })
                         return

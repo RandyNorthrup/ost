@@ -73,8 +73,11 @@ Rectangle {
             if (r.op === "quick-mentions" && r.ok) { root.records = r.data || []; root.loaded = true }
         }
         function onQuickViewsVersionChanged() { root.load() }
-        function onActivityJsonChanged() { reload.restart() }
         function onSignedInChanged() { if (backend.signedIn) root.load() }
+    }
+    Connections {
+        target: chatBackend
+        function onActivityJsonChanged() { reload.restart() }
     }
     // (A new mention also lands in the Activity feed; read the stream again
     // once that settles.)
@@ -91,12 +94,12 @@ Rectangle {
         if (m.record_id) {
             root.records = root.records.map(r => r.record_id === m.record_id ? Object.assign({}, r, { unread: !read }) : r)
             const act = activityFor(m)
-            if (read && act) backend.markActivityItemRead(act)
+            if (read && act) chatBackend.markActivityItemRead(act)
             // (Both records always: the feed's copy here may be out of date
             // after a Mark as unread, and markActivityItemRead skips an item
             // it has as read.)
             backend.channelAction("quick-mention-read", "", "", JSON.stringify({ record: m.record_id, activity: act, read: read }))
-        } else if (read && m.activity_id) backend.markActivityItemRead(m.activity_id)
+        } else if (read && m.activity_id) chatBackend.markActivityItemRead(m.activity_id)
     }
     function pick(m) { selectedId = m.id; if (m.unread) setRead(m, true); openMention(m) }
 
@@ -353,7 +356,7 @@ Rectangle {
     function toggleSaved(m) {
         const now = !m.saved
         root.records = root.records.map(r => r.record_id === m.record_id ? Object.assign({}, r, { saved: now }) : r)
-        backend.setSavedAt(m.thread_id, m.message_id, m.reply_chain || "", now)
+        chatBackend.setSavedAt(m.thread_id, m.message_id, m.reply_chain || "", now)
     }
 
     Item {
