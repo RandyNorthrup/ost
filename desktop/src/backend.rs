@@ -2950,7 +2950,7 @@ mod calendar;
 #[path = "backend_calendar_logic.rs"]
 mod calendar_logic;
 #[path = "backend_calling.rs"]
-mod calling;
+pub(crate) mod calling;
 #[path = "backend_chat.rs"]
 mod chat;
 use chat::CHAT;
