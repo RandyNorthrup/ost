@@ -23,6 +23,8 @@ import QtTest
 Item {
     id: root
     property var win
+    // The window's views by name (HarnessTests.qml).
+    property var refs
     property int step: 0
     property int waits: 0
     property var fails: []
@@ -64,7 +66,7 @@ Item {
         interval: 500; repeat: true; running: !!root.win
         onTriggered: {
             const w = root.win, s = root.step
-            const be = w.kBackend, cl = w.kChatList, mv = w.kMentions, qv = w.kQuickView
+            const be = root.refs.kBackend, cl = root.refs.kChatList, mv = root.refs.kMentions, qv = root.refs.kQuickView
             // (A view switched to a tick after its picture, which is taken
             // asynchronously.)
             if (root.switchTo) { cl.openQuick(root.switchTo); root.switchTo = ""; return }
@@ -90,7 +92,7 @@ Item {
                 // C-15: the secondary items by your use of them.
                 if (!be.personalAccount) {
                     root.usageBefore = be.messageActionUsageJson
-                    const conv = w.kConversation
+                    const conv = root.refs.kConversation
                     const m = { id: "1795640936920", kind: "message", mine: false, text: "Great, thanks a lot.", html: "<p>Great, thanks a lot.</p>", sender: "OST Test 2" }
                     const secondary = (items, ctx) => {
                         const l = root.labels(items)
@@ -219,7 +221,7 @@ Item {
                 const msgs = JSON.parse(be.messagesJson || "[]").filter(m => m.kind === "message" && !m.deleted && !m.mine)
                 if ((be.currentChatId !== peer.id || !msgs.length || !be.messageActionUsageJson) && root.waits++ < 30) return
                 root.waits = 0
-                const conv = w.kConversation
+                const conv = root.refs.kConversation
                 conv.openMessageMenu(msgs[msgs.length - 1], conv, false, 0, 0, "chat")
                 root.step++
                 return
@@ -311,5 +313,5 @@ Item {
             }
         }
     }
-    function conv0() { return root.win.kConversation }
+    function conv0() { return root.refs.kConversation }
 }

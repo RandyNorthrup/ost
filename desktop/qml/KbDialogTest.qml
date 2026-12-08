@@ -9,6 +9,8 @@ import QtTest
 Item {
     id: root
     property var win
+    // The window's views by name (HarnessTests.qml).
+    property var refs
     property int step: 0
     function log() { console.warn("KBTEST", Array.prototype.slice.call(arguments).map(a => typeof a === "string" ? a : JSON.stringify(a)).join(" ")) }
     function shot(n) { win.contentItem.grabToImage(r => r.saveToFile(win.shotPath.replace(".png", "-kb-" + n + ".png"))) }
@@ -16,7 +18,7 @@ Item {
     TestCase { id: t; when: false; name: "kb" }
     property var callKeys: null
     Timer {
-        interval: 900; repeat: true; running: root.win && root.win.backendReady
+        interval: 900; repeat: true; running: root.win && root.refs.backendReady
         onTriggered: {
             const w = root.win, d = w.needShortcutsDialog(), s = root.step++
             if (s === 0) { w.requestActivate(); t.keyClick(Qt.Key_Period, Qt.ControlModifier) }
@@ -32,18 +34,18 @@ Item {
             else if (s === 7) { t.keyClick(Qt.Key_Escape); t.keyClick(Qt.Key_Escape) }
             else if (s === 8) {
                 root.log("closed", !d.visible)
-                const c = (root.chatName ? w.kChatList.chats.find(c => (c.name || "").indexOf(root.chatName) >= 0) : null) || w.kChatList.chats.find(c => c.peerMri && c.peerMri !== "8:orgid:me") || w.kChatList.chats[0]
+                const c = (root.chatName ? root.refs.kChatList.chats.find(c => (c.name || "").indexOf(root.chatName) >= 0) : null) || root.refs.kChatList.chats.find(c => c.peerMri && c.peerMri !== "8:orgid:me") || root.refs.kChatList.chats[0]
                 root.log("chat", c ? c.name : "none")
-                if (c) w.kBackend.selectChat(c.id, c.name)
+                if (c) root.refs.kBackend.selectChat(c.id, c.name)
             }
             else if (s === 11) { w.requestActivate(); t.keyClick(Qt.Key_R, Qt.ControlModifier | Qt.AltModifier) }
-            else if (s === 12) { root.log("react", "forceBar", w.kConversation.forceBarId, "focusObject", String(w.activeFocusItem)); root.shot("react") }
+            else if (s === 12) { root.log("react", "forceBar", root.refs.kConversation.forceBarId, "focusObject", String(w.activeFocusItem)); root.shot("react") }
             else if (s === 13) { t.keyClick(Qt.Key_Right) }
             else if (s === 14) { root.shot("react-right"); t.keyClick(Qt.Key_Escape) }
-            else if (s === 15) { root.log("escape", "forceBar", JSON.stringify(w.kConversation.forceBarId), "composeFocused", w.kConversation.composeFocused) }
+            else if (s === 15) { root.log("escape", "forceBar", JSON.stringify(root.refs.kConversation.forceBarId), "composeFocused", root.refs.kConversation.composeFocused) }
             else if (s === 16 && Qt.application.arguments.indexOf("--kb-dialog-call") >= 0) {
-                const cw = w.kCallWindow
-                root.log("call", w.kBackend.callState, "speaker", cw ? cw.speakerId : "")
+                const cw = root.refs.kCallWindow
+                root.log("call", root.refs.kBackend.callState, "speaker", cw ? cw.speakerId : "")
                 if (cw && cw.visible) {
                     root.callKeys = Qt.createQmlObject('import QtTest; TestCase { when: false; name: "kbcall" }', cw.contentItem)
                     cw.requestActivate()

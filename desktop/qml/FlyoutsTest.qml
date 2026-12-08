@@ -19,6 +19,8 @@ import QtTest
 Item {
     id: root
     property var win
+    // The window's views by name (HarnessTests.qml).
+    property var refs
     property int step: 0
     property var fails: []
     property string chanId: ""
@@ -58,10 +60,10 @@ Item {
     TestCase { id: t; when: false; name: "flyouts" }
     // A channel row of the chat list (its rows are made again as the
     // teams load, so it's looked up each time).
-    function chanRow(pred) { return find(win.kChatList, it => it.channel !== undefined && it.moreForTest !== undefined && it.visible && !!it.channel && pred(it)) }
+    function chanRow(pred) { return find(refs.kChatList, it => it.channel !== undefined && it.moreForTest !== undefined && it.visible && !!it.channel && pred(it)) }
     // The chat list scrolled to its end (the teams and their channels).
     function listToEnd() {
-        const cl = win.kChatList
+        const cl = refs.kChatList
         cl.jumpToTeams()
         const f = find(cl, it => it.contentHeight !== undefined && it.contentY !== undefined && it.height > 200 && it.contentHeight > it.height)
         if (f) f.contentY = f.contentHeight - f.height
@@ -98,7 +100,7 @@ Item {
             if (root.pendingKey) { t.keyClick(root.pendingKey); root.pendingKey = 0; return }
             const w = root.win, s = root.step++
             const k = key => { if (Date.now() < root.resumeAt) root.pendingKey = key; else t.keyClick(key) }
-            const tb = w.kTitleBar, cl = w.kChatList
+            const tb = root.refs.kTitleBar, cl = root.refs.kChatList
             if (s === 0) {
                 w.requestActivate()
                 // Fluent's placement (the overlay 1000 x 700, a 24 px button).
@@ -191,9 +193,9 @@ Item {
             else if (s === 18) { t.mouseClick(tb.profileButtonForTest) }
             else if (s === 19) {
                 if (root.waits === 0) root.check("the profile flyout: its button opens and then closes it", !tb.profileFlyoutForTest.visible)
-                if (!w.backendReady) { if (++root.waits < 100) { root.step--; return } console.warn("FLYOUTS not signed in: the chat list's checks skipped"); root.step = 150; return }
+                if (!root.refs.backendReady) { if (++root.waits < 100) { root.step--; return } console.warn("FLYOUTS not signed in: the chat list's checks skipped"); root.step = 150; return }
                 root.waits = 0
-                w.kRail.current = "chat"
+                root.refs.kRail.current = "chat"
                 root.listToEnd()
             }
             // (Let the teams section settle: its rows are made again as it
@@ -234,17 +236,17 @@ Item {
             else if (s === 24) { const b = root.chanRow(r => r.channel.id === root.chanId).moreForTest; t.mouseMove(b); t.mouseClick(b) }
             else if (s === 25) {
                 root.check("the channel row's menu opens again", cl.channelMenuForTest().menu.opened)
-                w.kRail.current = "calendar"
+                root.refs.kRail.current = "calendar"
             }
             else if (s === 26) {
                 root.check("switching apps closes it (C-10)", !cl.channelMenuForTest().menu.opened)
-                root.check("switching to Calendar moves the keyboard into it (C-10)", root.within(w.activeFocusItem, w.kCalendar))
+                root.check("switching to Calendar moves the keyboard into it (C-10)", root.within(w.activeFocusItem, root.refs.kCalendar))
                 root.waits = 0
             }
             // An event's card (C-10).
             else if (s === 27) {
-                if (w.kRail.current !== "calendar") w.kRail.current = "calendar"
-                const cv = w.kCalendar
+                if (root.refs.kRail.current !== "calendar") root.refs.kRail.current = "calendar"
+                const cv = root.refs.kCalendar
                 const tile = root.find(cv, it => it.visible && it.ev !== undefined && !!it.ev && !!it.ev.id && it.width > 20 && it.height > 10 && (() => { const p = root.rectOf(it); return p.y > 220 && p.y + 20 < w.contentItem.height && p.x > 0 })())
                 if (!tile) { if (++root.waits < 100) { root.step--; return } root.check("an event in view", false); root.step = 31; return }
                 root.tile = tile
@@ -253,21 +255,21 @@ Item {
                 t.mouseClick(tile, tile.width / 2, Math.min(10, tile.height / 2))
             }
             else if (s === 28) {
-                const d = w.kCalendar.detailsForTest
+                const d = root.refs.kCalendar.detailsForTest
                 root.check("an event's card takes the keyboard (C-10)", d.opened && root.within(w.activeFocusItem, d.contentItem.parent))
                 console.warn("FLYOUTS card", d.opened, String(w.activeFocusItem), root.tile && root.tile.ev ? root.tile.ev.subject : "-", String(root.tile))
                 root.shot("event-card")
                 k(Qt.Key_Escape)
             }
             else if (s === 29) {
-                root.check("Esc closes the event's card (C-10)", !w.kCalendar.detailsForTest.opened)
+                root.check("Esc closes the event's card (C-10)", !root.refs.kCalendar.detailsForTest.opened)
                 root.check("...the keyboard back on its event (Teams)", !!root.tile && root.tile.activeFocus)
-                w.kRail.current = "chat"
+                root.refs.kRail.current = "chat"
             }
             else if (s === 30) { root.check("switching to Chat moves the keyboard into the chat list (Teams)", root.within(w.activeFocusItem, cl)) }
             // A chat row's ··· near the list's bottom (C-07).
             else if (s === 31) {
-                if (w.kRail.current !== "chat") w.kRail.current = "chat"
+                if (root.refs.kRail.current !== "chat") root.refs.kRail.current = "chat"
                 const lh = w.contentItem.height
                 const rows = Object.keys(cl.rowsForTest).map(i => cl.rowsForTest[i]).filter(r => r && r.chat && r.visible && r.moreForTest)
                     .map(r => ({ r: r, p: root.rectOf(r) })).filter(o => o.p.y > 80 && o.p.y + o.p.h < lh - 4)

@@ -58,7 +58,7 @@ OST_PROFILE=test2 tools/perf/ping.sh target/release/teams-cli '<chat id>' 6 15
 
 **OneDrive data.** The 300-item folder is set up once with `--suite seed300` and removed with `--suite unseed300`, which deletes it and empties it from the recycle bin.
 
-**The harness in a benchmark run.** A run with only `--perf-*` flags doesn't make the harness's ~400 timers (Main.qml's `perfOnlyRun`), and PerfTest's pauses are one-shot timers, not a poll, so the idle numbers are the app's own (TASK-0492).
+**The harness in a benchmark run.** A run with only `--perf-*` flags doesn't make the harness's timers (Main.qml's `perfOnlyRun`: no `HarnessTimers.qml`; `HarnessTests.qml`, with the `PerfTest.qml` loader, only for `--perf-test` or `--open-perf`), and PerfTest's pauses are one-shot timers, not a poll, so the idle numbers are the app's own (TASK-0492).
 
 **Rules.** The runner checks the 1-minute load average and drops the page cache for cold runs (`sudo -n`). Hold the build-box lock while you measure on a build box. Use `flock -n ~/.local/share/ost-remaining/wslbuild.linuxlt.lock` on the coordinating laptop, and only while measuring, so no build starts on linuxlt in the middle.
 
