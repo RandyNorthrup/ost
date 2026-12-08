@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import "people_picker.mjs" as PeoplePicker
+import "raised_hands.mjs" as RaisedHands
 
 // The meeting People pane (calling-right-side-panel "Participants"), laid
 // out as Teams desktop draws it on winpc: a 58 px header, the "Type a name"
@@ -675,7 +676,7 @@ Rectangle {
             }
             // A raised hand: its place in the queue (14 px) and Teams'
             // raised-hand emoji (32 px, raisehandV3-3D), 5 before the mic.
-            readonly property int handRank: p.hand ? root.handOrder.indexOf(p.you ? root.selfKey : p.id) + 1 : 0
+            readonly property int handRank: p.hand ? RaisedHands.handNumber(root.handOrder.indexOf(p.you ? root.selfKey : p.id)) : 0
             Text {
                 id: handRankText
                 visible: !!p.hand && handRank > 0

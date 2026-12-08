@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Window
 import com.ost.desktop
+import "raised_hands.mjs" as RaisedHands
 
 // A 1:1 call, laid out as the Teams call screen (light theme, measured
 // from the Teams client at 1x): a 60 px meeting bar with the timer on the
@@ -647,10 +648,11 @@ Window {
     readonly property bool remoteVideoShown: remoteVideo.visible
     readonly property bool shareShown: shareVideo.visible
     // People pane rows: you first, then everyone else.
-    /// Raise hand: yours, and everyone's in the order they raised.
+    /// Raise hand: yours, and everyone's in the order they raised (Teams'
+    /// raiseHands rank, raised_hands.mjs).
     property bool handRaised: false
     signal toggleHand()
-    readonly property var hands: roster.filter(p => !!p.hand).map(p => p.id)
+    readonly property var hands: RaisedHands.handOrder(roster)
     readonly property var people: meeting
         ? [{ name: selfName || qsTr("You"), id: "me", you: true, mutedNow: muted || !hasAudio, hand: handRaised,
              role: (roster.find(p => p.id === selfId) || {}).role || "", meetingRoom: myRoom }]

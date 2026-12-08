@@ -68,6 +68,9 @@ pub struct Participant {
     pub on_hold: bool,
     /// Their raised hand's state id (Teams' "raiseHands" published state).
     pub hand: Option<String>,
+    /// That state's `typeRank`: the service's order of raised hands, which
+    /// Teams numbers them by (lowest first; its raiseHandsRank).
+    pub hand_rank: Option<i64>,
     /// Their spotlight's state id (Teams' "spotlight" published state):
     /// spotlighted for everyone.
     pub spotlight: Option<String>,
@@ -263,6 +266,14 @@ pub fn subscription_roster_delta(json: &str) -> Option<Vec<Participant>> {
     delta_on(json, "subscription/rosterUpdate")
 }
 
+/// A roster participant's "raiseHands" published state.
+fn hand_state(p: &serde_json::Value) -> Option<&serde_json::Value> {
+    p.get("publishedStates")?
+        .as_array()?
+        .iter()
+        .find(|s| s.get("stateType").and_then(|t| t.as_str()) == Some("raiseHands"))
+}
+
 fn delta_on(json: &str, prefix: &str) -> Option<Vec<Participant>> {
     let v: serde_json::Value = serde_json::from_str(json).ok()?;
     let path = v.get("callAgentPath")?.as_str()?;
@@ -365,18 +376,13 @@ fn delta_on(json: &str, prefix: &str) -> Option<Vec<Participant>> {
                         .map_or(0, |e| {
                             e.values().filter(|ep| ep.get("call").is_some()).count()
                         }),
-                    hand: p
-                        .get("publishedStates")
-                        .and_then(|s| s.as_array())
-                        .into_iter()
-                        .flatten()
-                        .find(|s| s.get("stateType").and_then(|t| t.as_str()) == Some("raiseHands"))
-                        .map(|s| {
-                            s.get("stateId")
-                                .and_then(|i| i.as_str())
-                                .unwrap_or("raised")
-                                .to_string()
-                        }),
+                    hand: hand_state(p).map(|s| {
+                        s.get("stateId")
+                            .and_then(|i| i.as_str())
+                            .unwrap_or("raised")
+                            .to_string()
+                    }),
+                    hand_rank: hand_state(p).and_then(|s| s.get("typeRank")?.as_i64()),
                     spotlight: p
                         .get("publishedStates")
                         .and_then(|s| s.as_array())
@@ -1323,6 +1329,21 @@ mod tests {
         assert!(muted("8:teamsvisitor:2"), "muted by the meeting");
         assert!(!muted("8:teamsvisitor:3"));
         assert!(!muted("8:orgid:4"), "one endpoint still talks");
+    }
+
+    #[test]
+    fn a_raised_hand_keeps_its_rank() {
+        // As OST Test Room's hand went up in a test meeting (2026-12-08).
+        let body = r#"{"participants":{"8:orgid:a":{"state":"active","details":{"displayName":"OST Test Room"},"publishedStates":[{"content":{"skinTone":0},"stateId":"e72e02b6","stateType":"raiseHands","typeRank":88100}]},"8:orgid:b":{"state":"active","details":{"displayName":"OST Test 3"}}}}"#;
+        let delta = roster_delta(&format!(
+            r#"{{"callAgentPath":"conversation/rosterUpdate/","body":{body}}}"#
+        ))
+        .unwrap();
+        let a = delta.iter().find(|p| p.id == "8:orgid:a").unwrap();
+        assert_eq!(a.hand.as_deref(), Some("e72e02b6"));
+        assert_eq!(a.hand_rank, Some(88100));
+        let b = delta.iter().find(|p| p.id == "8:orgid:b").unwrap();
+        assert_eq!((b.hand.as_deref(), b.hand_rank), (None, None));
     }
 
     #[test]
