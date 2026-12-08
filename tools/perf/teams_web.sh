@@ -39,9 +39,10 @@ tunnel_up() {
 }
 # Chrome's pid, only while it runs (a stale chrome.pid prints nothing).
 chrome_pid() { rsh "p=\$(cat $RDIR/chrome.pid 2>/dev/null) && kill -0 \"\$p\" 2>/dev/null && echo \"\$p\"" || true; }
-# launch Chrome; prints the launch wall clock (epoch ms on linuxlt, taken right before exec)
+# launch Chrome; prints the launch wall clock (epoch ms on linuxlt, taken right before exec;
+# %s%N less six digits, as uutils' date gets %3N wrong: see ci_guard.sh)
 chrome_launch() {
-  rsh "mkdir -p $RDIR; cd $RDIR; t0=\$(date +%s%3N); $ENVS setsid nohup google-chrome --user-data-dir=$RDIR/profile \
+  rsh "mkdir -p $RDIR; cd $RDIR; t0=\$(date +%s%N); t0=\${t0%??????}; $ENVS setsid nohup google-chrome --user-data-dir=$RDIR/profile \
     --remote-debugging-port=$PORT --ozone-platform=wayland --no-first-run --no-default-browser-check \
     --use-fake-device-for-media-stream --use-fake-ui-for-media-stream --window-size=1600,1000 \
     https://teams.cloud.microsoft/ >> chrome.log 2>&1 < /dev/null & echo \$! > chrome.pid; echo \$t0"
