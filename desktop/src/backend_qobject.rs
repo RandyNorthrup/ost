@@ -1572,7 +1572,30 @@ impl qobject::Backend {
                     chat_id,
                     callee,
                     video,
-                } => outgoing::place_call(&chat_id, &callee, video, cancel_rx).await,
+                } => {
+                    // A 1:1 chat with a thread's id names its other person
+                    // only through its members: found here (as place_call
+                    // would), so the call's peer id is known too (the
+                    // People picker leaves them out, as Teams, TASK-0568).
+                    let callee = if callee.is_empty() {
+                        outgoing::thread_callee(&chat_id).await.inspect(|c| {
+                            let c = c.clone();
+                            let _ = qt.queue(move |mut this| {
+                                if this.rust().call_peer_id.is_empty() {
+                                    this.as_mut().set_call_peer_id(QString::from(c.as_str()));
+                                }
+                            });
+                        })
+                    } else {
+                        Ok(callee)
+                    };
+                    match callee {
+                        Ok(callee) => {
+                            outgoing::place_call(&chat_id, &callee, video, cancel_rx).await
+                        }
+                        Err(e) => Err(e),
+                    }
+                }
                 Placement::Unpark(code) => outgoing::unpark_call("", code, cancel_rx).await,
                 Placement::Phone(mri) => outgoing::call_phone(&mri, cancel_rx).await,
                 Placement::Voicemail => outgoing::call_own_voicemail(cancel_rx).await,
@@ -7808,6 +7831,15 @@ impl qobject::Backend {
             // The call this is for: switching calls meanwhile drops it.
             let generation = CALL_GENERATION.load(Ordering::SeqCst);
             let peer = self.rust().call_peer_id.to_string();
+            let thread = self.rust().call_thread_id.to_string();
+            let placed_thread = self
+                .rust()
+                .call_ids
+                .placed
+                .as_ref()
+                .map(|p| p.1.clone())
+                .unwrap_or_default();
+            let one_to_one = !self.rust().call_meeting;
             runtime().spawn(async move {
                 let (user, me) = match mri.strip_prefix("4:").filter(|n| is_e164(n)) {
                     Some(number) => async {
@@ -7824,6 +7856,17 @@ impl qobject::Backend {
                     None => (None, String::new()),
                 };
                 let teams_user = user.is_some();
+                // (A 1:1 call placed from its chat may not know its other
+                // person's id yet: its chat names them, as for escalation.)
+                let peer = if one_to_one {
+                    one_to_one_peer(
+                        &peer,
+                        &[placed_thread.as_str(), thread.as_str()],
+                        teams_cli::identity::work_object_id(&me).unwrap_or_default(),
+                    )
+                } else {
+                    String::new()
+                };
                 let Some(invitee) = dialed_number_invitee(&mri, user, &me, &peer) else {
                     tracing::info!("the number is yours or the other person's; not rung");
                     return;

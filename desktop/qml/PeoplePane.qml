@@ -127,6 +127,9 @@ Rectangle {
     }
     /// Your id in handOrder.
     property string selfKey: ""
+    /// A 1:1 call's other person (their MRI), left out of the picker like
+    /// those in the roster (Teams' excludedUserIds, TASK-0568).
+    property string peerKey: ""
 
     // The rows, flattened: sections, subsections and people.
     readonly property var rows: {
@@ -361,7 +364,7 @@ Rectangle {
             // (You and whoever is in the call are left out, the number's
             // person too, as Teams' picker excludes them; a directory row
             // for the number's person goes, as Teams dedupes its results.)
-            const taken = root.people.map(p => (p.id || "").toLowerCase()).concat([root.selfKey.toLowerCase()])
+            const taken = root.people.map(p => (p.id || "").toLowerCase()).concat([root.selfKey.toLowerCase(), root.peerKey.toLowerCase()].filter(k => k))
             const row = numberRow
             const rest = row ? results.filter(r => (r.mri || "").toLowerCase() !== (row.mri || "").toLowerCase()) : results
             return (row ? [row] : []).concat(rest).filter(r => taken.indexOf((r.mri || "").toLowerCase()) < 0)

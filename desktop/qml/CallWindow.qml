@@ -4155,6 +4155,7 @@ Window {
             onMoreAction: k => win.runMoreAction(k)
             handOrder: win.hands
             selfKey: win.selfId
+            peerKey: win.meeting ? "" : backend.callPeerId
         }
     }
 
