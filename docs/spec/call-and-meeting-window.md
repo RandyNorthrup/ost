@@ -1294,6 +1294,9 @@ Services:
   - With `enableAutoLowerHand` (true) it reads "Lowering your hand in a few seconds" [Keep it raised]. If dismissed without keeping it, the hand is lowered.
   - Manual variant: "Lower your hand?" [Keep it raised] [Lower hand].
   - Unraised speaking can prompt "We noticed you tried to join the conversation" / "Would you like to raise your hand?" [Yes].
+- **On the tile** (measured on testpc2 over WebView2 debugging, 2026-12-08, Teams 26304; the meeting window and the compact view alike): the outline is the tile's `raise-hand-stream-outline` ::before, 4 px, radius 6 — #EAA300 in Light, #EFB839 in a dark meeting, #FFFFFF in High contrast. The badge (10 in from the tile's top left) is a 27-high pill, radius 20, 1 px border: the rank (14/600) and the hand — Light #FAFAFA with #D1D1D1 and a #252423 rank; dark #242424 with #666666 and a #FFFFFF rank; High contrast #000000 with #FFFFFF. A dark meeting is the same in the Dark theme and in Light with "Always use dark theme for calls and meetings".
+  - Camera-off tiles in that measurement: the tile and the call screen behind it (`calling-screen-background`) are #F5F5F5 / #1F1F1F (dark) / #000000 (High contrast); the tile is inset 2 px (that gap is the window's colour), its gradients sit in a 1 px border, rgba(0,0,0,0.1) in Light and High contrast and rgba(255,255,255,0.1) in the dark. Your tile over the stage has a 2 px ring of the same #F5F5F5 / #1F1F1F.
+  - OST (TASK-0592): Theme's `callBackground`, `tileBorder`, `handBadge`, `handBadgeBorder`, `handRaised` and `handRaisedWidth` give the dark meeting these values in both windows. Light and High contrast keep OST's earlier badge (white or black with an #EBEBEB or white border) and 3 px #EAA300 outline for now.
 ## 8. View menu, video stage and reactions
 
 ### 8.1 View menu (ViewModeButton `N6`, module 414673)
@@ -1604,6 +1607,7 @@ The chosen layout is saved through `updateUserExperiencePreferences{stageSetting
   | callsMonitorPstn / lightweightCallsMonitorPstn | PSTN | Mic, Leave |
 
   The window title string is `calling_call_monitor_window_title`.
+- Colours (measured on testpc2, 2026-12-08): the window, title bar and toolbar are #FFFFFF in Light, #292929 in a dark meeting (Dark, or Light with "Always use dark theme for calls and meetings") and #000000 in High contrast; the tiles are the meeting window's (§7), their 2 px inset showing the window's colour. OST: `theme.menu` for the window.
 
 ## 12a. Test call (Settings ▸ Devices ▸ Make a test call; measured on winpc, 2026-11-16) — TASK-0141
 - **The button** (`start-echo-bot-call`): a Fluent outlined button, 149.7 × 31.3 (padding 5 12, radius 4, #D1D1D1 hairline, 14/600 #242424), its 20 px glyph (a person in a frame with a phone: `M10 11a2.5 2.5 0 1 0…`) 12.7 in; in the Audio settings card 30 under Automatically adjust mic sensitivity, 12 left of the card's text, 30 over the divider.

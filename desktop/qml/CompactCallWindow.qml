@@ -29,7 +29,7 @@ Window {
     width: 521; height: 248
     flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
     title: qsTr("Meeting compact view | %1").arg(call ? call.peer : "") + " | OST"
-    color: theme.surface
+    color: theme.menu
     // Where it was dragged: its distance from the work area's right and
     // bottom edges (Teams keeps the last position).
     property real rightGap: 6.67
@@ -187,7 +187,6 @@ Window {
                 call: cw.call
                 person: modelData
                 compact: true
-                inCallMonitor: true
                 width: 170; height: 170
             }
         }
