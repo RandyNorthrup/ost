@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-08T00:05:00Z'
-updated_date: '2026-12-08T17:01:00Z'
+updated_date: '2026-12-08T18:25:00Z'
 labels:
   - maintainability
   - testing
@@ -58,4 +58,6 @@ Built so far: HarnessTimers.qml holds most harness timers and is compiled only i
 - App host domain: AppHostBackend (appHostBackend): TeamsJS and Loop hosts, media gate, Store, apps' details and permissions, tabs; moved as is (no check changes).
 
 - Chat domain, first parts: ChatBackend (chatBackend): search and people (suggestions, results page, find in chat, people pickers, Go to, contacts), then activity and message reminders.
+
+- Chat (search, people, activity, reminders) and Calling parts 1-2 (devices and media; the call's 107 properties) on one PR. Live on linuxlt (OST Test 3, no camera): perf suite incl. echo-bot call (call_connect 3.4 s), calendar windows, settings, Planner window, `--test-call-test` (connecting → connected through callBackend.callState), quick views. A check that every `backend.X`/`<domain>Backend.X` in QML resolves found the e2ee names (cxx-qt spells call_e2ee callE2Ee) and 22 calls that never resolved on main either (TASK-0595).
 <!-- SECTION:NOTES:END -->
