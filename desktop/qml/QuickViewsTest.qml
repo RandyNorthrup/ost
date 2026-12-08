@@ -213,9 +213,9 @@ Item {
                 const last = mine[mine.length - 1]
                 if (!last) { root.check("Release planning: a message of yours (C-16)", false); root.step++; return }
                 // Read by (the chat's horizons, read now) for that message.
-                const rd = JSON.parse(be.messageReadersJson || "{}")
+                const rd = JSON.parse(chatBe.messageReadersJson || "{}")
                 if (rd.message_id !== last.id) {
-                    if (root.readerWaits === 0) be.loadMessageReaders(last.id)
+                    if (root.readerWaits === 0) chatBe.loadMessageReaders(last.id)
                     if (root.readerWaits++ < 30) return
                 }
                 const everyone = rd.message_id === last.id && rd.total > 0 && (rd.readers || []).length === rd.total
