@@ -31,7 +31,7 @@ Item {
             else if (s === 8) { root.check("Ctrl+Alt+U shows unread", root.refs.kChatList.unreadOn); t.keyClick(Qt.Key_Z, Qt.ControlModifier | Qt.AltModifier) }
             else if (s === 9) { root.check("Ctrl+Alt+Z clears filters", !root.refs.kChatList.unreadOn && root.refs.kChatList.category === ""); t.keyClick(Qt.Key_F, Qt.ControlModifier | Qt.ShiftModifier) }
             else if (s === 10) { root.check("Ctrl+Shift+F opens the filter", root.refs.kChatList.filtering); t.keyClick(Qt.Key_Escape) }
-            else if (s === 11) { const c = root.refs.kChatList.chats.find(c => c.peerMri && c.peerMri !== "8:orgid:me") || root.refs.kChatList.chats[0]; root.refs.kBackend.selectChat(c.id, c.name) }
+            else if (s === 11) { const c = root.refs.kChatList.chats.find(c => c.peerMri && c.peerMri !== "8:orgid:me") || root.refs.kChatList.chats[0]; root.refs.kChatBackend.selectChat(c.id, c.name) }
             else if (s === 13) { t.keyClick(Qt.Key_2, Qt.AltModifier) }
             else if (s === 14) { root.check("Alt+2 opens the Shared tab", root.refs.kConversation.tab === "Shared"); t.keyClick(Qt.Key_1, Qt.AltModifier) }
             else if (s === 15) { root.check("Alt+1 opens the Chat tab", root.refs.kConversation.tab === ""); t.keyClick(Qt.Key_F, Qt.ControlModifier) }
