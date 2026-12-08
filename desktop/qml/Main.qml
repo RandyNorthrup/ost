@@ -4964,7 +4964,10 @@ Window {
     function trimWebApps(idle) {
         const limits = webAppLimits()
         const now = Date.now()
-        const hidden = webAppLoaders().filter(l => l.opened && !l.visible).sort((a, b) => b.usedAt - a.usedAt)
+        // (Not a hidden app already turned away, whose unloading is on its
+        // way: it isn't kept, so it doesn't take a kept app's place.)
+        const turnedAway = l => !!l.item && l.item.teamsHost && !l.item.hostCacheState
+        const hidden = webAppLoaders().filter(l => l.opened && !l.visible && !turnedAway(l)).sort((a, b) => b.usedAt - a.usedAt)
         hidden.forEach((l, i) => { if (i >= limits.maxSize || (idle && now - l.usedAt > limits.expireMs)) l.opened = false })
     }
     Timer { interval: 60000; repeat: true; running: true; onTriggered: window.trimWebApps(true) }

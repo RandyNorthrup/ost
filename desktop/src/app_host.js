@@ -381,13 +381,13 @@
             setTimeout(() => audit(round), caching.auditMs);
         };
         // The kept app is shown again: Teams posts load with the page's
-        // entity and address (the app's own), to that address's origin.
+        // entity and address (the app's own), to the frame's current origin
+        // (the app may have moved to another of its valid domains).
         ost.resumeRequested.connect(async () => {
             cacheState = "";
             await domainsReady;
             const contentUrl = appAddress(fill(cfg.url), firstOrigin, domains);
             if (!contentUrl) { ost.event("notCacheable", "{}"); return; }
-            current = origin(contentUrl);
             send("load", [{ entityId: ctx.entityId, contentUrl }]);
         });
         // A call from the hidden app: only the ones Teams allows then; while
