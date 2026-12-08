@@ -3,9 +3,11 @@ id: TASK-0591
 title: >-
   Tests for the C++ glue and the WebEngine injection scripts, sanitizers over
   ost-vfx and the video tiles (Q25 overall #32)
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude-task-0591'
 created_date: '2026-12-08T00:06:00Z'
+updated_date: '2026-12-08T08:57:00Z'
 labels:
   - testing
   - security
@@ -23,8 +25,26 @@ Built so far: ppt_cameo_stream.js has desktop/tests/ppt_cameo_stream.test.mjs; T
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 loop_host.js, loop_bridge.js, ppt_host.js and video_app_frame.js have node tests for the messages and origins they accept and refuse
+- [x] #1 loop_host.js, loop_bridge.js, ppt_host.js and video_app_frame.js have node tests for the messages and origins they accept and refuse
 - [ ] #2 contrib/sanitizers.sh also runs ost-vfx's tests and the offscreen --video-item-test under ASan/UBSan
 - [ ] #3 richtext.cpp, webengine.cpp, videonode.cpp and clipedit.cpp's extern C functions each have at least one test that runs in CI, or a note says why one can't run without a display or device
 - [ ] #4 CI runs fuzz/tests/replay.rs (the saved corpus) on every PR that touches a fuzzed parser
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Node tests (node:vm sandboxes, as ppt_cameo_stream.test.mjs) for loop_host.js, loop_bridge.js, ppt_host.js, video_app_frame.js: the messages, sources and origins each accepts and refuses; fix anything a test shows, with a regression test.
+2. contrib/sanitizers.sh asan: also ost-vfx's tests, and a test-harness ost-desktop built under ASan/UBSan running --video-item-test (and the new glue test) offscreen.
+3. A --glue-test harness mode (offscreen QML): RichText's invokables (every ost_rich_* that takes a TextEdit), KeyTyper's typeText/drag/hover (ost_type_keys, ost_mouse_drag, ost_mouse_move); CI step in build-test. ci_guard.sh checks the quit path (ost_webengine_initialize, ost_quit_web_begin/finish). videonode.cpp: --video-item-test covers the software path; note for the RHI path (needs a GPU). clipedit.cpp: existing clip_edit test.
+4. .github/workflows/fuzz-replay.yml: cargo test --manifest-path fuzz/Cargo.toml --features video --test replay on PRs whose paths touch a fuzzed parser (path filter).
+5. Run the sanitizer workflow on the branch; fix findings.
+6. PRs: (A) JS tests, (B) C++ glue tests + sanitizers + fuzz replay.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- PR #304 (part 1): node tests for loop_bridge.js, loop_host.js, ppt_host.js, video_app_frame.js. Fixes the tests turned up: loop_host.js threw on a commanding message whose JSON is not an object (now ignored) and took a theme that is not a string; ppt_host.js threw on goToSlide/cameo JSON null; video_app_frame.js now takes frames of whole pixels, at most 4096 a side, header inside the picture.
+- Part 2 (C++ glue tests, sanitizers, fuzz corpus on PRs) is PR #308.
+<!-- SECTION:NOTES:END -->
