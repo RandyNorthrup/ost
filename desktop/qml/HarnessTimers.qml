@@ -18977,12 +18977,12 @@ QtObject {
     },
     // (KeyTyper is com.ost.desktop's, which the Rust side registers and the
     // linter can't import: the disable comments on the key typers.)
-    KeyTyper { id: draftTyper; parent: window.contentItem }, // qmllint disable import unresolved-type
+    KeyTyper { id: draftTyper; parent: window.contentItem }, // qmllint disable import unresolved-type missing-property
     // --pointer-script="cmd;cmd;…" with --shots=<dir>: drive this window
     // with its own mouse events (nothing else on the screen is touched),
     // one command every 400 ms: hover:X,Y | click:X,Y (window
     // coordinates) | wait:MS | shot:NAME (NAME.png) | open:<chat id>.
-    KeyTyper { id: pointerTyper; parent: window.contentItem; anchors.fill: parent }, // qmllint disable import unresolved-type
+    KeyTyper { id: pointerTyper; parent: window.contentItem; anchors.fill: parent }, // qmllint disable import unresolved-type missing-property
     // --activity-watch: log each change to the feed (live-update check).
     Connections {
         target: backend
@@ -19403,7 +19403,7 @@ QtObject {
     // and the card's place, capture it; with --link-preview-send, send it and
     // log the sent message's preview, then remove it from the sent message
     // with --link-preview-remove. Pictures in /tmp/act.
-    KeyTyper { id: linkTyper; parent: window.contentItem }, // qmllint disable import unresolved-type
+    KeyTyper { id: linkTyper; parent: window.contentItem }, // qmllint disable import unresolved-type missing-property
     // --reorder-test=<section name> --reorder-drag=<from>:<to> with
     // --shots=<dir>: a drag with the mouse, as a hand does it (a press on
     // row <from> of that section, moves, a release over row <to>, sent to
@@ -19411,7 +19411,7 @@ QtObject {
     // REORDER lines with the order shown, then the one the server keeps.
     // Then it drags the row back the same way, unless --reorder-leave
     // (to look at Teams; the same run with <to>:<from> moves it back).
-    KeyTyper { id: reorderTyper; parent: window.contentItem; x: 0; y: 0; width: 1; height: 1 }, // qmllint disable import unresolved-type
+    KeyTyper { id: reorderTyper; parent: window.contentItem; x: 0; y: 0; width: 1; height: 1 }, // qmllint disable import unresolved-type missing-property
     // --sections-setup=<section>:<item>|<item>… [--sections-fav=<item>|…]
     // (~ for spaces; items are chat names or "Channel (Team)"): a section
     // of yours made with those items (Teams' New section, then Move to
@@ -19472,7 +19472,7 @@ QtObject {
     // 54 people), type "@Everyone" as keys, log the picker, pick it with
     // Return and log and capture Teams' "# people will be notified" banner,
     // then clear compose. Pictures in /tmp/act.
-    KeyTyper { id: everyoneTyper; parent: window.contentItem }, // qmllint disable import unresolved-type
+    KeyTyper { id: everyoneTyper; parent: window.contentItem }, // qmllint disable import unresolved-type missing-property
     // --rooms-test: Teams' tenant rooms in Room audio (TASK-0161). Opens a
     // pre-join screen (Meet now, not joined, `--rooms-join=<channel id>`
     // to join one in that channel), picks Room audio and logs ROOMS lines

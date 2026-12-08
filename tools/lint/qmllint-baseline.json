@@ -477,8 +477,7 @@
   },
   "desktop/qml/HarnessTimers.qml": {
    "import": 2,
-   "unqualified": 32,
-   "unused-imports": 5
+   "unused-imports": 4
   },
   "desktop/qml/HelpView.qml": {
    "missing-property": 6,
@@ -556,10 +555,8 @@
    "import": 3
   },
   "desktop/qml/Main.qml": {
-   "import": 8,
-   "missing-property": 6,
-   "unqualified": 1,
-   "unresolved-type": 1
+   "import": 3,
+   "missing-property": 1
   },
   "desktop/qml/ManageAppsView.qml": {
    "unqualified": 85
