@@ -15,7 +15,7 @@ import QtQuick.Controls.Basic
 // Values are "--" when there's nothing or the media is off.
 Rectangle {
     id: root
-    /// {values: {data-tid: {value, enabled}}} (backend.callHealthJson).
+    /// {values: {data-tid: {value, enabled}}} (callBackend.callHealthJson).
     property var health: ({})
     /// The page shown: "" (root) or a category.
     property string page: ""

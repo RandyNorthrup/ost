@@ -22,7 +22,7 @@ import QtQuick.Controls.Basic
 // panels slide 35 px up or down (300 ms).
 Rectangle {
     id: root
-    /// The meeting timer (backend.callTimerJson): {adhoc, lastEditMs,
+    /// The meeting timer (callBackend.callTimerJson): {adhoc, lastEditMs,
     /// totalMs, skewMs, sequence, live}.
     property var info: null
     property bool viewOnly: false

@@ -176,7 +176,7 @@ Item {
     }
     /// Teams' Meet Now in a reply's + menu: a meeting in the post's thread
     /// (enableChannelMeetNowInPostReply; not while in a call).
-    property bool meetNowAllowed: backend.callState === ""
+    property bool meetNowAllowed: callBackend.callState === ""
     signal meetNowInThread(string channelId, string channelName, string rootId)
     Component {
         id: replyBoxComponent
@@ -1108,7 +1108,7 @@ Item {
                         }
                         Rectangle {
                             id: joinButton
-                            readonly property bool can: backend.callState === ""
+                            readonly property bool can: callBackend.callState === ""
                             x: parent.width - 20 - width; anchors.verticalCenter: parent.verticalCenter
                             width: 96; height: 32; radius: 4
                             color: !can ? theme.bgDisabled : jh.hovered ? theme.brandHover : theme.hc("#5B5FC7", "#FFFFFF")

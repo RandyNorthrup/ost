@@ -8,7 +8,7 @@ import QtQuick.Effects
 // - When a recording or transcript starts, or we join while one runs, the
 //   notice says who started it and, when the meeting requires participant
 //   agreement, asks for it or says we gave it, with the privacy policy
-//   link (backend.callRecordingNotice). Teams' card: 318 wide, radius 8;
+//   link (callBackend.callRecordingNotice). Teams' card: 318 wide, radius 8;
 //   the record glyph (20) at 12,13 and the title (14/20, #242424) at
 //   40,13 on one row, Dismiss at the end of that row; the text (14/20,
 //   secondary) from 11,41, 285 wide, its link underlined; 9 below.
@@ -27,7 +27,7 @@ Item {
     height: card.visible ? card.height : 0
 
     readonly property var info: {
-        const j = backend.callRecordingNotice
+        const j = callBackend.callRecordingNotice
         if (!j) return null
         try { return JSON.parse(j) } catch (e) { return null }
     }
@@ -43,13 +43,13 @@ Item {
     property var afterContinue: null
 
     /// The tenant's privacy statement, else Teams' default for recording.
-    readonly property string privacyUrl: !backend.callPrivacyUrl || backend.callPrivacyUrl === "https://go.microsoft.com/fwlink/p/?linkid=857875"
-                                         ? "https://aka.ms/teamsprivacy" : backend.callPrivacyUrl
+    readonly property string privacyUrl: !callBackend.callPrivacyUrl || callBackend.callPrivacyUrl === "https://go.microsoft.com/fwlink/p/?linkid=857875"
+                                         ? "https://aka.ms/teamsprivacy" : callBackend.callPrivacyUrl
 
     /// Ask the starter first when the meeting needs everyone's agreement
     /// (Teams' initiator mode of its consent dialog), then `start()`.
     function beforeStart(start) {
-        if (!backend.callRecordingConsentEnabled) { start(); return }
+        if (!callBackend.callRecordingConsentEnabled) { start(); return }
         root.afterContinue = start
         starterDialog.open()
     }
@@ -232,7 +232,7 @@ Item {
 
     function stateForTest() {
         return { notice: card.visible, title: heading.text, text: root.info ? root.info.text : "", dialog: dialog.opened,
-                 starter: starterDialog.opened, pending: root.pendingAction, required: backend.callRecordingConsentRequired,
+                 starter: starterDialog.opened, pending: root.pendingAction, required: callBackend.callRecordingConsentRequired,
                  w: card.width, h: card.height, dialogH: dialog.height }
     }
     function answerForTest(agree) { if (agree) { dialog.close(); dialog.confirmed() } else { dialog.close(); dialog.cancelled() } }

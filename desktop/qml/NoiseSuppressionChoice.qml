@@ -26,7 +26,7 @@ Column {
     property bool showInfo: false
     /// Joined with Room audio (Teams' isRoomAudioSelected).
     property bool roomAudio: false
-    readonly property var vi: backend.voiceIsolationJson ? JSON.parse(backend.voiceIsolationJson) : ({})
+    readonly property var vi: callBackend.voiceIsolationJson ? JSON.parse(callBackend.voiceIsolationJson) : ({})
     readonly property bool hasProfile: vi.profile === true
     readonly property bool isolation: hasProfile && vi.mode === "Pns"
     // Teams' useEffect: with Room audio, Voice isolation is put back to

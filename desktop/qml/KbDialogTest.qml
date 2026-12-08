@@ -45,7 +45,7 @@ Item {
             else if (s === 15) { root.log("escape", "forceBar", JSON.stringify(root.refs.kConversation.forceBarId), "composeFocused", root.refs.kConversation.composeFocused) }
             else if (s === 16 && Qt.application.arguments.indexOf("--kb-dialog-call") >= 0) {
                 const cw = root.refs.kCallWindow
-                root.log("call", root.refs.kBackend.callState, "speaker", cw ? cw.speakerId : "")
+                root.log("call", root.refs.kCallBackend.callState, "speaker", cw ? cw.speakerId : "")
                 if (cw && cw.visible) {
                     root.callKeys = Qt.createQmlObject('import QtTest; TestCase { when: false; name: "kbcall" }', cw.contentItem)
                     cw.requestActivate()

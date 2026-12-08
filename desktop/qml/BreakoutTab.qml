@@ -39,7 +39,7 @@ Rectangle {
     property string organizer: ""
     color: theme.chrome
     readonly property var state_: {
-        const s = backend.meetingBreakoutJson ? JSON.parse(backend.meetingBreakoutJson) : null
+        const s = callBackend.meetingBreakoutJson ? JSON.parse(callBackend.meetingBreakoutJson) : null
         return s && s.thread === thread ? s : null
     }
     readonly property var rooms: state_ && state_.rooms ? state_.rooms : []

@@ -2836,7 +2836,7 @@ Rectangle {
                 x: 0; topPadding: 0
                 width: 790
                 spacing: 0
-                readonly property var st: backend.ddvJson ? JSON.parse(backend.ddvJson) : ({})
+                readonly property var st: callBackend.ddvJson ? JSON.parse(callBackend.ddvJson) : ({})
                 onVisibleChanged: if (visible) backend.loadDdv()
                 Text { width: parent.width; text: qsTr("View Diagnostic Data"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
                 Item { width: 1; height: 15 }
@@ -3465,7 +3465,7 @@ Rectangle {
                     x: -12
                     icon: "test-call-20"
                     label: qsTr("Make a test call")
-                    enabled: backend.callState === "" || backend.callState === "ended"
+                    enabled: callBackend.callState === "" || callBackend.callState === "ended"
                     onClicked: backend.makeTestCall()
                 }
                 SettingsParts.Gap { size: 30 }
@@ -3534,7 +3534,7 @@ Rectangle {
                 // profile (Recognition); the choice is kept on the device
                 // (noiseSuppressionMode Pns / Auto) and acted on by OST's
                 // own isolator (calling::voice_isolation, TASK-0181).
-                readonly property var vi: backend.voiceIsolationJson ? JSON.parse(backend.voiceIsolationJson) : ({})
+                readonly property var vi: callBackend.voiceIsolationJson ? JSON.parse(callBackend.voiceIsolationJson) : ({})
                 readonly property bool isolation: vi.profile === true && vi.mode === "Pns"
                 SettingsParts.RadioRow {
                     label: qsTr("Background noise only")
@@ -3574,7 +3574,7 @@ Rectangle {
                     SettingsParts.SwitchRow {
                         id: spatialRow
                         readonly property bool capable: root.page === "devices" && callBackend.spatialAudioCapable()
-                        readonly property bool inOneToOne: backend.callState === "connected" && !(callWindow && callWindow.meeting)
+                        readonly property bool inOneToOne: callBackend.callState === "connected" && !(callWindow && callWindow.meeting)
                         label: qsTr("Spatial audio")
                         sublabel: qsTr("Voices will sound like they're coming from where each person is positioned on your screen. Not yet available with wireless headphones. ") + qsTr("Available with Together mode, Gallery and Speaker view.")
                         link: qsTr("Learn more")
@@ -3648,7 +3648,7 @@ Rectangle {
                         const d = JSON.parse(callBackend.videoDevices())
                         cameras = d.devices || []
                         currentCamera = d.opens || ""
-                        previewing = backend.callState !== "connected" && cameras.length > 0 && callBackend.setCameraPreview(true)
+                        previewing = callBackend.callState !== "connected" && cameras.length > 0 && callBackend.setCameraPreview(true)
                     } else {
                         if (picking) { picking = false; backend.setGreenScreenPicking(false) }
                         if (previewing) { previewing = false; callBackend.setCameraPreview(false) }
@@ -3658,11 +3658,11 @@ Rectangle {
                 // this page, camera on): the preview lets go of it, and
                 // comes back once the call is over.
                 Connections {
-                    target: backend
+                    target: callBackend
                     function onCallStateChanged() {
-                        const inCall = backend.callState !== "" && backend.callState !== "ended"
+                        const inCall = callBackend.callState !== "" && callBackend.callState !== "ended"
                         if (inCall && videoCard.previewing) { videoCard.previewing = false; callBackend.setCameraPreview(false) }
-                        else if (backend.callState === "" && videoCard.showing && !videoCard.previewing && videoCard.cameras.length > 0)
+                        else if (callBackend.callState === "" && videoCard.showing && !videoCard.previewing && videoCard.cameras.length > 0)
                             videoCard.previewing = callBackend.setCameraPreview(true)
                     }
                 }
@@ -3676,7 +3676,7 @@ Rectangle {
                         if (!(d.devices || []).length) return
                         videoCard.cameras = d.devices
                         videoCard.currentCamera = d.opens || ""
-                        videoCard.previewing = backend.callState !== "connected" && callBackend.setCameraPreview(true)
+                        videoCard.previewing = callBackend.callState !== "connected" && callBackend.setCameraPreview(true)
                     }
                 }
                 // A camera plugged in or removed while the page shows: the
@@ -3695,7 +3695,7 @@ Rectangle {
                             videoCard.currentCamera = d.opens || ""
                         }
                         // (A call being set up or under way has the camera.)
-                        if ((backend.callState !== "" && backend.callState !== "ended") || !list.length) return
+                        if ((callBackend.callState !== "" && callBackend.callState !== "ended") || !list.length) return
                         if (videoCard.previewing && !callBackend.cameraPreviewRunning()) {
                             videoCard.previewing = false
                             callBackend.setCameraPreview(false)
@@ -3721,7 +3721,7 @@ Rectangle {
                             id: deviceFrame
                             anchors.fill: parent
                             visible: hasFrame
-                            source: videoCard.showing && (videoCard.previewing || backend.callState === "connected") ? "self" : ""
+                            source: videoCard.showing && (videoCard.previewing || callBackend.callState === "connected") ? "self" : ""
                             transform: Scale { origin.x: deviceFrame.width / 2; xScale: videoEffects.mirror ? -1 : 1 }
                         }
                         // The eyedropper (Teams' picker cursor, hotspot 2,19)
@@ -5365,7 +5365,7 @@ Rectangle {
                 topPadding: 8
                 spacing: 35
                 readonly property var st: callBackend.recognitionJson ? JSON.parse(callBackend.recognitionJson) : ({})
-                readonly property bool inCall: backend.callState !== "" && backend.callState !== "ended"
+                readonly property bool inCall: callBackend.callState !== "" && callBackend.callState !== "ended"
                 onVisibleChanged: if (visible) callBackend.loadRecognition()
                 // Teams: "You are currently in a meeting…" and no changes.
                 Rectangle {

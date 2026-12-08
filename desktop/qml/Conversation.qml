@@ -1054,7 +1054,7 @@ Rectangle {
     readonly property string chatTopic: chatEntry && chatEntry.topic ? chatEntry.topic : ""
     // Watching the chat's call while we aren't in it (Teams subscribes to
     // its conversation without joining): who is in it, for the header.
-    readonly property var liveRosterPeople: JSON.parse(backend.chatLiveRosterJson || "[]")
+    readonly property var liveRosterPeople: JSON.parse(callBackend.chatLiveRosterJson || "[]")
     // A channel's live meeting (its newest start with no end): watched the
     // same way, for its post's banner.
     readonly property var channelLiveMeeting: !root.isChannel ? null
@@ -1082,7 +1082,7 @@ Rectangle {
     function joinLiveMeetingForTest() { return channelPosts.joinLiveForTest() }
     function seeDetailsForTest() { return channelPosts.seeDetailsForTest() }
     readonly property bool callGoing: !!root.liveCall || root.messages.some(m => m.kind === "call" && m.call_state === "started" && m.call_active)
-    readonly property bool inThisCall: backend.callState !== "" && backend.callThreadId === root.chatId
+    readonly property bool inThisCall: callBackend.callState !== "" && callBackend.callThreadId === root.chatId
     readonly property bool callsDisabled: root.chatMembers.length > 20 || root.externalChat
     /// Teams' tooltip on a disabled call control.
     readonly property string callsOffTip: root.externalChat ? qsTr("Calling isn't available in this chat.", "calling:kq112yv9")
@@ -2038,10 +2038,10 @@ Rectangle {
             id: callPrimary
             visible: !root.isSelf && !root.isChannel && !root.isGroup
             x: oneToOnePeople.x - 48; width: 24; height: 31.3
-            icon: backend.headerCallVideo ? "video-20" : "call-20"
+            icon: callBackend.headerCallVideo ? "video-20" : "call-20"
             off: root.callsDisabled; offTip: root.callsOffTip
-            onClicked: backend.headerCallVideo ? root.videoCall() : root.call()
-            Accessible.name: off ? offTip : backend.headerCallVideo ? qsTr("Video call") : qsTr("Audio call")
+            onClicked: callBackend.headerCallVideo ? root.videoCall() : root.call()
+            Accessible.name: off ? offTip : callBackend.headerCallVideo ? qsTr("Video call") : qsTr("Audio call")
         }
         HeaderAction {
             visible: callPrimary.visible
@@ -2086,7 +2086,7 @@ Rectangle {
             readonly property var callers: {
                 const out = []
                 if (root.inThisCall) {
-                    for (const p of (backend.callRosterJson ? JSON.parse(backend.callRosterJson) : []))
+                    for (const p of (callBackend.callRosterJson ? JSON.parse(callBackend.callRosterJson) : []))
                         if (p.active) out.push({ mri: p.id, name: p.name || root.memberName(p.id) })
                 } else if (root.liveRosterPeople.length > 0) {
                     for (const p of root.liveRosterPeople)
@@ -2159,7 +2159,7 @@ Rectangle {
                     color: joinHover.hovered ? theme.hover : theme.surface
                     Text { id: joinText; anchors.centerIn: parent; text: qsTr("Join"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill4, joinHover.hovered ? theme.brand : theme.textStrong) }
                     HoverHandler { id: joinHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { enabled: backend.callState === ""; onTapped: backend.joinGroupCall() }
+                    TapHandler { enabled: callBackend.callState === ""; onTapped: backend.joinGroupCall() }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Join")
                 }
@@ -2178,7 +2178,7 @@ Rectangle {
                 Text { visible: meetNow.wide; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Meet now"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(meetNow, root.callsDisabled ? theme.disabled : meetHover.hovered ? theme.brand : theme.textStrong) }
             }
             HoverHandler { id: meetHover; cursorShape: root.callsDisabled ? Qt.ArrowCursor : Qt.PointingHandCursor }
-            TapHandler { enabled: !root.callsDisabled && backend.callState === ""; onTapped: backend.meetNow() }
+            TapHandler { enabled: !root.callsDisabled && callBackend.callState === ""; onTapped: backend.meetNow() }
             ToolTip {
                 visible: meetHover.hovered && (!meetNow.wide || root.callsDisabled); delay: 500
                 y: parent.height + 4; padding: 8
@@ -2264,7 +2264,7 @@ Rectangle {
         Rectangle {
             id: meetingJoin
             visible: root.isMeetingChat && !!root.meeting && !root.meeting.cancelled
-            readonly property bool can: !root.inThisCall && backend.callState === ""
+            readonly property bool can: !root.inThisCall && callBackend.callState === ""
             x: rosterCount.leftEdge - 8 - width; anchors.verticalCenter: parent.verticalCenter
             width: meetingJoinText.implicitWidth + 16; height: 31.3; radius: 4
             color: !can ? theme.bgDisabled : meetingJoinHover.hovered ? theme.brandHover : theme.brandFill
@@ -2339,7 +2339,7 @@ Rectangle {
         HeaderAction {
             id: channelMeet
             visible: root.isChannel && !root.pane
-            readonly property bool blocked: backend.callState !== ""
+            readonly property bool blocked: callBackend.callState !== ""
             x: root.channelMeetLeft
             icon: channelMeetMenu.opened ? "calendar-video-20-filled" : "calendar-video-20"
             iconColor: channelMeetMenu.opened ? theme.brand : root.hdrStrong

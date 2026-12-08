@@ -176,7 +176,7 @@ Window {
         // Muted (in a call, or before joining with the mic off): Teams drops
         // the lip sync.
         muted: callWindow && callWindow.visible ? callWindow.muted : !(preJoin ? preJoin.micOn : true)
-        thread: !!callWindow && callWindow.visible && backend.callMeeting ? backend.callThreadId : ""
+        thread: !!callWindow && callWindow.visible && callBackend.callMeeting ? callBackend.callThreadId : ""
         // Your raised hand: Teams' meeting.raiseHandStateChanged, which the
         // app plays as its hand-raise emote while the hand is up.
         readonly property bool handUp: !!callWindow && callWindow.visible && callWindow.handRaised
@@ -193,7 +193,7 @@ Window {
     // <you>", then the share once you're in).
     property bool presentAfterJoin: false
     function presentApp(name) {
-        const inCall = backend.callState === "connected"
+        const inCall = callBackend.callState === "connected"
         presentDialog.inCall = inCall
         presentDialog.title = inCall ? qsTr("Share %1").arg(name) : qsTr("Start a meeting and share %1").arg(name)
         presentDialog.body = inCall ? qsTr("You'll be sharing this app for everyone in the meeting to view.")
@@ -214,11 +214,11 @@ Window {
         }
     }
     Connections {
-        target: backend
+        target: callBackend
         enabled: window.presentAfterJoin
         function onCallStateChanged() {
-            if (backend.callState === "connected") { window.presentAfterJoin = false; backend.startShare("window") }
-            else if (backend.callState === "" && !(!!preJoin && preJoin.visible)) window.presentAfterJoin = false
+            if (callBackend.callState === "connected") { window.presentAfterJoin = false; backend.startShare("window") }
+            else if (callBackend.callState === "" && !(!!preJoin && preJoin.visible)) window.presentAfterJoin = false
         }
     }
     function openAvatarBuilder(subEntity) {
@@ -367,12 +367,12 @@ Window {
     // Ctrl+Shift+V / Ctrl+Shift+A answer with video / audio.
     Shortcut { enabled: window.zoomShortcuts; sequence: "Ctrl+U"; onActivated: { rail.current = "chat"; conversation.focusCompose() } }
     Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+H"; onActivated: rail.current = "chat" }
-    Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+A"; context: Qt.ApplicationShortcut; onActivated: if (backend.callState === "connected") needCallWindow().pressMic(false) }
-    Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+V"; context: Qt.ApplicationShortcut; onActivated: if (backend.callState === "connected" && backend.callCanVideo) backend.toggleCamera() }
-    Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+Y"; context: Qt.ApplicationShortcut; onActivated: if (backend.callState === "connected") needCallWindow().runControl("RaiseHandsButton") }
-    Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+S"; context: Qt.ApplicationShortcut; onActivated: if (backend.callState === "connected") needCallWindow().runControl("ShareButton") }
-    Shortcut { enabled: window.zoomShortcuts; sequences: ["Alt+Q", "Ctrl+Shift+E"]; context: Qt.ApplicationShortcut; onActivated: if (backend.callState === "connected") needCallWindow().leaveAsked() }
-    Shortcut { enabled: window.zoomShortcuts; sequence: "Ctrl+Shift+V"; context: Qt.ApplicationShortcut; onActivated: if (backend.callState === "ringing") backend.acceptCall(backend.callVideoOffered) }
+    Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+A"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected") needCallWindow().pressMic(false) }
+    Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+V"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected" && callBackend.callCanVideo) backend.toggleCamera() }
+    Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+Y"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected") needCallWindow().runControl("RaiseHandsButton") }
+    Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+S"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected") needCallWindow().runControl("ShareButton") }
+    Shortcut { enabled: window.zoomShortcuts; sequences: ["Alt+Q", "Ctrl+Shift+E"]; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected") needCallWindow().leaveAsked() }
+    Shortcut { enabled: window.zoomShortcuts; sequence: "Ctrl+Shift+V"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "ringing") backend.acceptCall(callBackend.callVideoOffered) }
     // Teams' "Open 1st app on app bar" …: Ctrl+1 … the bar's apps in their
     // order (Separate view's Teams included).
     Repeater {
@@ -465,9 +465,6 @@ Window {
     function syncHeadset() { backend.headsetState(!!preJoin && preJoin.visible, !(preJoin ? preJoin.micOn : true)) }
     Connections {
         target: backend
-        function onCallStateChanged() { window.syncHeadset() }
-        function onCallMutedChanged() { window.syncHeadset() }
-        function onCallHeldChanged() { window.syncHeadset() }
         function onHeadsetPrejoinMute(muted) { if (preJoin && preJoin.visible) preJoin.micOn = !muted }
         function onHeadsetTeamsButton(what) {
             window.show(); window.raise(); window.requestActivate()
@@ -475,6 +472,12 @@ Window {
             else if (callWindow && callWindow.visible) { callWindow.raise(); callWindow.requestActivate() }
         }
         function onHeadsetTransferPrompt() { hidTransferDialog.open() }
+    }
+    Connections {
+        target: callBackend
+        function onCallStateChanged() { window.syncHeadset() }
+        function onCallMutedChanged() { window.syncHeadset() }
+        function onCallHeldChanged() { window.syncHeadset() }
     }
     Connections {
         target: window.preJoin
@@ -528,16 +531,16 @@ Window {
         }
     }
     Shortcut { sequence: "Alt+N"; onActivated: { rail.current = "calendar"; needCalendar().newMeeting() } }
-    Shortcut { sequence: "Alt+Shift+A"; onActivated: if (conversation.visible && !backend.callState && !conversation.callsDisabled) backend.startCall() }
-    Shortcut { sequence: "Alt+Shift+V"; onActivated: if (conversation.visible && !backend.callState && !conversation.callsDisabled) backend.startVideoCall() }
+    Shortcut { sequence: "Alt+Shift+A"; onActivated: if (conversation.visible && !callBackend.callState && !conversation.callsDisabled) backend.startCall() }
+    Shortcut { sequence: "Alt+Shift+V"; onActivated: if (conversation.visible && !callBackend.callState && !conversation.callsDisabled) backend.startVideoCall() }
     // Call keys work from the call window and the toast too.
     // (Without audio, Teams' Mic shortcut asks "Turn audio on?" as its button.)
-    Shortcut { sequence: "Ctrl+Shift+M"; context: Qt.ApplicationShortcut; onActivated: if (backend.callState === "connected") needCallWindow().pressMic(false) }
-    Shortcut { sequence: "Ctrl+Shift+H"; context: Qt.ApplicationShortcut; onActivated: if (["calling", "connecting", "connected", "lobby"].indexOf(backend.callState) >= 0) { if (backend.callState === "connected") needCallWindow().leaveAsked(); else backend.hangUp() } }
-    Shortcut { sequence: "Ctrl+Shift+S"; context: Qt.ApplicationShortcut; onActivated: if (backend.callState === "ringing") backend.acceptCall(false) }
-    Shortcut { sequence: "Ctrl+Shift+A"; context: Qt.ApplicationShortcut; onActivated: if (backend.callState === "ringing") backend.acceptCall(backend.callVideoOffered) }
-    Shortcut { sequence: "Ctrl+Shift+D"; context: Qt.ApplicationShortcut; onActivated: if (backend.callState === "ringing") backend.declineCall() }
-    Shortcut { sequence: "Ctrl+Shift+O"; context: Qt.ApplicationShortcut; onActivated: if (backend.callState === "connected" && backend.callCanVideo) backend.toggleCamera() }
+    Shortcut { sequence: "Ctrl+Shift+M"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected") needCallWindow().pressMic(false) }
+    Shortcut { sequence: "Ctrl+Shift+H"; context: Qt.ApplicationShortcut; onActivated: if (["calling", "connecting", "connected", "lobby"].indexOf(callBackend.callState) >= 0) { if (callBackend.callState === "connected") needCallWindow().leaveAsked(); else backend.hangUp() } }
+    Shortcut { sequence: "Ctrl+Shift+S"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "ringing") backend.acceptCall(false) }
+    Shortcut { sequence: "Ctrl+Shift+A"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "ringing") backend.acceptCall(callBackend.callVideoOffered) }
+    Shortcut { sequence: "Ctrl+Shift+D"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "ringing") backend.declineCall() }
+    Shortcut { sequence: "Ctrl+Shift+O"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected" && callBackend.callCanVideo) backend.toggleCamera() }
     LazyObject {
         id: shortcutsDialogHolder
         parentItem: window.contentItem
@@ -652,7 +655,7 @@ Window {
         onTriggered: {
             const since = backend.msSinceInput()
             if (since >= 0 && since < 300000) { done = false; return }
-            if (done || since < 0 || backend.callState) return
+            if (done || since < 0 || callBackend.callState) return
             done = true
             gc()
             backend.trimWorkingSet("away")
@@ -664,7 +667,7 @@ Window {
         onTriggered: backend.refreshOtherDeviceCalls()
     }
     Connections {
-        target: backend
+        target: callBackend
         function onCallStateChanged() { otherDeviceAfterCall.restart() }
         function onCallThreadIdChanged() { backend.updateOtherDeviceBanner() }
     }
@@ -697,12 +700,12 @@ Window {
     }
     // Calls and sharing set presence, as Teams' calling client state does.
     Connections {
-        target: backend
+        target: callBackend
         function onCallStateChanged() { backend.syncCallPresence() }
         function onCallSharingChanged() {
             backend.syncCallPresence()
             // Include sound: the computer's sound goes with the screen.
-            backend.setShareSound(backend.callSharing && !!callWindow && callWindow.shareIncludeSound)
+            backend.setShareSound(callBackend.callSharing && !!callWindow && callWindow.shareIncludeSound)
             // Presenter mode and give control follow the share.
             backend.presentingSharingChanged()
         }
@@ -1217,15 +1220,15 @@ Window {
         }
     }
     // The incoming call is a banner while it rings.
-    readonly property bool ringing: backend.callState === "ringing"
+    readonly property bool ringing: callBackend.callState === "ringing"
     onRingingChanged: {
         // (A Teams Rooms device rings on its home screen instead.)
-        if (ringing && !backend.roomMode) banners.add({ id: "call", kind: "call", title: backend.callPeer, senderMri: backend.callPeerId, video: backend.callVideoOffered, silent: true })
+        if (ringing && !backend.roomMode) banners.add({ id: "call", kind: "call", title: callBackend.callPeer, senderMri: callBackend.callPeerId, video: callBackend.callVideoOffered, silent: true })
         else banners.dismiss("call")
     }
     // Call waiting (TASK-0502): a second call rings over the call with the
     // same toast; Accept holds the call, Decline ends only the second.
-    readonly property var waitingCall: backend.callWaitingJson ? JSON.parse(backend.callWaitingJson) : null
+    readonly property var waitingCall: callBackend.callWaitingJson ? JSON.parse(callBackend.callWaitingJson) : null
     // The window turns to the second call: the first call's chat pane and
     // private chats close (their composer would write to the first chat).
     function acceptWaitingCall(video) {
@@ -1238,13 +1241,13 @@ Window {
         else banners.dismiss("waiting")
         // It rings as Teams' second call does (the ringtone), until it's
         // answered, declined, ignored or gone.
-        callBackend.setRinger(!!waitingCall || backend.callState === "ringing")
+        callBackend.setRinger(!!waitingCall || callBackend.callState === "ringing")
     }
     // A video call is often known only after it starts ringing.
     Connections {
-        target: backend
+        target: callBackend
         function onCallVideoOfferedChanged() {
-            if (window.ringing && !backend.roomMode) banners.add({ id: "call", kind: "call", title: backend.callPeer, senderMri: backend.callPeerId, video: backend.callVideoOffered, silent: true })
+            if (window.ringing && !backend.roomMode) banners.add({ id: "call", kind: "call", title: callBackend.callPeer, senderMri: callBackend.callPeerId, video: callBackend.callVideoOffered, silent: true })
         }
     }
     // Teams' Rejoin: back into the meeting last joined.
@@ -1253,9 +1256,9 @@ Window {
     // in the lobby the pre-join window turns into it, in the meeting the
     // meeting window does.
     Connections {
-        target: backend
+        target: callBackend
         function onCallEndReasonChanged() {
-            const r = backend.callEndReason
+            const r = callBackend.callEndReason
             if (!r) return
             console.info("call ended:", r)
             // Our other device took the meeting over: Teams' handoff
@@ -1267,10 +1270,10 @@ Window {
     }
     // In the lobby, the meeting's own times fill the pre-join date line.
     Connections {
-        target: backend
+        target: callBackend
         function onCallMeetingInfoJsonChanged() {
-            if (!preJoin || !preJoin.lobby || preJoin.timesKnown || !backend.callMeetingInfoJson) return
-            const i = JSON.parse(backend.callMeetingInfoJson)
+            if (!preJoin || !preJoin.lobby || preJoin.timesKnown || !callBackend.callMeetingInfoJson) return
+            const i = JSON.parse(callBackend.callMeetingInfoJson)
             needPreJoin().setTimes(i.start, i.end)
         }
     }
@@ -1284,7 +1287,7 @@ Window {
         // (A window: shown by its callers, made by needPreJoin(), and made
         // when a call waits in the lobby, which it shows even for a join
         // that didn't go through it: a room's or a cast's.)
-        shown: backend.callState === "lobby"
+        shown: callBackend.callState === "lobby"
         sourceComponent: Component {
             PreJoin {
                 id: preJoinSelf
@@ -1293,8 +1296,8 @@ Window {
                 // (The pre-join stays open.)
                 onMoreAudioSettings: { rail.current = "settings"; needSettings().pageForTest("devices"); window.raise(); window.requestActivate() }
                 // Held in the lobby: Teams shows this screen again until we're let in.
-                lobby: backend.callState === "lobby"
-                presenterConnected: backend.callLobbyPresenter
+                lobby: callBackend.callState === "lobby"
+                presenterConnected: callBackend.callLobbyPresenter
                 userName: backend.userName
                 onLobbyChanged: if (lobby) { show(); raise(); if (!timesKnown) backend.loadMeetingInfo() } else if (visible && !retryReason) close()
                 // (Made while already held in the lobby: shown as on entering it.)
@@ -1350,11 +1353,11 @@ Window {
     // named with it once we're in (Teams: "<you> named the meeting …").
     property string meetNowTopic: ""
     Connections {
-        target: backend
+        target: callBackend
         enabled: window.meetNowTopic !== ""
         function onCallStateChanged() {
-            if (backend.callState === "connected" && backend.callThreadId) { backend.setMeetingTopic(backend.callThreadId, window.meetNowTopic); window.meetNowTopic = "" }
-            else if (backend.callState === "" || backend.callState === "ended") window.meetNowTopic = ""
+            if (callBackend.callState === "connected" && callBackend.callThreadId) { backend.setMeetingTopic(callBackend.callThreadId, window.meetNowTopic); window.meetNowTopic = "" }
+            else if (callBackend.callState === "" || callBackend.callState === "ended") window.meetNowTopic = ""
         }
     }
     // "Don't use audio": no sound either way once connected.
@@ -1370,48 +1373,48 @@ Window {
     // connected.
     property bool cameraOnJoin: false
     Connections {
-        target: backend
+        target: callBackend
         function onCallStateChanged() {
-            if (backend.callState === "connected" && window.muteOnJoin) {
+            if (callBackend.callState === "connected" && window.muteOnJoin) {
                 window.muteOnJoin = false
-                if (!backend.callMuted) backend.toggleMute()
+                if (!callBackend.callMuted) backend.toggleMute()
             }
-            if (backend.callState === "connected" && window.cameraOnJoin) {
+            if (callBackend.callState === "connected" && window.cameraOnJoin) {
                 window.cameraOnJoin = false
-                if (!backend.callCameraOn) backend.toggleCamera()
+                if (!callBackend.callCameraOn) backend.toggleCamera()
             }
-            if (backend.callState === "connected" && window.roomOnJoin) {
+            if (callBackend.callState === "connected" && window.roomOnJoin) {
                 window.roomOnJoin = false
                 needCallWindow().roomDeviceJoined = true
                 needCallWindow().showRoomNotice()
                 if (Qt.application.screens.length > 1) needCallWindow().roomMode = true
             }
-            if (backend.callState === "connected" && window.tenantRoomOnJoin) {
+            if (callBackend.callState === "connected" && window.tenantRoomOnJoin) {
                 const r = window.tenantRoomOnJoin
                 window.tenantRoomOnJoin = null
                 console.warn("ROOM adding", r.mri, r.label, "code", r.code)
                 needCallWindow().addedRoomName = r.label || ""
                 backend.addRoomToMeeting(r.mri, r.label, r.code === undefined ? -1 : r.code)
             }
-            if (backend.callState === "ended" || backend.callState === "") {
+            if (callBackend.callState === "ended" || callBackend.callState === "") {
                 window.tenantRoomOnJoin = null
                 needCallWindow().roomDeviceJoined = false
                 needCallWindow().roomNoticeCounted = false
             }
-            if (backend.callState === "connected" && window.noAudioOnJoin) {
+            if (callBackend.callState === "connected" && window.noAudioOnJoin) {
                 window.noAudioOnJoin = false
                 backend.useNoAudio()
             }
-            if (backend.callState === "connected" && window.transferOnJoin) {
+            if (callBackend.callState === "connected" && window.transferOnJoin) {
                 window.transferOnJoin = false
                 backend.removeMyOtherDevices()
             }
-            if (backend.callState === "ended" || backend.callState === "") window.transferOnJoin = false
-            if (backend.callState === "connected" && window.phoneOnJoin) {
+            if (callBackend.callState === "ended" || callBackend.callState === "") window.transferOnJoin = false
+            if (callBackend.callState === "connected" && window.phoneOnJoin) {
                 window.phoneOnJoin = false
                 needCallWindow().openPhoneAudio()
             }
-            if (backend.callState === "ended" || backend.callState === "") window.phoneOnJoin = false
+            if (callBackend.callState === "ended" || callBackend.callState === "") window.phoneOnJoin = false
         }
     }
     Connections {
@@ -1426,11 +1429,11 @@ Window {
     // view, the compact call window) when you chose Small window.
     property string callPrevState: ""
     Connections {
-        target: backend
+        target: callBackend
         function onCallStateChanged() {
-            const accepted = window.callPrevState === "ringing" && (backend.callState === "connecting" || backend.callState === "connected")
-            window.callPrevState = backend.callState
-            if (!accepted || backend.callMeeting) return
+            const accepted = window.callPrevState === "ringing" && (callBackend.callState === "connecting" || callBackend.callState === "connected")
+            window.callPrevState = callBackend.callState
+            if (!accepted || callBackend.callMeeting) return
             let mode = "immersive"
             try { mode = ((JSON.parse(settingsBackend.settingsJson || "{}").props || {}).callViewMode) || "immersive" } catch (e) {}
             if (mode === "minimized") { needCallWindow().smallView = true; needCallWindow().showMinimized() }
@@ -1438,7 +1441,7 @@ Window {
     }
     LazyView {
         id: callWindowHolder
-        shown: ["calling", "connecting", "connected", "ended", "parked"].indexOf(backend.callState) >= 0
+        shown: ["calling", "connecting", "connected", "ended", "parked"].indexOf(callBackend.callState) >= 0
         deferShow: true
         sourceComponent: Component {
             CallWindow {
@@ -1454,63 +1457,63 @@ Window {
                 // The call quality survey's Had issues: Report a problem for the
                 // feedback repo; and its end closes the call window.
                 onQualityFeedback: (text, details) => window.openFeedback("problem", "Call quality", details, text)
-                onQualitySurveyDone: if (backend.callState === "ended") backend.callState = ""
+                onQualitySurveyDone: if (callBackend.callState === "ended") callBackend.callState = ""
                 // Teams' handoff screen closes the window once it's shown.
-                onHandoffDone: if (backend.callState === "ended") backend.callState = ""
-                visible: ["calling", "connecting", "connected", "ended", "parked"].indexOf(backend.callState) >= 0 || retryReason !== "" || handoff
+                onHandoffDone: if (callBackend.callState === "ended") callBackend.callState = ""
+                visible: ["calling", "connecting", "connected", "ended", "parked"].indexOf(callBackend.callState) >= 0 || retryReason !== "" || handoff
                 onRejoin: window.rejoinMeeting()
-                controlsOptions: { const o = {}; (backend.callControlsJson ? JSON.parse(backend.callControlsJson).options : []).forEach(x => o[x.name] = x); return o }
-                controlsPeople: backend.callControlsJson ? JSON.parse(backend.callControlsJson) : ({})
+                controlsOptions: { const o = {}; (callBackend.callControlsJson ? JSON.parse(callBackend.callControlsJson).options : []).forEach(x => o[x.name] = x); return o }
+                controlsPeople: callBackend.callControlsJson ? JSON.parse(callBackend.callControlsJson) : ({})
                 onLoadControls: backend.loadMeetingControls()
                 onSetMeetingOption: (name, value) => backend.setMeetingOption(name, JSON.stringify(value))
                 onApplyMeetingOptions: changes => backend.setMeetingOptions(JSON.stringify(changes))
-                peer: backend.callPeer
-                testCall: backend.callTest
+                peer: callBackend.callPeer
+                testCall: callBackend.callTest
                 copilotAllowed: { const c = backend.composeCopilotJson ? JSON.parse(backend.composeCopilotJson) : {}; return !!c.meeting }
-                testReport: backend.callTestReport ? JSON.parse(backend.callTestReport) : []
-                onTestCallClosed: { backend.callTest = false; backend.callState = "" }
+                testReport: callBackend.callTestReport ? JSON.parse(callBackend.callTestReport) : []
+                onTestCallClosed: { callBackend.callTest = false; callBackend.callState = "" }
                 selfName: backend.userName
-                state: backend.callState
-                muted: backend.callMuted
-                hasAudio: backend.callHasAudio
+                state: callBackend.callState
+                muted: callBackend.callMuted
+                hasAudio: callBackend.callHasAudio
                 onLeave: { window.breakoutLeaving = true; window.breakoutMain = null; backend.hangUp() }
                 onToggleMute: backend.toggleMute()
                 onTurnAudioOn: backend.turnAudioOn()
-                canVideo: backend.callCanVideo
-                cameraOn: backend.callCameraOn
+                canVideo: callBackend.callCanVideo
+                cameraOn: callBackend.callCameraOn
                 onToggleCamera: backend.toggleCamera()
-                canShare: backend.callCanShare
-                sharing: backend.callSharing
+                canShare: callBackend.callCanShare
+                sharing: callBackend.callSharing
                 onToggleShare: backend.toggleShare()
                 onStartShare: kind => backend.startShare(kind)
-                presentingState: backend.callPresentingJson ? JSON.parse(backend.callPresentingJson) : ({ mode: "ContentOnly", control: {} })
+                presentingState: callBackend.callPresentingJson ? JSON.parse(callBackend.callPresentingJson) : ({ mode: "ContentOnly", control: {} })
                 onSetPresenterMode: mode => backend.setPresenterMode(mode)
                 onSetPresenterBackground: json => backend.setPresenterBackground(json)
                 onSetShareOptimize: on => backend.setShareOptimize(on)
                 onScreenControl: (action, arg) => backend.screenControl(action, arg)
-                onShareIncludeSoundChanged: if (backend.callSharing) backend.setShareSound(shareIncludeSound)
-                held: backend.callHeld
-                heldByPeer: backend.callHeldByPeer
+                onShareIncludeSoundChanged: if (callBackend.callSharing) backend.setShareSound(shareIncludeSound)
+                held: callBackend.callHeld
+                heldByPeer: callBackend.callHeldByPeer
                 onToggleHold: backend.toggleHold()
-                handRaised: backend.callHandRaised
+                handRaised: callBackend.callHandRaised
                 onToggleHand: backend.toggleHand()
-                optionsUrl: backend.callOptionsUrl
-                chatUrl: backend.callChatUrl
+                optionsUrl: callBackend.callOptionsUrl
+                chatUrl: callBackend.callChatUrl
                 onOpenApp: key => { rail.openApp(key); window.raise(); window.requestActivate() }
-                canDtmf: backend.callCanDtmf
+                canDtmf: callBackend.callCanDtmf
                 e2ee: backend.callE2Ee
                 e2eeNumbers: backend.callE2EeNumbers ? backend.callE2EeNumbers.split(" ") : []
-                canPark: backend.callCanPark
-                callContinues: backend.callContinues
-                voicemail: backend.callVoicemail
-                attendantTest: backend.callAttendantTest
-                parkCode: backend.callState === "parked" ? backend.callParkCode : ""
+                canPark: callBackend.callCanPark
+                callContinues: callBackend.callContinues
+                voicemail: callBackend.callVoicemail
+                attendantTest: callBackend.callAttendantTest
+                parkCode: callBackend.callState === "parked" ? callBackend.callParkCode : ""
                 onParkCall: backend.parkCall()
                 onDtmf: key => backend.sendDtmf(key)
                 directory: chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson) : []
                 onSearchPeople: q => chatBackend.searchPeople(q)
                 onTransfer: (oid, name) => backend.transferCall(oid)
-                consultCall: backend.callConsultJson ? JSON.parse(backend.callConsultJson) : null
+                consultCall: callBackend.callConsultJson ? JSON.parse(callBackend.callConsultJson) : null
                 onConsultByCall: (oid, name) => backend.consultCall(oid, name)
                 onConsultTransfer: backend.consultTransfer()
                 onConsultMerge: backend.consultMerge()
@@ -1518,84 +1521,84 @@ Window {
                 // Consult, as Teams' chat consult: hold the caller and open a chat
                 // with the person in the call's Chat pane; Transfer finishes it.
                 onConsult: (oid, name) => {
-                    if (!backend.callHeld) backend.toggleHold()
+                    if (!callBackend.callHeld) backend.toggleHold()
                     backend.openChatWith(oid, name)
                     callWindowSelf.side = "chat"
                 }
-                onClosing: if (backend.callState !== "ended") backend.hangUp()
-                meeting: backend.callMeeting
-                roster: backend.callRosterJson ? JSON.parse(backend.callRosterJson) : []
-                videoKeys: backend.callVideoJson ? JSON.parse(backend.callVideoJson) : ({})
+                onClosing: if (callBackend.callState !== "ended") backend.hangUp()
+                meeting: callBackend.callMeeting
+                roster: callBackend.callRosterJson ? JSON.parse(callBackend.callRosterJson) : []
+                videoKeys: callBackend.callVideoJson ? JSON.parse(callBackend.callVideoJson) : ({})
                 onIncomingVideoOffChanged: backend.setIncomingVideo(!incomingVideoOff)
-                shareId: backend.callShareMri
+                shareId: callBackend.callShareMri
                 onVideoWidthsChanged: backend.setVideoWidths(JSON.stringify(videoWidths))
                 onVideoFocusChanged: backend.setVideoFocus(JSON.stringify(videoFocus))
-                chatMembers: backend.callChatMembersJson ? JSON.parse(backend.callChatMembersJson) : []
-                speakerId: backend.callSpeakerMri
-                speakingIds: JSON.parse(backend.callSpeakingJson || "[]")
-                signingIds: JSON.parse(backend.callSigningJson || "[]")
-                mutedRemotely: backend.callMutedRemotely
-                lobby: backend.callLobbyJson ? JSON.parse(backend.callLobbyJson) : []
+                chatMembers: callBackend.callChatMembersJson ? JSON.parse(callBackend.callChatMembersJson) : []
+                speakerId: callBackend.callSpeakerMri
+                speakingIds: JSON.parse(callBackend.callSpeakingJson || "[]")
+                signingIds: JSON.parse(callBackend.callSigningJson || "[]")
+                mutedRemotely: callBackend.callMutedRemotely
+                lobby: callBackend.callLobbyJson ? JSON.parse(callBackend.callLobbyJson) : []
                 onAdmitLobby: (id, name, notBot) => backend.admitFromLobby(id, name, notBot)
                 onDenyLobby: (id, name) => backend.denyFromLobby(id, name)
                 onAdmitAllLobby: backend.admitAllFromLobby()
                 onEndMeeting: backend.endMeeting()
                 onParticipantAction: (action, id, name, stateId) => backend.participantAction(action, id, name, stateId)
                 onLeaveOnAllDevices: backend.leaveOnAllDevices()
-                locked: backend.callMeetingLocked
-                networkStrength: backend.callNetworkStrength || "Good"
-                scheduled: backend.callScheduled
-                adhocMeeting: backend.callAdhocMeeting
-                meetNow: backend.callMeetNow
-                threadId: backend.callThreadId
+                locked: callBackend.callMeetingLocked
+                networkStrength: callBackend.callNetworkStrength || "Good"
+                scheduled: callBackend.callScheduled
+                adhocMeeting: callBackend.callAdhocMeeting
+                meetNow: callBackend.callMeetNow
+                threadId: callBackend.callThreadId
                 // The meeting chat pane's Open in new window (Teams' popoutContent
                 // for chats from the calling window).
                 onPopoutChat: (id, name) => window.openChatWindow(id, name, "", "")
-                groupCall: backend.callGroup
-                invites: backend.callInvitesJson ? JSON.parse(backend.callInvitesJson) : []
+                groupCall: callBackend.callGroup
+                invites: callBackend.callInvitesJson ? JSON.parse(callBackend.callInvitesJson) : []
                 onInvitePerson: (mri, name) => backend.inviteToCall(mri, name)
-                attendeeRestrictions: backend.callAttendeeRestrictions
-                aiIndicator: backend.callAiIndicator
-                aiAvailable: backend.callAiAvailable
-                copilotOnly: backend.callCopilotOnly
-                copilotRunning: backend.callCopilotRunning
-                aiFacilitator: backend.callAiFacilitator
-                aiOn: backend.callAiOn
-                recordingState: backend.callRecordingState
-                recordingTip: backend.callRecordingTip
-                meetingInfo: backend.callMeetingInfoJson ? JSON.parse(backend.callMeetingInfoJson) : null
+                attendeeRestrictions: callBackend.callAttendeeRestrictions
+                aiIndicator: callBackend.callAiIndicator
+                aiAvailable: callBackend.callAiAvailable
+                copilotOnly: callBackend.callCopilotOnly
+                copilotRunning: callBackend.callCopilotRunning
+                aiFacilitator: callBackend.callAiFacilitator
+                aiOn: callBackend.callAiOn
+                recordingState: callBackend.callRecordingState
+                recordingTip: callBackend.callRecordingTip
+                meetingInfo: callBackend.callMeetingInfoJson ? JSON.parse(callBackend.callMeetingInfoJson) : null
                 onLoadMeetingInfo: backend.loadMeetingInfo()
-                transcript: backend.callTranscriptJson ? JSON.parse(backend.callTranscriptJson) : []
+                transcript: callBackend.callTranscriptJson ? JSON.parse(callBackend.callTranscriptJson) : []
                 onLoadTranscript: backend.loadTranscript()
-                captionsOn: backend.callCaptionsOn
-                captions: backend.callCaptionsJson ? JSON.parse(backend.callCaptionsJson) : []
-                captionsLanguage: backend.callCaptionsLanguage || settingsBackend.setting("spokenLanguage") || "en-us"
-                accessibility: backend.callAccessibilityJson ? JSON.parse(backend.callAccessibilityJson) : ({})
+                captionsOn: callBackend.callCaptionsOn
+                captions: callBackend.callCaptionsJson ? JSON.parse(callBackend.callCaptionsJson) : []
+                captionsLanguage: callBackend.callCaptionsLanguage || settingsBackend.setting("spokenLanguage") || "en-us"
+                accessibility: callBackend.callAccessibilityJson ? JSON.parse(callBackend.callAccessibilityJson) : ({})
                 captionStyles: { const s = settingsBackend.setting("captionStyles"); try { return s ? JSON.parse(s) : {} } catch (e) { return {} } }
                 onSetCaptions: on => backend.setCaptions(on)
                 onSetCaptionsLanguage: code => backend.setCaptionsLanguage(code)
-                timerData: backend.callTimerJson ? JSON.parse(backend.callTimerJson) : null
-                callHealth: backend.callHealthJson ? JSON.parse(backend.callHealthJson) : ({})
+                timerData: callBackend.callTimerJson ? JSON.parse(callBackend.callTimerJson) : null
+                callHealth: callBackend.callHealthJson ? JSON.parse(callBackend.callHealthJson) : ({})
                 onRefreshCallHealth: backend.callHealthRefresh()
-                everyonePresents: backend.callEveryonePresents
+                everyonePresents: callBackend.callEveryonePresents
                 onTimerAction: (name, arg) => backend.meetingTimer(name, arg)
                 onTimerChime: backend.timerChime()
-                rttOn: backend.callRttOn
-                rttInitiator: backend.callRttInitiator
-                privacyUrl: backend.callPrivacyUrl
+                rttOn: callBackend.callRttOn
+                rttInitiator: callBackend.callRttInitiator
+                privacyUrl: callBackend.callPrivacyUrl
                 onStartRtt: backend.startRtt()
                 onUpdateAccessibility: patch => backend.updateCallAccessibility(patch)
                 onSaveCaptionStyles: styles => { settingsBackend.setSetting("captionStyles", JSON.stringify(styles)); captionStyles = styles }
                 showMutedNotice: settingsBackend.setting("showMutedNotice") !== "false"
-                speakingWhileMuted: backend.callSpeakingWhileMuted
-                notificationsMuted: backend.callNotificationsMuted
-                chatBubblesSuppressed: backend.callChatBubblesSuppressed
-                onSetChatBubblesSuppressed: on => backend.callChatBubblesSuppressed = on
-                onSetNotificationsMuted: on => backend.callNotificationsMuted = on
+                speakingWhileMuted: callBackend.callSpeakingWhileMuted
+                notificationsMuted: callBackend.callNotificationsMuted
+                chatBubblesSuppressed: callBackend.callChatBubblesSuppressed
+                onSetChatBubblesSuppressed: on => callBackend.callChatBubblesSuppressed = on
+                onSetNotificationsMuted: on => callBackend.callNotificationsMuted = on
                 onSetShowMutedNotice: on => { settingsBackend.setSetting("showMutedNotice", on ? "true" : "false"); showMutedNotice = on }
                 onCopyMeetingJoinInfo: backend.copyMeetingJoinInfo()
                 onRecorderCommand: (command, language, audioOnly) => backend.recorderCommand(command, language, audioOnly)
-                lockNotices: backend.callLockNotices
+                lockNotices: callBackend.callLockNotices
                 onMeetingAction: action => backend.meetingAction(action)
                 onSetAttendeeRestrictions: bits => backend.setAttendeeRestrictions(bits)
                 onDownloadAttendance: backend.downloadAttendanceList()
@@ -1603,13 +1606,13 @@ Window {
                 // Your own reaction plays as your avatar's emote (Teams passes your
                 // reactions to the Avatars app: meeting.meetingReactionReceived).
                 onSendReaction: name => { backend.sendReaction(name); if (videoEffects.avatarCamera && callWindowSelf.cameraOn) avatarHost.reaction(name) }
-                inviteUrl: backend.callInviteUrl
+                inviteUrl: callBackend.callInviteUrl
                 selfId: backend.userMri
                 // Chat: the 1:1 chat with the person in the call, or the meeting chat.
                 onOpenChat: {
-                    if (backend.callMeeting) { backend.selectChat(backend.callThreadId, backend.callPeer); return }
-                    const oid = backend.callPeerId.replace(/^8:orgid:/, "")
-                    if (oid) backend.openChatWith(oid, backend.callPeer)
+                    if (callBackend.callMeeting) { backend.selectChat(callBackend.callThreadId, callBackend.callPeer); return }
+                    const oid = callBackend.callPeerId.replace(/^8:orgid:/, "")
+                    if (oid) backend.openChatWith(oid, callBackend.callPeer)
                 }
                 // Its chat pane: the open chat (made once the pane first shows).
                 chatPaneMessages: conversation.messages
@@ -1621,17 +1624,17 @@ Window {
     function needCallWindow() { return callWindowHolder.get() }
     // Ring while a call is incoming.
     Connections {
-        target: backend
-        function onCallStateChanged() { callBackend.setRinger(backend.callState === "ringing") }
+        target: callBackend
+        function onCallStateChanged() { callBackend.setRinger(callBackend.callState === "ringing") }
     }
 
     // "Call ended" shows briefly, then the call window closes.
     Timer {
         // The test call's results stay until Close (Teams' Post EchoBot
         // Calling Screen).
-        running: backend.callState === "ended" && !backend.callTest && !(callWindow && callWindow.qualitySurvey)
+        running: callBackend.callState === "ended" && !callBackend.callTest && !(callWindow && callWindow.qualitySurvey)
         interval: 2000
-        onTriggered: backend.callState = ""
+        onTriggered: callBackend.callState = ""
     }
 
     // Breakout rooms, as a participant (Teams desktop, measured on winpc
@@ -1646,8 +1649,8 @@ Window {
     // goes there too.
     property var breakoutMain: null
     property bool breakoutLeaving: false
-    readonly property var breakoutRooms: backend.callBreakoutJson ? JSON.parse(backend.callBreakoutJson) : []
-    readonly property var breakoutRoomState: backend.callBreakoutRoomJson ? JSON.parse(backend.callBreakoutRoomJson) : null
+    readonly property var breakoutRooms: callBackend.callBreakoutJson ? JSON.parse(callBackend.callBreakoutJson) : []
+    readonly property var breakoutRoomState: callBackend.callBreakoutRoomJson ? JSON.parse(callBackend.callBreakoutRoomJson) : null
     // Teams' "Join room" (canJoinAssignedRoom): the assigned room, open.
     readonly property var assignedOpenRoom: assignedRoomNow && assignedRoomNow.open ? assignedRoomNow : null
     readonly property int breakoutMoveSeconds: 10
@@ -1668,7 +1671,7 @@ Window {
         window.breakoutMain = JSON.parse(backend.currentMeeting())
         console.warn("BREAKOUT moving to", room.name)
         // Teams carries your mic state into the room (and back).
-        window.muteOnJoin = backend.callMuted
+        window.muteOnJoin = callBackend.callMuted
         backend.moveMeeting(room.join_url, room.name)
     }
     // Back to the main meeting held for a room: its time carries on.
@@ -1690,7 +1693,7 @@ Window {
         window.breakoutMain = null
         const url = window.breakoutRoomState && window.breakoutRoomState.main_join_url || main.url
         console.warn("BREAKOUT back to", main.title)
-        window.muteOnJoin = backend.callMuted
+        window.muteOnJoin = callBackend.callMuted
         backend.moveMeeting(url, main.title)
     }
     // Teams' rule for a change of your room (breakoutRoomParticipant-
@@ -1712,18 +1715,18 @@ Window {
         return ""
     }
     Connections {
-        target: backend
+        target: callBackend
         // Where Teams starts from: the room assigned when the call connects
         // (its breakout details come with the join).
         function onCallStateChanged() {
-            if (backend.callState === "connected" && !window.breakoutMain && !(callWindow && callWindow.heldMeeting)) {
+            if (callBackend.callState === "connected" && !window.breakoutMain && !(callWindow && callWindow.heldMeeting)) {
                 window.breakoutPrevAssigned = window.assignedRoomNow
                 console.warn("BREAKOUT assigned when connected:", window.assignedRoomNow ? window.assignedRoomNow.name + (window.assignedRoomNow.open ? " (open)" : "") : "none")
             }
         }
     }
     onAssignedRoomNowChanged: {
-        if (window.breakoutMain || backend.callState !== "connected") return
+        if (window.breakoutMain || callBackend.callState !== "connected") return
         const change = breakoutChange(window.breakoutPrevAssigned, assignedRoomNow)
         window.breakoutPrevAssigned = assignedRoomNow
         if (change === "main") { breakoutMove.stop(); needCallWindow().breakoutInvite = null; return }
@@ -1743,7 +1746,7 @@ Window {
     onBreakoutRoomStateChanged: {
         // Only the room we're in: a room still being joined (one that
         // refuses us says it's closed) moves nobody back.
-        if (backend.callState !== "connected") return
+        if (callBackend.callState !== "connected") return
         if (!(window.breakoutMain || (callWindow && callWindow.heldMeeting)) || !breakoutRoomState || !breakoutRoomState.closed || breakoutReturn.running) return
         needCallWindow().showBreakoutAlert(qsTr("We'll move you back to the main meeting in %1 seconds.").arg(breakoutMoveSeconds))
         breakoutReturn.interval = breakoutMoveSeconds * 1000 + breakoutRoomState.move_jitter_ms
@@ -1763,26 +1766,13 @@ Window {
         // Teams holds the organizer's main meeting while they're in a room.
         function onJoinRoomAsOrganizer(room) {
             needCallWindow().heldElapsedBase = needCallWindow().seconds
-            window.muteOnJoin = backend.callMuted
+            window.muteOnJoin = callBackend.callMuted
             backend.joinRoomHoldingMain(room.join_url, room.name)
         }
         function onLeaveRoom(resume) { breakoutReturn.stop(); if (resume) window.resumeHeldMeeting(); else backend.leaveRoom(false) }
     }
     Connections {
         target: backend
-        function onCallStateChanged() {
-            // The room ended under the held main meeting: back to it.
-            if (backend.callState === "ended" && callWindow && callWindow.heldMeeting) { window.resumeHeldMeeting(); return }
-            if (!window.breakoutMain) return
-            if (backend.callState === "ended" && !window.breakoutLeaving) {
-                // The room ended (closed rooms end for everyone): back
-                // after the room's jitter.
-                breakoutReturn.interval = Math.max(1, window.breakoutRoomState ? window.breakoutRoomState.move_jitter_ms : 0)
-                breakoutReturn.restart()
-            } else if (backend.callState === "") {
-                window.breakoutLeaving = false
-            }
-        }
         function onBreakoutActionDone(action, error) { needCallWindow().breakoutDone(action, error) }
         // A room (or the main meeting) couldn't be joined: we're still in
         // the meeting we came from (an organizer's held main meeting comes
@@ -1820,6 +1810,22 @@ Window {
             if (callWindow && callWindow.heldMeeting) { window.resumeHeldMeeting(); return }
             window.breakoutMain = window.breakoutUndo ? window.breakoutUndo.main : null
             window.breakoutUndo = null
+        }
+    }
+    Connections {
+        target: callBackend
+        function onCallStateChanged() {
+            // The room ended under the held main meeting: back to it.
+            if (callBackend.callState === "ended" && callWindow && callWindow.heldMeeting) { window.resumeHeldMeeting(); return }
+            if (!window.breakoutMain) return
+            if (callBackend.callState === "ended" && !window.breakoutLeaving) {
+                // The room ended (closed rooms end for everyone): back
+                // after the room's jitter.
+                breakoutReturn.interval = Math.max(1, window.breakoutRoomState ? window.breakoutRoomState.move_jitter_ms : 0)
+                breakoutReturn.restart()
+            } else if (callBackend.callState === "") {
+                window.breakoutLeaving = false
+            }
         }
     }
 
@@ -2082,12 +2088,12 @@ Window {
         else calendarBackend.calendarAction("castMeetNow", JSON.stringify({ subject: spec.room.name }))
     }
     Connections {
-        target: backend
+        target: callBackend
         function onCallStateChanged() {
             const c = window.castPending
             if (!c) return
-            if (backend.callState === "ended" || backend.callState === "") { window.castPending = null; return }
-            if (backend.callState !== "connected") return
+            if (callBackend.callState === "ended" || callBackend.callState === "") { window.castPending = null; return }
+            if (callBackend.callState !== "connected") return
             window.castPending = null
             castShareTimer.cast = c
             castShareTimer.restart()
@@ -2113,7 +2119,7 @@ Window {
         onTriggered: {
             const c = cast
             cast = null
-            if (!c || backend.callState !== "connected") return
+            if (!c || callBackend.callState !== "connected") return
             const k = c.content ? c.content.kind : ""
             console.warn("CAST connected: sharing", k, "and adding", c.room.name)
             if (k === "ppt") {
@@ -2269,7 +2275,7 @@ Window {
     Timer { interval: 30000; running: calendarBackend.liveMeetingsJson.length > 2; repeat: true; onTriggered: window.liveNow = new Date() }
     readonly property var liveMeetings: (calendarBackend.liveMeetingsJson ? JSON.parse(calendarBackend.liveMeetingsJson) : []).filter(m =>
         window.liveMeetingsDismissed.indexOf(m.callId) < 0
-        && !(backend.callState !== "" && backend.callThreadId === m.threadId)
+        && !(callBackend.callState !== "" && callBackend.callThreadId === m.threadId)
         && (!m.end || window.liveNow < new Date(new Date(m.end).getTime() + 5 * 60000)))
     Connections {
         target: backend
@@ -3793,12 +3799,12 @@ Window {
     property bool shareWhenConnected: false
     function callAndShare() { shareWhenConnected = true; backend.startCall() }
     Connections {
-        target: backend
+        target: callBackend
         function onCallStateChanged() {
-            if (backend.callState === "connected" && window.shareWhenConnected) {
+            if (callBackend.callState === "connected" && window.shareWhenConnected) {
                 window.shareWhenConnected = false
-                if (backend.callCanShare && !backend.callSharing) backend.toggleShare()
-            } else if (backend.callState === "ended" || backend.callState === "") window.shareWhenConnected = false
+                if (callBackend.callCanShare && !callBackend.callSharing) backend.toggleShare()
+            } else if (callBackend.callState === "ended" || callBackend.callState === "") window.shareWhenConnected = false
         }
     }
     // (`attendance`: on the meeting chat's Attendance report, a recap
@@ -5147,10 +5153,10 @@ Window {
         roomName: backend.roomName
         qr: backend.roomQr
         events: { try { return JSON.parse(calendarBackend.calendarJson || "[]") } catch (e) { return [] } }
-        ringing: backend.callState === "ringing"
-        caller: backend.callPeer
-        meeting: backend.callMeeting
-        onAccept: backend.acceptCall(backend.callVideoOffered)
+        ringing: callBackend.callState === "ringing"
+        caller: callBackend.callPeer
+        meeting: callBackend.callMeeting
+        onAccept: backend.acceptCall(callBackend.callVideoOffered)
         onDecline: backend.declineCall()
         // Teams Rooms joins a meeting from its calendar at once (no pre-join).
         onJoin: (url, title) => backend.joinMeeting(url, title)

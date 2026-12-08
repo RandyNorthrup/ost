@@ -103,7 +103,7 @@ Window {
     // The rooms heard (Room audio's Nearby polls the same way).
     Timer { interval: 1000; repeat: true; running: win.visible && win.step === "rooms"; onTriggered: win.refresh() }
     Connections {
-        target: backend
+        target: callBackend
         function onCallContentJsonChanged() { win.loadRecent() }
     }
     Connections {
@@ -114,7 +114,7 @@ Window {
         }
     }
     function loadRecent() {
-        try { const c = JSON.parse(backend.callContentJson || "{}"); pptFiles = ((c || {}).recent || {}).ppt || [] } catch (e) {}
+        try { const c = JSON.parse(callBackend.callContentJson || "{}"); pptFiles = ((c || {}).recent || {}).ppt || [] } catch (e) {}
     }
     // The harness: the wizard's state, and its steps by hand.
     function stateForTest() {
