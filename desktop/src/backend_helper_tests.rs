@@ -153,7 +153,7 @@ fn a_dialed_number_rings_its_work_user_but_not_you_or_the_peer() {
     );
     assert_eq!(dialed_number_invitee(n, Some(me.into()), me, peer), None);
     assert_eq!(
-        dialed_number_invitee(n, Some(peer.to_uppercase()), me, peer),
+        dialed_number_invitee(n, Some(peer.replace("bbbb", "BBBB")), me, peer),
         None
     );
     // No peer known (a group call): only you are left out.
