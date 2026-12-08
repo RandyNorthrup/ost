@@ -553,6 +553,8 @@ Popup {
     function openAt(item, x, y) { openBy(item, x, y, 0, 0) }
     function openBy(item, x, y, w, h) {
         built = true
+        // (Rows just made are laid out now, so placing counts them.)
+        contentItem.forceLayout()
         const ov = overlayOf(item)
         if (!ov) { anchorBox = null; open(); return }
         const p = item.mapToItem(ov, x, y)

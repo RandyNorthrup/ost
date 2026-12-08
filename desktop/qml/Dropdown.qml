@@ -42,6 +42,9 @@ Rectangle {
         property bool built: false
         onAboutToShow: {
             built = true
+            // (The new rows laid out now, so the list's height, and where
+            // it opens, count them.)
+            col.forceLayout()
             const p = dd.mapToItem(Overlay.overlay, 0, 0)
             x = p.x - 0.67
             const below = p.y + dd.height + 2.67
