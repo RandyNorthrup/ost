@@ -3930,11 +3930,25 @@ fn sanitize_core(
                     continue;
                 }
                 // It closes the innermost open element of its name and
-                // those inside it; one with none open is dropped.
+                // those inside it (each closed here, innermost first); one
+                // with none open is dropped.
                 let Some(at) = open.iter().rposition(|n| *n == name) else {
                     continue;
                 };
-                tables -= open.drain(at..).filter(|n| n == "table").count();
+                for inner in open.drain(at..).skip(1).rev() {
+                    if inner == "table" {
+                        tables -= 1;
+                    }
+                    if inner != "a" {
+                        out.push_str(&format!("</{inner}>"));
+                    } else if in_link > 0 {
+                        in_link -= 1;
+                        out.push_str("</a>");
+                    }
+                }
+                if name == "table" {
+                    tables -= 1;
+                }
             } else {
                 // A list item, paragraph, row or cell closes the one before
                 // it left open, as HTML does (`<li>a<li>b`).
@@ -3943,8 +3957,8 @@ fn sanitize_core(
                     "td" | "th" => top == "td" || top == "th",
                     _ => false,
                 };
-                if open.last().is_some_and(|t| sibling(t)) {
-                    open.pop();
+                if let Some(top) = open.pop_if(|t| sibling(t)) {
+                    out.push_str(&format!("</{top}>"));
                 }
                 if open.len() + open_spans >= crate::html_safe::MAX_DEPTH
                     || (name == "table" && tables >= crate::html_safe::MAX_TABLE_DEPTH)
@@ -4002,6 +4016,10 @@ fn sanitize_core(
     while in_link > 0 {
         out.push_str("</a>");
         in_link -= 1;
+    }
+    // Elements still open close here, innermost first (links above).
+    for name in open.iter().rev().filter(|n| *n != "a") {
+        out.push_str(&format!("</{name}>"));
     }
     (out, pics)
 }
@@ -7710,13 +7728,30 @@ mod quote_tests {
         // A closing tag with nothing of its name open makes no room
         // (release candidate 3 M-5: `<ul><li></b>` repeated nested past
         // the limit).
+        // How deep the output nests, closing tags matched by name.
+        let nesting = |html: &str| {
+            let (mut stack, mut most) = (Vec::<String>::new(), 0);
+            for t in html.split('<').skip(1) {
+                let t = t.split('>').next().unwrap_or_default();
+                let name: String = t
+                    .trim_start_matches('/')
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric())
+                    .collect();
+                if t.starts_with('/') {
+                    if let Some(at) = stack.iter().rposition(|n| *n == name) {
+                        stack.truncate(at);
+                    }
+                } else if !t.ends_with('/') && name != "br" && name != "hr" && name != "img" {
+                    stack.push(name);
+                    most = most.max(stack.len());
+                }
+            }
+            most
+        };
         let stray = format!("{}x", "<ul><li></b></i>".repeat(500));
         let out = sanitize_html_marking(&stray, &[]);
-        assert_eq!(
-            out.matches("<ul>").count() + out.matches("<li>").count(),
-            MAX_DEPTH,
-            "{out}"
-        );
+        assert!(nesting(&out) <= MAX_DEPTH, "{}", nesting(&out));
         assert!(!out.contains("</b>") && !out.contains("</i>"), "{out}");
         // A list's items left open are siblings, not nesting.
         let items = format!("<ul>{}</ul>", "<li>x".repeat(100));

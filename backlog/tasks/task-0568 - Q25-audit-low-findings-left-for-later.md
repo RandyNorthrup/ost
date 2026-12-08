@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude-q25'
 created_date: '2026-12-05T22:47:00Z'
-updated_date: '2026-12-07T08:47:00Z'
+updated_date: '2026-12-08T00:11:00Z'
 labels:
   - security
 dependencies: []
@@ -68,6 +68,16 @@ Low-severity findings from the Q25 pre-0.5.0 security re-audit that weren't fixe
 - [ ] #46 A bot's Settings is offered only for bots installed in the team or chat, as Teams (diff pass #5)
 <!-- AC:END -->
 
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Read the notes, the audit and what #267/#269/#274/#276/#281 already fixed; verify those on main.
+2. Engine and QML hardening (this PR): #14 nonce, #24 card nesting, #34 paste and Copy join info, #35/#38 tag stack and img-only markers, #36 user info, #39 GIF restore, #40 data: bytes, #41 GIF cache, #42 QML HTML edits; a regression test each.
+3. Dial row and bot Settings (#43-#46): Teams checked on testpc1/bundles first, separate PR.
+4. #2 and #16: record where they stand.
+5. Remote tests (testpc2/linuxlt), live paste check on linuxlt, CI/Codex clean, merge_pr DRY.
+<!-- SECTION:PLAN:END -->
+
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
@@ -76,4 +86,19 @@ Low-severity findings from the Q25 pre-0.5.0 security re-audit that weren't fixe
 - AC #37 (release candidate 3 M-3): done by #281 (TASK-0584), which refuses any member that isn't a plain file or folder.
 
 - AC #8: done by #269 (TASK-0572); the release makes, lists and attests ost-<version>-source.tar.gz, which the AUR ost PKGBUILD builds from (SECURITY.md updated with the report, Codex on #280).
+
+- #2 done by #274 (TASK-0579): the release environment (deployment policy: tag v*) holds OST_RELEASE_MLDSA87_KEY; no repository secrets remain (checked with the API 2026-12-07); there is no AUR key; release.yml's release and aur jobs use the environment on tag runs.
+- #4, #7, #9, #10, #11, #12, #22, #25 done by #269 (TASK-0572, merged 2026-12-06; its notes list each); spot-checked on main: VideoFilterHost has no window.ostSocket, signer image pinned by digest, snapshot.ubuntu.com fallback, aur job --signer-workflow, WebApp print gate, fluid-loader provenance test.
+- #16: the task-module part is done by #269; the tab and stage-view remainder (a first address outside the app's valid domains still answered as the app) is TASK-0574, which another agent is working on now. Left unchecked here until TASK-0574 lands.
+
+- Hardening batch (this PR, task-0568-q25-lows):
+  - #14 ODSP console nonce: Backend.randomToken() (v4 UUID bits from the OS source) instead of Math.random; desktop/tests/qml_nonces.test.mjs fails on any nonce/secret made with Math.random (PerfTest.qml's test-message marker excepted). The Trouter TLS part was #267.
+  - #24 Adaptive Card nesting: messages::bounded_card empties JSON nested past 48 levels (about 24 containers), applied to message (swift), bot invoke and link unfurl cards; test card_nesting_is_bounded. Zip/MSZIP and message HTML caps were #267.
+  - #34 Copy join info: meeting_info::copy_join_info sanitizes (html_safe::sanitize) the block it copies, fallback join address included. Pasted HTML: src/netguard.cpp's application filter catches a paste (QKeySequence::Paste, Shift+Insert), a middle-click paste and a drop with HTML into an editable rich TextEdit (compose, meeting details, status note, share note, clip prompt) and inserts it through the engine's sanitizer (ost_sanitize_pasted_html in main.rs); OST's own copies and drags (ownsClipboard/ownsSelection, a drop with a source) still paste as Qt does, mentions and emoji kept. The compose box's ostBeforePaste() keeps its picture paste and paste auto-link. Tests: paste_tests (FFI), copies_the_invitation_block.
+  - #35/#38: the message cleaner keeps a stack of open kept elements: a closing tag closes the innermost open element of its name (and those inside it); one with none open is dropped and lowers nothing; li/p/tr/td/th close an open sibling. custom_emoji_docs and emoticon_ids read markers only from an <img>'s own src (api::tag_attr) with id characters checked. Tests: message_html_nesting_is_bounded (stray </b></i>, open list items, closing an outer list), the emoji test (marker text in words, href and data-src ignored).
+  - #36: origin_valid_for_app refuses an origin with user info; resource_matches_origin refuses user info (or a backslash) in the resource or the origin; tests with allowed hosts on both sides of the @.
+  - #39: without_giphy -> gif_stand_ins: masking and restoring both through swap_img_src (an <img>'s own src, value escaped), a restored GIF only from messages::gif_picture_url (Giphy media hosts as Qt reads it, qt_picture_url); with_img_src removed. Test draft_gif_stand_ins_touch_only_image_sources (data-src, link, words untouched; backslash/@/port/other host refused; a quote can't leave the attribute).
+  - #40: html_safe data_image and emoticons::raster_data_url also require the decoded bytes to start with a PNG/JPEG/GIF/WebP/BMP signature (emoticons::base64_raster decodes the first 24 characters); an SVG or cut-off header declared as PNG is refused. Fixtures with fake headers updated.
+  - #41: make_room skips dot temp files (write_private's .name.pid.uuid.tmp) younger than 10 minutes, removes stale ones; emoticons::forget_fun_media removes this profile's GIF folder with the profile's state files (sign-out, teams-cli logout leftovers at start, added profile removal). Tests in emoticons.
+  - #42: desktop/qml/html_text.mjs (rewriteTags, replaceInText, indexInText, afterNames): Theme.messageHtml rewrites only whole tags (with a fast path when none applies), markTerms marks text runs only (never inside an entity), PersonalEventPage cuts at the separator in text, visitor badges go after names found in the unescaped text. desktop/tests/html_text.test.mjs.
 <!-- SECTION:NOTES:END -->

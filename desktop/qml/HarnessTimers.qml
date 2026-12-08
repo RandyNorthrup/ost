@@ -4898,6 +4898,25 @@ QtObject {
         }
     },
 
+    // --paste-html-test: Ctrl+V into the first chat's compose box with HTML
+    // another app put on the clipboard (TASK-0568: src/netguard.cpp
+    // sanitizes it); PASTEHTML logs what the box holds, then it is cleared
+    // (nothing is sent).
+    Timer {
+        running: Qt.application.arguments.indexOf("--paste-html-test") >= 0 && backend.signedIn && chatList.chats.length > 0
+        interval: 2000; repeat: true
+        property int step: 0
+        onTriggered: {
+            const c = conversation.composeForTest()
+            switch (step++) {
+            case 0: { const ch = chatList.chats[0]; rail.current = "chat"; backend.selectChat(ch.id, ch.name); break }
+            case 2: conversation.focusCompose(); linkTyper.typeText("\u0016"); break
+            case 3: console.warn("PASTEHTML", JSON.stringify(c.formattedText())); break
+            case 4: c.clear(); Qt.quit(); break
+            }
+        }
+    },
+
     // --paste-picture-test: in OST group test, the clipboard's picture is
     // pasted into the compose box as Ctrl+V does (PASTEPIC lines,
     // paste-picture.png); --paste-picture-send then sends it with "OST TEST
