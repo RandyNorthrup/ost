@@ -201,7 +201,7 @@ Rectangle {
     component TeamCard: GalleryCard {
         id: tc
         property var team: ({})
-        readonly property string state: page.joinState[team.group_id] || team.status || "NotJoined"
+        readonly property string joinStatus: page.joinState[team.group_id] || team.status || "NotJoined"
         HoverHandler { id: tcHover }
         Avatar {
             x: 87; y: 24.7; size: 64; square: true; squareRadius: 4
@@ -223,19 +223,19 @@ Rectangle {
             }
         }
         Text {
-            visible: !tcHover.hovered || tc.state === "Joined" || tc.state === "Pending"
+            visible: !tcHover.hovered || tc.joinStatus === "Joined" || tc.joinStatus === "Pending"
             x: 11; width: parent.width - 22; y: 184.7; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
             textFormat: Text.PlainText
-            text: tc.state === "Pending" ? qsTr("Request sent") : tc.state === "Joined" ? qsTr("Joined team") : (tc.team.description || "")
-            font.family: theme.font; font.pixelSize: tc.state === "Pending" || tc.state === "Joined" ? 14 : 12
-            font.weight: tc.state === "Pending" || tc.state === "Joined" ? Font.DemiBold : Font.Normal
+            text: tc.joinStatus === "Pending" ? qsTr("Request sent") : tc.joinStatus === "Joined" ? qsTr("Joined team") : (tc.team.description || "")
+            font.family: theme.font; font.pixelSize: tc.joinStatus === "Pending" || tc.joinStatus === "Joined" ? 14 : 12
+            font.weight: tc.joinStatus === "Pending" || tc.joinStatus === "Joined" ? Font.DemiBold : Font.Normal
             color: theme.text
         }
         PrimaryButton {
-            visible: tcHover.hovered && tc.state !== "Joined" && tc.state !== "Pending"
+            visible: tcHover.hovered && tc.joinStatus !== "Joined" && tc.joinStatus !== "Pending"
             x: 11.7; y: 216; width: 214.7
-            text: tc.state === "Joining" ? qsTr("Joining...") : qsTr("Join team")
-            enabled: tc.state !== "Joining"
+            text: tc.joinStatus === "Joining" ? qsTr("Joining...") : qsTr("Join team")
+            enabled: tc.joinStatus !== "Joining"
             onClicked: page.join(tc.team)
         }
         Accessible.role: Accessible.Grouping

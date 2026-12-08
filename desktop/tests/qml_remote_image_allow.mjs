@@ -56,7 +56,7 @@ export const REMOTE_IMAGE_ALLOW = [
   { file: "SearchView.qml", id: "b0ca4b5391", why: THUMB }, // gcard.thumb
   { file: "ShareFileDialog.qml", id: "562c3ca134", why: THUMB }, // root.thumb
   { file: "TeamPictureDialog.qml", id: "a7db971546", why: PICKED }, // dlg.pending
-  { file: "VideoClipCard.qml", id: "8fa2acc39c", why: "thumb_local: " + CACHE + ", or the recorder's grabbed frame" }, // root.clip.thumb_local
+  { file: "VideoClipCard.qml", id: "9e6cab780d", why: "thumb_local: " + CACHE + ", or the recorder's grabbed frame" }, // root.videoClip.thumb_local
   { file: "VideoClipRecorder.qml", id: "358a98277f", why: "the parent Image's source, which goes through backend.picture" }, // parent.source
   { file: "VideoClipRecorder.qml", id: "920517d9ed", why: "frames the recorder grabbed and saved locally" }, // shots[...]
   { file: "WebApp.qml", id: "e4d2daa3e7", why: "the web view's icon (image://favicon/…)" }, // web.icon

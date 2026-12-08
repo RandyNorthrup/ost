@@ -466,7 +466,7 @@ Item {
     // The Enter setting: "send" (Teams' Default) or "newline".
     property string enterKey: backend.setting("enterKey") || "send"
     readonly property alias editor: input
-    readonly property bool empty: input.length === 0 && files.length === 0 && cloudFiles.length === 0 && !quote && !clip && !loop
+    readonly property bool empty: input.length === 0 && files.length === 0 && cloudFiles.length === 0 && !quote && !videoClip && !loop
     // Once the text wraps the box stays multiline until it is empty again
     // (Teams 461103 / 458473).
     property bool grown: false
@@ -482,7 +482,7 @@ Item {
     property string previewUrl: ""
     /// Link previews are allowed here (the conversation decides).
     property bool previewsAllowed: true
-    readonly property bool previewShown: (!!urlPreview && urlPreview.enabled || appCardCollapsedShown) && previewsAllowed && !editing && cloudFiles.length === 0 && !clip
+    readonly property bool previewShown: (!!urlPreview && urlPreview.enabled || appCardCollapsedShown) && previewsAllowed && !editing && cloudFiles.length === 0 && !videoClip
     // An app's link card (TASK-0168): a link to a site with a Teams app gets
     // that app's card (api::link_unfurl), which Collapse preview turns into
     // the plain preview (sent so) and X removes.
@@ -505,7 +505,7 @@ Item {
     /// The conversation the link's app is asked from.
     property string chatId: ""
     // (An app's compose action can put its card here too: `fromApp`.)
-    readonly property bool appCardShown: !!appCard && !appCard.removed && !appCard.collapsed && (previewsAllowed || appCard.fromApp === true) && !editing && cloudFiles.length === 0 && !clip
+    readonly property bool appCardShown: !!appCard && !appCard.removed && !appCard.collapsed && (previewsAllowed || appCard.fromApp === true) && !editing && cloudFiles.length === 0 && !videoClip
     readonly property bool appCardCollapsedShown: !!appCard && !appCard.removed && appCard.collapsed === true && !!appCard.preview
     readonly property var shownPreview: appCardCollapsedShown ? Object.assign({}, appCard.preview, { enabled: true }) : urlPreview
     function firstLink() {
@@ -628,7 +628,7 @@ Item {
     property bool compact: false
     signal appCardSettingsRequested()
     signal appCardPermissionsRequested(string appId)
-    readonly property bool multiline: !!loop || hasPastedPicture || appCardShown || (!!sendTo && !sendToInline) || scheduleAt > 0 || post || editing || compact || formatting || files.length > 0 || cloudFiles.length > 0 || !!quote || !!clip || grown || previewShown
+    readonly property bool multiline: !!loop || hasPastedPicture || appCardShown || (!!sendTo && !sendToInline) || scheduleAt > 0 || post || editing || compact || formatting || files.length > 0 || cloudFiles.length > 0 || !!quote || !!videoClip || grown || previewShown
     // Teams' channel post composer.
     property bool post: false
     property bool announcement: false
@@ -720,7 +720,7 @@ Item {
     property bool canRecordClip: false
     /// A recorded clip in the box (Teams puts it before the text):
     /// {path, thumb, width, height, duration, id, url, uploading, error}.
-    property var clip: null
+    property var videoClip: null
     /// The new chat form's box: there is no chat yet, so a clip is stored
     /// once the chat is made (as the message goes), and "+" is Teams' short
     /// list (Set delivery options, Schedule meeting, Record video clip; no
@@ -1669,19 +1669,19 @@ Item {
                 // (Editing: the message's own clip, as Teams' edit box shows
                 // it over the text, measured 2026-11-24; Remove video clip
                 // takes it out of the message.)
-                visible: !!root.clip || !!root.editClip
-                active: !!root.clip || !!root.editClip
+                visible: !!root.videoClip || !!root.editClip
+                active: !!root.videoClip || !!root.editClip
                 x: 14; y: quoteCard.visible ? 14 + quoteCard.height + 4 + 22 : 32
                 sourceComponent: VideoClipCard {
-                    clip: root.clip ? ({ id: "", url: "", duration: root.clip.duration / 1000, width: root.clip.width || 1280, height: root.clip.height || 720, thumb_local: root.clip.thumb || "" })
+                    videoClip: root.videoClip ? ({ id: "", url: "", duration: root.videoClip.duration / 1000, width: root.videoClip.width || 1280, height: root.videoClip.height || 720, thumb_local: root.videoClip.thumb || "" })
                         : root.editClip
-                    localPath: root.clip ? root.clip.path : ""
-                    processing: !!root.clip && !!root.clip.uploading
+                    localPath: root.videoClip ? root.videoClip.path : ""
+                    processing: !!root.videoClip && !!root.videoClip.uploading
                     removable: true
-                    uploadFailed: !!root.clip && !!root.clip.error
+                    uploadFailed: !!root.videoClip && !!root.videoClip.error
                     background: theme.surface
                     onRemoveRequested: {
-                        if (root.clip) { root.clipRemoved(); return }
+                        if (root.videoClip) { root.clipRemoved(); return }
                         if (root.editClip) { root.removedClips = root.removedClips.concat([root.editClip.id]); root.editClip = null }
                     }
                     onRetryUpload: root.clipRetry()
@@ -1930,7 +1930,7 @@ Item {
                 selectedTextColor: theme.text
                 Text {
                     // (A clip in the box is content: Teams hides it then.)
-                    visible: input.length === 0 && !input.preeditText && !root.clip
+                    visible: input.length === 0 && !input.preeditText && !root.videoClip
                     textFormat: Text.PlainText
                     text: root.placeholder
                     font: input.font; color: theme.textSecondary
@@ -2496,7 +2496,7 @@ Item {
         }
         const l = root.loopForSend()
         if (l) x.loop = JSON.parse(l)
-        if (root.clip && root.clip.id && root.filesAllowed) x.clip = { id: root.clip.id, url: root.clip.url, duration: root.clip.duration, width: root.clip.width, height: root.clip.height }
+        if (root.videoClip && root.videoClip.id && root.filesAllowed) x.clip = { id: root.videoClip.id, url: root.videoClip.url, duration: root.videoClip.duration, width: root.videoClip.width, height: root.videoClip.height }
         if (root.removedLoops.length) x.removedLoops = root.removedLoops
         if (root.removedClips.length) x.removedClips = root.removedClips
         // A post (Teams' post composer): its subject, who may reply (sent
@@ -2513,7 +2513,7 @@ Item {
         return JSON.stringify(x)
     }
     /// A recorded clip still being stored holds Done back.
-    readonly property bool editWaiting: !!root.clip && !root.clip.id
+    readonly property bool editWaiting: !!root.videoClip && !root.videoClip.id
     /// After Done: a Loop component made in the edit takes its title as
     /// its name (as a sent one does).
     function editSent() {
@@ -2552,20 +2552,20 @@ Item {
     /// shows "Processing..." until then). The box is cleared after (its
     /// quote is the caller's to drop: it may be bound).
     function sendAsReply(channel, rootId, files, alsoChannel) {
-        if (root.clip && !root.clip.id) return false
+        if (root.videoClip && !root.videoClip.id) return false
         const text = root.plainText().trim()
         const media = root.mediaInUse()
         const html = text || media.length ? root.formattedText() : ""
         const quote = root.quote ? JSON.stringify(root.quote) : ""
         const loopJson = root.loopForSend()
-        const plain = !files.length && !root.clip
+        const plain = !files.length && !root.videoClip
         backend.setNextUrlPreview(plain ? root.previewForSend() : "")
         backend.setNextAppCard(plain ? root.appCardForSend() : "")
         backend.setNextImportance(root.importance)
         // (Not with files, as the channel's own box.)
         backend.setNextSchedule(root.scheduleAt > 0 && !files.length ? String(Math.round(root.scheduleAt)) : "")
-        if (root.clip) {
-            const c = root.clip
+        if (root.videoClip) {
+            const c = root.videoClip
             backend.setNextLoop(loopJson)
             backend.sendThreadClip(channel, rootId, JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height }), html, JSON.stringify(media), quote, !!alsoChannel)
             // (Its files go after it, on their own.)
@@ -2588,7 +2588,7 @@ Item {
         backend.setNextImportance("")
         // The component is the message's now: Teams names its file.
         if (root.loop) root.loopSent()
-        root.clip = null
+        root.videoClip = null
         root.clear()
         root.importance = ""
         root.scheduleAt = 0
@@ -2647,7 +2647,7 @@ Item {
         if (root.loop && !root.loop.itemId && !root.loop.error) return qsTr("Syncing... Please wait.")
         // 3 EmptyContentEvaluator: nothing but spaces (files, a Loop
         // component and cards count).
-        if (!text.trim() && root.mediaInUse().length === 0 && root.files.length === 0 && root.cloudFiles.length === 0 && !root.clip && !root.appCard && !root.loop)
+        if (!text.trim() && root.mediaInUse().length === 0 && root.files.length === 0 && root.cloudFiles.length === 0 && !root.videoClip && !root.appCard && !root.loop)
             return qsTr("Please type a message to continue.")
         // 4 InlineImageContentEvaluator: pasted pictures.
         if (root.pastedPictures === "loading") return qsTr("The images are being loaded... Please wait.")
@@ -2672,8 +2672,8 @@ Item {
         // 14 FluidPermissionsEvaluator: the Loop component's link.
         if (root.loop && root.loop.linking) return qsTr("Checking permissions... Please wait.")
         // 15 VideoMessageEvaluator: a clip still uploading; kept 7 days.
-        if (root.clip && (root.clip.uploading || (!root.clip.id && !root.newConversation))) return qsTr("Uploading... Please wait.")
-        if (root.clip && root.clip.created && Date.now() - root.clip.created > 604800000) return qsTr("The video clip might not exist or is no longer available.")
+        if (root.videoClip && (root.videoClip.uploading || (!root.videoClip.id && !root.newConversation))) return qsTr("Uploading... Please wait.")
+        if (root.videoClip && root.videoClip.created && Date.now() - root.videoClip.created > 604800000) return qsTr("The video clip might not exist or is no longer available.")
         // ShareToL1WithBotMentionEvaluator: a reply also sent to the channel
         // can't @mention a bot.
         if (root.sendTo === "channel" && /href="mention:28:/.test(html)) return qsTr("Remove the bot mention or switch to thread only to proceed.")

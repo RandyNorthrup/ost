@@ -240,15 +240,15 @@ Rectangle {
     // Teams' sounds, previewed here (assets/sounds, Teams' own files).
     MediaPlayer {
         id: preview
-        property string playing: ""
+        property string playingFile: ""
         audioOutput: AudioOutput {}
-        onPlaybackStateChanged: if (playbackState === MediaPlayer.StoppedState) playing = ""
+        onPlaybackStateChanged: if (playbackState === MediaPlayer.StoppedState) playingFile = ""
     }
     function previewSound(file) {
         preview.stop()
-        if (preview.playing === file) { preview.playing = ""; return }
+        if (preview.playingFile === file) { preview.playingFile = ""; return }
         preview.source = "../assets/sounds/" + file + ".mp3"
-        preview.playing = file
+        preview.playingFile = file
         preview.play()
     }
     /// Teams' sound names (settings-app `T`, files in assets/sounds).
@@ -273,7 +273,7 @@ Rectangle {
         property string label: qsTr("Preview sound")
         width: 32; height: 31.3; radius: 4
         color: pbHover.hovered ? theme.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: preview.playing === pb.file ? "stop-20-filled" : "play-20"; size: 20; color: theme.onFill(pb, theme.text) }
+        FluentIcon { anchors.centerIn: parent; name: preview.playingFile === pb.file ? "stop-20-filled" : "play-20"; size: 20; color: theme.onFill(pb, theme.text) }
         HoverHandler { id: pbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.previewSound(pb.file) }
         Accessible.role: Accessible.Button

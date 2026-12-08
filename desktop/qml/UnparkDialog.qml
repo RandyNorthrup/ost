@@ -50,7 +50,6 @@ Popup {
                 id: btn
                 property string label: ""
                 property bool primary: false
-                property bool enabled: true
                 signal go()
                 width: Math.max(96, lbl.implicitWidth + 24); height: 31.33; radius: theme.radius
                 opacity: enabled ? 1 : 0.5

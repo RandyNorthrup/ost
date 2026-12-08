@@ -33,9 +33,9 @@ import QtMultimedia
 // Options.
 Item {
     id: root
-    objectName: "videoClip-" + (clip.id || "")
+    objectName: "videoClip-" + (videoClip.id || "")
     /// The clip as the backend lists it (api::messages::VideoClip).
-    property var clip: ({})
+    property var videoClip: ({})
     property real maxWidth: 400
     /// The colour around the card, for its rounded corners.
     property color background: theme.surface
@@ -60,7 +60,7 @@ Item {
 
     readonly property real cardW: Math.min(400, maxWidth)
     width: cardW
-    height: clip.width > 0 && clip.height > 0 ? cardW * clip.height / clip.width : cardW * 9 / 16
+    height: videoClip.width > 0 && videoClip.height > 0 ? cardW * videoClip.height / videoClip.width : cardW * 9 / 16
 
     /// "preview", "loading", "playback" or "ended".
     property string state_: "preview"
@@ -84,8 +84,8 @@ Item {
         if (state_ === "ended") { player.position = 0; player.play(); state_ = "playback"; return }
         if (localPath) { player.source = localPath; state_ = "playback"; player.play(); surface.forceActiveFocus(); return }
         state_ = "loading"
-        if (oneDrive) { backend.personalVideoLoad(clip.id || "", clip.url || "", clip.name || ""); return }
-        backend.videoClipLoad(clip.id || "", clip.url || "", fromQuality === undefined ? quality : fromQuality)
+        if (oneDrive) { backend.personalVideoLoad(videoClip.id || "", videoClip.url || "", videoClip.name || ""); return }
+        backend.videoClipLoad(videoClip.id || "", videoClip.url || "", fromQuality === undefined ? quality : fromQuality)
     }
     function setQuality(q) {
         if (q === quality) return
@@ -109,7 +109,7 @@ Item {
     Connections {
         target: backend
         function onVideoClipReady(id, json) {
-            if (id !== root.clip.id || root.state_ !== "loading") return
+            if (id !== root.videoClip.id || root.state_ !== "loading") return
             const r = JSON.parse(json)
             if (r.quality !== root.quality) return
             if (r.error) { root.error = r.error; root.state_ = "preview"; return }
@@ -141,7 +141,7 @@ Item {
         id: poster
         anchors.fill: parent
         visible: root.state_ !== "playback"
-        source: root.clip.thumb_local || ""
+        source: root.videoClip.thumb_local || ""
         fillMode: root.oneDrive ? Image.PreserveAspectFit : Image.PreserveAspectCrop
         asynchronous: true
     }
@@ -151,7 +151,7 @@ Item {
     Image {
         anchors.fill: parent
         visible: root.state_ === "ended"
-        source: root.clip.thumb_local || ""
+        source: root.videoClip.thumb_local || ""
         sourceSize: Qt.size(32, 18)
         fillMode: Image.PreserveAspectCrop
         smooth: true
@@ -214,7 +214,7 @@ Item {
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: root.state_ === "preview"; onTapped: root.play() }
         Accessible.role: Accessible.Button
-        Accessible.name: qsTr("Play video. %1 long").arg(root.spokenLength(root.clip.duration || 0))
+        Accessible.name: qsTr("Play video. %1 long").arg(root.spokenLength(root.videoClip.duration || 0))
         Accessible.onPressAction: root.play()
     }
     Rectangle {
@@ -222,7 +222,7 @@ Item {
         anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 12
         width: lengthText.implicitWidth + 16; height: 32; radius: 4
         color: theme.hc("#66000000", "#000000")
-        Text { id: lengthText; anchors.centerIn: parent; textFormat: Text.PlainText; text: root.clock(root.clip.duration || 0); font.family: theme.font; font.pixelSize: 14; color: "white" }
+        Text { id: lengthText; anchors.centerIn: parent; textFormat: Text.PlainText; text: root.clock(root.videoClip.duration || 0); font.family: theme.font; font.pixelSize: 14; color: "white" }
     }
     // OneDrive's Open in browser (preview).
     Rectangle {
@@ -306,7 +306,7 @@ Item {
         // (Placed in the card's own coordinates, under the button, its end
         // at the button's.)
         function popup(item, px, py) { const p = item.mapToItem(root, px, py); x = p.x; y = p.y; open() }
-        onPicked: backend.videoClipDownload(root.clip.url || "")
+        onPicked: backend.videoClipDownload(root.videoClip.url || "")
     }
 
     // ---- End screen ----

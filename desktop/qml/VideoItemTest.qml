@@ -59,7 +59,7 @@ Window {
             visible: win.benchTiles > 0
             anchors.fill: parent
             readonly property int cols: Math.ceil(Math.sqrt(Math.max(1, win.benchTiles)))
-            readonly property int rows: Math.ceil(Math.max(1, win.benchTiles) / cols)
+            readonly property int rowCount: Math.ceil(Math.max(1, win.benchTiles) / cols)
             columns: cols
             spacing: 8
             Repeater {
@@ -68,7 +68,7 @@ Window {
                     id: tile
                     required property int index
                     width: (grid.width - (grid.cols - 1) * grid.spacing) / grid.cols
-                    height: (grid.height - (grid.rows - 1) * grid.spacing) / grid.rows
+                    height: (grid.height - (grid.rowCount - 1) * grid.spacing) / grid.rowCount
                     source: "vb-" + index
                     radius: 6
                     visible: hasFrame

@@ -186,7 +186,7 @@ Column {
                 active: part.modelData.video !== undefined
                 x: 2; y: 2
                 sourceComponent: VideoClipCard {
-                    clip: part.modelData.video || ({})
+                    videoClip: part.modelData.video || ({})
                     maxWidth: part.width - 4
                     background: theme.surface
                 }

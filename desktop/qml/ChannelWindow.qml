@@ -329,14 +329,14 @@ Window {
         onSubmit: {
             // (A clip still being stored holds the post: Teams shows
             // "Processing..." until then.)
-            if (compose.clip && !compose.clip.id) return
+            if (compose.videoClip && !compose.videoClip.id) return
             backend.setNextPost(compose.postFields())
             const media = JSON.stringify(compose.mediaInUse())
             const quote = compose.quote ? JSON.stringify(compose.quote) : ""
-            if (compose.clip) {
-                const c = compose.clip
+            if (compose.videoClip) {
+                const c = compose.videoClip
                 backend.sendChannelClipPost(win.channelId, JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height }), compose.plainText().trim() || compose.mediaInUse().length ? compose.formattedText() : "", media, quote)
-                compose.clip = null
+                compose.videoClip = null
             } else backend.sendChannelPost(win.channelId, compose.formattedText(), media, quote)
             compose.quote = null; compose.clear(); compose.resetPost(); win.posting = false
         }

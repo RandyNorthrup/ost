@@ -60,30 +60,30 @@ Item {
     }
     function clipWaitingFor(box) { if (box && root.clipWaiting.indexOf(box) < 0) root.clipWaiting = root.clipWaiting.concat([box]) }
     function clipDone(box) { root.clipWaiting = root.clipWaiting.filter(b => b !== box) }
-    function clipBoxes() { return [root.clipBox || root.defaultBox].concat(root.clipWaiting).filter(b => !!b && !!b.clip) }
+    function clipBoxes() { return [root.clipBox || root.defaultBox].concat(root.clipWaiting).filter(b => !!b && !!b.videoClip) }
     /// A clip taken out of a box (its recordings deleted).
     function dropClip(box) {
         root.clipDone(box)
-        if (!box || !box.clip) return
-        if (box.clip.path) backend.removeRecorderFile(box.clip.path)
-        if (box.clip.spec) for (const sg of box.clip.spec.segments) backend.removeRecorderFile(sg.path)
-        box.clip = null
+        if (!box || !box.videoClip) return
+        if (box.videoClip.path) backend.removeRecorderFile(box.videoClip.path)
+        if (box.videoClip.spec) for (const sg of box.videoClip.spec.segments) backend.removeRecorderFile(sg.path)
+        box.videoClip = null
     }
     /// The view is closing: a recording under way and the clips its boxes
     /// still hold are deleted (the boxes go with it).
     function discardAll() {
         if (root.recorder && root.recorder.opened) root.recorder.discard()
-        for (const b of root.filled) if (b && b.clip) root.dropClip(b)
+        for (const b of root.filled) if (b && b.videoClip) root.dropClip(b)
         root.filled = []
         root.clipWaiting = []
     }
     /// A box's clip rendered or stored again (after it failed).
     function retryClip(box) {
         root.clipBox = box
-        box.clip = Object.assign({}, box.clip, { uploading: true, error: "", rendering: !box.clip.path })
+        box.videoClip = Object.assign({}, box.videoClip, { uploading: true, error: "", rendering: !box.videoClip.path })
         root.clipWaitingFor(box)
-        if (box.clip.path) backend.videoClipUpload(root.chat, box.clip.path, box.clip.thumb)
-        else backend.renderClip(JSON.stringify(box.clip.spec))
+        if (box.videoClip.path) backend.videoClipUpload(root.chat, box.videoClip.path, box.videoClip.thumb)
+        else backend.renderClip(JSON.stringify(box.videoClip.spec))
     }
 
     Loader {
@@ -93,7 +93,7 @@ Item {
             onFinished: clip => {
                 const box = root.clipBox || root.defaultBox
                 if (!box) return
-                box.clip = Object.assign({}, clip, { uploading: true, id: "", url: "", rendering: !!clip.spec })
+                box.videoClip = Object.assign({}, clip, { uploading: true, id: "", url: "", rendering: !!clip.spec })
                 root.clipWaitingFor(box)
                 if (root.filled.indexOf(box) < 0) root.filled = root.filled.concat([box])
                 // An edited clip is made into one file first (Teams' recorder
@@ -109,21 +109,21 @@ Item {
             // (The box whose clip it is: its first recording, told back.)
             const r = JSON.parse(json)
             const first = c => c.spec && c.spec.segments && c.spec.segments.length ? String(c.spec.segments[0].path) : ""
-            const box = root.clipBoxes().find(b => b.clip.rendering && (!r.source || first(b.clip) === r.source))
+            const box = root.clipBoxes().find(b => b.videoClip.rendering && (!r.source || first(b.videoClip) === r.source))
             if (!box) return
-            if (r.error) { console.warn("CLIP render failed", r.error); box.clip = Object.assign({}, box.clip, { uploading: false, rendering: false, error: r.error }); root.clipDone(box); return }
+            if (r.error) { console.warn("CLIP render failed", r.error); box.videoClip = Object.assign({}, box.videoClip, { uploading: false, rendering: false, error: r.error }); root.clipDone(box); return }
             // The parts' recordings are no longer needed.
-            for (const sg of box.clip.spec.segments) backend.removeRecorderFile(sg.path)
-            box.clip = Object.assign({}, box.clip, { rendering: false, path: r.path, duration: r.duration })
-            backend.videoClipUpload(root.chat, r.path, box.clip.thumb)
+            for (const sg of box.videoClip.spec.segments) backend.removeRecorderFile(sg.path)
+            box.videoClip = Object.assign({}, box.videoClip, { rendering: false, path: r.path, duration: r.duration })
+            backend.videoClipUpload(root.chat, r.path, box.videoClip.thumb)
         }
         function onVideoClipUploaded(path, json) {
-            const box = root.clipBoxes().find(b => b.clip.path === path)
+            const box = root.clipBoxes().find(b => b.videoClip.path === path)
             if (!box) return
             root.clipDone(box)
             const r = JSON.parse(json)
-            if (r.error) { console.warn("CLIP upload failed", r.error); box.clip = Object.assign({}, box.clip, { uploading: false, error: r.error }); return }
-            box.clip = Object.assign({}, box.clip, { uploading: false, id: r.id, url: r.url })
+            if (r.error) { console.warn("CLIP upload failed", r.error); box.videoClip = Object.assign({}, box.videoClip, { uploading: false, error: r.error }); return }
+            box.videoClip = Object.assign({}, box.videoClip, { uploading: false, id: r.id, url: r.url })
             console.info("CLIP stored", box === root.defaultBox ? "compose" : "edit")
             root.stored(box)
         }
