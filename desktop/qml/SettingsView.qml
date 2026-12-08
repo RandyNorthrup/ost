@@ -3737,10 +3737,11 @@ Rectangle {
                         TapHandler {
                             enabled: videoCard.picking
                             onTapped: ev => {
-                                // The picture is shown mirrored when Mirror my video is on.
-                                let fx = ev.position.x / devicePreview.width
-                                if (videoEffects.mirror) fx = 1 - fx
-                                const c = backend.previewColorAt(fx, ev.position.y / devicePreview.height)
+                                // The point in the picture's own coordinates: the
+                                // frame's transforms (Mirror my video, and the
+                                // right-to-left layout's counter-mirror) included; the frame fills the preview.
+                                const p = devicePreview.mapToItem(deviceFrame, ev.position.x, ev.position.y)
+                                const c = backend.previewColorAt(p.x / devicePreview.width, p.y / devicePreview.height)
                                 if (c) videoEffects.setGreenScreenColor(c)
                                 videoCard.picking = false
                                 backend.setGreenScreenPicking(false)

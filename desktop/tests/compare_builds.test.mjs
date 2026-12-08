@@ -70,3 +70,11 @@ test("a file only in the second folder fails", () => {
     assert.equal(r.status, 1, r.out);
     assert.match(r.out, /EXTRA {4}extra\.tar\.gz/);
 });
+
+test("a rebuild's .buildinfo and .changes aren't extra files", () => {
+    const r = compare(
+        { [PUBLISHED]: "x" },
+        { [DEB]: "x", "ost-desktop_0.5.0-1~ubuntu26.04_amd64.buildinfo": "b", "ost-desktop_0.5.0-1~ubuntu26.04_amd64.changes": "c" },
+    );
+    assert.equal(r.status, 0, r.out);
+});
