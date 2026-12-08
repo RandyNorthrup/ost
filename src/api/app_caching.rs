@@ -182,7 +182,7 @@ mod tests {
         assert_eq!(l.max_size, 2);
         assert_eq!(l.expire_ms, 60 * 60_000);
         // Unless the setting is off.
-        let off = |k: &str| (k == "appCachingOptimizedForCopilotNS").then(|| json!(false));
+        let off = |k: &str| (k == "appCachingOptimizedForCopilotNS").then_some(json!(false));
         assert_eq!(limits(off, true).expire_ms, 30 * 60_000);
     }
 
@@ -205,7 +205,7 @@ mod tests {
         assert_eq!(l.allowed_when_cached, vec!["getContext".to_string()]);
         // A size of 0 keeps one, as Teams does.
         assert_eq!(
-            limits(|k| (k == "appCachingMaxSizeNS").then(|| json!(0)), false).max_size,
+            limits(|k| (k == "appCachingMaxSizeNS").then_some(json!(0)), false).max_size,
             1
         );
     }
@@ -218,7 +218,7 @@ mod tests {
             "enableKeepAppInCacheNS",
         ] {
             assert!(
-                !limits(|x| (x == k).then(|| json!(false)), false).enabled,
+                !limits(|x| (x == k).then_some(json!(false)), false).enabled,
                 "{k}"
             );
         }
