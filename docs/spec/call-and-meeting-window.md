@@ -1278,6 +1278,9 @@ Services:
 ## 7. Raise hand (414673, 527114, 710637, 615280)
 - Bar button `raisehands-button`, label "Raise". Standalone, because `showRaiseHandInReactionMenu` is false. Title "Raise your hand" / "Lower your hand"; shown in the active state while raised. Visibility: §1.4 (never in P2P).
 - Announcements: "Your hand is raised." / "Your hand is lowered".
+- The raised-hand alert with UFD v2 (`enableUfdV2` true; 898544, `call-raise-hands-popup-container-v2`) replaces the 10 s popup: a calling footer alert `RaiseHand` (Informational, dismissable, the raised-hand glyph) whose content is the newest raiser's name (with the trust indicator for a guest) and " + n" for the others. It keeps showing the same person while their hand stays up, updates the count, is dismissed when no one else's hand is up, and is created again for a new hand after it was closed. Not for attendees. Announced: "{{name}}'s hand is raised" / "{name} + # other(s) raised hand".
+- Auto-lower (527114 `triggerLowerHandAlert`): voice activity (`DeviceCaptureVoiceActive` Good) while the hand is up starts a 3000 ms timer; if the hand is still up then, the `LowerHandPrompt` alert (CallingFooter, Info, dismissable; title "Lowering your hand in a few seconds", text "We noticed you’ve spoken.", action "Keep it raised"). Closed any way but Keep it raised, it lowers the hand; once per raise. An Info alert closes after `Ufd.temporalStackTimeout` (8 s).
+- OST (TASK-0624): the hand carries your skin tone (`content.skinTone`, Settings' skin tone), others' hands show in theirs (✋ with the tone modifier); a raise or lower shows at once and rolls back after 10 s unless the roster confirms it; Ctrl+Shift+L reads the raised hands ("No hands are raised" / "1 raised hand. {names}" / "n raised hands (list sorted). {names}").
 - Service:
   - `toggleRaiseHands(callId, skinTone)` → `raiseHand` = `call.publishState({type:RaiseHands, level:User, content:{skinTone}})`, or `dismissHand` = `call.removeState({stateIds})`.
   - Others: `lowerOtherParticipantsHand` → `dismissParticipantHand` (needs the DismissParticipantHand capability, which organizers and presenters have).
@@ -1327,6 +1330,7 @@ Services:
 | | FullScreenButton | "Full screen" (F11) | `enableFullScreen` (true) | announces "Fullscreen mode was set" / "…exited" |
 
 The chosen layout is saved through `updateUserExperiencePreferences{stageSettings{preferredLayout, isPrioritizeVideoLayoutPreference}}`.
+- OST (TASK-0621): Gallery or Speaker, the gallery size, Show videos first and Include me in gallery are kept in OST's settings (`meetingStageSettings`, Teams' stageSettings names) and applied when a call window opens. Full screen (F11) works in every call and announces "Fullscreen mode was set" / "Fullscreen mode was exited". Picking a video tile while content is shared swaps the people into the centre (Teams' flipped layout) and the content into one slot of the bar; picking the content swaps back. Tiles under 250 × 140 show their name only while hovered (the Call Monitor's never).
 
 ### 8.2 Stage layout rules (477421 segments; 2998 areas; 972234 grid; 296162 gallery size)
 - Layouts: `MixedGridView` (Gallery, **the default**), `SpeakerView`, `PrioritizeVideoView` (Videos first), `LargeGrid`, `Audience`, `Accessibility`, `FrontRow`.
