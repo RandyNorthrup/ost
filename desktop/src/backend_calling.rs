@@ -813,6 +813,11 @@ pub mod qobject {
         /// closed): leave its preheated call, as Teams does.
         #[qinvokable]
         fn cancel_prejoin(self: Pin<&mut CallBackend>);
+        /// The pre-join's Cancel while Connecting: stop Join now wherever
+        /// it is (waiting for or promoting the preheated call, or a fresh
+        /// join being placed) and leave what it joined.
+        #[qinvokable]
+        fn stop_joining(self: Pin<&mut CallBackend>);
         /// The pre-join's "Preview as Attendee" (a town hall's organizer
         /// or presenter): leave the preheated call and join as the
         /// attendees do (the meeting streams to us).
@@ -1956,6 +1961,10 @@ pub(crate) fn set_call_chat_members_json(v: QString) {
 }
 pub(crate) fn set_call_roster_extras_json(v: QString) {
     CALL.with(|o| o.set_call_roster_extras_json(v));
+}
+pub(crate) fn call_roster_extras_json() -> QString {
+    CALL.with(|o| o.call_roster_extras_json().clone())
+        .unwrap_or_default()
 }
 pub(crate) fn call_lobby_thread() -> QString {
     CALL.with(|o| o.call_lobby_thread().clone())
@@ -6243,7 +6252,8 @@ impl qobject::CallBackend {
                 "roster extras"
             );
             let json =
-                serde_json::json!({ "invited": invited, "suggestions": suggestions }).to_string();
+                serde_json::json!({ "thread": thread, "invited": invited, "suggestions": suggestions })
+                    .to_string();
             let _ = qt.queue(move |_| {
                 if calling::call_thread_id().to_string() == thread {
                     calling::set_call_roster_extras_json(QString::from(json.as_str()));
@@ -6492,6 +6502,7 @@ impl qobject::CallBackend {
         if self.rust().prejoin_picking {
             return;
         }
+        PREJOIN_STOPPED.store(false, std::sync::atomic::Ordering::SeqCst);
         // What the preheat is (still being placed, up, or not this
         // meeting's) is read under the call slot's lock, off the Qt thread.
         self.as_mut().rust_mut().prejoin_picking = true;
@@ -6524,6 +6535,11 @@ impl qobject::CallBackend {
             let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
             loop {
                 tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                // Cancelled meanwhile: no Join now again.
+                if prejoin_stopped() {
+                    tracing::info!("join meeting: stopped while waiting for the preheat");
+                    return;
+                }
                 let mut slot = call_slot().lock().await;
                 let still = slot
                     .preheat
@@ -6563,8 +6579,9 @@ impl qobject::CallBackend {
             }
             PrejoinPick::Preheated(call, breakout) => {
                 // Another call started while the preheat was looked at:
-                // the preheated call is left, not promoted over it.
-                if !calling::call_state().is_empty() {
+                // the preheated call is left, not promoted over it (nor
+                // when Cancel stopped the join meanwhile).
+                if !calling::call_state().is_empty() || prejoin_stopped() {
                     tracing::info!(
                         "join meeting: another call started meanwhile; leaving the preheated call"
                     );
@@ -6587,7 +6604,7 @@ impl qobject::CallBackend {
                 // doesn't preheat): a fresh join, held from its start when
                 // it's without the computer's audio. (Not when another
                 // call started meanwhile: the flag would outlive it.)
-                if !calling::call_state().is_empty() {
+                if !calling::call_state().is_empty() || prejoin_stopped() {
                     return;
                 }
                 JOIN_WITHOUT_AUDIO.store(!with_audio, std::sync::atomic::Ordering::SeqCst);
@@ -6618,6 +6635,14 @@ impl qobject::CallBackend {
         runtime().spawn(async move {
             let muted = !mic_on || !with_audio;
             match call.join_preheated(muted, with_audio).await {
+                // Cancel stopped it while it was being promoted: leave.
+                Ok(()) if prejoin_stopped() => {
+                    tracing::info!("join meeting: stopped; leaving the joined call");
+                    if let Err(e) = call.leave().await {
+                        tracing::warn!("leaving the stopped join: {}", short_error(&e));
+                    }
+                    let _ = qt.queue(move |mut this| this.as_mut().end_call_ui());
+                }
                 Ok(()) => {
                     let view = JoinedView::of(&call);
                     let in_lobby = call.in_lobby();
@@ -6681,6 +6706,25 @@ impl qobject::CallBackend {
             p.stop.notify_one();
             dispose_preheat(p);
         });
+    }
+
+    pub fn stop_joining(mut self: Pin<&mut Self>) {
+        tracing::info!("pre-join: Cancel while connecting");
+        PREJOIN_STOPPED.store(true, std::sync::atomic::Ordering::SeqCst);
+        // A preheat still being placed or waited on: withdrawn.
+        runtime().spawn(async {
+            let mut slot = call_slot().lock().await;
+            let Some(p) = slot.preheat.take() else {
+                return;
+            };
+            drop(slot);
+            p.stop.notify_one();
+            dispose_preheat(p);
+        });
+        // A fresh join being placed (or one already in): hung up as usual.
+        if !calling::call_state().is_empty() {
+            self.as_mut().hang_up();
+        }
     }
 
     pub fn end_meeting(mut self: Pin<&mut Self>) {
@@ -8214,7 +8258,17 @@ impl qobject::CallBackend {
     pub(super) fn load_call_chat_members(self: Pin<&mut Self>) {
         let thread = calling::call_thread_id().to_string();
         calling::set_call_chat_members_json(QString::from("[]"));
-        calling::set_call_roster_extras_json(QString::from("{}"));
+        // Another meeting's People pane extras go; this meeting's stay (an
+        // invite reloads the chat's members, not the invitees).
+        let extras_thread = serde_json::from_str::<serde_json::Value>(
+            &calling::call_roster_extras_json().to_string(),
+        )
+        .ok()
+        .and_then(|v| v["thread"].as_str().map(str::to_string))
+        .unwrap_or_default();
+        if extras_thread != thread {
+            calling::set_call_roster_extras_json(QString::from("{}"));
+        }
         if thread.is_empty() {
             return;
         }

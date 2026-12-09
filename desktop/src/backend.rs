@@ -3098,6 +3098,16 @@ impl JoinedView {
 
 /// The next meeting join asks for the attendee role (Preview as Attendee).
 static JOIN_AS_ATTENDEE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The pre-join's Cancel while Connecting (TASK-0605): Join now is
+/// stopped wherever it is (waiting for the preheat, promoting it, or once
+/// it's joined). Cleared by the next Join now.
+pub(crate) static PREJOIN_STOPPED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn prejoin_stopped() -> bool {
+    PREJOIN_STOPPED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 /// The next meeting join is without the computer's audio (a pre-join's
 /// Don't use audio, the companion selection's Add this device): its media
 /// starts held.

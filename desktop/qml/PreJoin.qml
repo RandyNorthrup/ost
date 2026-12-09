@@ -55,8 +55,13 @@ Window {
         speakerOn = true
         autoMuted = false
         connecting = false
+        // (The last meeting's details go: the preheat brings this one's.)
+        meetingType = ""; alertType = ""; presentCount = 0
+        prejoinPeople = { present: 0, organizers: 0, lobby: 0, people: [] }
         micOn = settingsBackend.setting("prejoinMicState") !== "false"
-        cameraOn = settingsBackend.setting("prejoinVideoState") === "true"
+        // (Not while it's covered by the companion choice: no camera
+        // running behind it.)
+        cameraOn = !companion && settingsBackend.setting("prejoinVideoState") === "true"
     }
     /// Join now was pressed (Teams' Connecting state, preset aN): the
     /// title reads "Connecting" with its animated dots, everything but
@@ -65,6 +70,14 @@ Window {
     property bool connecting: false
     /// Cancel while connecting: Teams' tryStopCall.
     signal stopJoining()
+    // Join now that never started a call (the backend refused it: another
+    // call began, the link didn't parse): Connecting gives way after the
+    // preheat's longest wait (15 s) and a margin.
+    Timer {
+        interval: 25000
+        running: win.connecting && !win.lobby && callBackend.callState === ""
+        onTriggered: win.connecting = false
+    }
     /// Teams' auto-mute (shouldParticipantBeMuted): the meeting already
     /// has preJoinAutoMuteParticipantThreshold (4) people, so your mic goes
     /// off once and the mic switch says why ("There are already {n}
@@ -187,7 +200,13 @@ Window {
     property bool titleFromDetails: false
     onTitleFromDetailsChanged: takeDetails()
     function takeDetails() {
-        if (!callBackend.prejoinInfoJson || !win.visible) return
+        if (!win.visible) return
+        // (Cleared for a new meeting: nothing of the last one stays.)
+        if (!callBackend.prejoinInfoJson) {
+            win.meetingType = ""; win.alertType = ""
+            win.prejoinPeople = { present: 0, organizers: 0, lobby: 0, people: [] }
+            return
+        }
         const i = JSON.parse(callBackend.prejoinInfoJson)
         if (win.titleFromDetails && i.title) win.subject = i.title
         if (!win.timesKnown) win.setTimes(i.start, i.end)
@@ -199,7 +218,7 @@ Window {
         if (!win.autoMuted && !win.lobby && !win.connecting && (i.present || 0) >= win.autoMuteThreshold) {
             win.autoMuted = true
             win.presentCount = i.present
-            if (win.micOn) { win.micOn = false; autoMuteTip.show() }
+            if (win.micOn) { win.micOn = false; autoMuteTip.open() }
         }
     }
     Connections {
@@ -385,11 +404,11 @@ Window {
         startTime = start ? new Date(start) : new Date()
         endTime = end ? new Date(end) : new Date()
         timesKnown = !!start && !!end
+        companion = callBackend.inMeetingElsewhere(url)
         applyCachedState(); audio = "computer"
         effectsOpen = false; effectsPaneOpen = false
         retryReason = ""
         transfer = false
-        companion = callBackend.inMeetingElsewhere(url)
         if (!companion) {
             findRooms()
             callBackend.checkPrejoinPhone(url)
@@ -1304,6 +1323,8 @@ Window {
                     // (calling-pre-join-automute-tooltip).
                     QC.ToolTip {
                         id: autoMuteTip
+                        // (On the narrow layout's mic switch there.)
+                        parent: win.narrow ? narrowAudio.micToggle : micToggle
                         delay: 0
                         timeout: 5000
                         text: qsTr("There are already %1 people in the meeting. We have muted your mic.").arg(win.presentCount)
@@ -1823,6 +1844,8 @@ Window {
     // a divider, the speaker's button and device on one row, and "Test mic
     // and speaker" centred under them.
     component NarrowAudio: Rectangle {
+        // (Its mic switch: the auto-mute note's anchor when narrow.)
+        readonly property Item micToggle: narrowMicToggle
         id: na
         width: win.narrowW
         height: 54 + (win.audio === "computer" ? 86 : win.audio === "room" ? 89.2 : 89.3)
@@ -1906,6 +1929,7 @@ Window {
             DeviceTrigger { id: narrowMic; x: 54; y: 11; maxWidth: Math.max(40, na.width / 2 - 65 - 54 - 8); label: win.mic; mic: true; onClicked: win.openDeviceFlyout(narrowMic, "mic") }
             // (The mic's half and the speaker's meet at the middle.)
             Toggle {
+                id: narrowMicToggle
                 x: na.width / 2 - 65; y: 13
                 on: win.micOn
                 onToggled: v => { win.micOn = v; win.micToggled = true; autoMuteTip.hide() }
@@ -1947,7 +1971,8 @@ Window {
             color: theme.textSecondary
         }
         // Room audio: Teams' room picker.
-        RoomPicker { visible: win.audio === "room"; x: 18; y: 54.67 + 16 }
+        // (Its box fits the card: the window may be as narrow as 374.)
+        RoomPicker { visible: win.audio === "room"; x: 18; y: 54.67 + 16; width: Math.min(383.8, na.width - 36) }
     }
 
     // Fluent switch: a 40 x 20 pill.

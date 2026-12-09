@@ -1402,7 +1402,9 @@ Window {
                 onCameraOnChanged: if (lobby) window.cameraOnJoin = cameraOn
                 onLeaveLobby: callBackend.hangUp()
                 // Cancel while connecting: Teams stops the call it's placing.
-                onStopJoining: callBackend.hangUp()
+                // (Also a join still promoting the preheated call, or
+                // waiting for it: stopJoining aborts those.)
+                onStopJoining: callBackend.stopJoining()
             }
         }
     }
@@ -1448,6 +1450,9 @@ Window {
     // speaker goes off once connected (its volume, as the audio pane's
     // speaker button turns it off).
     property bool speakerOffOnJoin: false
+    /// The speaker volume before the pre-join's speaker-off took it to 0:
+    /// restored when that call ends (-1: nothing to restore).
+    property int speakerVolumeBeforeJoin: -1
     Connections {
         target: callBackend
         function onCallStateChanged() {
@@ -1462,6 +1467,7 @@ Window {
             }
             if (callBackend.callState === "connected" && window.speakerOffOnJoin) {
                 window.speakerOffOnJoin = false
+                window.speakerVolumeBeforeJoin = callBackend.speakerVolume()
                 callBackend.setSpeakerVolume(0)
             }
             if (callBackend.callState === "connected" && window.cameraOnJoin) {
@@ -1484,6 +1490,11 @@ Window {
             if (callBackend.callState === "ended" || callBackend.callState === "") {
                 window.tenantRoomOnJoin = null
                 window.speakerOffOnJoin = false
+                // (The speaker-off was that call's only.)
+                if (window.speakerVolumeBeforeJoin >= 0) {
+                    callBackend.setSpeakerVolume(window.speakerVolumeBeforeJoin)
+                    window.speakerVolumeBeforeJoin = -1
+                }
                 needCallWindow().roomDeviceJoined = false
                 needCallWindow().roomNoticeCounted = false
             }
