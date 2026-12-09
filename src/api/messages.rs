@@ -5200,7 +5200,14 @@ pub async fn reaction_users_page(
         vec![("cursor", cursor)]
     };
     let v: serde_json::Value = client.chat_get_with(&url, &headers).await?.json().await?;
-    Ok(reaction_users_page_of(&v))
+    let page = reaction_users_page_of(&v);
+    tracing::debug!(
+        "who reacted page: fields {:?}, {} people, more {}",
+        v.as_object().map(|o| o.keys().cloned().collect::<Vec<_>>()),
+        page.mris.len(),
+        page.has_next
+    );
+    Ok(page)
 }
 
 /// Everyone who reacted with `key` (a pill's common key), page after page
