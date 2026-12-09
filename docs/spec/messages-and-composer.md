@@ -58,7 +58,6 @@ Griffel CSS (Teams sets `1rem = 10px`), not from measuring the live window.
 | any | `ThreadActivity/ShowChatHistory`; `AddCustomApp/DeleteCustomApp` when `enableAppControlMessages` is on |
 
 - **Always hidden**:
-  - `ThreadActivity/PinnedItemsUpdate`.
   - Messages that are only whitespace and have no files.
   - A deleted message, unless one of these is true: `deletionInfo.canBeUndeleted`, `isDeletedByAdmin`, it was hard-deleted for data spillage, `deletionInfo.showMessageAsDeleted`, it has replies, or it is the open reply-chain root.
   - A deleted targeted message.
@@ -267,8 +266,12 @@ Griffel CSS (Teams sets `1rem = 10px`), not from measuring the live window.
   - The body has no `imdisplayname` (OST matches it exactly since TASK-0616).
 
 ## 9. System / control messages (75579)
-`<0>` is the actor (rendered as a bold, clickable persona); `<1>`/`<2>` are
-targets. With three or more targets the text reads `<1> and {{otherTargets}}`,
+`<0>` is the actor; `<1>`/`<2>` are targets. The actor and the people
+added or removed are persona buttons (`lpcCommonWeb`, keyboard-focusable,
+opening the person's card), drawn in the row's own weight and colour, not
+bold (Teams desktop, OST perf chat 18, 2026-12-09: "OST Test 1 added OST
+Test 2 and OST Test 3 to the chat." has three buttons; a new group name is
+plain text). OST since TASK-0616. With three or more targets the text reads `<1> and {{otherTargets}}`,
 where `{{otherTargets}}` = "# other" / "# others" and n = targets − 1.
 
 | wire type | en-us text |
@@ -282,11 +285,11 @@ where `{{otherTargets}}` = "# other" / "# others" and n = targets − 1.
 | PictureUpdate | `<0> changed the group profile picture.` |
 | MemberJoined | `<0> joined the conversation.` (meeting: `was invited to the meeting.`, `has temporarily joined the chat.`, lobby `is in the lobby.`); an AddMember self-join is `<0> joined the conversation.` everywhere |
 | MemberLeft | `<0> no longer has access to the chat.` (meeting: `left the chat.`) |
-| pin / unpin | `<0> pinned a message.` / `<0> unpinned a message.` |
+| pin / unpin | `ThreadActivity/PinnedItemsUpdate`, content JSON `{userId, eventtime, operation: "pinned" \| "unpinned"}` (Teams `ay`/`aM`): `<0> pinned a message.` / `<0> unpinned a message.`; no row without an operation |
 | ConsentInvites | `<0> won't be added to the chat until the message is accepted.` |
 | MemberRenamed | `<0> changed their display name to <1>.` |
 | ThreadShared | `<0> invited <1> people to the group. Invited members will not see any history until they join Teams.` |
-| ShowChatHistory | Show hidden chat history |
+| ShowChatHistory | Synthetic (the client makes it): a chat whose `historyHiddenTime` (Hide) is later than some loaded message keeps the messages up to then out of the timeline and shows, at that time, a transparent button "Show hidden chat history" (`chat_pane_show_hidden_chat_history_text`, `show-hidden-chat-history-btn`); clicking it runs `showHiddenChatHistory(convId)`, refetches the messages and focuses the compose box |
 | MeetingPolicyUpdated | Chat has been turned on/off for this meeting. |
 | ModalityUpdate | The layout was changed to posts. / …threads. |
 | ReplyChainCreated | `<0> started a thread.` |
