@@ -1466,6 +1466,23 @@ pub async fn patch_event(client: &TeamsClient, id: &str, patch: &serde_json::Val
             body.insert(k.into(), v.clone());
         }
     }
+    // A dragged event's new times (the calendar's move and resize):
+    // `{dateTime, timeZone}` each.
+    for k in ["start", "end"] {
+        if let Some(v) = patch.get(k) {
+            let ok = v["dateTime"]
+                .as_str()
+                .is_some_and(|t| t.len() >= 16 && t.as_bytes()[..4].iter().all(u8::is_ascii_digit))
+                && v["timeZone"].as_str().is_some_and(|z| !z.is_empty());
+            if !ok {
+                bail!("Not a time: {v}");
+            }
+            body.insert(
+                k.into(),
+                serde_json::json!({ "dateTime": v["dateTime"], "timeZone": v["timeZone"] }),
+            );
+        }
+    }
     if body.is_empty() {
         bail!("Nothing to change");
     }

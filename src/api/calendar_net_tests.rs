@@ -577,6 +577,30 @@ async fn work_events_are_made_changed_and_deleted_through_graph() {
             .await
             .is_err()
     );
+    // A dragged event: only its new times.
+    patch_event(
+        &client,
+        "E4",
+        &json!({"start": {"dateTime": "2026-12-10T19:00:00", "timeZone": "UTC", "x": 1},
+                "end": {"dateTime": "2026-12-10T19:30:00", "timeZone": "UTC"}}),
+    )
+    .await
+    .unwrap();
+    let b = one(&server, "PATCH", &format!("{GRAPH}/me/events/E4")).json();
+    assert_eq!(
+        b,
+        json!({"start": {"dateTime": "2026-12-10T19:00:00", "timeZone": "UTC"},
+               "end": {"dateTime": "2026-12-10T19:30:00", "timeZone": "UTC"}})
+    );
+    assert!(
+        patch_event(
+            &client,
+            "E4",
+            &json!({"start": {"dateTime": "soon", "timeZone": "UTC"}})
+        )
+        .await
+        .is_err()
+    );
 
     server.on("DELETE", &format!("{GRAPH}/me/events/"), |_| {
         Reply::status(204)
