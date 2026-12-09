@@ -7,7 +7,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T01:03:00Z'
-updated_date: '2026-12-09T02:57:00Z'
+updated_date: '2026-12-09T03:42:00Z'
 labels:
   - parity
   - desktop
@@ -45,4 +45,5 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - [ ] #6 Make this collaborative turns a code block into a Loop component
 - [ ] #7 The Enter setting roams through Teams' compose user settings both ways
 - [ ] #8 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: the "(Ctrl+Shift+X)" suffix on Show/Hide Formatting options (ComposeBox.qml:2153)
+- [ ] #9 The @ picker marks you "(You)" and external people "(External)" as Teams
 <!-- AC:END -->

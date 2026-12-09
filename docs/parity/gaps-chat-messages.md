@@ -12,7 +12,7 @@ Format: `- [ ] [Pn] behaviour — Teams: … — OST: … (ref: …; OST: file:l
 
 > **Audited 2026-12-08** against main @ ca1ca45c. Item verdicts: DONE (checked, with evidence), PARTIAL, OPEN; not-applicable items moved to "Dropped" at the end. Open/partial items name the backlog task that covers them.
 
-Counts: before the audit 35 P1, 126 P2, 62 P3 (223 unchecked). After: 7 P1, 51 P2, 36 P3 still open or partial (94); 128 done, 1 dropped.
+Counts: before the audit 35 P1, 126 P2, 62 P3 (223 unchecked). After: 7 P1, 54 P2, 36 P3 still open or partial (97); 125 done, 1 dropped.
 
 ---
 
@@ -52,7 +52,7 @@ Counts: before the audit 35 P1, 126 P2, 62 P3 (223 unchecked). After: 7 P1, 51 P
 - [ ] [P2] Meeting-chats and Muted shortcuts Ctrl+Alt+B / Ctrl+Alt+Q — OST: only U/A/C/Z exist (ref: CLH §6, chat.md §2; OST: Main.qml:67-70) — **PARTIAL:** built: Ctrl+Alt+B (Main.qml:523); missing: Ctrl+Alt+Q for the Unmuted pill (its label shows the key, no Shortcut handles it) → TASK-0608
 
 ### A5. New message, New items ▾, new chat
-- [x] [P2] New items ▾ menu — Teams (unified): New message (Ctrl+N), New message in new window (Ctrl+Shift+N), New channel, [New storyline post], divider, Join team, New team, divider, [Join communities, New community], divider, New section — OST: one item labelled "New chat" (ref: CLH §2.3, TC §1; OST: ChatList.qml:109) (done: TASK-0045 / desktop/qml/ChatList.qml:741-763)
+- [ ] [P2] New items ▾ menu — Teams (unified): New message (Ctrl+N), New message in new window (Ctrl+Shift+N), New channel, [New storyline post], divider, Join team, New team, divider, [Join communities, New community], divider, New section — OST: one item labelled "New chat" (ref: CLH §2.3, TC §1; OST: ChatList.qml:109) — **PARTIAL:** built: TASK-0045 / desktop/qml/ChatList.qml:741-763; missing: New community (enableCreateEngageCommunityEntryPoint; ChatList.qml:744-760 adds only Join communities) → TASK-0608
 - [x] [P2] New item label — Teams (rename flag live on): "New message" — OST: the menu says "New chat" (the button's accessible name is right) (ref: CLH §2.3; OST: ChatList.qml:100, 109) (done: desktop/qml/ChatList.qml:754)
 - [ ] [P2] "To" searches people, chats, channels and tags — Teams: one compose surface for chats and channel posts — OST: the placeholder promises "name, chat, channel or tag" but only people are searched (ref: chat.md §6, TC §1; OST: NewChat.qml:114, 147, backend.rs:2419) — **PARTIAL:** built: TASK-0175, TASK-0204 / desktop/qml/NewChat.qml:332, 695-699 (people, chats, channels, teams, lists); missing: tags aren't searched (result kinds person/chat/channel/team/dl, NewChat.qml:691-699) → TASK-0608
 - [x] [P3] Open new chats in a pop-out window (`alwaysPopOutNewChat`, Ctrl+Shift+N) — OST: absent (ref: CLH §2.3, chat.md §5; OST: absent) (done: desktop/qml/NewChatWindow.qml, Main.qml:383)
@@ -162,7 +162,7 @@ Counts: before the audit 35 P1, 126 P2, 62 P3 (223 unchecked). After: 7 P1, 51 P
 
 ### B7. Header ··· menus
 - [ ] [P1] "More chat options" ··· — Teams: View Copilot history, Open in new window, Schedule meeting, Share screen, Mark as read/unread, Move to ▸ / Remove from section, Mute, [Manage notifications ▸], Copy link (`{origin}/l/chat/{id}/conversations?…`), Leave, Delete / "Remove chat history" — OST: absent (ref: CLH §7.4-7.6, chat.md §8; OST: Conversation.qml:279-319) — **PARTIAL:** built: TASK-0046, TASK-0075 / desktop/qml/Conversation.qml:2457-2500; missing: Leave (group chats of 3+, where Teams hides Remove chat history) and Manage notifications ▸ for group chats in place of Mute; the header menu always shows Remove chat history and Mute (Conversation.qml:2482-2515) → TASK-0613
-- [x] [P2] "More channel options" ··· — Teams: See new posts at top/bottom, Open in new window, notifications, Move to, Show/Hide, Edit/Manage channel, Copy link, Get email address, Leave/Archive/Delete — OST: absent (ref: CLH §7.7, TC §12/§15; OST: absent) (done: TASK-0081 / desktop/qml/ChannelMenu.qml:7, 97)
+- [ ] [P2] "More channel options" ··· — Teams: See new posts at top/bottom, Open in new window, notifications, Move to, Show/Hide, Edit/Manage channel, Copy link, Get email address, Leave/Archive/Delete — OST: absent (ref: CLH §7.7, TC §12/§15; OST: absent) — **PARTIAL:** built: TASK-0081 / desktop/qml/ChannelMenu.qml:7, 97; missing: Leave channel (private and shared channels; no leave item in any ChannelMenu.qml variant, :81-189) → TASK-0609
 
 ### B8. Context area and banners
 - [ ] [P2] Chat details pane — Teams: right pane with People (up to 7, presence, See all), Pinned messages (up to 10), Shared; labels "Open chat details" / "Close chat details", PanelRightExpand icon — OST: a 300 px popup listing message senders; static label; panel-left icon (ref: CLH §7.4, chat.md §9; OST: Conversation.qml:316-319, 1173-1221) — **PARTIAL:** built: the header's "Open chat details" button (Conversation.qml:2429-2441), the roster flyout, the pinned banner; missing: Teams' right-side chat details pane (People up to 7 with See all, Pinned messages up to 10, Shared), "Close chat details" and the PanelRightExpand icon in chats → TASK-0612
@@ -328,7 +328,7 @@ Counts: before the audit 35 P1, 126 P2, 62 P3 (223 unchecked). After: 7 P1, 51 P
 
 ### E7. @mentions
 - [x] [P1] @ picker in compose — Teams: `SearchMentionsV3` (users, tags, channels/teams, apps), debounced 200 ms; inserts a mention entity (`schema.skype.com/Mention` span + `properties.mentions`) — OST: absent; typed "@" is plain text (ref: MC §19, chat.md §17; OST: absent) (done: TASK-0044, TASK-0427..0449)
-- [x] [P2] @Everyone (group ≤250, meeting ≤1000; banner over 50 people), @channel/@team, tags ("Channel tag | # people"), "(You)" / "(External)" suffixes, "Add someone to the chat", "Share someone's contact info" — OST: absent (ref: MC §19, chat.md §14/§17, TC §17/§18; OST: absent) (done: TASK-0044, TASK-0413, TASK-0441)
+- [ ] [P2] @Everyone (group ≤250, meeting ≤1000; banner over 50 people), @channel/@team, tags ("Channel tag | # people"), "(You)" / "(External)" suffixes, "Add someone to the chat", "Share someone's contact info" — OST: absent (ref: MC §19, chat.md §14/§17, TC §17/§18; OST: absent) — **PARTIAL:** built: TASK-0044, TASK-0413, TASK-0441; missing: the picker's "(You)" and "(External)" suffixes on people (ComposeBox.qml:3490-3540) → TASK-0617
 
 ### E8. Other compose features
 - [ ] [P3] Slash commands (/mute, /hide, /goto, /call, /meetnow, …) — OST: absent (ref: chat.md §15; OST: absent) — **OPEN** → TASK-0618
