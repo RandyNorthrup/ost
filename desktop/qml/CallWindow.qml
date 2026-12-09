@@ -7014,7 +7014,7 @@ Window {
                 Rectangle {
                     width: 8.48; height: 8.48; rotation: 45
                     color: theme.surface
-                    x: (bbTip.flip ? bbTip.implicitWidth - 24 : 24) - width / 2 - 0.67
+                    x: (bbTip.flip ? bbTip.width - 24 : 24) - width / 2 - 0.67
                     y: -width / 2
                 }
             }
