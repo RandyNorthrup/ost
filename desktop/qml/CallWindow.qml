@@ -3948,7 +3948,7 @@ Window {
                             textFormat: Text.PlainText; text: win.presenterName
                             color: theme.onFill(hcFill5, "white"); font.family: theme.font; font.pixelSize: 12
                         }
-                        ShareZoomButtons { zoom: meetingZoom; visible: meetingZoom.enabled_ }
+                        ShareZoomButtons { zoom: meetingZoom; visible: meetingZoom.enabled_; glyphColor: theme.hc("#FFFFFF", "#FFFFFF"); disabledColor: theme.hc("#BDBDBD", "#3FF23F"); hoverColor: theme.brand }
                     }
                 }
                 Accessible.role: Accessible.Graphic
@@ -4126,7 +4126,7 @@ Window {
                     textFormat: Text.PlainText; text: win.peer
                     color: theme.onFill(hcFill1to1, "white"); font.family: theme.font; font.pixelSize: 12
                 }
-                ShareZoomButtons { zoom: callZoom; visible: callZoom.enabled_ }
+                ShareZoomButtons { zoom: callZoom; visible: callZoom.enabled_; glyphColor: theme.hc("#FFFFFF", "#FFFFFF"); disabledColor: theme.hc("#BDBDBD", "#3FF23F"); hoverColor: theme.brand }
             }
         }
         // While you share, as Teams: a red-outlined "You're presenting".
