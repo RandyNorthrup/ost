@@ -1921,14 +1921,6 @@ Rectangle {
         FontMetrics { id: tabFontSel; font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold }
         QtObject {
           id: tabsFit
-          /// The tabs' own width, all shown, with Add a tab (Teams' tab
-          /// wrapper's flex basis).
-          readonly property real natural: {
-            const names = root.tabNames
-            const selIdx = Math.max(0, names.indexOf(root.tab))
-            const maxW = root.width >= 768 ? 150 : 70
-            return names.reduce((a, n, i) => a + Math.min(maxW, (i === selIdx ? tabFontSel : tabFont).advanceWidth(root.tabLabel(i)) + 12), 0) + 10 + (root.canAddTab ? 32 : 0)
-          }
           /// The least the tabs take: the open tab, "+N" and Add a tab.
           readonly property real minimum: {
             const names = root.tabNames
