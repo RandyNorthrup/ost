@@ -175,8 +175,10 @@ Window {
         signal step(int d)
         height: 34
         function go(d) {
+            // (The page to announce is worked out first: step() moves page.)
+            const target = pg.page + d + 1, count = pg.pageCount
             pg.step(d)
-            win.contentItem.Accessible.announce(qsTr("Page %1/%2 selected").arg(pg.page + d + 1).arg(pg.pageCount))
+            win.contentItem.Accessible.announce(qsTr("Page %1/%2 selected").arg(target).arg(count))
         }
         Row {
             visible: !pg.narrow
@@ -3682,7 +3684,8 @@ Window {
                 const n = sideCount
                 const fit = (w, h) => atTop ? Stage.topBarGrid(w, h, n) : Stage.sideBarGrid(w, h, n)
                 const g = atTop ? fit(width, sideH) : fit(sideW, height)
-                if (g.pageSize >= n || n === 0) return g
+                // (Videos first's bar doesn't page: its last slot is "+N".)
+                if (g.pageSize >= n || n === 0 || audioBar) return g
                 return atTop ? fit(width - 68, sideH) : fit(sideW, height - 36)
             }
             readonly property bool sidePaged: sidePages.pageCount > 1
@@ -3761,8 +3764,15 @@ Window {
                 width: tiles.flip ? (tiles.atTop ? tiles.sideH * 16 / 9 : tiles.sideW) - 4 : tiles.mainW - 4
                 height: tiles.flip ? (tiles.atTop ? tiles.sideH - 4 : (tiles.sideW - 4) * 9 / 16) : tiles.mainH - 4
                 clip: true
-                // Picking the swapped content brings it back to the centre.
-                TapHandler { enabled: tiles.flip; onTapped: win.contentFlipped = false }
+                // Picking the swapped content brings it back to the centre
+                // (over the shared web content too, which would take the click).
+                MouseArea {
+                    anchors.fill: parent
+                    z: 10
+                    visible: tiles.flip
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: win.contentFlipped = false
+                }
                 // Presenter modes (Teams' weatherPerson state): the
                 // presenter's camera composited with the screen, laid out
                 // by Teams' arithmetic (presenter_mode.rs).
@@ -3900,15 +3910,17 @@ Window {
             }
             Grid {
                 id: sideTiles
-                visible: tiles.side.length > 0 && !tiles.flip
+                // (With Videos first's "+N" slot, one more than the tiles.)
+                readonly property int count: tiles.side.length + (tiles.audioHidden > 0 ? 1 : 0)
+                visible: count > 0 && !tiles.flip
                 readonly property var g: tiles.sideGrid
-                columns: tiles.atTop ? Math.max(1, tiles.side.length) : g.cols
+                columns: tiles.atTop ? Math.max(1, count) : g.cols
                 readonly property real slotW: g.tileW
                 readonly property real slotH: g.tileH
                 readonly property real areaW: tiles.atTop ? tiles.width - (tiles.sidePaged ? 68 : 0) : tiles.sideW
                 readonly property real areaH: tiles.atTop ? tiles.sideH : tiles.height - (tiles.sidePaged ? 36 : 0)
                 x: (tiles.atTop ? (tiles.sidePaged ? 34 : 0) : tiles.width - tiles.sideW) + (areaW - columns * slotW) / 2
-                y: (areaH - Math.ceil(tiles.side.length / columns) * slotH) / 2
+                y: (areaH - Math.ceil(count / columns) * slotH) / 2
                 Repeater {
                     model: tiles.visible ? tiles.side : []
                     MeetingTile {
@@ -3960,7 +3972,7 @@ Window {
             // The bar's pages: under a side bar; at both ends of a top bar
             // (Teams' narrow pager, 68 px).
             StagePager {
-                visible: tiles.sidePaged && tiles.side.length > 0
+                visible: tiles.sidePaged && tiles.side.length > 0 && !tiles.flip
                 narrow: tiles.atTop
                 x: tiles.atTop ? 0 : tiles.width - tiles.sideW
                 y: tiles.atTop ? (tiles.sideH - 34) / 2 : tiles.height - 36
@@ -4764,7 +4776,7 @@ Window {
         if (!otherHands.length) { handAlertId = ""; handAlert.visible = false; return }
         if (added.length && (!handAlert.visible || otherHands.indexOf(handAlertId) < 0)) handAlertId = added[added.length - 1]
         else if (otherHands.indexOf(handAlertId) < 0) handAlertId = otherHands[0]
-        if (added.length && meeting && myRole !== "attendee") {
+        if (added.length && meeting && live && myRole !== "attendee") {
             handAlert.visible = true
             const name = (roster.find(p => p.id === handAlertId) || {}).name || ""
             const more = otherHands.length - 1
@@ -4791,7 +4803,7 @@ Window {
     // you've spoken." with Keep it raised. Closing it any other way lowers
     // the hand. Once per raise.
     property bool lowerHandAsked: false
-    onHandRaisedChanged: if (!handRaised) { lowerHandAsked = false; lowerHandWait.stop(); lowerHandAlert.visible = false }
+    onHandRaisedChanged: if (!handRaised) { lowerHandAsked = false; lowerHandWait.stop(); lowerHandClose.stop(); lowerHandAlert.visible = false }
     Timer {
         running: win.meeting && win.live && win.handRaised && !win.muted && win.hasAudio && !win.lowerHandAsked && !lowerHandWait.running
         interval: 100; repeat: true
@@ -4830,7 +4842,13 @@ Window {
     onLedAlertDueChanged: if (ledAlertDue && !ledAlertDone) { ledAlertDone = true; ledAlert.visible = true }
     Connections {
         target: win
-        function onLiveChanged() { if (!win.live) { win.ledAlertDone = false; ledAlert.visible = false } }
+        function onLiveChanged() {
+            if (!win.live) {
+                win.ledAlertDone = false; ledAlert.visible = false
+                // A call's raised-hand alert ends with it.
+                handAlert.visible = false; win.handAlertId = ""; win.handsBefore = []
+            }
+        }
     }
     CallAlert {
         id: ledAlert
