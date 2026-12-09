@@ -1,0 +1,43 @@
+---
+id: TASK-0609
+title: >-
+  Chat list section, quick view, team and community menus as Teams: View/Sort,
+  Display, Hide inactive channels, saved team expansion, number badges
+status: To Do
+assignee: []
+created_date: '2026-12-09T01:02:00Z'
+labels:
+  - parity
+  - desktop
+  - chat
+dependencies: []
+priority: medium
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Teams (docs/spec/chat-list-and-header.md §3, §3.1, §5.1, §5.7):
+- Section ··· / right-click: Start reordering; View ▸ All / Unread only (switching while a filter is on toasts "View switched to All. Clear filter to see all items in section."); Sort ▸ (folder sortTypes: user sections Custom + Most recent, Chats Most recent, recent channels Most recent + A-Z); Rename / Remove on your sections; the Teams and channels section: Display ▸ Teams and channels / Channels only, Hide inactive channels (once per 24 h: "You can only take this action once every 24 hours."), Your teams and channels. Teams' own sections get the menu too.
+- Quick view row menu: Open in new window, Start reordering, Show ▸ Always / When unread, Hide; the Quick views header goes bold while a view is unread; "New" on new slices for 14 days (not on exempt slices).
+- Expanding or collapsing a team is saved on the server (debounced 500 ms, failure toast).
+- Charms: a number badge on collapsed sections and on team rows (enableBadgingVNextBrandColors), the dot only on unread unmuted chats.
+- Community rows: ··· / right-click "More community options" menu.
+
+Gap items: docs/parity/gaps-chat-messages.md §A6 (3), §A7 (1), §A8 (1), §A10 (1).
+
+Built so far: server sections, custom sections, Rename/Remove (TASK-0045, ChatList.qml:1540-1553, SectionDialog.qml); drag reordering (ChatList.qml:150-260); team collapsed state read from the CSA list (src/api/teams.rs:379); Reminders' New badge (ChatList.qml:619); badges on quick views and See more.
+
+Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/parity/gaps-chat-messages.md.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 Every section's ··· and right-click menu has Teams' items for its kind, and View, Sort and Display change the list and are saved on the server
+- [ ] #2 Hide inactive channels works with Teams' 24-hour rule
+- [ ] #3 Quick view rows have Teams' menu (Open in new window, Start reordering, Show ▸, Hide) and the 14-day New badge
+- [ ] #4 A team's expanded state is saved on the server and survives a restart and shows the same in Teams
+- [ ] #5 Collapsed sections and team rows show Teams' number badge
+- [ ] #6 Community rows have Teams' menu
+- [ ] #7 Compared with Teams desktop on testpc1 (ost-test1) with a harness test
+<!-- AC:END -->
