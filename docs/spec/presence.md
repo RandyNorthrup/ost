@@ -571,9 +571,9 @@ For a forced status, Never (the 9999 date) means **no**
   - DoNotDisturb/Presenting while sharing;
   - Available/Available on call end and unlock.
   - OST always sends Available (src/api/presence.rs:127-128) and never
-    looks at `call_state` (desktop/src/backend.rs:77, 1214, 1752).
+    looks at `call_state` (desktop/src/backend.rs:77, 1217, 1755).
 - [ ] No periodic endpoint re-PUT. OST re-PUTs every 120 s
-  (src/trouter/mod.rs:219, 280-287). Teams PUTs only:
+  (src/trouter/mod.rs:219, 283-290). Teams PUTs only:
   - on Trouter connect (new epid, or more than 240 s since the last success);
   - on state change;
   - after a 404.
@@ -586,7 +586,7 @@ For a forced status, Never (the 9999 date) means **no**
   `user.activity` and the unlock publish. OST has none.
 - [ ] Headers: `x-ms-client-user-agent: Teams-V2-Desktop`,
   `x-ms-endpoint-id`, `x-ms-client-caller`, `x-ms-correlation-id`. OST sends
-  only a bearer token (src/api/presence.rs:106-108, 129-133).
+  only a bearer token (src/api/presence.rs:106-108, 132-136).
 - [ ] Base URL: AFD `https://teams.microsoft.com/ups/<region>/` with
   redirect handling, versus `https://presence.teams.microsoft.com`
   (src/api/presence.rs:86). The non-AFD host works, so this is low priority.
@@ -599,7 +599,7 @@ For a forced status, Never (the 9999 date) means **no**
   already matches (src/api/presence.rs:111).
 - [ ] Status duration (`desiredExpirationTime`, default Today) and the Duration
   page. OST's menu has statuses and Reset only (desktop/qml/TitleBar.qml:314-321,
-  418; tray desktop/qml/Main.qml:148-151).
+  421; tray desktop/qml/Main.qml:148-151).
 - [ ] Drop duplicate status requests, and requests within 10 s of a pending
   one. OST sets every click (desktop/src/backend.rs:4277-4293).
 - [ ] Set status message dialog:
@@ -614,7 +614,7 @@ For a forced status, Never (the 9999 date) means **no**
 - [ ] Toast filter with DND/Presenting drop, urgent and priority-contact
   breakthrough, presenting redaction, and busy/meeting sound mute. OST's
   `should_notify` ignores presence (desktop/src/backend.rs:984-997,
-  2307-2390).
+  2310-2393).
 - [ ] Self-presence watchdog: Away/Offline pushed while active → re-create
   the endpoint after 120 s.
 - [ ] CLI `set_presence` uses Graph `setUserPreferredPresence` with wrong
