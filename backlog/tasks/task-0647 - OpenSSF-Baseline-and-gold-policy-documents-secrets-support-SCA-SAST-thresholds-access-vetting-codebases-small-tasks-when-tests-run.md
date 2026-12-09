@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@openssf-badge'
 created_date: '2026-12-09T02:55:00Z'
-updated_date: '2026-12-09T03:02:00Z'
+updated_date: '2026-12-09T03:44:00Z'
 labels: []
 dependencies: []
 priority: high
@@ -44,4 +44,6 @@ Randy 2026-12-09: get as close to gold as honestly possible. The badge form's 64
 - vfx model verified byte for byte against OpenCV Zoo; hash recorded in vfx/NOTICE.md (OSPS-QA-05.02).
 - Randy approved (via coordinator) the DCO check and the main branch rules; the coordinator applied the rules 2026-12-09 (ten required checks, PR required, code scanning ruleset 29073804).
 - Created good-first-issue issues #321, #322, #323 (small_tasks).
+
+- agy review 1 (9786fd16), all four fixed: Dependabot sign-offs (bot accounts sign off under their name with another address) are accepted by name; the committer-date cutoff is gone (it could be bypassed with a backdated date, and base..head never includes main anyway); GOVERNANCE/SECURITY now list the three vendored crates (qt-build-utils too); secrets.md says where Sigstore attestations can also be made (attest_dry_run, backfill).
 <!-- SECTION:NOTES:END -->

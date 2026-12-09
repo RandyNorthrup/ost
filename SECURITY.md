@@ -310,10 +310,11 @@ run against today's advisories.
   Flatpak runtimes come from Flathub, checked against Flathub's signing key,
   whose hash the workflow pins.
 - Every crate comes from crates.io at the version and checksum in
-  `Cargo.lock` (`--locked`), except two kept in the tree under `vendor/`
-  (zbus 6 ports of ksni and zbus-secret-service-keyring-store, each a
-  copy at a fixed upstream commit; see `Cargo.toml`); `cargo deny`
-  refuses any other source.
+  `Cargo.lock` (`--locked`), except three kept in the tree under
+  `vendor/` (zbus 6 ports of ksni and zbus-secret-service-keyring-store,
+  and qt-build-utils with its QML compile step changed, each a copy of a
+  fixed upstream version; see `Cargo.toml`); `cargo deny` refuses any
+  other source.
 - [OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/RandyNorthrup/ost)
   checks these practices every week and on every push to `main`
   (`.github/workflows/scorecard.yml`); its findings are in the repository's

@@ -34,7 +34,7 @@ OST's users (their sign-in tokens) are a different subject: see
 | Secret | Used for | Stored in | Who can use it |
 |---|---|---|---|
 | `GITHUB_TOKEN` | CI and release jobs (read, plus per-job writes such as attaching release files and attestations) | Issued by GitHub per run, expires when the run ends | The run that received it |
-| Sigstore signing identity | Build-provenance and SBOM attestations on every release file | Nothing stored: Fulcio issues a certificate for the run's OIDC identity | `release.yml` runs on a `v*` tag |
+| Sigstore signing identity | Build-provenance and SBOM attestations on every release file | Nothing stored: Fulcio issues a certificate for the run's OIDC identity | `release.yml`'s attesting jobs: on a `v*` tag, on a branch dry run started by hand with `attest_dry_run`, and the bundled-source backfill on `main`. Each attestation names the workflow run and ref it came from, so a dry run's can't pass for a release's (`--source-ref refs/tags/...`) |
 | `OST_RELEASE_MLDSA87_KEY` | The ML-DSA-87 signatures on `SHA512SUMS` and the CBOM ([release-signing.md](release-signing.md)) | The `release` environment's secrets (deployment limited to `v*` tags), plus the maintainer's offline backup | `release.yml`'s `release` job on a tag |
 | `AUR_SSH_KEY` (not created yet) | Publishing the AUR packages | Would go in the same `release` environment | `release.yml`'s `aur` job on a tag |
 | The maintainer's GitHub account | Repository administration, merging, releases, private vulnerability reports | GitHub, protected by two-factor authentication ([GOVERNANCE.md](../../GOVERNANCE.md#two-factor-authentication)) | The maintainer |

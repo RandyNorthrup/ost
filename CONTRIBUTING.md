@@ -224,6 +224,7 @@ Every commit in a pull request needs one, the maintainer's included, with
 the same name and email as the commit's author: use your real name, and an
 email you use on GitHub. CI's **DCO** check
 ([tools/ci/check-dco.sh](tools/ci/check-dco.sh)) fails a pull request with a
-commit that lacks it (commits from before the check existed are exempt). If
+commit that lacks it (it checks the pull request's own commits only, never
+`main`'s history). If
 you forgot, `git rebase --signoff origin/main` adds it to every commit on your
 branch; then force-push.
