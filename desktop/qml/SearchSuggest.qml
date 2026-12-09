@@ -296,7 +296,7 @@ FluentSurface {
                         Loader {
                             required property var modelData
                             width: groupCol.width
-                            sourceComponent: ({ message: messageRow, event: eventRow, copilot: copilotRow, slash: slashRow, moreapps: slashRow })[modelData.kind] || plainRow
+                            sourceComponent: ({ message: messageRow, event: eventRow, copilot: copilotRow, slash: slashRow })[modelData.kind === "moreapps" ? "slash" : modelData.kind] || plainRow
                             onLoaded: item.it = modelData
                         }
                     }
@@ -311,7 +311,7 @@ FluentSurface {
         property var it
         anchors.fill: parent
         readonly property bool on: rowHover.hovered || root.picked(it)
-        readonly property bool ringed: (root.mode === "goto" || root.mode === "slash" || root.mode === "slashperson") && root.picked(it)
+        readonly property bool ringed: ["goto", "slash", "slashperson"].indexOf(root.mode) >= 0 && root.picked(it)
         radius: ringed ? 4 : 0
         color: on ? theme.menuHover : "transparent"
         border.width: ringed ? 2 : 0; border.color: theme.text
@@ -454,17 +454,18 @@ FluentSurface {
         Item {
             id: sr
             property var it: ({})
+            readonly property var th: theme
             width: parent ? parent.width : 0; height: 32
             RowFill { it: sr.it }
-            FluentIcon { visible: sr.it.kind === "moreapps"; x: 16; anchors.verticalCenter: parent.verticalCenter; name: "apps-20"; size: 16; color: theme.onFill(sr, theme.textStrong) }
+            FluentIcon { visible: sr.it.kind === "moreapps"; x: 16; anchors.verticalCenter: parent.verticalCenter; name: "apps-20"; size: 16; color: sr.th.onFill(sr, sr.th.textStrong) }
             Text {
                 id: srName
                 x: sr.it.kind === "moreapps" ? 40 : 16; anchors.verticalCenter: parent.verticalCenter
                 width: Math.min(implicitWidth, parent.width / 2 - 16); elide: Text.ElideRight
                 textFormat: Text.PlainText
                 text: sr.it.kind === "moreapps" ? sr.it.title : "/" + sr.it.name
-                font.family: theme.font; font.pixelSize: 14; font.italic: !!sr.it.suggested
-                color: theme.onFill(sr, theme.text)
+                font.family: sr.th.font; font.pixelSize: 14; font.italic: !!sr.it.suggested
+                color: sr.th.onFill(sr, sr.th.text)
             }
             Text {
                 visible: sr.it.kind !== "moreapps"
@@ -473,8 +474,8 @@ FluentSurface {
                 horizontalAlignment: Text.AlignRight
                 textFormat: Text.PlainText
                 text: String(sr.it.desc || "").replace(/<[^>]*>/g, "")
-                font.family: theme.font; font.pixelSize: 12; font.italic: !!sr.it.suggested || /<i>/.test(String(sr.it.desc || ""))
-                color: theme.onFill(sr, theme.textStrong)
+                font.family: sr.th.font; font.pixelSize: 12; font.italic: !!sr.it.suggested || /<i>/.test(String(sr.it.desc || ""))
+                color: sr.th.onFill(sr, sr.th.textStrong)
             }
             Accessible.role: Accessible.ListItem
             Accessible.name: sr.it.kind === "moreapps" ? sr.it.title : "/" + sr.it.name + ", " + String(sr.it.desc || "").replace(/<[^>]*>/g, "")
