@@ -938,6 +938,11 @@ async fn handle_frame(
             publish(EventKind::Chat, ev);
             return;
         }
+        if let Some(ev) = calendar_push(data) {
+            say!("[CALENDAR] Event: {}", ev);
+            publish(EventKind::Calendar, ev);
+            return;
+        }
         // Unrecognised push: log only where it was sent, never its body.
         if data.body.is_some() {
             tracing::info!(url = %data.url, "unhandled data frame");
@@ -1119,6 +1124,27 @@ fn socket_call_event(json: &str) -> (String, bool) {
 /// returned; anything else is None.
 pub(crate) fn data_frame_event(data: &DataFrame) -> Option<String> {
     chat_event_in(data.json.as_ref()?, data.body.as_deref()?, 0)
+}
+
+/// A calendar change pushed to Teams' `/tpsUpdate` listener (its CDL
+/// worker's DesktopCalendar and TPS sync engines): `…/tpsUpdate/calendar`
+/// with a `CalendarScenario` body, e.g. `{"eventType":"CalendarScenario",
+/// "rawPayload":"{\"ActionType\":\"Create\",…,\"EventInfo\":{…}}"}`
+/// (seen on OST's socket and Teams' for OST Test 2, 2026-12-09: Create,
+/// Update and Delete, about 1.5 s after the change). The body, as is.
+pub(crate) fn calendar_push(data: &DataFrame) -> Option<String> {
+    let path = data.url.split('?').next().unwrap_or_default();
+    if !path.contains("/tpsUpdate/calendar") {
+        return None;
+    }
+    let body = data.body.as_deref()?;
+    let kind = data
+        .json
+        .as_ref()
+        .and_then(|j| j.get("eventType"))
+        .and_then(|k| k.as_str())
+        .unwrap_or_default();
+    (kind == "CalendarScenario").then(|| body.to_string())
 }
 
 /// The call event a data frame carries (an invitation or another

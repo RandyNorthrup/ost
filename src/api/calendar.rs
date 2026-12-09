@@ -2511,6 +2511,16 @@ pub async fn calendar_prefs(client: &TeamsClient) -> Result<serde_json::Value> {
             serde_json::Value::Null
         }
     };
+    // Your calendar's week as Outlook keeps it (Calendar settings: "Show the
+    // first day of the week as", Work hours and location, "Show week
+    // numbers"): the hosted calendar boots with them in UserOptions.
+    let week = match owa_action("GetOwaUserConfiguration", &serde_json::json!({})).await {
+        Ok(v) => week_options(&v, &working_hours),
+        Err(e) => {
+            tracing::debug!("calendar week options: {e:#}");
+            week_options(&serde_json::Value::Null, &working_hours)
+        }
+    };
     let views = ows(reqwest::Method::GET, "ows/v1/SaveCalendarView", None)
         .await
         .map_err(|e| tracing::warn!("saved views: {e:#}"))
@@ -2562,6 +2572,7 @@ pub async fn calendar_prefs(client: &TeamsClient) -> Result<serde_json::Value> {
             "start": working_hours["startTime"],
             "end": working_hours["endTime"],
         },
+        "week": week,
         "calendarId": calendar_id,
         "objectId": crate::config::Config::load().ok().and_then(|c| c.object_id()).unwrap_or_default(),
         "tenantId": crate::config::Config::load().ok().and_then(|c| c.tenant_id()).unwrap_or_default(),
@@ -2569,6 +2580,81 @@ pub async fn calendar_prefs(client: &TeamsClient) -> Result<serde_json::Value> {
         // Copilot entry points.
         "copilot": client.license_details().and_then(|l| l.get("isCopilot").and_then(|b| b.as_bool())).unwrap_or(false),
     }))
+}
+
+/// The calendar's week from Outlook's user configuration
+/// (`GetOwaUserConfiguration` → `UserOptions`: `WeekStartDay` 0 Sunday …
+/// 6 Saturday, `ShowWeekNumbers`, `FirstWeekOfYear` and `WorkingHours`
+/// `{WorkDays (a bitmask from Sunday 1 to Saturday 64),
+/// WorkHoursStartTimeInMinutes, WorkHoursEndTimeInMinutes}`, read from
+/// Teams' hosted calendar 2026-12-09), or, without it, Graph's working
+/// hours with a Sunday week: `{weekStart, workDays: [0..6], workStart,
+/// workEnd (minutes), weekNumbers, firstWeekOfYear}`.
+pub fn week_options(
+    config: &serde_json::Value,
+    graph_hours: &serde_json::Value,
+) -> serde_json::Value {
+    let opts = &config["UserOptions"];
+    let wh = &opts["WorkingHours"];
+    let mask = wh["WorkDays"].as_u64().filter(|m| (1..128).contains(m));
+    let days: Vec<u64> = match mask {
+        Some(m) => (0..7).filter(|d| m & (1 << d) != 0).collect(),
+        None => {
+            const NAMES: [&str; 7] = [
+                "sunday",
+                "monday",
+                "tuesday",
+                "wednesday",
+                "thursday",
+                "friday",
+                "saturday",
+            ];
+            let named: Vec<u64> = graph_hours["daysOfWeek"]
+                .as_array()
+                .map(|a| {
+                    let mut v: Vec<u64> = a
+                        .iter()
+                        .filter_map(|d| d.as_str())
+                        .filter_map(|d| NAMES.iter().position(|n| n.eq_ignore_ascii_case(d)))
+                        .map(|i| i as u64)
+                        .collect();
+                    v.sort_unstable();
+                    v.dedup();
+                    v
+                })
+                .unwrap_or_default();
+            if named.is_empty() {
+                vec![1, 2, 3, 4, 5]
+            } else {
+                named
+            }
+        }
+    };
+    // "08:00:00.0000000" as minutes.
+    let graph_minutes = |k: &str| {
+        let t = graph_hours[k].as_str()?;
+        let mut p = t.split(':').map(|x| x.parse::<f64>().ok());
+        Some((p.next()?? * 60.0 + p.next()??) as u64)
+    };
+    let minutes = |k: &str, graph: &str, default: u64| {
+        wh[k]
+            .as_u64()
+            .filter(|m| *m <= 1440)
+            .or_else(|| graph_minutes(graph))
+            .unwrap_or(default)
+    };
+    let (start, end) = (
+        minutes("WorkHoursStartTimeInMinutes", "startTime", 480),
+        minutes("WorkHoursEndTimeInMinutes", "endTime", 1020),
+    );
+    serde_json::json!({
+        "weekStart": opts["WeekStartDay"].as_u64().filter(|d| *d < 7).unwrap_or(0),
+        "workDays": days,
+        "workStart": start,
+        "workEnd": if end > start { end } else { 1440 },
+        "weekNumbers": opts["ShowWeekNumbers"].as_bool().unwrap_or(false),
+        "firstWeekOfYear": opts["FirstWeekOfYear"].as_u64().unwrap_or(0),
+    })
 }
 
 fn is_surface_options(o: &serde_json::Value) -> bool {
@@ -4682,6 +4768,49 @@ pub mod fuzzing {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_week_comes_from_outlooks_user_options() {
+        // OST Test 2 with "Show the first day of the week as" Monday, work
+        // days Sunday, Monday, Wednesday and Friday, 8 AM to 5 PM and week
+        // numbers on (the hosted calendar's startupdata, 2026-12-09).
+        let config = serde_json::json!({"UserOptions": {"WeekStartDay": 1, "ShowWeekNumbers": true, "FirstWeekOfYear": 0,
+            "WorkingHours": {"WorkHoursStartTimeInMinutes": 480, "WorkHoursEndTimeInMinutes": 1020, "WorkDays": 43,
+                "WorkingHoursTimeZoneId": "Pacific Standard Time"}}});
+        let w = super::week_options(&config, &serde_json::Value::Null);
+        assert_eq!(
+            w,
+            serde_json::json!({"weekStart": 1, "workDays": [0, 1, 3, 5], "workStart": 480, "workEnd": 1020,
+            "weekNumbers": true, "firstWeekOfYear": 0})
+        );
+    }
+
+    #[test]
+    fn without_outlook_the_week_is_graphs_working_hours_from_sunday() {
+        let graph = serde_json::json!({"daysOfWeek": ["tuesday", "Saturday", "wednesday", "thursday", "friday"],
+            "startTime": "09:30:00.0000000", "endTime": "18:00:00.0000000"});
+        let w = super::week_options(&serde_json::Value::Null, &graph);
+        assert_eq!(
+            w,
+            serde_json::json!({"weekStart": 0, "workDays": [2, 3, 4, 5, 6], "workStart": 570, "workEnd": 1080,
+            "weekNumbers": false, "firstWeekOfYear": 0})
+        );
+        // Nothing at all: Outlook's defaults.
+        let w = super::week_options(&serde_json::Value::Null, &serde_json::Value::Null);
+        assert_eq!(w["workDays"], serde_json::json!([1, 2, 3, 4, 5]));
+        assert_eq!(
+            (w["workStart"].as_u64(), w["workEnd"].as_u64()),
+            (Some(480), Some(1020))
+        );
+        // An end before the start runs to midnight.
+        let bad = serde_json::json!({"UserOptions": {"WorkingHours": {"WorkHoursStartTimeInMinutes": 600, "WorkHoursEndTimeInMinutes": 300, "WorkDays": 0}}});
+        let w = super::week_options(&bad, &serde_json::Value::Null);
+        assert_eq!(
+            (w["workStart"].as_u64(), w["workEnd"].as_u64()),
+            (Some(600), Some(1440))
+        );
+        assert_eq!(w["workDays"], serde_json::json!([1, 2, 3, 4, 5]));
+    }
+
     #[test]
     fn personal_event_settings_map_onto_the_middle_tier() {
         let cur = serde_json::json!({"objectId": "AQMk1", "subject": "S", "isReminderSet": true, "showAs": "Busy", "skypeTeamsDataObject": {"cid": "19:meeting_x@thread.v2"}});

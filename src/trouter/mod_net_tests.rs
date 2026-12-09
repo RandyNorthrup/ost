@@ -178,6 +178,35 @@ async fn data_frames_are_published_by_kind() {
     );
 }
 
+#[tokio::test]
+async fn calendar_changes_are_published_for_the_calendar() {
+    // Teams' /tpsUpdate/calendar push, as OST Test 2's socket got it on
+    // 2026-12-09 for an event created in Outlook (the body a JSON string
+    // whose rawPayload is JSON again).
+    let m = marker();
+    let mut rx = crate::event_hub::subscribe();
+    let raw =
+        json!({"ActionType": "Create", "ActionSubType": "CreateCalendarItem", "IsInitiator": true,
+        "EventInfo": {"ObjectId": m, "StartTime": "2026-12-09T19:00:00+00:00"}})
+        .to_string();
+    let scenario =
+        json!({"eventType": "CalendarScenario", "version": 410, "rawPayload": raw}).to_string();
+    let other = json!({"eventType": "SomethingElse", "m": m}).to_string();
+    for f in [
+        data(1, "/v4/f/abc/tpsUpdate/calendar", &scenario),
+        // Another TPS scenario, or a calendar scenario elsewhere: not ours.
+        data(2, "/v4/f/abc/tpsUpdate/calendar", &other),
+        data(
+            3,
+            "/v4/f/abc/tpsUpdate/other",
+            &json!({"eventType": "Other", "m": m}).to_string(),
+        ),
+    ] {
+        handle(&f).await;
+    }
+    assert_eq!(marked(&mut rx, &m), [(EventKind::Calendar, scenario)]);
+}
+
 #[test]
 fn data_frames_decode_whatever_shape_they_come_in() {
     assert!(DataFrame::parse("[1,2]").is_none());

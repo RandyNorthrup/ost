@@ -26,6 +26,11 @@ pub enum EventKind {
     /// A message on a room remote session (`{url, body}`: the Trouter path
     /// it came to and its JSON body), already acknowledged.
     RoomRemote,
+    /// Your calendar changed (an event created, updated or deleted, by you
+    /// anywhere or by someone else): Teams' `tpsUpdate/calendar` push, a
+    /// `CalendarScenario` (`{eventType, rawPayload: {ActionType,
+    /// EventInfo}}`). Teams' calendar reloads on it.
+    Calendar,
 }
 
 /// One pushed event; `json` is the decoded event body.
