@@ -1348,7 +1348,9 @@ The chosen layout is saved through `updateUserExperiencePreferences{stageSetting
   - Streams are also capped by the server's optimal video count (default 49; refresh 30 s).
   - When the selection exceeds the limit, a toast says "You might not see everyone's video" / "The device you're using can only show a limited number of videos at this time."
   - Details (296162, calling-app `Of`): the size rounds down to one of the sizes (else the smallest); the device limits are the media stack's decode limits (`maxRemoteVideosInGallery`/`…InSidebar`/`…InPopout`: 49 each on Teams desktop, 527114; Teams web in Chrome showed gallery size 9). The selection is the stored size, not clamped (popped out it is). The toast is the calling footer alert `SelectedGallerySizeExceedsLED` (Info, dismissable, WarningRegular glyph), once a call, in Gallery.
-  - OST (TASK-0601): the device limit is OST's receive slot count (`videoSlotCount`, 9), so OST recommends 9; meeting_stage.mjs `gallerySize`.
+  - OST (TASK-0601): the device limit is OST's receive slot count (`videoSlotCount`, 9: the media processor turns down a tenth slot, meeting-video.md), so OST recommends 9; meeting_stage.mjs `gallerySize`.
+- **Videos first** (PrioritizeVideoView, checked in Teams web 2026-12-09): the people with video fill the centre's grid; everyone else (you too, without your camera) is in the bar (LeanAudioStage), sized like the side bar (at a 1280 × 577 page: 240 wide, two 120 × 90 columns of 4:3, the last row centred). When they don't all fit, the bar's last slot is "+N" (aria "{{hiddenItemsCount}} more participants"): the tile's 2 px inset and edge, a 48 px circle of NeutralBackground5 (#EBEBEB) with "+N" at 14/600 NeutralForeground1; no pages. Measured at 1100 × 277: a 120 wide bar of three 16:9 slots, two people and "+3".
+  - OST (TASK-0601): the bar and its "+N" (meeting_stage.mjs `overflowHidden`); "+N" opens the People pane.
 - **Grid fitting** (lean layouts, fixed 16:9 cells, `972234` class `O`):
   - 1 item → 1×1.
   - 2 items → 1×2 when the container aspect ≥ 1.25.
