@@ -767,8 +767,14 @@ Window {
         return "\u270B" + (tone > 0 && tone <= 5 ? String.fromCodePoint(0x1F3FA + tone) : "")
     }
     readonly property var hands: RaisedHands.handOrder(roster)
+    /// Your name in this meeting: the one you gave yourself with Edit
+    /// display name (the roster's displayNameOverride), else your own.
+    readonly property string selfMeetingName: {
+        const r = roster.find(p => p.id === selfId)
+        return r && r.rename_seq ? r.name : (selfName || qsTr("You"))
+    }
     readonly property var people: meeting
-        ? [{ name: selfName || qsTr("You"), id: "me", you: true, mutedNow: muted || !hasAudio, hand: handRaised,
+        ? [{ name: selfMeetingName, id: "me", you: true, mutedNow: muted || !hasAudio, hand: handRaised,
              role: (roster.find(p => p.id === selfId) || {}).role || "", interpreter: !!(roster.find(p => p.id === selfId) || {}).interpreter, spotlight: (roster.find(p => p.id === selfId) || {}).spotlight || "", restrictions: (roster.find(p => p.id === selfId) || {}).restrictions || {}, meetingRoom: myRoom }]
           .concat(others.map(p => ({ name: p.name, id: p.id, you: false, mutedNow: p.muted, role: p.role, hand: !!p.hand, handState: p.hand || "", restrictions: p.restrictions || {}, guest: !!p.guest, suspected: !!p.suspected, spotlight: p.spotlight || "", signLine: signLine(p), signFirst: signMode && (iSign ? p.sign_role === "signLanguageInterpreter" : p.sign_role === "dhhSigner"),
                                      room: !!p.room, meetingRoom: p.meeting_room || "", calling: !!p.calling, interpreter: !!p.interpreter })))
@@ -4601,6 +4607,9 @@ Window {
             onParticipantAction: (action, id, name, stateId) => {
                 // Edit display name: your name for this meeting.
                 if (id === "me" && action === "rename") { callBackend.participantAction(action, win.selfId, name, ""); return }
+                // Include / Remove me from gallery: the current view's flag,
+                // as the View menu toggles it.
+                if (id === "me" && action === "meInGallery" && win.layout === "speaker") { win.speakerMeInGallery = !win.speakerMeInGallery; return }
                 // Yourself: as your tile's menu does.
                 if (id === "me") { win.tileAction(action, Object.assign({}, win.selfEntry, { spotlight: stateId })); return }
                 if (action === "pin") win.pinPerson(id)

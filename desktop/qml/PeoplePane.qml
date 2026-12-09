@@ -159,6 +159,11 @@ Rectangle {
     /// call.
     property bool xl: false
     onPeopleChanged: if (people.length > 100) xl = true
+    // (A new call starts small again: the pane outlives calls.)
+    Connections {
+        target: callBackend
+        function onCallStateChanged() { if (callBackend.callState === "" || callBackend.callState === "ended") root.xl = false }
+    }
 
     /// Teams' sections, in Teams' order (roster_sections.mjs).
     readonly property var sectionList: RosterSections.sections({
@@ -290,8 +295,10 @@ Rectangle {
         if (drill === "") return ""
         const sec = sectionList.find(s => s.key === drill || (drill === "waiting" || drill === "threats") && s.key === "lobby")
         if (!sec) return ""
-        if (drill === "waiting") return qsTr("Waiting (%1)").arg(sec.people.filter(p => !p.suspected).length)
-        if (drill === "threats") return qsTr("Suspected threats (%1)").arg(sec.people.filter(p => p.suspected).length)
+        // (A lobby subsection that emptied: back to the main list too.)
+        const waiting = sec.people.filter(p => !p.suspected).length, threats = sec.people.filter(p => p.suspected).length
+        if (drill === "waiting") return waiting ? qsTr("Waiting (%1)").arg(waiting) : ""
+        if (drill === "threats") return threats ? qsTr("Suspected threats (%1)").arg(threats) : ""
         return sectionTitle(sec)
     }
     // Teams goes back to the main list when a drill-in's section empties.
