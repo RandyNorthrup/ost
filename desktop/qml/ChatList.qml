@@ -808,6 +808,8 @@ Rectangle {
     }
     /// Teams' Focus resizable divider (Ctrl+Alt+Enter): the arrows then
     /// resize the list 20 px at a time.
+    /// Teams' Ctrl+F6 section: the list's header (its first button, ···).
+    function focusHeader() { moreList.forceActiveFocus(Qt.TabFocusReason) }
     function focusDivider() { resizeHandle.forceActiveFocus(Qt.ShortcutFocusReason) }
     function resetWidth() { widthVw = defaultWidth / windowWidth * 100; widthSave.restart() }
     // Teams saves the size a moment after the drag ends.
