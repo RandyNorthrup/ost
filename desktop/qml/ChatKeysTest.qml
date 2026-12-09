@@ -37,6 +37,7 @@ Item {
         onTriggered: {
             const w = root.win, L = root.list, C = root.conv, s = root.step++
             if (root.filters) { root.filterStep(s); return }
+            if (root.sectionsCheck) { root.sectionStep(s); return }
             switch (s) {
             case 0: {
                 root.refs.kRail.current = "chat"
@@ -342,6 +343,85 @@ Item {
         else if (s === 10) { console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit() }
     }
     readonly property alias t: t
+    // --chat-sections-check (TASK-0609/0610): the section and quick view
+    // menus by kind (as Teams web showed them for OST Test 3), Favorites'
+    // View ▸ Unread only and back, Teams and channels' Channels only and
+    // back (both saved on the server, then put back), a team folded and
+    // unfolded (saved), and General shown alone as its team.
+    readonly property bool sectionsCheck: Qt.application.arguments.indexOf("--chat-sections-check") >= 0
+    function folderOf(kind) { return root.list.folders.find(f => f.kind === kind) }
+    function labels(items) { return items.filter(i => !i.separator).map(i => i.heading ? "[" + i.heading + "]" : i.label + (i.checked ? "*" : "")).join(", ") }
+    function sectionStep(s) {
+        const w = root.win, L = root.list
+        if (s === 0) { root.refs.kRail.current = "chat"; w.requestActivate(); L.clearFilters() }
+        else if (s === 2) {
+            const want = {
+                RecentChats: "[View], All*, Unread only",
+                Favorites: "[View], All*, Unread only, [Sort], Custom*, Most recent, Rename section, Remove section",
+                TeamsAndChannels: "[View], All*, Unread only, [Display], Teams and channels*, Channels only, Your teams and channels",
+                EngageCommunities: "[Sort], Most recent*, A-Z, Join communities, Your communities"
+            }
+            for (const k in want) {
+                const f = root.folderOf(k)
+                if (!f) continue
+                const got = root.labels(L.sectionMenuItems(f))
+                root.check(k + " menu: " + want[k], got === want[k])
+                if (got !== want[k]) root.log(k, got)
+            }
+            const qv = root.folderOf("QuickViews")
+            root.check("Quick views has no menu", !!qv && !L.sectionHasMenu(qv))
+            root.check("Followed threads: Show Always / When unread", root.labels(L.sliceMenuItems("followed")).indexOf("[Show], Always") === 0)
+            root.check("Reminders: Show Always / When due", root.labels(L.sliceMenuItems("reminders")).indexOf("When due") > 0)
+            root.check("Drafts: Hide", root.labels(L.sliceMenuItems("drafts")) === "Hide")
+            const fav = root.folderOf("Favorites")
+            root.favId = fav ? fav.id : ""
+            if (fav) L.sectionPicked(fav, "view:UnreadOnly")
+        }
+        else if (s === 5) {
+            const fav = root.folderOf("Favorites")
+            root.check("Favorites ▸ Unread only shows only unread items and See read", !!fav && fav.view === "UnreadOnly" && L.sections.find(x => x.folder.kind === "Favorites").rows.every(r => !r.chat || r.chat.unread || r.chat.id === L.currentId))
+            root.shot("unreadonly")
+            L.sectionPicked(fav, "view:All")
+        }
+        else if (s === 8) {
+            const fav = root.folderOf("Favorites")
+            root.check("and back to All", !!fav && fav.view !== "UnreadOnly")
+            const tc = root.folderOf("TeamsAndChannels")
+            if (tc) L.sectionPicked(tc, "display:flat")
+        }
+        else if (s === 11) {
+            const tc = root.folderOf("TeamsAndChannels")
+            const sec = L.sections.find(x => x.folder.kind === "TeamsAndChannels")
+            root.check("Channels only: the section is \"Channels\", its channels flat", !!tc && tc.hierarchical === false && L.folderTitle(tc) === "Channels" && !!sec && sec.rows.some(r => r.flat))
+            const gen = sec ? sec.rows.find(r => r.flat && r.channel.general) : null
+            root.check("General shown alone reads as its team", !gen || L.channelTitle(gen.channel, gen.team, true, true) === gen.team.name)
+            root.shot("channelsonly")
+            L.sectionPicked(tc, "display:tree")
+        }
+        else if (s === 14) {
+            const tc = root.folderOf("TeamsAndChannels")
+            root.check("and back to Teams and channels", !!tc && tc.hierarchical !== false)
+            const t = L.teams[0]
+            root.teamId = t ? t.id : ""
+            if (t) { root.teamWasOpen = L.teamOpen(t); L.setTeamOpen(t, !root.teamWasOpen) }
+        }
+        else if (s === 17) {
+            const t = L.teams.find(x => x.id === root.teamId)
+            if (t) { root.check("a team folded or unfolded is saved (no failure)", !root.toastSeen); L.setTeamOpen(t, root.teamWasOpen) }
+        }
+        else if (s === 20) { console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit() }
+    }
+    property string favId: ""
+    property string teamId: ""
+    property bool teamWasOpen: true
+    property bool toastSeen: false
+    Connections {
+        target: root.refs ? root.refs.kChatBackend : null
+        function onChannelActionResultChanged() {
+            const r = JSON.parse(root.refs.kChatBackend.channelActionResult || "{}")
+            if (r.op === "team-collapsed") { root.log("team-collapsed", r.ok); if (!r.ok) root.toastSeen = true }
+        }
+    }
     property string typed: ""
     property string typedTarget: ""
     property bool mine: false
