@@ -251,8 +251,8 @@ Rectangle {
         x: root.width - total; y: root.height - total
         sourceComponent: PresenceBadge {
             presence: root.presence
-            outOfOffice: root.outOfOffice
             total: badgeLoader.total
         }
+        Binding { target: badgeLoader.item; property: "outOfOffice"; value: root.outOfOffice; when: badgeLoader.item !== null }
     }
 }
