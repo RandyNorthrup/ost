@@ -87,7 +87,7 @@ Item {
                 const v = JSON.parse(result)
                 let file = v.file
                 if (was.linked && file) file = Object.assign({}, file, { share_url: file.object_url, share_id: "", scope: "existingAccess", link_description: ca.lineFor(3, false) })
-                ca.update(key, { loading: false, file: file, thumbnail: v.thumbnail, name: file && file.name ? file.name : was.name,
+                ca.update(key, { loading: false, file: file, thumbnail: v.thumbnail, name: file && file.name ? file.name : was.name, kind: file && file.kind ? file.kind : was.kind,
                                  link: was.linked ? { scope: 3, edit: !!file && file.role === "write" } : was.link })
                 if (v.access) ca.accessChecked(key, !!v.access.no_access, !!v.access.group)
             } else if (kind === "attach_link") {

@@ -6052,6 +6052,13 @@ Rectangle {
     property var pendingFiles: []
     /// Drop what is attached but not sent (local files and cloud files).
     function clearAttachments() { pendingFiles = []; cloudAttach.clear(); dropLinked() }
+    /// A pasted file link still being read when the message went: its card
+    /// goes with the message's text (it isn't sent later on its own).
+    function dropInflightLinks() {
+        if (!linkedFiles.length) return
+        cloudAttach.pending = cloudAttach.pending.filter(c => !c.linked)
+        dropLinked()
+    }
     /// Pasted file links go with the box's files, and their access banner.
     function dropLinked() { linkedFiles = []; if (accessKey) { accessKey = ""; compose.bannerText = "" } }
     // Files picked from OneDrive or SharePoint, with Teams' Attach popover,
@@ -6139,6 +6146,13 @@ Rectangle {
         teamId: root.teamId
         onUploadRequested: filePicker.open()
         onFailed: text => compose.showBanner(text, false, 3000)
+        // (A linked card that failed or went is a link that can come again.)
+        onPendingChanged: {
+            if (!root.linkedFiles.length) return
+            const keys = pending.map(c => c.key)
+            const kept = root.linkedFiles.filter(u => keys.indexOf(u) >= 0)
+            if (kept.length !== root.linkedFiles.length) root.linkedFiles = kept
+        }
         // Teams' banner for a linked file the chat can't open (winpc,
         // 2026-12-09): gone after a while, Manage access opens the card's
         // Link settings.
@@ -6417,7 +6431,7 @@ Rectangle {
             // (The component goes with this message only.)
             chatBackend.setNextLoop("")
             if (compose.loop) compose.loopSent()
-            compose.clear()
+            root.dropInflightLinks(); compose.clear()
             root.quoting = null
             compose.formatting = false
             return
@@ -6428,6 +6442,7 @@ Rectangle {
             // and clip, as Teams' (TASK-0420).
             if (!compose.sendAsReply(root.threadChannel, root.threadRoot, root.hasFiles ? root.fileLines().split("\n") : [], compose.sendTo === "channel")) return
             root.clearFiles()
+            root.dropInflightLinks()
             // Teams goes back to "thread only" after each reply.
             if (root.threadPane) compose.sendTo = "thread"
             root.quoting = null
@@ -6477,7 +6492,7 @@ Rectangle {
         }
         // The component is the message's now: Teams names its file.
         if (compose.loop) compose.loopSent()
-        compose.clear()
+        root.dropInflightLinks(); compose.clear()
         root.quoting = null
         compose.formatting = false
         compose.importance = ""
