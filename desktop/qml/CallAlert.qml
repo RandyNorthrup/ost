@@ -16,6 +16,10 @@ Item {
     property string title: ""
     /// An action button under the text ("Take back").
     property string actionText: ""
+    /// A glyph before the action's text, and the action as Fluent's
+    /// primary button (brand fill, white text; the floating UFD's).
+    property string actionIcon: ""
+    property bool actionPrimary: false
     /// The text is Teams' HTML (rich text: styled spans, <a href>).
     property bool richText: false
     signal dismissed()
@@ -74,16 +78,28 @@ Item {
         id: actionButton
         visible: root.actionText.length > 0
         x: body.x; y: body.y + body.height + 8
-        width: actionLabel.implicitWidth + 24; height: 32; radius: 4
-        color: actionHover.pressed ? theme.pick("#E0E0E0", "#1F1F1F", "#000000") : actionHover.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#000000") : theme.surface
-        border.width: 1; border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF")
-        Text {
-            id: actionLabel
+        width: actionRow.implicitWidth + 24; height: 32; radius: 4
+        color: root.actionPrimary ? (actionHover.pressed ? theme.pick("#444791", "#383966", "#1AEBFF") : actionHover.hovered ? theme.brandHover : theme.brandFill)
+             : actionHover.pressed ? theme.pick("#E0E0E0", "#1F1F1F", "#000000") : actionHover.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#000000") : theme.surface
+        border.width: root.actionPrimary ? 0 : 1; border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF")
+        Row {
+            id: actionRow
             anchors.centerIn: parent
-            textFormat: Text.PlainText
-            text: root.actionText
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-            color: theme.text
+            spacing: 6
+            FluentIcon {
+                visible: root.actionIcon.length > 0
+                anchors.verticalCenter: parent.verticalCenter
+                name: root.actionIcon; size: 20
+                color: root.actionPrimary ? theme.pick("#FFFFFF", "#FFFFFF", "#000000") : theme.text
+            }
+            Text {
+                id: actionLabel
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: root.actionText
+                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                color: root.actionPrimary ? theme.pick("#FFFFFF", "#FFFFFF", "#000000") : theme.text
+            }
         }
         HoverHandler { id: actionHover; cursorShape: Qt.PointingHandCursor; property bool pressed: actionTap.pressed }
         TapHandler { id: actionTap; onTapped: root.action() }

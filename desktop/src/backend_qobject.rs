@@ -2162,6 +2162,28 @@ impl qobject::Backend {
         )
     }
 
+    pub fn call_monitor_minimized(&self, sharing: bool, lightweight: bool) -> bool {
+        use teams_cli::calling::call_monitor;
+        if !call_monitor::counts(call_monitor::enabled(), sharing, lightweight) {
+            return false;
+        }
+        let user = super::my_mri().unwrap_or_default();
+        let Some((count, show)) =
+            call_monitor::after_click(super::call_monitor_clicks(&user), call_monitor::threshold())
+        else {
+            return false;
+        };
+        super::save_call_monitor_clicks(&user, count);
+        tracing::info!(count, show, "call monitor minimized");
+        show
+    }
+
+    pub fn call_monitor_suggestion_handled(&self) {
+        use teams_cli::calling::call_monitor;
+        let user = super::my_mri().unwrap_or_default();
+        super::save_call_monitor_clicks(&user, call_monitor::handled(call_monitor::threshold()));
+    }
+
     pub fn pin_fun_image(&self, url: &QString, on: bool) {
         let url = url.to_string();
         if api::emoticons::fun_media_host(&url) {
