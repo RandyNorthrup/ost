@@ -1462,3 +1462,61 @@ fn bad_tab_properties_are_refused() {
     assert_eq!(js_number(0.5), "0.5");
     assert_eq!(js_number(1e16), "1e+16");
 }
+
+#[tokio::test]
+async fn a_channel_calendar_tab_is_saved_as_teams_own_dialog_saves_it() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    accept_puts(&server);
+    let thread = "19:calendar-tab@thread.tacv2";
+    serve_tabs(&server, thread, &[]);
+    let id = add_app_tab(
+        &client,
+        thread,
+        true,
+        CALENDAR_APP,
+        "Channel calendar",
+        &json!({"suggestedDisplayName": " Channel Calendar "}),
+        true,
+    )
+    .await
+    .unwrap();
+    // Only the tab: no app definition read, no post.
+    let sent = puts(&server);
+    assert_eq!(sent.len(), 1);
+    let (_, v) = put_property_value(&sent[0]);
+    let v = v.as_str().unwrap();
+    assert!(
+        v.starts_with(&format!(
+            r#"{{"id":"{id}","order":110000,"definitionId":"44263ed4-f1ac-4e96-93aa-d24dd50459ea","directive":"extension-tab","name":"Channel%20Calendar","type":"tab:","settings":{{"subtype":"extension","url":"","dateAdded":"#
+        )),
+        "{v}"
+    );
+    assert!(
+        !server
+            .requests()
+            .iter()
+            .any(|r| r.method == "POST" || r.url.contains("/definitions/"))
+    );
+    // A name is needed; a chat has none.
+    let empty = json!({"suggestedDisplayName": "  "});
+    assert!(
+        add_app_tab(&client, thread, true, CALENDAR_APP, "", &empty, false)
+            .await
+            .is_err()
+    );
+    let chat = json!({"suggestedDisplayName": "Calendar"});
+    assert!(
+        add_app_tab(
+            &client,
+            "19:c@thread.v2",
+            false,
+            CALENDAR_APP,
+            "",
+            &chat,
+            false
+        )
+        .await
+        .is_err()
+    );
+}

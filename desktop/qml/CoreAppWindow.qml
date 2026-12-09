@@ -205,6 +205,8 @@ Window {
             // this window, as Teams' does.
             onOpenTabPicker: (id, kind, team) => tabPicker.showTabs(id, kind, team)
             onUpdateTabRequested: t => tabConfig.startUpdate(t, chat.chatId, chat.teamId, chat.isChannel)
+            onOpenChannelMeeting: m => win.openInMain("channelMeeting", { meeting: m, team: chat.teamId })
+            onScheduleMeeting: if (chat.isChannel) win.openInMain("channelSchedule", { team: chat.teamId, teamName: chat.teamName, channel: chat.chatId, channelName: win.chatName })
             onReact: (id, key, on) => chatBackend.toggleReaction(id, key, on)
             onEditMessage: (id, text) => chatBackend.editMessage(id, text)
             onDeleteMessage: id => chatBackend.deleteMessage(id)
@@ -294,6 +296,7 @@ Window {
         onManageApps: { tabPicker.close(); win.openInMain("manageApps", { channel: tabPicker.channel }) }
         onPickTabApp: app => {
             tabPicker.close()
+            tabConfig.placeName = tabPicker.channel ? win.chatName : ""
             tabConfig.start(app, tabPicker.conversationId, tabPicker.channel ? chat.teamId : "", tabPicker.channel)
         }
     }

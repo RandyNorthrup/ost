@@ -473,6 +473,16 @@ pub async fn set_settings(
     tab_id: &str,
     settings: &serde_json::Value,
 ) -> Result<()> {
+    // The Channel calendar has no configuration page: Teams' own dialog
+    // names it (no post).
+    if app_id == CALENDAR_APP {
+        anyhow::ensure!(channel, "The Channel calendar is a channel's");
+        let name = settings
+            .get("suggestedDisplayName")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default();
+        return add_calendar_tab(client, thread_id, name).await;
+    }
     let url = settings
         .get("contentUrl")
         .and_then(|v| v.as_str())
@@ -770,7 +780,9 @@ async fn existing_tabs(client: &TeamsClient, thread_id: &str) -> Result<(Vec<f64
 /// chat or channel: the thread property ([`extension_property`]), named
 /// after the page's suggestedDisplayName (else the app), then with `post`
 /// "I added a tab…" and the reply chain, exactly as Website's. Captured
-/// in OST group test adding OneNote's "OST Notebook" (2026-11-16).
+/// in OST group test adding OneNote's "OST Notebook" (2026-11-16). The
+/// Channel calendar, which has no configuration page, is added as
+/// [`add_calendar_tab`] adds it (`settings.suggestedDisplayName` its name).
 /// Returns the tab's id.
 pub async fn add_app_tab(
     client: &TeamsClient,
@@ -861,6 +873,37 @@ pub async fn add_list_tab(
     );
     put_property(client, channel_id, &id, Some(&property)).await?;
     record_used(LISTS_APP);
+    Ok(id)
+}
+
+/// The Channel calendar app (Teams' calendar-tab, drawn by Teams itself).
+pub const CALENDAR_APP: &str = "44263ed4-f1ac-4e96-93aa-d24dd50459ea";
+
+/// Add a channel's Channel calendar tab, as Teams' own configuration
+/// dialog for it saves (captured in Teams on the web, 2026-12-09: an
+/// extension-tab property with an empty `url` and nothing else set, no
+/// post). Returns the tab's id.
+pub async fn add_calendar_tab(
+    client: &TeamsClient,
+    channel_id: &str,
+    name: &str,
+) -> Result<String> {
+    if let Some(e) = tab_name_error(name) {
+        anyhow::bail!(e);
+    }
+    let (orders, names) = existing_tabs(client, channel_id).await?;
+    let id = format!("tab::{}", uuid::Uuid::new_v4());
+    let now = crate::clock::now_iso_ms();
+    let property = extension_property(
+        &id,
+        add_order(&orders),
+        CALENDAR_APP,
+        &stored_name(name, &names),
+        &serde_json::json!({ "contentUrl": "" }),
+        &now,
+    );
+    put_property(client, channel_id, &id, Some(&property)).await?;
+    record_used(CALENDAR_APP);
     Ok(id)
 }
 
@@ -1848,6 +1891,22 @@ pub async fn tab_store_search(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_channel_calendar_tab_is_teams_own() {
+        let p = extension_property(
+            "tab::ff9d5ba7-b082-42a7-a4cc-bbf0d90c0e2b",
+            110000.0,
+            CALENDAR_APP,
+            &stored_name("Channel Calendar", &[]),
+            &serde_json::json!({ "contentUrl": "" }),
+            "2026-12-09T05:45:06.467Z",
+        );
+        assert_eq!(
+            p,
+            r#"{"id":"tab::ff9d5ba7-b082-42a7-a4cc-bbf0d90c0e2b","order":110000,"definitionId":"44263ed4-f1ac-4e96-93aa-d24dd50459ea","directive":"extension-tab","name":"Channel%20Calendar","type":"tab:","settings":{"subtype":"extension","url":"","dateAdded":"2026-12-09T05:45:06.467Z"}}"#
+        );
+    }
 
     #[test]
     fn saved_content_addresses_are_the_apps() {
