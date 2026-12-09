@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@idle-ram-agent'
 created_date: '2026-12-03T12:07:00Z'
-updated_date: '2026-12-09T08:40:00Z'
+updated_date: '2026-12-09T09:03:00Z'
 labels:
   - perf
 dependencies: []
@@ -113,7 +113,7 @@ Built so far (#301, the native side): the working set goes back to the system wh
 
 - (The calendar_week 115 ms above is one launch of that build, which was then stopped.)
 
-Built so far (#337, part 5a): FFmpeg is opened with dlopen the first time a clip renders or a video background plays, instead of being linked; MediaDevices is made with the ringers' and banners' players; the English catalogue keeps only its plural rows. With #338 and #339, idle PSS on 2026-12-09 was 209.6 MB against Teams desktop's 302.7 MB (docs/perf/benchmarks.md).
+Built so far (#337, part 5a): FFmpeg is opened with dlopen the first time a clip renders or a video background plays, instead of being linked; Settings' sound-preview player and video clips' players are made on first use; the English catalogue keeps only its plural rows. Qt Multimedia's backend (Qt's FFmpeg plugin, which links the same libraries) still loads at start, as on main: making it load on first use delayed the first ring and other media by about 90 ms, so that was reverted. The idle numbers with the three PRs as they stand (b12) are in docs/perf/benchmarks.md.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
