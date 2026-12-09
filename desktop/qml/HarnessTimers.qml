@@ -61,10 +61,26 @@ QtObject {
     // acceptwaiting [video] | declinewaiting |
     // hangup | hold | share screen|window | stopshare | request | release |
     // acceptcontrol | deny | give <source> | takeback | shot <name> |
-    // js <expression>. Logs
+    // js <expression> | rxshots <name>. Logs
     // "RC" lines, and the call's give / take control state as it changes.
     readonly property string rcCommands: (Qt.application.arguments.find(a => a.startsWith("--rc-commands=")) || "").slice(14)
     property int rcDone: 0
+    property string rcRxName: ""
+    property int rcRxStep: 0
+    property Connections rcRxConnections: Connections {
+        target: harness.rcRxName && typeof callWindow !== "undefined" ? callWindow : null
+        function onReactionFloated() { harness.rcRxStep = 0; rcRxTimer.restart() }
+    }
+    property Timer rcRxTimer: Timer {
+        id: rcRxTimer
+        interval: 700; repeat: true
+        onTriggered: {
+            harness.rcRxStep++
+            const n = harness.rcRxName + "-" + harness.rcRxStep
+            callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + n + ".png")))
+            if (harness.rcRxStep >= 4) stop()
+        }
+    }
     property string rcLastState: ""
     function rcRun(cmd, arg) {
         if (cmd === "call") { rail.current = "chat"; window.callAfterOpen = true; chatBackend.openChatWith(arg, "") }
@@ -82,6 +98,9 @@ QtObject {
         else if (cmd === "give") callWindow.screenControl("give", arg)
         else if (cmd === "takeback") callWindow.screenControl("takeBack", "")
         else if (cmd === "shot") callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + arg + ".png")))
+        // rxshots <name>: capture the call window 0.7, 1.4 and 2.8 s after
+        // the next meeting reaction arrives (TASK-0604 checks).
+        else if (cmd === "rxshots") { rcRxName = arg || "rx" }
         // js <expression>: evaluate in the harness (callWindow, window,
         // callBackend in scope) and log the result as JSON (stage checks).
         else if (cmd === "js") {
