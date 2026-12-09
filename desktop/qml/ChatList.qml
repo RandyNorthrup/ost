@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import "chat_page.js" as ChatPage
+import "chat_nav.js" as ChatNav
 
 // The Chat pane, laid out as Teams desktop's (measured from its DOM at 1x;
 // spec docs/spec/chat-list-and-header.md):
@@ -130,40 +131,15 @@ Rectangle {
     function sectionKey(f) { return f.id || f.kind }
     /// The rows the keyboard goes through, in order: {id, kind, label,
     /// level, parent, open (branches), …}.
-    readonly property var navItems: {
-        const out = []
-        if (root.showCopilot && root.pane !== "teams") out.push({ id: "copilot", kind: "copilot", label: qsTr("Copilot"), level: 1 })
-        if (root.personal && root.requests.length > 0 && !root.filtered) out.push({ id: "requests", kind: "requests", label: qsTr("Requests"), level: 1 })
-        for (const sec of root.sections) {
-            const sid = "sec:" + root.sectionKey(sec.folder)
-            out.push({ id: sid, kind: "section", label: root.folderTitle(sec.folder), folder: sec.folder, level: 1, branch: true, open: sec.folder.expanded })
-            if (!sec.folder.expanded) continue
-            for (const r of sec.rows) {
-                if (r.type === "chat" && r.chat) out.push({ id: r.chat.id, cid: r.chat.id, kind: "chat", label: r.chat.name || "", chat: r.chat, folder: sec.folder, parent: sid, level: 2 })
-                // (A channel in a section is also listed under its team:
-                // the section's row has an id of its own.)
-                else if (r.type === "channel" && r.channel) out.push({ id: root.channelNavId(r.channel.id, sec.folder), cid: r.channel.id, kind: "channel", label: r.channel.name || "", channel: r.channel, team: r.team, folder: sec.folder, parent: sid, level: 2 })
-                else if (r.type === "slice") out.push({ id: "slice:" + r.key, kind: "slice", label: r.label, slice: r.key, parent: sid, level: 2 })
-                else if (r.type === "team" && r.team) {
-                    const tid = "team:" + r.team.id
-                    const open = root.teamOpen(r.team) && !root.teamsFolded
-                    out.push({ id: tid, kind: "team", label: r.team.name || "", team: r.team, folder: sec.folder, parent: sid, level: 2, branch: true, open: open })
-                    if (open) for (const ch of r.team.channels) out.push({ id: ch.id, cid: ch.id, kind: "channel", label: ch.name || "", channel: ch, team: r.team, parent: tid, level: 3 })
-                }
-                // See more takes the keyboard too (Enter / Space shows more).
-                else if (r.type === "seeMore") out.push({ id: "seeMore:" + r.kind, kind: "seeMore", label: qsTr("See more", "simpleCollab:k3rdi2nfu"), seeMore: r.kind, parent: sid, level: 2 })
-                else if (r.type === "community" && r.community) out.push({ id: r.community.id, kind: "community", label: r.community.name || "", community: r.community, parent: sid, level: 2 })
-                else if (r.type === "seeAllTeams") out.push({ id: "seeAllTeams", kind: "seeAllTeams", label: qsTr("See all your teams"), parent: sid, level: 2 })
-                else if (r.type === "joinCommunities") out.push({ id: "joinCommunities", kind: "joinCommunities", label: qsTr("Join communities"), parent: sid, level: 2 })
-                else if (r.type === "newMessage") out.push({ id: "newMessage", kind: "newMessage", label: qsTr("New message"), parent: sid, level: 2 })
-            }
-        }
-        return out
-    }
+    readonly property var navLabels: ({ copilot: qsTr("Copilot"), requests: qsTr("Requests"), seeMore: qsTr("See more", "simpleCollab:k3rdi2nfu"),
+                                        seeAllTeams: qsTr("See all your teams"), joinCommunities: qsTr("Join communities"), newMessage: qsTr("New message") })
+    readonly property var navItems: ChatNav.rows({ showCopilot: root.showCopilot, pane: root.pane, personal: root.personal, hasRequests: root.requests.length > 0,
+                                                   filtered: root.filtered, sections: root.sections, teamsFolded: root.teamsFolded, labels: root.navLabels,
+                                                   sectionKey: f => root.sectionKey(f), folderTitle: f => root.folderTitle(f), teamOpen: t => root.teamOpen(t) })
     function navItem(id) { return root.navItems.find(x => x.id === id) || null }
     /// A channel row's place in the keyboard's rows: its id under its team,
     /// "{id}@{section}" in a section.
-    function channelNavId(id, folder) { return folder ? id + "@" + root.sectionKey(folder) : id }
+    function channelNavId(id, folder) { return ChatNav.channelNavId(id, folder ? root.sectionKey(folder) : "") }
     /// Where the keyboard starts: the focused row, else the open one.
     function navStart() {
         const items = root.navItems
