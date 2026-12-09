@@ -528,7 +528,8 @@ Window {
         model: 5
         Item {
             required property int index
-            Shortcut { sequence: "Alt+" + (index + 1); onActivated: if (conversation.visible) conversation.openTab(index) }
+            // (Only with a conversation shown: Calendar's Alt+1…7 are its own.)
+            Shortcut { sequence: "Alt+" + (index + 1); enabled: conversation.visible; onActivated: conversation.openTab(index) }
         }
     }
     Shortcut { sequence: "Alt+N"; onActivated: { rail.current = "calendar"; needCalendar().newMeeting() } }

@@ -248,14 +248,22 @@ Rectangle {
                         color: col.workDay && min >= tab.workStartMin && min < tab.workEndMin
                                ? (col.today ? theme.pick("#FFFFFF", "#292929", "#000000") : theme.pick("#FAFAFA", "#242424", "#000000"))
                                : theme.pick("#F5F5F5", "#1F1F1F", "#000000")
-                        // The hour's line solid, the half hour's dashed.
+                        // The hour's line solid (the half hour's: below).
                         Rectangle { visible: index % 2 === 1; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: tab.lineSolid }
-                        Row {
-                            visible: index % 2 === 0
-                            anchors.bottom: parent.bottom; clip: true; width: parent.width
-                            spacing: 3
-                            Repeater { model: Math.ceil(col.width / 6); Rectangle { width: 3; height: 1; color: tab.lineDash } }
-                        }
+                    }
+                }
+                // The half hours' dashed lines: one tiled picture each (a
+                // Rectangle per dash would be thousands, made again on every
+                // resize, as the calendar found: TASK-0484).
+                Repeater {
+                    model: 24
+                    Image {
+                        required property int index
+                        y: index * tab.hourHeight + tab.hourHeight / 2 - 1
+                        width: col.width; height: 1
+                        fillMode: Image.TileHorizontally; horizontalAlignment: Image.AlignLeft
+                        smooth: false
+                        source: "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="6" height="1"><rect width="3" height="1" fill="' + tab.lineDash.toString() + '"/></svg>')
                     }
                 }
                 Rectangle { width: 1; height: parent.height; color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
