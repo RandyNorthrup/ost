@@ -906,6 +906,15 @@ pub mod qobject {
         /// settings are added here). Returns JSON {disabled, tip}.
         #[qinvokable]
         fn share_gate(self: &Backend, facts: &QString) -> QString;
+        /// A click of the compact view's Minimize (Teams' call monitor):
+        /// counts it as Teams does (call_monitor.rs) and says whether "Don't
+        /// need the floating window?" shows now. The count is this
+        /// account's on this device (desktop.json).
+        #[qinvokable]
+        fn call_monitor_minimized(self: &Backend, sharing: bool, lightweight: bool) -> bool;
+        /// The suggestion showed: it never shows again.
+        #[qinvokable]
+        fn call_monitor_suggestion_handled(self: &Backend);
         /// A picker category's icon (Teams' 20 x 40 single-colour sprite):
         /// a file URL, or "" until it has downloaded.
         #[qinvokable]
@@ -5627,6 +5636,42 @@ const RECORDING_DOWNLOAD_NAME: &str = "Recording.mp4";
 
 /// The name Teams gives a downloaded clip ("MicrosoftTeams-video", an MP4).
 const CLIP_DOWNLOAD_NAME: &str = "MicrosoftTeams-video.mp4";
+
+/// Where OST keeps Teams' `callMonitorMinimizeClickCount` (its device
+/// clientPreferences, per account): desktop.json's
+/// "callMonitorMinimizeClickCount", a JSON object by account MRI.
+const CALL_MONITOR_CLICKS: &str = "callMonitorMinimizeClickCount";
+
+fn call_monitor_clicks_all(
+    map: &serde_json::Map<String, serde_json::Value>,
+) -> serde_json::Map<String, serde_json::Value> {
+    map.get(CALL_MONITOR_CLICKS)
+        .and_then(|v| v.as_str())
+        .and_then(|t| serde_json::from_str(t).ok())
+        .unwrap_or_default()
+}
+
+/// This account's call monitor Minimize count.
+pub(crate) fn call_monitor_clicks(user: &str) -> u32 {
+    call_monitor_clicks_all(&load_settings())
+        .get(user)
+        .and_then(|v| v.as_u64())
+        .and_then(|v| u32::try_from(v).ok())
+        .unwrap_or(0)
+}
+
+pub(crate) fn save_call_monitor_clicks(user: &str, count: u32) {
+    if let Err(e) = update_settings(|map| {
+        let mut all = call_monitor_clicks_all(map);
+        all.insert(user.to_string(), json!(count));
+        map.insert(
+            CALL_MONITOR_CLICKS.into(),
+            serde_json::Value::String(serde_json::Value::Object(all).to_string()),
+        );
+    }) {
+        tracing::warn!("saving settings failed: {}", short_error(&e));
+    }
+}
 
 /// Where OST keeps Teams Premium's entry marks (Teams' localStorage
 /// TeamsPremiumUser…GlobalEntryPoint keys, per account on the device):

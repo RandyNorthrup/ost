@@ -1027,7 +1027,11 @@ Window {
     }
     // Teams: a Signer joining with no interpreters chosen is reminded.
     property bool signAlertShown: false
-    onLiveChanged: if (live && meeting && iSign && myInterpreters.length === 0 && !signAlertShown) { signAlertShown = true; signAlert.show() }
+    onLiveChanged: {
+        if (live && meeting && iSign && myInterpreters.length === 0 && !signAlertShown) { signAlertShown = true; signAlert.show() }
+        // The notes' own window closes with the call.
+        if (!live) notesWindow.active = false
+    }
     // Leaving the mode leaves its view.
     onSignModeChanged: if (!signMode && layout === "accessibility") layout = "gallery"
     /// The others in gallery order (Sign language mode's people first,
@@ -4635,6 +4639,8 @@ Window {
             visible: win.side === "notes"
             anchors.fill: parent
             onClosed: win.side = ""
+            // Teams: the pane closes and the notes open in their own window.
+            onPopOut: { win.side = ""; win.popOutNotes() }
         }
         MeetingInfoPane {
             id: meetingInfoPane
@@ -5298,6 +5304,56 @@ Window {
         // activation is what brings a minimized window back).
         onRestore: { win.showNormal(); win.raise(); win.requestActivate() }
     }
+    // Teams' "Don't need the floating window?" after the compact view's
+    // Minimize was clicked 4 times (call_monitor.rs): a window of its own,
+    // made only when it shows; it goes with the compact view.
+    Loader {
+        id: monitorSuggestion
+        active: false
+        sourceComponent: CallMonitorSuggestion {
+            onHideWindow: win.updateAccessibility(JSON.stringify({ hideCallMonitorOnMinimize: true }))
+            onClosing: monitorSuggestion.active = false
+        }
+    }
+    function showMonitorSuggestion() {
+        monitorSuggestion.active = true
+        if (monitorSuggestion.item) monitorSuggestion.item.show()
+        backend.callMonitorSuggestionHandled()
+    }
+    function monitorSuggestionForTest() { return monitorSuggestion.item }
+    readonly property bool monitorShown: compactView.visible || compactView.putAway
+    onMonitorShownChanged: if (!monitorShown) monitorSuggestion.active = false
+    // The meeting's notes in a window of their own (Teams desktop's notes
+    // popout): the pane's page, made only while it's open; it closes with
+    // the call.
+    Loader {
+        id: notesWindow
+        active: false
+        sourceComponent: Window {
+            id: nw
+            width: 480; height: 720
+            minimumWidth: 360; minimumHeight: 400
+            title: qsTr("Notes") + " | " + win.peer + " | OST"
+            color: theme.pane
+            MeetingNotesPane {
+                id: poppedNotes
+                anchors.fill: parent
+                popped: true
+                meetingTitle: win.peer
+            }
+            Component.onCompleted: {
+                const u = meetingNotesPane.url || meetingNotesPane.sharedUrl
+                if (u) poppedNotes.adopt(u, meetingNotesPane.title); else poppedNotes.open()
+                show(); raise(); requestActivate()
+            }
+            onClosing: notesWindow.active = false
+        }
+    }
+    function popOutNotes() {
+        if (notesWindow.item) { notesWindow.item.raise(); notesWindow.item.requestActivate(); return }
+        notesWindow.active = true
+    }
+    function notesWindowForTest() { return notesWindow.item }
     function minimizeForTest() { win.showMinimized() }
     function compactViewForTest() { return compactView }
     function closeParticipantMenuForTest() { peoplePane.closeMenusForTest() }

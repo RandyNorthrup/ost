@@ -17,6 +17,14 @@ Rectangle {
     id: root
     color: theme.pane
     signal closed()
+    /// Teams desktop's "Open in new window" (the notes' menu, with
+    /// enableMeetingNotesPopoutContent): the notes move to a window of
+    /// their own (CallWindow's MeetingNotesWindow).
+    signal popOut()
+    /// This pane is that window's: no Close, no Open in new window.
+    property bool popped: false
+    /// Show notes another pane already opened (the window's copy).
+    function adopt(u, t) { title = t; show(u, "popout") }
     /// "", "resolving", "waiting" (someone else is making them),
     /// "creating", "ready" or "error".
     property string state_: ""
@@ -63,7 +71,7 @@ Rectangle {
         Row {
             anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
             Repeater {
-                model: [["more-horizontal-20", qsTr("More actions")], ["dismiss-20", qsTr("Close")]]
+                model: root.popped ? [["more-horizontal-20", qsTr("More actions")]] : [["more-horizontal-20", qsTr("More actions")], ["dismiss-20", qsTr("Close")]]
                 Rectangle {
                     id: hb
                     required property var modelData
@@ -88,15 +96,19 @@ Rectangle {
         id: moreMenu
         parent: header
         x: header.width - 16 - 64 - implicitWidth + 32; y: 50
-        items: [{ key: "locations", label: qsTr("Shared locations"), icon: "apps-20" },
+        // (Teams adds "Open in new window" on the desktop, its
+        // popoutMenuExtraCommands; not in the window itself.)
+        items: (root.popped ? [] : [{ key: "popout", label: qsTr("Open in new window"), icon: "window-new-20" }]).concat([
+                { key: "locations", label: qsTr("Shared locations"), icon: "apps-20" },
                 { key: "copy", label: qsTr("Copy component"), icon: "select-object-20" },
                 { key: "access", label: qsTr("See who has access"), icon: "people-checkmark-20" },
                 { key: "loop", label: qsTr("Open in Loop"), icon: "open-20" },
-                { key: "workspace", label: qsTr("Add to Loop Workspace"), icon: "add-square-20" }]
+                { key: "workspace", label: qsTr("Add to Loop Workspace"), icon: "add-square-20" }])
         onPicked: i => {
+            const k = items[i].key
+            if (k === "popout") { root.popOut(); return }
             const link = root.url || root.sharedUrl
             if (!link) return
-            const k = items[i].key
             if (k === "copy") backend.copyText(link)
             else if (k === "loop") backend.openExternal(link)
             else if (k === "locations") locations.open()
