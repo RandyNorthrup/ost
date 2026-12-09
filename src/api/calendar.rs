@@ -5342,6 +5342,41 @@ mod tests {
     }
 
     #[test]
+    fn set_out_of_office_is_teams_time_off() {
+        let b = super::time_off_body(
+            "me@x.com",
+            "2026-12-11T00:00:00.000-08:00",
+            "2026-12-12T00:00:00.000-08:00",
+            "Pacific Standard Time",
+            " Away ",
+        )
+        .unwrap();
+        let seg = &b[0]["variables"]["input"]["updateDetails"]["segment"];
+        assert_eq!(
+            b[0]["operationName"],
+            "UpdateFlexibleWorkingHoursLocationForEmployee"
+        );
+        assert_eq!(seg["id"], "");
+        assert_eq!(seg["workLocationType"], "TimeOff");
+        assert_eq!(seg["isAllDay"], true);
+        assert_eq!(seg["subject"], "Away");
+        assert_eq!(
+            seg["start"],
+            serde_json::json!({"dateTime": "2026-12-11T00:00:00.000-08:00", "timeZone": {"name": "Pacific Standard Time"}})
+        );
+        assert!(
+            super::time_off_body(
+                "me@x.com",
+                "soon",
+                "2026-12-12T00:00:00.000-08:00",
+                "Pacific Standard Time",
+                ""
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
     fn colleagues_in_the_office_are_read() {
         let c = serde_json::json!({"data": {"listCollaborators": {"collaborators": [
             {"mailboxId": "OID:1", "primarySmtpAddress": "ost-test1@x.com"}, {"mailboxId": "OID:3", "primarySmtpAddress": "ost-test3@x.com"}, {"mailboxId": "OID:4"}]}}});
@@ -7482,6 +7517,48 @@ pub async fn set_work_location(mailbox: &str, seg: &serde_json::Value, kind: &st
         bail!("Work location: {e}");
     }
     Ok(())
+}
+
+/// The work plan's Set out of office (Teams on the web, 2026-12-09): its
+/// Out of office box saves a TimeOff segment for whole days, as
+/// `UpdateFlexibleWorkingHoursLocationForEmployee` with no id, the days'
+/// start and end in your zone, the title as its subject and `isAllDay`.
+pub async fn set_time_off(
+    mailbox: &str,
+    start: &str,
+    end: &str,
+    zone: &str,
+    subject: &str,
+) -> Result<()> {
+    let body = time_off_body(mailbox, start, end, zone, subject)?;
+    let v = ows(reqwest::Method::POST, WORK_PLAN_GATEWAY, Some(&body)).await?;
+    if let Some(e) = v.pointer("/0/errors/0/message").and_then(|m| m.as_str()) {
+        bail!("Out of office: {e}");
+    }
+    Ok(())
+}
+
+pub(crate) fn time_off_body(
+    mailbox: &str,
+    start: &str,
+    end: &str,
+    zone: &str,
+    subject: &str,
+) -> Result<serde_json::Value> {
+    for t in [start, end] {
+        crate::clock::parse_rfc3339(t).with_context(|| format!("Not a time: {t}"))?;
+    }
+    anyhow::ensure!(!zone.is_empty() && zone.len() < 100, "Not a time zone");
+    Ok(serde_json::json!([{
+        "operationName": "UpdateFlexibleWorkingHoursLocationForEmployee",
+        "variables": { "input": { "mailboxId": mailbox, "updateDetails": { "segment": {
+            "id": "",
+            "start": { "dateTime": start, "timeZone": { "name": zone } },
+            "end": { "dateTime": end, "timeZone": { "name": zone } },
+            "workLocationType": "TimeOff", "workLocationDetails": null, "subject": subject.trim(), "isAllDay": true,
+        } } } },
+        "query": WORK_LOCATION_MUTATION,
+    }]))
 }
 
 /// The calendar's weather (Calendar settings ▸ Weather: `WeatherEnabled`,
