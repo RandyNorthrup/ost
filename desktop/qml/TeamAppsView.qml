@@ -15,6 +15,10 @@ import QtQuick.Dialogs
 //   Description *, a 30 KB PNG profile picture; Cancel / Create).
 Item {
     id: view
+    /// The window's theme and chatBackend (Main.qml's ids), named once so
+    /// the code below reads them qualified.
+    readonly property var ui: theme
+    readonly property var chatApi: chatBackend
     property string teamId: ""
     property string teamThread: ""
     property bool owner: false
@@ -45,16 +49,16 @@ Item {
     }
 
     function load() {
-        if (channelMode) chatBackend.channelAction("channel-apps", teamId, channelThread, "")
-        else if (chatMode) chatBackend.channelAction("chat-apps", "", chatId, "")
-        else if (teamThread) chatBackend.channelAction("team-apps", teamId, teamThread, "")
+        if (channelMode) view.chatApi.channelAction("channel-apps", teamId, channelThread, "")
+        else if (chatMode) view.chatApi.channelAction("chat-apps", "", chatId, "")
+        else if (teamThread) view.chatApi.channelAction("team-apps", teamId, teamThread, "")
     }
     onScopeChanged: { apps = []; loaded = false; find.text = ""; descending = false; sorted = false; load() }
     Component.onCompleted: load()
     Connections {
         target: chatBackend
         function onChannelActionResultChanged() {
-            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            const r = JSON.parse(view.chatApi.channelActionResult || "{}")
             if (r.channel !== view.scope) return
             if ((r.op === "team-apps" || r.op === "chat-apps" || r.op === "channel-apps") && r.ok) { view.apps = r.data.apps || []; view.loaded = true }
             else if (r.op === "team-app-remove" || r.op === "chat-app-remove" || r.op === "channel-app-remove" || r.op === "team-webhook") {
@@ -169,7 +173,7 @@ Item {
     Rectangle {
         visible: view.channelEmpty
         anchors.fill: parent
-        color: theme.pick("#FFFFFF", "#292929", "#000000")
+        color: view.ui.pick("#FFFFFF", "#292929", "#000000")
         Column {
             anchors.centerIn: parent
             Image {
@@ -183,8 +187,8 @@ Item {
                 topPadding: 45
                 text: qsTr("Apps are not available yet")
                 textFormat: Text.PlainText
-                font.family: theme.font; font.pixelSize: 18; font.weight: Font.DemiBold; lineHeight: 26; lineHeightMode: Text.FixedHeight
-                color: theme.text
+                font.family: view.ui.font; font.pixelSize: 18; font.weight: Font.DemiBold; lineHeight: 26; lineHeightMode: Text.FixedHeight
+                color: view.ui.text
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
             }
@@ -193,16 +197,16 @@ Item {
                 topPadding: 15
                 text: qsTr("Go to app store to add apps to this channel")
                 textFormat: Text.PlainText
-                font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                color: theme.text
+                font.family: view.ui.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                color: view.ui.text
             }
             Item { width: 1; height: 20 }
             Rectangle {
                 id: openStore
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: openStoreText.implicitWidth + 32; height: 32; radius: 4
-                color: osh.hovered ? theme.brandHover : theme.brandFill
-                Text { id: openStoreText; anchors.centerIn: parent; text: qsTr("Open app store"); textFormat: Text.PlainText; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(openStore, "white") }
+                color: osh.hovered ? view.ui.brandHover : view.ui.brandFill
+                Text { id: openStoreText; anchors.centerIn: parent; text: qsTr("Open app store"); textFormat: Text.PlainText; font.family: view.ui.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: view.ui.onFill(openStore, "white") }
                 HoverHandler { id: osh; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: view.getMoreApps() }
                 Accessible.role: Accessible.Button
@@ -221,7 +225,7 @@ Item {
         onPicked: i => {
             const k = items[i].key
             if (k === "link") backend.copyText("https://teams.microsoft.com/l/app/" + rowMenu.app.id + "?source=manage-apps-copy-link")
-            else if (k === "remove") chatBackend.channelAction(view.chatMode ? "chat-app-remove" : "team-app-remove", view.teamId, view.scope, rowMenu.app.id)
+            else if (k === "remove") view.chatApi.channelAction(view.chatMode ? "chat-app-remove" : "team-app-remove", view.teamId, view.scope, rowMenu.app.id)
         }
     }
 
@@ -299,7 +303,7 @@ Item {
                 Btn {
                     text: qsTr("Create"); primary: true; enabled: webhook.valid
                     onClicked: {
-                        chatBackend.channelAction("team-webhook", view.teamId, view.teamThread, JSON.stringify({ name: nameField.text.trim(), url: urlField.text.trim(), description: descField.text.trim(), icon: webhook.icon.replace(/^file:\/\//, "") }))
+                        view.chatApi.channelAction("team-webhook", view.teamId, view.teamThread, JSON.stringify({ name: nameField.text.trim(), url: urlField.text.trim(), description: descField.text.trim(), icon: webhook.icon.replace(/^file:\/\//, "") }))
                         webhook.close()
                     }
                 }
