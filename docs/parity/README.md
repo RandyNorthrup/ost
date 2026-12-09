@@ -27,24 +27,24 @@ Every partial or open item names the backlog task that covers it.
 
 | Area | File | P1 before → after | P2 before → after | P3 before → after | Total before → after |
 |---|---|---|---|---|---|
-| Chat list, header, messages and compose | [`gaps-chat-messages.md`](gaps-chat-messages.md) | 35 → 8 | 126 → 54 | 62 → 37 | 223 → 99 |
-| Calls and meetings | [`gaps-calls-meetings.md`](gaps-calls-meetings.md) | 36 → 17 | 106 → 74 | 61 → 37 | 203 → 128 |
+| Chat list, header, messages and compose | [`gaps-chat-messages.md`](gaps-chat-messages.md) | 35 → 8 | 126 → 55 | 62 → 37 | 223 → 100 |
+| Calls and meetings | [`gaps-calls-meetings.md`](gaps-calls-meetings.md) | 36 → 17 | 106 → 75 | 61 → 37 | 203 → 129 |
 | Shell, Activity, Settings, Calendar, Files and apps | [`gaps-shell-calendar-files.md`](gaps-shell-calendar-files.md) | 32 → 6 | 121 → 43 | 61 → 29 | 214 → 78 |
-| **All** | | **103 → 31** | **353 → 171** | **184 → 103** | **640 → 305** |
+| **All** | | **103 → 31** | **353 → 173** | **184 → 103** | **640 → 307** |
 
 ### What happened to each item
 
 | Area | Priority | Done | Partial | Open | Dropped |
 |---|---|---|---|---|---|
 | Chat list, header, messages and compose | P1 | 27 | 8 | 0 | 0 |
-| Chat list, header, messages and compose | P2 | 71 | 40 | 14 | 1 |
+| Chat list, header, messages and compose | P2 | 70 | 41 | 14 | 1 |
 | Chat list, header, messages and compose | P3 | 25 | 15 | 22 | 0 |
 | Calls and meetings | P1 | 19 | 16 | 1 | 0 |
-| Calls and meetings | P2 | 31 | 55 | 19 | 1 |
+| Calls and meetings | P2 | 30 | 56 | 19 | 1 |
 | Calls and meetings | P3 | 22 | 24 | 13 | 2 |
 | Shell, Activity, Settings, Calendar, Files and apps | P1 | 26 | 6 | 0 | 0 |
 | Shell, Activity, Settings, Calendar, Files and apps | P2 | 78 | 28 | 15 | 0 |
 | Shell, Activity, Settings, Calendar, Files and apps | P3 | 32 | 15 | 14 | 0 |
-| **All** | | **331** | **207** | **98** | **4** |
+| **All** | | **329** | **209** | **98** | **4** |
 
 The remaining partial and open items are grouped into 47 backlog tasks, one for each feature: TASK-0599 to TASK-0643, TASK-0645 and TASK-0646. Each task gives Teams' behaviour, its acceptance criteria, and the highest priority among its items. Two calls items stay with TASK-0354, which was already open.
