@@ -282,9 +282,19 @@ pub fn current() -> Arc<Media> {
     slot().lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-/// A new call: forget the last one's counts.
-pub fn begin_call() {
-    *slot().lock().unwrap_or_else(|e| e.into_inner()) = Arc::default();
+/// A new call: forget the last one's counts. Its media session keeps the
+/// returned counts, so a held call's packets never count for the next one.
+pub fn begin_call() -> Arc<Media> {
+    let m = Arc::<Media>::default();
+    *slot().lock().unwrap_or_else(|e| e.into_inner()) = m.clone();
+    m
+}
+
+/// The call shown is a held one taken back (call waiting): its media path
+/// is the held session's, not the counts in the slot, so the reconnect
+/// watch stops judging it rather than read a finished call's silence.
+pub fn forget_path() {
+    current().path_ok_ms.store(0, Ordering::Relaxed);
 }
 
 fn slot() -> &'static Mutex<Arc<Media>> {

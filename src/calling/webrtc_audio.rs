@@ -3196,10 +3196,11 @@ impl WebRtcAudioSession {
         });
 
         // Call health counts this call from here.
-        super::call_health::begin_call();
+        let health = super::call_health::begin_call();
         // Receive and demultiplex.
         let pending = ice::PendingChecks::default();
         tasks.push(tokio::spawn(recv_loop(RecvCtx {
+            health,
             socket: socket.clone(),
             local_pwd: local.pwd.clone(),
             remote_pwd: offer.ice_pwd.clone(),
@@ -3660,6 +3661,8 @@ fn in_range(range: &std::sync::atomic::AtomicU64, ssrc: u32) -> bool {
 const MAX_ICE_PATHS: usize = 32;
 
 struct RecvCtx {
+    /// This call's health counts (its media path's liveness).
+    health: Arc<super::call_health::Media>,
     socket: Arc<UdpSocket>,
     local_pwd: String,
     /// The peer's ICE password: responses to our checks are signed with it.
@@ -3746,13 +3749,14 @@ async fn recv_loop(ctx: RecvCtx) {
     // a line in the log every 10 s while there are any (diagnostics).
     let mut losses = (0u64, 0u64, 0u64);
     let mut losses_logged = std::time::Instant::now();
-    // The reconnect watch hears the path is alive at most twice a second
-    // (its stamp is shared; packets come by the hundred).
+    // The reconnect watch hears this call's path is alive at most twice a
+    // second (packets come by the hundred).
+    let health = ctx.health.clone();
     let mut alive_noted: Option<std::time::Instant> = None;
     let mut note_alive = |now: std::time::Instant| {
         if alive_noted.is_none_or(|t| now.duration_since(t) >= Duration::from_millis(500)) {
             alive_noted = Some(now);
-            super::call_health::current().path_alive();
+            health.path_alive();
         }
     };
     let pt = ctx.much_pt.load(Ordering::Relaxed);

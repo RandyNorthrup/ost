@@ -593,6 +593,8 @@ pub(super) fn restore(
     if teams_cli::calling::apm::current().is_none() {
         let _ = teams_cli::calling::apm::start();
     }
+    // The reconnect watch read the second call's media path: not this one's.
+    teams_cli::calling::call_health::forget_path();
     // The second call's end (and its conversation's) still to come is not
     // the held call's.
     if let Some(id) = held.second {
