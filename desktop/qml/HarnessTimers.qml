@@ -2959,6 +2959,102 @@ QtObject {
             phase++
         }
     },
+    // --prejoin-review=<scenario> --join-url=<meeting> (TASK-0605/0623
+    // review fixes, live): cancel-placing / cancel-promoting / cancel-fresh
+    // (Cancel while Connecting at each stage of Join now), speaker (the
+    // pre-join's speaker off, then the next call's volume), automute (the
+    // note in both layouts, its threshold lowered to 1), people (Edit
+    // display name and an invite with the People pane open). REVIEW lines,
+    // -review-*.png.
+    Timer {
+        id: prejoinReview
+        readonly property string scenario: (Qt.application.arguments.find(a => a.startsWith("--prejoin-review=")) || "").slice(17)
+        running: scenario !== "" && backend.signedIn && harness.joinUrl.length > 0
+        interval: 250; repeat: true
+        property int t: 0
+        property int mark: -1
+        property int mark2: -1
+        property int vol0: -1
+        property string room: ""
+        function log(a, b, c, d, e, f) { console.warn("REVIEW", scenario, t, a, b === undefined ? "" : b, c === undefined ? "" : c, d === undefined ? "" : d, e === undefined ? "" : e, f === undefined ? "" : f) }
+        function grabPj(n) { needPreJoin().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-review-" + n + ".png"))) }
+        function grabCw(n) { needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-review-" + n + ".png"))) }
+        readonly property bool preheated: !!callBackend.prejoinInfoJson
+        readonly property string st: callBackend.callState
+        function sections() {
+            const rows = JSON.parse(needCallWindow().peoplePaneForTest().rowsForTest())
+            return rows.filter(r => r.kind === "section").map(r => r.title).join(" | ")
+        }
+        onTriggered: {
+            t++
+            const pj = needPreJoin()
+            if (t === 1) {
+                needCalendar().joinMeeting(harness.joinUrl, "OST TEST pp review")
+                if (scenario === "automute") needPreJoin().autoMuteThreshold = 1
+                return
+            }
+            if (mark < 0 && preheated && scenario !== "cancel-placing") { mark = t; log("preheated", callBackend.prejoinInfoJson.length, "canJoin", pj.canJoin) }
+            switch (scenario) {
+            case "cancel-placing":
+                if (t === 2) { log("join now while the preheat is placed; preheated", preheated, "canJoin", pj.canJoin); pj.joinNow() }
+                else if (t === 4) { log("cancel; state", st, "connecting", pj.connecting); pj.cancel() }
+                else if (t === 84) { log("20 s later: state", st, "connecting", pj.connecting, "visible", pj.visible); Qt.quit() }
+                break
+            case "cancel-promoting":
+                if (mark > 0 && t === mark + 4) { log("join now on the preheated call"); pj.joinNow() }
+                else if (mark > 0 && t === mark + 5) { log("cancel; state", st, "connecting", pj.connecting); pj.cancel() }
+                else if (mark > 0 && t === mark + 85) { log("20 s later: state", st, "connecting", pj.connecting, "visible", pj.visible); Qt.quit() }
+                break
+            case "cancel-fresh":
+                if (mark > 0 && t === mark + 2) { log("withdraw the preheat"); callBackend.cancelPrejoin() }
+                else if (mark > 0 && t === mark + 10) { log("join now (fresh)"); pj.joinNow() }
+                else if (mark > 0 && t === mark + 16) { log("cancel; state", st, "connecting", pj.connecting); pj.cancel() }
+                else if (mark > 0 && t === mark + 96) { log("20 s later: state", st, "connecting", pj.connecting, "visible", pj.visible); Qt.quit() }
+                break
+            case "speaker":
+                if (mark > 0 && t === mark + 2 && mark2 < 0) { vol0 = callBackend.speakerVolume(); log("volume before", vol0); pj.speakerOn = false; grabPj("speaker-off"); pj.joinNow() }
+                else if (mark2 < 0 && st === "connected") { mark2 = t; log("connected") }
+                else if (mark2 > 0 && t === mark2 + 12) { log("first call's volume", callBackend.speakerVolume()); callBackend.hangUp() }
+                else if (mark2 > 0 && t === mark2 + 24) { log("after it ended: state", st, "volume", callBackend.speakerVolume(), "was", vol0); mark = -1; mark2 = -2; needCalendar().joinMeeting(harness.joinUrl, "OST TEST pp review") }
+                else if (mark2 === -2 && mark > 0 && t === mark + 2) { log("next call: speakerOn", pj.speakerOn); pj.joinNow() }
+                else if (mark2 === -2 && st === "connected") { mark2 = -3 - t; log("next call connected") }
+                else if (mark2 < -2 && t === -mark2 - 3 + 12) { log("next call's volume", callBackend.speakerVolume(), "was", vol0); callBackend.hangUp() }
+                else if (mark2 < -2 && t === -mark2 - 3 + 24) Qt.quit()
+                break
+            case "automute":
+                if (mark2 < 0 && pj.autoMuted) { mark2 = t; log("auto-muted; micOn", pj.micOn, "tip", JSON.stringify(pj.autoMuteTipForTest())) }
+                else if (mark2 > 0 && t === mark2 + 2) grabPj("automute-wide")
+                else if (mark2 > 0 && t === mark2 + 6) pj.width = 700
+                else if (mark2 > 0 && t === mark2 + 8) { pj.autoMuted = false; pj.micOn = true; pj.takeDetails(); log("narrow", pj.narrow, "micOn", pj.micOn, "tip", JSON.stringify(pj.autoMuteTipForTest())) }
+                else if (mark2 > 0 && t === mark2 + 10) grabPj("automute-narrow")
+                else if (mark2 > 0 && t === mark2 + 12) pj.cancel()
+                else if (mark2 > 0 && t === mark2 + 20) Qt.quit()
+                else if (t === 160) { log("never auto-muted; info", callBackend.prejoinInfoJson.slice(0, 200)); pj.cancel(); Qt.quit() }
+                break
+            case "people": {
+                const cw = needCallWindow()
+                if (mark > 0 && t === mark + 2 && mark2 < 0) pj.joinNow()
+                else if (mark2 < 0 && st === "connected") { mark2 = t; log("connected") }
+                else if (mark2 > 0 && t === mark2 + 8) cw.side = "people"
+                else if (mark2 > 0 && t === mark2 + 24) {
+                    log("sections", sections(), "renaming", callBackend.callParticipantRenaming)
+                    const r = JSON.parse(cw.peoplePaneForTest().rowsForTest()).find(x => x.kind === "person" && x.p && x.p.name === "OST Test Room")
+                    room = r ? r.p.id : ""
+                    grabCw("people")
+                }
+                else if (mark2 > 0 && t === mark2 + 26) { log("rename to OST Test 2 (Lab)"); callBackend.participantAction("rename", cw.selfId, "OST Test 2 (Lab)", "") }
+                else if (mark2 > 0 && t === mark2 + 46) { log("own row", cw.people[0].name, "status", backend.statusText || ""); grabCw("rename") }
+                else if (mark2 > 0 && t === mark2 + 48) { log("invite", room); if (room) cw.invitePerson(room, "OST Test Room") }
+                else if (mark2 > 0 && t === mark2 + 62) { log("after the invite", sections()); grabCw("invite") }
+                else if (mark2 > 0 && t === mark2 + 64) { if (room) callBackend.participantAction("cancelInvite", room, "OST Test Room", "") }
+                else if (mark2 > 0 && t === mark2 + 70) { log("after cancel", sections()); callBackend.participantAction("rename", cw.selfId, "", ""); }
+                else if (mark2 > 0 && t === mark2 + 78) callBackend.hangUp()
+                else if (mark2 > 0 && t === mark2 + 86) Qt.quit()
+                break
+            }
+            }
+        }
+    },
     // --join-connecting's captures of the pre-join while it connects.
     Timer {
         id: connectingShot
