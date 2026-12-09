@@ -16,6 +16,9 @@
 #     (cargo-cyclonedx), and ost-<version>-bundled-libraries.cdx.json, the
 #     system libraries and runtime the AppImage, the tarball and AUR ost-bin
 #     bundle (from the AppImage's BUNDLED-LIBRARIES.md).
+#   - ost-<version>.openvex.json, the VEX: which known vulnerabilities in
+#     the bundled libraries affect OST (docs/security/vex/ost.openvex.json,
+#     its statements on the versions this release bundles).
 #   - the CBOM (CycloneDX 1.6 cryptography bill of materials,
 #     ost-<version>.cbom.cdx.json, from docs/security/cbom.cdx.json): every
 #     algorithm, protocol and key OST uses (docs/security/cryptography.md).
@@ -344,6 +347,12 @@ jobs:
           (cd built && ./OST-"$V"-x86_64.AppImage --appimage-extract 'usr/share/doc/ost/*' >/dev/null)
           SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) node desktop/packaging/sbom-bundled-libraries.mjs \
             built/squashfs-root/usr/share/doc/ost/BUNDLED-LIBRARIES.md "$V" "out/ost-$V-bundled-libraries.cdx.json"
+      - name: The VEX (which known vulnerabilities in the bundled libraries affect OST)
+        run: |
+          # docs/security/vex/ost.openvex.json's statements on the library
+          # versions this release bundles (docs/security/vex/README.md).
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) node desktop/packaging/vex-release.mjs \
+            docs/security/vex/ost.openvex.json "out/ost-$V-bundled-libraries.cdx.json" "$V" "out/ost-$V.openvex.json"
       - name: The CBOM (cryptography bill of materials)
         run: |
           sh tools/ci/check-cbom.sh docs/security/cbom.cdx.json
@@ -379,7 +388,9 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom
-          path: out/*.cdx.json
+          path: |
+            out/*.cdx.json
+            out/*.openvex.json
           if-no-files-found: error
           retention-days: 7
 
@@ -772,7 +783,7 @@ jobs:
             pre=""; [ "$PRERELEASE" = true ] && pre=--prerelease
             created=true
             gh release create "$GITHUB_REF_NAME" $pre --draft --verify-tag --title "OST $V" \
-              --notes "OST $V. Packages: see [Installation](https://github.com/RandyNorthrup/ost/wiki/Installation). Checksums are in SHA256SUMS and SHA512SUMS; SHA512SUMS and the CBOM carry post-quantum ML-DSA-87 signatures (\`*.mldsa87.sig\`, key ost-release-mldsa87.pub.pem, fingerprint dec8d6e10c462bd18e7ad2dc7c0d0c4dd1fc56a41af4c9d377ff8a5b9aa36088; check with [tools/verify-release.sh](https://github.com/RandyNorthrup/ost/blob/main/tools/verify-release.sh)); every file has a build-provenance attestation: \`gh attestation verify <file> -R RandyNorthrup/ost\` ([Verifying downloads](https://github.com/RandyNorthrup/ost/wiki/Installation#verifying-downloads)), and ost-$V.intoto.jsonl holds the signed attestations for offline checks. Software bills of materials (CycloneDX): ost-desktop-$V.cdx.json and teams-cli-$V.cdx.json list the crates compiled in, ost-$V-bundled-libraries.cdx.json the libraries the AppImage bundles, and ost-$V.cbom.cdx.json (a CBOM) the cryptography OST uses. The complete source of the libraries the AppImage, the tarball and AUR ost-bin bundle (Ubuntu's source packages at the versions in BUNDLED-LIBRARIES.md) is ost-$V-bundled-libraries-source.tar. ost-$V-source.tar.gz is the tagged source (AUR's ost package builds from it)."
+              --notes "OST $V. Packages: see [Installation](https://github.com/RandyNorthrup/ost/wiki/Installation). Checksums are in SHA256SUMS and SHA512SUMS; SHA512SUMS and the CBOM carry post-quantum ML-DSA-87 signatures (\`*.mldsa87.sig\`, key ost-release-mldsa87.pub.pem, fingerprint dec8d6e10c462bd18e7ad2dc7c0d0c4dd1fc56a41af4c9d377ff8a5b9aa36088; check with [tools/verify-release.sh](https://github.com/RandyNorthrup/ost/blob/main/tools/verify-release.sh)); every file has a build-provenance attestation: \`gh attestation verify <file> -R RandyNorthrup/ost\` ([Verifying downloads](https://github.com/RandyNorthrup/ost/wiki/Installation#verifying-downloads)), and ost-$V.intoto.jsonl holds the signed attestations for offline checks. Software bills of materials (CycloneDX): ost-desktop-$V.cdx.json and teams-cli-$V.cdx.json list the crates compiled in, ost-$V-bundled-libraries.cdx.json the libraries the AppImage bundles, and ost-$V.cbom.cdx.json (a CBOM) the cryptography OST uses; ost-$V.openvex.json (OpenVEX) says which known vulnerabilities in the bundled libraries affect OST. The complete source of the libraries the AppImage, the tarball and AUR ost-bin bundle (Ubuntu's source packages at the versions in BUNDLED-LIBRARIES.md) is ost-$V-bundled-libraries-source.tar. ost-$V-source.tar.gz is the tagged source (AUR's ost package builds from it)."
           fi
           gh release upload "$GITHUB_REF_NAME" --clobber dist/*
           if [ "$created" = true ]; then
