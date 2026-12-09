@@ -2559,31 +2559,39 @@ Window {
         // The newest banner shows (Teams' shell keeps one at a time); a
         // meeting that started shows first.
         // Your call on another device first (OtherDeviceBanner).
-        readonly property string kind: otherDeviceBar.shown ? "device" : window.liveMeetings.length ? "live" : window.wlBanner ? "wl" : window.dndBanner && (!window.noteBanner || window.bannerOrder === "dnd") ? "dnd" : window.noteBanner ? "note" : window.threadsBanner ? "threads" : ""
+        readonly property string kind: otherDeviceBar.shown ? "device" : backend.networkOffline ? "offline" : window.liveMeetings.length ? "live" : window.wlBanner ? "wl" : window.dndBanner && (!window.noteBanner || window.bannerOrder === "dnd") ? "dnd" : window.noteBanner ? "note" : window.threadsBanner ? "threads" : ""
         readonly property bool shown: kind !== "" && backend.hasCredentials
         // A work location banner's text wraps (Teams' banner keeps
         // white-space normal over a 36 px minimum).
         height: shown ? (kind === "threads" ? 64 : kind === "wl" ? Math.max(36, bannerText.height + 16) : 36) : 0
         OtherDeviceBanner { id: otherDeviceBar; z: 2; width: parent.width }
         visible: shown
-        color: kind === "live" ? theme.pick("#E8EBFA", "#2F2F4A", "#000000") : theme.pick("#F5F5F5", "#292929", "#000000")
+        // (Offline: Teams' Severe intent, Fluent's warning message bar.)
+        color: kind === "live" ? theme.pick("#E8EBFA", "#2F2F4A", "#000000") : kind === "offline" ? theme.pick("#FDF6F3", "#4A1E04", "#000000") : theme.pick("#F5F5F5", "#292929", "#000000")
         z: 9
         Rectangle { visible: appBanner.kind === "live"; anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.pick("#C5CBFA", "#3D3E78", "#FFFFFF") }
-        FluentIcon { visible: appBanner.kind !== "device"; x: 12; anchors.verticalCenter: parent.verticalCenter; name: appBanner.kind === "live" ? "video-20-filled" : appBanner.kind === "wl" ? "location-live-20-filled" : "info-20-filled"; size: 20; color: appBanner.kind === "live" ? theme.brandForeground1 : theme.textSecondary }
+        FluentIcon { visible: appBanner.kind !== "device"; x: 12; anchors.verticalCenter: parent.verticalCenter; name: appBanner.kind === "live" ? "video-20-filled" : appBanner.kind === "wl" ? "location-live-20-filled" : appBanner.kind === "offline" ? "warning-20-filled" : "info-20-filled"; size: 20; color: appBanner.kind === "live" ? theme.brandForeground1 : appBanner.kind === "offline" ? theme.hc("#DA3B01", "#FFFFFF") : theme.textSecondary }
         Text {
             id: bannerText
             visible: appBanner.kind !== "device"
             x: 40; anchors.verticalCenter: parent.verticalCenter
             width: bannerAction.x - 12 - x; elide: appBanner.kind === "wl" ? Text.ElideNone : Text.ElideRight
             wrapMode: appBanner.kind === "wl" ? Text.Wrap : Text.NoWrap
-            textFormat: appBanner.kind === "threads" || appBanner.kind === "wl" ? Text.RichText : Text.PlainText
+            textFormat: appBanner.kind === "threads" || appBanner.kind === "wl" || appBanner.kind === "offline" ? Text.RichText : Text.PlainText
             text: appBanner.kind === "live" ? (window.liveMeetings.length > 1 ? qsTr("Meetings Started: %1 +%2").arg(window.liveMeetings[0].subject).arg(window.liveMeetings.length - 1) : qsTr("Meeting Started: %1").arg(window.liveMeetings[0].subject))
                 : appBanner.kind === "note" ? window.noteBannerText
                 : appBanner.kind === "wl" ? appBanner.wlRich
+                // Teams' offline banner (framework offline_banner_messagev2
+                // and its connectivity page link: OST's Help article).
+                : appBanner.kind === "offline" ? theme.esc(qsTr("Something went wrong while connecting to OST. Reconnect to keep the conversation going. For more options, visit our")) + " <a href=\"ost:help/troubleshoot/connection-problems\" style=\"text-decoration:none; color:" + theme.brandForeground1 + "\">" + theme.esc(qsTr("connectivity page")) + "</a>"
                 : appBanner.kind === "threads" ? qsTr("A channel owner set this channel to a threads layout.") + " <a href=\"https://go.microsoft.com/fwlink/?linkid=2311967\" style=\"text-decoration:none; color:" + theme.brandForeground1 + "\">" + qsTr("Learn how threads work") + "</a>"
                 : qsTr("Your status is set to do not disturb. You'll only get notifications for urgent messages and from your priority contacts.")
             font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: appBanner.kind === "live" ? theme.brandForeground1 : theme.text
-            onLinkActivated: url => { if (url === "wl:link") window.wlBannerLink(); else backend.openExternal(url) }
+            onLinkActivated: url => {
+                if (url === "wl:link") window.wlBannerLink()
+                else if (url.indexOf("ost:help/") === 0) { rail.current = "help"; const id = url.slice(9); Qt.callLater(() => { if (helpApp.item) helpApp.item.openArticle(id) }) }
+                else backend.openExternal(url)
+            }
             HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
         }
         // The work location banner's body as Teams' message bar lays it
@@ -2629,7 +2637,7 @@ Window {
         }
         Rectangle {
             id: bannerDismiss
-            visible: appBanner.kind !== "device"
+            visible: appBanner.kind !== "device" && appBanner.kind !== "offline"
             anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
             width: 24; height: 23.3; radius: 4
             color: bannerDismissHover.hovered ? theme.menuHover : "transparent"

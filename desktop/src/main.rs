@@ -28,6 +28,7 @@ mod loopback_ws;
 mod mem_trim;
 #[cfg(feature = "test-harness")]
 mod net_guard_test;
+mod net_state;
 mod notify_bus;
 mod open_timing;
 mod presence_watch;

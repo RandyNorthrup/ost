@@ -235,6 +235,8 @@ pub mod qobject {
         #[qml_element]
         #[qproperty(bool, busy)]
         #[qproperty(bool, signed_in)]
+        /// The machine is offline (NetworkManager): Teams' offline banner.
+        #[qproperty(bool, network_offline)]
         #[qproperty(QString, user_name)]
         #[qproperty(QString, user_mail)]
         #[qproperty(QString, org_name)]
@@ -1415,6 +1417,7 @@ fn place_download(
 pub struct BackendRust {
     busy: bool,
     signed_in: bool,
+    network_offline: bool,
     user_name: QString,
     user_mail: QString,
     org_name: QString,
