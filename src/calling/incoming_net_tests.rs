@@ -794,17 +794,30 @@ async fn park_and_transfer_go_to_the_transfer_link_as_teams_sends_them() {
     let a = auth();
     for e in [
         call.park(&a).await.unwrap_err(),
-        call.transfer(&a, TARGET, None).await.unwrap_err(),
+        call.transfer(&a, TARGET, &Default::default())
+            .await
+            .unwrap_err(),
     ] {
         assert!(e.to_string().contains("can't be"), "{e}");
     }
     call.transfer_link = Some(cc("transfer"));
     call.park(&a).await.unwrap();
-    call.transfer(&a, TARGET, Some(&cc("consult/replace")))
-        .await
-        .unwrap();
+    call.transfer(
+        &a,
+        TARGET,
+        &crate::calling::incoming::TransferHow {
+            replaces: Some(cc("consult/replace")),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
     // A phone number isn't a person to transfer to: nothing is sent.
-    assert!(call.transfer(&a, "4:+14255550100", None).await.is_err());
+    assert!(
+        call.transfer(&a, "4:+14255550100", &Default::default())
+            .await
+            .is_err()
+    );
     let sent = server.requests_to(&cc("transfer"));
     assert_eq!(sent.len(), 2);
     let park = sent[0].json();
@@ -826,7 +839,12 @@ async fn park_and_transfer_go_to_the_transfer_link_as_teams_sends_them() {
 
     let plain = active(notification(legacy(None)), None);
     assert!(plain.park(&a).await.is_err());
-    assert!(plain.transfer(&a, TARGET, None).await.is_err());
+    assert!(
+        plain
+            .transfer(&a, TARGET, &Default::default())
+            .await
+            .is_err()
+    );
 }
 
 #[tokio::test]

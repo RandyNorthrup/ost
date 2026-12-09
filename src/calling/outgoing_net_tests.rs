@@ -566,7 +566,10 @@ async fn transfer_names_the_target_and_the_consult_call_it_replaces() {
     let c = call();
     c.transfer(
         target,
-        Some("https://api.flightproxy.teams.microsoft.com/r/1"),
+        &crate::calling::incoming::TransferHow {
+            replaces: Some("https://api.flightproxy.teams.microsoft.com/r/1".into()),
+            ..Default::default()
+        },
     )
     .await
     .unwrap();
@@ -588,10 +591,16 @@ async fn transfer_names_the_target_and_the_consult_call_it_replaces() {
     );
 
     // Only a person can be the target, and only a call with the link.
-    assert!(c.transfer("4:+15551234567", None).await.is_err());
+    assert!(
+        c.transfer("4:+15551234567", &Default::default())
+            .await
+            .is_err()
+    );
     let mut c = call();
     c.transfer_link = None;
-    assert!(err_text(c.transfer(target, None).await).contains("can't be transferred"));
+    assert!(
+        err_text(c.transfer(target, &Default::default()).await).contains("can't be transferred")
+    );
     assert!(err_text(c.park().await).contains("can't be parked"));
 }
 
