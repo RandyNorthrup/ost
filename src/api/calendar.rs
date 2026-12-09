@@ -3417,6 +3417,15 @@ pub fn graph_event_from_form(form: &MeetingForm) -> Result<serde_json::Value> {
     }
     // A daily or weekly repeat (Teams' patternType 1 and 2) as Graph's.
     if let Some(r) = &form.recurrence {
+        // The form sends {pattern: {patternType, daily | weekly}, range:
+        // {startDate, endDate}} with local ISO dates (the middle tier's
+        // shape); Graph's dates are the day only.
+        let p = r.get("pattern").unwrap_or(r);
+        let day = |v: &serde_json::Value| {
+            v.as_str()
+                .filter(|d| !d.is_empty())
+                .map(|d| d.get(..10).unwrap_or(d).to_string())
+        };
         const DAYS: [&str; 7] = [
             "sunday",
             "monday",
@@ -3427,33 +3436,32 @@ pub fn graph_event_from_form(form: &MeetingForm) -> Result<serde_json::Value> {
             "saturday",
         ];
         let range = |kind: &str| {
-            let mut v = serde_json::json!({ "type": kind, "startDate": r["range"]["startDate"].as_str().unwrap_or(form.start.get(..10).unwrap_or_default()) });
-            if let Some(e) = r["range"]["endDate"].as_str().filter(|e| !e.is_empty()) {
+            let start = day(&r["range"]["startDate"])
+                .unwrap_or_else(|| form.start.get(..10).unwrap_or_default().to_string());
+            let mut v = serde_json::json!({ "type": kind, "startDate": start });
+            if let Some(e) = day(&r["range"]["endDate"]) {
                 v["endDate"] = serde_json::json!(e);
             }
             v
         };
-        let end_kind = if r["range"]["endDate"]
-            .as_str()
-            .is_some_and(|e| !e.is_empty())
-        {
+        let end_kind = if day(&r["range"]["endDate"]).is_some() {
             "endDate"
         } else {
             "noEnd"
         };
-        match r["patternType"].as_u64() {
+        match p["patternType"].as_u64() {
             Some(1) => {
-                body["recurrence"] = serde_json::json!({ "pattern": { "type": "daily", "interval": r["daily"]["interval"].as_u64().unwrap_or(1) }, "range": range(end_kind) })
+                body["recurrence"] = serde_json::json!({ "pattern": { "type": "daily", "interval": p["daily"]["interval"].as_u64().unwrap_or(1) }, "range": range(end_kind) })
             }
             Some(2) => {
-                let days: Vec<&str> = r["weekly"]["daysOfTheWeek"]
+                let days: Vec<&str> = p["weekly"]["daysOfTheWeek"]
                     .as_array()
                     .into_iter()
                     .flatten()
                     .filter_map(|d| d.as_u64())
                     .filter_map(|d| DAYS.get(d as usize).copied())
                     .collect();
-                body["recurrence"] = serde_json::json!({ "pattern": { "type": "weekly", "interval": r["weekly"]["interval"].as_u64().unwrap_or(1), "daysOfWeek": days }, "range": range(end_kind) });
+                body["recurrence"] = serde_json::json!({ "pattern": { "type": "weekly", "interval": p["weekly"]["interval"].as_u64().unwrap_or(1), "daysOfWeek": days }, "range": range(end_kind) });
             }
             _ => bail!("This repeat can't go to another calendar yet"),
         }
@@ -5310,7 +5318,7 @@ mod tests {
         let form: super::MeetingForm = serde_json::from_value(serde_json::json!({"calendarId": "CAL2", "subject": "Plan",
             "start": "2026-12-10T09:00:00-08:00", "end": "2026-12-10T09:30:00-08:00", "online": true, "showAs": "WorkingElsewhere",
             "attendees": [{"address": "ost-test3@scnetsolutions.com", "name": "OST Test 3", "type": "Optional"}],
-            "recurrence": {"patternType": 2, "weekly": {"interval": 1, "daysOfTheWeek": [1, 3]}, "range": {"startDate": "2026-12-10", "endDate": ""}}})).unwrap();
+            "recurrence": {"pattern": {"patternType": 2, "weekly": {"interval": 1, "daysOfTheWeek": [1, 3]}}, "range": {"startDate": "2026-12-10T00:00:00-08:00"}}})).unwrap();
         let b = super::graph_event_from_form(&form).unwrap();
         assert_eq!(
             b["start"],
@@ -5331,6 +5339,16 @@ mod tests {
             b.get("categories").is_none()
                 && b.get("sensitivity").is_none()
                 && b.get("isReminderOn").is_none()
+        );
+        // A daily repeat to a date, as the form sends it.
+        let daily: super::MeetingForm = serde_json::from_value(serde_json::json!({"calendarId": "CAL2", "subject": "Daily",
+            "start": "2026-12-10T09:00:00-08:00", "end": "2026-12-10T09:30:00-08:00",
+            "recurrence": {"pattern": {"patternType": 1, "daily": {"interval": 2}}, "range": {"startDate": "2026-12-10T00:00:00-08:00", "endDate": "2026-12-31T00:00:00-08:00"}}})).unwrap();
+        let d = super::graph_event_from_form(&daily).unwrap();
+        assert_eq!(
+            d["recurrence"],
+            serde_json::json!({"pattern": {"type": "daily", "interval": 2},
+            "range": {"type": "endDate", "startDate": "2026-12-10", "endDate": "2026-12-31"}})
         );
         let form: super::MeetingForm = serde_json::from_value(serde_json::json!({"calendarId": "CAL2", "subject": "Plan",
             "start": "2026-12-10T09:00:00-08:00", "end": "2026-12-10T09:30:00-08:00", "reminder": -1, "isPrivate": true, "categories": ["Red category"]})).unwrap();

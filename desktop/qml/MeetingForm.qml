@@ -834,9 +834,10 @@ Item {
     // Teams' event form keys (Teams on the web, 2026-12-09): Ctrl+Enter
     // sends a meeting (nothing while the button is an appointment's Save);
     // Esc closes the form, asking "Discard event" first once something
-    // changed. (A menu or dialog open in the form takes Esc first.)
+    // changed. (Esc as a key the form's fields pass up, not a Shortcut:
+    // a menu or dialog open over the form keeps its own Esc.)
     Shortcut { sequences: ["Ctrl+Return", "Ctrl+Enter"]; enabled: root.visible && !root.readOnly && root.primaryKind === "send" && root.primaryEnabled; onActivated: root.primaryAction() }
-    Shortcut { sequence: "Escape"; enabled: root.visible && !discardDialog.visible; onActivated: root.requestClose() }
+    Keys.onEscapePressed: e => { if (!discardDialog.visible) { root.requestClose(); e.accepted = true } }
     function requestClose() {
         if (!root.readOnly && (root.dirty || root.outlookChanged)) discardDialog.open()
         else root.closed()

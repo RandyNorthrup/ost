@@ -87,7 +87,7 @@ Item {
         firstWeekOfYear = w.firstWeekOfYear || 0
         if (JSON.stringify(w.weather || {}) !== JSON.stringify(weatherCfg)) { weatherCfg = w.weather || {}; loadWeather() }
         calendarLocal.weekPrefs = JSON.stringify(w)
-        if (!same) start = startFor(view === "day" ? start : todayIndex >= 0 ? now : start)
+        if (!same) start = startFor(view === "day" ? start : todayIndex >= 0 ? now : monthView ? focusMonth : start)
     }
     property bool splitView: false
     /// Split view needs two calendars shown, and Month has none (Teams:
@@ -114,7 +114,9 @@ Item {
     }
     property string rangeStartIso: ""
     property string rangeEndIso: ""
+    property double extraLoadedAt: 0
     function loadExtraEvents() {
+        extraLoadedAt = Date.now()
         if (!otherSelected.length) { extraEvents = []; return }
         if (rangeStartIso) calendarAction("calendarEvents", JSON.stringify({ calendars: otherSelected, start: rangeStartIso, end: rangeEndIso }))
     }
@@ -688,8 +690,10 @@ Item {
         else if (op === "prefs" && !error) applyPrefs(r)
         else if (op === "patchEvent") { if (error) moved = ({}); emitRange() }
         else if (op === "workPlan" && !error) { if (r.start === rangeStartIso) workPlan = r.segments || [] }
-        else if ((op === "setWorkLocation" || op === "setTimeOff") && !error) loadWorkPlan()
-        else if (op === "officeColleagues" && planCardLoader.item) planCardLoader.item.card.colleagues = error ? [] : (r.people || [])
+        // (A failed change shows the plan as it is again.)
+        else if (op === "setWorkLocation" || op === "setTimeOff") loadWorkPlan()
+        // (Only the open card's day: an earlier day's answer may come last.)
+        else if (op === "officeColleagues" && planCardLoader.item && (error || planCardLoader.item.card.askedFor === r.start)) planCardLoader.item.card.colleagues = error ? [] : (r.people || [])
         else if (op === "weather" && !error) weather = r.weather || null
         else if (op === "calendars" && !error) {
             calendarList = r.calendars || []
@@ -736,7 +740,11 @@ Item {
     readonly property int selCol: { const i = dayList.findIndex(x => sameDay(x, selDate)); return i }
     property int selStart: 0
     property int selEnd: 0
+    /// The event showing its resize handles (the last one whose card
+    /// opened).
+    property string handlesFor: ""
     function selectSlots(col, a, b) {
+        handlesFor = ""
         selDate = dayAt(dayOfCol(Math.max(0, Math.min(nCols - 1, col))))
         selStart = Math.min(a, b) * timeScale
         selEnd = (Math.max(a, b) + 1) * timeScale
@@ -762,7 +770,9 @@ Item {
     /// them, from the selected time).
     function tabOrder() {
         const all = []
-        dayPieces.forEach((list, i) => list.forEach(p => all.push({ ev: p.ev, col: i, s: p.s })))
+        // (Split view: each calendar's columns, as its tiles are numbered.)
+        if (splitActive) splitPieces.forEach(p => all.push({ ev: p.ev, col: p.col, s: p.s }))
+        else dayPieces.forEach((list, i) => list.forEach(p => all.push({ ev: p.ev, col: i, s: p.s })))
         all.sort((a, b) => a.col - b.col || a.s - b.s)
         const seen = {}
         return all.filter(p => { if (seen[p.ev.id + p.col]) return false; seen[p.ev.id + p.col] = true; return true })
@@ -889,7 +899,7 @@ Item {
     }
     // ── moving and resizing events (Outlook's surface drag) ─────────────
     /// An event you may move: your own timed one (not someone's free/busy).
-    function canMove(e) { return !!e && e.is_organizer !== false && !e.free_busy && !inStrip(e) && !e.is_cancelled && !backend.personalAccount }
+    function canMove(e) { return !!e && !e.calendar_id && e.is_organizer !== false && !e.free_busy && !inStrip(e) && !e.is_cancelled && !backend.personalAccount }
     /// Moved or resized to [s, en]: an appointment at once (shown there
     /// meanwhile); a meeting with attendees asks first ("Event time has
     /// changed": Edit opens it to send an update, Discard keeps it).
@@ -1044,12 +1054,14 @@ Item {
         model: ["Alt+Shift+1", "Alt+Shift+2", "Alt+Shift+3", "Alt+Shift+4", "Alt+1", "Alt+2", "Alt+3", "Alt+4", "Alt+5", "Alt+6", "Alt+7",
                 "Ctrl+Alt+Left", "Ctrl+Alt+Right", "Alt+Up", "Alt+Down", "Alt+PgUp", "Alt+PgDown", "Alt+Shift+Y", "Alt+F1", "F6", "Shift+F6", "Ctrl+Shift+Tab", "Ctrl+P"]
         Item {
+            id: keyItem
             required property string modelData
+            // (A Shortcut has no parent of its own: the delegate by id.)
             Shortcut {
-                sequence: parent.modelData
+                sequence: keyItem.modelData
                 enabled: root.visible && !formLayer.visible && !cancelDialog.visible && !deleteDialog.visible && !timeChanged.visible
                 onActivated: {
-                    const k = parent.modelData.split("+"), key = k[k.length - 1]
+                    const k = keyItem.modelData.split("+"), key = k[k.length - 1]
                     root.runKey(CalLayout.keyAction(({ PgUp: "PageUp", PgDown: "PageDown" })[key] || key, k.indexOf("Alt") >= 0, k.indexOf("Ctrl") >= 0, k.indexOf("Shift") >= 0))
                 }
             }
@@ -2633,7 +2645,9 @@ Item {
                     // px circles, white with a 2 px #424242 edge): drag to
                     // change its start or end.
                     Repeater {
-                        model: evTile.selectedTile && root.canMove(evTile.ev) ? ["top", "bottom"] : []
+                        // (They stay once the card closes, as pressing one
+                        // closes it: until another slot or event is picked.)
+                        model: root.handlesFor === evTile.ev.id && root.canMove(evTile.ev) ? ["top", "bottom"] : []
                         Rectangle {
                             id: handle
                             required property string modelData
@@ -3000,6 +3014,9 @@ Item {
     }
     onEventsChanged: {
         moved = ({})
+        // Your calendar read again (a push, an event made): the other
+        // calendars shown with it too, unless the range just asked for them.
+        if (otherSelected.length && Date.now() - extraLoadedAt > 3000) loadExtraEvents()
         if (pendingMeeting) {
             const p = pendingMeeting
             const e = root.events.find(x => (p.joinUrl && x.join_url === p.joinUrl) || (p.icalUid && x.ical_uid === p.icalUid))
@@ -3108,7 +3125,7 @@ Item {
         // goes back to its event (Teams on the web, 2026-11-29).
         focus: true
         property Item tile: null
-        onOpened: if (note.visible && note.enabled) note.forceActiveFocus()
+        onOpened: { root.handlesFor = ev.id || ""; if (note.visible && note.enabled) note.forceActiveFocus() }
         onClosed: { root.cardClosed(tile); tile = null }
         function show(e, item) {
             ev = e; confirming = false; cancelScope = ""; cancelNote.text = ""; changing = false; emailOrganizer = true; note.text = ""; rsvpSeries = false
@@ -3710,10 +3727,13 @@ Item {
                     property var seg: null
                     /// Colleagues planned in the office that day (null while asked).
                     property var colleagues: null
+                    /// The day's start the colleagues were asked for.
+                    property string askedFor: ""
                     function openFor(d, s, item) {
                         day = d; seg = s; colleagues = null
                         // The day in the plan's own offset and zone, as Places asks.
                         const st = (s && s.start) || "", off = st.length > 19 ? st.slice(19) : "Z", ds = st.slice(0, 10) || theme.fmtDate(d, "yyyy-MM-dd")
+                        askedFor = ds + "T00:00:00.000" + off
                         root.calendarAction("officeColleagues", JSON.stringify({ start: ds + "T00:00:00.000" + off, end: ds + "T23:59:59.999" + off, zone: (s && s.timeZone) || "UTC" }))
                         const p = item.mapToItem(root, 0, 0)
                         x = Math.max(8, Math.min(root.width - width - 8, p.x + item.width + 8)); y = p.y - 8

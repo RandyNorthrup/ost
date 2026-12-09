@@ -5180,6 +5180,8 @@ Rectangle {
         if (t.kind === "StaticExtension") { if (channelFiles) channelFiles.reset() }
         else if (t.kind === "ChannelPage" && webTabLoader.item) webTabLoader.item.reload()
         else if (hostedTabLoader.item && hostedTabLoader.shown && hostedTabLoader.shown.id === t.id) hostedTabLoader.item.reload()
+        // The Channel calendar: its week read again.
+        else if (t.app_id === calendarTabApp && channelCalendarLoader.item) channelCalendarLoader.item.load()
     }
 
     function channelFilesForTest() { return channelFiles }
