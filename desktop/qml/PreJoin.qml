@@ -82,7 +82,7 @@ Window {
     /// has preJoinAutoMuteParticipantThreshold (4) people, so your mic goes
     /// off once and the mic switch says why ("There are already {n}
     /// people in the meeting. We have muted your mic.").
-    readonly property int autoMuteThreshold: 4
+    property int autoMuteThreshold: 4
     property bool autoMuted: false
     property int presentCount: 0
     /// Teams enables Join now only while you're online.
@@ -592,6 +592,7 @@ Window {
         }
     }
     function alertBarForTest() { return alertBar }
+    function autoMuteTipForTest() { return { visible: autoMuteTip.visible, text: autoMuteTip.text, parent: autoMuteTip.parent === micToggle ? "wide" : "narrow" } }
 
     // Teams free's account card, when a meeting link opened the pre-join
     // (Teams 26304, a teams.live.com/meet link clicked in a chat, testpc2
