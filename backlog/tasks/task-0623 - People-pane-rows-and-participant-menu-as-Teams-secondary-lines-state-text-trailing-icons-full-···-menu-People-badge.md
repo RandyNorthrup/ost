@@ -3,7 +3,7 @@ id: TASK-0623
 title: >-
   People pane rows and participant menu as Teams: secondary lines, state text,
   trailing icons, full ··· menu, People badge
-status: In Progress
+status: Done
 assignee:
   - '@claude-people-pane'
 created_date: '2026-12-09T01:04:00Z'
@@ -52,3 +52,17 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 
 - Live (testpc1, 2026-12-09): inviting OST Test Room (unavailable) came back 580 / 5201 wrapping the call controller's 480 / 10076; Teams' getCallEndGivenParticipantFailure takes the controller's result (NotReachable), so the row shows "No response" with Retry, as captured in OST's People pane.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+People pane rows and the participant menu as Teams desktop 26304.
+
+- Rows: Organizer / interpreter / RSVP lines; Calling... with an inline Cancel; an invite that wasn't added keeps its row with Teams' reason (Declined / No response / Adding failed, through its own code-to-reason mapping) and Retry.
+- Trailing icons in Teams' order, with the raised-hand pill and marigold picture ring measured side by side.
+- The ··· menu on hover and right-click: yourself (Pin, Hide me, gallery, Spotlight, Edit display name) and others (Mute, per-attendee Disable/Allow mic and camera, Lower hand, Pin, Spotlight, roles, Remove).
+- Services: attendee restriction states (publishState / removeState), Edit display name (displayNameOverride, its status callback and 45 s timeout, "Couldn't update display name.").
+- People badge: lobby + raised hands with Teams' aria.
+- Tests: roster_sections.test.mjs (node), calling:: unit and net tests (restrictions, rename, property results, invite failure reasons).
+- Live: testpc1 OST against Teams desktop on testpc2/testpc1 (rows, menus, failed invite, rename refusal). Not live: per-attendee restrictions (no attendees in the test tenant's meetings). AC7 (Ring / Ring all) moved to TASK-0652.
+<!-- SECTION:FINAL_SUMMARY:END -->
