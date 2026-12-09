@@ -2971,7 +2971,9 @@ QtObject {
         readonly property string scenario: (Qt.application.arguments.find(a => a.startsWith("--prejoin-review=")) || "").slice(17)
         running: scenario !== "" && backend.signedIn && harness.joinUrl.length > 0
         interval: 250; repeat: true
-        property int t: 0
+        // (Starts 10 s in: the push channel is up by then, which the
+        // preheat needs.)
+        property int t: -40
         property int mark: -1
         property int mark2: -1
         property int vol0: -1
@@ -2987,6 +2989,7 @@ QtObject {
         }
         onTriggered: {
             t++
+            if (t <= 0) return
             const pj = needPreJoin()
             if (t === 1) {
                 needCalendar().joinMeeting(harness.joinUrl, "OST TEST pp review")
