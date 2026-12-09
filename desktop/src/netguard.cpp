@@ -21,6 +21,14 @@
 //   (QTextDocument asks its parent first, and reads no file itself when the
 //   parent is a QTextDocument) answers an empty picture for any other file
 //   and hands everything else to the item, as before.
+// - Rich text's http(s) pictures off the list are answered the same way,
+//   by that parent, before the item sees them (TASK-0651): the item would
+//   start a download that the network guard then fails, and Qt's Text
+//   (6.10 to at least dev, QQuickText::resourceRequestFinished) reads a
+//   freed download when the first of two or more of a document's
+//   downloads fails before the others finish: a crash. So a refused
+//   picture never becomes a download at all. (The network guard still
+//   refuses it should anything else ask.)
 //
 // And HTML pasted or dropped into an editable rich TextEdit (the compose
 // box, a meeting's details, a status note) goes in only as OST's HTML
@@ -79,6 +87,8 @@ constexpr const char *kStaticHosts[] = {
 };
 
 std::atomic<std::uint64_t> netRefused {0};
+// Rich text's http(s) pictures refused before any download (TASK-0651).
+std::atomic<std::uint64_t> picturesRefused {0};
 std::atomic<std::uint64_t> filesRefused {0};
 
 // Logs a refusal once per host (or folder), not per picture.
@@ -117,7 +127,9 @@ Verdict judge(const QUrl &url)
 }
 
 // The answer to a refused request: nothing is sent, and the reply fails
-// at once with ContentAccessDenied (a Text logs why its picture is missing).
+// at once with ContentAccessDenied (an Image logs why its picture is
+// missing). Finished from the start, its signals queued, as Qt's own
+// failed replies are.
 class RefusedReply : public QNetworkReply
 {
 public:
@@ -208,6 +220,19 @@ bool allowedFile(const QUrl &url)
     return false;
 }
 
+// What a document gets for a refused resource: something that isn't null,
+// so nothing loads it after us (and the document keeps it, so it isn't
+// asked again): a transparent dot, or an empty style sheet.
+QVariant refusedResource(int type)
+{
+    if (type == QTextDocument::ImageResource) {
+        QImage dot(1, 1, QImage::Format_ARGB32_Premultiplied);
+        dot.fill(Qt::transparent);
+        return dot;
+    }
+    return QStringLiteral("/* */");
+}
+
 // The parent we give a Text's or TextEdit's document: see the top.
 class RichTextResources : public QTextDocument
 {
@@ -224,19 +249,19 @@ protected:
             if (!allowedFile(name)) {
                 filesRefused.fetch_add(1, std::memory_order_relaxed);
                 noteOnce("a rich-text file outside OST's folders in", QFileInfo(name.toLocalFile()).path());
-                // Something that isn't null, so nothing reads the file
-                // after us: a transparent dot, or an empty style sheet.
-                if (type == QTextDocument::ImageResource) {
-                    QImage dot(1, 1, QImage::Format_ARGB32_Premultiplied);
-                    dot.fill(Qt::transparent);
-                    return dot;
-                }
-                return QStringLiteral("/* */");
+                return refusedResource(type);
             }
             QFile f(name.toLocalFile());
             if (f.open(QIODevice::ReadOnly))
                 return f.readAll();
             return QVariant();
+        }
+        // A picture (or style sheet) off the network allowlist: answered
+        // here, never handed to the item as a download (see the top).
+        if (judge(name) == Verdict::Refused) {
+            picturesRefused.fetch_add(1, std::memory_order_relaxed);
+            noteOnce("a rich-text picture from", name.host().isEmpty() ? name.scheme() : name.host());
+            return refusedResource(type);
         }
         QVariant r;
         if (m_item)
@@ -420,11 +445,15 @@ extern "C" void ost_install_net_guard(void *engine, const char *roots) noexcept
         app->installEventFilter(&guard);
 }
 
-// How many requests and rich-text files the guards refused so far.
-extern "C" void ost_net_guard_counts(std::uint64_t *requests, std::uint64_t *files) noexcept
+// How many requests (the network manager's), rich-text http(s) pictures
+// (refused before any download) and rich-text files the guards refused so
+// far.
+extern "C" void ost_net_guard_counts(std::uint64_t *requests, std::uint64_t *pictures, std::uint64_t *files) noexcept
 {
     if (requests)
         *requests = netRefused.load(std::memory_order_relaxed);
+    if (pictures)
+        *pictures = picturesRefused.load(std::memory_order_relaxed);
     if (files)
         *files = filesRefused.load(std::memory_order_relaxed);
 }

@@ -1,9 +1,15 @@
 import QtQuick
 
 // --net-guard-test (src/net_guard_test.rs fills in %PORT%, %IN%, %OUT%,
-// %LINK%): rich text that names a local server, a host off the allowlist
-// and files inside and outside OST's cache. Exits 0 when only the cache's
-// picture showed at its size.
+// %LINK%, %ROUNDS%, %TEXTS%): rich text that names a local server, a host
+// off the allowlist and files inside and outside OST's cache. Exits 0 when
+// only the cache's picture showed at its size and every stress round ran.
+//
+// The stress (TASK-0651): %TEXTS% rich Texts, each given %ROUNDS% times a
+// new text with three refused pictures. Qt's Text crashed when the first of
+// a document's several downloads failed before the others finished
+// (QQuickText::resourceRequestFinished reads the freed download); the guard
+// now answers a refused picture itself, so there is no download to fail.
 Window {
     width: 480; height: 360; visible: true
     Column {
@@ -20,6 +26,11 @@ Window {
                 + '<table background="https://127.0.0.1:%PORT%/table.png"><tr><td>y</td></tr></table>'
                 + '<p style="background-image:url(%OUT%)">z</p>'
         }
+        Repeater {
+            id: stressTexts
+            model: %TEXTS%
+            Text { textFormat: Text.RichText; height: 1; clip: true }
+        }
         TextEdit { textFormat: TextEdit.RichText; text: '<img src="%OUT%"><img src="http://127.0.0.1:%PORT%/edit.png">' }
         Text { id: markdown; textFormat: Text.MarkdownText; text: '![a](%OUT%)' }
     }
@@ -29,11 +40,28 @@ Window {
         x.send()
     }
     Timer {
+        id: stress
+        property int round: 0
+        interval: 10; repeat: true; running: true
+        onTriggered: {
+            for (let i = 0; i < stressTexts.count; ++i) {
+                const t = stressTexts.itemAt(i), at = "r" + round + "-t" + i
+                t.text = '<img src="https://pictures.invalid/' + at + '-a.png">'
+                    + '<img src="http://127.0.0.1:%PORT%/' + at + '-b.png">'
+                    + '<img src="https://pictures.invalid/' + at + '-c.png">'
+                t.forceLayout()
+            }
+            if (++round >= %ROUNDS%)
+                stop()
+        }
+    }
+    Timer {
         interval: 2500; running: true
         onTriggered: {
             const shown = { inside: inside.contentWidth, outside: outside.contentWidth, link: link.contentWidth, markdown: markdown.contentWidth }
-            console.log("NETGUARD widths " + JSON.stringify(shown))
-            Qt.exit(shown.inside >= 40 && shown.outside < 40 && shown.link < 40 && shown.markdown < 40 ? 0 : 3)
+            console.log("NETGUARD widths " + JSON.stringify(shown) + " stress-rounds=" + stress.round)
+            Qt.exit(shown.inside >= 40 && shown.outside < 40 && shown.link < 40 && shown.markdown < 40
+                    && stress.round >= %ROUNDS% ? 0 : 3)
         }
     }
 }
