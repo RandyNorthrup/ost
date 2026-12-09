@@ -1,5 +1,4 @@
 import QtQuick
-import com.ost.desktop
 
 // Teams' "Don't need the floating window?" (the floating UFD the call
 // monitor opens after its Minimize has been clicked 4 times, Teams 26304:
@@ -21,13 +20,19 @@ Window {
     width: Math.ceil(card.width + 16); height: Math.ceil(card.height + 16)
     // Teams' floating UFD: centred, 70 down from the work area's top.
     readonly property int topGap: 70
-    x: screen ? screen.virtualX + Math.round((screen.desktopAvailableWidth - width) / 2) : 0
-    y: screen ? screen.virtualY + topGap : 0
+    readonly property var scr: sw.screen
+    x: sw.scr ? sw.scr.virtualX + Math.round((sw.scr.desktopAvailableWidth - width) / 2) : 0
+    y: sw.scr ? sw.scr.virtualY + topGap : 0
     property bool layered: false
-    WindowTool { id: windowTool }
-    Component.onCompleted: layered = windowTool.layerPrepare("ost-call-monitor-suggestion", 3)
+    // The window's layer-shell handle (OST's WindowTool, made here so the
+    // window needs no import of the app's module).
+    property var windowTool: null
+    Component.onCompleted: {
+        sw.windowTool = Qt.createQmlObject("import com.ost.desktop\nWindowTool {}", sw.contentItem, "CallMonitorSuggestionTool")
+        sw.layered = sw.windowTool.layerPrepare("ost-call-monitor-suggestion", 3)
+    }
     // Anchored to the top (1) only: the compositor centres it across.
-    onVisibleChanged: if (visible && layered) windowTool.layerPlace(1, 0, topGap, 0, 0)
+    onVisibleChanged: if (visible && sw.layered) sw.windowTool.layerPlace(1, 0, topGap, 0, 0)
 
     CallAlert {
         id: card
