@@ -723,12 +723,30 @@ Rectangle {
     signal openChatWindow(string chatId, string name, string photoId, string presence)
     signal manageChatApps(string chatId, string name)
     signal chatWorkflows(string chatId, string name)
+    /// The people you blocked (Settings ▸ Privacy's list), by lower-case
+    /// MRI: a 1:1 chat's Block / Unblock.
+    property var blockedMris: ({})
+    function loadBlocked() { if (backend.signedIn) chatBackend.channelAction("people-list", "", "", JSON.stringify({ list: "blocked" })) }
+    Connections {
+        target: chatBackend
+        function onChannelActionResultChanged() {
+            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            if (r.op === "people-list" && r.ok && r.data && r.data.list === "blocked") {
+                const m = {}
+                for (const x of r.data.mris || []) m[String(x).toLowerCase()] = true
+                root.blockedMris = m
+            } else if ((r.op === "people-list-add" || r.op === "people-list-remove") && r.data && r.data.list === "blocked") {
+                if (r.ok) root.loadBlocked()
+                else backend.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
+            }
+        }
+    }
     /// Notify when available: the people tagged, by lower-case MRI
     /// ({id, email}); loaded at start and after each change.
     property var notifyTagged: ({})
     readonly property bool signedIn: backend.signedIn
-    onSignedInChanged: if (signedIn) { chatBackend.channelAction("notify-tagged", "", "", ""); loadQuickCounts(); chatBackend.loadReminders(); chatBackend.loadMessageActionUsage() }
-    Component.onCompleted: { restoreSticky(); syncSections(); if (signedIn) { chatBackend.channelAction("notify-tagged", "", "", ""); loadQuickCounts() } if (backend.signedIn) { settingsBackend.loadSettings(); chatBackend.loadReminders(); chatBackend.loadMessageActionUsage() } }
+    onSignedInChanged: if (signedIn) { chatBackend.channelAction("notify-tagged", "", "", ""); loadQuickCounts(); loadBlocked(); chatBackend.loadReminders(); chatBackend.loadMessageActionUsage() }
+    Component.onCompleted: { restoreSticky(); syncSections(); if (signedIn) { chatBackend.channelAction("notify-tagged", "", "", ""); loadQuickCounts(); loadBlocked() } if (backend.signedIn) { settingsBackend.loadSettings(); chatBackend.loadReminders(); chatBackend.loadMessageActionUsage() } }
     Connections {
         target: chatBackend
         function onChannelActionResultChanged() {
@@ -2560,6 +2578,11 @@ Rectangle {
                 !row.chat.isSelf && !root.isMeeting(row.chat) && !row.canLeave ? { key: "removeHistory", label: qsTr("Remove chat history"), icon: "delete-20" } : null,
                 row.canLeave ? { key: "leave", label: qsTr("Leave"), icon: "door-arrow-left-20" } : null,
                 { key: row.chat.hidden ? "unhide" : "hide", label: row.chat.hidden ? qsTr("Unhide") : qsTr("Hide"), icon: row.chat.hidden ? "eye-20" : "eye-off-20" },
+                // Block / Unblock (Teams' canBlock, 1:1 only: a chat with
+                // someone outside your org; TASK-0611): your blocked people.
+                oneOnOne && row.chat.external ? (root.blockedMris[row.chat.peerMri.toLowerCase()]
+                    ? { key: "unblock", label: qsTr("Unblock"), icon: "prohibited-20" }
+                    : { key: "block", label: qsTr("Block"), icon: "prohibited-20" }) : null,
                 root.isMeeting(row.chat) ? { separator: true } : null,
                 root.isMeeting(row.chat) ? { key: "report", label: qsTr("Report a concern"), icon: "shield-error-20" } : null
             ].filter(i => i !== null)
@@ -2599,6 +2622,7 @@ Rectangle {
                     else if (k === "removeHistory") row.made("removeHistoryAsk", removeHistoryAskComp).open()
                     else if (k === "report") root.reportMeetingChat(row.chat.id)
                     else if (k === "reorder") root.startReorder(row.dragGroup, row.chat.id)
+                    else if (k === "block" || k === "unblock") chatBackend.channelAction(k === "block" ? "people-list-add" : "people-list-remove", "", "", JSON.stringify({ list: "blocked", mri: row.chat.peerMri }))
                     else if (k === "notifyOn") chatBackend.channelAction("notify-on", "", "", JSON.stringify({ mri: row.chat.peerMri }))
                     else if (k === "notifyOff") { const t = root.notifyTagged[row.chat.peerMri.toLowerCase()]; chatBackend.channelAction("notify-off", "", "", JSON.stringify({ id: t.id, mri: row.chat.peerMri, email: t.email })) }
                 }

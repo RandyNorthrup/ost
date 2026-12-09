@@ -767,6 +767,17 @@ Responsive:
   window, **Discard**). Empty drafts are auto-discarded
   (`enableSimpleCollabDraftChatAutoDiscard`).
 - Typing indicator in the row (`enableSimpleCollabLeftRailTypingIndicator`, live on).
+  Read 2026-12-09 (TASK-0610): `showTypingIndicator` = someone typing
+  (`hasTypingParticipant`, from the typing publisher, chats only, members
+  ≤ maxRosterSizeInGroupChatChatServiceLimit 20) and the item not
+  selected (or a bot stream going on), unless animations are off; the
+  typing dots then take the place of the preview line. The federation tag
+  "(External)" (`chat-list-federation-tag`) follows the preview; with
+  previews off an external 1:1 shows no tag (OST Personal 2 on Teams web).
+  Block / Unblock end a 1:1's menu when canBlock (federated / external).
+  The list's load error reads "We ran into a problem getting your chats
+  and channels." (chats only: "…your chats.", channels only: "…your
+  channels.").
 - Hover shows the ··· button (tooltips: **More chat options**, **More
   channel options**, **More team options**, **More community options**,
   **More Copilot options**, **More quick view options**). Right-click
