@@ -741,8 +741,7 @@ Window {
     function announceRaisedHands() {
         const names = hands.map(id => id === selfId ? (selfName || qsTr("You")) : ((roster.find(p => p.id === id) || {}).name || ""))
         if (!names.length) { contentItem.Accessible.announce(qsTr("No hands are raised")); return }
-        contentItem.Accessible.announce(names.length === 1 ? qsTr("1 raised hand. %1").arg(names[0])
-                                        : qsTr("%1 raised hands (list sorted). %2").arg(names.length).arg(names.join(", ")))
+        contentItem.Accessible.announce(qsTr("%n raised hands (list sorted). %1", "calling:kbsf4zsbb_mf", names.length).arg(names.join(", ")))
     }
     /// A hand in someone's skin tone (Teams' raised hand emoji: ✋ with the
     /// tone's modifier, 1..5).
@@ -4684,8 +4683,8 @@ Window {
         Timer { id: signAlertTimer; interval: 8000; onTriggered: signAlert.visible = false }
     }
     // Teams' raised-hand alert (UFD v2 RaiseHand, 898544; not for
-    // attendees): the hand glyph, the newest raiser's name (Unverified
-    // for a guest) and "+ n" for the others. It keeps the name it shows
+    // attendees): the hand glyph, the newest raiser's name and "+ n" for
+    // the others. It keeps the name it shows
     // while that hand stays up, counts the others as they change, goes
     // once no one else's hand is up, and comes back for a new hand after
     // you close it. Screen readers hear "{name}'s hand is raised" or
@@ -4703,7 +4702,7 @@ Window {
             handAlert.visible = true
             const name = (roster.find(p => p.id === handAlertId) || {}).name || ""
             const more = otherHands.length - 1
-            contentItem.Accessible.announce(more > 0 ? qsTr("%1 + %n others raised hand", "", more).arg(name) : qsTr("%1's hand is raised").arg(name))
+            contentItem.Accessible.announce(more > 0 ? qsTr("%1 + %n others raised hand", "calling:kdafqfqki_mf", more).arg(name) : qsTr("%1's hand is raised").arg(name))
         }
     }
     CallAlert {
@@ -4714,7 +4713,7 @@ Window {
         y: win.belowBar + 10.7
         z: 6
         icon: "hand-right-20-filled"
-        text: (who.name || "") + (who.guest ? " (" + qsTr("Unverified") + ")" : "") + (win.otherHands.length > 1 ? "\u00A0+ " + (win.otherHands.length - 1) : "")
+        text: (who.name || "") + (win.otherHands.length > 1 ? "\u00A0+ " + (win.otherHands.length - 1) : "")
         onDismissed: visible = false
     }
     // Teams' auto-lower (LowerHandPrompt, enableAutoLowerHand): speaking
