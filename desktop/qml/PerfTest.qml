@@ -666,13 +666,16 @@ Item {
     // rests on the popup's button that long before the click, for the
     // popups a build makes on hover (a build without that ignores it).
     readonly property int hoverMs: Number(arg("--perf-hover-ms", "0"))
+    // --perf-focus: the keyboard comes onto the button first (Tab, or a
+    // screen reader's focus), not the pointer, for the same hoverMs.
+    readonly property bool focusFirst: Qt.application.arguments.indexOf("--perf-focus") >= 0
     function step_popups(done) {
         const tb = refs.kTitleBar, cl = refs.kChatList, conv = refs.kConversation
         const chatId = chatBe.currentChatId
         const list = [
-            ["profile_flyout", () => { tb.profileFlyoutForTest.visible = true }, () => tb.profileFlyoutForTest.opened, () => { tb.closeProfileForTest() }, () => tb.prepareProfileForTest()],
+            ["profile_flyout", () => { tb.profileFlyoutForTest.visible = true }, () => tb.profileFlyoutForTest.opened, () => { tb.closeProfileForTest() }, () => focusFirst ? tb.focusProfileForTest() : tb.prepareProfileForTest()],
             ["status_menu", () => tb.openProfileForTest(), () => tb.profileFlyoutForTest.opened, () => { tb.closeProfileForTest() }],
-            ["settings_more", () => tb.moreMenuForTest(true), () => tb.settingsFlyoutForTest.opened, () => { tb.moreMenuForTest(false) }, () => tb.prepareMoreForTest()],
+            ["settings_more", () => tb.moreMenuForTest(true), () => tb.settingsFlyoutForTest.opened, () => { tb.moreMenuForTest(false) }, () => focusFirst ? tb.focusMoreForTest() : tb.prepareMoreForTest()],
             ["chat_more", () => conv.openChatMenuForTest(), () => true, () => conv.closeChatMenuForTest()],
             ["chat_row_more", () => cl.openRowMenuForTest(chatId), () => true, () => cl.closeRowMenuForTest()],
             ["new_items", () => cl.openNewItemsForTest(), () => cl.newItemsMenuForTest().opened, () => cl.newItemsMenuForTest().close()],
