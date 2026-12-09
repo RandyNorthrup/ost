@@ -133,6 +133,8 @@ Popup {
                 }
                 Text {
                     width: Math.min(implicitWidth, parent.width); elide: Text.ElideRight
+                    // (A button: 18 tall around its 16 px line.)
+                    height: 18; verticalAlignment: Text.AlignVCenter
                     textFormat: Text.PlainText; text: root.team.name || ""
                     font.family: theme.font; font.pixelSize: 12; font.underline: teamHover.hovered
                     lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.link
