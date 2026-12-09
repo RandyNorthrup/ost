@@ -4181,13 +4181,18 @@ QtObject {
                 if (arg("cal-attendee")) f.addAttendeeForTest(arg("cal-attendee"), arg("cal-attendee"))
                 if (arg("cal-location")) f.setLocationForTest(arg("cal-location"))
                 if (arg("cal-body")) f.typeBodyForTest(arg("cal-body"))
+                // --cal-category=<name>, --cal-reminder=<minutes>, --cal-private:
+                // the New event's Categories ▾, Reminder ▾ and Private ▾.
+                if (arg("cal-category")) f.eventCategories = [arg("cal-category").replace(/~/g, " ")]
+                if (arg("cal-reminder")) f.reminder = parseInt(arg("cal-reminder"))
+                if (args.indexOf("--cal-private") >= 0) f.sensitivity = "private"
             } else if (arg("cal-schedule") && step === 3 && arg("cal-repeat")) {
                 needCalendar().pageFormForTest().pickRepeatForTest(parseInt(arg("cal-repeat")))
             } else if (arg("cal-schedule") && step === 4 && arg("cal-repeat")) {
                 cap("recurrence"); needCalendar().pageFormForTest().saveRecurrenceForTest(arg("cal-until") ? new Date(arg("cal-until") + "T00:00:00") : null)
             } else if (arg("cal-schedule") && step === 5) cap("form-filled")
             else if (arg("cal-schedule") && step === 6) { if (args.indexOf("--cal-save-only") < 0) needCalendar().pageFormForTest().submitForTest(); else Qt.quit() }
-            else if (arg("cal-schedule") && step === 12) { const e = ev(arg("cal-schedule")); console.warn("CALTEST scheduled", arg("cal-schedule"), !!e, e ? JSON.stringify({ join: !!e.join_url, channel: e.channel_id, attendees: e.attendees.length, type: e.event_type }) : ""); if (e) needCalendar().cardForTest(e.subject) }
+            else if (arg("cal-schedule") && step === 12) { const e = ev(arg("cal-schedule")); console.warn("CALTEST scheduled", arg("cal-schedule"), !!e, e ? JSON.stringify({ join: !!e.join_url, channel: e.channel_id, attendees: e.attendees.length, type: e.event_type, categories: e.categories, sensitivity: e.sensitivity }) : ""); if (e) needCalendar().cardForTest(e.subject) }
             else if (arg("cal-schedule") && step === 13) cap("scheduled")
             else if (arg("cal-schedule") && step === 14) Qt.quit()
             // --cal-card-cancel=<subject>|<single|occurrence|following|series>|<message>:
