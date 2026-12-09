@@ -93,7 +93,7 @@ files in [.github/workflows](.github/workflows) are the source of truth.
 | Every push to `main` and every Monday | The unit tests under coverage, failing below the floor | `coverage.yml` |
 | Every day | The dependency audit against the newest advisories | `advisories.yml` |
 | Every Sunday | Fuzzing with new inputs; ASan, UBSan and Miri | `fuzz.yml`, `sanitizers.yml` |
-| A release tag | The whole of `ci.yml` on the tagged commit, before anything is published | `release.yml` |
+| A release tag | The whole of `ci.yml` and fuzzing (every target, two minutes) on the tagged commit, before anything is published | `release.yml`, `fuzz.yml` |
 
 Run them locally with the commands above before you open a pull request.
 
