@@ -813,6 +813,11 @@ pub mod qobject {
         #[qinvokable]
         fn photo_for(self: Pin<&mut Backend>, id: &QString, name: &QString) -> QString;
 
+        /// Whether `id` is known to have no picture (asked for already):
+        /// SharePoint's dialogs then draw their grey figure, not initials.
+        #[qinvokable]
+        fn photo_absent(self: &Backend, id: &QString, name: &QString) -> bool;
+
         /// A file's preview picture, as Teams' search file cards show it
         /// (from its link): a file URL, or "" while it downloads (then
         /// thumbnail_ready) or when the file has none.
@@ -13454,6 +13459,16 @@ fn photo_target(id: &str, my_oid: Option<&str>) -> Option<(api::directory::Photo
                 .all(|b| b.is_ascii_alphanumeric() || b"@._-+'".contains(&b));
         return valid.then(|| (PhotoOwner::Mail, mail.to_ascii_lowercase()));
     }
+    // Someone in SharePoint's sharing dialogs, by sign-in address:
+    // SharePoint's own picture.
+    if let Some(mail) = id.strip_prefix("sp:") {
+        let valid = mail.contains('@')
+            && mail.len() < 256
+            && mail
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"@._-+'".contains(&b));
+        return valid.then(|| (PhotoOwner::SharePoint, mail.to_ascii_lowercase()));
+    }
     // Someone on Teams free (8:live:…): asked for by their MRI.
     if teams_cli::identity::is_consumer_mri(id) {
         let cid = teams_cli::identity::mri_id(id).to_ascii_lowercase();
@@ -14209,6 +14224,12 @@ mod tests {
             Some((PhotoOwner::User, OID.to_string()))
         );
         assert_eq!(photo_target("me", None), None);
+        // Someone in SharePoint's sharing dialogs, by address.
+        assert_eq!(
+            photo_target("sp:Ann.Lee@Contoso.com", None),
+            Some((PhotoOwner::SharePoint, "ann.lee@contoso.com".to_string()))
+        );
+        assert_eq!(photo_target("sp:not an address", None), None);
         // An organizer known by mail; nothing that isn't one.
         assert_eq!(
             photo_target("mail:Ann.Lee@Contoso.com", None),

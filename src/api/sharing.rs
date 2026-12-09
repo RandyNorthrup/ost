@@ -427,6 +427,24 @@ pub fn compose_link_body(
     b
 }
 
+/// ShareLink's body for Copy link's Link settings: "People you choose"
+/// with the people picked is the restricted body "People currently in
+/// this chat" uses (scope 2, linkKind 6) naming them in
+/// `peoplePickerInput`, as Teams sends it (Teams desktop on testpc2,
+/// 2026-12-08); any other choice is the plain body.
+pub fn link_body(
+    scope: i64,
+    edit: bool,
+    expiration: &str,
+    password: &str,
+    people: &[Value],
+) -> Value {
+    if scope == 2 && !people.is_empty() {
+        return compose_link_body(4, edit, expiration, password, people);
+    }
+    compose_link_body(scope, edit, expiration, password, people)
+}
+
 /// Make (or reuse) a link with a ShareLink body; its address and share id.
 pub async fn create_link_for(item: &ItemRef, body: &Value) -> Result<(String, String)> {
     let reply = post(&item.method("ShareLink"), body).await?;
@@ -592,6 +610,34 @@ pub(crate) async fn delete(url: &str) -> Result<()> {
     Ok(())
 }
 
+/// Graph's address of someone's picture, by sign-in address (96 px).
+pub fn user_photo_path(address: &str) -> String {
+    let who: String = url::form_urlencoded::byte_serialize(address.as_bytes()).collect();
+    format!("/users/{who}/photos/96x96/$value")
+}
+
+/// The picture SharePoint's dialogs show for someone, by sign-in address:
+/// their directory photo (Graph), or `None` when they have none (the
+/// dialogs then show SharePoint's grey figure, which the app draws).
+pub async fn user_photo(
+    client: &super::client::TeamsClient,
+    address: &str,
+) -> Result<Option<Vec<u8>>> {
+    match client.graph_get(&user_photo_path(address)).await {
+        Ok(resp) => {
+            let bytes = resp.bytes().await.context("Picture download")?;
+            Ok((!bytes.is_empty()).then(|| bytes.to_vec()))
+        }
+        Err(e)
+            if e.downcast_ref::<super::client::HttpError>()
+                .is_some_and(|h| h.status == 404) =>
+        {
+            Ok(None)
+        }
+        Err(e) => Err(e),
+    }
+}
+
 /// GET a SharePoint REST resource with a token for the site's host.
 pub(crate) async fn get(url: &str) -> Result<Value> {
     get_with(url, &[]).await
@@ -731,6 +777,40 @@ mod tests {
         let picked =
             parse_picker(&json!({"d": {"ClientPeoplePickerSearchUser": format!("[{who}]")}}));
         assert_eq!(picked, [who]);
+    }
+
+    #[test]
+    fn user_photo_asks_graph_by_address() {
+        assert_eq!(
+            user_photo_path("ann.lee+x@contoso.com"),
+            "/users/ann.lee%2Bx%40contoso.com/photos/96x96/$value"
+        );
+    }
+
+    #[test]
+    fn copy_link_settings_names_the_people_chosen() {
+        // Copy link ▸ Settings ▸ People you choose ▸ Apply, as Teams sent it
+        // (testpc2, 2026-12-08): the restricted body with the people.
+        let who = json!({"Key": "i:0#.f|membership|ost-test3@x.com", "DisplayText": "OST Test 3", "IsResolved": true});
+        let mut want = json!({"request": {"createLink": true, "settings": {"linkKind": 6, "expiration": null, "role": 1, "restrictShareMembership": true, "updatePassword": false, "password": "", "scope": 2, "nav": ""}}});
+        want["request"]["peoplePickerInput"] = json!(format!("[{who}]"));
+        assert_eq!(
+            link_body(2, false, "", "", std::slice::from_ref(&who)),
+            want
+        );
+        // No one picked, or another scope: the plain body, no people.
+        assert_eq!(
+            link_body(2, true, "", "", &[]),
+            share_link_body(2, true, "", "")
+        );
+        assert_eq!(
+            link_body(1, false, "", "", std::slice::from_ref(&who)),
+            share_link_body(1, false, "", "")
+        );
+        assert_eq!(
+            link_body(0, true, "", "", &[]),
+            share_link_body(0, true, "", "")
+        );
     }
 }
 

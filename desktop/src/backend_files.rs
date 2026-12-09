@@ -1849,7 +1849,10 @@ impl qobject::FilesBackend {
                         json!(null)
                     }
                     "link" | "copy" => {
-                        let (url, share_id) = api::sharing::create_link(&item, args["scope"].as_i64().unwrap_or(1), args["edit"].as_bool().unwrap_or(false), &s("expiration"), &s("password")).await?;
+                        // Copy link's Settings: "People you choose" names them.
+                        let people = args["people"].as_array().cloned().unwrap_or_default();
+                        let body = api::sharing::link_body(args["scope"].as_i64().unwrap_or(1), args["edit"].as_bool().unwrap_or(false), &s("expiration"), &s("password"), &people);
+                        let (url, share_id) = api::sharing::create_link_for(&item, &body).await?;
                         json!({ "url": url, "share_id": share_id })
                     }
                     "recipients" => {

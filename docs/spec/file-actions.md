@@ -64,9 +64,40 @@ and Open in app (OneDrive's wording; not yet seen in Teams).
       "People with existing access can use the link".
     - It wraps (16 px lines) in its own column, the 432 px row less Settings' 89.75 px button (9, gear, 8, label, 9, 18 tall).
       Settings stays vertically centered on the sentence, and the dialog grows with it (138 tall with one line, 152 with two).
-    - With specific people (picked through Settings), Teams adds a row of their pictures under the sentence (Manage access). OST's sheet has no such row: a tenant whose default link is specific people hasn't been seen yet.
   - Copy copies the link. The title becomes "Link copied", the box goes, and the dialog shrinks by 32 (138 to 106 tall).
-  - Settings opens OneDrive's Link settings. With existing access as the default, no link is made: the file's own address is shown, "People with existing access can use the link".
+  - With existing access as the default, no link is made: the file's own address is shown, "People with existing access can use the link".
+- **Which sheet where** (Teams desktop 26304 on testpc2, OST Test 2, 2026-12-08):
+  - A Files view (the OneDrive app's item menu and command bar, a channel's Shared tab, its toolbar's
+    Copy link for the folder shown too): OneDrive's file browser opens "Link created" as above, in #616161.
+  - A message's file card (chat or channel) and the Meeting Recaps app's file menu: OneDrive's share
+    dialog for Teams (`sharedialog.aspx?clientId=teams`) makes the link and goes straight to "Link copied",
+    106 tall, with the title, sentence and Close in #252424.
+- **Settings** opens OneDrive's Link settings over the sheet, the link's scope and role chosen
+  (and its people, for "People you choose"); the colours follow the sheet: #252424 text, #605E5C icons,
+  the chosen scope 14/700 #575454 from a card; #616161 text, #424242 icons, the chosen scope 14/600 #424242
+  from a Files view.
+  - Back returns to the sheet unchanged; Close closes both.
+  - "People you choose" (the last choice) shows OneDrive's people picker under its description, 32.63 in,
+    326.8 wide: the people as chips (28 tall, radius 16, #F3F2F1; a 28 px picture, the name 14/20 at 37, a
+    32 x 28 remove with a 16 px #5B5FC7 dismiss), then a 34 px box, 12 px, "To: Name, group, or email" (or
+    "Add another") in #605E5C, over a 1 px line (#252424; #5B5FC7 while typing). Typing lists suggestions
+    under it: 370 wide, 54 a person (40 px picture at 12, 7; the name 14 at 60), 150 at most, then it scrolls.
+  - Apply with no one there: the line turns #A4262C, "Please enter a name or an email address." (12 px
+    #A4262C, an error glyph, padding 4 0 0 4, 20 tall) shows under it and Apply is off (#F3F2F1) until
+    someone is picked.
+  - "More settings" starts 12 under the picker.
+  - Apply makes that link (`ShareLink`; for people: linkKind 6, role 1 or 2, `restrictShareMembership`,
+    scope 2, and the picked entries in `peoplePickerInput`), copies it and shows "Link copied" with its
+    sentence. SharePoint reuses the file's restricted link and adds the people to it.
+- **The people's pictures**: with "People you choose" applied, "Link copied" adds OneDrive's facepile 8 under
+  the sentence (142 tall in all): a 28 tall button (padding 0 4, 32 wide for one person, 24 more for each
+  other), 24 px pictures in a 2 px white ring, 18 apart, the later ones over the earlier, named "Manage access
+  (N people) Select to manage access." It shows the people picked, not every member of the reused link, and
+  opens Manage Access ▸ People over the sheet; Back returns to the sheet.
+  - The pictures there, in the picker and in Manage Access are SharePoint's (`_layouts/15/userphoto.aspx`):
+    the person's photo, else SharePoint's default, a white figure on #B1B1B1 (96 px: the head a circle 0.4 wide,
+    0.15 down; the shoulders from 0.6 down), not initials. OST reads the photo from Graph by address
+    (`sp:<address>`) and draws that figure when there is none (SharePointPicture.qml).
 - **Delete** asks first. The dialog is 440 x 240, padding 24, radius 8:
   - "Delete?" 20/28 600 #616161, with a 32 x 31.33 Close (a 20 px dismiss).
   - "Are you sure you want to send this item to the recycle bin?" 14/20, 78 down.

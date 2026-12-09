@@ -284,6 +284,8 @@ fn main() {
         "qml/SearchSuggest.qml",
         "qml/SearchView.qml",
         "qml/OneDriveShare.qml",
+        "qml/SharePeoplePicker.qml",
+        "qml/SharePointPicture.qml",
         "qml/OdspCopilotPane.qml",
         "qml/FileActions.qml",
         "qml/DetailsPane.qml",

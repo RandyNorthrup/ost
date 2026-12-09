@@ -18,9 +18,12 @@ Popup {
     background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
 
-    // OneDrive's colours.
-    readonly property color ink: theme.pick("#252424", "#F3F2F1", "#FFFFFF")
-    readonly property color soft: theme.pick("#605E5C", "#C8C6C4")
+    // OneDrive's colours. Copy link's Link settings from a Files view (the
+    // OneDrive app, a channel's Shared tab) use OneDrive's file browser
+    // palette instead: text #616161, icons and lines #424242 (Teams
+    // desktop on testpc2, 2026-12-08).
+    readonly property color ink: theme.pick(filesLook ? "#616161" : "#252424", filesLook ? "#D6D6D6" : "#F3F2F1", "#FFFFFF")
+    readonly property color soft: theme.pick(filesLook ? "#424242" : "#605E5C", filesLook ? "#D6D6D6" : "#C8C6C4", filesLook ? "#FFFFFF" : undefined)
     readonly property color edge: theme.pick("#C8C8C8", "#605E5C")
     readonly property color accent: theme.pick("#5B5FC7", "#7F85F5")
     readonly property color rule: theme.pick("#F3F2F1", "#3B3A39")
@@ -64,6 +67,22 @@ Popup {
     /// link line, Give access): no Back, "People currently in this chat"
     /// (scope 4) among the choices, and Apply hands the choice back.
     property bool chatMode: false
+    /// Opened from Copy link's sheet (FileActions): Link settings or Manage
+    /// Access over it, as Teams' sheet opens them. Back goes back to the
+    /// sheet (sheetBack) and Link settings' Apply hands the choice to it
+    /// (sheetApplied), which makes the link and shows "Link copied".
+    property bool sheetMode: false
+    /// The sheet came from a Files view: OneDrive's file browser palette.
+    property bool filesLook: false
+    signal sheetBack()
+    signal sheetApplied(int scope, bool edit, string expiration, string password, var people)
+    /// Apply with "People you choose" and no one picked: OneDrive's
+    /// "Please enter a name or an email address." and Apply off.
+    property bool pickerError: false
+    onPickedChanged: if (picked.length) pickerError = false
+    onPendScopeChanged: pickerError = false
+    /// Its box (set while Link settings shows), for the harness.
+    property TextInput inlineInput: null
     /// Choices the opener leaves out (a Loop component's Link settings, as
     /// Teams' sharing dialog shows them for one: no Anyone, no People you
     /// choose).
@@ -80,7 +99,7 @@ Popup {
         view = "settings"
     }
     function openFor(itemRef, name, type) {
-        chatMode = false
+        chatMode = false; sheetMode = false; filesLook = false; pickerError = false
         hiddenScopes = []
         item = itemRef; fileName = name || ""; fileType = type || ""
         info = null; view = "main"; picked = []; query = ""; suggestions = []; message = ""; copied = ""; error = ""
@@ -159,7 +178,16 @@ Popup {
     }
     function unpick(i) { const a = picked.slice(); a.splice(i, 1); picked = a }
     function roleWord(r) { return r === 3 ? qsTr("Owner") : r === 2 ? qsTr("Can edit") : qsTr("Can view") }
-    function personPhoto(p) { return p && p.oid ? Mri.work(p.oid) : "" }
+    /// A person's picture here: SharePoint's (by their address), as its
+    /// dialogs show it in Teams (Manage Access: its grey figure for someone
+    /// without a photo), else Teams' by their directory id.
+    function personPhoto(p) { return p && p.email && p.email.indexOf("@") > 0 ? "sp:" + p.email : p && p.oid ? Mri.work(p.oid) : "" }
+    /// A people picker entry's picture as SharePoint's dialogs show it
+    /// (its userphoto: their photo, else SharePoint's grey figure).
+    function spPhoto(e) {
+        const mail = e && (e.EntityData && e.EntityData.Email || e.Description || String(e.Key || "").split("|").pop()) || ""
+        return mail.indexOf("@") > 0 ? "sp:" + mail : ""
+    }
 
     // A 32 px OneDrive icon button (Help, Close, Back, Grant Access).
     component IconButton: Rectangle {
@@ -216,6 +244,10 @@ Popup {
             Item {
                 id: content
                 readonly property Item pickerInputItem: pickerInput
+                // The share dialog and the theme, for Link settings' people
+                // picker (Copy link's sheet).
+                readonly property var share: root
+                readonly property var th: theme
                 readonly property Item msgEditItem: msgEdit
                 width: root.width
                 height: root.view === "main" ? mainView.height : root.view === "settings" ? settingsView.height : root.view === "invited" ? 288 : 650
@@ -412,7 +444,7 @@ Popup {
                                     required property var modelData
                                     required property int index
                                     x: 4 + 14 * index; y: 0.67; width: 24; height: 24; radius: 12; color: theme.surface
-                                    Avatar { anchors.centerIn: parent; size: 20; name: parent.modelData.name; photoId: root.personPhoto(parent.modelData) }
+                                    SharePointPicture { anchors.centerIn: parent; size: 20; source: backend; name: parent.modelData.name; photoId: root.personPhoto(parent.modelData) }
                                 }
                             }
                             HoverHandler { id: mah; cursorShape: Qt.PointingHandCursor }
@@ -494,9 +526,9 @@ Popup {
                     visible: root.view === "settings"
                     width: parent.width
                     height: applyRow.y + 32 + 32
-                    IconButton { visible: !root.chatMode; x: 24; y: 30.67; icon: "arrow-left-20"; label: qsTr("Back"); onClicked: root.view = "main" }
-                    Text { x: root.chatMode ? 24 : 65; y: 24; width: 313; height: 26.67; text: qsTr("Link settings"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.ink }
-                    Text { x: root.chatMode ? 24 : 65; y: 50.67; width: 313; elide: Text.ElideMiddle; textFormat: Text.PlainText; text: root.fileName; font.family: theme.font; font.pixelSize: 14; color: root.ink }
+                    IconButton { visible: !root.chatMode; x: 24; y: 30.67; icon: "arrow-left-20"; label: qsTr("Back"); onClicked: content.share.settingsBack() }
+                    Text { x: content.share.chatMode ? 24 : 65; y: 24; width: 313; height: 26.67; text: qsTr("Link settings"); font.family: content.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: content.share.ink }
+                    Text { x: content.share.chatMode ? 24 : 65; y: 50.67; width: 313; elide: Text.ElideMiddle; textFormat: Text.PlainText; text: content.share.fileName; font.family: content.th.font; font.pixelSize: 14; color: content.share.ink }
                     IconButton { x: 387; y: 30.67; icon: "info-20"; label: qsTr("Learn more"); onClicked: backend.openExternal("https://go.microsoft.com/fwlink/?linkid=2185222") }
                     IconButton { x: 424; y: 30.67; icon: "dismiss-20"; label: qsTr("Close"); onClicked: root.close() }
                     Text { x: 24; y: 93.33; text: qsTr("The link works for"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.ink }
@@ -523,10 +555,10 @@ Popup {
                                     ScopeBadge { scope: srow.modelData.scope }
                                     Row {
                                         x: 40; y: 2; spacing: 0
-                                        Text { textFormat: Text.PlainText; text: srow.modelData.name; font.family: theme.font; font.pixelSize: 14; font.weight: srow.on ? Font.Bold : Font.Normal; color: srow.on ? theme.pick("#575454", "#E1DFDD", "#FFFFFF") : root.ink }
+                                        Text { textFormat: Text.PlainText; text: srow.modelData.name; font.family: theme.font; font.pixelSize: 14; font.weight: srow.on ? (content.share.filesLook ? Font.DemiBold : Font.Bold) : Font.Normal; color: srow.on ? (content.share.filesLook ? content.share.soft : theme.pick("#575454", "#E1DFDD", "#FFFFFF")) : root.ink }
                                         Item {
                                             visible: !srow.on && !srow.modelData.noInfo; width: 24; height: 20
-                                            FluentIcon { anchors.centerIn: parent; size: 12; name: "info-16"; color: root.soft }
+                                            FluentIcon { anchors.centerIn: parent; size: 12; name: "info-12"; color: root.soft }
                                         }
                                     }
                                     Text {
@@ -553,11 +585,33 @@ Popup {
                             }
                         }
                     }
+                    // From Copy link's sheet, "People you choose" (the last
+                    // choice) picks its people right under it, 32.63 in and
+                    // 326.8 wide (Link settings in Teams desktop, testpc2
+                    // 2026-12-08).
+                    SharePeoplePicker {
+                        id: inlinePicker
+                        visible: content.share.sheetMode && content.share.pendScope === 2
+                        x: 56.63; y: scopes.y + scopes.height; width: 326.8
+                        people: content.share.picked
+                        suggestions: content.share.suggestions
+                        error: content.share.pickerError
+                        ink: content.share.ink; soft: content.share.soft; accent: content.share.accent
+                        hover: content.th.menuHover; surface: content.th.surface; fontFamily: content.th.font
+                        chipFill: content.th.pick("#F3F2F1", "#3B3A39", "#000000")
+                        errorColor: content.th.pick("#A4262C", "#F1707B", "#FFFFFF")
+                        photoOf: e => content.share.spPhoto(e)
+                        photoSource: backend
+                        onTyped: t => content.share.findPeople(t)
+                        onChosen: p => content.share.pickInline(p)
+                        onRemoved: i => content.share.unpick(i)
+                        Component.onCompleted: content.share.inlineInput = input
+                    }
                     // More settings (not for existing access).
                     Column {
                         id: more
                         visible: root.pendScope !== 3
-                        x: 24; y: scopes.y + scopes.height; width: 432
+                        x: 24; y: inlinePicker.visible ? inlinePicker.y + inlinePicker.height + 12 : scopes.y + scopes.height; width: 432
                         Item {
                             width: 432; height: 50.67
                             Text { y: 24; text: qsTr("More settings"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.ink }
@@ -610,8 +664,9 @@ Popup {
                                     text: root.pendExpiration ? theme.fmtDate(new Date(root.pendExpiration), "MM/dd/yyyy") : qsTr("Set expiration date (%1)").arg("MM/DD/YYYY")
                                     font.family: theme.font; font.pixelSize: 14; color: root.pendExpiration ? root.ink : root.soft
                                 }
+                                // Remove expiration date: shown with no date too (Teams
+                                // desktop, testpc2 2026-12-08).
                                 Rectangle {
-                                    visible: !!root.pendExpiration
                                     x: parent.width - 16; anchors.verticalCenter: parent.verticalCenter; width: 16; height: 16; color: "transparent"
                                     FluentIcon { anchors.centerIn: parent; size: 12; name: "dismiss-20"; color: root.ink }
                                     TapHandler { onTapped: root.pendExpiration = "" }
@@ -657,7 +712,9 @@ Popup {
                         x: 24; y: (more.visible ? more.y + more.height : scopes.y + scopes.height) + 36; width: 432; height: 32
                         DialogButton {
                             anchors.right: parent.right; label: qsTr("Apply"); primary: true
+                            enabled2: !content.share.pickerError
                             onClicked: {
+                                if (content.share.sheetMode) { content.share.applySheet(); return }
                                 root.linkScope = root.pendScope; root.linkEdit = root.pendEdit
                                 root.expiration = root.pendScope === 3 ? "" : root.pendExpiration
                                 root.password = root.pendScope === 0 ? root.pendPassword : ""
@@ -698,7 +755,7 @@ Popup {
                     id: manageView
                     visible: root.view === "manage"
                     width: parent.width; height: 650
-                    IconButton { x: 24; y: 24; icon: "arrow-left-20"; label: qsTr("Back"); onClicked: { root.picked = []; root.view = "main" } }
+                    IconButton { x: 24; y: 24; icon: "arrow-left-20"; label: qsTr("Back"); onClicked: content.share.manageBack() }
                     Text { x: 65; y: 26.67; text: qsTr("Manage Access"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.ink }
                     IconButton { x: 387; y: 24; icon: "person-add-20"; label: qsTr("Grant Access"); onClicked: { root.view = "main"; pickerInput.forceActiveFocus() } }
                     IconButton { x: 424; y: 24; icon: "dismiss-20"; label: qsTr("Close"); onClicked: root.close() }
@@ -779,7 +836,7 @@ Popup {
                                 id: prow
                                 required property var modelData
                                 width: 432; height: 58.67
-                                Avatar { x: 8; anchors.verticalCenter: parent.verticalCenter; size: 32; name: prow.modelData.name; photoId: root.personPhoto(prow.modelData) }
+                                SharePointPicture { x: 8; anchors.verticalCenter: parent.verticalCenter; size: 32; source: backend; name: prow.modelData.name; photoId: root.personPhoto(prow.modelData) }
                                 Text { x: 48; anchors.verticalCenter: parent.verticalCenter; width: 260; elide: Text.ElideRight; textFormat: Text.PlainText; text: prow.modelData.name; font.family: theme.font; font.pixelSize: 14; color: root.ink }
                                 Rectangle {
                                     id: hcFill10
@@ -887,7 +944,7 @@ Popup {
                         Text { text: qsTr("Access summary"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.ink }
                         FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 12; name: "info-16"; color: root.soft }
                     }
-                    Avatar { x: 24; y: 129.56; size: 32; name: root.person ? root.person.name : ""; photoId: root.personPhoto(root.person) }
+                    SharePointPicture { x: 24; y: 129.56; size: 32; source: backend; name: root.person ? root.person.name : ""; photoId: root.personPhoto(root.person) }
                     Text {
                         x: 64; y: 129.56; height: 32; verticalAlignment: Text.AlignVCenter; textFormat: Text.StyledText
                         text: root.person ? theme.esc(root.person.name || "") + " <b>" + (root.person.role === 2 ? qsTr("can edit") : qsTr("can view")) + "</b>" : ""
@@ -1032,6 +1089,41 @@ Popup {
     function openManage(itemRef, name, type) { openFor(itemRef, name, type); view = "manage"; tab = "people" }
     /// Copy link's Settings: Link settings over the share form.
     function openLinkSettingsFor(itemRef, name, type) { openFor(itemRef, name, type); openSettings() }
+    /// Copy link's sheet: its Settings (the link's scope and role chosen,
+    /// with the people of a "People you choose" link) …
+    function openSheetSettings(itemRef, name, type, scope, edit, people, files) {
+        openFor(itemRef, name, type)
+        sheetMode = true; filesLook = !!files
+        pendScope = scope; pendEdit = edit; pendExpiration = ""; pendPassword = ""
+        picked = people || []
+        view = "settings"
+    }
+    /// … and its people's pictures: Manage Access on People.
+    function openSheetManage(itemRef, name, type, files) {
+        openFor(itemRef, name, type)
+        sheetMode = true; filesLook = !!files
+        view = "manage"; tab = "people"
+    }
+    function backToSheet() { picked = []; close(); sheetBack() }
+    /// Back: Link settings and Manage Access go back to the share form, or
+    /// to Copy link's sheet when they came from it.
+    function settingsBack() { if (sheetMode) backToSheet(); else view = "main" }
+    function manageBack() { if (sheetMode) { backToSheet(); return } picked = []; view = "main" }
+    function applySheet() {
+        if (pendScope === 2 && !picked.length) { pickerError = true; return }
+        const people = pendScope === 2 ? picked : []
+        close()
+        sheetApplied(pendScope, pendEdit, pendScope === 3 ? "" : pendExpiration, pendScope === 0 ? pendPassword : "", people)
+    }
+    /// Link settings' "People you choose": a person picked from the
+    /// suggestions under its box.
+    function pickInline(p) { picked = picked.concat([p]); query = ""; suggestions = [] }
+    /// People matching what is typed (SharePoint's people picker).
+    function findPeople(text) {
+        query = text
+        if (text.trim().length) filesBackend.shareAction("people", JSON.stringify({ site: item ? item.site : "" }), JSON.stringify({ query: text.trim() }))
+        else suggestions = []
+    }
     function openSettings() {
         pendScope = linkScope; pendEdit = linkEdit; pendExpiration = expiration; pendPassword = password
         view = "settings"
@@ -1044,6 +1136,9 @@ Popup {
     function pickForTest(name) { const p = suggestions.find(p => p.DisplayText === name); if (p) pick(p) }
     function messageForTest(t) { content.msgEditItem.text = t }
     function typeForTest(q) { content.pickerInputItem.forceActiveFocus(); content.pickerInputItem.text = q }
+    function typeInlineForTest(q) { if (!inlineInput) return; inlineInput.forceActiveFocus(); inlineInput.text = q }
+    function pickInlineForTest(name) { const p = suggestions.find(p => p.DisplayText === name); if (p) { pickInline(p); if (inlineInput) inlineInput.text = "" } }
+    function applyForTest() { if (sheetMode) applySheet() }
     function showForTest(v, t) { view = v; if (t) tab = t; if (v === "access" && info) { person = info.people.find(p => p.role !== 3) || null; personRole = person && person.direct ? person.role : 0 } }
     function stateForTest() { return { view: view, info: info, picked: picked.length, suggestions: suggestions.length, copied: copied, error: error, scope: linkScope, edit: linkEdit } }
 }

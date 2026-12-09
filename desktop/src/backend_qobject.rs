@@ -2431,6 +2431,7 @@ impl qobject::Backend {
                 api::directory::PhotoOwner::Chat
                     | api::directory::PhotoOwner::Mail
                     | api::directory::PhotoOwner::Consumer
+                    | api::directory::PhotoOwner::SharePoint
             ) {
                 format!(
                     "{:08x}",
@@ -2449,6 +2450,7 @@ impl qobject::Backend {
                     api::directory::PhotoOwner::Chat => "chat",
                     api::directory::PhotoOwner::Mail => "mail",
                     api::directory::PhotoOwner::Consumer => "tfl",
+                    api::directory::PhotoOwner::SharePoint => "sp",
                 }
             );
             for e in entries.flatten() {
@@ -2458,6 +2460,11 @@ impl qobject::Backend {
             }
         }
         self.as_mut().photo_ready(QString::from(id));
+    }
+
+    pub fn photo_absent(&self, id: &QString, name: &QString) -> bool {
+        let key = format!("{}\u{1f}{}", String::from(id), String::from(name));
+        matches!(self.rust().photos.get(&key), Some(None))
     }
 
     pub fn photo_for(mut self: Pin<&mut Self>, id: &QString, name: &QString) -> QString {
@@ -2552,6 +2559,7 @@ impl qobject::Backend {
             api::directory::PhotoOwner::Chat
                 | api::directory::PhotoOwner::Mail
                 | api::directory::PhotoOwner::Consumer
+                | api::directory::PhotoOwner::SharePoint
         ) {
             format!(
                 "{:08x}",
@@ -2570,6 +2578,7 @@ impl qobject::Backend {
                 api::directory::PhotoOwner::Chat => "chat",
                 api::directory::PhotoOwner::Mail => "mail",
                 api::directory::PhotoOwner::Consumer => "tfl",
+                api::directory::PhotoOwner::SharePoint => "sp",
             }
         );
         let (cached, fresh) = photo_from_disk(&key);

@@ -186,6 +186,11 @@ pub enum PhotoOwner {
     /// client asks for their picture under its own user, as for a work
     /// user (`{me}/profilepicturev2/8:live:.cid.…`, live check 2026-11-27).
     Consumer,
+    /// Someone in SharePoint's sharing dialogs, by sign-in address: their
+    /// directory photo, or none (no initials picture: the dialogs show
+    /// SharePoint's grey figure, as Copy link's pictures, the people picker
+    /// and Manage Access show them in Teams, 2026-12-08).
+    SharePoint,
 }
 
 /// A person's object id from their mail address (Graph: the address as
@@ -405,6 +410,9 @@ pub async fn photo(
     id: &str,
     display_name: &str,
 ) -> Result<Option<Vec<u8>>> {
+    if owner == PhotoOwner::SharePoint {
+        return super::sharing::user_photo(client, id).await;
+    }
     let base = client
         .middle_tier_url()
         .context("No Teams middle-tier endpoint")?;
