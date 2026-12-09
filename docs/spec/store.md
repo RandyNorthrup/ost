@@ -430,6 +430,29 @@ OST: `store_content::request_app` / `app_request`. The admin center lists
 the requests under Manage apps ▸ Requested apps. (The tenant had no blocked
 app to show Teams' Request dialog with; see TASK-0640's notes.)
 
+Teams' app details for a blocked app, from its own code and en-us strings
+(Teams web 26304, 2026-12-09; seen live only once an app is blocked):
+- The tenant setting `tenantSettingsV2.apps.appAccessRequestConfig` may
+  name an `approvalPortalUrl` (Request then opens that page) and an
+  `adminInstructionMessage` (shown instead of the default text).
+- The info bar: "You don't have access to this app. Select Request access
+  then follow your org's guidance on how to get access." (older flow:
+  "This app requires approval from your IT admin to make it available for
+  you to add."); the button: Request access (older: Request approval).
+- Request access opens a page inside the details dialog: a header (back,
+  the app's icon, name and developer, close), "Submit the request for
+  {appName} app", "It will be reviewed by the request approver in your
+  org. You'll be notified when it's approved or denied.", "Reason for
+  requesting access (optional)" over a 200-character box ("This will help
+  with my work", "{current}/{max}"), and Submit request (Submitting while
+  it goes). A failure shows "Something went wrong." / "We couldn't submit
+  your request. Please try again." above the form.
+- After it's sent, the button reads Requested (disabled) and the bar
+  "Request sent. You'll be notified when your IT admin has approved or
+  denied it."; a pending request shows Request in review and "Your request
+  is being reviewed. It might take some time for your IT admin to review,
+  but you'll be notified when it's approved or denied."
+
 **Pinning an app to the compose bar.** Teams' code still has
 `PIN_MESSAGE_EXTENSION` / `UNPIN_MESSAGE_EXTENSION` for a personally
 installed app with a message extension (`POST
