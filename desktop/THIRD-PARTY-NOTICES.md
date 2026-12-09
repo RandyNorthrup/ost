@@ -377,9 +377,9 @@ Every crate compiled into ost-desktop:
 | sctp-proto | 0.11.0 | MIT OR Apache-2.0 | https://github.com/algesten/sctp-proto |
 | seccompiler | 0.5.0 | Apache-2.0 OR BSD-3-Clause | https://github.com/rust-vmm/seccompiler |
 | secret-service | 6.0.0 | MIT OR Apache-2.0 | https://github.com/open-source-cooperative/secret-service-rs.git |
-| serde | 1.0.229 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
-| serde_core | 1.0.229 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
-| serde_derive | 1.0.229 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
+| serde | 1.0.230 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
+| serde_core | 1.0.230 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
+| serde_derive | 1.0.230 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
 | serde_json | 1.0.157 | MIT OR Apache-2.0 | https://github.com/serde-rs/json |
 | serde_repr | 0.1.21 | MIT OR Apache-2.0 | https://github.com/dtolnay/serde-repr |
 | serde_spanned | 1.1.2 | MIT OR Apache-2.0 | https://github.com/toml-rs/toml |
@@ -3666,9 +3666,9 @@ https://datatracker.ietf.org/ipr/1526/
 - quote 1.0.47 (by David Tolnay)
 - rustix 1.1.6 (by Dan Gohman, Jakub Konka)
 - rustversion 1.0.23 (by David Tolnay)
-- serde 1.0.229 (by Erick Tryzelaar, David Tolnay)
-- serde_core 1.0.229 (by Erick Tryzelaar, David Tolnay)
-- serde_derive 1.0.229 (by Erick Tryzelaar, David Tolnay)
+- serde 1.0.230 (by Erick Tryzelaar, David Tolnay)
+- serde_core 1.0.230 (by Erick Tryzelaar, David Tolnay)
+- serde_derive 1.0.230 (by Erick Tryzelaar, David Tolnay)
 - serde_json 1.0.157
 - serde_repr 0.1.21 (by David Tolnay)
 - syn 2.0.119 (by David Tolnay)
