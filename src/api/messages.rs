@@ -1416,23 +1416,11 @@ fn tag_values(xml: &str, tag: &str) -> Vec<String> {
 /// needs, or none for types Teams doesn't show.
 pub fn chat_event(message_type: &str, content: &str) -> Option<ChatEvent> {
     let kind = message_type.strip_prefix("ThreadActivity/")?;
-    // A message pinned or unpinned: JSON {userId, eventtime, operation:
-    // "pinned" | "unpinned"} (Teams' PinnedItemsUpdate row, `ay`/`aM`:
-    // "{name} pinned a message.", nothing without an operation).
-    if kind == "PinnedItemsUpdate" {
-        let v: serde_json::Value = serde_json::from_str(content).ok()?;
-        let kind = match v["operation"].as_str()? {
-            "pinned" => "MessagePinned",
-            "unpinned" => "MessageUnpinned",
-            _ => return None,
-        };
-        let actor = v["userId"].as_str().filter(|a| !a.is_empty())?;
-        return Some(ChatEvent {
-            kind: kind.into(),
-            actor: actor.to_string(),
-            ..ChatEvent::default()
-        });
-    }
+    // A message pinned or unpinned (PinnedItemsUpdate): Teams has a
+    // renderer for it ("{name} pinned a message.") but its timeline's
+    // message types leave it out, and Teams desktop shows no row when a
+    // message is pinned, only the pinned banner (testpc1, OST perf chat 18,
+    // 2026-12-09; TASK-0616). None here either.
     // Meeting chats send members joining and leaving as JSON
     // ({"initiator", "members": [{"id", "friendlyname"}]}), seen in OST
     // calendar test for its guests.
@@ -1838,14 +1826,6 @@ pub fn event_text(e: &ChatEvent, name: &dyn Fn(&str) -> String, meeting: bool) -
                 "%1 changed the group profile picture.",
                 "messaging:k73iwuyt6",
             ),
-            &[&actor],
-        ),
-        "MessagePinned" => fill(
-            &tr_id("%1 pinned a message.", "messaging:k32r3f0lt"),
-            &[&actor],
-        ),
-        "MessageUnpinned" => fill(
-            &tr_id("%1 unpinned a message.", "messaging:k49zvohhs"),
             &[&actor],
         ),
         "MemberJoined" if meeting => targets(
@@ -9912,32 +9892,11 @@ mod paging_and_event_tests {
             "Ann joined the conversation."
         );
         assert!(chat_event("ThreadActivity/PinnedItemsUpdate", "<x/>").is_none());
-        // A message pinned and unpinned (Teams' `ay`: JSON, the persona
-        // button for who did it).
-        let pin = chat_event(
-            "ThreadActivity/PinnedItemsUpdate",
-            r#"{"userId":"8:orgid:a","eventtime":1,"operation":"pinned"}"#,
-        )
-        .unwrap();
-        assert_eq!(event_text(&pin, &names, false), "Ann pinned a message.");
-        let pinned_text = event_text(&pin, &names, false);
-        assert_eq!(
-            pin.people_in(&pinned_text, &names),
-            [EventPerson {
-                mri: "8:orgid:a".into(),
-                name: "Ann".into()
-            }]
-        );
-        let unpin = chat_event(
-            "ThreadActivity/PinnedItemsUpdate",
-            r#"{"userId":"8:orgid:a","operation":"unpinned"}"#,
-        )
-        .unwrap();
-        assert_eq!(event_text(&unpin, &names, false), "Ann unpinned a message.");
+        // Teams shows no row for a pin, whatever its body.
         assert!(
             chat_event(
                 "ThreadActivity/PinnedItemsUpdate",
-                r#"{"userId":"8:orgid:a"}"#
+                r#"{"userId":"8:orgid:a","eventtime":1,"operation":"pinned"}"#
             )
             .is_none()
         );
