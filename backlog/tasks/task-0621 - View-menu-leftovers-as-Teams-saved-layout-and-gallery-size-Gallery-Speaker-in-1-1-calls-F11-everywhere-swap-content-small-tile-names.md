@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:03:00Z'
-updated_date: '2026-12-09T12:12:00Z'
+updated_date: '2026-12-09T12:25:00Z'
 labels:
   - parity
   - desktop
@@ -56,6 +56,8 @@ Built in PR #341.
 - Swap: picking a video tile while content is shared puts the people in the centre and the content in the bar; picking the content swaps back.
 - Tiles under 250 x 140 show their name only on hover.
 - Compared with Teams desktop on testpc1/testpc2 (Teams desktop signed in as test accounts) rather than winpc.
+
+- Checked live 2026-12-09 (OST on testpc1's WSL in the stage test meeting): Speaker and Show videos first off were saved, and after leaving and restarting OST the next join opened in Speaker with Show videos first off.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
