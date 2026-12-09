@@ -689,7 +689,7 @@ Item {
         else if (op === "patchEvent") { if (error) moved = ({}); emitRange() }
         else if (op === "workPlan" && !error) { if (r.start === rangeStartIso) workPlan = r.segments || [] }
         else if ((op === "setWorkLocation" || op === "setTimeOff") && !error) loadWorkPlan()
-        else if (op === "officeColleagues") planCard.colleagues = error ? [] : (r.people || [])
+        else if (op === "officeColleagues" && planCardLoader.item) planCardLoader.item.card.colleagues = error ? [] : (r.people || [])
         else if (op === "weather" && !error) weather = r.weather || null
         else if (op === "calendars" && !error) {
             calendarList = r.calendars || []
@@ -1444,7 +1444,7 @@ Item {
         const i = o ? order.findIndex(x => x.item_id === o.item_id) : -1
         if (act === "new") { groupEdit = { key: "new", name: "" }; return }
         if (act === "rename" && o) { groupEdit = { key: g.key, name: o.name }; return }
-        if (act === "delete" && o) { groupDelete.target = o; groupDelete.open(); return }
+        if (act === "delete" && o) { groupDeleteLoader.active = true; groupDeleteLoader.item.pop.target = o; groupDeleteLoader.item.pop.open(); return }
         if (act === "newM365") { backend.openExternal("https://outlook.office.com/groups/action/create"); return }
         if (act === "hide") { closedGroups = Object.assign({}, closedGroups, { [g.key]: true }); return }
         if (act === "arrange") { calendarAction("arrangeGroup", JSON.stringify({ calendars: g.calendars.filter(c => c.entry_id).map(c => ({ entry_id: c.entry_id, order: c.order, name: c.is_default ? qsTr("Calendar") : c.name })) })); return }
@@ -1452,15 +1452,20 @@ Item {
         if (act === "up" && i > 0) calendarAction("moveGroup", JSON.stringify({ id: o.item_id, prev: i > 1 ? order[i - 2].order : "", next: order[i - 1].order }))
         if (act === "down" && i >= 0 && i < order.length - 1) calendarAction("moveGroup", JSON.stringify({ id: o.item_id, prev: order[i + 1].order, next: i + 2 < order.length ? order[i + 2].order : "" }))
     }
+    // The work plan card, Set out of office, the weather card and Delete
+    // calendar group are made the first time they open (each would cost
+    // the calendar's first frame).
+    function openPlanCard(d, seg, item) { planCardLoader.active = true; planCardLoader.item.card.openFor(d, seg, item) }
+    function openOutOfOffice(d, seg) { oofLoader.active = true; oofLoader.item.pop.openFor(d, seg) }
     /// Test hook (--cal-oof): Set out of office for day `d` (a Date) titled
     /// `title`, saved as its box saves it.
     function outOfOfficeForTest(d, title) {
         const seg = workPlan.find(p => p.start && p.start.slice(0, 10) === theme.fmtDate(d, "yyyy-MM-dd")) || null
-        oofDialog.openFor(d, seg); oofTitle.text = title; oofDialog.save()
+        openOutOfOffice(d, seg); oofLoader.item.pop.saveTitled(title)
         return !!seg
     }
     /// Test hook (--cal-groups): Delete calendar group's Delete.
-    function confirmGroupDeleteForTest() { const t = groupDelete.target; groupDelete.close(); if (t) calendarAction("deleteGroup", JSON.stringify({ id: t.item_id })); return !!t }
+    function confirmGroupDeleteForTest() { const g = groupDeleteLoader.item ? groupDeleteLoader.item.pop : null, t = g ? g.target : null; if (g) g.close(); if (t) calendarAction("deleteGroup", JSON.stringify({ id: t.item_id })); return !!t }
     /// The group being named (New calendar group's or Rename's inline box):
     /// {key, name}, or null.
     property var groupEdit: null
@@ -1869,51 +1874,60 @@ Item {
     // 20/400; "Are you sure you want to delete the calendar group?" 14/21
     // #616161 292 wide; Delete (brand) and Cancel, 83 x 32, radius 2, 8
     // apart).
-    Popup {
-        id: groupDelete
-        property var target: null
-        parent: Overlay.overlay
-        modal: true; dim: true; focus: true
-        x: Math.round((parent.width - width) / 2); y: Math.round((parent.height - height) / 2)
-        width: 340; height: 185; padding: 0
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
-        onOpened: gdYes.forceActiveFocus()
-        background: FluentSurface { depth: 64; radius: 2; color: theme.menu }
-        contentItem: Item {
-            Text { x: 24; y: 16; text: qsTr("Delete calendar group"); font.family: theme.font; font.pixelSize: 20; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
-            Text { x: 24; y: 63; width: 292; wrapMode: Text.Wrap; text: qsTr("Are you sure you want to delete the calendar group?"); font.family: theme.font; font.pixelSize: 14; lineHeight: 21; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
-            Row {
-                anchors.right: parent.right; anchors.rightMargin: 24; y: 129
-                spacing: 8
-                Repeater {
-                    model: [{ t: qsTr("Delete"), primary: true }, { t: qsTr("Cancel"), primary: false }]
-                    Rectangle {
-                        id: gdBtn
-                        required property var modelData
-                        required property int index
-                        width: 83; height: 32; radius: 2
-                        color: modelData.primary ? (gdH.hovered ? theme.brandHover : theme.brandFill) : (gdH.hovered ? theme.rowHover : theme.menu)
-                        border.width: 1; border.color: modelData.primary ? theme.brandFill : theme.pick("#BDBDBD", "#ADADAD", "#FFFFFF")
-                        activeFocusOnTab: true
-                        Component.onCompleted: if (index === 0) gdYes.target = gdBtn
-                        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: gdBtn.modelData.t; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(gdBtn, gdBtn.modelData.primary ? "white" : theme.textSecondary) }
-                        HoverHandler { id: gdH; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: gdBtn.act() }
-                        Keys.onReturnPressed: act()
-                        Keys.onSpacePressed: act()
-                        function act() {
-                            const t = groupDelete.target
-                            groupDelete.close()
-                            if (modelData.primary && t) root.calendarAction("deleteGroup", JSON.stringify({ id: t.item_id }))
+    Loader {
+        id: groupDeleteLoader
+        active: false
+        sourceComponent: Component {
+            Item {
+                readonly property alias pop: groupDelete
+                Popup {
+                    id: groupDelete
+                    property var target: null
+                    parent: Overlay.overlay
+                    modal: true; dim: true; focus: true
+                    x: Math.round((parent.width - width) / 2); y: Math.round((parent.height - height) / 2)
+                    width: 340; height: 185; padding: 0
+                    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+                    onOpened: gdYes.forceActiveFocus()
+                    background: FluentSurface { depth: 64; radius: 2; color: theme.menu }
+                    contentItem: Item {
+                        Text { x: 24; y: 16; text: qsTr("Delete calendar group"); font.family: theme.font; font.pixelSize: 20; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+                        Text { x: 24; y: 63; width: 292; wrapMode: Text.Wrap; text: qsTr("Are you sure you want to delete the calendar group?"); font.family: theme.font; font.pixelSize: 14; lineHeight: 21; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+                        Row {
+                            anchors.right: parent.right; anchors.rightMargin: 24; y: 129
+                            spacing: 8
+                            Repeater {
+                                model: [{ t: qsTr("Delete"), primary: true }, { t: qsTr("Cancel"), primary: false }]
+                                Rectangle {
+                                    id: gdBtn
+                                    required property var modelData
+                                    required property int index
+                                    width: 83; height: 32; radius: 2
+                                    color: modelData.primary ? (gdH.hovered ? theme.brandHover : theme.brandFill) : (gdH.hovered ? theme.rowHover : theme.menu)
+                                    border.width: 1; border.color: modelData.primary ? theme.brandFill : theme.pick("#BDBDBD", "#ADADAD", "#FFFFFF")
+                                    activeFocusOnTab: true
+                                    Component.onCompleted: if (index === 0) gdYes.target = gdBtn
+                                    Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: gdBtn.modelData.t; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(gdBtn, gdBtn.modelData.primary ? "white" : theme.textSecondary) }
+                                    HoverHandler { id: gdH; cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { onTapped: gdBtn.act() }
+                                    Keys.onReturnPressed: act()
+                                    Keys.onSpacePressed: act()
+                                    function act() {
+                                        const t = groupDelete.target
+                                        groupDelete.close()
+                                        if (modelData.primary && t) root.calendarAction("deleteGroup", JSON.stringify({ id: t.item_id }))
+                                    }
+                                    Rectangle { visible: gdBtn.activeFocus; anchors.fill: parent; anchors.margins: -3; color: "transparent"; border.width: 1; border.color: theme.text }
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: modelData.t
+                                }
+                            }
                         }
-                        Rectangle { visible: gdBtn.activeFocus; anchors.fill: parent; anchors.margins: -3; color: "transparent"; border.width: 1; border.color: theme.text }
-                        Accessible.role: Accessible.Button
-                        Accessible.name: modelData.t
+                        // (The first button takes the focus when it opens.)
+                        QtObject { id: gdYes; property Item target: null; function forceActiveFocus() { if (target) target.forceActiveFocus() } }
                     }
                 }
             }
-            // (The first button takes the focus when it opens.)
-            QtObject { id: gdYes; property Item target: null; function forceActiveFocus() { if (target) target.forceActiveFocus() } }
         }
     }
     component PaneRow: Item {
@@ -2299,7 +2313,7 @@ Item {
                             visible: !!seg
                             icon: !seg ? "" : seg.type === "Office" ? "building-20-filled" : seg.type === "Remote" ? "home-20-filled" : root.pastDay(dayHead.dayIndex) ? "location-off-20" : "location-off-20-filled"
                             iconColor: root.pastDay(dayHead.dayIndex) ? theme.textSecondary : root.calPrimary
-                            onClicked: planCard.openFor(dayHead.day, seg, planBtn)
+                            onClicked: root.openPlanCard(dayHead.day, seg, planBtn)
                             Accessible.name: qsTr("%1, My work plan: %2").arg(theme.fmtDate(dayHead.day, "MMMM d")).arg(root.planName(seg))
                         }
                         HeadButton {
@@ -2308,7 +2322,7 @@ Item {
                             visible: !!w
                             icon: w ? root.weatherIcon(w.cap) : ""
                             iconColor: theme.textSecondary
-                            onClicked: weatherCard.openFor(dayHead.day, w, weatherBtn)
+                            onClicked: { weatherCardLoader.active = true; weatherCardLoader.item.pop.openFor(dayHead.day, w, weatherBtn) }
                             Accessible.name: w ? qsTr("%1, %2").arg(theme.fmtDate(dayHead.day, "MMMM d")).arg(root.weatherLine(w)) : ""
                         }
                     }
@@ -3683,103 +3697,113 @@ Item {
     // #707070 chevron); the hours 14 #616161 at 46,74; who's planned in the
     // office under a #F0F0F0 line; More in Places (14/600 #4F52B2) under a
     // #E0E0E0 line, 44 tall.
-    Popup {
-        id: planCard
-        property date day: new Date()
-        property var seg: null
-        /// Colleagues planned in the office that day (null while asked).
-        property var colleagues: null
-        function openFor(d, s, item) {
-            day = d; seg = s; colleagues = null
-            // The day in the plan's own offset and zone, as Places asks.
-            const st = (s && s.start) || "", off = st.length > 19 ? st.slice(19) : "Z", ds = st.slice(0, 10) || theme.fmtDate(d, "yyyy-MM-dd")
-            root.calendarAction("officeColleagues", JSON.stringify({ start: ds + "T00:00:00.000" + off, end: ds + "T23:59:59.999" + off, zone: (s && s.timeZone) || "UTC" }))
-            const p = item.mapToItem(root, 0, 0)
-            x = Math.max(8, Math.min(root.width - width - 8, p.x + item.width + 8)); y = p.y - 8
-            open()
-        }
-        readonly property string place: root.planName(seg) === qsTr("Add work location") ? qsTr("No location") : root.planName(seg)
-        width: 336; padding: 0
-        background: FluentSurface { depth: 16; radius: 4; color: theme.menu }
-        contentItem: Item {
-            implicitHeight: footer.y + footer.height
-            Avatar { x: 16; y: 10; size: 24; name: root.me.name || ""; photoId: "me" }
-            Text { x: 48; y: 14; textFormat: Text.PlainText; text: planCard.place; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
-            NavButton { x: 296; y: 10; width: 24; height: 24; iconSize: 20; icon: "settings-20"; tip: qsTr("Work hours and location settings"); onClicked: { planCard.close(); root.openOutlookCommand(["Calendar settings", "Work hours and location"]) } }
-            Rectangle {
-                id: planPick
-                x: 16; y: 42; height: 32; radius: 8
-                width: ppRow.implicitWidth + 8
-                color: ppH.hovered ? theme.rowHover : theme.menu
-                Row {
-                    id: ppRow
-                    anchors.verticalCenter: parent.verticalCenter; spacing: 10
-                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: !planCard.seg ? "" : planCard.seg.type === "Office" ? "building-20" : planCard.seg.type === "Remote" ? "home-20" : "location-off-20"; size: 20; color: theme.brand }
-                    Row {
-                        spacing: 4
-                        Text { textFormat: Text.PlainText; text: planCard.place; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
-                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: theme.pick("#707070", "#ADADAD", "#FFFFFF") }
-                    }
-                }
-                HoverHandler { id: ppH; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: planMenu.openFor(planPick) }
-                Accessible.role: Accessible.ComboBox
-                Accessible.name: theme.fmtDate(planCard.day, "ddd M/d/yyyy") + ", " + qsTr("work location %1").arg(planCard.place)
-            }
-            Text {
-                x: 46; y: 74
-                textFormat: Text.PlainText
-                text: planCard.seg ? theme.time(new Date(planCard.seg.start)) + " - " + theme.time(new Date(planCard.seg.end)) : ""
-                font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
-            }
-            // Who's planned in the office that day (57 tall under a
-            // #F0F0F0 line: the people glyph (#707070) at 16, the line
-            // 14 #707070 at 48).
-            Rectangle { y: 108; width: 336; height: 1; color: theme.pick("#F0F0F0", "#333333", "#FFFFFF") }
-            Row {
-                x: 16; y: 125; spacing: 12
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "people-20"; size: 20; color: theme.pick("#707070", "#ADADAD", "#FFFFFF") }
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 336 - 48 - 16; elide: Text.ElideRight
-                    textFormat: Text.PlainText
-                    text: planCard.colleagues === null ? qsTr("Loading…")
-                        : planCard.colleagues.length === 0 ? qsTr("No colleagues planned in office")
-                        : planCard.colleagues.length === 1 ? qsTr("%1 planned in office").arg(planCard.colleagues[0].split("@")[0])
-                        : qsTr("%1 colleagues planned in office").arg(planCard.colleagues.length)
-                    font.family: theme.font; font.pixelSize: 14; color: theme.pick("#707070", "#ADADAD", "#FFFFFF")
-                }
-            }
-            Rectangle { y: 165; width: 336; height: 1; color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
+    Loader {
+        id: planCardLoader
+        active: false
+        // (The card and its menu, made the first time a day's plan opens.)
+        sourceComponent: Component {
             Item {
-                id: footer
-                y: 166; width: 336; height: 44
-                Row {
-                    anchors.centerIn: parent; spacing: 4
-                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "building-20"; size: 16; color: theme.pick("#4F52B2", "#7F85F5", "#1AEBFF") }
-                    Text {
-                        text: qsTr("More in Places"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.pick("#4F52B2", "#7F85F5", "#1AEBFF")
+                readonly property alias card: planCard
+                Popup {
+                    id: planCard
+                    property date day: new Date()
+                    property var seg: null
+                    /// Colleagues planned in the office that day (null while asked).
+                    property var colleagues: null
+                    function openFor(d, s, item) {
+                        day = d; seg = s; colleagues = null
+                        // The day in the plan's own offset and zone, as Places asks.
+                        const st = (s && s.start) || "", off = st.length > 19 ? st.slice(19) : "Z", ds = st.slice(0, 10) || theme.fmtDate(d, "yyyy-MM-dd")
+                        root.calendarAction("officeColleagues", JSON.stringify({ start: ds + "T00:00:00.000" + off, end: ds + "T23:59:59.999" + off, zone: (s && s.timeZone) || "UTC" }))
+                        const p = item.mapToItem(root, 0, 0)
+                        x = Math.max(8, Math.min(root.width - width - 8, p.x + item.width + 8)); y = p.y - 8
+                        open()
+                    }
+                    readonly property string place: root.planName(seg) === qsTr("Add work location") ? qsTr("No location") : root.planName(seg)
+                    width: 336; padding: 0
+                    background: FluentSurface { depth: 16; radius: 4; color: theme.menu }
+                    contentItem: Item {
+                        implicitHeight: footer.y + footer.height
+                        Avatar { x: 16; y: 10; size: 24; name: root.me.name || ""; photoId: "me" }
+                        Text { x: 48; y: 14; textFormat: Text.PlainText; text: planCard.place; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                        NavButton { x: 296; y: 10; width: 24; height: 24; iconSize: 20; icon: "settings-20"; tip: qsTr("Work hours and location settings"); onClicked: { planCard.close(); root.openOutlookCommand(["Calendar settings", "Work hours and location"]) } }
+                        Rectangle {
+                            id: planPick
+                            x: 16; y: 42; height: 32; radius: 8
+                            width: ppRow.implicitWidth + 8
+                            color: ppH.hovered ? theme.rowHover : theme.menu
+                            Row {
+                                id: ppRow
+                                anchors.verticalCenter: parent.verticalCenter; spacing: 10
+                                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: !planCard.seg ? "" : planCard.seg.type === "Office" ? "building-20" : planCard.seg.type === "Remote" ? "home-20" : "location-off-20"; size: 20; color: theme.brand }
+                                Row {
+                                    spacing: 4
+                                    Text { textFormat: Text.PlainText; text: planCard.place; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
+                                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: theme.pick("#707070", "#ADADAD", "#FFFFFF") }
+                                }
+                            }
+                            HoverHandler { id: ppH; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: planMenu.openFor(planPick) }
+                            Accessible.role: Accessible.ComboBox
+                            Accessible.name: theme.fmtDate(planCard.day, "ddd M/d/yyyy") + ", " + qsTr("work location %1").arg(planCard.place)
+                        }
+                        Text {
+                            x: 46; y: 74
+                            textFormat: Text.PlainText
+                            text: planCard.seg ? theme.time(new Date(planCard.seg.start)) + " - " + theme.time(new Date(planCard.seg.end)) : ""
+                            font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
+                        }
+                        // Who's planned in the office that day (57 tall under a
+                        // #F0F0F0 line: the people glyph (#707070) at 16, the line
+                        // 14 #707070 at 48).
+                        Rectangle { y: 108; width: 336; height: 1; color: theme.pick("#F0F0F0", "#333333", "#FFFFFF") }
+                        Row {
+                            x: 16; y: 125; spacing: 12
+                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "people-20"; size: 20; color: theme.pick("#707070", "#ADADAD", "#FFFFFF") }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 336 - 48 - 16; elide: Text.ElideRight
+                                textFormat: Text.PlainText
+                                text: planCard.colleagues === null ? qsTr("Loading…")
+                                    : planCard.colleagues.length === 0 ? qsTr("No colleagues planned in office")
+                                    : planCard.colleagues.length === 1 ? qsTr("%1 planned in office").arg(planCard.colleagues[0].split("@")[0])
+                                    : qsTr("%1 colleagues planned in office").arg(planCard.colleagues.length)
+                                font.family: theme.font; font.pixelSize: 14; color: theme.pick("#707070", "#ADADAD", "#FFFFFF")
+                            }
+                        }
+                        Rectangle { y: 165; width: 336; height: 1; color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
+                        Item {
+                            id: footer
+                            y: 166; width: 336; height: 44
+                            Row {
+                                anchors.centerIn: parent; spacing: 4
+                                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "building-20"; size: 16; color: theme.pick("#4F52B2", "#7F85F5", "#1AEBFF") }
+                                Text {
+                                    text: qsTr("More in Places"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.pick("#4F52B2", "#7F85F5", "#1AEBFF")
+                                }
+                            }
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: { planCard.close(); backend.openExternal("https://places.cloud.microsoft/") } }
+                            Accessible.role: Accessible.Link; Accessible.name: qsTr("More in Places")
+                        }
                     }
                 }
-                HoverHandler { cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: { planCard.close(); backend.openExternal("https://places.cloud.microsoft/") } }
-                Accessible.role: Accessible.Link; Accessible.name: qsTr("More in Places")
+                MenuPopup {
+                    id: planMenu
+                    function openFor(item) { parent = item; x = 0; y = item.height + 2; open() }
+                    items: [{ label: qsTr("Office"), icon: "building-20" }, { label: qsTr("Remote"), icon: "home-20" }, { separator: true }, { label: qsTr("Set out of office"), icon: "location-off-20", iconColor: "#C239B3" }]
+                    onPicked: i => {
+                        const seg = planCard.seg
+                        planCard.close()
+                        if (i === 3) { root.openOutOfOffice(planCard.day, planCard.seg); return }
+                        if (!seg) return
+                        // (Shown at once; the plan is read again once it's saved.)
+                        const type = i === 0 ? "Office" : "Remote"
+                        root.workPlan = root.workPlan.map(p => p.id === seg.id && p.start === seg.start ? Object.assign({}, p, { type: type }) : p)
+                        root.calendarAction("setWorkLocation", JSON.stringify({ segment: seg, type: type, start: root.rangeStartIso }))
+                    }
+                }
             }
-        }
-    }
-    MenuPopup {
-        id: planMenu
-        function openFor(item) { parent = item; x = 0; y = item.height + 2; open() }
-        items: [{ label: qsTr("Office"), icon: "building-20" }, { label: qsTr("Remote"), icon: "home-20" }, { separator: true }, { label: qsTr("Set out of office"), icon: "location-off-20", iconColor: "#C239B3" }]
-        onPicked: i => {
-            const seg = planCard.seg
-            planCard.close()
-            if (i === 3) { oofDialog.openFor(planCard.day, planCard.seg); return }
-            if (!seg) return
-            // (Shown at once; the plan is read again once it's saved.)
-            const type = i === 0 ? "Office" : "Remote"
-            root.workPlan = root.workPlan.map(p => p.id === seg.id && p.start === seg.start ? Object.assign({}, p, { type: type }) : p)
-            root.calendarAction("setWorkLocation", JSON.stringify({ segment: seg, type: type, start: root.rangeStartIso }))
         }
     }
     // Set out of office (Teams on the web, 2026-12-09): 600 wide; a grey
@@ -3788,74 +3812,84 @@ Item {
     // "Add a title" (526 x 32, radius 5, #BDBDBD with a #8A8A8A foot); the
     // start and end dates (348 x 32) and All day (on); a #BDBDBD line, then
     // Save (80 x 32, brand, radius 5). It saves a TimeOff work-plan day.
-    Popup {
-        id: oofDialog
-        property date from: new Date()
-        property date to: new Date()
-        property string zone: "UTC"
-        property string offset: "Z"
-        function openFor(d, seg) {
-            from = new Date(d.getFullYear(), d.getMonth(), d.getDate()); to = from
-            zone = (seg && seg.timeZone) || "UTC"
-            const st = (seg && seg.start) || ""
-            offset = st.length > 19 ? st.slice(19) : "Z"
-            oofTitle.text = ""
-            open(); oofTitle.forceActiveFocus()
-        }
-        function save() {
-            const day = d => theme.fmtDate(d, "yyyy-MM-dd")
-            const end = new Date(to.getFullYear(), to.getMonth(), to.getDate() + 1)
-            root.calendarAction("setTimeOff", JSON.stringify({ start: day(from) + "T00:00:00.000" + offset, end: day(end) + "T00:00:00.000" + offset, zone: zone, subject: oofTitle.text.trim(), rangeStart: root.rangeStartIso }))
-            close()
-        }
-        parent: Overlay.overlay
-        modal: true; dim: true; focus: true
-        x: Math.round((parent.width - width) / 2); y: Math.round((parent.height - height) / 2)
-        width: 600; height: 316; padding: 0
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
-        background: FluentSurface { depth: 64; radius: 4; color: theme.surface }
-        contentItem: Item {
-            Rectangle {
-                width: parent.width; height: 52; color: theme.pick("#F5F5F5", "#292929", "#000000"); topLeftRadius: 4; topRightRadius: 4
-                Text { x: 20; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Calendar") + " - " + (root.me.mail || ""); font.family: theme.font; font.pixelSize: 11; color: theme.textSecondary }
-                NavButton { anchors.right: parent.right; anchors.rightMargin: 15; anchors.verticalCenter: parent.verticalCenter; width: 32; height: 32; iconSize: 20; icon: "dismiss-20"; tip: qsTr("Close"); onClicked: oofDialog.close() }
-            }
-            FluentIcon { x: 20; y: 80; name: "calendar-arrow-right-20"; size: 20; color: theme.pick("#B4009E", "#EF85C8", "#FFFFFF") }
-            Text { x: 52; y: 76; text: qsTr("Out of office"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.textSecondary; Accessible.role: Accessible.Heading; Accessible.name: text }
-            Rectangle {
-                x: 54; y: 123; width: 526; height: 32; radius: 5
-                color: theme.surface; border.width: 1; border.color: oofTitle.activeFocus ? theme.brand : theme.pick("#BDBDBD", "#5C5C5C", "#FFFFFF")
-                TextInput {
-                    id: oofTitle
-                    x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
-                    clip: true; selectByMouse: true
-                    font.family: theme.font; font.pixelSize: 14; color: theme.text
-                    Keys.onReturnPressed: oofDialog.save()
-                    Accessible.role: Accessible.EditableText; Accessible.name: qsTr("Add a title")
+    Loader {
+        id: oofLoader
+        active: false
+        sourceComponent: Component {
+            Item {
+                readonly property alias pop: oofDialog
+                Popup {
+                    id: oofDialog
+                    property date from: new Date()
+                    property date to: new Date()
+                    property string zone: "UTC"
+                    property string offset: "Z"
+                    function openFor(d, seg) {
+                        from = new Date(d.getFullYear(), d.getMonth(), d.getDate()); to = from
+                        zone = (seg && seg.timeZone) || "UTC"
+                        const st = (seg && seg.start) || ""
+                        offset = st.length > 19 ? st.slice(19) : "Z"
+                        oofTitle.text = ""
+                        open(); oofTitle.forceActiveFocus()
+                    }
+                    function saveTitled(t) { oofTitle.text = t; save() }
+                    function save() {
+                        const day = d => theme.fmtDate(d, "yyyy-MM-dd")
+                        const end = new Date(to.getFullYear(), to.getMonth(), to.getDate() + 1)
+                        root.calendarAction("setTimeOff", JSON.stringify({ start: day(from) + "T00:00:00.000" + offset, end: day(end) + "T00:00:00.000" + offset, zone: zone, subject: oofTitle.text.trim(), rangeStart: root.rangeStartIso }))
+                        close()
+                    }
+                    parent: Overlay.overlay
+                    modal: true; dim: true; focus: true
+                    x: Math.round((parent.width - width) / 2); y: Math.round((parent.height - height) / 2)
+                    width: 600; height: 316; padding: 0
+                    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+                    background: FluentSurface { depth: 64; radius: 4; color: theme.surface }
+                    contentItem: Item {
+                        Rectangle {
+                            width: parent.width; height: 52; color: theme.pick("#F5F5F5", "#292929", "#000000"); topLeftRadius: 4; topRightRadius: 4
+                            Text { x: 20; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Calendar") + " - " + (root.me.mail || ""); font.family: theme.font; font.pixelSize: 11; color: theme.textSecondary }
+                            NavButton { anchors.right: parent.right; anchors.rightMargin: 15; anchors.verticalCenter: parent.verticalCenter; width: 32; height: 32; iconSize: 20; icon: "dismiss-20"; tip: qsTr("Close"); onClicked: oofDialog.close() }
+                        }
+                        FluentIcon { x: 20; y: 80; name: "calendar-arrow-right-20"; size: 20; color: theme.pick("#B4009E", "#EF85C8", "#FFFFFF") }
+                        Text { x: 52; y: 76; text: qsTr("Out of office"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.textSecondary; Accessible.role: Accessible.Heading; Accessible.name: text }
+                        Rectangle {
+                            x: 54; y: 123; width: 526; height: 32; radius: 5
+                            color: theme.surface; border.width: 1; border.color: oofTitle.activeFocus ? theme.brand : theme.pick("#BDBDBD", "#5C5C5C", "#FFFFFF")
+                            TextInput {
+                                id: oofTitle
+                                x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
+                                clip: true; selectByMouse: true
+                                font.family: theme.font; font.pixelSize: 14; color: theme.text
+                                Keys.onReturnPressed: oofDialog.save()
+                                Accessible.role: Accessible.EditableText; Accessible.name: qsTr("Add a title")
+                            }
+                            Text { visible: !oofTitle.text; x: 12; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Add a title"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+                        }
+                        DatePickerField { x: 66; y: 165; width: 348; height: 32; date: oofDialog.from; onPicked: d => { oofDialog.from = d; if (oofDialog.to < d) oofDialog.to = d } }
+                        DatePickerField { x: 66; y: 202; width: 348; height: 32; date: oofDialog.to; minDate: oofDialog.from; onPicked: d => oofDialog.to = d }
+                        Row {
+                            x: 426; y: 171; spacing: 8
+                            Rectangle { width: 40; height: 20; radius: 10; color: theme.brandFill; Rectangle { x: 24; y: 4; width: 12; height: 12; radius: 6; color: "white" } Accessible.role: Accessible.CheckBox; Accessible.name: qsTr("All day"); Accessible.checked: true }
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("All day"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+                        }
+                        Rectangle { y: 259; width: parent.width; height: 1; color: theme.pick("#BDBDBD", "#5C5C5C", "#FFFFFF") }
+                        Rectangle {
+                            id: oofSave
+                            anchors.right: parent.right; anchors.rightMargin: 16; y: 272; width: 80; height: 32; radius: 5
+                            color: oofSaveH.hovered ? theme.brandHover : theme.brandFill
+                            Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(oofSave, theme.textOnBrand) }
+                            HoverHandler { id: oofSaveH; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: oofDialog.save() }
+                            activeFocusOnTab: true
+                            Keys.onReturnPressed: oofDialog.save()
+                            Accessible.role: Accessible.Button; Accessible.name: qsTr("Save")
+                        }
+                        Accessible.role: Accessible.Dialog
+                        Accessible.name: qsTr("Out of office")
+                    }
                 }
-                Text { visible: !oofTitle.text; x: 12; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Add a title"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
             }
-            DatePickerField { x: 66; y: 165; width: 348; height: 32; date: oofDialog.from; onPicked: d => { oofDialog.from = d; if (oofDialog.to < d) oofDialog.to = d } }
-            DatePickerField { x: 66; y: 202; width: 348; height: 32; date: oofDialog.to; minDate: oofDialog.from; onPicked: d => oofDialog.to = d }
-            Row {
-                x: 426; y: 171; spacing: 8
-                Rectangle { width: 40; height: 20; radius: 10; color: theme.brandFill; Rectangle { x: 24; y: 4; width: 12; height: 12; radius: 6; color: "white" } Accessible.role: Accessible.CheckBox; Accessible.name: qsTr("All day"); Accessible.checked: true }
-                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("All day"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
-            }
-            Rectangle { y: 259; width: parent.width; height: 1; color: theme.pick("#BDBDBD", "#5C5C5C", "#FFFFFF") }
-            Rectangle {
-                id: oofSave
-                anchors.right: parent.right; anchors.rightMargin: 16; y: 272; width: 80; height: 32; radius: 5
-                color: oofSaveH.hovered ? theme.brandHover : theme.brandFill
-                Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(oofSave, theme.textOnBrand) }
-                HoverHandler { id: oofSaveH; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: oofDialog.save() }
-                activeFocusOnTab: true
-                Keys.onReturnPressed: oofDialog.save()
-                Accessible.role: Accessible.Button; Accessible.name: qsTr("Save")
-            }
-            Accessible.role: Accessible.Dialog
-            Accessible.name: qsTr("Out of office")
         }
     }
     // A day's weather (Teams on the web, 2026-12-09): 370 wide; the place
@@ -3863,44 +3897,53 @@ Item {
     // (21 #616161) from 47 down; the chance of rain (a 12 px #00BCF2 drop,
     // 14 #616161) at 16,99; Edit locations (underlined) and More details
     // (14 #444791) 150 down, 20 from the edges.
-    Popup {
-        id: weatherCard
-        property var w: null
-        function openFor(d, wx, item) {
-            w = wx
-            const p = item.mapToItem(root, 0, 0)
-            x = Math.max(8, Math.min(root.width - width - 8, p.x + item.width + 8)); y = p.y - 8
-            open()
-        }
-        width: 370; height: 184; padding: 0
-        background: FluentSurface { depth: 16; radius: 4; color: theme.menu }
-        contentItem: Item {
-            Text { x: 16; y: 10; textFormat: Text.PlainText; text: (root.weather && root.weather.place) || ""; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
-            FluentIcon { x: 20; y: 47; name: weatherCard.w ? root.weatherIcon(weatherCard.w.cap) : ""; size: 36; color: theme.textSecondary }
-            Text {
-                x: 66; y: 51.5
-                textFormat: Text.PlainText
-                text: !weatherCard.w ? "" : (weatherCard.w.today ? Math.round(weatherCard.w.temp) + "°" : Math.round(weatherCard.w.hi) + "°/" + Math.round(weatherCard.w.lo) + "°") + " " + weatherCard.w.cap
-                font.family: theme.font; font.pixelSize: 21; color: theme.textSecondary
-            }
-            Row {
-                x: 16; y: 99; spacing: 4
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "drop-16"; size: 12; color: theme.pick("#00BCF2", "#00BCF2", "#FFFFFF") }
-                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: weatherCard.w ? Math.round(weatherCard.w.precip || 0) + "%" : ""; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
-            }
-            Text {
-                x: 20; y: 150
-                text: qsTr("Edit locations"); font.family: theme.font; font.pixelSize: 14; font.underline: true; color: root.paneLink
-                HoverHandler { cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: { weatherCard.close(); root.openOutlookCommand(["Calendar settings", "Weather"]) } }
-                Accessible.role: Accessible.Link; Accessible.name: text
-            }
-            Text {
-                anchors.right: parent.right; anchors.rightMargin: 20; y: 150
-                text: qsTr("More details"); font.family: theme.font; font.pixelSize: 14; color: root.paneLink
-                HoverHandler { cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: { weatherCard.close(); backend.openExternal("https://www.msn.com/en-us/weather/forecast/in-" + encodeURIComponent((root.weather && root.weather.place) || "")) } }
-                Accessible.role: Accessible.Link; Accessible.name: text
+    Loader {
+        id: weatherCardLoader
+        active: false
+        sourceComponent: Component {
+            Item {
+                readonly property alias pop: weatherCard
+                Popup {
+                    id: weatherCard
+                    property var w: null
+                    function openFor(d, wx, item) {
+                        w = wx
+                        const p = item.mapToItem(root, 0, 0)
+                        x = Math.max(8, Math.min(root.width - width - 8, p.x + item.width + 8)); y = p.y - 8
+                        open()
+                    }
+                    width: 370; height: 184; padding: 0
+                    background: FluentSurface { depth: 16; radius: 4; color: theme.menu }
+                    contentItem: Item {
+                        Text { x: 16; y: 10; textFormat: Text.PlainText; text: (root.weather && root.weather.place) || ""; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+                        FluentIcon { x: 20; y: 47; name: weatherCard.w ? root.weatherIcon(weatherCard.w.cap) : ""; size: 36; color: theme.textSecondary }
+                        Text {
+                            x: 66; y: 51.5
+                            textFormat: Text.PlainText
+                            text: !weatherCard.w ? "" : (weatherCard.w.today ? Math.round(weatherCard.w.temp) + "°" : Math.round(weatherCard.w.hi) + "°/" + Math.round(weatherCard.w.lo) + "°") + " " + weatherCard.w.cap
+                            font.family: theme.font; font.pixelSize: 21; color: theme.textSecondary
+                        }
+                        Row {
+                            x: 16; y: 99; spacing: 4
+                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "drop-16"; size: 12; color: theme.pick("#00BCF2", "#00BCF2", "#FFFFFF") }
+                            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: weatherCard.w ? Math.round(weatherCard.w.precip || 0) + "%" : ""; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+                        }
+                        Text {
+                            x: 20; y: 150
+                            text: qsTr("Edit locations"); font.family: theme.font; font.pixelSize: 14; font.underline: true; color: root.paneLink
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: { weatherCard.close(); root.openOutlookCommand(["Calendar settings", "Weather"]) } }
+                            Accessible.role: Accessible.Link; Accessible.name: text
+                        }
+                        Text {
+                            anchors.right: parent.right; anchors.rightMargin: 20; y: 150
+                            text: qsTr("More details"); font.family: theme.font; font.pixelSize: 14; color: root.paneLink
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: { weatherCard.close(); backend.openExternal("https://www.msn.com/en-us/weather/forecast/in-" + encodeURIComponent((root.weather && root.weather.place) || "")) } }
+                            Accessible.role: Accessible.Link; Accessible.name: text
+                        }
+                    }
+                }
             }
         }
     }
