@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Word, Excel and PowerPoint files in Office for the web inside Teams, as
 //! Teams' "Teams" choice in Settings ▸ Files and links opens them
 //! (measured in Teams on the web 2026-11-16, docs/spec/app-host.md "Office

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! OneDrive checks for Teams parity work (debugging aid; prints no tokens):
 //! - `files_probe recent`: each recent-files entry with the reason OST's
 //!   Home leaves it out ("-" when listed);

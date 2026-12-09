@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Settings ▸ Calls for Teams Phone users, beyond forwarding (Teams 26304,
 //! captured on winpc 2026-11-21):
 //!

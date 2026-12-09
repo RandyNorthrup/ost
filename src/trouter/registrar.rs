@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Trouter registrar — registers our endpoint with the Teams notification service
 
 use anyhow::{Context, Result};

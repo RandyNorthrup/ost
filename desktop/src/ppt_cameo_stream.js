@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Cameo's camera inside PowerPoint Live's slide show, as the host provides
 // it (docs/spec/content-sharing.md §3). New Teams' slide show
 // (hostExperience "react-web-client", its enableCameoInT2 setting on)

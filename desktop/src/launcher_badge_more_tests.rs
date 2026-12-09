@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The badge's properties and the Exec value's escapes, as desktop
 //! environments read them.
 

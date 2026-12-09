@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // WebView2's texture streams, in a video app's frame on OST's TeamsJS host
 // (docs/spec/call-and-meeting-window.md, Avatars). Teams desktop runs video
 // apps such as Avatars on WebView2, whose `chrome.webview.getTextureStream`

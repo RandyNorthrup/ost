@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Test data and transfer timings for the OneDrive / SharePoint perf
 //! scenario (TASK-0470). Run as the test account under measurement
 //! (`OST_PROFILE=test2`):

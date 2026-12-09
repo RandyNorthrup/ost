@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Creating and joining teams as Teams does (Your teams and channels'
 //! Create team / Join Team; read from Teams' client code and checked
 //! against its requests on winpc, 2026-11-09):

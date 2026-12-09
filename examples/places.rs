@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Microsoft Places as Teams reads it (debugging aid): the tenant's
 //! buildings (findPlaces, or `--new` for Teams' getBuildings flight), the
 //! raw records for a filter, or one building by id:

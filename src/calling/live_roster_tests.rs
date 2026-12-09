@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A watched call's roster and leaving it, against the local HTTPS test
 //! server.
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Send a bot invoke as Teams does and print the reply's shape (debugging
 //! aid): `cargo run --example bot_invoke -- <chat id> <message id> <bot mri>
 //! <name or -> <value json> [app id]`. Long strings in the reply are cut.

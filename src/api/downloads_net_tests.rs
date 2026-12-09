@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The download history kept on disk: record, list, delete and clear (in a
 //! file of the test's own, see `test_history`).
 

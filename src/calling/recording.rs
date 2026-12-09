@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Call recording via recorder bot injection.
 //!
 //! Implements the recording flow:

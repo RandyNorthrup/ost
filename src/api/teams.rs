@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Microsoft Graph API: joined teams and channels
 
 use anyhow::{Context, Result};

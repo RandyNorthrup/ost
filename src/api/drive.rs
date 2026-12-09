@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! OneDrive and SharePoint document libraries through Microsoft Graph,
 //! for the OneDrive app: recent files, folders, files shared with you,
 //! the libraries of sites you follow, and upload, download, new folder

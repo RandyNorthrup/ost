@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 
 // In control of a presenter's screen: our mouse and keys go to it (Teams'

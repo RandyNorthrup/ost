@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The meetings Teams' quick-start dialog ("Let's go", the Store's
 //! contextless config picker) offers as places to use an app.
 //!

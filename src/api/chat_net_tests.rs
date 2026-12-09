@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The chat service, CSA, middle tier and Graph requests of `chat.rs`,
 //! driven against the local test server (`crate::test_support`), and the
 //! chat list's and names' rules.

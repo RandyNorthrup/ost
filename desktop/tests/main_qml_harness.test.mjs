@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The test harness's QML stays out of Main.qml (TASK-0589): its timers,
 // connections, state and loaders live in HarnessTimers.qml and
 // HarnessTests.qml, which only test-harness builds have and make

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The app bar's tiles as Teams desktop draws them (desktop/qml/
 // app_tile.mjs, TASK-0555): `node --test desktop/tests/`. Teams draws
 // Shifts (not a core app) from its definition's outline icon, a filled

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! OST's text in the app language: one translator for the desktop's QML
 //! (its QTranslator asks this one), the desktop's Rust and the engine.
 //!

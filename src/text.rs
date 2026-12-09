@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! String helpers that are safe on any input, including text from the
 //! network (message HTML, service replies, addresses).
 //!

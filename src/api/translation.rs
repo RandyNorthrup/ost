@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' automatic translation: your translation settings (Settings ▸
 //! General ▸ Translation) and the rule that decides, from a message's
 //! language stamp, whether Teams offers to translate it ("Translate |

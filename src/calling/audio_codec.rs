@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Call audio codecs. Teams offers Opus first (opus/48000/2, minptime=10,
 //! useinbandfec=1) and keeps G.711 for phones; OST sends Opus whenever the
 //! other side takes it and PCMU otherwise. The call's audio runs at 48 kHz

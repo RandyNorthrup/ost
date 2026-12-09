@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! `CameraFeed`: a camera from OST's own camera list (PipeWire, the
 //! camera portal in the Flatpak, filtered V4L2 nodes: calling::camera)
 //! for the video clip recorder and face capture, captured as calls

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! OneDrive's share dialog, as Teams opens it (docs/spec/onedrive-share.md):
 //! SharePoint's sharing REST methods on a file's list item, with a token
 //! for the file's SharePoint host.

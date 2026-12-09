@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // A call's People picker number row and highlight (desktop/qml/people_picker.mjs,
 // TASK-0568), as Teams 26304's picker shows them. `node --test desktop/tests/`.
 import { test } from "node:test";

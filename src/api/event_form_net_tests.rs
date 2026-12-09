@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The event form's requests against the local test server
 //! ([`crate::test_support::MockServer`]): Outlook's actions and settings,
 //! attachments, OneDrive folders and links, the content service's

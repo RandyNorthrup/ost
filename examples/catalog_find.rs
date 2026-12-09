@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Print the app catalog's definitions whose name contains a text (debugging aid):
 //! `cargo run --example catalog_find -- '<name part>'`.
 use teams_cli::api::client::TeamsClient;

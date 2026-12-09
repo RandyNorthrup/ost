@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Meeting rosters: the `conversation/rosterUpdate` callbacks the
 //! conversation service sends while you're in a group call or meeting.
 //! Each update is a delta of participants by MRI; a participant whose

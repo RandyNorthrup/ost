@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Print your effective Teams policies (middle tier; debugging aid):
 //! `cargo run --example messaging_policy -- [namespace ...]` (default
 //! teamsMessagingPolicy).

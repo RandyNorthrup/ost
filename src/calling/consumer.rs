@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Calls and meetings for a personal Microsoft account (Teams for personal
 //! use, "TFL").
 //!

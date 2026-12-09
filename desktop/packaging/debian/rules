@@ -1,4 +1,6 @@
 #!/usr/bin/make -f
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # OST's Debian/Ubuntu packages, built by desktop/packaging/build-deb.sh
 # (which puts this directory at the top of a copy of the source as debian/).
 # Rust, Qt, FFmpeg, PipeWire, OpenSSL and webrtc-audio-processing are the

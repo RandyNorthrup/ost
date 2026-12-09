@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Delete one of your calendar events by id (cleanup aid for test events):
 //! `cargo run --example delete_event -- '<event id>'`.
 use teams_cli::api::client::TeamsClient;

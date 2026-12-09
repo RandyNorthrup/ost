@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' phone audio for meetings (Audio Conferencing): the meeting's
 //! dial-in details, whether Phone audio is offered, and "Call me" (Teams
 //! calls your phone and puts it in the meeting for you).

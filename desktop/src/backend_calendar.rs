@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The Calendar domain (docs/desktop-backend.md): the calendar's events
 //! (the main view's range and calendar windows of their own), its actions
 //! (respond, schedule, update, cancel, availability), live meetings and

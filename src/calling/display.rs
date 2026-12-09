@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! SDL2-based video display window for received video frames.
 //!
 //! Opens an SDL2 window and renders I420 YUV frames as an SDL texture.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The call test's recording flow (recorder bot, call recorder commands),
 //! through the local HTTPS test server and a local Trouter socket.
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The App host domain (docs/desktop-backend.md): apps hosted in OST's
 //! pages (the TeamsJS host, Loop's host and their scripts, the media gate),
 //! the Store and Add agent, apps' details, reviews and permissions, tabs,

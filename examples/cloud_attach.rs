@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A cloud file as Teams' Attach reads it (debugging aid):
 //! `cargo run --example cloud_attach -- <file url>`.
 use teams_cli::api::{client::TeamsClient, cloud_attach, drive};

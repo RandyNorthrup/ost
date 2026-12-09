@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! OST's calls for a Bluetooth headset's call commands (TASK-0223), as
 //! Teams reports its calls to Windows' VoIP call coordinator.
 //!

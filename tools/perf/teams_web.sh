@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # teams_web.sh: Teams web (Chrome on linuxlt) side of the perf benchmark (docs/perf/benchmarks.md).
 # Runs on the laptop; drives linuxlt over ssh and Chrome over a CDP tunnel (teams_cdp.mjs).
 #

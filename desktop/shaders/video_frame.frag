@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 #version 440
 // VideoFrame (src/videonode.cpp): the frame's texture over the item,
 // filling it and cropped or fitted inside it (`picture`, the whole frame

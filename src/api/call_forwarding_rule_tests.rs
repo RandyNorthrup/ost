@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' forwarding rules (settings-app module 30072) for the cases the
 //! captures don't cover: delegates, call groups, defaults and delays.
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Feedback and help to OST's GitHub repo in Microsoft's place (Teams' Report
 //! a problem, Give a compliment and Suggest a feature; spec
 //! docs/spec/feedback-and-help.md). OST never posts anything: it opens the

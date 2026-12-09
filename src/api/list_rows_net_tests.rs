@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! OneDrive's list rows, Filter by panes and shortcuts against the test
 //! server (TASK-0532), plus the wording's remaining cases.
 

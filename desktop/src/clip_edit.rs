@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Rendering the recorder's edit (src/clipedit.cpp, FFmpeg): the parts of
 //! the recordings in order, cut and joined, with music under them.
 

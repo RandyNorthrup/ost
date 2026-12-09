@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A substrate.office.com search call as Teams makes it (debugging aid):
 //! `cargo run --example substrate_post -- <path?query> <json body>`, e.g.
 //! `search/api/v1/suggestions?scenario=slimpicker.compose '{...}'`.

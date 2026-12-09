@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Which token, tenant and conversation service a work and a personal
 //! account's calls use.
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' Editor: spelling in the compose box, from Microsoft Editor over
 //! Office's AugLoop service, as Teams desktop does it (its Editor SDK).
 //!

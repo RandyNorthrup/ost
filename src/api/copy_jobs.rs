@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Copy to, Move to and Duplicate as Teams' Files apps do them
 //! (docs/spec/file-actions.md): SharePoint's copy jobs on the source's site
 //! (`_api/site/CreateCopyJobs`, then `GetCopyJobProgress` until the job is

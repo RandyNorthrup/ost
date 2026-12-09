@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Presenting content-sharing sessions as Teams (TASK-0214;
 //! docs/spec/content-sharing.md): Microsoft Whiteboard, PowerPoint Live,
 //! Excel Live and Annotate. The call window shows them from

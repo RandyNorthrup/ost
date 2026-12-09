@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! ICE implementation — candidate parsing, STUN binding, connectivity checks.
 //!
 //! Implements enough of RFC 5389 (STUN) and RFC 8445 (ICE) for direct UDP

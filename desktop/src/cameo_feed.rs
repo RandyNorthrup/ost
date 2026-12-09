@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! PowerPoint Live's Cameo pictures (docs/spec/content-sharing.md §3):
 //! with the Cameo layout every client composites the presenter's camera
 //! into PowerPoint's frame itself — the presenter its own camera, each

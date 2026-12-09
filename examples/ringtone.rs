@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' ringtone for your calls (debugging aid): `cargo run --example
 //! ringtone -- [Ring|Bop|…]` sets it (when given), then prints the setting.
 use teams_cli::api::{client::TeamsClient, preferences};

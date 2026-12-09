@@ -126,8 +126,8 @@ signed in before the policy came.
 
 - **OST signs in as Microsoft Teams.** It uses Teams' own first-party
   client IDs:
-  - Teams desktop's for device-code sign-in (`src/auth/mod.rs:39`);
-  - Teams on the web's for the browser sign-in (`src/auth/spa.rs:36`).
+  - Teams desktop's for device-code sign-in (`src/auth/mod.rs:42`);
+  - Teams on the web's for the browser sign-in (`src/auth/spa.rs:39`).
 
   Entra ID sign-in logs show those apps, and Conditional Access policies
   that target Microsoft Teams apply to OST. You **can't** allow or block OST
@@ -140,10 +140,10 @@ signed in before the policy came.
 - **Teams policies are enforced by Microsoft's services:** meeting, calling,
   messaging, recording and update management. OST reads some of them to
   shape its interface (for example, `teamsUpdateManagementPolicy` for
-  public preview, `desktop/src/backend.rs:36016-36022`). Don't rely on
+  public preview, `desktop/src/backend.rs:36019-36025`). Don't rely on
   OST's interface to enforce a policy the service doesn't.
 - **App permission and app setup policies.** OST doesn't apply them on the
-  device (`src/api/store_content.rs:566-574`; `src/api/app_host.rs:65-84`).
+  device (`src/api/store_content.rs:569-577`; `src/api/app_host.rs:68-87`).
   If an app must not run, make sure the service refuses it: block it in the
   Teams admin center **and** remove its consent in Entra ID (Enterprise
   applications), so NAA and `getAuthToken` can't get tokens for it.
@@ -201,7 +201,7 @@ For native packages:
   installs, or the Secret portal for the Flatpak.
 - Leave **Stay signed in without a keyring** off (Settings ▸ Accounts and
   orgs; `allow_token_file` in `~/.config/teams-cli/config.toml`,
-  `src/config/mod.rs:43-47`). When it's on, tokens are written unencrypted
+  `src/config/mod.rs:46-50`). When it's on, tokens are written unencrypted
   to a 0600 file.
 - Don't set `OST_NO_KEYRING`; it has the same effect.
 - On shared or kiosk machines, make sure users sign out from OST's
@@ -218,9 +218,9 @@ For native packages:
   in managed sessions. At `debug`, stderr carries more detail, including
   remote-control key codes until TASK-0460 lands.
 - **Extended diagnostics data** (Settings ▸ Privacy; *local*, key
-  `shouldPersistLogsIntoIDB`, default off; `desktop/qml/SettingsView.qml:2900-2905`)
+  `shouldPersistLogsIntoIDB`, default off; `desktop/qml/SettingsView.qml:2903-2908`)
   keeps the log across starts. The size is checked only when OST starts: a
-  log over 64 MB is then moved to `.previous.log` (`desktop/src/main.rs:309-313`).
+  log over 64 MB is then moved to `.previous.log` (`desktop/src/main.rs:312-316`).
   While OST runs, the log grows without a limit, so there is no disk-usage
   bound for long sessions. Leave it off unless support asks for it, and
   turn it off again afterwards.
@@ -238,10 +238,10 @@ For native packages:
 
 - **Room mode** (OST acting as a Teams Rooms device) starts only with
   `--room`, `OST_ROOM=1`, or a Teams Rooms licence on the account
-  (`desktop/src/room_host.rs:18-30`). In room mode OST advertises a
+  (`desktop/src/room_host.rs:21-33`). In room mode OST advertises a
   Bluetooth beacon and accepts remote-control sessions from the meeting it
   is in. Its auto-accept defaults can only be changed with
-  `OST_ROOM_AUTO_ACCEPT` and `OST_ROOM_VIDEO` (`desktop/src/room_host.rs:31-45`).
+  `OST_ROOM_AUTO_ACCEPT` and `OST_ROOM_VIDEO` (`desktop/src/room_host.rs:34-48`).
   - Don't set `--room` or `OST_ROOM` on personal machines.
   - On room machines, use a dedicated room account and keep the machine
     physically controlled.
@@ -249,11 +249,11 @@ For native packages:
     attempt limit (H-10, being fixed in TASK-0464).
 - **Automatically activate meeting room mode when in a meeting** (Settings
   ▸ Devices; *local*, key `pushToRoomAudio`, default on;
-  `desktop/qml/SettingsView.qml:3866-3872`) only controls whether OST picks
+  `desktop/qml/SettingsView.qml:3869-3875`) only controls whether OST picks
   a connected USB room device (a room's speaker, microphone and camera)
-  automatically (`desktop/src/backend.rs:34790-34795`). Turning it off
+  automatically (`desktop/src/backend.rs:34793-34798`). Turning it off
   doesn't stop users from finding nearby Teams Rooms or picking a room when
-  they join (`desktop/qml/PreJoin.qml:80-106`); the policy's
+  they join (`desktop/qml/PreJoin.qml:83-109`); the policy's
   `"teamsRooms": false` stops finding nearby rooms. Restrict room use
   through your Teams Rooms and meeting policies too.
 - **Better Together** (Teams phones paired to the PC) listens once the
@@ -270,7 +270,7 @@ For native packages:
 - **App permissions** (Settings ▸ App permissions; *local*, key
   `appDevicePermissions`) holds each app's camera, microphone, location and
   notification permissions. They start off unless your tenant pre-approves
-  the app (`src/api/app_details.rs:2401-2407`).
+  the app (`src/api/app_details.rs:2404-2410`).
 - To grant devices centrally, use Teams' pre-approved device permissions
   rather than asking users to turn them on.
 - Restrict third-party apps in the Teams admin center **and** in Entra ID
@@ -279,7 +279,7 @@ For native packages:
 - **Optional connected experiences** (Settings ▸ Privacy; *account*,
   `controllerConnectedServicesEnabled`, default on) turns off GIF search
   (Giphy) and link previews. GIFs in messages users receive still load
-  from Giphy (`desktop/qml/Conversation.qml:3588-3593`); to stop that
+  from Giphy (`desktop/qml/Conversation.qml:3591-3596`); to stop that
   traffic, block `media*.giphy.com` at your proxy. The switch doesn't turn
   off web apps or Copilot either.
 
@@ -287,17 +287,17 @@ For native packages:
 
 | Feature | Gate | Data sent |
 |---|---|---|
-| Copilot app in the rail and chat list | ECS flag, app installed, and the user's **Copilot** switch (Settings ▸ Chats; *account*, `shouldShowMetaOSCopilotApp`; `desktop/qml/SettingsView.qml:1469-1476`) | What the user types in Copilot, to Microsoft |
-| Write with Copilot (compose box) | Copilot licence plus ECS flags (`desktop/src/backend.rs:8632-8680`) | The draft, to `augloop.office.com`, only when the user asks |
-| Channel and meeting Copilot | Licence plus ECS (`desktop/src/backend.rs:8646,8661-8665`) | The thread or meeting context, to Microsoft |
-| OneDrive **Ask a question** | Shown in My files without a licence check (`desktop/qml/OneDriveView.qml:554`); the service decides | The question and file context, to Microsoft |
+| Copilot app in the rail and chat list | ECS flag, app installed, and the user's **Copilot** switch (Settings ▸ Chats; *account*, `shouldShowMetaOSCopilotApp`; `desktop/qml/SettingsView.qml:1472-1479`) | What the user types in Copilot, to Microsoft |
+| Write with Copilot (compose box) | Copilot licence plus ECS flags (`desktop/src/backend.rs:8635-8683`) | The draft, to `augloop.office.com`, only when the user asks |
+| Channel and meeting Copilot | Licence plus ECS (`desktop/src/backend.rs:8649,8661-8665`) | The thread or meeting context, to Microsoft |
+| OneDrive **Ask a question** | Shown in My files without a licence check (`desktop/qml/OneDriveView.qml:557`); the service decides | The question and file context, to Microsoft |
 
 Control Copilot through licences and Microsoft's Copilot settings. On
 machines where users must not see the Copilot app, turn off the **Copilot**
 switch. It is an account setting, so it also applies to Teams. Copilot
 plans for OneDrive run in a seccomp-sandboxed QuickJS process and announce
-only read-only actions (`desktop/src/ka_sandbox.rs:1-19`;
-`src/api/knowledge_agent.rs:15-35`).
+only read-only actions (`desktop/src/ka_sandbox.rs:4-22`;
+`src/api/knowledge_agent.rs:18-38`).
 
 ## Other settings
 
@@ -327,8 +327,8 @@ user's `~/.config/environment.d/` and any wrapper scripts.
 
 The protocol research variables (`OST_TROUTER_DUMP_DIR`, `OST_DUMP_RTP`,
 `OST_DUMP_MIC`, `OST_PICKER_DEBUG`, `TEAMS_EPCONV_URL`) and the
-test-harness flags do nothing in release builds (`src/lib.rs:28-39`;
-`desktop/src/main.rs:212-284`).
+test-harness flags do nothing in release builds (`src/lib.rs:31-42`;
+`desktop/src/main.rs:215-287`).
 
 ## Multi-user machines
 

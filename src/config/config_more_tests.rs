@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The config's own accessors, its debug print, profile names and folders,
 //! and failed writes.
 

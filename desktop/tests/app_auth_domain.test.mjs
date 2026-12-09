@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // AppAuthWindow.qml's validDomains check (desktop/qml/app_auth_domain.mjs,
 // TASK-0483). `node --test desktop/tests/`.
 import { test } from "node:test";

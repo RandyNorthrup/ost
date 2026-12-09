@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A file already in OneDrive or SharePoint attached to a message, as
 //! Teams' Attach > Attach cloud files does it (captured on winpc
 //! 2026-11-13, "OST TEST 117" in a group chat and "OST TEST 118" in a

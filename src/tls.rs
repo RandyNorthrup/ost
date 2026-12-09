@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! What OST's TLS offers and what it negotiates (TASK-0520,
 //! docs/security/cryptography.md).
 //!

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // tools/verify-release.sh: which files a verification covers. OpenSSL
 // with ML-DSA-87 isn't on every machine the tests run on, so the signature
 // steps are stood in for (an `openssl` that accepts and a `sha256sum` that

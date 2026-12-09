@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Schedule a Teams meeting as a personal (Teams free) account does it from
 //! its New meeting form (test aid; cancel it again from the calendar):
 //! `OST_PROFILE=<personal profile> cargo run --example personal_schedule --

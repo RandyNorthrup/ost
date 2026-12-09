@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Quick access, as Teams' OneDrive app and its Move/Copy picker show it
 //! (docs/spec/file-actions.md): the document libraries you pinned
 //! (`SP.PinnedItems.GetItemsBy`), then the ones you used lately

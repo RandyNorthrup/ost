@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // AppAuthWindow.qml's check of an app sign-in address against the app's
 // validDomains (Teams' F6, 197100): https, the host matched label by label
 // on the parsed address, `*` standing for one label (or part of one),

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 .pragma library
 // The chat list's paging (ChatList.qml): plain functions, so
 // desktop/tests/chat_page.test.mjs can run them under Node.

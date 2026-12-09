@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 
 // --net-guard-test (src/net_guard_test.rs fills in %PORT%, %IN%, %OUT%,

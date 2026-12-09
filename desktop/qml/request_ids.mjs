@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Request ids for backend calls answered by a shared signal
 // (composeAppReply): one seed per QML instance (each conversation window,
 // each compose app panel) and a number per request, so an instance takes

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Network plumbing shared by OST's HTTP requests: timing logs for
 //! requests, new connections and token mints (TASK-0458).
 //!

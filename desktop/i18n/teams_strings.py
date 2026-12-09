@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 """Read Teams' UI string resources.
 
 Teams (new Teams, `desktop-assets/hashed-assets/` in its install) ships its

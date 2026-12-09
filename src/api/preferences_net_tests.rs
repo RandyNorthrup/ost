@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Settings requests (user properties and the middle tier's settings)
 //! against the local test server.
 

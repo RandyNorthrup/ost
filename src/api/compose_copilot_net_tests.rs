@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Write with Copilot's AugLoop session, against the local test server.
 
 use std::sync::{Arc, Mutex};

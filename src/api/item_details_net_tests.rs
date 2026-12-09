@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The Details pane's wording, and its SharePoint calls against the local
 //! test server (docs/testing/coverage.md).
 

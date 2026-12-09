@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The Details pane of Teams' Files apps (docs/spec/details-pane.md): the
 //! item's activity feed worded as OneDrive words it, its notification bell,
 //! comments, and More details. OneDrive's pane reads SharePoint's v2.0

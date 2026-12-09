@@ -565,15 +565,15 @@ For a forced status, Never (the 9999 date) means **no**
   requests of at most 200 sent at once. The chat list is published again only
   when someone's availability or note changed.
 - [ ] Endpoint body sends `activityReporting: "Transport"`. OST sends only
-  id/activity/availability/deviceType (src/api/presence.rs:122-127).
+  id/activity/availability/deviceType (src/api/presence.rs:125-130).
 - [ ] Publish the real state:
   - Busy/InACall in calls;
   - DoNotDisturb/Presenting while sharing;
   - Available/Available on call end and unlock.
-  - OST always sends Available (src/api/presence.rs:124-125) and never
-    looks at `call_state` (desktop/src/backend.rs:74, 1214, 1752).
+  - OST always sends Available (src/api/presence.rs:127-128) and never
+    looks at `call_state` (desktop/src/backend.rs:77, 1214, 1752).
 - [ ] No periodic endpoint re-PUT. OST re-PUTs every 120 s
-  (src/trouter/mod.rs:216, 280-287). Teams PUTs only:
+  (src/trouter/mod.rs:219, 280-287). Teams PUTs only:
   - on Trouter connect (new epid, or more than 240 s since the last success);
   - on state change;
   - after a 404.
@@ -581,27 +581,27 @@ For a forced status, Never (the 9999 date) means **no**
   has none.
 - [ ] `user.activity` sent twice on connect (the second after 10 s), once
   on each change, `inactive` on lock and stop; ack timeout 10 s → reconnect.
-  OST sends one `active` per connect (src/trouter/mod.rs:202-208).
+  OST sends one `active` per connect (src/trouter/mod.rs:205-211).
 - [ ] Machine lock/unlock detection (logind / screensaver) driving
   `user.activity` and the unlock publish. OST has none.
 - [ ] Headers: `x-ms-client-user-agent: Teams-V2-Desktop`,
   `x-ms-endpoint-id`, `x-ms-client-caller`, `x-ms-correlation-id`. OST sends
-  only a bearer token (src/api/presence.rs:103-105, 129-133).
+  only a bearer token (src/api/presence.rs:106-108, 129-133).
 - [ ] Base URL: AFD `https://teams.microsoft.com/ups/<region>/` with
   redirect handling, versus `https://presence.teams.microsoft.com`
-  (src/api/presence.rs:83). The non-AFD host works, so this is low priority.
+  (src/api/presence.rs:86). The non-AFD host works, so this is low priority.
 - [ ] Retries: 1.5× backoff from 1 s, up to 3.
 - [ ] DELETE `v1/me/endpoints/{epid}` plus `user.activity inactive` on sign-out
   (and probably on quit). OST's shutdown just closes the socket
-  (src/trouter/mod.rs:314-317).
+  (src/trouter/mod.rs:317-320).
 - [ ] Forced Offline must send `{"availability":"Offline","activity":"OffWork"}`.
-  OST omits the activity (src/api/presence.rs:106-108). Reset with no body
-  already matches (src/api/presence.rs:108).
+  OST omits the activity (src/api/presence.rs:109-111). Reset with no body
+  already matches (src/api/presence.rs:111).
 - [ ] Status duration (`desiredExpirationTime`, default Today) and the Duration
-  page. OST's menu has statuses and Reset only (desktop/qml/TitleBar.qml:311-318,
-  418; tray desktop/qml/Main.qml:145-148).
+  page. OST's menu has statuses and Reset only (desktop/qml/TitleBar.qml:314-321,
+  418; tray desktop/qml/Main.qml:148-151).
 - [ ] Drop duplicate status requests, and requests within 10 s of a pending
-  one. OST sets every click (desktop/src/backend.rs:4274-4290).
+  one. OST sets every click (desktop/src/backend.rs:4277-4293).
 - [ ] Set status message dialog:
   - 280 chars;
   - "Show when people message me" via `<pinnednote></pinnednote>`;
@@ -613,12 +613,12 @@ For a forced status, Never (the 9999 date) means **no**
 - [ ] Compose banner for a pinned status note or OOF of the chat partner.
 - [ ] Toast filter with DND/Presenting drop, urgent and priority-contact
   breakthrough, presenting redaction, and busy/meeting sound mute. OST's
-  `should_notify` ignores presence (desktop/src/backend.rs:981-994,
+  `should_notify` ignores presence (desktop/src/backend.rs:984-997,
   2307-2390).
 - [ ] Self-presence watchdog: Away/Offline pushed while active → re-create
   the endpoint after 120 s.
 - [ ] CLI `set_presence` uses Graph `setUserPreferredPresence` with wrong
-  activities (busy→InACall, dnd→Presenting; src/api/presence.rs:52-79).
+  activities (busy→InACall, dnd→Presenting; src/api/presence.rs:55-82).
   Teams uses `forceavailability`.
 
 ## Profile flyout pages, as measured (winpc, 2026-11-06)

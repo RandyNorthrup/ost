@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The stored transcript's request against the local HTTPS test server,
 //! and the parsers' remaining shapes.
 

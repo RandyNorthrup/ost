@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams CLI - Lightweight Microsoft Teams client
 //!
 //! A terminal-based Teams client for Linux.

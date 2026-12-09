@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams Premium's low-friction trial, as Teams' "Unlock Teams Premium"
 //! uses it (captured at Teams' start on winpc 2026-11-15): the auth
 //! service's `v1.0/lfts/TeamsPremium/policies/selfserve` (PolicyValue 0

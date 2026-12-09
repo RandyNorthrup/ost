@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! OST desktop's log file, kept to a size limit while the app runs.
 //!
 //! The file is owner-only (0600). Once it reaches its limit, it moves to

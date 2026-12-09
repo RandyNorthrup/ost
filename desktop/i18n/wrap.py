@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 """Mark OST's display text for translation: wrap string literals that are
 Teams UI text, in display bindings, in qsTr().
 

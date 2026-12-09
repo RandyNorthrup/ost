@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The backend task against the test HTTPS server, and a channel-only
 //! backend the other TUI tests drive the app with.
 

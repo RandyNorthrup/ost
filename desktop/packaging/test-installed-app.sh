@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # Check that the installed ost-desktop and teams-cli run (as root, in the
 # container of the distribution they were built for, once its package
 # manager has installed them: test-deb-install.sh, test-rpm-install.sh):

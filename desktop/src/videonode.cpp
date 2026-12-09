@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The scene-graph side of video_item.rs's VideoFrame: each new video frame
 // goes to the GPU as a texture, and one shader draws it scaled and cropped
 // (or fitted, with letterbox bars) with rounded corners, so nothing is

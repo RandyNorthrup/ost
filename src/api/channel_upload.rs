@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Files from this device sent in a channel, as Teams desktop sends them
 //! (captured on winpc 2026-12-01, TASK-0421: "OST TEST 421" post and reply
 //! in OST Test Team > OST test channel 2; Teams' services-file-upload

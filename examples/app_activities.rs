@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The apps with activity notifications (Settings ▸ Notifications ▸ Apps)
 //! and their activity types, your saved Graph-app notification settings,
 //! and the voice admin settings' delegation and intelligent call

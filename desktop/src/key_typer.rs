@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! `KeyTyper`: a QML item that types text into OST's own window as real
 //! key presses (Qt key events, as a keyboard sends), for pages that only
 //! answer real typing. A channel Page's insert row uses it to give Loop

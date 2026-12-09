@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 # Audits the dependencies, and builds and tests, every push to main and every
 # pull request; the builds run on Ubuntu 26.04
 # with its own Qt, Rust and libraries: the same container and build
@@ -253,6 +256,9 @@ jobs:
       - name: Python (Ruff)
         if: ${{ !cancelled() }}
         run: sh tools/lint/lint.sh py
+      - name: Copyright and licence headers (SPDX)
+        if: ${{ !cancelled() }}
+        run: sh tools/lint/lint.sh spdx
 
   clippy:
     name: Clippy

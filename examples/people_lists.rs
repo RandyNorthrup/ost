@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' blocked and priority-access lists (debugging aid):
 //! `cargo run --example people_lists [-- priority add|remove <mri>]`.
 use teams_cli::api::client::TeamsClient;

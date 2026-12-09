@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Sign language detection on a video (validation aid): raw I420 frames on
 //! stdin, as ffmpeg writes them, e.g.
 //!

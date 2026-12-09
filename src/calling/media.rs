@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Media session orchestrator — binds UDP socket, sends/receives SRTP audio.
 //!
 //! The `MediaSession` ties together RTP encoding, SRTP encryption, and UDP

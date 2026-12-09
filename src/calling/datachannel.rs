@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! WebRTC data channels (RFC 8831) over a call's DTLS session: SCTP
 //! (sctp-proto, sans-IO) inside DTLS application data, and DCEP (RFC 8832)
 //! to open a named channel. Teams' meeting media processors carry their

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The one gate for links OST hands to the desktop (issue #34).
 //!
 //! Links come from content other people control: cards from bots,

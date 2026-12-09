@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Test tone generation and echo detection for call testing.
 //!
 //! Generates a 1kHz sine wave as PCMU audio frames, and detects echo

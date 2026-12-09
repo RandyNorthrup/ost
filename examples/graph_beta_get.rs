@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! GET a Graph beta path and print the JSON (debugging aid):
 //! `cargo run --example graph_beta_get -- '/me/settings/regionalAndLanguageSettings'`.
 use teams_cli::api::client::TeamsClient;

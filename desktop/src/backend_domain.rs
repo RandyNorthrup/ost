@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Where the Backend's domain QObjects are (docs/desktop-backend.md).
 //!
 //! QML makes each domain object once (Main.qml) and it lives as long as the

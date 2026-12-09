@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! OneDrive's knowledge agent in the Copilot pane (TASK-0379): what Teams'
 //! OneDrive app does as the chat page's host when your OneDrive's page
 //! context enables it (OneDrive odsp-web-prod_2026-11-13.013, its chunks

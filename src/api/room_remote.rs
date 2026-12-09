@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' room remote ("Control Room System" on a Teams Room's menu in a
 //! meeting): a meeting attendee near the room controls it from their own
 //! Teams. Read from Teams' bundles (its RemoteControllerSessionManager,

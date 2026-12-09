@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Skype token exchange
 //!
 //! After obtaining an AAD access token, exchange it for a Skype token

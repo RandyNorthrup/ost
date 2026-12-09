@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Presenting as Teams (TASK-0210; docs/spec/call-and-meeting-window.md
 //! §9–10): presenter modes and Add background, Give control and Take
 //! control, and what the Sharing control bar does (Share sound, Optimize,

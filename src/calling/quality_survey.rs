@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' post-call "How was the call quality?" (its CQF questionnaire with
 //! the live `callQualityFeedbackUxStyle` "ThumbsCombined"), as an opt-in
 //! (docs/spec/feedback-and-help.md §5). Read from Teams desktop's bundles

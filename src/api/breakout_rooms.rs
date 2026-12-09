@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Breakout rooms, as Teams' organizers manage them (captured from Teams
 //! desktop 2026-11-11, and its middle-tier adapter): every call goes to
 //! `{mt}/beta/breakoutRoom/...` with the main meeting's coordinates in the

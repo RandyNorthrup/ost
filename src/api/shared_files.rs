@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Files shared with you, and who shared them, as Teams' OneDrive app and
 //! its file pickers list them (Shared ▸ With you, Browse files by People,
 //! a person's page). Graph's `/me/drive/sharedWithMe` is retired (it

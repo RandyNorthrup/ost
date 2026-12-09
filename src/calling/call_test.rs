@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Outgoing call test — places a call to the av-test channel via two-phase
 //! conversation API (epconv + conversationController).
 

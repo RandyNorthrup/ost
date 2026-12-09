@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 # The dependency policy check (tools/ci/dependency-audit.sh: cargo deny,
 # cargo audit and the accepted advisories' review dates) on main every day,
 # so an advisory published for a crate OST already ships fails a run (and

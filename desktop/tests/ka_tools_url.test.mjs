@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // OneDrive Copilot's knowledge-agent tool addresses: Microsoft's CDN only,
 // matched on the parsed URL (desktop/qml/ka_tools_url.mjs, Q25,
 // TASK-0566). `node --test desktop/tests/`.

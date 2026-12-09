@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Web views kept on one site (TASK-0483): the video filter app's host and
 // the recap and event recording players. The page itself (the main frame)
 // stays on the origin it was opened at; its frames may load https (and

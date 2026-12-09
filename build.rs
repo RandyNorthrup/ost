@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The audio feature builds a small C++ bridge to the system's WebRTC
 // AudioProcessing library (echo cancellation, noise suppression, gain):
 // webrtc-audio-processing-1, or -2 where only that is installed (the

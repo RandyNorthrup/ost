@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams on the web's sign-in, for OST's desktop app.
 //!
 //! Teams desktop on Windows signs in through the system's account broker

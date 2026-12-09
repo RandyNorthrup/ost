@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Presence API for Microsoft Teams
 
 use anyhow::{Context, Result, bail};

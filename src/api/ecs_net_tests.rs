@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! ECS requests against the test server.
 //!
 //! The loaded settings are the process's: these tests install only a

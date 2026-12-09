@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Real-time text (RTT) in meetings, as Teams does it (calling's
 //! RealTimeTextMixin and its captions window; measured on winpc,
 //! 2026-11-09).

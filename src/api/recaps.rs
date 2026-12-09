@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' Meeting Recaps app (opened from Events' View audio recaps;
 //! measured in Teams desktop 26304 on winpc 2026-11-18): Home lists your
 //! meetings that have something to recap, day by day; Audio recaps lists

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! OneDrive and SharePoint through the test server: what each call asks
 //! Graph and SharePoint for, and how it reads the answers.
 

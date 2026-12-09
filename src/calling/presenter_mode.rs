@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Presenter modes (Teams' "advanced presenter layouts"): Standout
 //! (`Weatherperson`), Side-by-side (`SideBySide`) and Reporter
 //! (`NewsAnchor`). The presenter publishes a "weatherPerson" state with its

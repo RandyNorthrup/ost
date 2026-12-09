@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' avatars: Microsoft's Avatars video app (Teams' ECS `avatarAppId`)
 //! hosted as Teams hosts it (qml/AvatarHost.qml on OST's TeamsJS host),
 //! drawing camera-less frames that go out as your camera, with its viseme

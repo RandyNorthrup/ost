@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! `--net-guard-test=<dir>` (test-harness builds, TASK-0583): rich text
 //! with remote and local pictures, offscreen, against src/netguard.cpp's
 //! guards. Texts, a TextEdit and a Markdown text show `<img>`s, a CSS

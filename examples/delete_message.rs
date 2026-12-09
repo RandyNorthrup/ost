@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Delete your own test message as Teams does (a soft delete; debugging
 //! aid): `cargo run --example delete_message -- <chat id> <message id>`.
 use teams_cli::api::{client::TeamsClient, messages};

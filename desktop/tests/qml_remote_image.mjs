@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // QML remote-picture lint (TASK-0583).
 //
 // Qt's Image, AnimatedImage and BorderImage load an http(s) source through

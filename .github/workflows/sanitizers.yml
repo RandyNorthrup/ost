@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 # Sanitizers (docs/security/unsafe-audit.md): each week, and by hand, the
 # engine's and the desktop's tests run under AddressSanitizer (the C++
 # glue also under UndefinedBehaviorSanitizer), and the pure-Rust modules

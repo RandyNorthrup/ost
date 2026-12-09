@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Link previews (URL previews), as Teams makes them.
 //!
 //! - **Compose.** The first link in the message gets a preview from Teams'

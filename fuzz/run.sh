@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # Run OST's fuzz targets (docs/fuzzing.md), each for SECONDS, side by side.
 #
 #   fuzz/run.sh SECONDS [SHARD SHARDS] [TARGET...]

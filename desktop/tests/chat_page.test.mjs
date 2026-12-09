@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The chat list's paging (desktop/qml/chat_page.js, GitHub #283), with
 // Node's own test runner: `node --test desktop/tests/`. The cases are what
 // Teams desktop did on testpc1 on 2026-12-07 (ost-test1, whose Chats page

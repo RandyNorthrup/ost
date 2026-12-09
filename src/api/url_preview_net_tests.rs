@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Link previews against the local test server: Teams' URL preview service
 //! (`richInfo`, then `info`) and removing a sent message's preview.
 

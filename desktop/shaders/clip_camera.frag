@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 #version 440
 // The camera in the clip recorder's picture, as Stream's Foreground and
 // Pixelate blocks draw it:

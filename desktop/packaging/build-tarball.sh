@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # Pack the release tarball: the AppImage with the install scripts (menu
 # entry, icon, metainfo, Bluetooth headset setup), INSTALL notes, and the
 # AppImage's own licence files beside it: LICENSE, the third-party notices

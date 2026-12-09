@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Small native helpers cxx-qt-lib has no binding for.
 #include <QtCore/QLocale>
 #include <QtCore/QMimeData>

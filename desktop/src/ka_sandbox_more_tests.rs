@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! ka_sandbox's host side with stand-in children (`sh`): how a sandbox
 //! that misbehaves or can't start is reported, and its exit wording.
 

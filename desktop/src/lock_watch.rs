@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The machine's lock state, as Teams' host reports it to presence
 //! (docs/spec/presence.md "Machine lock / unlock"): logind's session
 //! `LockedHint` (lockers set it, or call Lock/Unlock), and suspend as

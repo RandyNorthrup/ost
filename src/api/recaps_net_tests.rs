@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The Meeting Recaps app's requests against the local test server
 //! ([`crate::test_support::MockServer`]): the meeting artifacts service,
 //! the catch-up recommendations, the recording's OneDrive and SharePoint

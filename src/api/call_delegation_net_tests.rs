@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Delegates, intelligent call delegation and its Bookings page through the
 //! local test server.
 

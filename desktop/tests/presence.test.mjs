@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Presence kinds and statuses, the tables Presence.qml uses for every view
 // (TASK-0590). `node --test desktop/tests/`.
 import { test } from "node:test";

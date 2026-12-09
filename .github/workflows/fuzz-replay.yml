@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 # The fuzz corpus on every pull request that changes a fuzzed parser
 # (docs/fuzzing.md, TASK-0591): fuzz/tests/replay.rs runs each target's
 # seeds and the minimized inputs of fixed findings through it, on the

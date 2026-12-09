@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // ESLint for OST's JavaScript (CONTRIBUTING.md "Code style"): ESLint's
 // recommended rules everywhere, with each file's own globals. CI runs it
 // (ci.yml "Lint"), and so does `just lint` (tools/lint/lint.sh); the linter

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Teams' video backgrounds as camera-sized pictures: a background (a JPEG
 // or PNG picture, or one of Teams' animated MP4s) is opened with FFmpeg and
 // each of its frames is scaled to cover the camera's frame (centred, the

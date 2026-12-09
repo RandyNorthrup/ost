@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 .pragma library
 // Where the message hover bar (HoverBar.qml) goes along its message. Plain
 // functions, so desktop/tests/hover_bar.test.mjs can run them under Node.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' search results page (Enter in the title bar's search; measured
 //! on winpc 2026-11-10): Substrate's search service with the requests Teams
 //! sends per tab. The bodies are Teams' own (src/api/search_requests/*.json,

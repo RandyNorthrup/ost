@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! PowerPoint Live and Excel Live, as Teams starts them
 //! (docs/spec/content-sharing.md §3–4): the file is redeemed in SharePoint
 //! (its download address and Office for the web's application address),

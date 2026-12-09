@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Post a card message as a message extension does (`RichText/Html` with
 //! `properties.cards`; users may not send `RichText/Media_Card`) into a chat,
 //! for comparing renderers (debugging aid):

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Help popup overlay: shows all keyboard shortcuts organized by category.
 
 use ratatui::{

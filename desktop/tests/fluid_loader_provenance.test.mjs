@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The Loop host's prebuilt bundle (desktop/vendor/fluid-loader/fluid-loader.js)
 // is the one its provenance record names (PROVENANCE.md there: SHA-256, the
 // Fluid packages' and esbuild's versions), so a changed bundle comes with a

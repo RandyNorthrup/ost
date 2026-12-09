@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! SDP compression/decompression for Microsoft Teams.
 //!
 //! Teams compresses SDP blobs using raw DEFLATE (zlib windowBits=-15) with a

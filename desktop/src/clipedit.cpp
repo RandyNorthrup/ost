@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Rendering an edited video clip, as Teams' recorder does before it sends:
 // the clips in their order, each cut to its kept part, joined, with the
 // chosen music mixed in under them, encoded to one H.264/AAC MP4. The edit

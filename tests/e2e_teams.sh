@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # E2E test: verify `teams-cli teams` lists joined teams and channels.
 #
 # Prerequisites:

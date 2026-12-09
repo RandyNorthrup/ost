@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The clip recorder's person mask (src/clip_mask.rs) takes the camera's
 // frames from its QML video sink: whenever the segmentation model is free,
 // the newest frame is shrunk to the model's 192 x 192 RGB and handed over.

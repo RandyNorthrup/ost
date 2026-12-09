@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Dates by their local calendar fields, so a daylight saving change never
 // moves an event a day or an hour (TASK-0463): a day isn't always 24 hours
 // (23 in a spring-forward week, 25 in a fall-back one), and JavaScript

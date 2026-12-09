@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Native Teams chat API (chatsvcagg / chat service)
 //!
 //! Uses the Skype token with `Authentication: skypetoken={token}` header,

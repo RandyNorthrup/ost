@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' app caching for hosted apps (docs/spec/app-host.md "App
 //! caching"): which hidden app pages Teams keeps, and for how long.
 //!

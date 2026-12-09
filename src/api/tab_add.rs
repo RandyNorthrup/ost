@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Adding a tab, as Teams desktop does it (docs/spec/add-a-tab.md):
 //! the "+" picker (Teams' in-context Store with the Tab capability), the
 //! Website tab's configuration, and the chat service thread properties

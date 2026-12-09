@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
 // A CycloneDX 1.6 SBOM of the system libraries OST's AppImage (and the
 // tarball and AUR ost-bin, made from it) bundles, from the AppImage's own
 // BUNDLED-LIBRARIES.md (desktop/packaging/bundled-libraries.sh): every

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' per-speaker meeting audio, `x-much2` ("MUCHv2"): instead of one
 //! mix, the media processor sends each active speaker's own audio in every
 //! packet, so the client can place each voice where that person's tile is

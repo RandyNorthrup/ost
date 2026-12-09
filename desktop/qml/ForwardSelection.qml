@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 
 // Forward ▸ Multiple messages (Teams' forward multiselect, 282978 `E`;

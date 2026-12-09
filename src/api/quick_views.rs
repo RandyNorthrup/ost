@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Quick views ▸ Followed threads and Saved, as Teams fills them: from your
 //! `48:threads` and `48:saved` system conversations (checked on winpc,
 //! 2026-11-09). Each holds activity records naming the source chat or

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Sealed files that aren't, and a store whose file can't be read,
 //! written or removed.
 

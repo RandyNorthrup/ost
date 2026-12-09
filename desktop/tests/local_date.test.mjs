@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The calendar's and Theme's local-date rules (desktop/qml/local_date.mjs,
 // TASK-0463) in several time zones: each zone's own run of
 // local_date_cases.mjs, a fresh Node with TZ set (a zone is read once per

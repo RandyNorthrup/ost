@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 # Statement coverage of the Rust code's unit tests (CONTRIBUTING.md "Test":
 # the target is 80%): the engine (teams-cli), the desktop backend
 # (ost-desktop) and the video effects (ost-vfx), with the same features CI

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The Editor session against a stand-in AugLoop (a local websocket server
 //! on its own threads) and Editor's options against the test server
 //! (TASK-0532): what the session sends for each compose box and setting,

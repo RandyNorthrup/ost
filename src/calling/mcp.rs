@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' media control plane (MCP): JSON messages to and from a meeting's
 //! media processor over the call's "main-channel" data channel. Video
 //! subscriptions (source requests), bandwidth estimates, dominant speaker

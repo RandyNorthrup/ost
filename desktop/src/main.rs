@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! OST desktop: a native Qt 6 / QML client on the OST engine.
 
 // Memory safety (docs/security/unsafe-audit.md): every unsafe operation

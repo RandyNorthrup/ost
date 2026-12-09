@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A chat's Notes tab against the local test server: reading the thread's
 //! file references and asking the chat service to make the notes.
 

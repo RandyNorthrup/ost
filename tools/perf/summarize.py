@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 """Turn benchmark JSON lines into the scoreboard (docs/perf/benchmarks.md).
 
     tools/perf/summarize.py RESULTS.jsonl [MORE.jsonl …] [--hosts ost=linuxlt]

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Microsoft Places as Teams reads it: the tenant's buildings (the middle
 //! tier's `GET v2.0/places/findPlaces?filterQuery=Type = "Building"`,
 //! captured at Teams' start on winpc 2026-11-15; the reply is

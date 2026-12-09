@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Print the raw answers of OneDrive's playlist calls (debugging aid for
 //! Add to playlist): `cargo run --example playlist_probe -- <personal site url>`
 //! (e.g. https://contoso-my.sharepoint.com/personal/me_contoso_com).

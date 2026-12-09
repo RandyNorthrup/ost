@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // OST's Loop page host: what Teams' "OfficeWebHost" / Loop experiences
 // code does to show a Loop page (a chat's Notes, a channel's Page), read
 // from Teams on the web 2026-11-16 (docs/spec/loop-host.md).

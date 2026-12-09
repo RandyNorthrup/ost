@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Read or set who bypasses the lobby of a meeting you organize (test aid):
 //! `cargo run --example meeting_lobby -- <meeting thread id> [Everyone|OrganizerOnly|…]`.
 //! Without a value it prints the current one (Meeting options' AutoAdmittedUsers).

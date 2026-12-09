@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' broker for embedded apps: nested app authentication (NAA), as
 //! Teams' host answers TeamsJS `nestedAppAuth.execute`.
 //!

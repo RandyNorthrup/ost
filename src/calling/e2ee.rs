@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! End-to-end encryption helpers for 1:1 calls.
 //!
 //! The verification numbers Teams shows under the encryption shield are a

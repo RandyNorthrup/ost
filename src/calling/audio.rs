@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Audio capture and playback using cpal.
 //!
 //! Opens the chosen (else default) input/output devices at 8000 Hz mono
