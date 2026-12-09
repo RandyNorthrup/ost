@@ -6159,15 +6159,29 @@ fn binary_replaced() -> bool {
     let Ok(link) = std::fs::read_link("/proc/self/exe") else {
         return false;
     };
-    if link.to_string_lossy().ends_with(" (deleted)") {
-        return true;
-    }
+    let on_disk_path = installed_path(&link);
     // (`/proc/self/exe` itself is always the running file.)
     let running = std::fs::metadata("/proc/self/exe")
         .ok()
         .map(|m| (m.dev(), m.ino()));
-    let on_disk = std::fs::metadata(&link).ok().map(|m| (m.dev(), m.ino()));
+    // A new file where the binary was (a deleted one with nothing in its
+    // place was uninstalled: nothing to restart into).
+    let on_disk = std::fs::metadata(&on_disk_path)
+        .ok()
+        .filter(|m| m.is_file())
+        .map(|m| (m.dev(), m.ino()));
     matches!((running, on_disk), (Some(a), Some(b)) if a != b)
+}
+
+/// The path the running binary was started from, without the kernel's
+/// " (deleted)" once a package upgrade replaced it (exec that path to
+/// start the new one).
+pub(crate) fn installed_path(exe: &std::path::Path) -> std::path::PathBuf {
+    let s = exe.to_string_lossy();
+    match s.strip_suffix(" (deleted)") {
+        Some(p) => std::path::PathBuf::from(p),
+        None => exe.to_path_buf(),
+    }
 }
 
 /// Longest message text shown in a notification.
@@ -14426,6 +14440,15 @@ mod toast_tests {
     fn a_running_binary_left_in_place_is_no_staged_update() {
         // (The test binary hasn't been replaced while it runs.)
         assert!(!binary_replaced());
+        // A replaced binary restarts from where it was installed.
+        assert_eq!(
+            installed_path(std::path::Path::new("/opt/ost/ost-desktop (deleted)")),
+            std::path::PathBuf::from("/opt/ost/ost-desktop")
+        );
+        assert_eq!(
+            installed_path(std::path::Path::new("/opt/ost/ost-desktop")),
+            std::path::PathBuf::from("/opt/ost/ost-desktop")
+        );
     }
 }
 

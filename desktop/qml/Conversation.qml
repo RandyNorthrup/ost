@@ -269,7 +269,12 @@ Rectangle {
     readonly property var th: theme
     function focusCompose() { if (compose.visible) input.forceActiveFocus() }
     /// Teams' Move focus to message pane (Ctrl+M): the newest messages.
-    function focusMessages() { root.tab = ""; list.positionViewAtBeginning(); list.forceActiveFocus(Qt.ShortcutFocusReason) }
+    function focusMessages() {
+        root.tab = ""
+        // (A Posts-layout channel's pane is its posts.)
+        if (root.postsLayout) { channelPosts.toEnd(); channelPosts.forceActiveFocus(Qt.ShortcutFocusReason); return }
+        list.positionViewAtBeginning(); list.forceActiveFocus(Qt.ShortcutFocusReason)
+    }
     function openFind() { finding = true; tab = "" }
     function jumpToNewest() { tab = ""; list.positionViewAtBeginning(); channelPosts.toEnd() }
     // Teams' "React to the last message" (Ctrl+Alt+R; 74041 ca): the

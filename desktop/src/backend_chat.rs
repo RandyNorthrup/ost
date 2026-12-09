@@ -4605,12 +4605,15 @@ impl qobject::ChatBackend {
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
-                let chat = if target.starts_with("19:") {
+                let me = client
+                    .self_mri()
+                    .ok_or_else(|| anyhow::anyhow!("not signed in"))?;
+                let chat = if target.starts_with("19:") || target.starts_with("48:") {
                     target.clone()
+                } else if target.eq_ignore_ascii_case(&me) {
+                    // Yourself (Teams' "(You)"): your notes chat.
+                    "48:notes".to_string()
                 } else {
-                    let me = client
-                        .self_mri()
-                        .ok_or_else(|| anyhow::anyhow!("not signed in"))?;
                     api::ensure_one_on_one_chat(&client, &me, &target).await?
                 };
                 api::send_message_with_client(&client, &chat, &text).await?;

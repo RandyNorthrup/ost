@@ -1049,7 +1049,7 @@ fn main() {
     // tearing down a signed-in session's QML first can crash in libQt6Qml
     // before the restart happens (seen on sign-out, 2026-11-25).
     if backend::restart_requested()
-        && let Ok(exe) = std::env::current_exe()
+        && let Ok(exe) = std::env::current_exe().map(|e| backend::installed_path(&e))
     {
         use std::os::unix::process::CommandExt;
         if single {
