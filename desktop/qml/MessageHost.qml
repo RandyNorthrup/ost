@@ -454,9 +454,7 @@ Item {
                 else if (it.key === "translate" || it.key === "original") chatBackend.translateMessage(m.id, it.key === "translate")
                 else if (it.key === "translation") {
                     translationMenuNow().message = m
-                    translationMenuNow().items = [m.translated
-                        ? { key: "original", label: m.translated_from ? qsTr("See original message (%1)").arg(m.translated_from) : qsTr("See original message"), icon: "translate-20" }
-                        : { key: "translate", label: qsTr("Translate"), icon: "translate-20" }]
+                    translationMenuNow().items = root.translationItems(m)
                     translationMenuNow().parent = messageMenu.parent; translationMenuNow().x = messageMenu.x + messageMenu.width; translationMenuNow().y = messageMenu.y; translationMenuNow().open()
                 }
                 else if (it.key === "share-outlook") shareToOutlookNow().start(m)
@@ -595,14 +593,45 @@ Item {
     Component { id: shareToOutlookC; ShareToOutlookDialog { id: shareToOutlook; threadId: root.chatId; bodyType: root.stoBodyType } }
     property var shareToOutlookObj: null
     function shareToOutlookNow() { if (!shareToOutlookObj) shareToOutlookObj = shareToOutlookC.createObject(root); return shareToOutlookObj }
-    // Translation ▸: Translate, or See original message.
+    // Translation ▸ (Teams 827430 `L`, chats): Translate or See original
+    // message; Turn on auto-translation (your mode isn't Auto-translate and
+    // the message isn't in a language you read); a divider; Never translate
+    // {language} (likewise); Settings (General ▸ Translation). TASK-0645.
+    function translationItems(m) {
+        const s = JSON.parse(settingsBackend.translationSettingsJson())
+        const foreign = !!m.foreign_language && !root.isChannel
+        return [m.translated
+                ? { key: "original", label: m.translated_from ? qsTr("See original message (%1)").arg(m.translated_from) : qsTr("See original message"), icon: "translate-20" }
+                : { key: "translate", label: qsTr("Translate"), icon: "translate-20" },
+            foreign && s.mode !== "ALWAYS_TRANSLATE" ? { key: "auto-on", label: qsTr("Turn on auto-translation", "messaging:k3tildpqw"), icon: "translate-auto-20" } : null,
+            { separator: true },
+            foreign && m.foreign_language_name ? { key: "never", label: qsTr("Never translate %1").arg(m.foreign_language_name), icon: "local-language-20" } : null,
+            { key: "settings", label: qsTr("Settings", "messaging:k4rtx1wzg"), icon: "settings-20" }
+        ].filter(i => i !== null)
+    }
+    function translationPicked(m, key) {
+        if (key === "translate" || key === "original") chatBackend.translateMessage(m.id, key === "translate")
+        else if (key === "auto-on") {
+            // Auto-translate all messages, this one too (Teams' enable
+            // automatic translation).
+            settingsBackend.setSetting("translationMode", "ALWAYS_TRANSLATE")
+            if (!m.translated) chatBackend.translateMessage(m.id, true)
+        } else if (key === "never") {
+            // Back to the original if it was translated, and the language
+            // joins "Never translate messages in these languages".
+            if (m.translated) chatBackend.translateMessage(m.id, false)
+            const s = JSON.parse(settingsBackend.translationSettingsJson())
+            if (s.known.indexOf(m.foreign_language) < 0) settingsBackend.setSetting("translationKnown", JSON.stringify(s.known.concat([m.foreign_language])))
+        } else if (key === "settings")
+            window.launchSettings("general", { settingCategory: "general", settingSectionId: "translation-settings", settingId: "translation-settings" })
+    }
     Component {
         id: translationMenuC
         MenuPopup {
             id: translationMenu
             property var message: null
             margins: 8
-            onPicked: i => chatBackend.translateMessage(message.id, items[i].key === "translate")
+            onPicked: i => root.translationPicked(message, items[i].key)
         }
     }
     property var translationMenuObj: null

@@ -229,6 +229,15 @@ pub fn auto_translate(settings: &Settings, source: Option<&Source>) -> bool {
     settings.mode == Mode::Always && source.is_some_and(|s| s.high && !is_known(settings, &s.code))
 }
 
+/// The message's language when it isn't one you read (Teams'
+/// `!isWrittenInPreferredLanguage`: a trusted detection that is neither
+/// your translation language nor one you never translate).
+pub fn foreign_language(settings: &Settings, source: Option<&Source>) -> Option<String> {
+    source
+        .filter(|s| s.high && !is_known(settings, &s.code))
+        .map(|s| s.code.clone())
+}
+
 fn is_known(settings: &Settings, code: &str) -> bool {
     code == settings.target || settings.known.iter().any(|k| k == code)
 }
@@ -314,6 +323,24 @@ mod tests {
                 .unwrap()
                 .high
         );
+    }
+
+    #[test]
+    fn a_foreign_language_is_a_trusted_one_you_dont_read() {
+        let de = Source {
+            code: "de".into(),
+            high: true,
+        };
+        let mut s = default_settings("en-US");
+        assert_eq!(foreign_language(&s, Some(&de)), Some("de".to_string()));
+        let low = Source {
+            code: "de".into(),
+            high: false,
+        };
+        assert_eq!(foreign_language(&s, Some(&low)), None);
+        s.known.push("de".into());
+        assert_eq!(foreign_language(&s, Some(&de)), None);
+        assert_eq!(foreign_language(&s, None), None);
     }
 
     #[test]
