@@ -4,10 +4,11 @@ title: >-
   Message action details as Teams: read/unread announcements, hover bar rules,
   edit exclusions, Forward image limit, Copy message link title, no reactions in
   archived teams
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-09T02:54:00Z'
-updated_date: '2026-12-09T05:06:00Z'
+updated_date: '2026-12-09T11:56:00Z'
 labels:
   - parity
   - desktop
