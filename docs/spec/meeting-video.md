@@ -215,4 +215,4 @@ Code: `src/calling/datachannel.rs` (SCTP and DCEP), `src/calling/mcp.rs` (framin
 
 - Whether the media processor takes a client offer (as OST sends for audio) with video receive slots, or needs Teams' server-offer flow.
 - The active speaker: Teams reads `dominantSpeakerInfo` from conversation updates. Its event shape hasn't been captured yet.
-- How many slots Teams desktop asks for. Teams web was offered 9; the gallery shows up to 49 with pagination.
+- How Teams desktop shows more than 9 videos at once. The media processor takes at most **nine receive slots** from a client offer in OST's form: offered 49 (`main-video` recvonly, mids 2–10 and 13–52), it answered the first nine with their stream ids and turned the other 40 down (port 0), checked live 2026-12-09 (TASK-0601). Teams web gets nine too and its gallery shows 9 per page. Teams desktop's native media stack shows 16 by default (its decode limits allow 49), by a route OST hasn't found. OST therefore keeps 9 slots, recommends gallery size 9, and shows Teams' "You might not see everyone's video" alert for a larger choice.
