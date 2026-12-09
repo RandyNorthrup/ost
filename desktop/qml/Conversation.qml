@@ -2681,7 +2681,7 @@ Rectangle {
         root.nav = Object.assign({}, root.nav, { lastReadShown: false, lastReadDone: true })
         const i = root.listRows.findIndex(m => m.lastRead === true)
         if (i < 0) return
-        const read = root.listRows[i + 1]
+        const read = root.listRows.slice(i + 1).find(m => m.kind === "message")
         if (read) showMessage(read.id)
         else root.centerRow(i, "lastRead")
     }
