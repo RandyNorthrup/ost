@@ -199,11 +199,11 @@ Griffel CSS (Teams sets `1rem = 10px`), not from measuring the live window.
 ## 6. Message states
 | state | en-us text | condition / module |
 |---|---|---|
-| edited | **Edited** in the details slot; tooltip "Edited {{editTime}}" (e.g. "Today at 3:04 PM") | `editTime` set (436560) |
+| edited | **Edited** in the details slot; tooltip "Edited {{editTime}}", the time as the message time's aria form ("Edited Today at 3:04 PM", "Edited Friday, December 4, 2026 11:25 PM"; 763654 `V`: `Cg` with isAriaLabel and isTodayVisible) | `editTime` set (436560) |
 | bot/card updated | Updated / "Updated {{updateTime}}" | 436560 |
 | deleted | **This message has been deleted.** (`data-tid="message-tombstone"`, muted, margin 1.2rem) | 318259 `_renderTombstone` |
 | undo delete | **Undo** (transparent button `message-undo-delete-btn`) | only if `deletionInfo.canBeUndeleted` and the message is not scheduled, not targeted, and not Urgent (4584) |
-| delete failed | Delete failed | 436560 |
+| delete failed | Delete failed: small (12 px) text in PaletteRedForeground1 after an ErrorCircle icon, its tooltip "Delete failed" (`message-delete-failed-title`) | 436560 `Q` |
 | sending | Sending... / Retrying... (`message-sending-title`) | status Sending/Retrying and auto-send off (318259 `Rd`) |
 | failed | "Failed to send." / "Failed to edit." / "Failed to send. Message too large." / "Message didn't send. Check your connection or try again later." | status Error/Undeliverable. Bubble `--colorPaletteRedBackground1`, border `--colorPaletteRedBorder1`, red icon (533020, 213860) |
 | failed actions | Retry and Delete (`message-failed-retry`, `message-failed-delete`). Edit (`edit-restricted-message-button`) appears only for a pasted image blocked by policy. See docs/spec/send-pipeline.md §5 | 317519 |
@@ -228,7 +228,7 @@ Griffel CSS (Teams sets `1rem = 10px`), not from measuring the live window.
 | scheduled | Scheduled | Clock |
 
 - Icon box: 12×12 (16×16 at ≥480), margin 2px (4px at ≥720), `align-self:flex-end`,
-  tooltip below.
+  tooltip below. Measured on the web 2026-12-09 (TASK-0616): 16 wide with a 4 px margin-left at panes 840–1160, 16 with 2 at 680, 12 with 2 at 440; the glyphs are Fluent's 16 px drawings (CheckmarkCircle16Regular, EyeFilled16, Circle16, Clock16, WarningFilled16), not the 12 px ones scaled.
 - **Enabled when** (worker inner_d `je`):
   - `enableReadReceipts` (live true);
   - `receiptsEnabledType ≠ "None"`;
@@ -264,6 +264,7 @@ Griffel CSS (Teams sets `1rem = 10px`), not from measuring the live window.
   with `{content:"", contenttype:"Application/Message", messagetype:"Control/Typing"}`.
   - Throttled per conversation, leading edge only, once per `typingIndicator.notificationFrequency` (live **20000 ms**; default 6000).
   - Not sent while editing, in reply chains, or when members are ≤1 or >20.
+  - The body has no `imdisplayname` (OST matches it exactly since TASK-0616).
 
 ## 9. System / control messages (75579)
 `<0>` is the actor (rendered as a bold, clickable persona); `<1>`/`<2>` are
