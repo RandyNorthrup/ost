@@ -24,6 +24,73 @@ function workWeekStart(d, weekStart, workDays) {
     return s;
 }
 
+/// Midnight of the first day of the week holding `d`, weeks starting on
+/// `weekStart` (Outlook's "Show the first day of the week as": 0 Sunday …
+/// 6 Saturday).
+function weekStartOf(d, weekStart) {
+    var ws = weekStart === undefined ? 0 : weekStart;
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate() - (d.getDay() - ws + 7) % 7);
+}
+
+/// The days Work week shows for `d`: the work days of the week holding it,
+/// in the week's order (Outlook's WorkWeek range: work days Sunday, Monday,
+/// Wednesday and Friday with weeks from Monday show Mon, Wed, Fri, Sun;
+/// Teams on the web, 2026-12-09). No work days: Monday to Friday.
+function workWeekDays(d, weekStart, workDays) {
+    var wd = workDays && workDays.length ? workDays : [1, 2, 3, 4, 5];
+    var s = weekStartOf(d, weekStart), out = [];
+    for (var i = 0; i < 7; i++) {
+        var c = new Date(s.getFullYear(), s.getMonth(), s.getDate() + i);
+        if (wd.indexOf(c.getDay()) >= 0) out.push(c);
+    }
+    return out;
+}
+
+/// The week number Outlook shows beside the mini month and after the range
+/// ("(Week 50)") for the week holding `d`. `rule` is Outlook's
+/// FirstWeekOfYear: 2 the first week with four days of the new year, 3 the
+/// first full week, anything else (0 not set, 1) the week holding January 1,
+/// so December's last days are already week 1 (Teams, 2026-12-09: Dec 28,
+/// 2026 – Jan 3, 2027 is week 1 with weeks from Monday).
+function weekNumber(d, weekStart, rule) {
+    var wk = weekStartOf(d, weekStart);
+    function first(y) {
+        var j = new Date(y, 0, 1), s = weekStartOf(j, weekStart);
+        var inYear = 7 - Math.round((j - s) / 86400000);
+        if (rule === 2) return inYear >= 4 ? s : new Date(s.getFullYear(), s.getMonth(), s.getDate() + 7);
+        if (rule === 3) return inYear === 7 ? s : new Date(s.getFullYear(), s.getMonth(), s.getDate() + 7);
+        return s;
+    }
+    for (var y = wk.getFullYear() + 1; y >= wk.getFullYear() - 1; y--) {
+        var f = first(y);
+        if (wk >= f) return Math.round((Date.UTC(wk.getFullYear(), wk.getMonth(), wk.getDate()) - Date.UTC(f.getFullYear(), f.getMonth(), f.getDate())) / 604800000) + 1;
+    }
+    return 1;
+}
+
+/// Outlook's category colours by preset ("preset0" … "preset24"): the
+/// colour a categorized event's tile is drawn in, as the calendar's own
+/// colour is (its shades by the same generator), read from Teams' hosted
+/// calendar bundle 2026-12-09 (the category colour enum Cranberry 0,
+/// Bronze 1, Peach 2, Marigold 3, LightGreen 4, LightTeal 5, Lime 6,
+/// SkyBlue 7, Lavender 8, Pink 9, Silver 10, Steel 11, Beige 12, Mink 13,
+/// Charcoal 14, DarkRed 15, DarkOrange 16, DarkBrown 17, Gold 18,
+/// DarkGreen 19, DarkTeal 20, Forest 21, DarkBlue 22, DarkPurple 23,
+/// Plum 24, and each one's calendarColor). Checked on tiles: Red category
+/// (preset0) busy #EEACB2 with a #C50F1F bar, Yellow (preset3) tentative
+/// #FCEFD3, Blue (preset7) free #D4F4FD.
+var CATEGORY_COLORS = ["#C50F1F", "#A74109", "#FF8C00", "#EAA300", "#13A10E", "#00B7C3", "#73AA24", "#00BCF2",
+                       "#7160E8", "#E43BA6", "#859599", "#005B70", "#7A7574", "#5D5A58", "#393939", "#750B1C",
+                       "#DA3B01", "#4D291C", "#C19C00", "#0B6A0B", "#006666", "#498205", "#003966", "#401B6C",
+                       "#77004D"];
+
+/// A category's colour from its master-list colour ("presetN"); "" for
+/// none (Outlook's None, -1).
+function categoryColor(preset) {
+    var m = /^preset(\d+)$/i.exec(preset || "");
+    return m && +m[1] < CATEGORY_COLORS.length ? CATEGORY_COLORS[+m[1]] : "";
+}
+
 /// Pixels of text to lines (Outlook: under one line is none).
 function linesOf(px) { return px < LINE ? 0 : Math.ceil(px / LINE); }
 

@@ -10,7 +10,7 @@ import vm from "node:vm";
 const SOURCE = readFileSync(new URL("../qml/calendar_layout.js", import.meta.url), "utf8")
     .replace(/^\.pragma library\s*$/m, "");
 const lib = {};
-vm.runInNewContext(SOURCE + "\nObject.assign(out, { workWeekStart, linesOf, shareLines, tileLines, tileFields, overflowKeys, toolbarLabels, paneOverlay, OVERFLOW_PADDING });", { out: lib, Date });
+vm.runInNewContext(SOURCE + "\nObject.assign(out, { workWeekStart, weekStartOf, workWeekDays, weekNumber, categoryColor, linesOf, shareLines, tileLines, tileFields, overflowKeys, toolbarLabels, paneOverlay, OVERFLOW_PADDING });", { out: lib, Date });
 // Arrays and objects from the script's own realm, as plain ones here.
 const plain = v => v instanceof Date || typeof v !== "object" ? v : JSON.parse(JSON.stringify(v));
 const L = Object.fromEntries(Object.entries(lib).map(([k, f]) => [k, typeof f === "function" ? (...a) => plain(f(...a)) : f]));
@@ -42,6 +42,54 @@ test("Work week follows the week's first day and the work days", () => {
     assert.equal(day(L.workWeekStart(new Date(2026, 10, 29), 1)), "2026-11-23");
     // Tuesday to Saturday work days.
     assert.equal(day(L.workWeekStart(new Date(2026, 10, 29), 0, [2, 3, 4, 5, 6])), "2026-12-1");
+});
+
+test("Week starts on the first day of the week from your settings", () => {
+    // Monday first: a Sunday is the end of its week.
+    assert.equal(day(L.weekStartOf(new Date(2026, 11, 13, 15), 1)), "2026-12-7");
+    assert.equal(day(L.weekStartOf(new Date(2026, 11, 7), 1)), "2026-12-7");
+    // Sunday first (Outlook's default), and Saturday first.
+    assert.equal(day(L.weekStartOf(new Date(2026, 11, 9))), "2026-12-6");
+    assert.equal(day(L.weekStartOf(new Date(2026, 11, 9), 6)), "2026-12-5");
+});
+
+test("Work week shows only the work days, in the week's order", () => {
+    // OST Test 2 in Teams on 2026-12-09: Monday first, work days Sunday,
+    // Monday, Wednesday and Friday → "December 7–13", Mon 7, Wed 9, Fri 11, Sun 13.
+    const days = Array.from(lib.workWeekDays(new Date(2026, 11, 8), 1, [0, 1, 3, 5]), day);
+    assert.deepEqual(days, ["2026-12-7", "2026-12-9", "2026-12-11", "2026-12-13"]);
+    // Tuesday to Saturday with weeks from Monday: December 8–12.
+    assert.deepEqual(Array.from(lib.workWeekDays(new Date(2026, 11, 13), 1, [2, 3, 4, 5, 6]), day),
+        ["2026-12-8", "2026-12-9", "2026-12-10", "2026-12-11", "2026-12-12"]);
+    // The default week.
+    assert.equal(lib.workWeekDays(new Date(2026, 11, 8)).length, 5);
+    assert.equal(day(lib.workWeekDays(new Date(2026, 11, 8), 0, [])[0]), "2026-12-7");
+});
+
+test("Week numbers as Outlook counts them", () => {
+    // Teams with weeks from Monday (FirstWeekOfYear 0): Nov 30 is week 49,
+    // Dec 7–13 week 50, Dec 28 – Jan 3 already week 1.
+    assert.equal(L.weekNumber(new Date(2026, 10, 30), 1, 0), 49);
+    assert.equal(L.weekNumber(new Date(2026, 11, 9), 1, 0), 50);
+    assert.equal(L.weekNumber(new Date(2026, 11, 28), 1, 0), 1);
+    assert.equal(L.weekNumber(new Date(2027, 0, 3), 1, 0), 1);
+    assert.equal(L.weekNumber(new Date(2027, 0, 4), 1, 0), 2);
+    // First four-day week (ISO with Monday): Jan 1, 2027 is a Friday, so
+    // Dec 28 – Jan 3 is still 2026's week 53.
+    assert.equal(L.weekNumber(new Date(2027, 0, 1), 1, 2), 53);
+    assert.equal(L.weekNumber(new Date(2027, 0, 4), 1, 2), 1);
+    // First full week, from Sunday: 2027's starts on Sunday Jan 3.
+    assert.equal(L.weekNumber(new Date(2027, 0, 2), 0, 3), 52);
+    assert.equal(L.weekNumber(new Date(2027, 0, 3), 0, 3), 1);
+});
+
+test("Category colours by preset", () => {
+    assert.equal(L.categoryColor("preset0"), "#C50F1F");
+    assert.equal(L.categoryColor("preset3"), "#EAA300");
+    assert.equal(L.categoryColor("preset7"), "#00BCF2");
+    assert.equal(L.categoryColor("Preset24"), "#77004D");
+    assert.equal(L.categoryColor("none"), "");
+    assert.equal(L.categoryColor("preset25"), "");
 });
 
 test("lines: under one line is none, part of a line is a line", () => {

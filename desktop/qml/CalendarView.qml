@@ -30,7 +30,8 @@ Item {
     property var events: []
     /// The first day shown (local midnight).
     property date start: CalLayout.workWeekStart(new Date(), 0)
-    /// "workweek" (Mon-Fri), "week" (Sun-Sat), "day" or "month".
+    /// "workweek" (your work days), "week" (from your first day of the
+    /// week), "day" or "month".
     property string view: "workweek"
     property bool paneShown: true
     property bool showCalendar: true
@@ -56,6 +57,37 @@ Item {
     property var categories: []
     property string calendarId: ""
     property bool prefsLoaded: false
+    // ── Your week, as Outlook keeps it (calendar settings' "Show the
+    // first day of the week as", Work hours and "Show week numbers";
+    // calendar_prefs "week"), kept on the device so the calendar opens on
+    // it before the settings are read again ─────────────────────────────
+    /// The first day of the week, 0 Sunday … 6 Saturday.
+    property int weekStart: 0
+    /// Your work days (0 Sunday … 6 Saturday): Work week shows them.
+    property var workDays: [1, 2, 3, 4, 5]
+    /// Your working hours, minutes from midnight (outside them the grid is
+    /// shaded).
+    property int workStartMin: 480
+    property int workEndMin: 1020
+    /// Week numbers in the mini month and after the range ("(Week 50)").
+    property bool weekNumbers: false
+    property int firstWeekOfYear: 0
+    function isWorkDay(d) { return workDays.indexOf(d.getDay()) >= 0 }
+    /// Take the week from the settings (or the device's copy of them),
+    /// keeping the day shown.
+    function applyWeek(w) {
+        if (!w || w.weekStart === undefined) return
+        const days = (w.workDays || []).filter(d => d >= 0 && d < 7)
+        const same = weekStart === w.weekStart && JSON.stringify(workDays) === JSON.stringify(days.length ? days : [1, 2, 3, 4, 5])
+        weekStart = w.weekStart
+        workDays = days.length ? days : [1, 2, 3, 4, 5]
+        workStartMin = w.workStart >= 0 ? w.workStart : 480
+        workEndMin = w.workEnd > workStartMin ? w.workEnd : 1440
+        weekNumbers = !!w.weekNumbers
+        firstWeekOfYear = w.firstWeekOfYear || 0
+        calendarLocal.weekPrefs = JSON.stringify(w)
+        if (!same) start = startFor(view === "day" ? start : todayIndex >= 0 ? now : start)
+    }
     property bool splitView: false
     /// Split view needs two calendars shown, and Month has none (Teams:
     /// disabled with fewer than two selected).
@@ -89,10 +121,11 @@ Item {
     // Teams' device-local marker (localStorage UnselectedReservationFilter):
     // the first time a device opens the calendar, Reservations ▸ Desk is
     // unchecked and saved.
-    Settings { id: calendarLocal; location: StandardPaths.writableLocation(StandardPaths.AppConfigLocation) + "/calendar.ini"; category: "calendar"; property string unselectedReservationFilter: ""; property string selectedCalendars: "[]" }
+    Settings { id: calendarLocal; location: StandardPaths.writableLocation(StandardPaths.AppConfigLocation) + "/calendar.ini"; category: "calendar"; property string unselectedReservationFilter: ""; property string selectedCalendars: "[]"; property string weekPrefs: "" }
     function applyPrefs(r) {
         // (new working hours move the grid, as Outlook's hook follows them)
         if (JSON.stringify(r.workingHours || {}) !== JSON.stringify(workingHours)) { workingHours = r.workingHours || {}; Qt.callLater(scrollToWorkingHours) }
+        if (r.week) applyWeek(r.week)
         miniMonths = r.miniMonths === 2 ? 2 : 1
         timeScale = [60, 30, 15, 10, 6, 5].indexOf(r.timeScale) >= 0 ? r.timeScale : 30
         numDays = Math.max(1, Math.min(7, r.numDays || 1))
@@ -226,7 +259,7 @@ Item {
     /// availability items are titled).
     function evTitle(e) {
         if (e && e.free_busy && !e.subject)
-            return ({ free: qsTr("Free"), tentative: qsTr("Tentative"), oof: qsTr("Away"), workingElsewhere: qsTr("Working elsewhere") })[e.show_as] || qsTr("Busy")
+            return ({ free: qsTr("Free"), tentative: qsTr("Tentative"), oof: qsTr("Out of office"), workingElsewhere: qsTr("Working elsewhere") })[e.show_as] || qsTr("Busy")
         return (e && e.subject) || qsTr("(No title)")
     }
     function cbIcon(st) { return st === 2 ? "checkbox-checked-20-filled" : st === 1 ? "checkbox-indeterminate-20" : "checkbox-unchecked-20" }
@@ -390,7 +423,7 @@ Item {
         const t = midnight(now)
         const a = monthView ? new Date(focusMonth.getFullYear(), focusMonth.getMonth(), 1) : start
         const b = monthView ? new Date(focusMonth.getFullYear(), focusMonth.getMonth() + 1, 1) : dayAt(days)
-        const workDay = view !== "workweek" || [1, 2, 3, 4, 5].indexOf(t.getDay()) >= 0
+        const workDay = view !== "workweek" || isWorkDay(t)
         if (monthView) return t < a ? "arrow-up-20" : t >= b ? "arrow-down-20" : "calendar-today-20"
         if (!workDay) return "calendar-today-20"
         return t < a ? "arrow-left-20" : t >= b ? "arrow-right-20" : "calendar-today-20"
@@ -406,6 +439,9 @@ Item {
     signal startMeetNow(string joinUrl, string subject)
     signal createEvent(string subject, string startUtc, string endUtc, string attendees, bool teamsMeeting)
     signal openMeetingChat(string joinUrl, string subject)
+    /// The card's Recap (an ended Teams meeting): the meeting chat on its
+    /// Recap tab.
+    signal openMeetingRecap(string joinUrl, string subject)
     signal deleteEvent(string id)
     signal updateEvent(string id, string subject, string startUtc, string endUtc)
     /// calendarBackend.calendarAction(op, argsJson).
@@ -428,14 +464,14 @@ Item {
     readonly property real hourHeight: ({ 60: 40, 30: 80, 15: 120, 10: 180, 6: 300, 5: 360 })[timeScale] || 80
     readonly property real slotHeight: hourHeight * timeScale / 60
     readonly property int gutter: 48
-    readonly property int days: view === "day" ? numDays : view === "week" ? 7 : view === "month" ? 7 * monthWeeks : 5
+    /// The days shown, in order (local midnights): Day's N days, Week's
+    /// seven from your first day of the week, Work week's work days of that
+    /// week (not always in a row: Mon, Wed, Fri, Sun), Month's weeks.
+    readonly property var dayList: daysFor(view, start)
+    readonly property int days: dayList.length
     readonly property bool monthView: view === "month"
-    /// Month view: the weeks shown (the month's, Sunday first).
-    readonly property int monthWeeks: {
-        const f = new Date(focusMonth.getFullYear(), focusMonth.getMonth(), 1)
-        const last = new Date(f.getFullYear(), f.getMonth() + 1, 0)
-        return Math.ceil((f.getDay() + last.getDate()) / 7)
-    }
+    /// Month view: the weeks shown (the month's, from your first day).
+    readonly property int monthWeeks: LocalDate.monthWeeks(focusMonth, weekStart)
     property date focusMonth: new Date()
     property date now: new Date()
     Timer { interval: 30000; running: true; repeat: true; onTriggered: root.now = new Date() }
@@ -512,7 +548,7 @@ Item {
         return JSON.stringify({ width: width, frameWidth: frameWidth, labels: toolbarLabels, paneOverlay: paneOverlay, paneInline: paneInline, overlayOpen: paneOverlayOpen,
             hidden: toolbarHidden, today: r(todayBtn), range: range, view: viewB, overlap: !!(range && viewB && range[0] + range[1] > viewB[0]),
             rows: [Math.round(leftRow.mapToItem(root, 0, 0).x + leftRow.width), Math.round(rightRow.mapToItem(root, 0, 0).x)],
-            start: theme.fmtDate(start, "yyyy-MM-dd ddd"), weekRow: theme.fmtDate(sundayOf(start), "yyyy-MM-dd"), rangeLabel: rangeLabel,
+            start: theme.fmtDate(start, "yyyy-MM-dd ddd"), weekRow: theme.fmtDate(weekOf(start), "yyyy-MM-dd"), rangeLabel: rangeLabel,
             more: moreMenuItems.filter(x => !x.separator).map(x => x.label + (x.icon ? " [" + x.icon + "]" : "")), todayIcon: todayIcon, tiles: tiles, bars: bars })
     }
     function filterStateForTest() { return JSON.stringify({ inline: filterInline, applied: filterApplied, map: filterMap, shown: shown.length, events: events.length, timeScale: timeScale, hourHeight: hourHeight, numDays: numDays, days: days, views: savedViews.map(v => v.viewName + ":" + v.id), current: currentViewId, categories: categories.length, bar: bar.width }) }
@@ -677,23 +713,47 @@ Item {
     }
 
     // ── dates ───────────────────────────────────────────────────────────
-    function sundayOf(d) {
-        const m = new Date(d.getFullYear(), d.getMonth(), d.getDate())
-        m.setDate(m.getDate() - m.getDay())
-        return m
-    }
+    /// The first day of the week holding `d` (your first day of the week).
+    function weekOf(d) { return CalLayout.weekStartOf(d, weekStart) }
     function startFor(d) {
         const day = new Date(d.getFullYear(), d.getMonth(), d.getDate())
-        if (view === "month") { focusMonth = new Date(day.getFullYear(), day.getMonth(), 1); return sundayOf(focusMonth) }
-        // Work week: the work days of the Sunday-first week holding the
-        // day, so a Sunday opens on the coming week (Outlook's WorkWeek
-        // range; Teams, 2026-11-29).
-        return view === "day" ? day : view === "week" ? sundayOf(day) : CalLayout.workWeekStart(day, 0)
+        if (view === "month") { focusMonth = new Date(day.getFullYear(), day.getMonth(), 1); return weekOf(focusMonth) }
+        // Work week: the work days of the week holding the day, so with
+        // weeks from Sunday a Sunday opens on the coming week (Outlook's
+        // WorkWeek range; Teams, 2026-11-29).
+        return view === "day" ? day : view === "week" ? weekOf(day) : CalLayout.workWeekStart(day, weekStart, workDays)
     }
-    function dayAt(i) { const d = new Date(start); d.setDate(d.getDate() + i); return d }
+    /// The days a view shows from `from` (dayList; from the view itself, as
+    /// a handler can run before the bindings catch up with a change).
+    function daysFor(v, from) {
+        const s = new Date(from.getFullYear(), from.getMonth(), from.getDate())
+        if (v === "workweek") return CalLayout.workWeekDays(s, weekStart, workDays)
+        const n = v === "day" ? numDays : v === "week" ? 7 : 7 * LocalDate.monthWeeks(focusMonth, weekStart)
+        const out = []
+        for (let i = 0; i < n; i++) out.push(new Date(s.getFullYear(), s.getMonth(), s.getDate() + i))
+        return out
+    }
+    /// The i-th day shown; past the last, the calendar days after it.
+    function dayAt(i) {
+        const l = dayList
+        if (i < l.length) return new Date(l[i])
+        const last = l[l.length - 1] || start
+        return new Date(last.getFullYear(), last.getMonth(), last.getDate() + i - l.length + 1)
+    }
+    /// The midnight ending the i-th day shown.
+    function dayEnd(i) { const d = dayAt(i); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1) }
+    /// The column of the first day shown on or after `d` (`after`), or of
+    /// the last on or before it; -1 when none.
+    function colOfDay(d, after) {
+        const m = midnight(d), l = dayList
+        if (after) { for (let i = 0; i < l.length; i++) if (l[i] >= m) return i; return -1 }
+        for (let i = l.length - 1; i >= 0; i--) if (l[i] <= m) return i
+        return -1
+    }
     function shift(n) {
         if (view === "month") { const m = new Date(focusMonth.getFullYear(), focusMonth.getMonth() + n, 1); start = startFor(m); return }
-        const d = new Date(start); d.setDate(d.getDate() + n * (view === "day" ? numDays : 7)); start = d
+        const d = new Date(start); d.setDate(d.getDate() + n * (view === "day" ? numDays : 7))
+        start = view === "workweek" ? startFor(d) : d
     }
     function sameDay(a, b) { return a.toDateString() === b.toDateString() }
     function midnight(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()) }
@@ -710,16 +770,11 @@ Item {
     // The range shown, from the view itself: a handler can run before the
     // `days` binding catches up with a view change (Month asked for one
     // day after Day). Coalesced, so a view and date change ask once.
-    function spanDays() {
-        if (view === "day") return numDays
-        if (view === "week") return 7
-        if (view !== "month") return 5
-        const f = new Date(focusMonth.getFullYear(), focusMonth.getMonth(), 1)
-        return 7 * Math.ceil((f.getDay() + new Date(f.getFullYear(), f.getMonth() + 1, 0).getDate()) / 7)
-    }
+    function spanDays() { return daysFor(view, start).length }
     function emitRange() { Qt.callLater(emitRangeNow) }
     function emitRangeNow() {
-        const end = new Date(start); end.setDate(end.getDate() + spanDays())
+        const l = daysFor(view, start), last = l[l.length - 1] || start
+        const end = new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1)
         rangeStartIso = iso(start); rangeEndIso = iso(end)
         rangeChanged(iso(start), iso(end))
         loadExtraEvents()
@@ -734,13 +789,15 @@ Item {
     /// else the start of the first shown day's working hours, else 9 AM
     /// (Outlook's default).
     function scrollMinutes() {
-        const n = new Date()
-        for (let i = 0; i < spanDays(); i++) if (sameDay(dayAt(i), n)) return n.getHours() * 60 + n.getMinutes()
+        const n = new Date(), l = daysFor(view, start)
+        for (const d of l) if (sameDay(d, n)) return n.getHours() * 60 + n.getMinutes()
+        // (Outlook's working hours; 9 AM when none were read.)
+        if (prefsLoaded || calendarLocal.weekPrefs) for (const d of l) if (isWorkDay(d)) return workStartMin
         const names = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
         const wh = workingHours || {}
         const at = (wh.start || "").split(":").map(Number)
         if ((wh.days || []).length && at.length >= 2 && !isNaN(at[0]))
-            for (let i = 0; i < spanDays(); i++) if (wh.days.indexOf(names[dayAt(i).getDay()]) >= 0) return at[0] * 60 + at[1]
+            for (const d of l) if (wh.days.indexOf(names[d.getDay()]) >= 0) return at[0] * 60 + at[1]
         return 540
     }
     /// Teams scrolls the grid there, 10 minutes up (scrollTopAdjustment),
@@ -769,7 +826,11 @@ Item {
         Qt.callLater(scrollToWorkingHours)
     }
     onNumDaysChanged: Qt.callLater(scrollToWorkingHours)
-    Component.onCompleted: { emitRange(); loadPrefs() }
+    Component.onCompleted: {
+        // The device's copy of your week first, so the first range is right.
+        try { applyWeek(JSON.parse(calendarLocal.weekPrefs || "{}")) } catch (e) {}
+        emitRange(); loadPrefs()
+    }
     function loadPrefs() {
         calendarAction("prefs", "{}"); calendarAction("calendars", "{}")
         try { otherSelected = JSON.parse(calendarLocal.selectedCalendars || "[]") } catch (e) { otherSelected = [] }
@@ -782,6 +843,9 @@ Item {
         if (a.getFullYear() === b.getFullYear()) return theme.fmtDate(a, "MMMM d") + " – " + theme.fmtDate(b, "MMMM d, yyyy")
         return theme.fmtDate(a, "MMMM d, yyyy") + " – " + theme.fmtDate(b, "MMMM d, yyyy")
     }
+    /// With week numbers on: " (Week 50)" after the range (14/400 after the
+    /// range's 14/600; the first day's week).
+    readonly property string rangeWeek: weekNumbers && !monthView ? qsTr(" (Week %1)").arg(CalLayout.weekNumber(start, weekStart, firstWeekOfYear)) : ""
 
     // ── events laid out ─────────────────────────────────────────────────
     // (An all-day event's dates are its own days, whatever offset they
@@ -831,7 +895,7 @@ Item {
         for (let k = 0; k < splitCalendars.length; k++) {
             const id = splitCalendars[k].id
             const mine = shown.filter(e => (e.calendar_id || "") === id)
-            for (let i = 0; i < days; i++) for (const p of layDay(mine, dayAt(i), dayAt(i + 1))) out.push(Object.assign({ col: k * days + i }, p))
+            for (let i = 0; i < days; i++) for (const p of layDay(mine, dayAt(i), dayEnd(i))) out.push(Object.assign({ col: k * days + i }, p))
         }
         return out
     }
@@ -839,7 +903,7 @@ Item {
     readonly property var dayPieces: {
         const out = []
         if (monthView) return out
-        for (let i = 0; i < days; i++) out.push(layDay(shown, dayAt(i), dayAt(i + 1)))
+        for (let i = 0; i < days; i++) out.push(layDay(shown, dayAt(i), dayEnd(i)))
         return out
     }
     /// The all-day strip's bars: [{ev, c0, c1, row}].
@@ -852,9 +916,10 @@ Item {
             const s = evStart(e), en = evEnd(e)
             // (Calendar days, not 24-hour ones: a DST week has a 23- or
             // 25-hour day.)
-            const c0 = Math.max(0, LocalDate.dayIndex(start, s))
-            const c1 = Math.min(days - 1, LocalDate.dayIndex(start, new Date(en - 1)))
-            if (c1 < 0 || c0 > days - 1) continue
+            // (Work week's days may skip some: the bar covers the shown
+            // days it runs over.)
+            const c0 = colOfDay(s, true), c1 = colOfDay(new Date(en - 1), false)
+            if (c0 < 0 || c1 < 0 || c0 > c1) continue
             let row = rows.findIndex(r => r < c0)
             if (row < 0) { row = rows.length; rows.push(c1) } else rows[row] = c1
             bars.push({ ev: e, c0: c0, c1: c1, row: row })
@@ -964,6 +1029,25 @@ Item {
         return Qt.hsva(h, Math.max(0, Math.min(1, sat)), Math.max(0, Math.min(1, v)), 1)
     }
     function shade(name) { return calShades[["lighterAlt", "lighter", "light", "tertiary", "secondary"].indexOf(name)] }
+    /// The colour an event is drawn in: its first category's (Outlook's
+    /// category colours: Red category's tile busy #EEACB2 with a #C50F1F
+    /// bar; Teams on the web, 2026-12-09), else the calendar's.
+    function baseOf(e) {
+        const name = e && e.categories && e.categories.length ? e.categories[0] : ""
+        if (!name) return calPrimary
+        const c = categories.find(x => x.name === name)
+        return (c && CalLayout.categoryColor(c.color)) || calPrimary
+    }
+    /// The extra categories' colours (the second on), for their marks.
+    function moreCategoryColors(e) {
+        return (e && e.categories ? e.categories.slice(1) : []).map(n => { const c = categories.find(x => x.name === n); return c ? CalLayout.categoryColor(c.color) : "" }).filter(c => !!c)
+    }
+    /// One of an event's shades (by name, as shade()).
+    function shadeFor(e, name) {
+        const b = baseOf(e)
+        if (Qt.colorEqual(b, calPrimary)) return shade(name)
+        return shadeOf(b, ["lighterAlt", "lighter", "light", "tertiary", "secondary"].indexOf(name) + 1, theme.dark)
+    }
     function alpha(c, a) { const q = Qt.color(c); return Qt.rgba(q.r, q.g, q.b, a) }
     /// `top` at 10 % opacity over the opaque `under`, as the hosted
     /// calendar's layer composites it (alpha 26/255, rounded).
@@ -1005,8 +1089,8 @@ Item {
         if (isCanceled(e)) return alpha(calDay, .75)
         const past = isPast(e), d = theme.dark
         const light = isTentative(e) || e.show_as === "free" || e.show_as === "tentative" || e.show_as === "workingElsewhere"
-        return alpha(light ? shade(d ? (past ? "lighter" : "light") : (past ? "lighterAlt" : "lighter"))
-                           : shade(d ? (past ? "light" : "tertiary") : (past ? "lighter" : "light")), .9)
+        return alpha(light ? shadeFor(e, d ? (past ? "lighter" : "light") : (past ? "lighterAlt" : "lighter"))
+                           : shadeFor(e, d ? (past ? "light" : "tertiary") : (past ? "lighter" : "light")), .9)
     }
     /// The tile text: grey with 8:1 contrast on the fill (11:1 in Month),
     /// 5.5:1 once past, 6:1 when canceled.
@@ -1019,7 +1103,7 @@ Item {
     function edgeOf(e) {
         if (!e) return "transparent"
         const d = theme.dark
-        return alpha(isPast(e) ? shade(d ? "tertiary" : "light") : shade(d ? "secondary" : "tertiary"), .9)
+        return alpha(isPast(e) ? shadeFor(e, d ? "tertiary" : "light") : shadeFor(e, d ? "secondary" : "tertiary"), .9)
     }
     /// The show-as bar: the calendar colour, dimmed once past; a free
     /// event's edge calLight once past, a canceled one's its tile edge.
@@ -1027,8 +1111,20 @@ Item {
         if (!e) return calPrimary
         if (isCanceled(e)) return edgeOf(e)
         if (e.show_as === "oof") { const a = awayColor; return alpha(isPast(e) ? shadeOf(a, theme.dark ? 4 : 3, theme.dark) : a, .9) }
-        if (e.show_as === "free") return alpha(isPast(e) ? shade("light") : calPrimary, .9)
-        return alpha(isPast(e) ? shade(theme.dark ? "tertiary" : "light") : calPrimary, .9)
+        if (e.show_as === "free") return alpha(isPast(e) ? shadeFor(e, "light") : baseOf(e), .9)
+        return alpha(isPast(e) ? shadeFor(e, theme.dark ? "tertiary" : "light") : baseOf(e), .9)
+    }
+    /// A tile's name as Outlook's surface item reads it: "OST cal cat D,
+    /// 2:00 PM to 3:00 PM, Thursday, December 10, 2026, Busy, Private,
+    /// Categorized as Red category" (Teams on the web, 2026-12-09).
+    function tileName(e) {
+        const shows = { free: qsTr("Free"), tentative: qsTr("Tentative"), busy: qsTr("Busy"), oof: qsTr("Out of office"), workingElsewhere: qsTr("Working elsewhere") }
+        const parts = [e.subject || qsTr("Event"), qsTr("%1 to %2").arg(theme.time(evStart(e))).arg(theme.time(evEnd(e))), theme.fmtDate(evStart(e), "dddd, MMMM d, yyyy")]
+        if (evIsMeeting(e) && e.organizer) parts.push(qsTr("By %1").arg(e.organizer))
+        if (shows[e.show_as]) parts.push(shows[e.show_as])
+        if (e.sensitivity === "private") parts.push(qsTr("Private"))
+        if ((e.categories || []).length) parts.push(qsTr("Categorized as %1").arg(e.categories.join(", ")))
+        return parts.join(", ")
     }
     function joinable(e) { return !!e.join_url && now >= new Date(evStart(e) - 5 * 60000) && now < evEnd(e) }
     /// Meetings whose call is going on (the join bar's list, and yours).
@@ -1320,18 +1416,42 @@ Item {
         property date monthStart: new Date()
         property bool leading: true
         property bool trailing: true
-        readonly property date first: { const d = new Date(monthStart); d.setDate(1 - d.getDay()); return d }
-        readonly property int weeks: LocalDate.monthWeeks(monthStart, 0)
+        readonly property date first: root.weekOf(new Date(monthStart.getFullYear(), monthStart.getMonth(), 1))
+        readonly property int weeks: LocalDate.monthWeeks(monthStart, root.weekStart)
+        // With week numbers, a 28 px column of them before the days
+        // (#F0F0F0, #707070), the grid centred (Teams, 2026-12-09).
+        readonly property real gx: root.weekNumbers ? 5 : 24
         width: 234; height: 20 + weeks * 28
-        Row {
-            x: 24
+        Column {
+            visible: root.weekNumbers
+            x: mg.gx; y: 20
             Repeater {
-                model: [0, 1, 2, 3, 4, 5, 6].map(i => Qt.locale().dayName(i, Locale.NarrowFormat))
+                model: root.weekNumbers ? mg.weeks : 0
+                Rectangle {
+                    required property int index
+                    readonly property date wk: { const d = new Date(mg.first); d.setDate(d.getDate() + 7 * index); return d }
+                    width: 28; height: 28
+                    color: theme.pick("#F0F0F0", "#141414", "#000000")
+                    Text {
+                        anchors.centerIn: parent
+                        textFormat: Text.PlainText
+                        text: CalLayout.weekNumber(parent.wk, root.weekStart, root.firstWeekOfYear)
+                        font.family: theme.font; font.pixelSize: theme.small; color: theme.pick("#707070", "#ADADAD", "#FFFFFF")
+                    }
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: qsTr("Week %1").arg(CalLayout.weekNumber(wk, root.weekStart, root.firstWeekOfYear))
+                }
+            }
+        }
+        Row {
+            x: mg.gx + (root.weekNumbers ? 28 : 0)
+            Repeater {
+                model: [0, 1, 2, 3, 4, 5, 6].map(i => Qt.locale().dayName((i + root.weekStart) % 7, Locale.NarrowFormat))
                 Text { required property string modelData; width: 28; height: 20; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: modelData; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
             }
         }
         Grid {
-            x: 24; y: 20
+            x: mg.gx + (root.weekNumbers ? 28 : 0); y: 20
             columns: 7
             Repeater {
                 model: mg.weeks * 7
@@ -1341,8 +1461,11 @@ Item {
                     readonly property bool other: day.getMonth() !== mg.monthStart.getMonth()
                     readonly property bool shown_: !other || (day < mg.monthStart ? mg.leading : mg.trailing)
                     readonly property bool today: root.sameDay(day, root.now)
-                    readonly property bool inRange: root.monthView ? false : root.view === "day" ? root.sameDay(day, root.start)
-                        : day >= root.sundayOf(root.start) && day < root.dayAt(root.days + (root.view === "workweek" ? 1 : 0))
+                    // Day: its days; Week and Work week: the whole week
+                    // row (Teams shades the week holding them).
+                    readonly property bool inRange: root.monthView ? false
+                        : root.view === "day" ? root.dayList.some(x => root.sameDay(x, day))
+                        : root.sameDay(root.weekOf(day), root.weekOf(root.start))
                     width: 28; height: 28
                     Rectangle { id: rFill; visible: parent.shown_ && parent.inRange; anchors.fill: parent; color: root.calRange }
                     Rectangle { id: tFill; visible: parent.shown_ && parent.today; anchors.centerIn: parent; width: 22; height: 22; radius: 11; color: theme.hc(theme.brandFill, "#4F52B2") }
@@ -1460,6 +1583,10 @@ Item {
         property string label
         property bool chevron: false
         property bool primary: false
+        /// The label in 600 (the range: "December 7–11, 2026").
+        property bool strong: false
+        /// After the label in 400 (the range's " (Week 50)").
+        property string suffix
         /// Teams' "Filter applied": a 0.67 #BDBDBD edge.
         property bool outlined: false
         signal clicked()
@@ -1473,22 +1600,27 @@ Item {
         /// while it is hidden too).
         readonly property real naturalWidth: {
             if (iconOnly) return 32
-            const parts = [icon ? 16 : 0, label ? bbMetrics.advanceWidth : 0, chevron ? 12 : 0].filter(x => x > 0)
+            const parts = [icon ? 16 : 0, label ? bbMetrics.advanceWidth + (suffix ? bbSuffix.advanceWidth : 0) : 0, chevron ? 12 : 0].filter(x => x > 0)
             return parts.reduce((a, b) => a + b, 0) + 6 * Math.max(0, parts.length - 1) + 20
         }
-        TextMetrics { id: bbMetrics; font.family: theme.font; font.pixelSize: theme.base; font.weight: bb.primary ? Font.DemiBold : Font.Normal; text: bb.label }
+        TextMetrics { id: bbMetrics; font.family: theme.font; font.pixelSize: theme.base; font.weight: bb.primary || bb.strong ? Font.DemiBold : Font.Normal; text: bb.label }
+        TextMetrics { id: bbSuffix; font.family: theme.font; font.pixelSize: theme.base; text: bb.suffix }
         color: primary ? (bbh.hovered ? theme.brandHover : theme.brandFill) : bbh.hovered ? theme.rowHover : "transparent"
         Row {
             id: bbRow
             anchors.centerIn: parent; spacing: 6
             FluentIcon { visible: !!bb.icon; anchors.verticalCenter: parent.verticalCenter; name: bb.icon; size: bb.iconOnly ? 20 : 16; color: theme.onFill(bb, bb.primary ? "white" : theme.textStrong) }
-            Text { visible: !!bb.label; textFormat: Text.PlainText; text: bb.label; font.family: theme.font; font.pixelSize: theme.base; font.weight: bb.primary ? Font.DemiBold : Font.Normal; color: theme.onFill(bb, bb.primary ? "white" : theme.text) }
+            Row {
+                visible: !!bb.label
+                Text { textFormat: Text.PlainText; text: bb.label; font.family: theme.font; font.pixelSize: theme.base; font.weight: bb.primary || bb.strong ? Font.DemiBold : Font.Normal; color: theme.onFill(bb, bb.primary ? "white" : theme.text) }
+                Text { visible: !!bb.suffix; textFormat: Text.PlainText; text: bb.suffix; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(bb, bb.primary ? "white" : theme.text) }
+            }
             FluentIcon { visible: bb.chevron; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.onFill(bb, bb.primary ? "white" : theme.textStrong) }
         }
         HoverHandler { id: bbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: bb.clicked() }
         Accessible.role: Accessible.Button
-        Accessible.name: label
+        Accessible.name: label + suffix
     }
 
     // ── toolbar ─────────────────────────────────────────────────────────
@@ -1565,9 +1697,9 @@ Item {
             BarButton2 {
                 id: rangeBtn
                 visible: root.toolbarShows("range")
-                label: root.rangeLabel; chevron: true
+                label: root.rangeLabel; suffix: root.rangeWeek; strong: true; chevron: true
                 onClicked: { month.shown = root.viewMonth(); root.showPane() }
-                Accessible.name: qsTr("%1, Jump to a specific date or date range.").arg(root.rangeLabel)
+                Accessible.name: qsTr("%1, Jump to a specific date or date range.").arg(root.rangeLabel + root.rangeWeek)
             }
         }
         Row {
@@ -1815,12 +1947,14 @@ Item {
                 Item {
                     required property int index
                     readonly property int d: root.dayOfCol(index)
-                    readonly property bool weekend: [0, 6].indexOf(root.dayAt(d).getDay()) >= 0
+                    // (A day off is shaded whole; a work day outside your
+                    // working hours.)
+                    readonly property bool weekend: !root.isWorkDay(root.dayAt(d))
                     x: root.colX(index); width: root.colW(index); height: grid.contentHeight
                     readonly property bool busy: root.busyDay(d)
                     Rectangle { anchors.fill: parent; color: root.dayFill(parent.busy, root.pastDay(parent.d) || parent.weekend ? root.calOff : root.calDay) }
-                    Rectangle { visible: !root.pastDay(parent.d) && !parent.weekend; width: parent.width; height: 8 * root.hourHeight; color: root.dayFill(parent.busy, root.calOff) }
-                    Rectangle { visible: !root.pastDay(parent.d) && !parent.weekend; y: 17 * root.hourHeight; width: parent.width; height: 7 * root.hourHeight; color: root.dayFill(parent.busy, root.calOff) }
+                    Rectangle { visible: !root.pastDay(parent.d) && !parent.weekend; width: parent.width; height: root.workStartMin / 60 * root.hourHeight; color: root.dayFill(parent.busy, root.calOff) }
+                    Rectangle { visible: !root.pastDay(parent.d) && !parent.weekend; y: root.workEndMin / 60 * root.hourHeight; width: parent.width; height: (1440 - root.workEndMin) / 60 * root.hourHeight; color: root.dayFill(parent.busy, root.calOff) }
                     Rectangle { width: 1; height: parent.height; color: root.calLine }
                 }
             }
@@ -1898,7 +2032,7 @@ Item {
                     // and organizer.
                     Item {
                         visible: evTile.shortOne
-                        x: 12; y: 4; width: parent.width - 16 - (joinTile.visible ? joinTile.width + 6 : 0) - (seriesIcon.visible ? 20 : 0); height: 16
+                        x: 12; y: 4; width: parent.width - 16 - (joinTile.visible ? joinTile.width + 6 : 0) - (tileMarks.any ? tileMarks.width + 4 : 0); height: 16
                         clip: true
                         Row {
                             Text { text: root.evTitle(evTile.ev); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; lineHeight: 16; lineHeightMode: Text.FixedHeight; textFormat: Text.PlainText; color: root.textOf(evTile.ev) }
@@ -1915,7 +2049,7 @@ Item {
                     // fields' wrapped heights at the tile's width.
                     readonly property var lines: shortOne ? null
                         : CalLayout.tileLines(height - 8, { subject: natSubject.lineCount * 16, location: natPlace.lineCount * 16, organizer: natBy.lineCount * 16 },
-                                              { location: !!place, organizer: !!by }, seriesIcon.visible)
+                                              { location: !!place, organizer: !!by }, tileMarks.any)
                     TileMeasure { id: natSubject; width: evTile.width - 16; text: root.evTitle(evTile.ev); font.weight: Font.DemiBold }
                     TileMeasure { id: natPlace; width: evTile.width - 16; text: evTile.place }
                     TileMeasure { id: natBy; width: evTile.width - 16; text: evTile.by }
@@ -1926,11 +2060,39 @@ Item {
                         TileText { lines: evTile.lines ? evTile.lines.location : 0; text: evTile.place + (evTile.lines && evTile.lines.organizerInline ? " " + evTile.by : ""); color: root.textOf(evTile.ev) }
                         TileText { lines: evTile.lines ? evTile.lines.organizer : 0; text: evTile.by; color: root.textOf(evTile.ev) }
                     }
-                    FluentIcon {
-                        id: seriesIcon
-                        visible: evTile.ev.event_type === "occurrence" || evTile.ev.event_type === "exception"
+                    // The marks bottom right, 4 in (Outlook's surface item,
+                    // Teams on the web 2026-12-09): the series icon, the
+                    // private lock (16 px, 1 in) and a 6 x 16 mark for each
+                    // category after the first (its colour at 90 % on white,
+                    // radius 2, 1 apart).
+                    Row {
+                        id: tileMarks
                         anchors.right: parent.right; anchors.rightMargin: 4; anchors.bottom: parent.bottom; anchors.bottomMargin: 4
-                        name: evTile.ev.event_type === "exception" ? "arrow-repeat-all-off-16" : "arrow-repeat-all-16"; size: 16; color: root.textOf(evTile.ev)
+                        readonly property bool any: seriesIcon.visible || lockIcon.visible || catMarks.count > 0
+                        FluentIcon {
+                            id: seriesIcon
+                            visible: evTile.ev.event_type === "occurrence" || evTile.ev.event_type === "exception"
+                            name: evTile.ev.event_type === "exception" ? "arrow-repeat-all-off-16" : "arrow-repeat-all-16"; size: 16; color: root.textOf(evTile.ev)
+                        }
+                        Item {
+                            id: lockIcon
+                            visible: evTile.ev.sensitivity === "private"
+                            width: 18; height: 16
+                            FluentIcon { x: 1; name: "lock-closed-16"; size: 16; color: root.textOf(evTile.ev) }
+                        }
+                        Row {
+                            spacing: 1
+                            Repeater {
+                                id: catMarks
+                                model: root.moreCategoryColors(evTile.ev)
+                                Rectangle {
+                                    required property string modelData
+                                    width: 6; height: 16; radius: 2
+                                    color: Qt.tint("#FFFFFF", root.alpha(modelData, .9))
+                                    border.width: 1; border.color: root.alpha(modelData, .9)
+                                }
+                            }
+                        }
                     }
                     // Join on the tile from five minutes before the start, as
                     // Teams: brand while its call is going on, else outlined;
@@ -1956,7 +2118,7 @@ Item {
                     TapHandler { onTapped: root.peek(evTile.ev, evTile) }
                     TapHandler { acceptedButtons: Qt.RightButton; onTapped: ep => tileMenu.openFor(evTile.ev, evTile, ep.position.x, ep.position.y) }
                     Accessible.role: Accessible.Button
-                    Accessible.name: (ev.subject || qsTr("Event")) + ", " + theme.time(root.evStart(ev)) + " to " + theme.time(root.evEnd(ev))
+                    Accessible.name: root.tileName(ev)
                 }
             }
             // Scrolled sideways (Split view): the hours stay at the left.
@@ -2076,7 +2238,7 @@ Item {
         readonly property real cellH: (height - 28) / root.monthWeeks
         readonly property int rowsPerCell: Math.max(1, Math.floor((cellH - 32 - 4) / 26))
         Repeater {
-            model: [qsTr("Sunday"), qsTr("Monday"), qsTr("Tuesday"), qsTr("Wednesday"), qsTr("Thursday"), qsTr("Friday"), qsTr("Saturday")]
+            model: { const n = [qsTr("Sunday"), qsTr("Monday"), qsTr("Tuesday"), qsTr("Wednesday"), qsTr("Thursday"), qsTr("Friday"), qsTr("Saturday")]; return n.slice(root.weekStart).concat(n.slice(0, root.weekStart)) }
             Text { required property int index; required property string modelData; x: index * monthArea.cellW + 8; y: 8; textFormat: Text.PlainText; text: modelData; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
         }
         Rectangle { y: 28; width: parent.width; height: 1; color: root.calLine }
@@ -2317,6 +2479,38 @@ Item {
     function responseLine(r) {
         return ({ accepted: qsTr("You accepted"), tentativelyAccepted: qsTr("You tentatively accepted"), declined: qsTr("You declined"), following: qsTr("You are following") })[r] || qsTr("You didn't respond")
     }
+    /// The card's time row: "Thu 12/10/2026 2:00 PM - 3:00 PM" (all day:
+    /// the date and "All day"; over days: both ends dated).
+    function peekTime(e) {
+        if (!e || !e.start_utc) return ""
+        const s = evStart(e), en = evEnd(e)
+        const d = theme.fmtDate(s, "ddd") + " " + theme.fmtDate(s, "M/d/yyyy")
+        if (e.is_all_day) return d + " " + qsTr("All day")
+        if (sameDay(s, new Date(en - 1))) return d + " " + theme.time(s) + " - " + theme.time(en)
+        return d + " " + theme.time(s) + " - " + theme.fmtDate(en, "ddd") + " " + theme.fmtDate(en, "M/d/yyyy") + " " + theme.time(en)
+    }
+    /// The card's organizer row (Outlook's new peek, Teams on the web
+    /// 2026-12-09): your meeting "You're the organizer, OST Test 3 didn't
+    /// respond" (one attendee by name, more as "1 of 2 accepted"); an
+    /// invitation "OST Test 3, You accepted"; a channel meeting the team
+    /// and channel; an appointment none.
+    function peekPerson(e) {
+        if (!e || !e.id) return ""
+        if (e.channel_id && !e.is_organizer) { const t = withTeam(e); return qsTr("%1 in the channel %2").arg(t.team_name || e.organizer).arg(t.channel_name || "") }
+        if (e.is_organizer === false) return qsTr("%1, %2").arg(e.organizer || qsTr("Someone")).arg(responseLine(e.response))
+        if (!evIsMeeting(e) || e.is_draft) return ""
+        const org = (e.organizer_address || "").toLowerCase()
+        const people = (e.attendees || []).filter(a => a.kind !== "resource" && (a.address || "").toLowerCase() !== org)
+        if (!people.length) return qsTr("You're the organizer")
+        if (e.response_requested === false || e.is_cancelled) return qsTr("You're the organizer")
+        let state = ""
+        if (people.length === 1) {
+            const a = people[0], n = a.name || a.address
+            state = ({ accepted: qsTr("%1 accepted"), tentativelyAccepted: qsTr("%1 tentatively accepted"), declined: qsTr("%1 declined"), following: qsTr("%1 is following") })[a.response] || qsTr("%1 didn't respond")
+            state = state.arg(n)
+        } else state = qsTr("%1 of %2 accepted").arg(people.filter(a => a.response === "accepted").length).arg(people.length)
+        return qsTr("You're the organizer, %1").arg(state)
+    }
     Popup {
         id: details
         property var ev: ({})
@@ -2340,7 +2534,7 @@ Item {
         onOpened: if (note.visible && note.enabled) note.forceActiveFocus()
         onClosed: { root.cardClosed(tile); tile = null }
         function show(e, item) {
-            ev = e; confirming = false; cancelScope = ""; cancelNote.text = ""; changing = false; emailOrganizer = true; note.text = ""
+            ev = e; confirming = false; cancelScope = ""; cancelNote.text = ""; changing = false; emailOrganizer = true; note.text = ""; rsvpSeries = false
             tile = item || null
             if (!item) { x = (root.width - width) / 2; y = 80; open(); return }
             const p = item.mapToItem(root, 0, 0)
@@ -2348,24 +2542,37 @@ Item {
             y = Math.max(8, Math.min(root.height - implicitHeight - 8, p.y - 8))
             open()
         }
-        /// The cancel message in place of Edit and Cancel; the card keeps
-        /// its bottom edge, as Teams' does.
+        /// Cancel with a message: Outlook's "Cancel meeting" dialog.
         function beginCancel(scope) {
-            const bottom = y + height
             cancelNote.text = ""; cancelScope = scope
-            // (A series' choice puts the cursor in the message; an event
-            // that doesn't repeat doesn't.)
-            Qt.callLater(() => { y = Math.max(8, bottom - implicitHeight); if (scope !== "single") cancelNote.forceActiveFocus() })
+            cancelDialog.open()
         }
-        function endCancel() {
-            const bottom = y + height
-            cancelScope = ""
-            Qt.callLater(() => { y = Math.max(8, Math.min(root.height - implicitHeight - 8, bottom - implicitHeight)) })
+        function endCancel() { cancelScope = ""; cancelDialog.close() }
+        /// Cancel ▸ Cancel: at once, without a message (Outlook's
+        /// CancelCalendarEvent; Teams on the web, 2026-12-09).
+        function cancelNow() { cancelNote.text = ""; cancelScope = "single"; sendCancel() }
+        /// Remove event: an invitation its organizer canceled, out of your
+        /// calendar (Outlook's DeleteCalendarEvent, no question asked).
+        function removeEvent() { root.deleteEvent(ev.id); close() }
+        /// "…": a Teams meeting's or an ended meeting's Edit and Cancel
+        /// (or Delete), an ended canceled invitation's Remove event.
+        function moreItems() {
+            if (!ev || !ev.id) return []
+            if (ev.is_organizer === true && (teamsMeeting || past))
+                return [{ label: qsTr("Edit"), act: "edit" }, { label: cancels ? qsTr("Cancel") : qsTr("Delete"), act: "cancel" }]
+            if (canceled && !ev.is_organizer && recap) return [{ label: qsTr("Remove event"), icon: "calendar-cancel-20", act: "remove" }]
+            return []
+        }
+        function moreAct(a, item) {
+            if (a === "edit") { if (series) editScopeMenu.openFor(item); else { const e = ev; close(); root.openPage(e) } }
+            else if (a === "cancel") { if (!cancels) confirming = true; else if (series) cancelScopeMenu.openFor(item); else cancelMenu.openFor(item) }
+            else if (a === "remove") removeEvent()
         }
         /// Send: Outlook's CancelCalendarEvent with the scope and message.
         function sendCancel() {
             const e = root.withTeam(ev)
             root.calendarAction("cancel", JSON.stringify({ event: e, teamId: e.team_id || "", note: cancelNote.text.trim(), scope: cancelScope === "single" ? "" : cancelScope }))
+            cancelDialog.close()
             close()
         }
         /// Answer (Teams: RespondToCalendarEvent); a series answer goes to its series.
@@ -2374,117 +2581,85 @@ Item {
             root.calendarAction("respond", JSON.stringify({ id: id, event: { id: ev.id, ical_uid: ev.ical_uid, event_type: ev.event_type, start_utc: ev.start_utc, series_master_id: ev.series_master_id }, series: !!wholeSeries, response: response, send: emailOrganizer, note: msg !== undefined ? msg : note.text }))
             close()
         }
-        width: 392; padding: 0
-        background: Rectangle {
-            radius: 4; color: theme.menu; border.color: theme.pick(theme.dividerSoft, "#141414", "#5C5C5C")
-            Rectangle { width: parent.width; height: 4; radius: 2; color: root.calPrimary }
+        // Outlook's peek card as Teams' calendar draws it now (Teams on the
+        // web as OST Test 2, 2026-12-09; docs/spec/calendar.md "Card"):
+        // 389 wide, radius 4, Fluent's depth-4 shadow, a 4 px top edge in
+        // the event's colour (its category's or the calendar's); the title
+        // 20/600 #616161 12 in and 8 down (28 lines) with the expand button
+        // (20 x 20) at 361,12; from 44 down rows of 14/20 #616161 24 apart:
+        // the time (a series' repeat glyph after it), the place, then the
+        // organizer row (a 20 px picture, the text at 40: "You're the
+        // organizer, OST Test 3 didn't respond", "OST Test 3, You
+        // accepted"); 12 under the rows the buttons (32 tall, outlined
+        // #D1D1D1, 14/600, 8 apart); an invitation's RSVP under them; 12 to
+        // the card's edge.
+        width: 389; padding: 0; topPadding: 4
+        background: Item {
+            FluentSurface { anchors.fill: parent; depth: 4; radius: 4; color: theme.menu }
+            Rectangle {
+                width: parent.width; height: 8; radius: 4
+                color: root.baseOf(details.ev)
+                Rectangle { y: 4; width: parent.width; height: 4; color: theme.menu }
+            }
         }
+        /// The meeting has ended (its card offers Recap and keeps Edit and
+        /// Cancel under "…").
+        readonly property bool past: !!ev.end_utc && root.evEnd(ev) <= root.now
+        readonly property bool teamsMeeting: !!ev.join_url
+        readonly property bool canceled: !!ev.is_cancelled
+        /// Recap: a Teams meeting that has ended.
+        readonly property bool recap: teamsMeeting && past
+        /// RSVP shows for an invitation not answered yet (or when changing
+        /// the answer from Accepted ▾ ▸ RSVP with note… no: from Change).
+        readonly property bool rsvp: invite && !canceled && !answered && !past
+        /// For a series: RSVP to this event or to the series.
+        property bool rsvpSeries: false
         contentItem: Column {
-            topPadding: 17; bottomPadding: 16; leftPadding: 17; rightPadding: 17
+            id: peek
+            width: 389
             spacing: 0
             Item {
-                width: 358; height: Math.max(36, titleText.height)
-                // The event's charm before the title (24 px, brand; the
-                // title then 40 further in), as Teams' card shows it.
-                readonly property var charm: { const n = root.charmOf(details.ev); return n ? root.charms.find(x => x[0] === n) : null }
-                FluentIcon { visible: !!parent.charm; x: -1; y: 4; size: 24; name: parent.charm ? parent.charm[2] : ""; color: theme.pick("#5B5FC7", "#7F85F5", "#FFFFFF") }
+                width: 389; height: 36 + Math.max(0, titleText.lineCount - 1) * 28
                 Text {
                     id: titleText
-                    x: parent.charm ? 39 : 0
-                    width: parent.width - 32 - x; wrapMode: Text.Wrap
+                    x: 12; y: 8; width: 361 - 12 - 8; wrapMode: Text.Wrap
                     textFormat: Text.PlainText
                     text: root.evTitle(details.ev)
-                    font.family: theme.font; font.pixelSize: 21; font.weight: Font.DemiBold; color: theme.pick(theme.text, "#ADADAD", "#FFFFFF")
+                    font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight
+                    color: theme.textSecondary
                 }
                 NavButton {
                     visible: !details.ev.free_busy
-                    anchors.right: parent.right; y: 2; width: 24; height: 24; iconSize: 16
-                    icon: "open-20"; tip: qsTr("View event")
+                    x: 361; y: 12; width: 20; height: 20; iconSize: 16
+                    icon: "arrow-maximize-20"; tip: qsTr("Open event")
                     onClicked: { const e = details.ev; details.close(); root.openPage(e) }
                 }
             }
-            // "Now" for a meeting that's on.
-            Row {
-                visible: details.live
-                height: 24; spacing: 4
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "clock-20"; size: 12; color: theme.brand }
-                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Now"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.brand }
-            }
-            Item { width: 1; height: 16 }
-            Row {
-                visible: !!details.ev.join_url
-                spacing: 5
-                // Join ▾ (a split button: Join 77 wide, then a 24 px ▾ part
-                // 1 after it with Join Teams meeting and Copy join link).
+            // The rows, 24 apart.
+            Column {
+                x: 12; topPadding: 8
+                spacing: 4
                 Row {
-                    spacing: 1
-                    CardButton {
-                        primary: true; icon: "video-20"; label: qsTr("Join"); minWidth: 77
-                        onClicked: { root.joinMeeting(details.ev.join_url, details.ev.subject || qsTr("Meeting")); details.close() }
-                    }
-                    Rectangle {
-                        id: joinMore
-                        width: 24; height: 32; radius: 4
-                        color: jmh.hovered ? theme.brandHover : theme.brandFill
-                        FluentIcon { anchors.centerIn: parent; name: "chevron-down-12"; size: 12; color: theme.onFill(joinMore, "white") }
-                        HoverHandler { id: jmh; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: joinMenu.openFor(joinMore) }
-                        Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("More join options")
-                    }
-                }
-                CardButton {
-                    icon: "chat-20"; label: qsTr("Chat"); minWidth: 96
-                    onClicked: { root.openMeetingChat(details.ev.join_url, details.ev.subject || qsTr("Meeting")); details.close() }
-                    Accessible.name: qsTr("Chat with participants")
-                }
-            }
-            Item { visible: !!details.ev.join_url; width: 1; height: 16 }
-            Rectangle { width: 358; height: 1; color: root.cardLine }
-            // The rows as Outlook's card lays them out (Teams desktop, winpc
-            // 2026-11-23): each under a line from 51 (the first under the
-            // title's): the time 17 under it and 7 above the next line, the
-            // location 9 and 9 (no place: "Add a room with Copilot" in its
-            // place), who organised or invited you, "Prepare for this
-            // meeting", then the description 13 under its line and 11 above
-            // the next.
-            DetailRow {
-                line: false; textTop: 17; bottomGap: 7
-                icon: "clock-20"
-                text: {
-                    const e = details.ev
-                    if (!e.start_utc) return ""
-                    const s = root.evStart(e), en = root.evEnd(e)
-                    const d = theme.fmtDate(s, "ddd") + " " + theme.fmtDate(s, "M/d/yyyy")
-                    let t = e.is_all_day ? d + " " + qsTr("All day") : root.sameDay(s, new Date(en - 1)) ? d + " " + theme.time(s) + " - " + theme.time(en)
-                        : d + " " + theme.time(s) + " - " + theme.fmtDate(en, "ddd") + " " + theme.fmtDate(en, "M/d/yyyy") + " " + theme.time(en)
-                    return t
-                }
-                suffix: details.series ? qsTr("Series") : ""
-            }
-            // Your meeting: each proposed time under the time, as Teams'
-            // card shows it: "{name} proposed new time" (12 px brand),
-            // then the time (12 px #616161) and Accept (14/600 brand).
-            Repeater {
-                model: details.ev.is_organizer ? (details.ev.attendees || []).filter(a => !!a.proposed_start) : []
-                Column {
-                    id: proposal
-                    required property var modelData
-                    x: 35; topPadding: -8; bottomPadding: 8; spacing: 4
+                    spacing: 4
                     Text {
                         textFormat: Text.PlainText
-                        text: qsTr("%1 proposed new time").arg(proposal.modelData.name || proposal.modelData.address)
-                        font.family: theme.font; font.pixelSize: 12; color: theme.brand
-                        HoverHandler { cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: { const e = details.ev; details.close(); root.openPage(e) } }
-                        Accessible.role: Accessible.Button; Accessible.name: text
+                        text: root.peekTime(details.ev)
+                        font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.textSecondary
                     }
+                    FluentIcon { visible: details.series; anchors.verticalCenter: parent.verticalCenter; name: "arrow-repeat-all-16"; size: 16; color: theme.textSecondary; Accessible.name: qsTr("Recurring event") }
+                }
+                // Your meeting: each proposed time, its proposer and Accept.
+                Repeater {
+                    model: details.ev.is_organizer ? (details.ev.attendees || []).filter(a => !!a.proposed_start) : []
                     Row {
+                        id: proposal
+                        required property var modelData
                         spacing: 8
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             textFormat: Text.PlainText
-                            text: theme.fmtDate(new Date(proposal.modelData.proposed_start), "ddd M/d/yyyy") + " " + theme.time(new Date(proposal.modelData.proposed_start)) + " - " + theme.time(new Date(proposal.modelData.proposed_end))
+                            text: qsTr("%1 proposed new time").arg(proposal.modelData.name || proposal.modelData.address) + ": "
+                                  + theme.fmtDate(new Date(proposal.modelData.proposed_start), "ddd M/d/yyyy") + " " + theme.time(new Date(proposal.modelData.proposed_start)) + " - " + theme.time(new Date(proposal.modelData.proposed_end))
                             font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
                         }
                         Text {
@@ -2492,271 +2667,362 @@ Item {
                             text: qsTr("Accept")
                             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.brand
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
-                            // Accepting moves the meeting to the proposed time.
                             TapHandler { onTapped: { root.updateEvent(details.ev.id, details.ev.subject || "", proposal.modelData.proposed_start, proposal.modelData.proposed_end); details.close() } }
                             Accessible.role: Accessible.Button; Accessible.name: qsTr("Accept the proposed time")
                         }
                     }
                 }
-            }
-            // The place; with no place, Copilot's "Add a room with Copilot"
-            // in its stead (14/20 #4F52B2) for a meeting. A Teams meeting
-            // (its place "Microsoft Teams Meeting") says "No location
-            // added" with the link under it (winpc, 2026-11-23).
-            DetailRow {
-                readonly property bool teamsPlace: !!details.ev.is_online_meeting && details.ev.location === "Microsoft Teams Meeting"
-                readonly property bool noPlace: !details.ev.location || teamsPlace
-                readonly property bool copilotRoom: noPlace && root.copilotEntries && (root.evIsMeeting(details.ev) || !!details.ev.is_online_meeting)
-                icon: "location-20"
-                link: copilotRoom && !teamsPlace
-                linkBelow: copilotRoom && teamsPlace ? qsTr("Add a room with Copilot") : ""
-                text: link ? qsTr("Add a room with Copilot") : noPlace ? qsTr("No location added") : details.ev.location
-                onClicked: root.askCopilot("Add a room")
-            }
-            // Who invited you (or the channel), and your answer.
-            Item {
-                visible: !!details.ev.id && !details.ev.is_organizer
-                width: 358; height: visible ? 52 : 0
-                Rectangle { y: 0; x: 34; width: 324; height: 1; color: root.cardLine }
-                Avatar { x: 0; y: 14; size: 24; name: (details.ev.channel_id ? (root.withTeam(details.ev).team_name || details.ev.organizer) : details.ev.organizer) || ""; photoId: details.ev.channel_id ? (root.withTeam(details.ev).team_id ? "team:" + root.withTeam(details.ev).team_id : "") : details.ev.organizer_address ? "mail:" + details.ev.organizer_address : "" }
                 Text {
-                    x: 36; y: 14; width: 322; elide: Text.ElideRight
+                    // (A Teams meeting's own "Microsoft Teams Meeting" isn't
+                    // a place.)
+                    visible: !!text
+                    width: 365; elide: Text.ElideRight
                     textFormat: Text.PlainText
-                    text: details.ev.channel_id ? qsTr("%1 in the channel %2").arg(root.withTeam(details.ev).team_name || details.ev.organizer).arg(root.withTeam(details.ev).channel_name || "") : qsTr("%1 invited you.").arg(details.ev.organizer || qsTr("Someone"))
-                    font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
+                    text: details.ev.location && !(details.ev.is_online_meeting && details.ev.location === "Microsoft Teams Meeting") ? details.ev.location : ""
+                    font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.textSecondary
                 }
-                Text { x: 36; y: 38; textFormat: Text.PlainText; text: root.responseLine(details.ev.response); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
-            }
-            // Your meeting: "You're the organizer." with your picture, and
-            // who answered under it (Outlook's PeekEventOrganizerRow, for a
-            // meeting that isn't a draft; the tracking while it asks for
-            // answers and isn't canceled). Measured on winpc 2026-11-23:
-            // 13 under the line, the 24 px picture and 14 px text in a 24
-            // row, the tracking 12/16 under it, 12 above the next line.
-            Item {
-                id: orgRow
-                readonly property string tracking: details.ev.response_requested !== false && !details.ev.is_cancelled ? root.trackingLine(details.ev) : ""
-                visible: !!details.ev.id && details.ev.is_organizer === true && root.evIsMeeting(details.ev) && !details.ev.is_draft
-                width: 358; height: visible ? (tracking ? 67 : 50) : 0
-                Rectangle { y: 0; x: 34; width: 324; height: 1; color: root.cardLine }
-                Avatar { x: 0; y: 14; size: 24; name: root.me.name || ""; photoId: "me" }
-                Text {
-                    x: 36; y: 14; width: 322; height: 24; elide: Text.ElideRight
-                    text: qsTr("You're the organizer.")
-                    font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
-                }
-                Text {
-                    visible: !!orgRow.tracking
-                    x: 36; y: 38; width: 322; height: 16; elide: Text.ElideRight
-                    textFormat: Text.PlainText
-                    text: orgRow.tracking
-                    font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
-                    Accessible.name: qsTr("Attendee tracking") + ": " + text
-                }
-            }
-            // Copilot: "Prepare for this meeting" (a 32 px outlined button,
-            // padding 0 20, #BDBDBD edge, 14/600 #616161) after who
-            // organised or invited you: 10 under its line, the glyph 14, 9
-            // above the next line.
-            Item {
-                visible: root.copilotEntries && (root.evIsMeeting(details.ev) || !!details.ev.is_online_meeting)
-                width: 358; height: visible ? 51 : 0
-                Rectangle { x: 34; width: 324; height: 1; color: root.cardLine }
-                FluentIcon { x: 2; y: 14; name: "calendar-sparkle-20"; size: 20; color: theme.textSecondary }
-                Rectangle {
-                    id: prepBtn
-                    x: 35; y: 10; width: prepText.implicitWidth + 40; height: 32; radius: 4
-                    color: prepHover.hovered ? theme.rowHover : theme.surface
-                    border.width: 0.67; border.color: theme.pick("#BDBDBD", "#666666", "#FFFFFF")
-                    Text { id: prepText; anchors.centerIn: parent; text: qsTr("Prepare for this meeting"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(prepBtn, theme.textSecondary) }
-                    HoverHandler { id: prepHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: root.askCopilot("Prepare for this meeting") }
-                    Accessible.role: Accessible.Button; Accessible.name: prepText.text
-                }
-            }
-            // The description, after Prepare for this meeting.
-            DetailRow {
-                // (A Teams meeting's join details, from the line of
-                // underscores on, aren't shown: Teams' card leaves them out.)
-                readonly property string own: (details.ev.preview || "").replace(/_{4,}[\s\S]*$/, "").replace(/\s+/g, " ").trim()
-                visible: !!own
-                textTop: 13; iconTop: 14; bottomGap: 11
-                icon: "text-description-20"
-                text: own
-                lines: 5
-            }
-            // Your answer, as Teams' card asks for it.
-            Column {
-                visible: details.invite && !details.ev.is_cancelled && (!details.answered || details.changing)
-                topPadding: 12; spacing: 8
-                Row {
-                    spacing: 12
-                    FluentIcon { name: "calendar-person-20"; size: 17; color: theme.textSecondary }
-                    Rectangle {
-                        id: emailBox
-                        width: 20; height: 20; radius: 2
-                        color: details.emailOrganizer ? theme.brandFill : "transparent"
-                        border.color: details.emailOrganizer ? theme.brandFill : theme.textSecondary
-                        FluentIcon { visible: details.emailOrganizer; anchors.centerIn: parent; name: "checkmark-12"; size: 14; color: theme.onFill(emailBox, "white") }
-                        TapHandler { onTapped: details.emailOrganizer = !details.emailOrganizer }
-                        Accessible.role: Accessible.CheckBox
-                        Accessible.name: qsTr("Email organizer")
-                        Accessible.checked: details.emailOrganizer
+                Item {
+                    visible: !!personText.text
+                    width: 365; height: 20
+                    Avatar {
+                        size: 20
+                        name: details.ev.is_organizer ? (root.me.name || "") : (details.ev.channel_id ? (root.withTeam(details.ev).team_name || details.ev.organizer) : details.ev.organizer) || ""
+                        photoId: details.ev.is_organizer ? "me" : details.ev.channel_id ? (root.withTeam(details.ev).team_id ? "team:" + root.withTeam(details.ev).team_id : "") : details.ev.organizer_address ? "mail:" + details.ev.organizer_address : ""
                     }
-                    Text { text: qsTr("Email organizer"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
-                }
-                Rectangle {
-                    x: 37; width: 309; height: 31
-                    color: theme.menu; border.color: note.activeFocus ? theme.brand : root.cardLine
-                    TextInput {
-                        id: note
-                        x: 8; width: parent.width - 16; anchors.verticalCenter: parent.verticalCenter
-                        enabled: details.emailOrganizer
-                        font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true
-                        Text { visible: !note.text; text: qsTr("Add a message (optional)"); color: theme.textSecondary; font: note.font }
+                    Text {
+                        id: personText
+                        x: 28; y: 0.5; width: 337; elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                        text: root.peekPerson(details.ev)
+                        font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
                     }
-                    Accessible.role: Accessible.EditableText
-                    Accessible.name: qsTr("Add a message (optional)")
                 }
+            }
+            // The buttons, 12 under the rows.
+            Flow {
+                id: peekButtons
+                x: 12; width: 365; topPadding: 12
+                spacing: 8
+                visible: children.some(c => c.visible)
+                // Join ▾: Join (80, its left corners round) and a 24 px ▾
+                // part (Join Teams meeting, Copy meeting link).
                 Row {
-                    x: 37; spacing: 6
-                    Repeater {
-                        model: [{ r: "Accept", t: qsTr("Accept"), icon: "checkmark-20", c: "#498205" }, { r: "Decline", t: qsTr("Decline"), icon: "dismiss-20", c: "#E81123" }, { r: "Tentative", t: qsTr("Tentative"), icon: "question-20", c: "#881798" }]
-                        Rectangle {
-                            id: rb
-                            required property var modelData
-                            width: rbRow.implicitWidth + 18; height: 32; radius: 2
-                            color: rbh.hovered ? theme.rowHover : modelData.r === "Accept" ? theme.pick("#FAFAFA", "#1F1F1F", "#000000") : theme.menu
-                            border.color: theme.pick("#BDBDBD", "#666666", "#FFFFFF")
-                            Row {
-                                id: rbRow
-                                anchors.centerIn: parent; spacing: 8
-                                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: rb.modelData.icon; size: 16; color: theme.hc(rb.modelData.c, "#FFFFFF") }
-                                Text { visible: !details.series || rb.modelData.r !== "Tentative"; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: rb.modelData.t; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
-                                FluentIcon { visible: details.series; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.textSecondary }
+                    visible: details.teamsMeeting
+                    PeekButton {
+                        id: joinPart
+                        icon: "video-20"; label: qsTr("Join"); minWidth: 80; split: "left"
+                        onClicked: { root.joinMeeting(details.ev.join_url, details.ev.subject || qsTr("Meeting")); details.close() }
+                    }
+                    PeekButton {
+                        id: joinMore
+                        split: "right"; chevronOnly: true
+                        onClicked: joinMenu.openFor(joinMore)
+                        Accessible.name: qsTr("More join options")
+                    }
+                }
+                PeekButton {
+                    visible: details.teamsMeeting
+                    icon: "chat-20"; label: qsTr("Chat")
+                    onClicked: { root.openMeetingChat(details.ev.join_url, details.ev.subject || qsTr("Meeting")); details.close() }
+                    Accessible.name: qsTr("Chat with participants")
+                }
+                // An invitation once answered: the answer ▾ (Accept,
+                // Decline, Tentative, then RSVP with note).
+                PeekButton {
+                    id: answerBtn
+                    visible: details.invite && details.answered && !details.canceled && !details.past
+                    label: ({ accepted: qsTr("Accepted"), declined: qsTr("Declined"), tentativelyAccepted: qsTr("Tentative"), following: qsTr("Following") })[details.ev.response] || ""
+                    chevron: true
+                    onClicked: answerMenu.openFor(answerBtn)
+                }
+                PeekButton {
+                    visible: details.recap
+                    primary: true; icon: "replay-20"; label: qsTr("Recap")
+                    onClicked: { const e = details.ev; details.close(); root.openMeetingRecap(e.join_url, e.subject || qsTr("Meeting")) }
+                }
+                // Your event: Edit and Delete (an appointment) or Cancel ▾
+                // (a meeting: Cancel, Cancel with a message; a series: the
+                // three scopes); a Teams meeting's or an ended one's under "…".
+                PeekButton {
+                    id: editBtn
+                    visible: details.ev.is_organizer === true && !details.teamsMeeting && !details.past
+                    label: qsTr("Edit"); minWidth: 80
+                    chevron: details.series
+                    onClicked: { if (details.series) editScopeMenu.openFor(editBtn); else { const e = details.ev; details.close(); root.openPage(e) } }
+                }
+                PeekButton {
+                    id: cancelBtn
+                    visible: details.ev.is_organizer === true && !details.teamsMeeting && !details.past
+                    label: details.cancels ? qsTr("Cancel") : qsTr("Delete"); minWidth: 80
+                    chevron: details.cancels
+                    onClicked: {
+                        if (!details.cancels) details.confirming = true
+                        else if (details.series) cancelScopeMenu.openFor(cancelBtn)
+                        else cancelMenu.openFor(cancelBtn)
+                    }
+                }
+                // An invitation the organizer canceled: Remove event (or
+                // under "…" once it has ended, beside Recap).
+                PeekButton {
+                    visible: details.canceled && !details.ev.is_organizer && !details.recap
+                    label: qsTr("Remove event")
+                    onClicked: details.removeEvent()
+                }
+                PeekButton {
+                    id: peekMore
+                    readonly property var items: details.moreItems()
+                    visible: items.length > 0
+                    icon: "more-horizontal-20"; iconOnly: true
+                    onClicked: peekMoreMenu.openFor(peekMore)
+                    Accessible.name: qsTr("More options")
+                }
+            }
+            // An invitation: "RSVP to this event" (a series: ▾ This event,
+            // All events in the series), Email organizer, the message, and
+            // Accept / Decline / Tentative (14/600; their glyphs #0E700E,
+            // #BC2F32, #6B0043).
+            Item {
+                visible: details.rsvp
+                x: 12; width: 365; height: visible ? (peekButtons.visible ? 8 : 20) + 32 + 5 + 54 + 13 + 32 : 0
+                Item {
+                    id: rsvpHead
+                    y: peekButtons.visible ? 8 : 20
+                    width: 365; height: 32
+                    Text {
+                        visible: !details.series
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: qsTr("RSVP to this event")
+                        font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.textStrong
+                    }
+                    PeekButton {
+                        id: rsvpScopeBtn
+                        visible: details.series
+                        flat: true; chevron: true
+                        label: details.rsvpSeries ? qsTr("RSVP to this series") : qsTr("RSVP to this event")
+                        onClicked: rsvpScopeMenu.openFor(rsvpScopeBtn)
+                    }
+                    Row {
+                        x: 224; anchors.verticalCenter: parent.verticalCenter
+                        spacing: 0
+                        Item {
+                            width: 32; height: 32
+                            Rectangle {
+                                id: emailBox
+                                anchors.centerIn: parent; width: 16; height: 16; radius: 2
+                                color: details.emailOrganizer ? theme.brandFill : "transparent"
+                                border.width: 1; border.color: details.emailOrganizer ? theme.brandFill : theme.textSecondary
+                                FluentIcon { visible: details.emailOrganizer; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: theme.onFill(emailBox, "white") }
                             }
-                            HoverHandler { id: rbh; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: details.series ? scopeMenu.openFor(rb.modelData.r, rb) : details.respond(rb.modelData.r, false) }
-                            Accessible.role: Accessible.Button
+                            TapHandler { onTapped: details.emailOrganizer = !details.emailOrganizer }
+                            Accessible.role: Accessible.CheckBox
+                            Accessible.name: qsTr("Email organizer")
+                            Accessible.checked: details.emailOrganizer
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: qsTr("Email organizer"); font.family: theme.font; font.pixelSize: 14; color: theme.text
+                            TapHandler { onTapped: details.emailOrganizer = !details.emailOrganizer }
+                        }
+                    }
+                }
+                Rectangle {
+                    y: rsvpHead.y + 37; width: 365; height: 54; radius: 4
+                    color: theme.menu; border.width: 1; border.color: note.activeFocus ? theme.brand : theme.stroke
+                    TextEdit {
+                        id: note
+                        x: 12; y: 6; width: parent.width - 24; height: parent.height - 12
+                        wrapMode: TextEdit.Wrap
+                        enabled: details.emailOrganizer
+                        font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true; selectByMouse: true
+                        Text { visible: !note.text; text: qsTr("Add a message (optional)"); color: theme.textSecondary; font: note.font }
+                        Accessible.role: Accessible.EditableText
+                        Accessible.name: qsTr("Add a message (optional)")
+                    }
+                }
+                Row {
+                    y: rsvpHead.y + 37 + 54 + 13
+                    spacing: 8
+                    Repeater {
+                        model: [{ r: "Accept", t: qsTr("Accept"), icon: "checkmark-20", c: "#0E700E" }, { r: "Decline", t: qsTr("Decline"), icon: "dismiss-20", c: "#BC2F32" }, { r: "Tentative", t: qsTr("Tentative"), icon: "question-20", c: "#6B0043" }]
+                        PeekButton {
+                            required property var modelData
+                            icon: modelData.icon; iconColor: theme.pick(modelData.c, theme.textStrong, "#FFFFFF"); label: modelData.t
+                            onClicked: details.respond(modelData.r, details.series && details.rsvpSeries)
                             Accessible.name: modelData.t
                         }
                     }
                 }
             }
-            // Answered: the answer and Change.
+            Item { width: 1; height: 12 }
+        }
+    }
+    // "Cancel meeting" (Cancel ▸ Cancel with a message, or a series' scope;
+    // Outlook's dialog, Teams on the web 2026-12-09): 600 wide, radius 8,
+    // padding 24.67; the title 20/600; 15.5 under it the 17 px brand cancel
+    // glyph and "Cancel this event and notify attendee(s)" (14/600
+    // #616161, 25 in); 15.5 under that the message box (550.67 x 112, a
+    // 0.67 #D1D1D1 edge, #616161 while typing, padding 12); 8 under it Send
+    // (brand) and Discard, 12 apart at the right, 32.67 above the edge.
+    Popup {
+        id: cancelDialog
+        parent: Overlay.overlay
+        modal: true; dim: true; focus: true
+        x: Math.round((parent.width - width) / 2); y: Math.round((parent.height - height) / 2)
+        width: 600; padding: 24.67
+        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+        onClosed: details.cancelScope = ""
+        onOpened: cancelNote.forceActiveFocus()
+        background: FluentSurface { depth: 64; radius: 8; color: theme.menu }
+        readonly property int people: (details.ev.attendees || []).filter(a => a.kind !== "resource" && (a.address || "").toLowerCase() !== (details.ev.organizer_address || "").toLowerCase()).length
+        contentItem: Column {
+            spacing: 0
+            Text { text: qsTr("Cancel meeting"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight; color: theme.text }
+            Item { width: 1; height: 15.5 }
             Row {
-                visible: details.invite && details.answered && !details.changing
-                topPadding: 12; spacing: 12
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "calendar-person-20"; size: 17; color: theme.textSecondary }
-                FluentIcon {
-                    anchors.verticalCenter: parent.verticalCenter; size: 16
-                    name: ({ accepted: "checkmark-20", declined: "dismiss-20", tentativelyAccepted: "question-20" })[details.ev.response] || "star-20"
-                    color: theme.hc(({ accepted: "#498205", declined: "#E81123", tentativelyAccepted: "#881798" })[details.ev.response] || "#5B5FC7", "#FFFFFF")
-                }
-                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ({ accepted: qsTr("Accepted"), declined: qsTr("Declined"), tentativelyAccepted: qsTr("Tentative"), following: qsTr("Following") })[details.ev.response] || ""; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter; text: qsTr("Change"); font.family: theme.font; font.pixelSize: 14; color: theme.brand
-                    TapHandler { onTapped: details.changing = true }
-                    HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("Change")
-                }
-            }
-            // Your event: Edit (for a series ▾ This event / This and all
-            // following events / All events in the series) and Cancel (for
-            // a series ▾ with the same three), 20 under a line and 30 above
-            // the card's edge.
-            Item {
-                visible: details.ev.is_organizer === true && !details.confirming && !details.cancelScope
-                width: 358; height: visible ? 66 : 0
-                Rectangle { x: 34; width: 324; height: 1; color: root.cardLine }
-                Row {
-                    x: 34; y: 20; spacing: 6
-                    CardButton {
-                        id: editBtn
-                        icon: "edit-20"; iconColor: theme.pick("#5B5FC7", theme.textStrong, "#0F6ABA"); label: qsTr("Edit")
-                        chevron: details.series
-                        onClicked: { if (details.series) editScopeMenu.openFor(editBtn); else { const e = details.ev; details.close(); root.openPage(e) } }
-                    }
-                    CardButton {
-                        id: cancelBtn
-                        icon: "calendar-cancel-20"; iconColor: theme.pick("#E81123", "#C50F1F", "#E81123")
-                        label: details.cancels ? qsTr("Cancel") : qsTr("Delete")
-                        chevron: details.cancels && details.series
-                        onClicked: {
-                            if (!details.cancels) details.confirming = true
-                            else if (details.series) cancelScopeMenu.openFor(cancelBtn)
-                            else details.beginCancel("single")
-                        }
-                    }
-                }
-            }
-            // Cancel (Teams desktop, winpc 2026-11-23): the Edit and Cancel
-            // row turns into "Cancel … and notify attendees" (14/600
-            // #616161, its glyph 17 px #A4262C) 16 under the line, the
-            // message box 8 under it (320 x 72 at 39, a 0.67 #616161 edge,
-            // padding 12), then Send and Discard 12 under the box; the card
-            // keeps its bottom edge and grows upwards.
-            Item {
-                id: cancelCompose
-                visible: !!details.cancelScope
-                width: 358; height: visible ? cancelButtons.y + 32 : 0
-                Rectangle { x: 34; width: 324; height: 1; color: root.cardLine }
-                FluentIcon { x: -1; y: cancelHead.y + (cancelHead.height - 17) / 2; name: "calendar-cancel-20"; size: 17; color: theme.hc("#A4262C", "#FFFFFF") }
+                spacing: 8
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "calendar-cancel-20"; size: 17; color: theme.hc(theme.brand, "#FFFFFF") }
                 Text {
                     id: cancelHead
-                    x: 24; y: 16; width: 342; wrapMode: Text.Wrap
+                    anchors.verticalCenter: parent.verticalCenter
                     text: details.cancelScope === "following" ? qsTr("Cancel this and all following events and notify attendees")
                         : details.cancelScope === "series" ? qsTr("Cancel all events in the series and notify attendees")
-                        : details.cancelScope === "occurrence" ? qsTr("Cancel this event and notify attendees")
-                        : qsTr("Cancel event and notify attendees")
-                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 17; lineHeightMode: Text.FixedHeight
-                    color: theme.textSecondary
+                        : cancelDialog.people === 1 ? qsTr("Cancel this event and notify attendee") : qsTr("Cancel this event and notify attendees")
+                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.textSecondary
                 }
-                Rectangle {
-                    id: cancelBox
-                    x: 22; y: cancelHead.y + cancelHead.lineCount * 17 + 8; width: 320; height: 72
-                    // (#616161 while typing, else #D1D1D1.)
-                    color: theme.menu; border.width: 0.67; border.color: cancelNote.activeFocus ? theme.textSecondary : theme.stroke
-                    Flickable {
-                        id: cancelFlick
-                        x: 12; y: 12; width: parent.width - 24; height: parent.height - 24
-                        contentHeight: cancelNote.implicitHeight; clip: true
-                        boundsBehavior: Flickable.StopAtBounds
-                        TextEdit {
-                            id: cancelNote
-                            width: cancelFlick.width; wrapMode: TextEdit.Wrap
-                            font.family: theme.font; font.pixelSize: 14; color: theme.text; selectByMouse: true
-                            onCursorRectangleChanged: if (cursorRectangle.y + cursorRectangle.height > cancelFlick.contentY + cancelFlick.height) cancelFlick.contentY = cursorRectangle.y + cursorRectangle.height - cancelFlick.height
-                            Accessible.role: Accessible.EditableText
-                            Accessible.name: cancelHead.text + ", " + qsTr("Add an optional message.")
-                            Text { visible: !cancelNote.text; text: qsTr("Add a message (optional)"); color: theme.textSecondary; font: cancelNote.font }
-                        }
+            }
+            Item { width: 1; height: 15.5 }
+            Rectangle {
+                width: 550.67; height: 112
+                color: theme.menu; border.width: 0.67; border.color: cancelNote.activeFocus ? theme.textSecondary : theme.stroke
+                Flickable {
+                    id: cancelFlick
+                    x: 12; y: 12; width: parent.width - 24; height: parent.height - 24
+                    contentHeight: cancelNote.implicitHeight; clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    TextEdit {
+                        id: cancelNote
+                        width: cancelFlick.width; wrapMode: TextEdit.Wrap
+                        font.family: theme.font; font.pixelSize: 14; color: theme.text; selectByMouse: true
+                        onCursorRectangleChanged: if (cursorRectangle.y + cursorRectangle.height > cancelFlick.contentY + cancelFlick.height) cancelFlick.contentY = cursorRectangle.y + cursorRectangle.height - cancelFlick.height
+                        Accessible.role: Accessible.EditableText
+                        Accessible.name: cancelHead.text + ", " + qsTr("Add an optional message.")
+                        Text { visible: !cancelNote.text; text: qsTr("Add a message (optional)"); color: theme.textSecondary; font: cancelNote.font }
                     }
                 }
-                Row {
-                    id: cancelButtons
-                    x: 22; y: cancelBox.y + cancelBox.height + 12; spacing: 12
-                    ComposeButton { primary: true; icon: "send-20"; label: qsTr("Send"); onClicked: details.sendCancel() }
-                    ComposeButton { icon: "delete-20"; label: qsTr("Discard"); onClicked: details.endCancel() }
-                }
             }
-            // Delete an appointment (no attendees).
-            Column {
-                visible: details.confirming
-                topPadding: 14; spacing: 10
-                Text {
-                    width: 358; wrapMode: Text.Wrap
-                    text: qsTr("Delete this event?")
-                    font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.text
-                }
-                Row {
-                    spacing: 8
-                    CardButton { danger: true; label: qsTr("Delete"); onClicked: { root.deleteEvent(details.ev.id); details.close() } }
-                    CardButton { label: qsTr("Keep it"); onClicked: details.confirming = false }
-                }
+            Item { width: 1; height: 8 }
+            Row {
+                anchors.right: parent.right
+                spacing: 12
+                ComposeButton { primary: true; icon: "send-20"; label: qsTr("Send"); onClicked: details.sendCancel() }
+                ComposeButton { icon: "delete-20"; label: qsTr("Discard"); onClicked: details.endCancel() }
             }
+            Item { width: 1; height: 8 }
         }
+    }
+    // "Delete event" (your appointment's Delete, on the card or the Delete
+    // key; Outlook's Fabric dialog, Teams on the web 2026-12-09): 480 wide,
+    // the title 20/400 #242424 16 down and 24 in, "Are you sure you want to
+    // delete this event?" 14 #616161 63 down, Delete (brand) and Cancel
+    // (83 x 32, radius 2, 8 apart) 108 down, 24 from the right edge.
+    Popup {
+        id: deleteDialog
+        parent: Overlay.overlay
+        visible: details.confirming
+        modal: true; dim: true; focus: true
+        x: Math.round((parent.width - width) / 2); y: Math.round((parent.height - height) / 2)
+        width: 480; height: 164; padding: 0
+        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+        onClosed: details.confirming = false
+        onOpened: delYes.forceActiveFocus()
+        background: FluentSurface { depth: 64; radius: 2; color: theme.menu }
+        contentItem: Item {
+            Text { x: 24; y: 16; text: qsTr("Delete event"); font.family: theme.font; font.pixelSize: 20; color: theme.text }
+            Text { x: 24; y: 63; width: 432; wrapMode: Text.Wrap; text: qsTr("Are you sure you want to delete this event?"); font.family: theme.font; font.pixelSize: 14; lineHeight: 21; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+            Row {
+                anchors.right: parent.right; anchors.rightMargin: 24; y: 108
+                spacing: 8
+                Repeater {
+                    model: [{ t: qsTr("Delete"), primary: true }, { t: qsTr("Cancel"), primary: false }]
+                    Rectangle {
+                        id: delBtn
+                        required property var modelData
+                        required property int index
+                        width: Math.max(80, delText.implicitWidth + 40); height: 32; radius: 2
+                        color: modelData.primary ? (delH.hovered ? theme.brandHover : theme.brandFill) : (delH.hovered ? theme.rowHover : theme.menu)
+                        border.width: 1; border.color: modelData.primary ? theme.brandFill : theme.pick("#8A8A8A", "#ADADAD", "#FFFFFF")
+                        activeFocusOnTab: true
+                        Component.onCompleted: if (index === 0) delYes.target = delBtn
+                        Text { id: delText; anchors.centerIn: parent; text: delBtn.modelData.t; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(delBtn, delBtn.modelData.primary ? "white" : theme.textSecondary) }
+                        HoverHandler { id: delH; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: delBtn.act() }
+                        Keys.onReturnPressed: act()
+                        Keys.onSpacePressed: act()
+                        function act() { if (modelData.primary) { root.deleteEvent(details.ev.id); details.close() } details.confirming = false }
+                        Rectangle { visible: delBtn.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: 3; color: "transparent"; border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF") }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: modelData.t
+                    }
+                }
+            }
+            QtObject { id: delYes; property Item target; function forceActiveFocus() { if (target) target.forceActiveFocus() } }
+        }
+    }
+    // A card button (Outlook's new peek, Teams on the web 2026-12-09): 32
+    // tall, radius 4, a 1 px #D1D1D1 edge, 14/600 #242424, padding 12, a 20
+    // px glyph 4 before the label, a ▾ 4 after it; at least `minWidth` (80
+    // for Edit, Delete, Join's part); `primary` brand (Recap); a split
+    // button's halves (`split` "left": its left corners round; "right":
+    // a 24 px ▾ part without a left edge); `flat` without an edge (a
+    // series' "RSVP to this event ▾").
+    component PeekButton: Rectangle {
+        id: pk
+        property string icon
+        property string label
+        property bool primary: false
+        property bool chevron: false
+        property bool chevronOnly: false
+        property bool iconOnly: false
+        property bool flat: false
+        property string split: ""
+        property real minWidth: 0
+        property color iconColor: primary ? "white" : theme.textStrong
+        signal clicked()
+        width: chevronOnly ? 24 : iconOnly ? 32 : Math.max(minWidth, pkRow.implicitWidth + 25)
+        height: 32; radius: split ? 0 : 4
+        color: primary ? (pkH.hovered ? theme.brandHover : theme.brandFill) : (pkH.hovered ? theme.rowHover : flat ? "transparent" : theme.menu)
+        border.width: flat ? 0 : 1; border.color: primary ? theme.brandFill : theme.stroke
+        // The split halves: round only the outer corners.
+        Rectangle {
+            visible: pk.split !== ""
+            anchors.fill: parent; z: -1
+            radius: 4; color: pk.color; border.width: pk.border.width; border.color: pk.border.color
+        }
+        Rectangle { visible: pk.split === "right"; x: 0; y: 1; width: 1; height: parent.height - 2; color: pk.color }
+        FluentIcon { visible: pk.iconOnly; anchors.centerIn: parent; name: pk.icon; size: 20; color: theme.onFill(pk, pk.iconColor) }
+        FluentIcon { visible: pk.chevronOnly; anchors.centerIn: parent; name: "chevron-down-12"; size: 12; color: theme.onFill(pk, theme.textStrong) }
+        Row {
+            id: pkRow
+            visible: !pk.iconOnly && !pk.chevronOnly
+            anchors.centerIn: parent; spacing: 4
+            FluentIcon { visible: !!pk.icon; anchors.verticalCenter: parent.verticalCenter; name: pk.icon; size: 20; color: theme.onFill(pk, pk.iconColor) }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: pk.label
+                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                color: theme.onFill(pk, pk.primary ? "white" : pk.flat ? theme.textStrong : theme.text)
+            }
+            FluentIcon { visible: pk.chevron; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.onFill(pk, theme.textStrong) }
+        }
+        HoverHandler { id: pkH; cursorShape: Qt.PointingHandCursor }
+        TapHandler { onTapped: pk.clicked() }
+        activeFocusOnTab: true
+        Keys.onReturnPressed: clicked()
+        Keys.onSpacePressed: clicked()
+        Rectangle { visible: pk.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: 5; color: "transparent"; border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF") }
+        Accessible.role: Accessible.Button
+        Accessible.name: label
     }
     // A series answer: this event or the whole series.
     // Copilot's prompts under a meeting's card (a separate surface 4 below
@@ -3188,11 +3454,12 @@ Item {
         onPicked: i => { const e = details.ev; details.close(); root.openPage(e, scopes[i]) }
     }
     function editScopeItemsForTest() { return editScopeMenu.items.map(x => x.label) }
-    // The card's Join ▾ (Teams desktop, winpc 2026-11-23).
+    // The card's Join ▾ (Teams on the web, 2026-12-09: Join Teams meeting,
+    // Copy meeting link).
     MenuPopup {
         id: joinMenu
-        function openFor(item) { parent = item; x = -78; y = item.height + 2; open() }
-        items: [{ label: qsTr("Join Teams meeting"), icon: "video-20" }, { label: qsTr("Copy join link"), icon: "link-20" }]
+        function openFor(item) { parent = item; x = -80; y = item.height + 2; open() }
+        items: [{ label: qsTr("Join Teams meeting") }, { label: qsTr("Copy meeting link") }]
         onPicked: i => { const e = details.ev; if (i === 0) { details.close(); root.joinMeeting(e.join_url, e.subject || qsTr("Meeting")) } else backend.copyText(e.join_url) }
     }
     // Your series' Cancel ▾ on the card: the same three (Teams desktop,
@@ -3210,6 +3477,38 @@ Item {
         onPicked: i => details.beginCancel(scopes[i])
     }
     function cancelScopeItemsForTest() { return cancelScopeMenu.items.map(x => x.label) }
+    // Your meeting's Cancel ▾ on the card: Cancel (at once) and Cancel with
+    // a message (Teams on the web, 2026-12-09).
+    MenuPopup {
+        id: cancelMenu
+        function openFor(item) { parent = item; x = 0; y = item.height + 2; open() }
+        items: [{ label: qsTr("Cancel") }, { label: qsTr("Cancel with a message") }]
+        onPicked: i => { if (i === 0) details.cancelNow(); else details.beginCancel("single") }
+    }
+    // An answered invitation's answer ▾: the three answers (yours checked)
+    // and RSVP with note.
+    MenuPopup {
+        id: answerMenu
+        function openFor(item) { parent = item; x = 0; y = item.height + 2; open() }
+        items: [{ label: qsTr("Accept"), checked: details.ev.response === "accepted" }, { label: qsTr("Decline"), checked: details.ev.response === "declined" },
+                { label: qsTr("Tentative"), checked: details.ev.response === "tentativelyAccepted" }, { separator: true }, { label: qsTr("RSVP with note") }]
+        onPicked: i => { if (i < 3) details.respond(["Accept", "Decline", "Tentative"][i], false, ""); else { const e = details.ev; details.close(); root.openPage(e, ""); Qt.callLater(() => { if (form) form.openRsvpNote() }) } }
+    }
+    // A series' "RSVP to this event ▾".
+    MenuPopup {
+        id: rsvpScopeMenu
+        function openFor(item) { parent = item; x = 0; y = item.height + 2; open() }
+        items: [{ label: qsTr("This event") }, { label: qsTr("All events in the series") }]
+        onPicked: i => details.rsvpSeries = i === 1
+    }
+    // The card's "…".
+    MenuPopup {
+        id: peekMoreMenu
+        property Item from
+        function openFor(item) { from = item; parent = item; x = 0; y = item.height + 2; open() }
+        items: details.moreItems()
+        onPicked: i => details.moreAct(items[i].act, peekMoreMenu.from)
+    }
     function cancelForTest(scope, msg) { details.beginCancel(scope); Qt.callLater(() => { cancelNote.text = msg || "" }) }
     function sendCancelForTest() { details.sendCancel() }
 

@@ -161,8 +161,42 @@ impl cxx_qt::Constructor<()> for qobject::CalendarBackend {
     }
 
     fn initialize(self: Pin<&mut Self>, _: ()) {
+        watch_calendar_pushes(self.qt_thread());
         CALENDAR.register(self);
     }
+}
+
+/// How long a burst of calendar pushes is gathered before one reload (an
+/// update and its series' occurrences come within a few hundred ms).
+const PUSH_SETTLE: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// Live sync, as Teams' calendar: a change made anywhere (Outlook, another
+/// device, an invitation or its cancellation) reaches the Trouter socket as
+/// a `tpsUpdate/calendar` push, and the ranges shown load again, so the
+/// open calendar follows without a range change (measured 2026-12-09:
+/// Teams showed a Graph-created event 2.4 s after it was saved; the push
+/// comes about 1.5 s after).
+fn watch_calendar_pushes(qt: cxx_qt::CxxQtThread<qobject::CalendarBackend>) {
+    let mut events = teams_cli::event_hub::subscribe();
+    runtime().spawn(async move {
+        use teams_cli::event_hub::EventKind;
+        use tokio::sync::broadcast::error::RecvError;
+        loop {
+            match events.recv().await {
+                Ok(ev) if ev.kind == EventKind::Calendar => {
+                    // Gather the burst, then reload once.
+                    let until = tokio::time::Instant::now() + PUSH_SETTLE;
+                    while let Ok(Ok(_)) = tokio::time::timeout_at(until, events.recv()).await {}
+                    tracing::info!("calendar changed elsewhere: reloading the ranges shown");
+                    if qt.queue(|this| this.refresh_calendar()).is_err() {
+                        return;
+                    }
+                }
+                Ok(_) | Err(RecvError::Lagged(_)) => {}
+                Err(RecvError::Closed) => return,
+            }
+        }
+    });
 }
 
 impl qobject::CalendarBackend {

@@ -4137,12 +4137,36 @@ QtObject {
             enabled: Qt.application.arguments.indexOf("--cal-test") >= 0
             function onCalendarActionDone(op, result, error) { calTest.done = op + (error ? " ERROR " + error : " ok"); console.warn("CALTEST action", op, error ? "ERROR " + error : "ok", (result || "").slice(0, 400)) }
         }
+        // --cal-watch=<subject>: when the calendar's events gain or lose
+        // that subject (live sync: TASK-0636), the time (ms since the epoch).
+        property var watchConn: Connections {
+            target: calendarBackend
+            enabled: !!calTest.arg("cal-watch")
+            function onCalendarJsonChanged() { console.warn("CALTEST watch", calTest.arg("cal-watch"), calendarBackend.calendarJson.indexOf(calTest.arg("cal-watch")) >= 0 ? "present" : "absent", Date.now()) }
+        }
+        // --cal-week: your week as Outlook keeps it (first day, work days,
+        // working hours, week numbers) in Work week, Week and Month.
+        function weekState(tag) {
+            const c = needCalendar()
+            console.warn("CALTEST week", tag, JSON.stringify({ view: c.view, weekStart: c.weekStart, workDays: c.workDays, work: [c.workStartMin, c.workEndMin], weekNumbers: c.weekNumbers,
+                days: c.dayList.map(x => x.toDateString()), range: c.rangeLabel + c.rangeWeek, monthWeeks: c.monthWeeks }))
+        }
         onTriggered: {
             const d = arg("cal-date")
             if (step === 0) {
                 rail.current = "calendar"
                 if (arg("cal-view")) needCalendar().view = arg("cal-view")
                 if (d) needCalendar().start = needCalendar().startFor(new Date(d + "T12:00:00"))
+            } else if (args.indexOf("--cal-week") >= 0 && step >= 2 && step <= 9) {
+                const c = needCalendar()
+                if (step === 2) { weekState("workweek"); cap("week-workweek") }
+                else if (step === 3) c.view = "week"
+                else if (step === 4) { weekState("week"); cap("week-week") }
+                else if (step === 5) c.view = "month"
+                else if (step === 6) { weekState("month"); cap("week-month") }
+                else if (step === 7) c.view = "workweek"
+                else if (step === 8) { weekState("back"); cap("week-back") }
+                else if (step === 9 && !arg("cal-watch")) Qt.quit()
             } else if (arg("cal-respond") && step === 2) {
                 // --cal-respond=<subject>|<Accept|Tentative|Decline|Follow>|<series 0/1>|<note>
                 const p = arg("cal-respond").split("|"), e = ev(p[0])

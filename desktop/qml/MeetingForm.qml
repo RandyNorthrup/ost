@@ -4219,6 +4219,8 @@ Item {
     }
     function pickReminderForTest(m) { reminder = m; command("reminder:" + m) }
     function pickShowAsForTest(k) { showAs = k; command("showAs:" + ({ Free: "free", WorkingElsewhere: "workingElsewhere", Tentative: "tentative", Busy: "busy", Oof: "oof" })[k]) }
+    /// "RSVP to <title> with note" (the card's answer ▾ ▸ RSVP with note).
+    function openRsvpNote() { rsvpDialog.openFor() }
     function openRsvpNoteForTest() { rsvpDialog.openFor() }
     readonly property bool rsvpNoteOpen: rsvpDialog.visible
     function closeRsvpNoteForTest() { rsvpDialog.close() }

@@ -265,6 +265,7 @@ Window {
                 onJoinMeeting: (url, subject) => win.openInMain("joinMeeting", { url: url, subject: subject, events: win.calendarEvents })
                 onStartMeetNow: (url, subject) => win.openInMain("meetNowLink", { url: url, subject: subject })
                 onOpenMeetingChat: (url, subject) => win.openInMain("meetingChat", { url: url, subject: subject, events: win.calendarEvents })
+                onOpenMeetingRecap: (url, subject) => win.openInMain("meetingChat", { url: url, subject: subject, events: win.calendarEvents, recap: true })
                 onUpgradeRequested: win.openInMain("plans", {})
                 onNewEventTemplate: key => win.openInMain("eventTemplate", { key: key })
                 onAddMeetingTab: (home, teamId) => win.openInMain("meetingTabPicker", { home: home })

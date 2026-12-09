@@ -2265,6 +2265,7 @@ Window {
             if (!chatBackend.currentChatId) return
             if (window.pendingCall) { const v = window.pendingCall === "video"; window.pendingCall = ""; Qt.callLater(() => v ? callBackend.startVideoCall() : callBackend.startCall()) }
             if (window.pendingQuickMessage) { const t = window.pendingQuickMessage; window.pendingQuickMessage = ""; Qt.callLater(() => chatBackend.sendMessage(t)) }
+            if (window.pendingRecapTab) { window.pendingRecapTab = false; Qt.callLater(() => conversation.openRecapTab("card")) }
         }
     }
     // Settings ▸ Notifications ▸ Flash taskbar when notifications are received.
@@ -3173,6 +3174,8 @@ Window {
                 onUpdateEvent: (id, subject, s, e) => backend.updateEvent(id, subject, s, e)
                 // Chat: the meeting's chat thread (from its join link).
                 onOpenMeetingChat: (url, subject) => window.calendarMeetingChat(url, subject, calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : [])
+                // Recap: the meeting's chat on its Recap tab.
+                onOpenMeetingRecap: (url, subject) => window.calendarMeetingChat(url, subject, calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : [], true)
                 // Join: Teams' pre-join window first, then the meeting.
                 onJoinMeeting: (url, subject) => window.calendarJoin(url, subject, calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : [])
                 onStartMeetNow: (url, subject) => needPreJoin().openMeetNowLink(url, subject)
@@ -3227,13 +3230,18 @@ Window {
     /// chat: the chat thread from its join link, or its event's (`evs`, the
     /// calendar's events) for a personal meeting's teams.live.com/meet link,
     /// which doesn't name its chat.
-    function calendarMeetingChat(url, subject, evs) {
+    /// The calendar's Chat (and, with `recap`, the card's Recap: the chat
+    /// on its Recap tab once it's open).
+    property bool pendingRecapTab: false
+    function calendarMeetingChat(url, subject, evs, recap) {
         const m = /meetup-join\/([^/?]+)/.exec(url)
         const ev = m ? null : (evs || []).find(e => e.join_url === url && e.chat_id)
         const chat = m ? decodeURIComponent(m[1]) : ev ? ev.chat_id : ""
         if (!chat) return
         rail.current = "chat"
+        window.pendingRecapTab = !!recap && chatBackend.currentChatId !== chat
         chatBackend.selectChat(chat, subject)
+        if (recap && !window.pendingRecapTab) Qt.callLater(() => conversation.openRecapTab("card"))
     }
     /// A calendar's Join: a meeting link, or a short link (/meet/<ID>?p=…;
     /// a personal meeting's is teams.live.com/meet/<ID>?p=…), opens Teams'
@@ -3333,7 +3341,7 @@ Window {
             // meeting's tabs (TASK-0414).
             if (kind === "joinMeeting") { window.calendarJoin(d.url, d.subject, d.events); return }
             if (kind === "meetNowLink") { needPreJoin().openMeetNowLink(d.url, d.subject); return }
-            if (kind === "meetingChat") { window.calendarMeetingChat(d.url, d.subject, d.events); return }
+            if (kind === "meetingChat") { window.calendarMeetingChat(d.url, d.subject, d.events, !!d.recap); return }
             if (kind === "plans") { window.openPlans(true); return }
             if (kind === "eventTemplate") { eventsView.newFromTemplate(d.key); return }
             if (kind === "meetingTabPicker") { window.openMeetingTabPicker(d.home, w.calendar); return }
