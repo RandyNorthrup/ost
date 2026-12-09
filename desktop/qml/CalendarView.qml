@@ -114,9 +114,7 @@ Item {
     }
     property string rangeStartIso: ""
     property string rangeEndIso: ""
-    property double extraLoadedAt: 0
     function loadExtraEvents() {
-        extraLoadedAt = Date.now()
         if (!otherSelected.length) { extraEvents = []; return }
         if (rangeStartIso) calendarAction("calendarEvents", JSON.stringify({ calendars: otherSelected, start: rangeStartIso, end: rangeEndIso }))
     }
@@ -723,7 +721,10 @@ Item {
         else if (op === "propose" && !error) details.close()
         else if (op === "meetingTabs" && !error) { if (form && r.home === form.tabHome) form.addedTabs = r.tabs || [] }
         else if (op === "availability" && !error) { if (form) form.freeBusy = r.freeBusy || {}; if (r.timeZone) mtTimeZone = r.timeZone }
-        else if ((op === "schedule" || op === "update" || op === "cancel" || op === "addToMyCalendar") && !error) formLayer.visible = false
+        else if ((op === "schedule" || op === "update" || op === "cancel" || op === "addToMyCalendar") && !error) { formLayer.visible = false; loadExtraEvents() }
+        // A change made elsewhere (Teams' push): the other calendars shown
+        // are read again with yours.
+        else if (op === "pushed") loadExtraEvents()
         else if (op === "joinById" && !error && r.joinUrl) root.joinMeeting(r.joinUrl, r.subject || qsTr("Meeting"))
         else if (op === "meetNow" && !error && r.joinUrl) {
             if (meetNowDialog.linkOnly) { meetNowDialog.link = r.joinUrl } else { meetNowDialog.close(); root.startMeetNow(r.joinUrl, r.subject || qsTr("Meeting")) }
@@ -1417,15 +1418,17 @@ Item {
     readonly property var paneGroups: {
         const out = [], byId = {}
         const add = (key, kind, name) => { if (!byId[key]) { byId[key] = { key: key, kind: kind, name: name, calendars: [] }; out.push(byId[key]) } return byId[key] }
-        add("mine", "mine", "")
-        // (Calendar is there before the list has loaded.)
-        if (!calendarList.some(c => c.is_default)) byId.mine.calendars.push({ id: "", name: "", is_default: true })
+        // (In Outlook's order, My calendars too, as Teams' pane draws them;
+        // first when Outlook's groups aren't known.)
+        if (!calendarGroups.some(og => og.kind === "mine")) add("mine", "mine", "")
         // Outlook's groups in its order (empty ones too: Show all lists
         // them), then any group only the calendars name.
         for (const og of calendarGroups) {
-            if (og.kind === "mine") { byId.mine.outlook = og; continue }
+            if (og.kind === "mine") { add("mine", "mine", "").outlook = og; continue }
             if (og.kind === "custom" || og.kind === "team") add(og.group_id, og.kind === "team" ? "custom" : og.kind, og.name).outlook = og
         }
+        // (Calendar is there before the list has loaded.)
+        if (!calendarList.some(c => c.is_default)) byId.mine.calendars.push({ id: "", name: "", is_default: true })
         for (const c of calendarList) {
             const kind = c.section_kind || (c.section === "Groups" ? "groups" : "mine")
             const g = kind === "mine" ? byId.mine : add(c.group_id || kind, kind, c.section || "")
@@ -1448,7 +1451,7 @@ Item {
         if (kind === "team") return head.concat([{ label: qsTr("Hide"), act: "hide" }, { label: qsTr("New calendar group"), act: "new" }])
         return head.concat([{ label: qsTr("New calendar group"), act: "new" }, { separator: true },
             { label: qsTr("Arrange by name"), act: "arrange", enabled: g.calendars.filter(c => c.entry_id).length > 1 }, { separator: true },
-            { label: qsTr("Move up"), act: "up", enabled: kind !== "mine" && i > 0 }, { label: qsTr("Move down"), act: "down", enabled: i >= 0 && i < order.length - 1 }])
+            { label: qsTr("Move up"), act: "up", enabled: i > 0 }, { label: qsTr("Move down"), act: "down", enabled: i >= 0 && i < order.length - 1 }])
     }
     function groupMenuAct(g, act) {
         const o = g.outlook
@@ -1857,7 +1860,9 @@ Item {
         color: theme.surface
         border.width: gnIn.activeFocus ? 2 : 1
         border.color: gnIn.activeFocus ? theme.brand : theme.pick("#8A8A8A", "#ADADAD", "#FFFFFF")
+        // (start may change after active in the same update: take it then.)
         onActiveChanged: if (active) { gnIn.text = start; gnIn.selectAll(); gnIn.forceActiveFocus() }
+        onStartChanged: if (active) { gnIn.text = start; gnIn.selectAll() }
         TextInput {
             id: gnIn
             x: 8; width: parent.width - 16; anchors.verticalCenter: parent.verticalCenter
@@ -3014,9 +3019,6 @@ Item {
     }
     onEventsChanged: {
         moved = ({})
-        // Your calendar read again (a push, an event made): the other
-        // calendars shown with it too, unless the range just asked for them.
-        if (otherSelected.length && Date.now() - extraLoadedAt > 3000) loadExtraEvents()
         if (pendingMeeting) {
             const p = pendingMeeting
             const e = root.events.find(x => (p.joinUrl && x.join_url === p.joinUrl) || (p.icalUid && x.ical_uid === p.icalUid))
