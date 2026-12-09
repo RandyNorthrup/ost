@@ -4091,8 +4091,10 @@ Window {
         onOpenChatWindow: (id, name, photo, presence) => window.openChatWindow(id, name, photo, presence)
         // Enter / a click on a chat: its message box; Space: its newest
         // message (a conversation without a message box keeps the list's).
-        onFocusComposeRequested: Qt.callLater(() => { conversation.focusCompose(); if (!conversation.composeFocused) chatList.forceActiveFocus() })
-        onFocusMessagesRequested: Qt.callLater(() => conversation.focusLatestMessage())
+        // (Not while the conversation asks to discard a selection first:
+        // its dialog keeps the focus.)
+        onFocusComposeRequested: Qt.callLater(() => { if (conversation.anySelecting) return; conversation.focusCompose(); if (!conversation.composeFocused) chatList.forceActiveFocus() })
+        onFocusMessagesRequested: Qt.callLater(() => { if (!conversation.anySelecting) conversation.focusLatestMessage() })
         onManageChatApps: (id, name) => { window.composing = false; draftsOpen = false; mentionsOpen = false; window.manage = null; window.manageTeamId = ""; yourTeamsOpen = false; communityOpen = ""; if (chatBackend.currentChatId !== id) chatBackend.selectChat(id, name); conversation.manageApps = true }
         onChatWorkflows: (id, name) => workflowsDialog.startChat(id, name)
         onMarkAllRead: appType => chatBackend.markAllRead(appType)
