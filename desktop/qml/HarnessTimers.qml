@@ -60,7 +60,8 @@ QtObject {
     // "<n> <command> [arg]" of the file, n counting up: call <oid> | accept |
     // acceptwaiting [video] | declinewaiting |
     // hangup | hold | share screen|window | stopshare | request | release |
-    // acceptcontrol | deny | give <source> | takeback | shot <name>. Logs
+    // acceptcontrol | deny | give <source> | takeback | shot <name> |
+    // js <expression>. Logs
     // "RC" lines, and the call's give / take control state as it changes.
     readonly property string rcCommands: (Qt.application.arguments.find(a => a.startsWith("--rc-commands=")) || "").slice(14)
     property int rcDone: 0
@@ -81,6 +82,9 @@ QtObject {
         else if (cmd === "give") callWindow.screenControl("give", arg)
         else if (cmd === "takeback") callWindow.screenControl("takeBack", "")
         else if (cmd === "shot") callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + arg + ".png")))
+        // js <expression>: evaluate in the harness (callWindow, window,
+        // callBackend in scope) and log the result as JSON (stage checks).
+        else if (cmd === "js") { try { console.warn("RC js", JSON.stringify(eval(arg))) } catch (e) { console.warn("RC js error", e) } }
         else console.warn("RC unknown", cmd)
     }
     // --cancel-ring: with --call-out, hang up while the callee is still ringing.
@@ -2707,7 +2711,7 @@ QtObject {
         // --join-pages: the gallery's pages (gallery size 4, then page 2).
         readonly property var plan: Qt.application.arguments.indexOf("--join-pages") >= 0 ? [
             ["pages-16", () => {}],
-            ["pages-4", () => { needCallWindow().gallerySize = 4 }],
+            ["pages-4", () => { needCallWindow().storedGallerySize = 4 }],
             ["pages-4-next", () => { needCallWindow().galleryPage = 1 }],
             ["pages-4-back", () => { needCallWindow().galleryPage = 0 }]
         ] : [
@@ -3866,7 +3870,7 @@ QtObject {
                 if (lobby.length) callBackend.admitFromLobby(lobby[0].id, lobby[0].name, Qt.application.arguments.indexOf("--join-admit-notbot") >= 0)
             } else if (step === 10 && Qt.application.arguments.indexOf("--join-react") >= 0) {
                 // --join-react: send a Like, capture once it's back (step 12).
-                callBackend.sendReaction("like")
+                callBackend.sendReaction("like", backend.skinTone)
             } else if (step === 12 && Qt.application.arguments.indexOf("--join-react") >= 0) {
                 console.warn("JOIN reactions", JSON.stringify(needCallWindow().reactions))
                 needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-react.png")))

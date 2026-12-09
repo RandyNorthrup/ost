@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import com.ost.desktop
 import "raised_hands.mjs" as RaisedHands
+import "meeting_stage.mjs" as Stage
 
 // One person's meeting tile, as Teams draws it: a 2 px inset, rounded
 // surface; their camera cropped to fill it (yours mirrored), else their
@@ -31,7 +32,7 @@ Item {
     /// events), and Teams' badge for it (with a tethered interpreter).
     readonly property bool signing: !!call && call.isSigning(self ? call.selfId : person.id)
     readonly property var tethered: !call || !signing ? [] : call.tetheredOf(self ? call.selfEntry : person)
-    readonly property string reaction: { if (!call) return ""; call.reactions; return call.reactionOf(person.id || "") }
+    readonly property var reaction: { if (!call) return null; call.reactions; return call.reactionFor(self ? call.selfId : (person.id || "")) }
     /// Teams' tile ··· menu (VideoTileMenu.qml): on the people tiles of a
     /// meeting or group call, not the compact view's or the room's own.
     readonly property bool menuOffered: !!call && !compact && !forRoom && !call.roomMode && !bot && !person.calling && person.id !== undefined
@@ -214,20 +215,48 @@ Item {
                 id: handRow
                 anchors.centerIn: parent; spacing: 4
                 Text { anchors.verticalCenter: parent.verticalCenter; visible: RaisedHands.handNumber(mt.handAt) > 0; textFormat: Text.PlainText; text: RaisedHands.handNumber(mt.handAt); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.handBadgeText }
-                Text { anchors.verticalCenter: parent.verticalCenter; text: "\u270B"; font.pixelSize: 16 }
+                Text { anchors.verticalCenter: parent.verticalCenter; text: mt.call ? mt.call.handGlyph(mt.self ? backend.skinTone : (mt.person.hand_tone || 0)) : "\u270B"; font.pixelSize: 16 }
             }
             Accessible.role: Accessible.StaticText
             Accessible.name: qsTr("Hand raised")
         }
-        // A reaction: Teams' 84 px picture, centred, its top at the middle.
-        Image {
-            visible: mt.reaction.length > 0
-            width: 84; height: 84
+        // A reaction (Teams' MeetingReaction on the tile, 926327; measured
+        // in Teams web 2026-12-09): the tile washed with NeutralBackground2
+        // at 50%, and the latest reaction centred across, its top at the
+        // tile's middle, sized by the tile (Stage.tileReactionSize), fading
+        // in and out over its 4.25 s (keyframes: 0 to 15.68%, 1 from
+        // 31.37% to 81.37%, 0 at the end).
+        Rectangle {
+            visible: !!mt.reaction
+            anchors.fill: parent
+            radius: 6
+            color: theme.quoteFill
+            opacity: 0.5
+        }
+        Loader {
+            id: tileReaction
+            active: !!mt.reaction
+            readonly property real size: Stage.tileReactionSize(parent.width, parent.height, !!mt.call && mt.call.stageVisualRefresh)
+            readonly property int key: mt.reaction ? mt.reaction.key : 0
+            width: size; height: size
             x: (parent.width - width) / 2; y: parent.height / 2
-            smooth: true
-            source: mt.reaction && mt.call ? mt.call.reactionUrl(mt.reaction, true) : ""
-            Accessible.role: Accessible.Graphic
-            Accessible.name: mt.reaction
+            opacity: 0
+            onKeyChanged: if (key) fade.restart()
+            SequentialAnimation {
+                id: fade
+                readonly property real ms: Stage.REACTION_LIFETIME_MS
+                PropertyAction { target: tileReaction; property: "opacity"; value: 0 }
+                PauseAnimation { duration: fade.ms * 0.1568 }
+                NumberAnimation { target: tileReaction; property: "opacity"; to: 1; duration: fade.ms * (0.3137 - 0.1568); easing.type: Easing.BezierSpline; easing.bezierCurve: [0.25, 0.1, 0.25, 1, 1, 1] }
+                PauseAnimation { duration: fade.ms * (0.8137 - 0.3137) }
+                NumberAnimation { target: tileReaction; property: "opacity"; to: 0; duration: fade.ms * (1 - 0.8137); easing.type: Easing.BezierSpline; easing.bezierCurve: [0.25, 0.1, 0.25, 1, 1, 1] }
+            }
+            sourceComponent: ReactionSprite {
+                name: mt.reaction ? mt.reaction.name : ""
+                tone: mt.reaction ? mt.reaction.tone : 0
+                key: mt.reaction ? mt.reaction.key : 0
+                size: parent ? parent.size : 84
+            }
         }
         // Teams' name tag (participant-info-nametag): 24 tall, 50% black,
         // radius 4, padding 6, 8 px in from the corner. The name is 12 px

@@ -1422,9 +1422,15 @@ Window {
         target: chatBackend
         function onChatBubble(mri, name, text) { needCallWindow().showChatBubble(mri, name, text) }
     }
+    // Your skin tone goes with a raised hand (Teams' toggleRaiseHands).
+    Connections {
+        target: backend
+        function onSkinToneChanged() { callBackend.setSkinTone(backend.skinTone) }
+    }
+    Item { Component.onCompleted: callBackend.setSkinTone(backend.skinTone) }
     Connections {
         target: callBackend
-        function onMeetingReaction(mri, name) { needCallWindow().showReaction(mri, name) }
+        function onMeetingReaction(mri, name, tone) { needCallWindow().showReaction(mri, name, tone) }
         function onMeetingActionFailed(action) { needCallWindow().meetingActionFailed(action) }
     }
     // Settings ▸ Calls ▸ Viewing incoming calls (Teams 26304's callViewMode,
@@ -1539,6 +1545,7 @@ Window {
                 onVideoFocusChanged: callBackend.setVideoFocus(JSON.stringify(videoFocus))
                 chatMembers: callBackend.callChatMembersJson ? JSON.parse(callBackend.callChatMembersJson) : []
                 speakerId: callBackend.callSpeakerMri
+                speakerHistory: JSON.parse(callBackend.callSpeakersJson || "[]")
                 speakingIds: JSON.parse(callBackend.callSpeakingJson || "[]")
                 signingIds: JSON.parse(callBackend.callSigningJson || "[]")
                 mutedRemotely: callBackend.callMutedRemotely
@@ -1609,7 +1616,7 @@ Window {
                 onMuteAll: callBackend.muteAll()
                 // Your own reaction plays as your avatar's emote (Teams passes your
                 // reactions to the Avatars app: meeting.meetingReactionReceived).
-                onSendReaction: name => { callBackend.sendReaction(name); if (videoEffects.avatarCamera && callWindowSelf.cameraOn) avatarHost.reaction(name) }
+                onSendReaction: name => { callBackend.sendReaction(name, backend.skinTone); if (videoEffects.avatarCamera && callWindowSelf.cameraOn) avatarHost.reaction(name) }
                 inviteUrl: callBackend.callInviteUrl
                 selfId: backend.userMri
                 // Chat: the 1:1 chat with the person in the call, or the meeting chat.

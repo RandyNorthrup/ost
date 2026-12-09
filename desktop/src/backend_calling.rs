@@ -40,6 +40,9 @@ pub mod qobject {
         #[qproperty(QString, call_video_json)]
         /// The meeting's dominant speaker (the media processor's history).
         #[qproperty(QString, call_speaker_mri)]
+        /// The media processor's dominant speaker history, most recent
+        /// first: [mri] (Teams' stage swaps speakers into view by it).
+        #[qproperty(QString, call_speakers_json)]
         /// Who is speaking now (Teams' voice-level outline): [mri].
         #[qproperty(QString, call_speaking_json)]
         /// Sign language mode: who is actively signing now (their data
@@ -395,6 +398,10 @@ pub mod qobject {
         /// by itself: unplugged, or its stream failed).
         #[qinvokable]
         fn camera_preview_running(self: &CallBackend) -> bool;
+        /// How many others' videos a meeting can show at once (our
+        /// receive slots: Teams' device decode limit for the gallery).
+        #[qinvokable]
+        fn video_slot_count(self: &CallBackend) -> i32;
         /// The cameras: JSON {devices: [{path, name}], current: path (the
         /// chosen camera, else the first), opens: path (the camera that
         /// opens: "" while the chosen one is missing)}.
@@ -958,6 +965,10 @@ pub mod qobject {
         /// Raise or lower your hand in the meeting.
         #[qinvokable]
         fn toggle_hand(self: Pin<&mut CallBackend>);
+        /// Your skin tone (Settings ▸ the reactions' skin tone, 0..=5): a
+        /// raised hand carries it.
+        #[qinvokable]
+        fn set_skin_tone(self: Pin<&mut CallBackend>, tone: i32);
         /// Teams' headset call controls: what the app is doing now, for
         /// the headset's lights (the call from the call state; `prejoin`:
         /// the pre-join screen is up, `prejoin_muted`: its mic is off).
@@ -1210,9 +1221,9 @@ pub mod qobject {
             content_json: &QString,
         );
         /// Someone in the meeting reacted (Teams' meeting reactions):
-        /// their MRI and the reaction's name.
+        /// their MRI, the reaction's name and its skin tone (0..=5).
         #[qsignal]
-        fn meeting_reaction(self: Pin<&mut CallBackend>, mri: QString, name: QString);
+        fn meeting_reaction(self: Pin<&mut CallBackend>, mri: QString, name: QString, tone: i32);
         /// A phone asks to pair (its name); empty when the prompt is over.
         #[qsignal]
         fn better_together_pair_request(self: Pin<&mut CallBackend>, device_name: QString);
@@ -1303,9 +1314,10 @@ pub mod qobject {
         /// priority people on the stage).
         #[qinvokable]
         fn set_video_focus(self: Pin<&mut CallBackend>, json: &QString);
-        /// Send a meeting reaction: like, heart, applause, laugh, surprised.
+        /// Send a meeting reaction: like, heart, applause, laugh,
+        /// surprised; `skin_tone` (0..=5) for those that take one.
         #[qinvokable]
-        fn send_reaction(self: Pin<&mut CallBackend>, name: &QString);
+        fn send_reaction(self: Pin<&mut CallBackend>, name: &QString, skin_tone: i32);
         /// Load the Calls history.
         #[qinvokable]
         fn load_calls(self: Pin<&mut CallBackend>);
@@ -1408,6 +1420,13 @@ pub(crate) fn call_speaker_mri() -> QString {
 }
 pub(crate) fn set_call_speaker_mri(v: QString) {
     CALL.with(|o| o.set_call_speaker_mri(v));
+}
+pub(crate) fn call_speakers_json() -> QString {
+    CALL.with(|o| o.call_speakers_json().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_speakers_json(v: QString) {
+    CALL.with(|o| o.set_call_speakers_json(v));
 }
 pub(crate) fn call_speaking_json() -> QString {
     CALL.with(|o| o.call_speaking_json().clone())
@@ -1937,6 +1956,7 @@ pub struct CallRust {
     call_roster_json: QString,
     call_video_json: QString,
     call_speaker_mri: QString,
+    call_speakers_json: QString,
     call_speaking_json: QString,
     call_signing_json: QString,
     call_muted_by_meeting: bool,
@@ -2140,6 +2160,17 @@ pub struct CallRust {
     /// How wide each person's tile is drawn ({mri: px}), for the size of
     /// video to ask for.
     pub(super) video_widths: std::collections::HashMap<String, f64>,
+    /// The order the stage shows those tiles in (they take the receive
+    /// slots in that order, as Teams subscribes what it shows).
+    pub(super) video_order: Vec<String>,
+    /// Your skin tone for a raised hand (0..=5).
+    pub(super) skin_tone: u8,
+    /// A raise or lower the meeting hasn't confirmed yet: (raised, turn).
+    /// Teams shows it at once and rolls it back after 10 s without the
+    /// roster's confirmation.
+    pub(super) hand_pending: Option<(bool, u64)>,
+    /// Our hand as the roster last said.
+    pub(super) roster_hand: bool,
     /// Whose video is focused (Teams' focus flag): they take slots first
     /// and the high-quality stream.
     pub(super) video_focus: Vec<String>,
@@ -2416,6 +2447,10 @@ impl qobject::CallBackend {
                     .music_ready(QString::from(url.as_str()), QString::from(path.as_str()))
             });
         });
+    }
+
+    pub fn video_slot_count(&self) -> i32 {
+        i32::try_from(teams_cli::calling::meeting_media::SLOT_COUNT).unwrap_or(i32::MAX)
     }
 
     pub fn video_devices(self: Pin<&mut Self>) -> QString {
@@ -3771,6 +3806,7 @@ impl qobject::CallBackend {
         calling::set_call_roster_json(QString::from("[]"));
         calling::set_call_video_json(QString::from("{}"));
         calling::set_call_speaker_mri(QString::default());
+        calling::set_call_speakers_json(QString::default());
         calling::set_call_speaking_json(QString::from("[]"));
         self.as_mut().rust_mut().active_signers.clear();
         calling::set_call_signing_json(QString::from("[]"));
@@ -4895,6 +4931,7 @@ impl qobject::CallBackend {
         calling::set_call_roster_json(QString::from("[]"));
         calling::set_call_video_json(QString::from("{}"));
         calling::set_call_speaker_mri(QString::default());
+        calling::set_call_speakers_json(QString::default());
         calling::set_call_speaking_json(QString::from("[]"));
         self.as_mut().rust_mut().active_signers.clear();
         calling::set_call_signing_json(QString::from("[]"));
@@ -6942,37 +6979,54 @@ impl qobject::CallBackend {
         teams_cli::calling::hid_telephony::take_control();
     }
 
-    pub fn toggle_hand(self: Pin<&mut Self>) {
+    pub fn set_skin_tone(mut self: Pin<&mut Self>, tone: i32) {
+        self.as_mut().rust_mut().skin_tone = u8::try_from(tone.clamp(0, 5)).unwrap_or(0);
+    }
+
+    pub fn toggle_hand(mut self: Pin<&mut Self>) {
         let up = !calling::call_hand_raised();
         calling::set_call_hand_raised(up);
         let qt = self.qt_thread();
+        let tone = self.rust().skin_tone;
         // A failed turn is undone only in its meeting, and only if no later
         // one was asked.
         let generation = call_generation();
         static HAND_TURNS: AtomicU64 = AtomicU64::new(0);
         let turn = HAND_TURNS.fetch_add(1, Ordering::SeqCst) + 1;
+        self.as_mut().rust_mut().hand_pending = Some((up, turn));
+        let undo = move |mut this: Pin<&mut Self>| {
+            if call_generation() != generation || this.rust().hand_pending != Some((up, turn)) {
+                return;
+            }
+            this.as_mut().rust_mut().hand_pending = None;
+            calling::set_call_hand_raised(this.rust().roster_hand);
+            core_status(QString::from(
+                if up {
+                    tr("Couldn't raise your hand. Try again.")
+                } else {
+                    tr("Couldn't lower your hand. Try again.")
+                }
+                .as_str(),
+            ));
+        };
+        let qt2 = qt.clone();
         runtime().spawn(async move {
-            let result = outgoing_op(|call| call.raise_hand_op(up))
+            let result = outgoing_op(|call| call.raise_hand_op(up, tone))
                 .await
                 .unwrap_or_else(|| Err(anyhow::anyhow!("Raise hand is for meetings")));
             if let Err(e) = result {
                 tracing::warn!("raise hand: {}", short_error(&e));
-                let _ = qt.queue(move |_| {
-                    if call_generation() != generation || HAND_TURNS.load(Ordering::SeqCst) != turn
-                    {
-                        return;
-                    }
-                    calling::set_call_hand_raised(!up);
-                    core_status(QString::from(
-                        if up {
-                            tr("Couldn't raise your hand. Try again.")
-                        } else {
-                            tr("Couldn't lower your hand. Try again.")
-                        }
-                        .as_str(),
-                    ));
-                });
+                let _ = qt.queue(undo);
+                return;
             }
+            // Teams rolls an unconfirmed change back after 10 s.
+            tokio::time::sleep(HAND_CONFIRM_TIMEOUT).await;
+            let _ = qt2.queue(move |this| {
+                if this.rust().hand_pending == Some((up, turn)) {
+                    tracing::warn!(up, "raise hand: the meeting didn't confirm it in 10 s");
+                }
+                undo(this)
+            });
         });
     }
 
@@ -8706,8 +8760,10 @@ impl qobject::CallBackend {
                 p.video_source.map(|s| (p.id.clone(), s, w))
             })
             .collect();
-        // They take the video slots first (the rest in roster order).
-        cameras.sort_by_key(|c| focus.iter().position(|f| *f == c.0).unwrap_or(usize::MAX));
+        // They take the video slots first, then the tiles shown, in the
+        // stage's order (the rest in roster order).
+        let order = self.rust().video_order.clone();
+        sort_cameras(&mut cameras, &focus, &order);
         // The presenter: whoever else shares their screen.
         let presenter = roster
             .iter()
@@ -9078,10 +9134,12 @@ impl qobject::CallBackend {
         });
     }
 
-    pub fn send_reaction(self: Pin<&mut Self>, name: &QString) {
+    pub fn send_reaction(self: Pin<&mut Self>, name: &QString, skin_tone: i32) {
         let name = name.to_string();
+        let tone = u8::try_from(skin_tone.clamp(0, 5)).unwrap_or(0);
         runtime().spawn(async move {
-            let Some(result) = outgoing_request(|call| call.send_reaction_request(&name)).await
+            let Some(result) =
+                outgoing_request(|call| call.send_reaction_request(&name, tone)).await
             else {
                 return;
             };
@@ -9092,12 +9150,12 @@ impl qobject::CallBackend {
     }
 
     pub fn set_video_widths(mut self: Pin<&mut Self>, json: &QString) {
-        let widths: std::collections::HashMap<String, f64> =
-            serde_json::from_str(&json.to_string()).unwrap_or_default();
-        if widths == self.rust().video_widths {
+        let (widths, order) = parse_video_widths(&json.to_string());
+        if widths == self.rust().video_widths && order == self.rust().video_order {
             return;
         }
         self.as_mut().rust_mut().video_widths = widths;
+        self.as_mut().rust_mut().video_order = order;
         // Later, not inside the QML binding update that called us (the
         // roster sets properties that binding depends on).
         let _ = self.qt_thread().queue(|this| this.apply_roster(Vec::new()));
@@ -9599,5 +9657,111 @@ impl qobject::CallBackend {
 
     pub fn better_together_unpair(&self, endpoint_id: &QString) {
         crate::better_together::unpair(endpoint_id.to_string());
+    }
+}
+
+/// `setVideoWidths`' JSON: `[[mri, px], …]` in the stage's order (or an
+/// object `{mri: px}`, unordered): the widths and the order.
+pub(crate) fn parse_video_widths(
+    json: &str,
+) -> (std::collections::HashMap<String, f64>, Vec<String>) {
+    let mut widths = std::collections::HashMap::new();
+    let mut order = Vec::new();
+    match serde_json::from_str::<serde_json::Value>(json) {
+        Ok(serde_json::Value::Array(pairs)) => {
+            for p in pairs {
+                if let (Some(id), Some(w)) = (p[0].as_str(), p[1].as_f64())
+                    && widths.insert(id.to_string(), w).is_none()
+                {
+                    order.push(id.to_string());
+                }
+            }
+        }
+        Ok(serde_json::Value::Object(m)) => {
+            for (id, w) in m {
+                if let Some(w) = w.as_f64() {
+                    widths.insert(id, w);
+                }
+            }
+        }
+        _ => {}
+    }
+    (widths, order)
+}
+
+/// The cameras in the order they take the receive slots: focused people
+/// (pinned, spotlighted, sign language) first, then the tiles shown in
+/// the stage's order, then everyone else as the roster lists them.
+pub(crate) fn sort_cameras(cameras: &mut [(String, i64, u32)], focus: &[String], order: &[String]) {
+    cameras.sort_by_key(|c| {
+        (
+            focus.iter().position(|f| *f == c.0).unwrap_or(usize::MAX),
+            order.iter().position(|o| *o == c.0).unwrap_or(usize::MAX),
+        )
+    });
+}
+
+#[cfg(test)]
+mod stage_video_tests {
+    use super::{parse_video_widths, sort_cameras};
+
+    #[test]
+    fn widths_keep_the_stage_order() {
+        let (w, order) = parse_video_widths(r#"[["8:b",320],["8:a",640.5],["8:b",1]]"#);
+        assert_eq!(order, ["8:b", "8:a"]);
+        assert_eq!(w["8:a"], 640.5);
+        assert_eq!(w["8:b"], 320.0);
+        let (w, order) = parse_video_widths(r#"{"8:a":100}"#);
+        assert!(order.is_empty());
+        assert_eq!(w["8:a"], 100.0);
+        assert!(parse_video_widths("nonsense").0.is_empty());
+    }
+
+    #[test]
+    fn shown_tiles_take_the_slots_first() {
+        let mut cams: Vec<(String, i64, u32)> = ["8:a", "8:b", "8:c", "8:d"]
+            .iter()
+            .enumerate()
+            .map(|(i, m)| (m.to_string(), i as i64, 320))
+            .collect();
+        sort_cameras(&mut cams, &["8:c".into()], &["8:d".into(), "8:b".into()]);
+        let ids: Vec<&str> = cams.iter().map(|c| c.0.as_str()).collect();
+        assert_eq!(ids, ["8:c", "8:d", "8:b", "8:a"]);
+    }
+}
+
+/// How long Teams waits for the roster to confirm a raised or lowered hand
+/// before it rolls the change back.
+const HAND_CONFIRM_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// What the hand shows once the roster says `roster` (raised or not)
+/// while `pending` (raised, turn) waits for confirmation: the pending
+/// state until the roster agrees, then the roster's. Returns (shown, the
+/// pending change still waiting).
+pub(crate) fn hand_after_roster(
+    roster: bool,
+    pending: Option<(bool, u64)>,
+) -> (bool, Option<(bool, u64)>) {
+    match pending {
+        Some((want, turn)) if want != roster => (want, Some((want, turn))),
+        _ => (roster, None),
+    }
+}
+
+#[cfg(test)]
+mod hand_tests {
+    use super::hand_after_roster;
+
+    #[test]
+    fn a_pending_hand_waits_for_the_roster() {
+        // Raised, the roster still says lowered: stays raised, pending.
+        assert_eq!(
+            hand_after_roster(false, Some((true, 1))),
+            (true, Some((true, 1)))
+        );
+        // The roster confirms it.
+        assert_eq!(hand_after_roster(true, Some((true, 1))), (true, None));
+        // Nothing pending: the roster's state (lowered by an organizer).
+        assert_eq!(hand_after_roster(false, None), (false, None));
     }
 }

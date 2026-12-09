@@ -3,6 +3,7 @@ import QtQuick.Controls.Basic
 import QtQuick.Window
 import com.ost.desktop
 import "raised_hands.mjs" as RaisedHands
+import "meeting_stage.mjs" as Stage
 
 // A 1:1 call, laid out as the Teams call screen (light theme, measured
 // from the Teams client at 1x): a 60 px meeting bar with the timer on the
@@ -136,6 +137,67 @@ Window {
     property var videoKeys: ({})
     /// The meeting's dominant speaker (Speaker view puts them on stage).
     property string speakerId: ""
+    // Teams' stage pagination (790339): 32 px buttons (radius 4, 20 px
+    // chevrons, #242424; #BDBDBD when there's no page that way) around the
+    // 14 px "n/m", 34 tall; narrow (a top bar), the buttons at both ends
+    // and no counter. Paging announces "Page n/m selected".
+    component PagerButton: Rectangle {
+        id: pb
+        property int dir: 1
+        /// Its StagePager.
+        property var pg
+        readonly property bool canGo: pg.page + dir >= 0 && pg.page + dir < pg.pageCount
+        y: 1; width: 32; height: 32; radius: 4
+        color: pbHover.hovered ? theme.hc("#F5F5F5", "#1AEBFF") : "transparent"
+        FluentIcon {
+            anchors.centerIn: parent
+            name: pb.dir < 0 ? "chevron-left-20" : "chevron-right-20"
+            color: theme.onFill(pb, pb.canGo ? theme.hc("#242424", "#FFFFFF") : theme.hc("#BDBDBD", "#3FF23F"))
+        }
+        HoverHandler { id: pbHover }
+        TapHandler { enabled: pb.canGo; onTapped: pg.go(pb.dir) }
+        ToolTip {
+            visible: pbHover.hovered; delay: 500
+            y: parent.height + 4; padding: 8
+            background: FluentSurface { depth: 16; radius: 4 }
+            contentItem: Text { textFormat: Text.PlainText; text: pb.dir < 0 ? qsTr("Previous page") : qsTr("Next page"); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+        }
+        Accessible.role: Accessible.Button
+        Accessible.name: (pb.dir < 0 ? qsTr("Navigate to previous video page. Currently %1/%2") : qsTr("Navigate to next video page. Currently %1/%2"))
+            .arg(pg.page + 1).arg(pg.pageCount)
+        Accessible.onPressAction: if (canGo) pg.go(dir)
+    }
+    component StagePager: Item {
+        id: pg
+        property int page: 0
+        property int pageCount: 1
+        property bool narrow: false
+        signal step(int d)
+        height: 34
+        function go(d) {
+            pg.step(d)
+            win.contentItem.Accessible.announce(qsTr("Page %1/%2 selected").arg(pg.page + d + 1).arg(pg.pageCount))
+        }
+        Row {
+            visible: !pg.narrow
+            anchors.horizontalCenter: parent.horizontalCenter
+            PagerButton { pg: pg; dir: -1 }
+            Text {
+                y: 7; height: 20
+                verticalAlignment: Text.AlignVCenter
+                textFormat: Text.PlainText
+                text: (pg.page + 1) + "/" + pg.pageCount
+                color: theme.hc("#252423", "#FFFFFF")
+                font.family: theme.font; font.pixelSize: 14
+            }
+            PagerButton { pg: pg; dir: 1 }
+        }
+        PagerButton { pg: pg; visible: pg.narrow; x: 1; dir: -1 }
+        PagerButton { pg: pg; visible: pg.narrow; x: pg.width - 33; dir: 1 }
+    }
+    /// The media processor's dominant speaker history, most recent first
+    /// ([mri]): Teams' stage brings speakers into view by it.
+    property var speakerHistory: []
     // Who is speaking now (Teams' voice-level outline).
     property var speakingIds: []
     /// Sign language mode: who is actively signing (their detection
@@ -236,17 +298,30 @@ Window {
     signal muteAll()
     /// Meeting reactions (Teams: like, heart, applause, laugh, surprised).
     signal sendReaction(string name)
-    /// Reactions showing now: {mri: {name, until}} (Teams keeps one on the
-    /// sender's tile for 4.25 s).
+    /// Reactions showing now: {mri: {name, tone, until, key}} (Teams keeps
+    /// the latest on the sender's tile for 4.25 s, restarted by each new
+    /// one), and each one floats up over the stage.
     property var reactions: ({})
-    function showReaction(mri, name) {
+    property int reactionSerial: 0
+    /// Teams' stage visual refresh (ECS Calling enableStageVisualRefresh):
+    /// tile reactions sized by the tile's shorter side.
+    readonly property bool stageVisualRefresh: backend.ecsSetting("calling", "enableStageVisualRefresh") === "true"
+    signal reactionFloated(string name, int tone)
+    function showReaction(mri, name, tone) {
+        if (!Stage.REACTION_ASSETS[name]) return
         const r = Object.assign({}, reactions)
-        r[(mri || "").toLowerCase()] = { name: name, until: Date.now() + 4250 }
+        r[(mri || "").toLowerCase()] = { name: name, tone: tone || 0, until: Date.now() + Stage.REACTION_LIFETIME_MS, key: ++reactionSerial }
         reactions = r
+        reactionFloated(name, tone || 0)
+    }
+    /// Someone's reaction showing now ({name, tone, key}), or null.
+    function reactionFor(mri) {
+        const r = reactions[(mri || "").toLowerCase()]
+        return r && r.until > Date.now() ? r : null
     }
     function reactionOf(mri) {
-        const r = reactions[(mri || "").toLowerCase()]
-        return r && r.until > Date.now() ? r.name : ""
+        const r = reactionFor(mri)
+        return r ? r.name : ""
     }
     Timer {
         running: Object.keys(win.reactions).length > 0
@@ -257,13 +332,15 @@ Window {
             win.reactions = r
         }
     }
-    // Teams' reaction pictures: the menu's 64 px V2 and the tile's 168 px V4.
-    readonly property var reactionAssets: ({ like: "yes", heart: "heart", applause: "clap", laugh: "laugh", surprised: "surprised" })
+    // Teams' reaction pictures: the menu's 64 px V2, in your skin tone
+    // for the reactions that have one (the tile's and the overlay's are
+    // ReactionSprite's V4 sprites).
     function reactionUrl(name, big) {
-        const a = reactionAssets[name]
+        const a = Stage.REACTION_ASSETS[name]
         if (!a) return ""
         backend.emoticonsVersion
-        return backend.cardImage("https://statics.teams.cdn.office.net/evergreen-assets/skype/v2/" + a + (big ? "V4-3D/168.png" : "V2-3D/64.png"))
+        const tone = backend.skinTone > 0 && Stage.SKIN_TONE_REACTIONS.indexOf(name) >= 0 ? "_s" + (Math.min(backend.skinTone, 5) + 1) : ""
+        return backend.cardImage("https://statics.teams.cdn.office.net/evergreen-assets/skype/v2/" + a + (big ? "V4-3D" + tone + "/168.png" : "V2-3D" + tone + "/64.png"))
     }
     // Teams offers Mute all in meetings to organizers and presenters
     // while someone else is connected and not muted by the meeting.
@@ -333,7 +410,7 @@ Window {
         else if (action === "fit" || action === "fill") setFitted(p.self ? "me" : p.id, action === "fit")
         else if (action === "hideMe") hideMe = true
         else if (action === "meInGallery") meInGallery = !meInGallery
-        else if (action === "lowerMyHand") toggleHand()
+        else if (action === "lowerMyHand") toggleMyHand()
         else if (action === "switchCamera") {
             const d = JSON.parse(callBackend.videoDevices() || "{}"), list = d.devices || []
             const i = list.findIndex(c => c.path === d.current)
@@ -652,6 +729,26 @@ Window {
     /// raiseHands rank, raised_hands.mjs).
     property bool handRaised: false
     signal toggleHand()
+    /// Raise or lower your hand as Teams does it from its button or
+    /// Ctrl+Shift+K: the change shows at once and is announced.
+    function toggleMyHand() {
+        const up = !handRaised
+        toggleHand()
+        contentItem.Accessible.announce(up ? qsTr("Your hand is raised.") : qsTr("Your hand is lowered"))
+    }
+    /// Ctrl+Shift+L: the raised hands, read out (Teams' screen reader
+    /// announcement, in raise order).
+    function announceRaisedHands() {
+        const names = hands.map(id => id === selfId ? (selfName || qsTr("You")) : ((roster.find(p => p.id === id) || {}).name || ""))
+        if (!names.length) { contentItem.Accessible.announce(qsTr("No hands are raised")); return }
+        contentItem.Accessible.announce(names.length === 1 ? qsTr("1 raised hand. %1").arg(names[0])
+                                        : qsTr("%1 raised hands (list sorted). %2").arg(names.length).arg(names.join(", ")))
+    }
+    /// A hand in someone's skin tone (Teams' raised hand emoji: ✋ with the
+    /// tone's modifier, 1..5).
+    function handGlyph(tone) {
+        return "\u270B" + (tone > 0 && tone <= 5 ? String.fromCodePoint(0x1F3FA + tone) : "")
+    }
     readonly property var hands: RaisedHands.handOrder(roster)
     readonly property var people: meeting
         ? [{ name: selfName || qsTr("You"), id: "me", you: true, mutedNow: muted || !hasAudio, hand: handRaised,
@@ -671,8 +768,25 @@ Window {
     /// View: "gallery" or "speaker"; incoming video can be turned off.
     property string layout: "gallery"
     property bool incomingVideoOff: false
-    // Teams' View menu settings for meetings.
-    property int gallerySize: 16
+    // Teams' View menu settings for meetings. Gallery size (296162): the
+    // stored choice, else the recommended size for what this device can
+    // show (Stage.gallerySize; 0: none stored).
+    property int storedGallerySize: 0
+    /// Teams' device video limit for the gallery: our receive slots.
+    readonly property int videoSlots: callBackend.videoSlotCount()
+    readonly property var gallerySizes: Stage.gallerySize({ deviceLimit: videoSlots, stored: storedGallerySize, poppedOut: false })
+    readonly property int gallerySize: gallerySizes.selected
+    /// Gallery size ▸ n people, as Teams sets it: stored, announced.
+    function setGallerySize(n) {
+        storedGallerySize = n
+        contentItem.Accessible.announce(qsTr("Gallery size changed to %1 people").arg(n))
+    }
+    /// The Gallery size submenu's rows (sizes over the device's limit carry
+    /// Teams' warning).
+    function gallerySizeRows() {
+        return Stage.GALLERY_SIZES.map(n => ({ label: qsTr("%n people", "calling:k8syueuxc_mf", n), checked: gallerySize === n,
+                                                tip: Stage.sizeOverLimit(n, gallerySizes.limit) ? qsTr("Your device might not be able to show this many videos") : "" }))
+    }
     // Which page of the gallery shows, when more people are in it than its
     // size (Teams' "‹ 1/2 ›" under the tiles).
     property int galleryPage: 0
@@ -688,19 +802,21 @@ Window {
     property bool roomMode: false
     /// Your tile entry, as the layouts use it.
     readonly property var selfEntry: ({ id: selfId, name: selfName || qsTr("You"), self: true })
-    /// How wide each person's tile is drawn ({mri: px}): the size of video
-    /// to ask for (Teams asks to fit its tiles).
+    /// How wide each person's tile is drawn ([[mri, px]] in the stage's
+    /// order): the size of video to ask for (Teams asks to fit its tiles)
+    /// and who takes the receive slots first.
     readonly property var videoWidths: {
-        const out = {}
+        const out = []
         if (!meeting) return out
-        const sideSlot = tiles.atTop ? tiles.sideH * 16 / 9 : tiles.sideW
-        for (const p of tiles.side) out[p.id] = sideSlot
+        const seen = {}
+        const add = (p, w) => { if (p && !p.self && !seen[p.id]) { seen[p.id] = true; out.push([p.id, w]) } }
         if (tiles.featured && !presenting)
-            for (const p of tiles.featuredList) out[p.id] = pinGrid.tileW
+            for (const p of tiles.featuredList) add(p, pinGrid.tileW)
         else if (layout === "speaker" && !presenting && tiles.speaker)
-            out[tiles.speaker.id] = Math.min(tiles.mainW, tiles.mainH * 16 / 9)
+            add(tiles.speaker, Math.min(tiles.mainW, tiles.mainH * 16 / 9))
         if (layout !== "speaker" && !presenting)
-            for (const p of tiles.gallery) out[p.id] = galleryTileWidth
+            for (const p of tiles.gallery) add(p, galleryTileWidth)
+        for (const p of tiles.side) add(p, tiles.sideGrid.tileW)
         return out
     }
     property real galleryTileWidth: 0
@@ -819,7 +935,11 @@ Window {
     /// Consulting someone before transferring (their chat is open).
     property var consulting: null
     readonly property bool live: state === "connected"
-    function toggleFullScreen() { visibility = visibility === Window.FullScreen ? Window.Windowed : Window.FullScreen }
+    function toggleFullScreen() {
+        const on = visibility !== Window.FullScreen
+        visibility = on ? Window.FullScreen : Window.Windowed
+        contentItem.Accessible.announce(on ? qsTr("Fullscreen mode was set") : qsTr("Fullscreen mode was exited"))
+    }
     /// The open side pane: "", "chat" or "people".
     property string side: ""
     /// Leave, asking first as Teams' hang-up speed bump does (ECS
@@ -1492,7 +1612,7 @@ Window {
         if (name === "ChatButton") { side = side === "chat" ? "" : "chat"; if (side === "chat") openChat() }
         else if (name === "RosterButton") side = side === "people" ? "" : "people"
         else if (name === "MeetingCollabButton") openCopilot()
-        else if (name === "RaiseHandsButton") toggleHand()
+        else if (name === "RaiseHandsButton") toggleMyHand()
         else if (name === "ReactionButton") { if (reactMenu.visible) reactMenu.close(); else { reactMenu.parent = barItem(name); reactMenu.open() } }
         else if (["RecordingButton", "TranscriptButton", "ClosedCaptionsButton", "RealTimeTextButton"].indexOf(name) >= 0) recordControl(name)
         else if (name === "ViewModeButton") { viewMenu.parent = barItem(name); viewMenu.open() }
@@ -2881,6 +3001,67 @@ Window {
             GradientStop { position: 0.0; color: theme.hc("#F2F1F8", "#000000") }
             GradientStop { position: 1.0; color: theme.hc("#EEF6F6", "#000000") }
         }
+        // Teams' floating reactions (ReactionOverlay, 776505): each
+        // reaction rises from the stage's bottom over 2.133 s on
+        // cubic-bezier(0, 0.83, 0.19, 1.09), fading in to 31.2% and out from
+        // 67.2%, 56 px (74 once the stage is 1228 wide), its left edge on a
+        // 25-step pattern around the centre; with three or more floating,
+        // each takes a random smaller size and shorter rise.
+        Item {
+            id: reactionOverlay
+            anchors.fill: parent
+            z: 20
+            visible: win.meeting
+            readonly property real emoji: Stage.overlaySize(width)
+            property int patternIndex: 0
+            ListModel { id: floating }
+            Connections {
+                target: win
+                function onReactionFloated(name, tone) {
+                    if (!reactionOverlay.visible || floating.count >= Stage.FLOAT_CAPACITY) return
+                    const shape = Stage.floatShape(floating.count)
+                    const size = reactionOverlay.emoji * shape.scale
+                    floating.append({ name: name, tone: tone, size: size, travel: shape.travel, peak: shape.opacity,
+                                      startX: Stage.floatLeft(reactionOverlay.patternIndex, reactionOverlay.width - reactionOverlay.emoji) })
+                    reactionOverlay.patternIndex = (reactionOverlay.patternIndex + 1) % Stage.FLOAT_PATTERN
+                }
+            }
+            Repeater {
+                model: floating
+                ReactionSprite {
+                    id: rise
+                    required name
+                    required tone
+                    required size
+                    required property real travel
+                    required property real peak
+                    required property real startX
+                    x: startX
+                    y: reactionOverlay.height
+                    opacity: 0
+                    ParallelAnimation {
+                        running: true
+                        NumberAnimation {
+                            target: rise; property: "y"
+                            from: reactionOverlay.height; to: reactionOverlay.height * (1 - rise.travel)
+                            duration: Stage.FLOAT_MS
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: [Stage.FLOAT_BEZIER[0], Stage.FLOAT_BEZIER[1], Stage.FLOAT_BEZIER[2], Stage.FLOAT_BEZIER[3], 1, 1]
+                        }
+                        SequentialAnimation {
+                            NumberAnimation { target: rise; property: "opacity"; from: 0; to: rise.peak; duration: Stage.FLOAT_MS * Stage.FLOAT_FADE_IN }
+                            PauseAnimation { duration: Stage.FLOAT_MS * (Stage.FLOAT_FADE_OUT - Stage.FLOAT_FADE_IN) }
+                            NumberAnimation { target: rise; property: "opacity"; to: 0; duration: Stage.FLOAT_MS * (1 - Stage.FLOAT_FADE_OUT) }
+                        }
+                        onFinished: {
+                            floating.remove(0)
+                            if (floating.count === 0) reactionOverlay.patternIndex = 0
+                        }
+                    }
+                    Accessible.ignored: true
+                }
+            }
+        }
         // Meetings: alone, your video (below) or your picture and "Invite
         // people to join you" / "Waiting for others to join...";
         // otherwise a tile for each other person.
@@ -3340,26 +3521,107 @@ Window {
             readonly property bool meOverlay: !content && win.shownOthers.length === 1 && !win.hideMe && !win.stageOnly
             // (With content on the stage, the side lists the focused and
             // pinned people first.)
-            readonly property var side: win.stageOnly ? (content && win.layout !== "focus" ? win.shownOnly : [])
+            readonly property var sideAll: win.stageOnly ? (content && win.layout !== "focus" ? win.shownOnly : [])
                 : content
                 ? (win.layout === "focus" ? [] : featuredList.filter(p => !p.self).concat(win.othersOrdered.filter(p => !isFeatured(p))).concat(win.hideMe ? [] : [win.selfEntry]))
                 : meOverlay ? []
                 : speakerView
-                ? win.othersOrdered.filter(p => !isFeatured(p) && p !== speaker).concat(win.hideMe || speaker.self || isFeatured(win.selfEntry) ? [] : [win.selfEntry])
+                ? sideOrdered.concat(sideSelf ? [win.selfEntry] : [])
                 : (win.hideMe || win.meInGallery ? [] : [win.selfEntry])
-            // Everyone in the gallery, in pages of the gallery size.
-            readonly property var galleryAll: win.stageOnly ? win.shownOnly
+            // Teams' active speaker swap and raised-hand promotion
+            // (meeting_stage.mjs): nothing moves while anyone is pinned or
+            // spotlighted, or off the first page.
+            readonly property bool frozen: featuredList.length > 0
+            readonly property var speakerRanks: win.speakerHistory.filter(id => id !== win.selfId)
+            function promoted(visible, fixed) {
+                return Stage.promotedSpeakers({ speakers: speakerRanks, hands: win.hands, visible: visible, fixed: fixed })
+            }
+            // Speaker view's side gallery: the others not on stage, in
+            // Teams' order (the side bar's page is its MixedStage).
+            // The orders shown last (kept outside the bindings' dependencies:
+            // each rebuild starts from the one before, as Teams' buckets do).
+            readonly property var memo: ({ gallery: [], side: [] })
+            readonly property bool speakerSide: speakerView && !content && !meOverlay && !win.stageOnly
+            readonly property bool sideSelf: !(win.hideMe || speaker.self || isFeatured(win.selfEntry))
+            readonly property var sideCandidates: speakerSide ? win.othersOrdered.filter(p => !isFeatured(p) && p !== speaker) : []
+            // How many are in the bar (without reading its order).
+            readonly property int sideCount: speakerSide ? sideCandidates.length + (sideSelf ? 1 : 0) : sideAll.length
+            readonly property var sideIds: {
+                if (!speakerSide) return []
+                const ids = sideCandidates.map(p => p.id)
+                const room = Math.max(0, sideGrid.pageSize - (sideSelf ? 1 : 0))
+                const out = Stage.stageOrder({ prev: memo.side, ids: ids, speakers: promoted(Math.min(room, ids.length), []),
+                                               pageSize: room, firstPage: sidePage === 0, frozen: frozen })
+                memo.side = out
+                return out
+            }
+            readonly property var sideOrdered: sideIds.map(id => sideCandidates.find(p => p.id === id)).filter(p => !!p)
+            // The side bar's pages (Teams paginates its bars too).
+            property int sidePageWanted: 0
+            readonly property var sidePages: Stage.pages(sideCount, sideGrid.pageSize, sidePageWanted)
+            readonly property int sidePage: sidePages.page
+            readonly property var side: Stage.pageItems(sideAll, sideGrid.pageSize, sidePage)
+            // Everyone in the gallery, in pages of the gallery size, in
+            // Teams' order: you (in the gallery) and the people your sign
+            // language role signs with keep their places; with Show videos
+            // first, the videos come first.
+            readonly property var galleryCandidates: win.stageOnly ? win.shownOnly
                 : (win.hideMe || !win.meInGallery ? [] : [win.selfEntry]).concat(win.othersOrdered)
-            readonly property int pageCount: Math.max(1, Math.ceil(galleryAll.length / win.gallerySize))
+            readonly property var galleryFixed: win.stageOnly ? [] : (win.hideMe || !win.meInGallery ? [] : [win.selfEntry.id]).concat(win.signFirst.map(p => p.id))
+            readonly property var galleryIds: {
+                const ids = galleryCandidates.map(p => p.id)
+                const size = win.gallerySize
+                const first = win.galleryPage === 0
+                const fixedOn = galleryFixed.filter(id => ids.indexOf(id) >= 0)
+                const visible = Math.max(0, Math.min(size, ids.length) - fixedOn.length)
+                const speakers = promoted(visible, fixedOn)
+                const prev = memo.gallery
+                let out
+                if (!win.videosFirst || win.stageOnly)
+                    out = Stage.stageOrder({ prev: prev, ids: ids, fixed: galleryFixed, speakers: speakers, pageSize: size, firstPage: first, frozen: frozen })
+                else {
+                    // Videos first: the videos, then everyone else, each kept
+                    // in Teams' order (its MixedStage and LeanAudioStage).
+                    const vid = galleryCandidates.filter(p => fixedOn.indexOf(p.id) >= 0 || win.hasVideo(p)).map(p => p.id)
+                    const aud = ids.filter(id => vid.indexOf(id) < 0)
+                    const a = Stage.stageOrder({ prev: prev, ids: vid, fixed: galleryFixed, speakers: speakers, pageSize: Math.min(size, vid.length), firstPage: first, frozen: frozen })
+                    const b = Stage.stageOrder({ prev: prev, ids: aud, speakers: speakers, pageSize: Math.max(0, size - vid.length), firstPage: first, frozen: frozen })
+                    out = a.concat(b)
+                }
+                memo.gallery = out
+                return out
+            }
+            readonly property var galleryAll: galleryIds.map(id => galleryCandidates.find(p => p.id === id)).filter(p => !!p)
+            readonly property int pageCount: Stage.pages(galleryAll.length, win.gallerySize, 0).pageCount
             readonly property int page: Math.min(win.galleryPage, pageCount - 1)
-            readonly property var gallery: galleryAll.slice(page * win.gallerySize, (page + 1) * win.gallerySize)
+            readonly property var gallery: Stage.pageItems(galleryAll, win.gallerySize, page)
             // Teams' pager row: 34 tall under the tiles, 2 from the bottom.
             readonly property real pagerH: pageCount > 1 && !speakerView && !content ? 36 : 0
-            readonly property bool atTop: win.galleryAtTop
-            property real sideWidth: 160
-            property real sideHeight: 90
-            readonly property real sideW: side.length ? Math.max(160, Math.min(sideWidth, width - 161)) : 0
-            readonly property real sideH: side.length ? Math.max(90, Math.min(sideHeight, 485, height - 91)) : 0
+            // Teams' side and top bars (78251 buckets by the stage's size):
+            // the bar's size until you drag its divider; the gallery goes to
+            // the top by itself when the centre would be portrait, or when
+            // shared content gets a bigger 16:9 area that way
+            // (enableDynamicNarrowMode).
+            readonly property real bucketSideW: Stage.sideBarWidth(width, height, !!featured)
+            readonly property real bucketTopH: Stage.topBarHeight(width, height)
+            readonly property bool autoTop: sideCount > 0 && (Stage.autoTop(width - bucketSideW, height)
+                || content && Stage.contentArea(width, height - bucketTopH) > Stage.contentArea(width - bucketSideW, height))
+            readonly property bool atTop: win.galleryAtTop || autoTop
+            property real sideWidth: -1
+            property real sideHeight: -1
+            readonly property real sideW: sideCount ? Math.max(70, Math.min(sideWidth > 0 ? sideWidth : bucketSideW, width - 161)) : 0
+            readonly property real sideH: sideCount ? Math.max(70, Math.min(sideHeight > 0 ? sideHeight : bucketTopH, 485, height - 91)) : 0
+            // The bar's tiles: a 16:9 column, two 4:3 columns, or a row of
+            // Teams' best shape; a page that doesn't hold everyone leaves
+            // room for the pager.
+            readonly property var sideGrid: {
+                const n = sideCount
+                const fit = (w, h) => atTop ? Stage.topBarGrid(w, h, n) : Stage.sideBarGrid(w, h, n)
+                const g = atTop ? fit(width, sideH) : fit(sideW, height)
+                if (g.pageSize >= n || n === 0) return g
+                return atTop ? fit(width - 68, sideH) : fit(sideW, height - 36)
+            }
+            readonly property bool sidePaged: sidePages.pageCount > 1
             // What's left for the speaker or the gallery.
             readonly property real mainX: 0
             readonly property real mainY: atTop ? sideH : 0
@@ -3415,67 +3677,13 @@ Window {
                     overlay: true
                 }
             }
-            // Teams' video pages: ‹ n/m › centred under the tiles; 32 px
-            // buttons (radius 4, 20 px chevrons, #242424; #BDBDBD when
-            // there's no page that way) around the 14 px counter.
-            Item {
-                id: pager
+            // Teams' video pages: ‹ n/m › centred under the tiles.
+            StagePager {
                 visible: tiles.pagerH > 0
                 x: tiles.mainX; y: tiles.mainY + tiles.mainH - tiles.pagerH
-                width: tiles.mainW; height: 34
-                Row {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    Repeater {
-                        model: [
-                            { icon: "chevron-left-20", tip: qsTr("Previous page"), step: -1 },
-                            { counter: true },
-                            { icon: "chevron-right-20", tip: qsTr("Next page"), step: 1 }
-                        ]
-                        Item {
-                            id: pagerItem
-                            required property var modelData
-                            readonly property bool enabledStep: !modelData.counter
-                                && tiles.page + modelData.step >= 0 && tiles.page + modelData.step < tiles.pageCount
-                            width: modelData.counter ? counterText.implicitWidth : 32
-                            height: 34
-                            Text {
-                                id: counterText
-                                visible: !!pagerItem.modelData.counter
-                                y: 7; height: 20
-                                verticalAlignment: Text.AlignVCenter
-                                textFormat: Text.PlainText
-                                text: (tiles.page + 1) + "/" + tiles.pageCount
-                                color: theme.hc("#252423", "#FFFFFF")
-                                font.family: theme.font; font.pixelSize: 14
-                            }
-                            Rectangle {
-                                id: hcFill4
-                                visible: !pagerItem.modelData.counter
-                                y: 2; width: 32; height: 32; radius: 4
-                                color: pagerHover.hovered ? theme.hc("#F5F5F5", "#1AEBFF") : "transparent"
-                                FluentIcon {
-                                    anchors.centerIn: parent
-                                    name: pagerItem.modelData.icon || ""
-                                    color: theme.onFill(hcFill4, pagerItem.enabledStep ? theme.hc("#242424", "#FFFFFF") : theme.hc("#BDBDBD", "#3FF23F"))
-                                }
-                                HoverHandler { id: pagerHover; enabled: !pagerItem.modelData.counter }
-                                TapHandler {
-                                    enabled: pagerItem.enabledStep
-                                    onTapped: win.galleryPage = tiles.page + pagerItem.modelData.step
-                                }
-                                ToolTip {
-                                    visible: pagerHover.hovered && !pagerItem.modelData.counter; delay: 500
-                                    y: parent.height + 4; padding: 8
-                                    background: FluentSurface { depth: 16; radius: 4 }
-                                    contentItem: Text { textFormat: Text.PlainText; text: pagerItem.modelData.tip || ""; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
-                                }
-                                Accessible.role: Accessible.Button
-                                Accessible.name: (pagerItem.modelData.step < 0 ? qsTr("Navigate to previous video page. Currently %1/%2") : qsTr("Navigate to next video page. Currently %1/%2"))
-                                    .arg(tiles.page + 1).arg(tiles.pageCount)
-                            }
-                        }
-                    }
-                }
+                width: tiles.mainW
+                page: tiles.page; pageCount: tiles.pageCount
+                onStep: d => win.galleryPage = tiles.page + d
             }
             // The shared content, as Teams' content tile: the main area,
             // inset 2, the screen fitted in it, the presenter's name tag.
@@ -3610,14 +3818,19 @@ Window {
                 Accessible.role: Accessible.Graphic
                 Accessible.name: qsTr("%1 is presenting").arg(win.presenterName)
             }
-            // The side gallery.
+            // The side gallery: Teams' bar grid (a 16:9 column, two 4:3
+            // columns, or a row at the top), centred, one page at a time.
             Grid {
+                id: sideTiles
                 visible: tiles.side.length > 0
-                columns: tiles.atTop ? tiles.side.length : 1
-                x: tiles.atTop ? (tiles.width - tiles.side.length * slotW) / 2 : tiles.width - tiles.sideW
-                y: tiles.atTop ? 0 : (tiles.height - tiles.side.length * slotH) / 2
-                readonly property real slotW: tiles.atTop ? tiles.sideH * 16 / 9 : tiles.sideW
-                readonly property real slotH: slotW * 9 / 16
+                readonly property var g: tiles.sideGrid
+                columns: tiles.atTop ? Math.max(1, tiles.side.length) : g.cols
+                readonly property real slotW: g.tileW
+                readonly property real slotH: g.tileH
+                readonly property real areaW: tiles.atTop ? tiles.width - (tiles.sidePaged ? 68 : 0) : tiles.sideW
+                readonly property real areaH: tiles.atTop ? tiles.sideH : tiles.height - (tiles.sidePaged ? 36 : 0)
+                x: (tiles.atTop ? (tiles.sidePaged ? 34 : 0) : tiles.width - tiles.sideW) + (areaW - columns * slotW) / 2
+                y: (areaH - Math.ceil(tiles.side.length / columns) * slotH) / 2
                 Repeater {
                     model: tiles.visible ? tiles.side : []
                     MeetingTile {
@@ -3627,9 +3840,20 @@ Window {
                         // Side gallery tiles are small: Teams drops the
                         // names from their tags.
                         compact: true
-                        width: parent.slotW; height: parent.slotH
+                        width: sideTiles.slotW; height: sideTiles.slotH
                     }
                 }
+            }
+            // The bar's pages: under a side bar; at both ends of a top bar
+            // (Teams' narrow pager, 68 px).
+            StagePager {
+                visible: tiles.sidePaged && tiles.side.length > 0
+                narrow: tiles.atTop
+                x: tiles.atTop ? 0 : tiles.width - tiles.sideW
+                y: tiles.atTop ? (tiles.sideH - 34) / 2 : tiles.height - 36
+                width: tiles.atTop ? tiles.width : tiles.sideW
+                page: tiles.sidePage; pageCount: tiles.sidePages.pageCount
+                onStep: d => tiles.sidePageWanted = tiles.sidePage + d
             }
             // Teams' "Resize side gallery" / "Resize top gallery" divider.
             Item {
@@ -4411,6 +4635,63 @@ Window {
         onDismissed: visible = false
         Timer { id: signAlertTimer; interval: 8000; onTriggered: signAlert.visible = false }
     }
+    // Teams' auto-lower (LowerHandPrompt, enableAutoLowerHand): speaking
+    // with your hand up (your mic's level over 0.1, as Teams' voice
+    // activity) starts a 3 s wait (lowerHandUfdDelayInMs); if the hand is
+    // still up then, "Lowering your hand in a few seconds" / "We noticed
+    // you've spoken." with Keep it raised. Closing it any other way lowers
+    // the hand. Once per raise.
+    property bool lowerHandAsked: false
+    onHandRaisedChanged: if (!handRaised) { lowerHandAsked = false; lowerHandWait.stop(); lowerHandAlert.visible = false }
+    Timer {
+        running: win.meeting && win.live && win.handRaised && !win.muted && win.hasAudio && !win.lowerHandAsked && !lowerHandWait.running
+        interval: 100; repeat: true
+        onTriggered: if (callBackend.micLevel() > 10) lowerHandWait.start()
+    }
+    Timer {
+        id: lowerHandWait
+        interval: 3000
+        onTriggered: if (win.handRaised && !win.lowerHandAsked) { win.lowerHandAsked = true; lowerHandAlert.visible = true; lowerHandAlert.kept = false; lowerHandClose.restart() }
+    }
+    CallAlert {
+        id: lowerHandAlert
+        property bool kept: false
+        visible: false
+        x: stage.x + (stage.width - width) / 2
+        y: win.belowBar + 10.7
+        z: 6
+        icon: "hand-right-20-filled"
+        title: qsTr("Lowering your hand in a few seconds")
+        text: qsTr("We noticed you\u2019ve spoken.")
+        actionText: qsTr("Keep it raised")
+        function close() { visible = false; lowerHandClose.stop(); if (!kept && win.handRaised) win.toggleMyHand() }
+        onAction: { kept = true; close() }
+        onDismissed: close()
+        Timer { id: lowerHandClose; interval: win.lowerHandAlertMs; onTriggered: lowerHandAlert.close() }
+    }
+    /// How long the lower-hand prompt stays before it lowers the hand.
+    readonly property int lowerHandAlertMs: 5000
+    // Teams' SelectedGallerySizeExceedsLED alert: in Gallery, a gallery
+    // size over what this device can show, once a call (dismissable,
+    // informational, the regular warning glyph).
+    property bool ledAlertDone: false
+    readonly property bool ledAlertDue: meeting && live && layout === "gallery" && gallerySizes.overLimit
+    onLedAlertDueChanged: if (ledAlertDue && !ledAlertDone) { ledAlertDone = true; ledAlert.visible = true }
+    Connections {
+        target: win
+        function onLiveChanged() { if (!win.live) { win.ledAlertDone = false; ledAlert.visible = false } }
+    }
+    CallAlert {
+        id: ledAlert
+        visible: false
+        x: stage.x + (stage.width - width) / 2
+        y: win.belowBar + 10.7
+        z: 6
+        icon: "warning-20"
+        title: qsTr("You might not see everyone's video")
+        text: qsTr("The device you're using can only show a limited number of videos at this time.")
+        onDismissed: visible = false
+    }
     CallAlert {
         visible: !!win.breakoutAlert
         x: stage.x + (stage.width - width) / 2
@@ -5034,26 +5315,23 @@ Window {
                 }
             }
             HoverHandler { id: raiseHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { enabled: win.live; onTapped: win.toggleHand() }
+            TapHandler { enabled: win.live; onTapped: win.toggleMyHand() }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Raise")
-            Accessible.onPressAction: win.toggleHand()
+            Accessible.onPressAction: win.toggleMyHand()
         }
     }
     function reactForTest(name) { sendReaction(name) }
 
     // A reaction on someone's tile: Teams' 84 px picture, centred, its top
     // at the tile's middle, while it lasts.
-    component ReactionShown: Image {
+    component ReactionShown: Loader {
         property string mri
-        readonly property string reaction: { win.reactions; return win.reactionOf(mri) }
-        visible: reaction.length > 0
+        readonly property var reaction: { win.reactions; return win.reactionFor(mri) }
+        active: !!reaction
         width: 84; height: 84
-        x: (parent.width - width) / 2; y: parent.height / 2
-        smooth: true
-        source: reaction ? win.reactionUrl(reaction, true) : ""
-        Accessible.role: Accessible.Graphic
-        Accessible.name: reaction
+        x: (parent.width - width) / 2; y: (parent.height - height) / 2
+        sourceComponent: ReactionSprite { name: parent && parent.reaction ? parent.reaction.name : ""; tone: parent && parent.reaction ? parent.reaction.tone : 0; size: 84 }
     }
 
     component Divider: Item {
@@ -5085,7 +5363,7 @@ Window {
                { k: "focus", label: qsTr("Focus on content"), icon: "view-focus-20", checked: win.layout === "focus", enabled: win.shareShown || win.layout === "focus" },
                { separator: true }])
               .concat(win.layout === "gallery" ? [
-               { k: "gallerySize", label: qsTr("Gallery size"), icon: "view-gallery-size-20", submenu: [4, 9, 16, 49].map(n => ({ label: qsTr("%n people", "calling:k8syueuxc_mf", n), checked: win.gallerySize === n })) },
+               { k: "gallerySize", label: qsTr("Gallery size"), icon: "view-gallery-size-20", submenu: win.gallerySizeRows() },
                { k: "videosFirst", label: qsTr("Show videos first"), icon: "view-videos-first-20", checked: win.videosFirst }] : [])
               .concat([{ k: "more", label: qsTr("More options"), submenu: moreOptions }])
             : [{ k: "fullscreen", label: qsTr("Full screen", "calling:k5hqewcjf"), icon: "full-screen-maximize-20", checked: win.visibility === Window.FullScreen },
@@ -5102,7 +5380,7 @@ Window {
         }
         onSubPicked: (i, j) => {
             const it = items[i]
-            if (it.k === "gallerySize") { win.gallerySize = [4, 9, 16, 49][j]; return }
+            if (it.k === "gallerySize") { win.setGallerySize(Stage.GALLERY_SIZES[j]); return }
             const k = it.submenu[j].k
             if (k === "galleryTop") win.galleryAtTop = !win.galleryAtTop
             else if (k === "incoming") win.incomingVideoOff = !win.incomingVideoOff
@@ -5139,13 +5417,15 @@ Window {
         people: win.controlsPeople
         onApply: changes => win.applyMeetingOptions(changes)
     }
-    Shortcut { sequence: "F11"; enabled: win.meeting; onActivated: win.toggleFullScreen() }
+    // Full screen in every call (Teams' FullScreenButton, F11).
+    Shortcut { sequence: "F11"; enabled: win.inCall || win.live; onActivated: win.toggleFullScreen() }
     // Teams' call shortcuts (§13). Mute, camera and leave work app-wide
     // (Main.qml); the rest in the call window.
     readonly property bool inCall: state === "connected" || state === "calling" || state === "connecting"
     Shortcut { sequence: "Ctrl+Shift+K"; enabled: win.live && (win.ubar.bar.concat(win.ubar.overflowed).indexOf("RaiseHandsButton") >= 0
                                                        // The new controls raise hands from React.
-                                                       || win.newControls && win.ubar.bar.concat(win.ubar.overflowed).indexOf("ReactionButton") >= 0); onActivated: win.toggleHand() }
+                                                       || win.newControls && win.ubar.bar.concat(win.ubar.overflowed).indexOf("ReactionButton") >= 0); onActivated: win.toggleMyHand() }
+    Shortcut { sequence: "Ctrl+Shift+L"; enabled: win.live && win.meeting; onActivated: win.announceRaisedHands() }
     Shortcut { sequence: "Ctrl+Shift+E"; enabled: win.live && (win.canShare || win.sharing); onActivated: win.runControl("ShareButton") }
     // Language and speech ▸ Show / Hide live captions.
     Shortcut { sequence: "Alt+Shift+C"; enabled: win.live && win.ubar.more.some(sec => sec.items.some(i => i.name === "LanguageSpeechMenuControl" || i.name === "ClosedCaptionsButton")); onActivated: win.setCaptions(!win.captionsOn) }
@@ -5159,7 +5439,13 @@ Window {
     /// focused or pin area, whose video is focused.
     function stageForTest() {
         return { speaker: tiles.speaker ? tiles.speaker.name || "" : "", featured: tiles.featuredList.map(p => p.name || ""),
-                 focus: videoFocus, pins: pinnedIds, layout: layout }
+                 focus: videoFocus, pins: pinnedIds, layout: layout,
+                 // TASK-0601: the stage's order, page and bars.
+                 gallery: tiles.gallery.map(p => p.name || ""), page: tiles.page, pageCount: tiles.pageCount,
+                 side: tiles.side.map(p => p.name || ""), sideGrid: tiles.sideGrid, sideW: tiles.sideW, sideH: tiles.sideH, atTop: tiles.atTop,
+                 sidePage: tiles.sidePage, sidePages: tiles.sidePages.pageCount,
+                 speakers: speakerHistory.map(id => (roster.find(p => p.id === id) || {}).name || id),
+                 stage: [tiles.width, tiles.height], sizes: gallerySizes }
     }
     // Teams' "Announce active speaker (screen reader)" (calling-app nz):
     // Ctrl+Alt+Shift+S, Ctrl+2 with Zoom's shortcuts; the screen reader
@@ -5365,7 +5651,7 @@ Window {
         { action: "focus", label: qsTr("Focus on content"), icon: "nmc-focus", checked: layout === "focus", enabled: shareShown || layout === "focus" },
         { action: "galleryTop", label: galleryAtTop ? qsTr("Show gallery on right") : qsTr("Show gallery at top"), icon: "nmc-gallery-right" }])
         .concat(layout === "gallery" ? [{ action: "gallerySize", label: qsTr("Gallery size"), icon: "nmc-gallery-size",
-                                          submenu: [4, 9, 16, 49].map(n => ({ label: qsTr("%n people", "calling:k8syueuxc_mf", n), checked: gallerySize === n })) }] : [])
+                                          submenu: gallerySizeRows() }] : [])
         .concat([{ separator: true },
                  { action: "incoming", label: incomingVideoOff ? qsTr("Turn on other videos") : qsTr("Turn off other videos"), icon: "nmc-videos-off" }])
         .concat(layout === "gallery" ? [{ action: "videosFirst", label: qsTr("Show videos first"), icon: "view-videos-first-20", checked: videosFirst }] : [])
@@ -5417,7 +5703,7 @@ Window {
         }
         onSubSubPicked: (i, j, k) => {
             const it = win.newListItems[i]
-            if (it.name === "ViewModeButton" && it.submenu[j].action === "gallerySize") win.gallerySize = [4, 9, 16, 49][k]
+            if (it.name === "ViewModeButton" && it.submenu[j].action === "gallerySize") win.setGallerySize(Stage.GALLERY_SIZES[k])
         }
     }
     function newMoreForTest() { newMore.openAt(barItem("MoreButton")); return newMore }

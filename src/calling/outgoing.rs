@@ -538,12 +538,13 @@ impl OutgoingCall {
 
     /// Raise or lower your hand in a meeting (Teams' "raiseHands" state).
     pub async fn raise_hand(&mut self, up: bool) -> Result<()> {
-        self.raise_hand_op(up).run(self).await
+        self.raise_hand_op(up, 0).run(self).await
     }
 
     /// [`Self::raise_hand`] as an operation: our hand's state id is kept
-    /// once the publish answers.
-    pub fn raise_hand_op(&mut self, up: bool) -> Op<Self, ()> {
+    /// once the publish answers. A raised hand carries your skin tone
+    /// (Teams' toggleRaiseHands(callId, skinTone), 0..=5).
+    pub fn raise_hand_op(&mut self, up: bool, skin_tone: u8) -> Op<Self, ()> {
         self.state_seq += 1;
         let from = self.me.0.clone();
         let net = self.net();
@@ -554,7 +555,7 @@ impl OutgoingCall {
             let body = serde_json::json!({
                 "from": from,
                 "publishedState": {
-                    "content": { "skinTone": 0 },
+                    "content": { "skinTone": skin_tone.min(5) },
                     // Teams' publish levels are "user" and "endpoint"; a
                     // state about yourself has no scope.
                     "level": "user",
@@ -3289,8 +3290,9 @@ impl OutgoingCall {
     }
 
     /// Send a meeting reaction ("like", "heart", "applause", "laugh",
-    /// "surprised"): Teams' proxied Reaction message to everyone.
-    pub fn send_reaction_request(&self, name: &str) -> Request<()> {
+    /// "surprised"): Teams' proxied Reaction message to everyone, with
+    /// your skin tone for the reactions that take one (0: default).
+    pub fn send_reaction_request(&self, name: &str, skin_tone: u8) -> Request<()> {
         let link = self
             .message_link
             .clone()
@@ -3300,6 +3302,7 @@ impl OutgoingCall {
             name,
             &uuid::Uuid::new_v4().to_string(),
             &uuid::Uuid::new_v4().to_string(),
+            skin_tone,
         );
         let net = self.net();
         Box::pin(async move {
@@ -3530,8 +3533,8 @@ impl OutgoingCall {
         self.acknowledge_answer_request(link).await
     }
 
-    pub async fn send_reaction(&self, name: &str) -> Result<()> {
-        self.send_reaction_request(name).await
+    pub async fn send_reaction(&self, name: &str, skin_tone: u8) -> Result<()> {
+        self.send_reaction_request(name, skin_tone).await
     }
 }
 
@@ -4004,12 +4007,25 @@ impl LiveInkingSender {
     }
 }
 
+/// The reactions that come in skin tones (Teams' 402023 ML).
+pub const SKIN_TONE_REACTIONS: [&str; 6] =
+    ["like", "applause", "okay", "wave", "handshake", "luck"];
+
+/// A Reaction message: Teams' `{id, name, count: 1, attributes:
+/// {skinTone}}` (sendMeetingReaction's attributes), the tone only for the
+/// reactions that have one.
 fn reaction_body(
     me: &serde_json::Value,
     name: &str,
     operation: &str,
     id: &str,
+    skin_tone: u8,
 ) -> serde_json::Value {
+    let tone = if SKIN_TONE_REACTIONS.contains(&name) {
+        skin_tone.min(5)
+    } else {
+        0
+    };
     serde_json::json!({
         "from": {
             "displayName": me["displayName"],
@@ -4020,7 +4036,7 @@ fn reaction_body(
         },
         "messageContent": [{
             "operationId": operation,
-            "payload": { "values": [{ "id": id, "name": name, "count": 1, "attributes": {} }] },
+            "payload": { "values": [{ "id": id, "name": name, "count": 1, "attributes": { "skinTone": tone } }] },
             "scope": "all",
             "to": [],
             "type": "Reaction",
@@ -6725,12 +6741,19 @@ mod tests {
     #[test]
     fn reactions_go_to_everyone() {
         let me = serde_json::json!({ "id": "8:orgid:me", "displayName": "Me", "endpointId": "e", "participantId": "p" });
-        let body = reaction_body(&me, "heart", "op", "r");
+        let body = reaction_body(&me, "heart", "op", "r", 3);
         let m = &body["messageContent"][0];
         assert_eq!(m["type"], "Reaction");
         assert_eq!(m["scope"], "all");
         assert_eq!(m["payload"]["values"][0]["name"], "heart");
+        // A heart has no skin tone; a like carries yours.
+        assert_eq!(m["payload"]["values"][0]["attributes"]["skinTone"], 0);
         assert_eq!(body["from"]["id"], "8:orgid:me");
+        let like = reaction_body(&me, "like", "op", "r", 3);
+        assert_eq!(
+            like["messageContent"][0]["payload"]["values"][0]["attributes"]["skinTone"],
+            3
+        );
     }
 
     #[test]

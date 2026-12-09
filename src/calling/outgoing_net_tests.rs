@@ -1478,7 +1478,7 @@ async fn the_transcript_history_comes_from_the_artifacts_link() {
 async fn reactions_and_pointer_messages_go_to_the_message_link() {
     let server = server();
     let c = call();
-    c.send_reaction("heart").await.unwrap();
+    c.send_reaction("heart", 0).await.unwrap();
     let body = only(&server, &l("sendMessage")).json();
     assert_eq!(body["messageContent"][0]["type"], "Reaction");
     assert_eq!(
@@ -1496,7 +1496,7 @@ async fn reactions_and_pointer_messages_go_to_the_message_link() {
     let mut c = call();
     c.message_link = None;
     assert!(c.live_inking_sender().is_none());
-    assert!(err_text(c.send_reaction("like").await).contains("doesn't take reactions"));
+    assert!(err_text(c.send_reaction("like", 2).await).contains("doesn't take reactions"));
 }
 
 #[tokio::test]
