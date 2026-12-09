@@ -187,6 +187,7 @@ Window {
                 call: cw.call
                 person: modelData
                 compact: true
+                hoverNames: false
                 width: 170; height: 170
             }
         }

@@ -1343,6 +1343,8 @@ The chosen layout is saved through `updateUserExperiencePreferences{stageSetting
   - `selected` = the stored `preferredGallerySize`, else recommended.
   - Streams are also capped by the server's optimal video count (default 49; refresh 30 s).
   - When the selection exceeds the limit, a toast says "You might not see everyone's video" / "The device you're using can only show a limited number of videos at this time."
+  - Details (296162, calling-app `Of`): the size rounds down to one of the sizes (else the smallest); the device limits are the media stack's decode limits (`maxRemoteVideosInGallery`/`…InSidebar`/`…InPopout`: 49 each on Teams desktop, 527114; Teams web in Chrome showed gallery size 9). The selection is the stored size, not clamped (popped out it is). The toast is the calling footer alert `SelectedGallerySizeExceedsLED` (Info, dismissable, WarningRegular glyph), once a call, in Gallery.
+  - OST (TASK-0601): the device limit is OST's receive slot count (`videoSlotCount`, 9), so OST recommends 9; meeting_stage.mjs `gallerySize`.
 - **Grid fitting** (lean layouts, fixed 16:9 cells, `972234` class `O`):
   - 1 item → 1×1.
   - 2 items → 1×2 when the container aspect ≥ 1.25.
@@ -1355,10 +1357,19 @@ The chosen layout is saved through `updateUserExperiencePreferences{stageSetting
   - Side bar: one column of 16:9 tiles if they all fit, else 2 columns of 4:3.
   - Top bar: the ratio that fits the most tiles.
   - Lean bar widths are chosen from 70/90/100/120/160/240/327 px, top-bar heights from 70/90/134/184 px, by stage-size buckets (78251).
+  - The buckets (calling-app `ki`, read 2026-12-09): from the stage's width W and height H, minWidth = 2100 if W > 2100, 1052 if > 1052, 400 if > 400, else 100; relWidth = 1635 / 1200 / 800 / 500 above those, else 300; relHeight = 920 / 670 / 400 / 250 / 200 above those, else 150.
+  - Side bar width (795066 `calculateWidthBasedOnModernStageBreakpointsInPx`, P = pinned people in the centre): relHeight < 200 and P → 70; relHeight 200 → 90 with P, else 120; minWidth 2100 and relWidth 1635 → 327; relWidth > 800 and minWidth > 400, unless (relHeight 250 and P) → 240; relHeight 250, P and relWidth ≥ 500 → 120; relWidth < 500 or relHeight < 200 → 100; else 160.
+  - Top bar height (254305 `calculateHeightBasedOnModernStageBreakpointsInPx`): minWidth 2100 and relHeight 920 → 184; relHeight > 400 and minWidth > 400 → 134; relHeight > 250 and minWidth > 100 → 90; else 70.
+  - Side bar tiles (108874 `sh`): one column of 16:9 when everyone fits, or when the bar is too narrow for two ((w − 160)/w < 10%); else two columns of 4:3; the page holds floor(h / tile height) rows. Top bar (108874 `Fl`): the shape (16:9, 4:3, 1:1) that fits the most tiles across at the bar's height, ties to the larger least area (16:9). A bar that doesn't hold everyone pages (OST: the gallery's pager under a side bar, buttons at both ends of a top bar).
+  - OST (TASK-0601): meeting_stage.mjs `sideBarWidth`, `topBarHeight`, `sideBarGrid`, `topBarGrid`; dragging the divider overrides the bucket width.
 - **Pagination** (`enablePagination` true; 790339): a 36 px strip with "Previous page", "{{currentPage}}/{{pageCount}}", "Next page" (narrow: buttons at both ends, 68 px total). Announces "Page {{currentPage}}/{{pageCount}} selected".
   - Overflow tile "+N" (aria "{{hiddenItemsCount}} more participants").
   - Participants tile: total capped at "99+" ("{{totalItemsCount}} people are in the meeting").
 - **Active speaker**: in MixedStage, SpeakerStage and LeanAudioStage, a speaker who isn't visible replaces the first visible tile that isn't speaking (not hidden, not order-preserved), else the least prominent speaker. No swapping while anything is pinned or spotlighted.
+  - In detail (813237 `ft` and its bucket processors): each position keeps its tiles in place between rebuilds; newcomers join at the end. "Speakers" are everyone in the media processor's dominant speaker history (MCP `dsh`), ranked most recent first. On a rebuild, a speaker off the page swaps places with the first tile on the page that isn't a speaker and doesn't keep its place (your tile in the gallery, a screen share, pinned or spotlighted people), else with the speaker on the page ranked lowest below them. Only while the first page shows. A rebuild runs when the top speakers aren't all on the page (`ActiveSpeakerUpdateValidAlgorithm`).
+  - Raised hands (813237 `vi`, lean layouts: Gallery, Speaker, Videos first): with N tiles on the page (not counting fixed ones), up to 1 hand from N ≥ 3, 2 from 6, 3 from 11, 4 from 26 are ranked as speakers right after the top N − slots speakers, less one for each raised hand already fixed on the stage.
+  - Checked live 2026-12-09 (OST Test 3 organizer in OST, 10 Teams web guests, Teams desktop as OST Test 1 and OST Test 2; gallery size 9): Stage Guest 9 on page 2 started speaking and took OST Test 2's place on page 1 (Stage Guest 8, an earlier speaker, kept its place), in OST and in the guests' Teams web alike.
+  - OST (TASK-0601): meeting_stage.mjs `stageOrder` and `promotedSpeakers`, fed by callSpeakersJson (the whole `dsh` history as people).
   - Screen share, self-in-grid and pins keep their places.
   - Raised hands are promoted into view (`enableRaiseHandPromotion` true).
 - **Pins**: up to 9 (`maxPinnedItems` with `enableVideoStage`). The menu disables at `maxItemsOnStage`, which is 9 with 3×3 or else 4; which applies live is unverified ("You reached the maximum number of pins").
@@ -1389,9 +1400,13 @@ The chosen layout is saved through `updateUserExperiencePreferences{stageSetting
   - **Raise hand is not inside the menu** (`showRaiseHandInReactionMenu` false); it is its own button.
 - Shortcuts Alt+Shift+1…5 only with `enableMeetingReactionShortcuts` (unset → off).
 - Send: `sendMeetingReaction(teamsCallId, {id:uuid, type, attributes:{skinTone}}, causeId)` (`enableMeetingReactionsThroughNGC` true). Fallback: LiveStateBroadcast `sendMeetingReactionLiveState`. Announces "{{meetingReactionType}} sent". Receive: `meetingReactionsEvent`.
-- **On the sender's tile**: only the latest reaction, centred over a dimmed tile, for 4250 ms (`meetingReactionLifetimeInMs`).
-  - Emoji size by tile height: <100 → 42 px, <150 → 56, <280 → 84, <410 → 112, <715 → 140, <875 → 168, else 224.
+- **On the sender's tile**: only the latest reaction, for 4250 ms (`meetingReactionLifetimeInMs`; 926327). Measured in Teams web (a guest's page, build 26304, 2026-12-09):
+  - The tile is washed with `colorNeutralBackground2` at opacity 0.5 (#FAFAFA in Light) over its whole area.
+  - The emoji is centred across the tile with its **top at the tile's middle** (`top: 50%`), and fades over the 4.25 s with keyframes `0% 0 · 15.68% 0 · 31.37% 1 · 81.37% 1 · 100% 0` (CSS `ease` per step, played once, fill forwards).
+  - It is the V4 3D emoticon (`yesV4-3D-tone0`, …): on Teams' CDN `evergreen-assets/skype/v2/<id>V4-3D[_s<tone+1>]/<size>a.png`, 102 frames at 24 fps (4.25 s), sheets 42, 56, 64, 84, 112, 128, 140, 168 and 224.
+  - Emoji size by tile height: <100 → 42 px, <150 → 56, <280 → 84, <410 → 112, <715 → 140, <875 → 168, else 224 (a 278.7 × 155 tile: 84). With `enableStageVisualRefresh` it is the size nearest 70% of the tile's shorter side instead (not on in this build).
   - A stack of reactions shows at most 8.
+  - OST (TASK-0604): MeetingTile's reaction layer and ReactionSprite.qml; sizes and pictures in meeting_stage.mjs.
 - **Floating overlay** over the stage:
   - Emoji 56 px (74 px when the overlay is ≥ 1228 px wide).
   - Each rises from the bottom over 2.133 s with `cubic-bezier(0,0.83,0.19,1.09)`. Opacity reaches max at 31.2%, holds to 67.2%, then fades.

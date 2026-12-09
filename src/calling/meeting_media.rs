@@ -32,7 +32,16 @@ const SHARE_PROFILE_LEVEL_ID: u32 = 0x64001f;
 
 /// The receive slots' mids, in order.
 pub fn slot_mids() -> impl Iterator<Item = String> {
-    (2..2 + SLOT_COUNT).map(|m| m.to_string())
+    slot_mids_for(SLOT_COUNT)
+}
+
+/// `count` receive slots' mids: 2 to 10 as Teams numbers its first nine,
+/// then on past the sharing and data lines (13, 14, …).
+fn slot_mids_for(count: usize) -> impl Iterator<Item = String> {
+    let first = count.min(9);
+    (2..2 + first)
+        .chain(13..13 + (count - first))
+        .map(|m| m.to_string())
 }
 
 /// A `call/controlVideoStreaming/` event's requests for streams we send:
@@ -952,6 +961,20 @@ fn logs_input_bytes(n: u64, key: bool) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn slots_past_nine_skip_the_sharing_and_data_lines() {
+        let mids: Vec<String> = super::slot_mids_for(12).collect();
+        assert_eq!(
+            mids,
+            [
+                "2", "3", "4", "5", "6", "7", "8", "9", "10", "13", "14", "15"
+            ]
+        );
+        assert!(!mids.contains(&super::SHARE_MID.to_string()));
+        assert!(!mids.contains(&super::DATA_MID.to_string()));
+        assert_eq!(super::slot_mids().count(), super::SLOT_COUNT);
+    }
+
     use super::*;
 
     /// Teams desktop in a 1:1 call sends give / take control from
