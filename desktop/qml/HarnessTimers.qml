@@ -84,7 +84,15 @@ QtObject {
         else if (cmd === "shot") callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + arg + ".png")))
         // js <expression>: evaluate in the harness (callWindow, window,
         // callBackend in scope) and log the result as JSON (stage checks).
-        else if (cmd === "js") { try { console.warn("RC js", JSON.stringify(eval(arg))) } catch (e) { console.warn("RC js error", e) } }
+        else if (cmd === "js") {
+            try {
+                // The expression as a binding of a throwaway object in the
+                // harness's context (its ids and context properties in scope).
+                const o = Qt.createQmlObject("import QtQuick; QtObject { objectName: JSON.stringify(" + arg + ") }", harness, "rc-js")
+                console.warn("RC js", o.objectName)
+                o.destroy()
+            } catch (e) { console.warn("RC js error", e) }
+        }
         else console.warn("RC unknown", cmd)
     }
     // --cancel-ring: with --call-out, hang up while the callee is still ringing.
