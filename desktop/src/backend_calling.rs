@@ -9404,6 +9404,7 @@ impl qobject::CallBackend {
         let rename_seq = them.and_then(|p| p.rename_seq).unwrap_or(1);
         let meeting_bits = calling::call_attendee_restrictions();
         let qt = self.qt_thread();
+        let qt_late = qt.clone();
         let generation = call_generation();
         runtime().spawn(async move {
             // Sent without the call slot; published states (spotlight, a
@@ -9434,11 +9435,32 @@ impl qobject::CallBackend {
                 }
                 "remove" => outgoing_request(|c| c.remove_request(&id, &name)).await,
                 // Edit display name (ourselves): the name for this meeting.
-                "rename" => outgoing_request(|c| c.rename_request(&name, rename_seq))
-                    .await
-                    .map(|r| {
-                        r.map_err(|_| anyhow::anyhow!("{}", tr("Couldn't update display name.")))
-                    }),
+                "rename" => {
+                    // Its result comes to the status callback; none in
+                    // Teams' 45 s fails it too.
+                    let op = uuid::Uuid::new_v4().to_string();
+                    *PENDING_RENAME.lock().unwrap_or_else(|e| e.into_inner()) = op.clone();
+                    let late = op.clone();
+                    runtime().spawn(async move {
+                        tokio::time::sleep(outgoing::PROPERTY_UPDATE_TIMEOUT).await;
+                        if take_pending_rename(&late) {
+                            tracing::info!("rename: no result in time");
+                            let _ = qt_late.queue(|_| {
+                                core_status(QString::from(
+                                    tr("Couldn't update display name.").as_str(),
+                                ))
+                            });
+                        }
+                    });
+                    outgoing_request(|c| c.rename_request(&name, rename_seq, &op))
+                        .await
+                        .map(|r| {
+                            r.map_err(|_| {
+                                take_pending_rename(&op);
+                                anyhow::anyhow!("{}", tr("Couldn't update display name."))
+                            })
+                        })
+                }
                 // Someone still being rung: Teams' inline Cancel (its
                 // CancelNudge) takes them off the call and the row goes.
                 "cancelInvite" => {
