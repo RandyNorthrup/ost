@@ -11719,6 +11719,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 }
                 if restored {
                     let _ = qt.queue(|_| {
+                        // The transfer was the second call's: the held one
+                        // taken back isn't transferring.
+                        calling::set_call_transfer("");
                         core_status(QString::from(tr("Call has been transferred")));
                     });
                     return;

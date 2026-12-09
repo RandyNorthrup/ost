@@ -962,8 +962,9 @@ impl calling::qobject::CallBackend {
             QString::default()
         });
         calling::set_call_sharing_server_muted(ui.meeting && ui.sharing_server_muted);
-        // What was the second call's goes with it.
+        // What was the second call's goes with it (its transfer too).
         teams_cli::calling::meeting_media::clear_control_role();
+        calling::set_call_transfer("");
         self.as_mut().rust_mut().presenting_viewing = None;
         self.as_mut().rust_mut().presenting.control = Default::default();
         self.as_mut().rust_mut().presenting.control.peer_source = ui.peer_source;
