@@ -18,6 +18,7 @@ Usage:
     tools/ci/spdx_headers.py --fix FILE...   only those files
 """
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -46,9 +47,25 @@ def comment_prefix(path):
     return None
 
 
+# Build output and installed tools, skipped when there is no Git checkout.
+PRUNE = {".git", "target", "node_modules", ".venv", "__pycache__"}
+
+
+def tracked_files():
+    """The files Git tracks; every file but build output where there's no
+    Git (CI's containers check out without it)."""
+    run = subprocess.run(["git", "-c", "safe.directory=*", "ls-files", "-z"], capture_output=True, check=False)
+    if run.returncode == 0:
+        return [p for p in run.stdout.decode().split("\0") if p]
+    found = []
+    for root, dirs, names in os.walk("."):
+        dirs[:] = sorted(d for d in dirs if d not in PRUNE and not (root == "./fuzz" and d in {"artifacts", "corpus"}))
+        found += [os.path.relpath(os.path.join(root, n), ".") for n in names]
+    return sorted(found)
+
+
 def source_files():
-    out = subprocess.run(["git", "-c", "safe.directory=*", "ls-files", "-z"], capture_output=True, check=True).stdout
-    for path in out.decode().split("\0"):
+    for path in tracked_files():
         if not path or path.startswith(EXCLUDED):
             continue
         prefix = comment_prefix(path)
