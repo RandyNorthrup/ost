@@ -765,6 +765,20 @@ Item {
                 })
             })
         })
+
+    // renew: the silent renewal's block of the UI thread, from
+    // backend.renewSignIn() to its return (its page, RenewWeb.qml, is made
+    // in that call: renew_block), with Qt WebEngine's libraries opened off
+    // the UI thread 3 s before (--perf-preload) or not (TASK-0492).
+    function step_renew(done) {
+        const pre = Qt.application.arguments.indexOf("--perf-preload") >= 0
+        const go = () => {
+            const t = Date.now()
+            be.renewSignIn()
+            log("renew_block", Date.now() - t, "preloaded", pre ? 1 : 0)
+            later(10000, done)
+        }
+        if (pre && be.preloadWebEngine) { be.preloadWebEngine(); later(3000, go) } else go()
     }
 
     function driveItems() { return ((refs.kOneDrive || {}).driveData || {}).items || [] }

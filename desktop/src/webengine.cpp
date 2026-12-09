@@ -21,6 +21,37 @@ extern "C" void ost_webengine_initialize() noexcept
         QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
 }
 
+#include <QtCore/QLibraryInfo>
+#include <atomic>
+#include <dlfcn.h>
+
+// Qt WebEngine's libraries opened ahead of the silent renewal, on whatever
+// thread calls this (the backend calls it off the UI thread): opening them
+// reads their pages and applies their relocations, 30-50 ms that the UI
+// thread would otherwise spend when the renewal's page imports QtWebEngine
+// (TASK-0492). Opening its QML plugin opens Qt WebEngine with it; the QML
+// import then finds them loaded. They stay open, as after any web page.
+// True once they are (false where the plugin isn't at Qt's QML path, as in
+// a bundle that moved it: the import then loads them as before).
+extern "C" bool ost_webengine_preload() noexcept
+{
+    static std::atomic<bool> loaded {false};
+    if (loaded.load())
+        return true;
+    const QByteArray plugin =
+#if defined(__APPLE__)
+            (QLibraryInfo::path(QLibraryInfo::QmlImportsPath)
+             + QStringLiteral("/QtWebEngine/libqtwebenginequickplugin.dylib"))
+#else
+            (QLibraryInfo::path(QLibraryInfo::QmlImportsPath)
+             + QStringLiteral("/QtWebEngine/libqtwebenginequickplugin.so"))
+#endif
+                    .toLocal8Bit();
+    if (dlopen(plugin.constData(), RTLD_LAZY | RTLD_LOCAL))
+        loaded.store(true);
+    return loaded.load();
+}
+
 #include <QtCore/QList>
 #include <QtCore/QSet>
 #include <QtGui/QGuiApplication>

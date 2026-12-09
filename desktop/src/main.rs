@@ -56,6 +56,10 @@ unsafe extern "C" {
     /// sets it (src/webengine.cpp; Qt WebEngine itself is loaded when a web
     /// page is first shown).
     fn ost_webengine_initialize();
+    /// Qt WebEngine's libraries opened on the calling thread (its QML
+    /// plugin, at Qt's QML path), ahead of the silent renewal; true once
+    /// they are (src/webengine.cpp).
+    fn ost_webengine_preload() -> bool;
     /// Quitting, before the QML engine goes: pending deleteLater()s done,
     /// the web views counted and the web profiles (their pages with them)
     /// closed (src/webengine.cpp).
@@ -325,6 +329,28 @@ fn stderr_level() -> teams_cli::redact::Level {
 
 /// OST's log file (what Help › Collect Support Files packs up):
 /// `$XDG_STATE_HOME/ost/ost-desktop.log`, started afresh each run.
+/// Qt WebEngine's libraries opened on a thread of their own, so the UI
+/// thread doesn't read and relocate them when a web page next imports
+/// QtWebEngine (the silent renewal; TASK-0492), `delay` from now. `then`
+/// runs on that thread once they are open (or couldn't be).
+pub fn preload_webengine(delay: std::time::Duration, then: impl FnOnce() + Send + 'static) {
+    let _ = std::thread::Builder::new()
+        .name("webengine-preload".into())
+        .spawn(move || {
+            std::thread::sleep(delay);
+            let started = std::time::Instant::now();
+            // SAFETY: no arguments; dlopen and Qt's path lookup are safe on
+            // any thread.
+            let ok = unsafe { ost_webengine_preload() };
+            tracing::info!(
+                ok,
+                ms = started.elapsed().as_millis() as u64,
+                "Qt WebEngine preloaded"
+            );
+            then();
+        });
+}
+
 pub fn log_path() -> std::path::PathBuf {
     // (Never the shared temp folder: `main` makes sure there is a home.)
     let dir = teams_cli::private_fs::state_dir().unwrap_or_default();
