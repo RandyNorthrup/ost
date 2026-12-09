@@ -261,6 +261,8 @@ Rectangle {
     // The chat's compose editor.
     readonly property Item input: compose.editor
     readonly property Item composeBox: compose
+    /// The header (Teams' Ctrl+F6 section after the list).
+    readonly property Item headerItem: header
     function focusCompose() { if (compose.visible) input.forceActiveFocus() }
     /// Teams' Move focus to message pane (Ctrl+M): the newest messages.
     function focusMessages() { root.tab = ""; list.positionViewAtBeginning(); list.forceActiveFocus(Qt.ShortcutFocusReason) }

@@ -241,6 +241,13 @@ Window {
     // desktop 2026-12-09.
     Shortcut { sequence: "Ctrl+L"; onActivated: { const v = window.appView(rail.current); if (v && v.visible) v.forceActiveFocus(Qt.ShortcutFocusReason) } }
     Shortcut { sequence: "Ctrl+M"; onActivated: if (rail.current === "chat" && conversation.visible) conversation.focusMessages() }
+    // Teams' section keys: Ctrl+F6 / F6 move focus to the next section
+    // (Search, the app bar, the list, the conversation's header, the
+    // compose box, round again), Ctrl+Shift+F6 / Shift+F6 back (measured
+    // on testpc2 2026-12-09); Alt+/ opens Keyboard shortcuts.
+    Shortcut { sequences: ["Ctrl+F6", "F6"]; onActivated: window.cycleSection(1) }
+    Shortcut { sequences: ["Ctrl+Shift+F6", "Shift+F6"]; onActivated: window.cycleSection(-1) }
+    Shortcut { sequence: "Alt+/"; onActivated: needShortcutsDialog().open() }
     Shortcut { sequences: ["Ctrl+Alt+Return", "Ctrl+Alt+Enter"]; onActivated: if (rail.current === "chat") chatList.focusDivider() }
     Shortcut { sequences: ["Ctrl+Shift+Return", "Ctrl+Shift+Enter"]; onActivated: if (rail.current === "chat") chatList.resetWidth() }
     // Teams' Download log files (Debug): OST's support logs, as the tray's
@@ -881,6 +888,31 @@ Window {
         if (e.view === "chat") { e.chatId = chatBackend.currentChatId; e.chatName = chatBackend.currentChatName; e.tab = conversation.tab || "" }
         if (e.view === "settings" && settingsView) e.page = settingsView.page
         return e
+    }
+    function sectionRoots() {
+        if (rail.current === "chat" && conversation.visible)
+            return [titleBar.searchFieldItem, rail, chatList, conversation.headerItem, conversation.input]
+        const v = window.appView(rail.current)
+        return [titleBar.searchFieldItem, rail].concat(v ? [v] : [])
+    }
+    function within(item, root) { for (let p = item; p; p = p.parent) if (p === root) return true; return false }
+    function firstFocusIn(root) {
+        if (root.activeFocusOnTab) return root
+        const t = root.nextItemInFocusChain(true)
+        return t && t !== root && within(t, root) ? t : null
+    }
+    function cycleSection(step) {
+        const list = window.sectionRoots().filter(r => r && r.visible)
+        const n = list.length
+        if (!n) return
+        const f = window.activeFocusItem
+        let at = -1
+        for (let i = n - 1; i >= 0; i--) if (f && window.within(f, list[i])) { at = i; break }
+        if (at < 0 && step < 0) at = 0
+        for (let k = 1; k <= n; k++) {
+            const t = window.firstFocusIn(list[((at + step * k) % n + n) % n])
+            if (t) { t.forceActiveFocus(Qt.TabFocusReason); return }
+        }
     }
     function navRecord() {
         if (navApplying) return
