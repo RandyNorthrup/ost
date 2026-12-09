@@ -286,9 +286,24 @@ pub fn current() -> Arc<Media> {
 /// returned counts, so a held call's packets never count for the next one.
 pub fn begin_call() -> Arc<Media> {
     let m = Arc::<Media>::default();
-    *slot().lock().unwrap_or_else(|e| e.into_inner()) = m.clone();
+    let mut slot = slot().lock().unwrap_or_else(|e| e.into_inner());
+    // A media session that replaces one of the same call (the peer's ICE
+    // restart, a re-offer) goes on from its path's last sign of life, so
+    // the reconnect watch keeps counting a silence the restart doesn't end.
+    if slot
+        .path_age_ms()
+        .is_some_and(|age| age < RESESSION_WINDOW_MS)
+    {
+        m.path_ok_ms
+            .store(slot.path_ok_ms.load(Ordering::Relaxed), Ordering::Relaxed);
+    }
+    *slot = m.clone();
     m
 }
+
+/// How recent the last call's path must be for a new media session to count
+/// as its continuation (Teams' 90 s reconnect limit).
+const RESESSION_WINDOW_MS: u64 = 90_000;
 
 /// The call shown is a held one taken back (call waiting): its media path
 /// is the held session's, not the counts in the slot, so the reconnect

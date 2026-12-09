@@ -3751,7 +3751,13 @@ async fn recv_loop(ctx: RecvCtx) {
     let mut losses = (0u64, 0u64, 0u64);
     let mut losses_logged = std::time::Instant::now();
     // The reconnect watch hears this call's path is alive at most twice a
-    // second (packets come by the hundred).
+    // second (packets come by the hundred). Teams judges the path by ICE
+    // consent, the peer's answers to our checks (RFC 7675): once the peer
+    // has answered one, only answers count (its checks and media still
+    // arrive when ours no longer reach it); a peer that never answers them
+    // (the voicemail service's media server) is judged by its
+    // authenticated RTP and RTCP.
+    let mut consent_seen = false;
     let alive = health.clone();
     let mut alive_noted: Option<std::time::Instant> = None;
     let mut note_alive = |now: std::time::Instant| {
@@ -3784,10 +3790,11 @@ async fn recv_loop(ctx: RecvCtx) {
                     unsigned_logged += 1;
                     tracing::info!(%from, len, "ICE: a check we didn't answer (not signed with our password)");
                 }
-                let checked = theirs || ctx.pending.answered(data, &ctx.remote_pwd);
-                if checked {
-                    // (the call's reconnect watch, TASK-0628: consent, and
-                    // below the peer's authenticated RTP and RTCP)
+                let answered = !theirs && ctx.pending.answered(data, &ctx.remote_pwd);
+                let checked = theirs || answered;
+                if answered {
+                    // (the call's reconnect watch, TASK-0628)
+                    consent_seen = true;
                     note_alive(std::time::Instant::now());
                 }
                 if checked && ice_paths.len() < MAX_ICE_PATHS {
@@ -3833,7 +3840,7 @@ async fn recv_loop(ctx: RecvCtx) {
                 // The peer's authenticated RTCP says the path works too (a
                 // media server that stops answering consent checks, as the
                 // voicemail service's, still reports; TASK-0628).
-                if rtcp_plain.is_some() {
+                if rtcp_plain.is_some() && !consent_seen {
                     note_alive(std::time::Instant::now());
                 }
                 // Transport-wide feedback on what we send: the send-side
@@ -3917,7 +3924,9 @@ async fn recv_loop(ctx: RecvCtx) {
                     ctx.stats.lock().await.packets_undecryptable += 1;
                     continue;
                 };
-                note_alive(arrived);
+                if !consent_seen {
+                    note_alive(arrived);
+                }
                 // Congestion control counts only the peer's authenticated
                 // packets (the header and its extensions are in the clear,
                 // so anyone could otherwise fake arrivals).

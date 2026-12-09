@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-09T11:52:00Z'
+updated_date: '2026-12-09T13:53:00Z'
 labels:
   - parity
   - desktop
@@ -51,4 +51,6 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 <!-- SECTION:NOTES:BEGIN -->
 - Dial box (Teams on the web, ost-test3, 2026-12-09): OST Test 1 + OST Test 2 as chips; Call sent one POST epconv groupCall on the existing chat of exactly those three, participants.to both. OST: CallsDialPane chips, callBackend.callPeople -> picked_conversation -> GroupCallKind::Ring.
 - Voicemail: History loads 100 (ECS callHistoryItemLimits.personal for ost-test3), Voicemail filter lists the 2 in range, Details plays the 45 s mp3; card geometry matches Teams on the web.
+
+- AC6 (Teams 26304 287061 history row, read 2026-12-09): "View summary" (data-is-pa-summary-button, small subtle) shows on a hovered row when the call was handled by the Personal Attendant (ECS enablePersonalAttendant and the row's attendant data) or, with Copilot (isCopilotEnabled / isCopilotRecapModeEnabled), when it has a transcript. Details' recap area (187223) has View recap / Recording / Transcript buttons only for calls with recordings. The line picker is the row's split Call button (si): only with a delegator you may call for (makeCalls), on-behalf-of users, or more than one multi-line number. None of these exist for the test accounts (no Copilot licence, no PA, no delegations, no phone numbers: TASK-0354), so Teams shows neither for them and neither does OST; building them needs those features in the tenant.
 <!-- SECTION:NOTES:END -->
