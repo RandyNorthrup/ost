@@ -572,12 +572,12 @@ Item {
     /// An event's card: Teams for personal use's own small card for a
     /// personal account.
     function peek(e, item) { if (backend.personalAccount && !e.free_busy) personalPeek.show(e, item); else details.show(e, item) }
-    /// The card an event's click opens, made while the pointer is on the
-    /// event (in the background, finished at once if it opens first), so
-    /// its first open costs no more than the next (TASK-0492).
+    /// The card an event's click opens, made when the pointer comes onto
+    /// the event, so its first open costs no more than the next
+    /// (TASK-0492).
     function prepareCard(e) {
         const l = backend.personalAccount && !e.free_busy ? peekInside : detailsInside
-        if (!l.active) { l.asynchronous = true; l.active = true }
+        l.active = true
     }
     function openPage(e, scope) {
         // (someone's free/busy has no event to open)
@@ -2336,7 +2336,7 @@ Item {
     }
     Popup {
         id: details
-        onAboutToShow: { detailsInside.asynchronous = false; detailsInside.active = true }
+        onAboutToShow: detailsInside.active = true
         property var ev: ({})
         property bool confirming: false
         /// Cancelling your meeting: "single", or for a series "occurrence",
@@ -2362,9 +2362,7 @@ Item {
         onOpened: if (noteRef.visible && noteRef.enabled) noteRef.forceActiveFocus()
         onClosed: { root.cardClosed(tile); tile = null }
         function show(e, item) {
-            // (Made first: where it goes depends on its height. A make
-            // begun on hover finishes now.)
-            detailsInside.asynchronous = false
+            // (Made first: where it goes depends on its height.)
             detailsInside.active = true
             ev = e; confirming = false; cancelScope = ""; cancelNoteRef.text = ""; changing = false; emailOrganizer = true; noteRef.text = ""
             tile = item || null
@@ -3943,7 +3941,7 @@ Item {
     // (the person icon, the name 14 over "Organizer" 10).
     Popup {
         id: personalPeek
-        onAboutToShow: { peekInside.asynchronous = false; peekInside.active = true }
+        onAboutToShow: peekInside.active = true
         property var ev: ({})
         readonly property bool cancelled: !!ev.is_cancelled
         readonly property bool invitee: !!ev.id && !ev.is_organizer
@@ -3963,9 +3961,7 @@ Item {
         property Item tile: null
         onClosed: { root.cardClosed(tile); tile = null }
         function show(e, item) {
-            // (Made first: where it goes depends on its height. A make
-            // begun on hover finishes now.)
-            peekInside.asynchronous = false
+            // (Made first: where it goes depends on its height.)
             peekInside.active = true
             ev = e
             tile = item || null

@@ -71,13 +71,14 @@ Rectangle {
     // The profile flyout's parts (pages and menus), once what it shows is
     // made; profileParts() makes it first.
     property var pr: ({})
-    /// A flyout's inside (its Loader), made while the pointer is on its
-    /// button: in the background, finished at once if the flyout opens
-    /// first, so its first open costs no more than the next (TASK-0492).
-    function prepareInside(l) { if (!l.active) { l.asynchronous = true; l.active = true } }
+    /// A flyout's inside (its Loader), made when the pointer comes onto its
+    /// button, so its first open costs no more than the next (TASK-0492).
+    /// (Made at once: made in the background, the menus inside it did part
+    /// of their making at their own first open, 10 ms more, measured.)
+    function prepareInside(l) { l.active = true }
     function prepareProfileForTest() { prepareInside(menuInside) }
     function prepareMoreForTest() { prepareInside(moreInside) }
-    function profileParts() { menuInside.asynchronous = false; menuInside.active = true; return root.pr }
+    function profileParts() { menuInside.active = true; return root.pr }
     function openProfileForTest() { menu.visible = true; profileParts().statusMenu.open() }
     function profilePageForTest(page) { profileParts().statusMenu.close(); if (page === "duration") profileParts().durationPage.start(); if (page === "note") profileParts().notePage.start(); menu.visible = true; menu.page = page }
     function closeProfileForTest() { menu.visible = false }
@@ -933,7 +934,7 @@ Rectangle {
     }
     TitleFlyout {
         id: moreMenu
-        onAboutToShow: { moreInside.asynchronous = false; moreInside.active = true }
+        onAboutToShow: moreInside.active = true
         width: 238.47; height: moreHeight + 9.33
         // Its column's height, once what it shows is made.
         property real moreHeight: 0
@@ -1295,7 +1296,7 @@ Rectangle {
     // button: a press on the button toggles it), and takes the keyboard.
     TitleFlyout {
         id: menu
-        onAboutToShow: { menuInside.asynchronous = false; menuInside.active = true }
+        onAboutToShow: menuInside.active = true
         property string page: "main"
         width: 320; height: page === "main" ? mainHeight : (page === "duration" ? durationHeight : noteHeight) + 8
         // Its pages' heights, once what it shows is made.
