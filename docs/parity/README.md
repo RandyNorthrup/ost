@@ -12,3 +12,39 @@ exactly like the Teams desktop app for Windows, natively.
   disagree, the spec wins.
 - `winpc-diff.md`: first side-by-side notes. These are observations only,
   each superseded by the spec for its area.
+
+## Gap list audit (2026-12-08)
+
+The three gap lists were written on 2026-11-06 and had gone stale. On 2026-12-08 every unchecked item was checked against main @ ca1ca45c:
+- **Done:** checked, with a note naming the evidence (a Done task, a commit or file:line).
+- **Partial:** annotated with what is built and what is missing.
+- **Open:** annotated.
+- **Dropped:** not applicable (Teams no longer does it, or the item was wrong), moved to a "Dropped" section at the end of its file with the reason.
+
+Every partial or open item names the backlog task that covers it.
+
+### Unchecked items before and after
+
+| Area | File | P1 before → after | P2 before → after | P3 before → after | Total before → after |
+|---|---|---|---|---|---|
+| Chat list, header, messages and compose | [`gaps-chat-messages.md`](gaps-chat-messages.md) | 35 → 1 | 126 → 35 | 62 → 34 | 223 → 70 |
+| Calls and meetings | [`gaps-calls-meetings.md`](gaps-calls-meetings.md) | 36 → 10 | 106 → 60 | 61 → 34 | 203 → 104 |
+| Shell, Activity, Settings, Calendar, Files and apps | [`gaps-shell-calendar-files.md`](gaps-shell-calendar-files.md) | 32 → 1 | 121 → 32 | 61 → 25 | 214 → 58 |
+| **All** | | **103 → 12** | **353 → 127** | **184 → 93** | **640 → 232** |
+
+### What happened to each item
+
+| Area | Priority | Done | Partial | Open | Dropped |
+|---|---|---|---|---|---|
+| Chat list, header, messages and compose | P1 | 34 | 1 | 0 | 0 |
+| Chat list, header, messages and compose | P2 | 90 | 21 | 14 | 1 |
+| Chat list, header, messages and compose | P3 | 28 | 12 | 22 | 0 |
+| Calls and meetings | P1 | 26 | 9 | 1 | 0 |
+| Calls and meetings | P2 | 45 | 41 | 19 | 1 |
+| Calls and meetings | P3 | 25 | 21 | 13 | 2 |
+| Shell, Activity, Settings, Calendar, Files and apps | P1 | 31 | 1 | 0 | 0 |
+| Shell, Activity, Settings, Calendar, Files and apps | P2 | 89 | 17 | 15 | 0 |
+| Shell, Activity, Settings, Calendar, Files and apps | P3 | 36 | 11 | 14 | 0 |
+| **All** | | **404** | **134** | **98** | **4** |
+
+The remaining partial and open items are grouped into 45 backlog tasks, one for each feature: TASK-0599 to TASK-0643. Each task gives Teams' behaviour, its acceptance criteria, and the highest priority among its items. Two calls items stay with TASK-0354, which was already open.
