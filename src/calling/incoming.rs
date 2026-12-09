@@ -850,16 +850,40 @@ pub(crate) async fn request_resume(
     Ok(())
 }
 
+/// How a call is handed on (Teams' Transfer the call dialog, V2; its
+/// callTransferService `transferCall`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TransferHow {
+    /// Consult then transfer: our consult call with the target (its
+    /// `links.replace`), which the transferred call replaces.
+    pub replaces: Option<String>,
+    /// "Transfer to their work voicemail" (`transferCallToVoicemail`).
+    pub to_voicemail: bool,
+    /// "Include a call topic for the recipient": shown on their toast.
+    pub topic: Option<String>,
+    /// "Ring back if there's no answer." (safe transfer V2).
+    pub ring_back: bool,
+}
+
+/// The longest call topic Teams' dialog takes ("0/48 characters").
+pub const TRANSFER_TOPIC_MAX: usize = 48;
+
 /// Teams' transfer request (`callTransfer`, as its calling stack builds
-/// it: the target, our transferor details, the acceptance and completion
-/// callbacks). A consult-then-transfer names the consult call it replaces,
-/// `replacementDetails {replaces: <that call's links.replace>}`, so the
-/// target's consult call is swapped for the transferred one.
+/// it, calling-pluginless `lG`: the target, our transferor details, the
+/// acceptance and completion callbacks). A consult-then-transfer names the
+/// consult call it replaces, `replacementDetails {replaces: <that call's
+/// links.replace>}`, so the target's consult call is swapped for the
+/// transferred one. A transfer to voicemail sets the target's
+/// `endpointType: "voicemail"` and carries nothing else; an audio transfer
+/// carries Teams' `transferContext` (`{customContext: {callDetails:
+/// {callTopic}}}`, the topic the target's toast shows), and a safe one
+/// (Ring back) `disableForwardingAndUnanswered: true`, so the call comes
+/// back to us rather than going to their voicemail or forwarding.
 pub fn transfer_body(
     target: &str,
     transferor: serde_json::Value,
     cb: impl Fn(&str) -> String,
-    replaces: Option<&str>,
+    how: &TransferHow,
 ) -> Result<serde_json::Value> {
     let oid = crate::identity::work_object_id(target).context("Not a person to transfer to")?;
     if uuid::Uuid::parse_str(oid).is_err() {
@@ -875,8 +899,29 @@ pub fn transfer_body(
             },
         }
     });
-    if let Some(r) = replaces {
-        body["callTransfer"]["replacementDetails"] = serde_json::json!({ "replaces": r });
+    let t = &mut body["callTransfer"];
+    if let Some(r) = &how.replaces {
+        t["replacementDetails"] = serde_json::json!({ "replaces": r });
+    } else if how.to_voicemail {
+        t["target"]["endpointType"] = "voicemail".into();
+    } else {
+        let mut details = serde_json::json!({});
+        if let Some(topic) = how
+            .topic
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+        {
+            details["callTopic"] = topic
+                .chars()
+                .take(TRANSFER_TOPIC_MAX)
+                .collect::<String>()
+                .into();
+        }
+        t["transferContext"] = serde_json::json!({ "customContext": { "callDetails": details } });
+        if how.ring_back {
+            t["disableForwardingAndUnanswered"] = true.into();
+        }
     }
     Ok(body)
 }
@@ -937,8 +982,9 @@ pub(crate) async fn request_park(
 }
 
 /// Hand the call to someone else (Teams' Transfer): the call controller
-/// rings `target` (an `8:orgid:` MRI) and connects them in our place; with
-/// `replaces`, it swaps them into the consult call we have with them.
+/// rings `target` (an `8:orgid:` MRI) and connects them in our place (see
+/// [`TransferHow`]: into the consult call we have with them, their
+/// voicemail, with a topic or a ring back).
 /// `transferor`: our participant details; `cb`: makes our callback URLs.
 pub(crate) async fn request_transfer(
     http: &reqwest::Client,
@@ -947,9 +993,9 @@ pub(crate) async fn request_transfer(
     target: &str,
     transferor: serde_json::Value,
     cb: impl Fn(&str) -> String,
-    replaces: Option<&str>,
+    how: &TransferHow,
 ) -> Result<()> {
-    let body = transfer_body(target, transferor, cb, replaces)?;
+    let body = transfer_body(target, transferor, cb, how)?;
     cc_request(
         http,
         skype_token,
@@ -1908,14 +1954,12 @@ impl ActiveCall {
         })
     }
 
-    /// Transfer the call to `target` (an `8:orgid:` MRI); `replaces`: our
-    /// consult call with them (its `links.replace`), for consult then
-    /// transfer.
+    /// Transfer the call to `target` (an `8:orgid:` MRI), as `how` says.
     pub fn transfer_request(
         &self,
         auth: &CallAuth,
         target: &str,
-        replaces: Option<&str>,
+        how: &TransferHow,
     ) -> Request<()> {
         let Some(me) = self.me.clone() else {
             return super::call_request::failed(anyhow::anyhow!("Transfer needs a Teams call"));
@@ -1928,7 +1972,7 @@ impl ActiveCall {
             "participantId": me.participant_id, "languageId": "en-US",
         });
         let (http, token) = (auth.http.clone(), auth.skype_token.clone());
-        let (target, replaces) = (target.to_string(), replaces.map(str::to_string));
+        let (target, how) = (target.to_string(), how.clone());
         Box::pin(async move {
             request_transfer(
                 &http,
@@ -1937,7 +1981,7 @@ impl ActiveCall {
                 &target,
                 details,
                 |p| me.callback(p),
-                replaces.as_deref(),
+                &how,
             )
             .await
         })
@@ -3327,13 +3371,8 @@ impl ActiveCall {
         self.park_request(auth).await
     }
 
-    pub async fn transfer(
-        &self,
-        auth: &CallAuth,
-        target: &str,
-        replaces: Option<&str>,
-    ) -> Result<()> {
-        self.transfer_request(auth, target, replaces).await
+    pub async fn transfer(&self, auth: &CallAuth, target: &str, how: &TransferHow) -> Result<()> {
+        self.transfer_request(auth, target, how).await
     }
 
     pub async fn acknowledge_answer(&self, auth: &CallAuth, link: &str) -> Result<()> {
@@ -3546,7 +3585,13 @@ mod tests {
     fn transfers_are_teams_and_consult_names_the_call_it_replaces() {
         let me = serde_json::json!({ "id": "8:orgid:a", "endpointId": "e", "participantId": "p", "languageId": "en-US" });
         let t = "8:orgid:4287e791-1b98-4963-8b94-281c50472683";
-        let blind = transfer_body(t, me.clone(), |p| format!("cb/{p}"), None).unwrap();
+        let blind = transfer_body(
+            t,
+            me.clone(),
+            |p| format!("cb/{p}"),
+            &TransferHow::default(),
+        )
+        .unwrap();
         assert_eq!(blind["callTransfer"]["target"]["id"], t);
         assert_eq!(blind["callTransfer"]["transferor"]["details"], me);
         assert!(blind["callTransfer"]["transferor"]["authorizationToken"].is_null());
@@ -3555,23 +3600,79 @@ mod tests {
             "cb/call/transferCompletion/"
         );
         assert!(blind["callTransfer"].get("replacementDetails").is_none());
+        // Teams' blind transfer always carries the (empty) call details.
+        assert_eq!(
+            blind["callTransfer"]["transferContext"],
+            serde_json::json!({ "customContext": { "callDetails": {} } })
+        );
+        assert!(
+            blind["callTransfer"]
+                .get("disableForwardingAndUnanswered")
+                .is_none()
+        );
+        assert!(
+            blind["callTransfer"]["target"]
+                .get("endpointType")
+                .is_none()
+        );
         let consult = transfer_body(
             t,
-            me,
+            me.clone(),
             |p| format!("cb/{p}"),
-            Some("https://cc/consult/replace"),
+            &TransferHow {
+                replaces: Some("https://cc/consult/replace".into()),
+                ..Default::default()
+            },
         )
         .unwrap();
         assert_eq!(
             consult["callTransfer"]["replacementDetails"],
             serde_json::json!({ "replaces": "https://cc/consult/replace" })
         );
+        assert!(consult["callTransfer"].get("transferContext").is_none());
+        // Their work voicemail: the target's endpoint type, nothing else.
+        let vm = transfer_body(
+            t,
+            me.clone(),
+            |p| format!("cb/{p}"),
+            &TransferHow {
+                to_voicemail: true,
+                topic: Some("ignored".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            vm["callTransfer"]["target"],
+            serde_json::json!({ "id": t, "endpointType": "voicemail" })
+        );
+        assert!(vm["callTransfer"].get("transferContext").is_none());
+        // A topic (trimmed, at most 48 characters) and a ring back.
+        let topic = transfer_body(
+            t,
+            me,
+            |p| format!("cb/{p}"),
+            &TransferHow {
+                topic: Some(format!("  {}  ", "x".repeat(60))),
+                ring_back: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            topic["callTransfer"]["transferContext"]["customContext"]["callDetails"]["callTopic"],
+            "x".repeat(TRANSFER_TOPIC_MAX)
+        );
+        assert_eq!(
+            topic["callTransfer"]["disableForwardingAndUnanswered"],
+            true
+        );
         assert!(
             transfer_body(
                 "4:+14255550100",
                 serde_json::json!({}),
                 |p| p.to_string(),
-                None
+                &TransferHow::default()
             )
             .is_err()
         );

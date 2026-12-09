@@ -3006,10 +3006,12 @@ impl OutgoingCall {
         }
     }
 
-    /// Transfer the call to `target` (an `8:orgid:` MRI); `replaces`: our
-    /// consult call with them (its `links.replace`), for consult then
-    /// transfer.
-    pub fn transfer_request(&self, target: &str, replaces: Option<&str>) -> Request<()> {
+    /// Transfer the call to `target` (an `8:orgid:` MRI), as `how` says.
+    pub fn transfer_request(
+        &self,
+        target: &str,
+        how: &super::incoming::TransferHow,
+    ) -> Request<()> {
         let link = self
             .transfer_link
             .clone()
@@ -3019,16 +3021,10 @@ impl OutgoingCall {
             o.remove("displayName");
         }
         let (net, cb) = (self.net(), self.callback_fn());
-        let (target, replaces) = (target.to_string(), replaces.map(str::to_string));
+        let (target, how) = (target.to_string(), how.clone());
         Box::pin(async move {
             super::incoming::request_transfer(
-                &net.http,
-                &net.token,
-                &link?,
-                &target,
-                details,
-                cb,
-                replaces.as_deref(),
+                &net.http, &net.token, &link?, &target, details, cb, &how,
             )
             .await
         })
@@ -3659,8 +3655,8 @@ impl OutgoingCall {
         self.admit_all_request().await
     }
 
-    pub async fn transfer(&self, target: &str, replaces: Option<&str>) -> Result<()> {
-        self.transfer_request(target, replaces).await
+    pub async fn transfer(&self, target: &str, how: &super::incoming::TransferHow) -> Result<()> {
+        self.transfer_request(target, how).await
     }
 
     pub async fn park(&self) -> Result<()> {

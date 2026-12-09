@@ -279,6 +279,9 @@ pub mod qobject {
         #[qproperty(QString, call_e2ee_numbers)]
         /// The pickup code of the call you just parked ("" when none).
         #[qproperty(QString, call_park_code)]
+        /// A transfer of this call: "transferring" while it's out, "failed"
+        /// once the target didn't take it (the call stays held), "" else.
+        #[qproperty(QString, call_transfer)]
         /// The next "connected" is the same call carried on (a transfer,
         /// merge or park retrieve replaced it without closing the window),
         /// so the call clock keeps running instead of restarting.
@@ -1085,9 +1088,18 @@ pub mod qobject {
         /// Deny someone waiting in the lobby (Teams' Deny).
         #[qinvokable]
         fn deny_from_lobby(self: Pin<&mut CallBackend>, id: &QString, name: &QString);
-        /// Transfer the call to a person (AAD object id).
+        /// Transfer the call to a person (AAD object id), as Teams' Transfer
+        /// the call dialog: `to` "audio" or "voicemail" (their work
+        /// voicemail), the call topic for their toast ("" for none) and
+        /// Ring back if there's no answer.
         #[qinvokable]
-        fn transfer_call(self: Pin<&mut CallBackend>, oid: &QString);
+        fn transfer_call(
+            self: Pin<&mut CallBackend>,
+            oid: &QString,
+            to: &QString,
+            topic: &QString,
+            ring_back: bool,
+        );
         /// Consult by call (Teams' Consult ▸ Start a call): hold this call
         /// and call that person.
         #[qinvokable]
@@ -1969,6 +1981,9 @@ pub(crate) fn set_call_e2ee_numbers(v: QString) {
 pub(crate) fn set_call_park_code(v: QString) {
     CALL.with(|o| o.set_call_park_code(v));
 }
+pub(crate) fn set_call_transfer(v: &str) {
+    CALL.with(|o| o.set_call_transfer(QString::from(v)));
+}
 pub(crate) fn set_call_continues(v: bool) {
     CALL.with(|o| o.set_call_continues(v));
 }
@@ -2192,6 +2207,7 @@ pub struct CallRust {
     call_e2ee: bool,
     call_e2ee_numbers: QString,
     call_park_code: QString,
+    call_transfer: QString,
     call_continues: bool,
     call_voicemail: bool,
     call_attendant_test: bool,
@@ -7692,8 +7708,23 @@ impl qobject::CallBackend {
         });
     }
 
-    pub fn transfer_call(self: Pin<&mut Self>, oid: &QString) {
+    pub fn transfer_call(
+        self: Pin<&mut Self>,
+        oid: &QString,
+        to: &QString,
+        topic: &QString,
+        ring_back: bool,
+    ) {
         let target = teams_cli::identity::user_mri(&oid.to_string());
+        let how = teams_cli::calling::incoming::TransferHow {
+            replaces: None,
+            to_voicemail: to.to_string() == "voicemail",
+            topic: Some(topic.to_string()).filter(|t| !t.trim().is_empty()),
+            ring_back,
+        };
+        // Teams' Transferring state: the bar waits until the target takes
+        // the call (transferCompletion) or doesn't.
+        calling::set_call_transfer("transferring");
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let auth = answered_call_auth().await;
@@ -7701,9 +7732,9 @@ impl qobject::CallBackend {
                 let slot = call_slot().lock().await;
                 match (slot.active.as_ref(), slot.outgoing.as_ref()) {
                     (Some(call), _) => {
-                        loaded_auth(&auth).map(|auth| call.transfer_request(auth, &target, None))
+                        loaded_auth(&auth).map(|auth| call.transfer_request(auth, &target, &how))
                     }
-                    (None, Some(call)) => Ok(call.transfer_request(&target, None)),
+                    (None, Some(call)) => Ok(call.transfer_request(&target, &how)),
                     _ => Err(anyhow::anyhow!("No call")),
                 }
             };
@@ -7711,15 +7742,19 @@ impl qobject::CallBackend {
                 Ok(request) => request.await,
                 Err(e) => Err(e),
             };
-            let text = match &result {
-                Ok(()) => tr("Transferring..."),
-                Err(e) => {
-                    tracing::warn!("transfer: {}", short_error(e));
-                    tr("Transfer failed")
-                }
-            };
-            tracing::info!(ok = result.is_ok(), "transfer requested");
-            let _ = qt.queue(move |_| core_status(QString::from(text.as_str())));
+            if let Err(e) = &result {
+                tracing::warn!("transfer: {}", short_error(e));
+            }
+            tracing::info!(
+                ok = result.is_ok(),
+                voicemail = how.to_voicemail,
+                topic = how.topic.is_some(),
+                ring_back = how.ring_back,
+                "transfer requested"
+            );
+            if result.is_err() {
+                let _ = qt.queue(move |_| calling::set_call_transfer("failed"));
+            }
         });
     }
 
@@ -7867,10 +7902,15 @@ impl qobject::CallBackend {
             // transfer is out).
             let tag = slot.consult_tag.clone();
             tracing::info!(replaces = replaces.is_some(), "consult transfer");
+            let how = teams_cli::calling::incoming::TransferHow {
+                replaces,
+                ..Default::default()
+            };
             let request = match (slot.active.as_ref(), slot.outgoing.as_ref()) {
-                (Some(call), _) => loaded_auth(&auth)
-                    .map(|auth| call.transfer_request(auth, &target, replaces.as_deref())),
-                (None, Some(call)) => Ok(call.transfer_request(&target, replaces.as_deref())),
+                (Some(call), _) => {
+                    loaded_auth(&auth).map(|auth| call.transfer_request(auth, &target, &how))
+                }
+                (None, Some(call)) => Ok(call.transfer_request(&target, &how)),
                 _ => Err(anyhow::anyhow!("No call")),
             };
             drop(slot);
@@ -8525,6 +8565,7 @@ impl qobject::CallBackend {
         calling::set_call_e2ee_numbers(QString::default());
         calling::set_call_can_park(false);
         calling::set_call_park_code(QString::default());
+        calling::set_call_transfer("");
         calling::set_call_continues(false);
         calling::set_call_voicemail(false);
         calling::set_call_attendant_test(false);

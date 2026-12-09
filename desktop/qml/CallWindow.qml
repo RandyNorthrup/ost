@@ -1090,7 +1090,22 @@ Window {
     /// Transfer and Consult: the people search, and the person picked.
     property var directory: []
     signal searchPeople(string query)
-    signal transfer(string oid, string name)
+    signal transfer(string oid, string name, string to, string topic, bool ringBack)
+    /// Teams' transfer suggestions ({id, name, sub}; up to 3 show).
+    property var transferSuggestions: []
+    /// Your object id and the other side's (left out of the picker).
+    property string myOid
+    property string peerOid
+    /// Ring back if there's no answer is offered (Teams' safe transfer).
+    property bool safeTransferAllowed: false
+    /// A transfer of this call: "transferring", "failed" or "" (the call
+    /// backend's callTransfer), and who it went to.
+    property string transferState
+    property string transferringTo
+    onTransferStateChanged: {
+        if (transferState === "transferring") contentItem.Accessible.announce(qsTr("Transferring to %1", "calling:kdgofbtwd").arg(transferringTo))
+        else if (transferState === "failed") contentItem.Accessible.announce(qsTr("Couldn't reach %1", "calling:k4dxpmfd8").arg(transferringTo))
+    }
     signal consult(string oid, string name)
     /// Consult by call (Teams' Consult ▸ Start a call): the first call is
     /// held and a second one placed; from it, Transfer (replacing it),
@@ -2000,11 +2015,10 @@ Window {
             else if (controlState.state !== "requested") requestControlDialog.open()
         }
         else if (name === "CallTransferButtonV2" || name === "CallConsultativeTransferButtonV2") {
-            picker.mode = name === "CallTransferButtonV2" ? "transfer" : "consult"
-            picker.parent = barItem(name); picker.open()
+            picker.openAs(name === "CallTransferButtonV2" ? "transfer" : "consult")
             // Teams opens its dialog, then holds the call (toggleHoldCall
             // context "Transfer"; unified-bar `_onTransferClicked`); closing
-            // the dialog leaves it held, Resume beside Hold (TASK-0622).
+            // the dialog leaves it held, with Resume (TASK-0622).
             if (!held) toggleHold()
         }
         else if (name === "DialpadButton") { if (dialPad.visible) dialPad.close(); else { dialPad.parent = barItem(name); dialPad.open() } }
@@ -2037,6 +2051,9 @@ Window {
         else if (name === "YammerQnaButton") side = side === "qna" ? "" : "qna"
     }
     function controlEnabled(name) {
+        // While a transfer is out, the bar waits (Teams' Transferring
+        // state: its controls disabled; Leave stays).
+        if (transferState === "transferring") return false
         if (!holdOk(name)) return false
         if (["RaiseHandsButton", "ReactionButton", "CallTransferButtonV2", "CallConsultativeTransferButtonV2"].indexOf(name) >= 0) return live
         if (name === "OrganizerControlButton") return optionsUrl.length > 0
@@ -4526,6 +4543,10 @@ Window {
                 text: win.state === "calling" ? qsTr("Calling…")
                     : win.state === "connecting" ? qsTr("Connecting...", "calling:kdya2sghq")
                     : win.state === "ended" ? qsTr("Call ended")
+                    // Teams' Transferring state, then (the call back with
+                    // us, held) who couldn't be reached.
+                    : win.transferState === "transferring" ? qsTr("Transferring to %1", "calling:kdgofbtwd").arg(win.transferringTo)
+                    : win.transferState === "failed" && win.held ? qsTr("Couldn't reach %1", "calling:k4dxpmfd8").arg(win.transferringTo)
                     : win.held || win.heldByPeer ? ""
                     : !win.hasAudio ? qsTr("Connected without audio") : ""
                 visible: text.length > 0
@@ -4535,7 +4556,7 @@ Window {
             // Teams: "On hold 00:14" under the avatar for the one holding,
             // plain "On hold" for the one held.
             Row {
-                visible: (win.held || win.heldByPeer) && win.live
+                visible: (win.held || win.heldByPeer) && win.live && win.transferState !== "transferring"
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: 8
                 FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "pause"; size: 20; color: theme.text }
@@ -6971,70 +6992,18 @@ Window {
         function press(k) { dialed += k; win.dtmf(k) }
     }
 
-    // Transfer / Consult: Teams' "Transfer to" picker under the button.
-    Popup {
+    // Transfer / Consult: Teams' Transfer the call and Consult then
+    // transfer the call dialogs (TransferDialog).
+    TransferDialog {
         id: picker
-        property string mode: "transfer"
-        x: 0; y: parent ? parent.height + 4 : 0
-        width: 320; padding: 12
-        onOpened: { who.text = ""; who.forceActiveFocus() }
-        background: Rectangle { radius: 8; color: theme.menu; border.color: theme.dividerSoft }
-        contentItem: Column {
-            spacing: 8
-            Text {
-                text: picker.mode === "transfer" ? qsTr("Transfer the call") : qsTr("Choose a person to consult")
-                font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.text
-            }
-            Rectangle {
-                width: 296; height: 32; radius: theme.radius
-                color: theme.input; border.color: who.activeFocus ? theme.brand : theme.stroke
-                TextInput {
-                    id: who
-                    x: 10; width: parent.width - 20; anchors.verticalCenter: parent.verticalCenter
-                    font.family: theme.font; font.pixelSize: theme.base; color: theme.text; clip: true
-                    Text { visible: !who.text; text: qsTr("Type a name"); color: theme.textTertiary; font: who.font }
-                    onTextChanged: win.searchPeople(text)
-                    Keys.onEscapePressed: picker.close()
-                    Accessible.name: picker.mode === "transfer" ? qsTr("Transfer the call") : qsTr("Choose a person to consult")
-                }
-            }
-            Repeater {
-                model: who.text.trim().length >= 2 ? win.directory.slice(0, 6) : []
-                Rectangle {
-                    id: hcFill10
-                    required property var modelData
-                    width: 296; height: 44; radius: theme.radius
-                    color: ph.hovered ? theme.rowHover : "transparent"
-                    Avatar { x: 6; anchors.verticalCenter: parent.verticalCenter; size: 28; name: modelData.name; photoId: Mri.work(modelData.id) }
-                    Column {
-                        x: 44; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 52
-                        Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: modelData.name; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(hcFill10, theme.text) }
-                        Text { width: parent.width; elide: Text.ElideRight; visible: !!modelData.job_title || !!modelData.mail; textFormat: Text.PlainText; text: modelData.job_title || modelData.mail; font.family: theme.font; font.pixelSize: theme.small; color: theme.onFill(hcFill10, theme.textSecondary) }
-                    }
-                    HoverHandler { id: ph; cursorShape: Qt.PointingHandCursor }
-                    // Consult: Start a call (the row) or Open chat.
-                    Text {
-                        id: openChat
-                        visible: picker.mode === "consult"
-                        anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
-                        text: qsTr("Open chat"); font.family: theme.font; font.pixelSize: theme.small; color: theme.brandForeground1
-                        z: 2
-                        TapHandler { onTapped: { picker.close(); win.consulting = { id: modelData.id, name: modelData.name }; win.consult(modelData.id, modelData.name) } }
-                        Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("Open chat with %1").arg(modelData.name)
-                    }
-                    TapHandler {
-                        onTapped: {
-                            picker.close()
-                            if (picker.mode === "transfer") win.transfer(modelData.id, modelData.name)
-                            else win.consultByCall(modelData.id, modelData.name)
-                        }
-                    }
-                    Accessible.role: Accessible.Button
-                    Accessible.name: (picker.mode === "transfer" ? qsTr("Transfer to %1") : qsTr("Start a call with %1")).arg(modelData.name)
-                }
-            }
-        }
+        directory: win.directory
+        suggestions: win.transferSuggestions
+        excluded: [win.myOid, win.peerOid]
+        ringBackAllowed: win.safeTransferAllowed
+        onSearch: q => win.searchPeople(q)
+        onTransferTo: (oid, name, to, topic, ringBack) => { win.transferringTo = name; win.transfer(oid, name, to, topic, ringBack) }
+        onConsultByCall: (oid, name) => win.consultByCall(oid, name)
+        onConsultByChat: (oid, name) => { win.consulting = { id: oid, name: name }; win.consult(oid, name) }
     }
     // Consulting by call: the held call's banner with the consult call's
     // state and Teams' Transfer, Merge Calls and End consult.
@@ -7104,7 +7073,7 @@ Window {
                 width: 84; height: 28; radius: theme.radius; color: theme.brandFill
                 anchors.verticalCenter: parent.verticalCenter
                 Text { anchors.centerIn: parent; text: qsTr("Transfer"); color: theme.onFill(hcFill11, "white"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold }
-                TapHandler { onTapped: { const c = win.consulting; win.consulting = null; win.transfer(c.id, c.name) } }
+                TapHandler { onTapped: { const c = win.consulting; win.consulting = null; win.transferringTo = c.name; win.transfer(c.id, c.name, "audio", "", false) } }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Transfer to %1").arg(win.consulting ? win.consulting.name : "")
             }
@@ -7128,7 +7097,7 @@ Window {
     function invitePickForTest(i) { peoplePane.pickForTest(i) }
     function invitePickAllForTest() { peoplePane.pickAllForTest() }
     function consultByCallForTest(oid, name) { consultByCall(oid, name) }
-    function transferFromConsultForTest() { const c = consulting; consulting = null; transfer(c.id, c.name) }
+    function transferFromConsultForTest() { const c = consulting; consulting = null; transferringTo = c.name; transfer(c.id, c.name, "audio", "", false) }
     function dialPadForTest() { dialPad.open() }
     function leaveMenuForTest() { leaveMenu.open() }
     function audioOptionsForTest() { openAudioOptions(barItem("MicrophoneButton")) }
