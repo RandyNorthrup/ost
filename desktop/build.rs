@@ -627,21 +627,17 @@ fn main() {
     // The functions OST runs once it's idle after the away trim, then those
     // of its start-up, laid out first and together in .text
     // (link-order.txt.gz, from an Intel PT trace by
-    // tools/perf/link_order_profile.sh and link_order.py; TASK-0589): idle
+    // tools/perf/link_order_profile.sh; TASK-0589): idle
     // brings back fewer of the binary's pages, and a cold start reads fewer.
-    // lld's --symbol-ordering-file: rustc links x86_64 Linux with lld (1.90
-    // and later). Names a build no longer has are skipped; new functions
-    // just don't get a place. OST_LINK_ORDER=0, or a link not with lld,
-    // leaves it out.
+    // lld's (and mold's) --symbol-ordering-file. Names a build no longer has
+    // are skipped; new functions just don't get a place. OST_LINK_ORDER=0,
+    // or a linker without the option, leaves it out.
     println!("cargo::rerun-if-changed=link-order.txt.gz");
     println!("cargo::rerun-if-env-changed=OST_LINK_ORDER");
     let flags = std::env::var("CARGO_ENCODED_RUSTFLAGS").unwrap_or_default();
     if std::env::var("TARGET").as_deref() == Ok("x86_64-unknown-linux-gnu")
         && std::env::var("PROFILE").as_deref() == Ok("release")
         && std::env::var("OST_LINK_ORDER").as_deref() != Ok("0")
-        && !flags.contains("linker-features=-lld")
-        && !flags.contains("fuse-ld=bfd")
-        && !flags.contains("fuse-ld=gold")
     {
         let gz = concat!(env!("CARGO_MANIFEST_DIR"), "/link-order.txt.gz");
         let order = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"))
@@ -652,10 +648,36 @@ fn main() {
             .ok()
             .filter(|o| o.status.success())
             .is_some_and(|o| std::fs::write(&order, o.stdout).is_ok());
-        // Only when this rustc's link takes the option: a distribution's
-        // rustc may link with GNU ld (no --symbol-ordering-file), and the
-        // build then goes on without the order. A trivial program linked
-        // the same way answers.
+        // Only when the link takes the option. qt-build-utils (above) links
+        // with lld, gold or mold when the system's ld is GNU ld.bfd, in that
+        // order of what's installed; lld and mold read the order, GNU ld and
+        // gold don't, and the build then goes on without it. A trivial
+        // program linked the same way answers.
+        let help = |cmd: &str| {
+            std::process::Command::new(cmd)
+                .arg("--help")
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        };
+        let fuse = if flags.contains("-fuse-ld") {
+            None
+        } else if help("ld").is_some_and(|h| {
+            h.contains("symbolsrec") || h.contains("verilog") || h.contains("tekhex")
+        }) {
+            if help("lld").is_some() {
+                Some("-Clink-arg=-fuse-ld=lld")
+            } else if help("ld.gold").is_some() {
+                Some("-Clink-arg=-fuse-ld=gold")
+            } else if help("mold").is_some() {
+                Some("-Clink-arg=-fuse-ld=mold")
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         let supported = unpacked && {
             let out = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
             let probe = out.join("link-order-probe.rs");
@@ -664,6 +686,7 @@ fn main() {
                     std::env::var("RUSTC").unwrap_or_else(|_| "rustc".into()),
                 )
                 .args(flags.split('\x1f').filter(|f| !f.is_empty()))
+                .args(fuse)
                 .arg("-o")
                 .arg(out.join("link-order-probe"))
                 .arg(format!(
@@ -684,7 +707,7 @@ fn main() {
             println!("cargo::rustc-link-arg=-Wl,--no-warn-symbol-ordering");
         } else {
             println!(
-                "cargo::warning=no link order (link-order.txt.gz not unpacked, or the linker isn't lld)"
+                "cargo::warning=no link order (link-order.txt.gz not unpacked, or the linker doesn't take one)"
             );
         }
     }
