@@ -1241,6 +1241,12 @@ Rectangle {
     readonly property bool callGoing: !!root.liveCall || root.messages.some(m => m.kind === "call" && m.call_state === "started" && m.call_active)
     readonly property bool inThisCall: callBackend.callState !== "" && callBackend.callThreadId === root.chatId
     readonly property bool callsDisabled: root.chatMembers.length > 20 || root.externalChat
+    // Teams leaves the call control out (944031 `jn`, TASK-0613) in a
+    // disabled or write-locked thread, a blocked chat, a one-on-one with a
+    // bot (none of OST's bots can be called) and a group chat with only you
+    // left in it.
+    readonly property bool callHidden: !!chatEntry && (!!chatEntry.disabled || !!chatEntry.readOnly || !!chatEntry.messagingDisabled
+        || !!chatEntry.bot || (!!chatEntry.alone && !root.isMeetingChat))
     /// Teams' tooltip on a disabled call control.
     readonly property string callsOffTip: root.externalChat ? qsTr("Calling isn't available in this chat.", "calling:kq112yv9")
         : qsTr("Calls aren't available in chats with more than %1 people").arg(20)
@@ -1903,7 +1909,8 @@ Rectangle {
           readonly property var shown: {
             const names = root.tabNames
             const selIdx = Math.max(0, names.indexOf(root.tab))
-            const w = names.map((n, i) => (i === selIdx ? tabFontSel : tabFont).advanceWidth(root.tabLabel(i)) + 12 + 20 * (i === selIdx && !!root.channelTabs.find(t => t.name === n && t.menu.length > 0)))
+            const maxW = root.width >= 768 ? 150 : 70
+            const w = names.map((n, i) => Math.min(maxW, (i === selIdx ? tabFontSel : tabFont).advanceWidth(root.tabLabel(i)) + 12 + 20 * (i === selIdx && !!root.channelTabs.find(t => t.name === n && t.menu.length > 0))))
             // The "+" (Add a tab, 32 wide) follows the tabs and "+N".
             const avail = (root.isChannel ? header.width - 160 : root.pane ? header.width - 48 : header.toolbarLeft) - tabs.x - 2 - 10 - (root.canAddTab ? 32 : 0)
             if (w.reduce((a, b) => a + b, 0) <= avail) return names.map((n, i) => i)
@@ -1950,13 +1957,19 @@ Rectangle {
                     // menu; any tab with a right-click menu opens it there.
                     readonly property var channelTab: root.channelTabs.find(t => t.name === modelData) || null
                     readonly property bool menuable: sel && !!channelTab && channelTab.menu.length > 0
-                    // 6 px padding each side of the label.
-                    width: tabText.implicitWidth + 12 + (menuable ? 20 : 0); height: parent.height
+                    // 6 px padding each side of the label; at most 15rem wide
+                    // (7rem when the app is under 768 wide; Teams'
+                    // enableResponsiveFwDeprecation, TASK-0613), the label
+                    // cut with an ellipsis.
+                    readonly property real maxW: root.width >= 768 ? 150 : 70
+                    width: Math.min(maxW, tabText.implicitWidth + 12 + (menuable ? 20 : 0)); height: parent.height
                     // Tabs that don't fit go under "+N".
                     visible: tabsFit.shown.indexOf(index) >= 0
                     Text {
                         id: tabText
                         x: 6; anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(implicitWidth, tabItem.maxW - 12 - (tabItem.menuable ? 20 : 0))
+                        elide: Text.ElideRight
                         textFormat: Text.PlainText
                         text: root.tabLabel(tabItem.index)
                         font.family: theme.font; font.pixelSize: theme.base
@@ -1965,13 +1978,13 @@ Rectangle {
                     }
                     FluentIcon {
                         visible: tabItem.menuable
-                        x: tabText.x + tabText.implicitWidth + 4; anchors.verticalCenter: parent.verticalCenter
+                        x: tabText.x + tabText.width + 4; anchors.verticalCenter: parent.verticalCenter
                         name: "chevron-down-12"; size: 12; color: root.hdrText
                     }
                     // Selected: a 3 px brand pill, inset 8 px, at the bottom.
                     Rectangle {
                         visible: tabItem.sel
-                        x: 8; width: tabText.implicitWidth - 4 + (tabItem.menuable ? 20 : 0); height: 3; radius: 1.5
+                        x: 8; width: tabText.width - 4 + (tabItem.menuable ? 20 : 0); height: 3; radius: 1.5
                         anchors.bottom: parent.bottom
                         color: root.liveBand ? theme.hc("#FFFFFF", "#000000") : theme.brand
                     }
@@ -2206,7 +2219,7 @@ Rectangle {
         // ending 4.6 left of the chevron's right edge.
         HeaderAction {
             id: callPrimary
-            visible: !root.isSelf && !root.isChannel && !root.isGroup
+            visible: !root.isSelf && !root.isChannel && !root.isGroup && !root.callHidden
             x: oneToOnePeople.x - 48; width: 24; height: 31.3
             icon: callBackend.headerCallVideo ? "video-20" : "call-20"
             off: root.callsDisabled; offTip: root.callsOffTip
@@ -2249,7 +2262,7 @@ Rectangle {
         // the call, only the roster.
         Rectangle {
             id: joinButton
-            visible: root.isGroup && !root.isChannel && !root.isSelf && !root.isMeetingChat && (root.callGoing || root.inThisCall)
+            visible: root.isGroup && !root.isChannel && !root.isSelf && !root.isMeetingChat && !root.callHidden && (root.callGoing || root.inThisCall)
             readonly property var starts: root.messages.filter(m => m.kind === "call" && m.call_state === "started" && m.call_active)
             // Who is in the call: the roster while we're in it, otherwise who
             // started it. Teams shows at most 5, then a "+N" avatar.
@@ -2337,7 +2350,7 @@ Rectangle {
         }
         Rectangle {
             id: meetNow
-            visible: root.isGroup && !root.isChannel && !root.isSelf && !root.isMeetingChat && !joinButton.visible
+            visible: root.isGroup && !root.isChannel && !root.isSelf && !root.isMeetingChat && !root.callHidden && !joinButton.visible
             readonly property bool wide: root.width >= 834
             x: rosterCount.leftEdge - 28 - width; anchors.verticalCenter: parent.verticalCenter
             width: wide ? 101.8 : 32; height: 32; radius: 4
