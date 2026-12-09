@@ -74,6 +74,13 @@ QtObject {
             source: "MenuKeysTest.qml"
             onLoaded: { item.refs = refs; item.win = window }
         },
+        // --chat-keys-test (TASK-0599): the chat list's and messages' keys.
+        Loader {
+            parent: window.contentItem
+            active: Qt.application.arguments.indexOf("--chat-keys-test") >= 0
+            source: "ChatKeysTest.qml"
+            onLoaded: { item.refs = refs; item.win = window }
+        },
         Loader {
             parent: window.contentItem
             active: Qt.application.arguments.indexOf("--thread-open-test") >= 0

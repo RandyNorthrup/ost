@@ -725,6 +725,25 @@ Responsive:
   selection, `rN` with a delayed-focus helper; seen on community rows),
   unless `disableAutomaticConvSwitchOnKeyboardNav`. → TODO: the delay.
   Ctrl+Enter opens the selected item in a new window (`PopoutSelectedItem`).
+- **Measured keyboard (TASK-0599; Teams web 2026-12-09, Teams desktop
+  26304 on testpc2 through WebView2 CDP).** The list is a Fluent tree
+  (role tree, named "Filter active" while a filter is on): Copilot and the
+  section headers at level 1, quick views, chats, teams, See more and the
+  link rows at level 2, a team's channels at level 3. Up / Down move the
+  focus (outline 2 px solid #000000, radius 4, on the row; the row shows
+  its ··· as on hover); a chat, channel, quick view or community opens 200
+  ms after the focus lands on it (358761 `a`), unless "Use Enter or
+  Spacebar to show content" is on. Left folds an open section or team,
+  else goes to its parent; Right unfolds a folded one, else moves to the
+  row's ··· (Down, Enter or Space open its menu; Esc comes back to the
+  ···). A letter goes to the next row starting with it. Enter opens the
+  item and puts the focus in its message box (ChatInput), Space on its
+  newest message (MessagePaneLatest); a click also puts it in the message
+  box. Shift+F10 opens the row's menu. Ctrl+Enter and a double-click open a
+  chat in a new window on desktop (channels too, enableChannelL1ViewPopout
+  on desktop platforms; Teams web has neither). A chat item is named by its
+  kind (Chat, Group chat, Meeting chat), title, presence, preview and time,
+  described "Has context menu".
 
 ### 5.2 What appears in the Chats section
 
@@ -746,7 +765,12 @@ client only filters and hoists:
   recent; user sections: Custom or Most recent). Recency uses the last
   message arrival time, or for a chat nothing has been said in, when you
   joined it (`lastjoinat`); selecting an item snapshots and re-sorts
-  (`enableSnapshotAndSortOnConversationSelect`).
+  (`enableSnapshotAndSortOnConversationSelect`). Measured on Teams web
+  (2026-12-09, TASK-0599): with Unread on, an unread chat you select stays
+  listed although opening it read it; selecting another drops it from the
+  list (the previous selection is sorted and filtered again). A chat that
+  was already read when the filter came on isn't kept, and a selected chat
+  with a new message still moves to the top of Chats.
 - **Which chats are listed** (checked against Teams on winpc, 2026-11-15):
   chats nothing has been said in are listed (new group chats, Meet now
   chats). Left out: an empty one-on-one; a meeting's lobby chat
@@ -798,6 +822,21 @@ client only filters and hoists:
   `FOLDER_CAN_NOT_BE_DROPPED_TO_ITEM`).
 - Keyboard alternative: **Start reordering** in a menu shows move
   buttons on the row (single-point reordering, live on).
+- **Keyboard drag** (dnd-kit keyboard sensor 653656, measured on Teams web
+  2026-12-09): Alt+Shift held on a focused item (Ctrl+Alt+Shift as Teams
+  documents it) starts a drag ("Start chat rearrange", "Start {{itemType}}
+  rearrange"); each Up / Down moves the overlay 25 px, about a row, with
+  the drop line where it would go, announced: "Item moved to the top of
+  the {section} section", "… to the bottom of …", "Item moved after the
+  {A} and above the {B}", "Item moved in the {section} section" (a section
+  that isn't Custom sorted, as Chats), "Item is in the original position".
+  It moves on past a section's ends into the sections around it (Down from
+  the bottom of Favorites went into Chats). Letting go of Alt or Shift
+  drops it ("Item placed at the top of …", "Item placed after {A} and
+  before {B}", "Item placed within the Chats section" then "The chat was
+  moved to Chats section.", or "No changes were made in position"); Esc
+  cancels ("Drag and drop operation cancelled. Item returned to its
+  original position.").
 - **Measured on winpc (2026-11-16)** with a test section "OST TEST
   section" (two chats) and the two teams:
   - Drag: the dragged row becomes a fixed overlay at the pointer (z 999):

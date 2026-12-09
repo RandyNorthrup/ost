@@ -370,6 +370,7 @@ fn main() {
         "qml/KbDialogTest.qml",
         "qml/DrivePerfTest.qml",
         "qml/MenuKeysTest.qml",
+        "qml/ChatKeysTest.qml",
         "qml/ThreadOpenTest.qml",
         "qml/FlyoutsTest.qml",
         "qml/QuickViewsTest.qml",

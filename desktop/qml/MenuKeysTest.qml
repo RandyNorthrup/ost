@@ -392,7 +392,10 @@ Item {
             else if (s === 103) { k(Qt.Key_Escape) }
             else if (s === 104) {
                 const bar = root.refs.kConversation.hoverBarForTest(root.msgId)
-                root.check("a second Esc leaves the bar, which hides", !bar.moreButtonForTest.activeFocus && !bar.visible)
+                // Teams: Esc on the bar goes back to the message, which keeps
+                // the focus and its bar (TASK-0599).
+                const fi = w.activeFocusItem
+                root.check("a second Esc puts the focus on the message, its bar still up", !bar.moreButtonForTest.activeFocus && !!fi && !!fi.modelData && fi.modelData.id === root.msgId && bar.visible)
                 root.step = 150
             }
             else if (s > 150) { console.warn("MENUKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit() }

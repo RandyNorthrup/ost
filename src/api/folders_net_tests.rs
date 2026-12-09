@@ -318,6 +318,28 @@ async fn moving_reordering_and_removing_chats() {
     assert!(format!("{e:#}").contains("Conversation folders"), "{e:#}");
 }
 
+#[tokio::test]
+async fn a_keyboard_drop_puts_the_chat_at_its_place_in_the_section() {
+    let server = MockServer::start();
+    let client = work_client(&server);
+    server.json("POST", AMER, 200, json!({}));
+    move_item_at(&client, 7, "19:k@thread.v2", "f-to", Some("f-fav"), 2)
+        .await
+        .unwrap();
+    move_item_at(&client, 8, "19:k@thread.v2", "f-to", None, -3)
+        .await
+        .unwrap();
+    let sent: Vec<serde_json::Value> = server.requests_to(AMER).iter().map(|r| r.json()).collect();
+    assert_eq!(
+        sent[0]["actions"],
+        json!([{ "action": "AddItem", "folderId": "f-to", "itemId": "19:k@thread.v2", "itemIndex": 2 },
+               { "action": "RemoveItem", "folderId": "f-fav", "itemId": "19:k@thread.v2" }])
+    );
+    // (A place before the first is the first.)
+    assert_eq!(sent[1]["actions"][0]["itemIndex"], 0);
+    assert_eq!(sent[1]["folderHierarchyVersion"], 8);
+}
+
 #[test]
 fn every_kind_of_section_is_titled_and_hidden_ones_left_out() {
     for (kind, title) in [
