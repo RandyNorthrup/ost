@@ -3021,7 +3021,10 @@ Window {
             GradientStop { position: 0.0; color: theme.hc("#F2F1F8", "#000000") }
             GradientStop { position: 1.0; color: theme.hc("#EEF6F6", "#000000") }
         }
-        // Teams' floating reactions (ReactionOverlay, 776505): each
+        // Teams' floating reactions (ReactionsOverlay, 776505; mounted by
+        // the calling screen only in a town hall, calling-app; a meeting
+        // shows reactions on the senders' tiles only, as checked on Teams
+        // desktop 2026-12-09): each
         // reaction rises from the stage's bottom over 2.133 s on
         // cubic-bezier(0, 0.83, 0.19, 1.09), fading in to 31.2% and out from
         // 67.2%, 56 px (74 once the stage is 1228 wide), its left edge on a
@@ -3031,7 +3034,7 @@ Window {
             id: reactionOverlay
             anchors.fill: parent
             z: 20
-            visible: win.meeting
+            visible: win.meeting && !!win.liveEvent.townHall
             readonly property real emoji: Stage.overlaySize(width)
             property int patternIndex: 0
             ListModel { id: floating }
@@ -3580,9 +3583,15 @@ Window {
             readonly property var sideOrdered: sideIds.map(id => sideCandidates.find(p => p.id === id)).filter(p => !!p)
             // The side bar's pages (Teams paginates its bars too).
             property int sidePageWanted: 0
-            readonly property var sidePages: Stage.pages(sideCount, sideGrid.pageSize, sidePageWanted)
+            // (Your tile in Speaker view is Teams' MyselfVideo position: on
+            // every page of the bar, at its end.)
+            readonly property bool selfDocked: speakerSide && sideSelf
+            readonly property int sideRoom: Math.max(1, sideGrid.pageSize - (selfDocked ? 1 : 0))
+            readonly property var sidePages: selfDocked ? Stage.pages(sideCandidates.length, sideRoom, sidePageWanted)
+                                                        : Stage.pages(sideCount, sideGrid.pageSize, sidePageWanted)
             readonly property int sidePage: sidePages.page
-            readonly property var side: Stage.pageItems(sideAll, sideGrid.pageSize, sidePage)
+            readonly property var side: selfDocked ? Stage.pageItems(sideOrdered, sideRoom, sidePage).concat([win.selfEntry])
+                                                   : Stage.pageItems(sideAll, sideGrid.pageSize, sidePage)
             // Everyone in the gallery, in pages of the gallery size, in
             // Teams' order: you (in the gallery) and the people your sign
             // language role signs with keep their places; with Show videos
