@@ -893,7 +893,6 @@ Window {
         const v = window.appView(rail.current)
         return [titleBar.searchFieldItem, rail].concat(v ? [v] : [])
     }
-    function within(item, root) { for (let p = item; p; p = p.parent) if (p === root) return true; return false }
     function firstFocusIn(root) {
         if (root.activeFocusOnTab) return root
         const t = root.nextItemInFocusChain(true)
