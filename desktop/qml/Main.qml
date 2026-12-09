@@ -1436,24 +1436,22 @@ Window {
         const own = list && list.ringToneAssignments ? list.ringToneAssignments.find(a => a.type === kind) : null
         return own && own.value ? own.value : "Ring"
     }
+    MediaDevices { id: ringDevices }
+    function outputNamed(name) {
+        return ringDevices.audioOutputs.find(d => d.description === name || d.id == name) || null
+    }
     // The ringers, made the first time a call rings (TASK-0505: a media
-    // player opens its file and the media backend when it's made; so does
-    // MediaDevices, which is made with them: TASK-0492).
+    // player opens its file and the media backend when it's made).
     Loader {
         id: ringers
         active: false
         sourceComponent: Component {
             QtObject {
-                id: ringSet
-                readonly property MediaDevices devices: MediaDevices {}
-                function outputNamed(name) {
-                    return ringSet.devices.audioOutputs.find(d => d.description === name || d.id == name) || null
-                }
                 readonly property MediaPlayer ringer: MediaPlayer {
                     id: ringer
                     source: "../assets/sounds/" + window.ringtoneName.toLowerCase() + ".mp3"
                     loops: MediaPlayer.Infinite
-                    audioOutput: AudioOutput { device: ringSet.outputNamed(settingsBackend.setting("speakerDevice")) || ringSet.devices.defaultAudioOutput }
+                    audioOutput: AudioOutput { device: window.outputNamed(settingsBackend.setting("speakerDevice")) || ringDevices.defaultAudioOutput }
                     onErrorOccurred: (e, msg) => console.warn("RINGER error", source, msg)
                     onPlayingChanged: console.info("RINGER", playing ? "playing" : "stopped", source)
                 }
@@ -1461,8 +1459,8 @@ Window {
                     id: secondRinger
                     source: ringer.source
                     loops: MediaPlayer.Infinite
-                    readonly property var device: ringSet.outputNamed(settingsBackend.setting("secondaryRinger"))
-                    audioOutput: AudioOutput { device: secondRinger.device || ringSet.devices.defaultAudioOutput }
+                    readonly property var device: window.outputNamed(settingsBackend.setting("secondaryRinger"))
+                    audioOutput: AudioOutput { device: secondRinger.device || ringDevices.defaultAudioOutput }
                 }
             }
         }
