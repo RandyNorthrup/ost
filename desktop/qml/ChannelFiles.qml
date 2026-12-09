@@ -50,10 +50,8 @@ Item {
         if (s < 172800) return qsTr("Yesterday")
         return theme.fmtDate(d, "MMMM d")
     }
-    function copy(text) { copier.text = text; copier.selectAll(); copier.copy() }
 
     Rectangle { anchors.fill: parent; color: theme.surface }
-    TextEdit { id: copier; visible: false }
 
     // Breadcrumb and actions
     Row {
@@ -84,7 +82,9 @@ Item {
         anchors { right: parent.right; rightMargin: 24 }
         y: 14; height: 36; spacing: 4
         ToolButton2 { icon: "share-20"; label: qsTr("Share"); enabled: !!root.here && !!root.here.sp_item; onClicked: driveShare.openFor({ site: root.here.sp_site, list: root.here.sp_list, item: root.here.sp_item }, root.here.name, root.here.kind) }
-        ToolButton2 { icon: "link-20"; label: qsTr("Copy link"); enabled: !!root.here && !!root.here.web_url; onClicked: { root.copy(root.here.web_url); backend.statusText = qsTr("Link copied") } }
+        // Copy link: OneDrive's "Link created" sheet for the folder shown, as
+        // Teams' Shared tab opens it (testpc2, 2026-12-08).
+        ToolButton2 { icon: "link-20"; label: qsTr("Copy link"); enabled: !!root.here && (!!root.here.sp_item || !!root.here.web_url); onClicked: actions.copyLinkFor(root.here) }
         // Add shortcut to OneDrive ▾: Teams' menu button (Shortcuts, My
         // files); each adds this folder there as OneDrive does.
         ToolButton2 {
@@ -292,6 +292,8 @@ Item {
     }
     function newFolderForTest(name) { root.change("folder", root.here.drive_id, root.here.id, name) }
     function deleteForTest(name) { const it = root.items.find(i => i.name === name); if (it) root.change("delete", root.here.drive_id, root.here.id, it.id); return !!it }
+    function copyLinkForTest() { actions.copyLinkFor(root.here) }
+    function copyLinkStateForTest() { return actions.copyLinkStateForTest() }
     function shareForTest() { driveShare.openFor({ site: root.here.sp_site, list: root.here.sp_list, item: root.here.sp_item }, root.here.name, root.here.kind) }
     // OneDrive's share dialog (Share), as Teams opens it.
     OneDriveShare { id: driveShare }

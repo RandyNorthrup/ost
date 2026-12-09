@@ -6246,6 +6246,7 @@ Rectangle {
     function closeFileCardMenuForTest() { cardMenu.close() }
     function copyLinkStateForTest() { return cardActions.copyLinkStateForTest() }
     function closeCopyLinkForTest() { cardActions.closeCopyLinkForTest() }
+    function cardActionsForTest() { return cardActions }
     function closeCardShareForTest() { if (cardShare) cardShare.close() }
     function attachMenuForTest() { return cloudAttach.attachMenuNow() }
     function cloudPickerForTest() { return cloudAttach.cloudPickerNow() }

@@ -76,12 +76,29 @@ Item {
         return add > 0 && add <= 20 && list.every(i => isFavorite(i) || canFavorite(i))
     }
     /// Copy link straight to "Link copied" (a message's file card).
-    function copyLinkNow(it) { copyLink.auto = true; copyLink.start(it) }
+    function copyLinkNow(it) { copyLink.auto = true; copyLink.start(it, "teams") }
+    /// A Files view's Copy link (its toolbar's, for the folder shown):
+    /// "Link created" with Copy.
+    function copyLinkFor(it) { copyLink.auto = false; copyLink.start(it, "files") }
     function closeCopyLinkForTest() { copyLink.close() }
     function copyLinkStateForTest() {
         const t = sentenceText.mapToItem(copyLink.contentItem, 0, 0), b = settingsButton.mapToItem(copyLink.contentItem, 0, 0)
         return { open: copyLink.opened, copied: copyLink.copied, url: copyLink.url, sentence: copyLink.sentence, kind: copyLink.kind, shareId: copyLink.shareId,
-                 height: copyLink.height, lines: sentenceText.lineCount, text: [t.x, t.y, sentenceText.contentWidth, hint.textHeight], settings: [b.x, b.y, settingsButton.width, settingsButton.height] }
+                 look: copyLink.look, ink: String(copyLink.ink), scope: copyLink.scope, people: copyLink.people.map(p => p.DisplayText), facepile: facepile.visible ? [facepile.x, facepile.y, facepile.width, facepile.height] : null,
+                 height: copyLink.height, lines: sentenceText.lineCount, text: [t.x, t.y, sentenceText.contentWidth, hint.textHeight], settings: [b.x, b.y, settingsButton.width, settingsButton.height],
+                 sheet: { settings: share.opened && share.sheetMode && share.view === "settings", manage: share.opened && share.sheetMode && share.view === "manage", scope: share.pendScope, picked: share.picked.length, error: share.pickerError } }
+    }
+    /// Copy link's Settings and pictures, and Link settings' choices, for
+    /// the harness (Teams' clicks).
+    function copyLinkSettingsForTest() { copyLink.openSettings() }
+    function copyLinkFacepileForTest() { copyLink.openManage() }
+    function copyLinkSheetForTest(action, arg) {
+        if (action === "scope") share.pendScope = arg
+        else if (action === "type") share.typeInlineForTest(arg)
+        else if (action === "pick") share.pickInlineForTest(arg)
+        else if (action === "apply") share.applyForTest()
+        else if (action === "back") share.view === "manage" ? share.manageBack() : share.settingsBack()
+        return share.suggestions.map(p => p.DisplayText)
     }
     function itemsFor(it) {
         const sp = !!it.sp_item
@@ -227,7 +244,7 @@ Item {
         else if (label === "Open in app") { notice("progress", qsTr("Opening %1").arg(it.name)); filesBackend.driveAction(tag + "open_app", JSON.stringify(it), "{}") }
         else if (label === "Share") share.openFor(ref(it), it.name, it.kind)
         else if (label === "Manage access") share.openManage(ref(it), it.name, it.kind)
-        else if (label === "Copy link") { copyLink.auto = false; copyLink.start(it) }
+        else if (label === "Copy link") copyLinkFor(it)
         else if (label === "Delete") deleteDialog.openFor(it)
         else if (label === "Add to favorites") favoriteItem(it, true)
         else if (label === "Remove from favorites") favoriteItem(it, false)
@@ -1132,12 +1149,19 @@ Item {
         }
     }
 
-    // Copy link: OneDrive makes the default link and shows it ("Link
-    // created", 480 wide) with Copy; after Copy, "Link copied" and only
-    // what the link does, with Settings. Its sentence names no tenant
-    // ("People in your organization …", "People you specify …"; Teams
-    // desktop on testpc2, 2026-12-08) and wraps in its own column left of
-    // Settings, which stays centered on it; the sheet grows with it.
+    // Copy link: OneDrive's sheet (480 wide). Teams shows it two ways
+    // (Teams desktop on testpc2, 2026-12-08):
+    // - from a Files view (the OneDrive app, a channel's Shared tab: its
+    //   file browser), "Link created" with the link and Copy, in the file
+    //   browser's #616161; after Copy, "Link copied";
+    // - from a message's file card or the meeting recap (its share dialog
+    //   for Teams), straight to "Link copied", in #252424.
+    // Below the title, what the link does (no tenant: "People in your
+    // organization …", "People you specify …"), wrapping in its own column
+    // left of Settings, which stays centered on it; with people chosen, a
+    // row of their pictures (Manage access). Settings opens Link settings
+    // over the sheet: Back returns to it, Apply makes that link, copies it
+    // and shows "Link copied"; the pictures open Manage Access the same way.
     Popup {
         id: copyLink
         property var target: null
@@ -1148,20 +1172,52 @@ Item {
         /// Copy as soon as the link is made (a message's file card: Teams
         /// goes straight to "Link copied").
         property bool auto: false
+        /// "teams" (a file card, the recap) or "files" (a Files view).
+        property string look: "files"
+        /// The link shown: scope (0 anyone, 1 organization, 2 people you
+        /// choose, 3 existing access) and role; the people chosen (picker
+        /// entries) and what the file's sharing information said.
+        property int scope: 0
+        property bool edit: false
+        property var people: []
+        property var info: null
+        /// Copy and show "Link copied" once the link is made (Settings'
+        /// Apply).
+        property bool copyWhenMade: false
         /// The link made (its kind and share id), for tests to delete.
         property int kind: 0
         property string shareId: ""
+        /// The theme, read once here for everything on the sheet.
+        readonly property var th: theme
+        readonly property color ink: look === "teams" ? th.pick("#252424", "#F3F2F1", "#FFFFFF") : root.ink
         parent: Overlay.overlay
         anchors.centerIn: Overlay.overlay
         modal: true; focus: true; padding: 0
-        width: 480; height: hint.y + hint.height + 24
+        width: 480; height: (facepile.visible ? facepile.y + facepile.height : hint.y + hint.height) + 24
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
-        function start(it) {
-            target = it; url = ""; copied = false; busy = true
-            if (!it.sp_item) { url = it.web_url; sentence = qsTr("People with existing access can use the link"); busy = false; show(); return }
+        background: FluentSurface { depth: 64; radius: 8; color: copyLink.th.surface }
+        function start(it, how) {
+            target = it; url = ""; copied = false; busy = true; look = how; people = []; info = null; copyWhenMade = false; kind = 0; shareId = ""
+            if (!it.sp_item) { url = it.web_url; scope = 3; edit = false; sentence = sentenceFor(3, false); busy = false; show(); return }
             filesBackend.shareAction(root.tag + "info", JSON.stringify(root.ref(it)), "{}")
+        }
+        function sentenceFor(sc, ed) {
+            return sc === 3 ? qsTr("People with existing access can use the link")
+                : sc === 0 ? (ed ? qsTr("Anyone with the link can edit") : qsTr("Anyone with the link can view"))
+                : sc === 1 ? (ed ? qsTr("People in %1 with the link can edit") : qsTr("People in %1 with the link can view")).arg(qsTr("your organization"))
+                : (ed ? qsTr("People you specify can edit") : qsTr("People you specify can view"))
+        }
+        /// Make the link (existing access needs none: the file's address).
+        function make(sc, ed, expiration, password, who) {
+            scope = sc; edit = ed; people = sc === 2 ? who : []
+            if (sc === 3) {
+                url = info ? info.direct_url : target.web_url; kind = 0; shareId = ""
+                sentence = sentenceFor(3, false); busy = false; show(); return
+            }
+            busy = true
+            kind = sc === 0 ? (ed ? 5 : 4) : sc === 1 ? (ed ? 3 : 2) : 6
+            filesBackend.shareAction(root.tag + "link", JSON.stringify(root.ref(target)), JSON.stringify({ scope: sc, edit: ed, expiration: expiration, password: password, people: people }))
         }
         Connections {
             target: filesBackend
@@ -1171,34 +1227,44 @@ Item {
                 const v = result ? JSON.parse(result) : null
                 if (error) { copyLink.busy = false; root.notice("error", qsTr("The link wasn't created"), error); return }
                 if (kind === "info") {
-                    const edit = !!v.default_edit
-                    if (v.default_existing) {
-                        copyLink.url = v.direct_url
-                        copyLink.sentence = qsTr("People with existing access can use the link")
-                        copyLink.busy = false; copyLink.show()
-                        return
-                    }
-                    copyLink.sentence = v.default_scope === 0 ? (edit ? qsTr("Anyone with the link can edit") : qsTr("Anyone with the link can view"))
-                        : v.default_scope === 1 ? (edit ? qsTr("People in %1 with the link can edit") : qsTr("People in %1 with the link can view")).arg(qsTr("your organization"))
-                        : (edit ? qsTr("People you specify can edit") : qsTr("People you specify can view"))
-                    copyLink.kind = v.default_scope === 0 ? (v.default_edit ? 5 : 4) : v.default_scope === 1 ? (v.default_edit ? 3 : 2) : 6
-                    filesBackend.shareAction(root.tag + "link", JSON.stringify(root.ref(copyLink.target)), JSON.stringify({ scope: v.default_scope, edit: v.default_edit }))
+                    copyLink.info = v
+                    copyLink.make(v.default_existing ? 3 : v.default_scope, !!v.default_edit, "", "", [])
                 } else if (kind === "link") {
-                    copyLink.url = v.url; copyLink.shareId = v.share_id || ""; copyLink.busy = false; copyLink.show()
+                    copyLink.url = v.url; copyLink.shareId = v.share_id || ""
+                    copyLink.sentence = copyLink.sentenceFor(copyLink.scope, copyLink.edit)
+                    copyLink.busy = false; copyLink.show()
                 }
             }
         }
         function show() {
-            if (auto) { root.copy(url); copied = true }
+            if (auto || copyWhenMade) { root.copy(url); copied = true }
+            copyWhenMade = false
             open()
+        }
+        function openSettings() {
+            share.openSheetSettings(root.ref(target), target.name, target.kind, scope, edit, people, look === "files")
+            close()
+        }
+        function openManage() {
+            share.openSheetManage(root.ref(target), target.name, target.kind, look === "files")
+            close()
+        }
+        Connections {
+            target: share
+            function onSheetBack() { if (copyLink.target) copyLink.open() }
+            function onSheetApplied(sc, ed, expiration, password, who) {
+                if (!copyLink.target) return
+                copyLink.copyWhenMade = true
+                copyLink.make(sc, ed, expiration, password, who)
+            }
         }
         Row {
             x: 24; y: 24; height: 32; spacing: 8
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "checkmark-circle-16"; size: 16; color: theme.pick("#107C10", "#54B054", "#FFFFFF") }
+            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "checkmark-circle-16"; size: 16; color: copyLink.th.pick("#107C10", "#54B054", "#FFFFFF") }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: copyLink.copied ? qsTr("Link copied") : qsTr("Link created")
-                font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.ink
+                font.family: copyLink.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: copyLink.ink
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
             }
@@ -1206,8 +1272,8 @@ Item {
         Rectangle {
             id: hcFill8
             x: parent.width - 24 - 32; y: 24; width: 32; height: 32; radius: 2
-            color: clch.hovered ? theme.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 14; color: theme.onFill(hcFill8, root.ink) }
+            color: clch.hovered ? copyLink.th.menuHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 14; color: copyLink.th.onFill(hcFill8, copyLink.ink) }
             HoverHandler { id: clch; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: copyLink.close() }
             Accessible.role: Accessible.Button
@@ -1218,14 +1284,14 @@ Item {
             x: 24; y: 56; width: 432; height: 32
             Rectangle {
                 width: 358.05; height: 32; radius: 4
-                color: theme.pick("#FFFFFF", "#292929", "#000000"); border.width: 0.67; border.color: root.line
+                color: copyLink.th.pick("#FFFFFF", "#292929", "#000000"); border.width: 0.67; border.color: root.line
                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.strong }
                 // The link from its start, cut with "..." as OneDrive's box shows it.
                 Text {
                     x: 8; width: parent.width - 16; anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText
                     text: copyLink.url; elide: Text.ElideRight
-                    font.family: theme.font; font.pixelSize: 14; color: root.ink
+                    font.family: copyLink.th.font; font.pixelSize: 14; color: copyLink.ink
                     Accessible.role: Accessible.EditableText
                     Accessible.name: qsTr("Link created")
                 }
@@ -1233,9 +1299,9 @@ Item {
             Rectangle {
                 id: hcFill9
                 x: 358.05; width: 73.95; height: 32; radius: 2
-                color: cpb.hovered ? theme.menuHover : theme.surface
-                border.width: 0.67; border.color: theme.pick("#7A7A7A", "#ADADAD", "#FFFFFF")
-                Text { anchors.centerIn: parent; text: qsTr("Copy"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill9, root.ink) }
+                color: cpb.hovered ? copyLink.th.menuHover : copyLink.th.surface
+                border.width: 0.67; border.color: copyLink.th.pick("#7A7A7A", "#ADADAD", "#FFFFFF")
+                Text { anchors.centerIn: parent; text: qsTr("Copy"); font.family: copyLink.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: copyLink.th.onFill(hcFill9, copyLink.ink) }
                 HoverHandler { id: cpb; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { root.copy(copyLink.url); copyLink.copied = true } }
                 Accessible.role: Accessible.Button
@@ -1257,7 +1323,7 @@ Item {
                 width: parent.width - settingsButton.width
                 wrapMode: Text.Wrap; textFormat: Text.PlainText
                 text: copyLink.sentence
-                font.family: theme.font; font.pixelSize: 14; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.ink
+                font.family: copyLink.th.font; font.pixelSize: 14; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: copyLink.ink
             }
             Item {
                 id: settingsButton
@@ -1267,13 +1333,42 @@ Item {
                     id: settingsRow
                     x: 9; anchors.verticalCenter: parent.verticalCenter; spacing: 8
                     FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "settings-16"; size: 14; color: root.accent }
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Settings"); font.family: theme.font; font.pixelSize: 14; color: root.accent }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Settings"); font.family: copyLink.th.font; font.pixelSize: 14; color: root.accent }
                 }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: { copyLink.close(); share.openLinkSettingsFor(root.ref(copyLink.target), copyLink.target.name, copyLink.target.kind) } }
+                TapHandler { onTapped: copyLink.openSettings() }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Sharing settings")
             }
+        }
+        // The people a "People you choose" link was made for: OneDrive's
+        // facepile, 8 under the sentence, 28 tall (padding 0 4): 24 px
+        // pictures (SharePoint's: its grey figure for someone without one) in
+        // a 2 px white ring, 18 apart, the later ones over the earlier; it
+        // opens Manage Access.
+        Rectangle {
+            id: facepile
+            visible: copyLink.people.length > 0
+            x: 24; y: hint.y + hint.height + 8
+            width: 32 + 24 * Math.max(0, copyLink.people.length - 1); height: 28; radius: 2
+            color: fph.hovered ? copyLink.th.menuHover : "transparent"
+            Repeater {
+                model: copyLink.people.map(p => ({ name: p.DisplayText || "", photo: share.spPhoto(p), ring: copyLink.th.surface }))
+                Rectangle {
+                    id: face
+                    required property var modelData
+                    required property int index
+                    x: 4 + 18 * index; width: 28; height: 28; radius: 14
+                    color: face.modelData.ring
+                    SharePointPicture { anchors.centerIn: parent; size: 24; source: backend; name: face.modelData.name; photoId: face.modelData.photo }
+                    Accessible.ignored: true
+                }
+            }
+            HoverHandler { id: fph; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: copyLink.openManage() }
+            Accessible.role: Accessible.Button
+            Accessible.name: copyLink.people.length === 1 ? qsTr("Manage access (1 person) Select to manage access.")
+                : qsTr("Manage access (%1 people) Select to manage access.").arg(copyLink.people.length)
         }
     }
 
