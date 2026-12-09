@@ -144,7 +144,7 @@ export const RICH_TEXT_ALLOW = [
   // LobbyToast.qml
   { file: "LobbyToast.qml", id: "a9c7ecf9e6", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("Lobby notifications are muted for the rest of the meeting.") + "
   // Main.qml
-  { file: "Main.qml", id: "2576c1fe3e", why: "rich only for the fixed threads and work-location banners (escaped); meeting subjects show as plain text" }, // appBanner.kind === "live" ? (window.liveMeetings.length > 1 ? qsTr("Me
+  { file: "Main.qml", id: "16b5214417", why: "rich only for the fixed threads, work-location and offline banners (escaped); meeting subjects show as plain text" }, // appBanner.kind === "live" ? (window.liveMeetings.length > 1 ? qsTr("Me
   // MeetingFileShareDialog.qml
   { file: "MeetingFileShareDialog.qml", id: "83d62f6a78", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // "<style>a { color: " + theme.brandForeground1 + "; }</style>" + qsTr("
   // MeetingInfoPane.qml
