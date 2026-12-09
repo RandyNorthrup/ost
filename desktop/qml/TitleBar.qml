@@ -1701,18 +1701,40 @@ Rectangle {
             // Duration, laid out as Teams' page (measured in the client, 320 x 273):
             // "Back"; Status and "Reset status after" (default Today) as Fluent
             // filled-darker Dropdowns; Done.
+            // Custom (Teams 26304, measured on testpc2 2026-12-09): the page
+            // grows to 320 x 325 with "Expiration date" (a 170 x 32 filled
+            // date picker, "Wed Dec 09 2026") and "Expiration time" (107 x 33,
+            // the day's half hours) under the dropdown, Done 52 px lower.
             Item {
                 id: durationPage
                 visible: menu.page === "duration"
-                width: 320; implicitHeight: 273 - 8
+                width: 320; implicitHeight: (custom ? 325 : 273) - 8
                 readonly property var durations: [
                     { key: "HalfHour", label: qsTr("30 minutes") }, { key: "OneHour", label: qsTr("1 hour") },
-                    { key: "TwoHours", label: qsTr("2 hours") }, { key: "Today", label: qsTr("Today") }, { key: "ThisWeek", label: qsTr("This week") }
+                    { key: "TwoHours", label: qsTr("2 hours") }, { key: "Today", label: qsTr("Today") }, { key: "ThisWeek", label: qsTr("This week") },
+                    { key: "Custom", label: qsTr("Custom") }
                 ]
+                readonly property bool custom: durations[durationPick.current].key === "Custom"
+                property date until: new Date()
+                function nextSlot(d) { const ms = 30 * 60000; return new Date(Math.ceil(d.getTime() / ms) * ms) }
+                readonly property date today: { const d = new Date(); d.setHours(0, 0, 0, 0); return d }
+                readonly property date yearAhead: { const d = new Date(); d.setFullYear(d.getFullYear() + 1); return d }
+                // The chosen day's half hours, those already past greyed.
+                readonly property var slots: {
+                    const day = new Date(until.getFullYear(), until.getMonth(), until.getDate())
+                    const now = Date.now()
+                    const out = []
+                    for (let i = 0; i < 48; i++) {
+                        const t = new Date(day.getTime()); t.setMinutes(i * 30)
+                        out.push({ label: theme.time(t), time: t, disabled: t.getTime() <= now })
+                    }
+                    return out
+                }
                 function start() {
                     const i = root.statuses.findIndex(s => s.key.toLowerCase() === (root.presence || "Available").toLowerCase())
                     statusPick.current = Math.max(0, i)
                     durationPick.current = 3
+                    until = nextSlot(new Date())
                     statusPick.forceActiveFocus()
                 }
                 Rectangle {
@@ -1737,10 +1759,36 @@ Rectangle {
                 }
                 Text { x: 16; y: 142; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Reset status after"); font.family: theme.font; font.pixelSize: theme.base; color: theme.textStrong }
                 FilledDropdown { id: durationPick; x: 16; y: 166; options: durationPage.durations }
+                DatePickerField {
+                    visible: durationPage.custom
+                    x: 16; y: 208; width: 170; height: 32
+                    filled: true; format: "ddd MMM dd yyyy"
+                    date: durationPage.until
+                    minDate: durationPage.today; maxDate: durationPage.yearAhead
+                    onPicked: d => {
+                        const t = new Date(d.getFullYear(), d.getMonth(), d.getDate(), durationPage.until.getHours(), durationPage.until.getMinutes())
+                        durationPage.until = t.getTime() <= Date.now() ? durationPage.nextSlot(new Date()) : t
+                    }
+                    Accessible.name: qsTr("Expiration date")
+                }
+                OutlineDropdown {
+                    visible: durationPage.custom
+                    x: 196; y: 207; width: 107; height: 33
+                    filled: true
+                    accessibleName: qsTr("Expiration time")
+                    options: durationPage.slots
+                    current: durationPage.until.getHours() * 2 + Math.floor(durationPage.until.getMinutes() / 30)
+                    onPicked: i => durationPage.until = durationPage.slots[i].time
+                }
                 PrimaryButton {
-                    x: 208; y: 226; width: 96
+                    x: 208; y: durationPage.custom ? 278 : 226; width: 96
                     label: qsTr("Done")
-                    onClicked: { menu.visible = false; root.setStatusUntil(root.statuses[statusPick.current].key, durationPage.durations[durationPick.current].key) }
+                    onClicked: {
+                        menu.visible = false
+                        const st = root.statuses[statusPick.current].key
+                        if (durationPage.custom) root.setStatusAt(st, durationPage.until.toISOString())
+                        else root.setStatusUntil(st, durationPage.durations[durationPick.current].key)
+                    }
                 }
             }
             // Fluent's Dropdown, filled-darker (as Teams' Duration page uses it):
@@ -2039,6 +2087,8 @@ Rectangle {
         }
     }
     signal setStatusUntil(string status, string duration)
+    /// The status until a chosen time (Duration ▸ Custom).
+    signal setStatusAt(string status, string untilIso)
     signal setStatusNote(string message, bool pinned, string clearAfter)
     signal openOutOfOffice()
     // A status message save finished: close on success, as Teams does.

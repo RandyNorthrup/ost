@@ -2066,6 +2066,7 @@ Window {
         personal: backend.personalAccount
         onSetStatus: st => backend.setMyStatus(st)
         onSetStatusUntil: (st, dur) => backend.setMyStatusUntil(st, dur, "")
+        onSetStatusAt: (st, iso) => backend.setMyStatusUntil(st, "Custom", iso)
         onSetStatusNote: (msg, pinned, clearAfter) => backend.setStatusNote(msg, pinned, clearAfter, "")
         statusUntil: backend.myStatusEnds
         workLocation: backend.myWorkLocation
