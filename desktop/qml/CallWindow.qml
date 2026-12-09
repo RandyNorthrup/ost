@@ -4674,6 +4674,40 @@ Window {
         onDismissed: visible = false
         Timer { id: signAlertTimer; interval: 8000; onTriggered: signAlert.visible = false }
     }
+    // Teams' raised-hand alert (UFD v2 RaiseHand, 898544; not for
+    // attendees): the hand glyph, the newest raiser's name (Unverified
+    // for a guest) and "+ n" for the others. It keeps the name it shows
+    // while that hand stays up, counts the others as they change, goes
+    // once no one else's hand is up, and comes back for a new hand after
+    // you close it. Screen readers hear "{name}'s hand is raised" or
+    // "{name} + n others raised hand".
+    readonly property var otherHands: hands.filter(id => id !== selfId)
+    property var handsBefore: []
+    property string handAlertId: ""
+    onOtherHandsChanged: {
+        const added = otherHands.filter(id => handsBefore.indexOf(id) < 0)
+        handsBefore = otherHands
+        if (!otherHands.length) { handAlertId = ""; handAlert.visible = false; return }
+        if (added.length && (!handAlert.visible || otherHands.indexOf(handAlertId) < 0)) handAlertId = added[added.length - 1]
+        else if (otherHands.indexOf(handAlertId) < 0) handAlertId = otherHands[0]
+        if (added.length && meeting && myRole !== "attendee") {
+            handAlert.visible = true
+            const name = (roster.find(p => p.id === handAlertId) || {}).name || ""
+            const more = otherHands.length - 1
+            contentItem.Accessible.announce(more > 0 ? qsTr("%1 + %n others raised hand", "", more).arg(name) : qsTr("%1's hand is raised").arg(name))
+        }
+    }
+    CallAlert {
+        id: handAlert
+        readonly property var who: win.roster.find(p => p.id === win.handAlertId) || ({})
+        visible: false
+        x: stage.x + (stage.width - width) / 2
+        y: win.belowBar + 10.7
+        z: 6
+        icon: "hand-right-20-filled"
+        text: (who.name || "") + (who.guest ? " (" + qsTr("Unverified") + ")" : "") + (win.otherHands.length > 1 ? "\u00A0+ " + (win.otherHands.length - 1) : "")
+        onDismissed: visible = false
+    }
     // Teams' auto-lower (LowerHandPrompt, enableAutoLowerHand): speaking
     // with your hand up (your mic's level over 0.1, as Teams' voice
     // activity) starts a 3 s wait (lowerHandUfdDelayInMs); if the hand is
@@ -5407,8 +5441,13 @@ Window {
                { k: "gallerySize", label: qsTr("Gallery size"), icon: "view-gallery-size-20", submenu: win.gallerySizeRows() },
                { k: "videosFirst", label: qsTr("Show videos first"), icon: "view-videos-first-20", checked: win.videosFirst }] : [])
               .concat([{ k: "more", label: qsTr("More options"), submenu: moreOptions }])
-            : [{ k: "fullscreen", label: qsTr("Full screen", "calling:k5hqewcjf"), icon: "full-screen-maximize-20", checked: win.visibility === Window.FullScreen },
-               { k: "incoming", label: win.incomingVideoOff ? qsTr("Turn on other videos") : qsTr("Turn off other videos"), icon: "video-off-20" }]
+            // A 1:1 Teams call has Gallery and Speaker too (Teams hides
+            // them only for 1:1 PSTN calls).
+            : (win.pstnCall ? [] : [{ k: "gallery", label: qsTr("Gallery"), icon: "view-gallery-20", checked: win.layout === "gallery" },
+                                    { k: "speaker", label: qsTr("Speaker", "calling:k26t72ax"), icon: "view-speaker-20", checked: win.layout === "speaker" },
+                                    { separator: true }])
+              .concat([{ k: "fullscreen", label: qsTr("Full screen", "calling:k5hqewcjf"), icon: "full-screen-maximize-20", checked: win.visibility === Window.FullScreen },
+               { k: "incoming", label: win.incomingVideoOff ? qsTr("Turn on other videos") : qsTr("Turn off other videos"), icon: "video-off-20" }])
         onPicked: i => {
             const k = items[i].k
             if (k === "gallery") win.layout = "gallery"
