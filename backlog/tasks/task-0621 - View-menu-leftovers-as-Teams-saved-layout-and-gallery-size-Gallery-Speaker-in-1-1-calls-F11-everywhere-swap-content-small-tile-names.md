@@ -6,12 +6,13 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T01:03:00Z'
+updated_date: '2026-12-09T05:39:00Z'
 labels:
   - parity
   - desktop
   - meetings
 dependencies: []
-priority: medium
+priority: high
 ---
 
 ## Description
@@ -21,7 +22,7 @@ Teams (docs/spec/call-and-meeting-window.md §8.1-8.2): the chosen layout, galle
 Gap items: docs/parity/gaps-calls-meetings.md §4 (5 items: 1:1 Gallery/Speaker, persisted layout, swap content, tile name chip, F11).
 Built so far: View menu (CallWindow.qml:5066-5092, new controls 5358-5372), F11 in meetings only (CallWindow.qml:5142), mic-off on tiles (TASK-0058), side tiles nameless (MeetingTile.qml:22).
 
-Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/parity/gaps-calls-meetings.md.
+Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers P1 items reopened from Done). Created by the 2026-12-08 parity audit of docs/parity/gaps-calls-meetings.md.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
@@ -32,4 +33,5 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - [ ] #4 Selecting a video tile while content is shared swaps content and gallery as in Teams, and selecting the content swaps back
 - [ ] #5 Gallery tiles below 250x140 show the name on hover only
 - [ ] #6 Checked side by side with Teams desktop on winpc
+- [ ] #7 The View menu items named in the gap list (gallery sizes past 9 videos, F11, 1:1 Gallery/Speaker) all work as Teams
 <!-- AC:END -->

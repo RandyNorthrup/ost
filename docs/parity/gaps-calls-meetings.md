@@ -15,7 +15,7 @@ Priorities:
 - **[P2]** common
 - **[P3]** rare, policy- or licence-gated, or admin-only
 
-Counts: 37 P1, 109 P2, 61 P3 (207 gaps) as written on 2026-11-06 (36 P1, 106 P2, 61 P3 unchecked); after the 2026-12-08 audit: 13 P1, 74 P2, 37 P3 still open or partial (124 gaps).
+Counts: 37 P1, 109 P2, 61 P3 (207 gaps) as written on 2026-11-06 (36 P1, 106 P2, 61 P3 unchecked); after the 2026-12-08 audit: 17 P1, 74 P2, 37 P3 still open or partial (128 gaps).
 
 "Absent" means no code path exists. Open backlog work is noted as `TASK-00xx`.
 
@@ -53,14 +53,14 @@ Counts: 37 P1, 109 P2, 61 P3 (207 gaps) as written on 2026-11-06 (36 P1, 106 P2,
 
 ## 3. More (…) menu (spec §1.8)
 
-- [x] [P1] More menu contents and grouping — Teams: overflowed bar items first, then these groups:
+- [ ] [P1] More menu contents and grouping — Teams: overflowed bar items first, then these groups:
   - overflowTop: Record and transcribe ▸, Music mode…
   - settings: Info, Timer, Video effects and settings, Audio settings, Language and speech ▸, Settings ▸ (Call health, Meeting options, Accessibility, Chat bubbles, Notifications…)
   - callingOverflow: Call me, Dial pad, Hold, Upgrade, Transfer, Merge, Park, Lock
   - Report a concern
   - help: Report a problem, Help
 
-  OST: two items, "Device settings" (which jumps to the main window's Settings) and "Full screen" (ref: spec §1.8 L297–336; OST: CallWindow.qml:630–639, Main.qml:577) (done: TASK-0062 / desktop/qml/CallWindow.qml:1675, src/calling/ubar.rs:887-935)
+  OST: two items, "Device settings" (which jumps to the main window's Settings) and "Full screen" (ref: spec §1.8 L297–336; OST: CallWindow.qml:630–639, Main.qml:577) — **PARTIAL:** built: TASK-0062 / desktop/qml/CallWindow.qml:1675, src/calling/ubar.rs:887-935; missing: the items it names that aren't built yet: Lock / Unlock (the Lock item is open), Merge outside a consult (src/calling/ubar.rs:882), and Settings ▸ Privacy mode and Data (partial items in this file) → TASK-0631
 - [x] [P2] "Device settings" isn't a More item while `enableAVFramework` is on — Teams: Devices is hidden, and settings are reached through "Video effects and settings" / "Audio settings" side panes — OST: has a "Device settings" item that leaves the call window (ref: spec §1.8 L329, §2 L443; OST: CallWindow.qml:635) (done: TASK-0062 / src/calling/ubar.rs:884, desktop/qml/CallWindow.qml:1618)
 - [x] [P2] Settings ▸ Call health side pane — Teams: Network / Audio / Video / Screen sharing stats, refreshed every 15 s — OST: done (TASK-0069; spec §1.8i). The send limit waits for a send-side estimator (TASK-0074).
 - [x] [P3] Music mode ("High fidelity music mode") toggle — OST: absent (ref: spec §1.8 L316; OST: absent) (done: desktop/qml/AudioSettingsPane.qml:45, desktop/src/backend_calling.rs:2622)
@@ -75,12 +75,12 @@ Counts: 37 P1, 109 P2, 61 P3 (207 gaps) as written on 2026-11-06 (36 P1, 106 P2,
 - [ ] [P1] Active speaker — Teams: speaker swap rules in MixedStage/SpeakerStage/LeanAudioStage, no swapping while anything is pinned or spotlighted, and a speaking outline on the tile. Speaker view shows the active speaker — OST: `dominantSpeakerInfo`/`csrcInfo` callbacks are registered but never handled, so Speaker view always shows the first roster entry (ref: spec §8.2 L791–793; OST: signaling.rs:335–336, backend.rs:1265–1284, CallWindow.qml:312) — **PARTIAL:** built: Speaker view follows Teams' dominant speaker (dsh) and the voice-level outline (TASK-0047, CallWindow.qml:3330); missing: the swap rule that brings an off-page speaker into the visible gallery (no swap while pinned/spotlighted) → TASK-0601
 - [x] [P1] Grid fitting — Teams: fixed 16:9 cells, the documented row/column growth algorithm, a trailing empty row dropped, a centred partial last row, the whole grid letterboxed at 16:9, and a 2 px inset (4 px between tiles) — OST: `ceil(sqrt(n))` columns with tiles stretched to fill and 8 px spacing (ref: spec §8.2 L776–782; OST: CallWindow.qml:307–321) (done: TASK-0047 / desktop/qml/GalleryGrid.qml:16-45)
 - [x] [P1] Self view in the grid by default — Teams: `enableMyselfInGrid` isDefault true — OST: self is a floating 240×134 tile at bottom-right, and in meetings it shows only once others are present (ref: spec §8.2 L796; OST: CallWindow.qml:466–497) (done: TASK-0047 / desktop/qml/CallWindow.qml:683, 3352)
-- [x] [P1] View menu items — Teams:
+- [ ] [P1] View menu items — Teams:
   - Gallery, Speaker, Large gallery (on limited devices; enabled at 9 videos), Focus on content
   - Gallery size ▸ 4/9/16/49 (default 16), Show videos first
   - More options ▸: Show gallery at top/right, Turn off/on other videos, Hide me, Include me in gallery, Full screen
 
-  OST: Gallery and Speaker (meetings only), Full screen, and "Turn off incoming video" (ref: spec §8.1 L737–759; OST: CallWindow.qml:591–609) (done: TASK-0047 / desktop/qml/CallWindow.qml:5073-5090; Large gallery shows only on devices that can't show 49, spec L1314)
+  OST: Gallery and Speaker (meetings only), Full screen, and "Turn off incoming video" (ref: spec §8.1 L737–759; OST: CallWindow.qml:591–609) — **PARTIAL:** built: TASK-0047 / desktop/qml/CallWindow.qml:5073-5090; Large gallery shows only on devices that can't show 49, spec L1314; missing: gallery sizes past 9 videos (SLOT_COUNT = 9, src/calling/meeting_media.rs:17), F11 outside meetings (CallWindow.qml:5142), and Gallery / Speaker in the 1:1 View menu (CallWindow.qml:5091); each has its own item in this file → TASK-0621
 - [ ] [P2] Gallery and Speaker in 1:1 Teams calls — Teams: MixedGrid and Speaker are hidden only for 1:1 PSTN — OST: the 1:1 View menu has only Full screen and incoming video (ref: spec §8.1 L740–742; OST: CallWindow.qml:595–598) — **OPEN** (1:1 View menu is still Full screen + Turn off other videos, CallWindow.qml:5091; unverified live) → TASK-0621
 - [x] [P2] Label "Turn off other videos" / "Turn on other videos", under View › More options, calling `toggleIncomingVideo` — OST: "Turn off incoming video" at the top level, and only local (hides the frame; the stream still arrives) (ref: spec §8.1 L754; OST: CallWindow.qml:601, 382) (done: desktop/qml/CallWindow.qml:5075, desktop/src/backend_calling.rs:1293)
 - [ ] [P2] Layout and gallery size persisted per user — Teams: `updateUserExperiencePreferences{stageSettings{preferredLayout, preferredGallerySize, isPrioritizeVideoLayoutPreference, isMyselfInGrid}}` — OST: the layout is a window property, reset on every call (ref: spec §8.1 L759; OST: CallWindow.qml:58) — **OPEN** (layout, gallery size, Show videos first and me-in-gallery are window properties, CallWindow.qml:671-683) → TASK-0621
@@ -102,7 +102,7 @@ Counts: 37 P1, 109 P2, 61 P3 (207 gaps) as written on 2026-11-06 (36 P1, 106 P2,
 ## 5. Camera, mic, devices and effects (spec §3, §2 device panes; calls.md §17–18; meetings.md §4–5)
 
 - [x] [P1] Camera ▾ split (`video-button-configure`, "Open video options") and its flyout — Teams: live preview while video is off, the Camera device list, a Backgrounds quick picker, Adjust brightness / Soft focus, and "More video effects and settings" — OST: a single toggle (ref: spec §3 L486–496; OST: CallWindow.qml:161–166, 250–255) (done: TASK-0048 / desktop/qml/CallWindow.qml:6292, desktop/qml/VideoFlyout.qml:279-340)
-- [x] [P1] Mic ▾ split (`audio-button-configure`, "Open audio options") and its flyout — Teams: Speaker list and volume slider, Microphone list and level meter, Spatial audio, Noise suppression (On/Off plus Background noise only / Voice isolation), Music mode, "More audio settings" — OST: a single toggle (ref: spec §3 L521–529; OST: CallWindow.qml:167–172, 256–261) (done: TASK-0048, TASK-0231 / desktop/qml/CallWindow.qml:6310, desktop/qml/AudioFlyout.qml:87-339)
+- [ ] [P1] Mic ▾ split (`audio-button-configure`, "Open audio options") and its flyout — Teams: Speaker list and volume slider, Microphone list and level meter, Spatial audio, Noise suppression (On/Off plus Background noise only / Voice isolation), Music mode, "More audio settings" — OST: a single toggle (ref: spec §3 L521–529; OST: CallWindow.qml:167–172, 256–261) — **PARTIAL:** built: TASK-0048, TASK-0231 / desktop/qml/CallWindow.qml:6310, desktop/qml/AudioFlyout.qml:87-339; missing: the flyout's speaker volume starts at 100 instead of Teams' 50, isn't saved, and unmuting jumps back to 100 (AudioFlyout.qml:108) → TASK-0602
 - [x] [P1] Switching devices during a call — Teams: `selectDevice(id, "Speaker")` from the flyouts and panes — OST: devices apply only to the next call ("Used for calls you start or answer after changing them") (ref: spec §2 L445–447, §3; OST: SettingsView.qml:356–371) (done: TASK-0048 AC #3 / src/calling/outgoing.rs:3240, src/calling/audio.rs:40)
 - [x] [P1] Noise suppression and echo cancellation (on by default; Auto/High/None) — Teams: `updateNoiseSuppression(Auto|High|None|NoneWithPns)` — OST: no audio processing in the capture path; no noise, AEC or AGC code exists (ref: spec §2 L449, §3 L526; calls.md §17; OST: src/calling/audio.rs, webrtc_audio.rs — absent) (done: TASK-0048 / src/calling/apm.rs:50, 111, desktop/qml/AudioFlyout.qml:240)
 - [ ] [P2] Mic icon live volume meter (`enableMicVolumeIndicatorInUbarMicIcon`) — OST: absent (ref: spec §3 L504; OST: CallWindow.qml:168) — **OPEN** → TASK-0602
@@ -212,7 +212,7 @@ Counts: 37 P1, 109 P2, 61 P3 (207 gaps) as written on 2026-11-06 (36 P1, 106 P2,
 
 - [x] [P1] Share in meetings and group calls — Teams: the share goes through the media processor — OST: Share is disabled, because `can_share` is never set for meetings or group calls (ref: spec §9; OST: backend.rs:1851–1855, 1936–1940; TASK-0034 AC #2) (done: TASK-0047 / desktop/qml/CallWindow.qml:1571)
 - [x] [P1] Receive others' share in meetings — OST: the share frame comes only from a 1:1 re-offer; meetings are audio-only (ref: spec §8.2; OST: outgoing.rs:702–710) (done: TASK-0047 / desktop/qml/CallWindow.qml:3598)
-- [x] [P1] Classic floating share tray (Ctrl+Shift+E toggles; Esc closes) — Teams:
+- [ ] [P1] Classic floating share tray (Ctrl+Shift+E toggles; Esc closes) — Teams:
   - "Share content" header with an "Include sound" toggle
   - Presenter mode (Content only / Standout / Side-by-side / Reporter / Add background)
   - "Screen (n)" live thumbnails in 2 columns (max 4, then More)
@@ -221,7 +221,7 @@ Counts: 37 P1, 109 P2, 61 P3 (207 gaps) as written on 2026-11-06 (36 P1, 106 P2,
   - PowerPoint Live + recent files; Excel Live
   - Browse OneDrive / Browse my computer
 
-  OST: Share opens the desktop portal picker directly. The spec says Teams has no OS picker; on Wayland the portal is needed for capture (ref: spec §9 L818–847; OST: CallWindow.qml:173–179, backend.rs:753–769, screencast.rs:32) (done: TASK-0185, TASK-0210 / desktop/qml/ShareTray.qml:4, CallWindow.qml:5149; Screen tile has no live thumbnail on Wayland (portal picks))
+  OST: Share opens the desktop portal picker directly. The spec says Teams has no OS picker; on Wayland the portal is needed for capture (ref: spec §9 L818–847; OST: CallWindow.qml:173–179, backend.rs:753–769, screencast.rs:32) — **PARTIAL:** built: TASK-0185, TASK-0210 / desktop/qml/ShareTray.qml:4, CallWindow.qml:5149; Screen tile has no live thumbnail on Wayland (portal picks); missing: "Browse my computer" does nothing: the tray emits browse("computer") (ShareTray.qml:276-277) but CallWindow.qml:6610 handles only "onedrive" → TASK-0626
 - [x] [P2] Include system sound (`tryToggleIncludeSystemAudio`) — OST: absent (ref: spec §9 L829; calls.md §19; OST: absent) (done: TASK-0185 / desktop/qml/ShareTray.qml:113, src/calling/system_sound.rs:1)
 - [x] [P1] Sharing control bar — Teams: a separate top-level window "Sharing control bar", draggable. Expanded: handle, indicators, Camera, Mic, Give control, Share sound, Optimize, Layout, Annotate, Chat, People, More, Stop sharing, Pin. Minimized after 4 s: badge "You're sharing your screen" + "Stop sharing" (297×35). Ctrl+Shift+Space focuses it — OST: absent. A "You're presenting" chip shows inside the call window instead (ref: spec §10 L850–880; OST: CallWindow.qml:406–419) (done: TASK-0210 / desktop/qml/SharingControlBar.qml:22, SharingControlBar.qml:305, desktop/src/backend.rs:212)
 - [x] [P2] Call window behaviour while presenting — Teams: the call window minimizes into the compact view showing your share preview and video, and is shown again when the share stops — OST: the call window stays as it is (ref: spec §11 L898–901, L905; calls.md §19; OST: absent) (done: TASK-0210 / desktop/qml/CallWindow.qml:85)
