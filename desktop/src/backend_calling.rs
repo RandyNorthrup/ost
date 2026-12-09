@@ -4594,6 +4594,8 @@ impl qobject::CallBackend {
     }
 
     pub fn join_meeting(mut self: Pin<&mut Self>, join_url: &QString, title: &QString) {
+        // A new join: an earlier pre-join's Cancel doesn't stop it.
+        PREJOIN_STOPPED.store(false, std::sync::atomic::Ordering::SeqCst);
         // Not a move between meetings: nothing to go back to.
         if calling::call_state().is_empty() {
             self.as_mut().rust_mut().move_undo = None;
@@ -4709,6 +4711,16 @@ impl qobject::CallBackend {
                 slot.kept_main = Some(k);
             }
             match result {
+                // The pre-join's Cancel came as the join completed: leave
+                // it rather than show a call that was cancelled.
+                Ok(call) if undo.is_none() && prejoin_stopped() => {
+                    drop(slot);
+                    tracing::info!("join meeting: stopped; leaving the joined call");
+                    if let Err(e) = call.hang_up().await {
+                        tracing::warn!("leaving the stopped join: {}", short_error(&e));
+                    }
+                    let _ = qt.queue(move |mut this| this.as_mut().end_call_ui());
+                }
                 Ok(call) => {
                     let view = JoinedView::of(&call);
                     let in_lobby = call.in_lobby();
