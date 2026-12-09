@@ -73,7 +73,100 @@ pub(super) fn leave_held(slot: &mut CallSlot, call_id: &str) -> bool {
         }
     });
     tracing::info!("call waiting: the held call left");
+    republish_held(slot);
     true
+}
+
+/// The person in the call held for a waiting call (Merge Calls): their
+/// MRI, name, and their leg in the held call (with it the service moves
+/// them into the merged call silently; without it they're invited).
+pub(super) fn held_person(slot: &CallSlot) -> Option<(String, String, Option<serde_json::Value>)> {
+    let held = slot.waiting_held.as_ref()?;
+    let id = held.ui.peer_id.to_string();
+    if id.is_empty() {
+        return None;
+    }
+    let mri = if id.contains(':') {
+        id
+    } else {
+        teams_cli::identity::user_mri(&id)
+    };
+    let leg = held
+        .active
+        .as_ref()
+        .and_then(|c| c.remote_leg(&mri))
+        .or_else(|| held.outgoing.as_ref().and_then(|c| c.remote_leg(&mri)));
+    Some((mri, held.ui.peer.to_string(), leg))
+}
+
+/// Leave the call held for a waiting call once a merge moved its person:
+/// taken out of the slot now (its ends aren't the merged call's), hung up
+/// after `delay` (a silent move fails if the held call goes first:
+/// "Replacement call was not found").
+pub(super) fn leave_held_after_merge(slot: &mut CallSlot, delay: std::time::Duration) {
+    let Some(held) = slot.waiting_held.take() else {
+        return;
+    };
+    if let Some(id) = held.call_id() {
+        slot.left_calls.push(id);
+    }
+    if let Some(c) = &held.outgoing {
+        slot.left_tags.push(c.call_tag().to_string());
+        c.supersede_media();
+    }
+    if let Some(c) = &held.active {
+        c.supersede_media();
+    }
+    republish_held(slot);
+    let Held {
+        active, outgoing, ..
+    } = held;
+    runtime().spawn(async move {
+        tokio::time::sleep(delay).await;
+        if let Some(call) = outgoing {
+            let _ = call.hang_up().await;
+        }
+        if let Some(call) = active
+            && let Ok(auth) = CallAuth::load().await
+        {
+            let _ = auth.hang_up(call).await;
+        }
+        tracing::info!("call waiting: left the held call after the merge");
+    });
+}
+
+/// The call backend's Qt thread, kept by [`publish_held`] so the places
+/// that drop the held call without one (its end, Leave on all devices) can
+/// say so too.
+static HELD_QT: std::sync::Mutex<Option<cxx_qt::CxxQtThread<calling::qobject::CallBackend>>> =
+    std::sync::Mutex::new(None);
+
+/// What the call window shows of the call held for a waiting call (its
+/// person: Merge Calls and its "Choose a call to merge"), or "" with none.
+pub(super) fn publish_held(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    slot: &CallSlot,
+) {
+    *HELD_QT.lock().unwrap_or_else(|e| e.into_inner()) = Some(qt.clone());
+    republish_held(slot);
+}
+
+fn republish_held(slot: &CallSlot) {
+    let Some(qt) = HELD_QT.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
+        return;
+    };
+    let json = slot
+        .waiting_held
+        .as_ref()
+        .map(|h| {
+            serde_json::json!({
+                "name": h.ui.peer.to_string(),
+                "peerId": h.ui.peer_id.to_string(),
+            })
+            .to_string()
+        })
+        .unwrap_or_default();
+    let _ = qt.queue(move |_| calling::set_call_held_call_json(QString::from(json.as_str())));
 }
 
 /// The call held for a waiting call stays held (nothing of it is sent or
@@ -470,6 +563,7 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
     }
     if teams_cli::calling::incoming::is_call_end_event(json) {
         if let Some(held) = slot.waiting_held.take() {
+            republish_held(slot);
             // Its other ends (call/end, then the conversation's) are its
             // own too, not the call shown's.
             if let Some(id) = held.call_id() {
@@ -581,6 +675,7 @@ pub(super) fn restore(
     let Some(held) = slot.waiting_held.take() else {
         return false;
     };
+    republish_held(slot);
     tracing::info!(
         meeting = held.ui.meeting,
         "call waiting: back to the held call"
@@ -882,6 +977,7 @@ impl calling::qobject::CallBackend {
                     second: id.clone(),
                     superseded_untagged: std::mem::take(&mut slot.superseded_untagged),
                 });
+                publish_held(&qt, &slot);
             }
             // Noted as not ours while it rang: it's ours now.
             if let Some(id) = &id {

@@ -1175,6 +1175,9 @@ Window {
     /// The main meeting on hold while you (its organizer) are in a room:
     /// {title, url, since}, or null.
     readonly property var heldMeeting: callBackend.callHeldMeetingJson ? JSON.parse(callBackend.callHeldMeetingJson) : null
+    /// Another call of yours on hold for this one (call waiting): {name,
+    /// peerId}; Merge Calls brings its person in (TASK-0631).
+    readonly property var heldCall: callBackend.callHeldCallJson ? JSON.parse(callBackend.callHeldCallJson) : null
     /// Leave room (`resume`: back to the held main meeting) or Leave meeting.
     signal leaveRoom(bool resume)
     property bool canReturnToMain: false
@@ -1552,7 +1555,7 @@ Window {
     // without labels (measured with New meeting controls on).
     readonly property bool compactBar: newControls && contentItem.width < 480
     readonly property var ubarFacts: ({
-        p2p: !meeting, pstn: pstnCall, consult: false, scheduled: scheduled, adhoc: adhocMeeting,
+        p2p: !meeting, pstn: pstnCall, consult: false, heldCall: !!heldCall, scheduled: scheduled, adhoc: adhocMeeting,
         organizer: organizer, onHold: held, canPopOut: (presenting || contentShown) && !contentPoppedOut,
         // A town hall or webinar shows React only where the meeting allows reactions.
         reactions: !isEvent || !!liveEvent.reactions,
@@ -1957,7 +1960,7 @@ Window {
     }
     function barComponent(name) {
         return ({
-            PopoutContentButton: cPopout, ResumeButton: cResume, CallTransferButtonV2: cTransfer,
+            PopoutContentButton: cPopout, ResumeButton: cResume, CallTransferButtonV2: cTransfer, MergeCallsButton: cMerge,
             CallConsultativeTransferButtonV2: cConsult, DialpadButton: cDialpad, HoldButton: cHold,
             ChatButton: cChat, RosterButton: cPeople, MeetingCollabButton: cCopilot, RaiseHandsButton: cRaise, ReactionButton: cReact,
             ViewModeButton: cView, OrganizerControlButton: cControls, MeetingDetailsButton: cNotes,
@@ -2021,6 +2024,7 @@ Window {
             // the dialog leaves it held, with Resume (TASK-0622).
             if (!held) toggleHold()
         }
+        else if (name === "MergeCallsButton") { if (heldCall) mergeDialog.open() }
         else if (name === "DialpadButton") { if (dialPad.visible) dialPad.close(); else { dialPad.parent = barItem(name); dialPad.open() } }
         else if (name === "HoldButton" || name === "ResumeButton") toggleHold()
         else if (name === "CallParkButton") parkCall()
@@ -2138,6 +2142,7 @@ Window {
         if (n === "MeetingHelpButton") return { label: qsTr("Help"), icon: "question-circle-20" }
         if (n === "ReportMeetingButton") return { label: qsTr("Report a concern"), icon: "shield-error-20" }
         if (n === "CallParkButton") return { label: qsTr("Park Call"), icon: "call-park-20" }
+        if (n === "MergeCallsButton") return { label: qsTr("Merge Calls", "calling:kdbnmd3pi"), icon: "merge-calls" }
         if (n === "MeetingFacilitatorTimerButton") return timerCanView
             ? { label: qsTr("Timer"), icon: "timer-20", endCheck: timerVisible } : null
         if (n === "MuteNotificationsButton") return notificationsMuted
@@ -6402,6 +6407,7 @@ Window {
         if (n === "ByodMeetingRoomModeButton") return { label: qsTr("Optimize for room"), icon: "nmc-room", checked: roomMode }
         if (n === "ReportMeetingButton") return { label: qsTr("Report a concern"), icon: "nmc-report" }
         if (n === "CallParkButton") return { label: qsTr("Park Call"), icon: "call-park-20" }
+        if (n === "MergeCallsButton") return { label: qsTr("Merge Calls", "calling:kdbnmd3pi"), icon: "merge-calls" }
         if (n === "MeetingHelpButton") return { label: qsTr("Help"), icon: "nmc-help" }
         return null
     }
@@ -7188,6 +7194,45 @@ Window {
     }
     Component { id: cTransfer; BarButton { icon: "call-transfer"; label: qsTr("Transfer"); tip: qsTr("Transfer"); enabled: win.controlEnabled("CallTransferButtonV2"); checked: picker.visible && picker.mode === "transfer"; onClicked: win.runControl("CallTransferButtonV2") } }
     Component { id: cConsult; BarButton { icon: "consult"; label: qsTr("Consult"); tip: qsTr("Consult then transfer"); enabled: win.controlEnabled("CallConsultativeTransferButtonV2"); checked: picker.visible && picker.mode === "consult"; onClicked: win.runControl("CallConsultativeTransferButtonV2") } }
+    // Merge Calls (merge-calls): Teams desktop's bar while another call is
+    // held, between Transfer and More (measured 2026-12-09: 59 wide).
+    Component { id: cMerge; BarButton { icon: "merge-calls"; label: qsTr("Merge Calls", "calling:kdbnmd3pi"); tip: qsTr("Merge Calls", "calling:kdbnmd3pi"); enabled: win.controlEnabled("MergeCallsButton"); checked: mergeDialog.visible; onClicked: win.runControl("MergeCallsButton") } }
+    // Teams' "Choose a call to merge" (Teams desktop 26304, measured
+    // 2026-12-09 with ost-test1 holding ost-test2 for ost-test3): 400 x 224,
+    // padding 24, radius 8; the title 20/28 semibold; a row per held call,
+    // selected (brand fill): a 32 px group picture, "Call with" 14/20 over
+    // the person 12/16; [Cancel] [Merge] 96 x 32 at the bottom right.
+    ConfirmDialog {
+        id: mergeDialog
+        dialogWidth: 400
+        bodyless: true
+        buttonsY: 167
+        body: ""
+        title: qsTr("Choose a call to merge", "calling:k7reyzsj")
+        cancelText: qsTr("Cancel")
+        confirmText: qsTr("Merge", "calling:kaqwwrroz")
+        onConfirmed: callBackend.mergeHeldCall()
+        Rectangle {
+            parent: mergeDialog.contentItem
+            x: 24.67; y: 60.67; width: mergeDialog.width - 49.33; height: 48; radius: 4
+            color: theme.brandFill
+            border.color: theme.hc(theme.text, theme.hcHighlight); border.width: 2
+            Rectangle {
+                id: mergeIcon
+                x: 10; anchors.verticalCenter: parent.verticalCenter
+                width: 32; height: 32; radius: 16
+                color: theme.pick("#E6E6E6", "#3D3D3D", "#000000")
+                FluentIcon { anchors.centerIn: parent; name: "people-team-20"; size: 20; color: theme.textSecondary }
+            }
+            Column {
+                x: 50; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 60
+                Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: qsTr("Call with", "calling:k2xbdayse"); font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.textOnBrand }
+                Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: win.heldCall ? win.heldCall.name : ""; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textOnBrand }
+            }
+            Accessible.role: Accessible.ListItem
+            Accessible.name: qsTr("Call with %1").arg(win.heldCall ? win.heldCall.name : "")
+        }
+    }
     Component { id: cDialpad; BarButton { icon: "dialpad"; label: qsTr("Dial pad"); tip: qsTr("Dial pad"); enabled: win.controlEnabled("DialpadButton"); checked: dialPad.visible; onClicked: win.runControl("DialpadButton") } }
     Component { id: cHold; BarButton { icon: "pause"; label: qsTr("Hold"); tip: qsTr("Hold"); enabled: win.controlEnabled("HoldButton"); onClicked: win.runControl("HoldButton") } }
     // Held: Teams' "Resume" text button in the contextual group.

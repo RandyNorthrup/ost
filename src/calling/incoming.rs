@@ -1495,6 +1495,45 @@ impl ActiveCall {
         })
     }
 
+    /// Merge a held call's person into this answered call (Teams' Merge
+    /// Calls, its P2P-into-P2P merge): this call becomes a group call on
+    /// `thread_id` (the chat of everyone in both calls) and each person is
+    /// added with the leg they replace in the held call
+    /// ([`super::outgoing::merge_body`]), as an outgoing call does
+    /// ([`super::outgoing::OutgoingCall::merge_in_request`]). The held call
+    /// is left afterwards.
+    pub fn merge_in_request(
+        &self,
+        auth: &CallAuth,
+        thread_id: &str,
+        people: &[super::outgoing::MergePerson],
+    ) -> Request<()> {
+        let Some(link) = self.conversation_link("addParticipant") else {
+            return super::call_request::failed(anyhow::anyhow!("No addParticipant link"));
+        };
+        let Some(me) = self.me.as_ref() else {
+            return super::call_request::failed(anyhow::anyhow!("Not in the call's conversation"));
+        };
+        let mut from = me.json();
+        from["languageId"] = "en-US".into();
+        let body = super::outgoing::merge_body(&from, thread_id, people, |p| me.callback(p));
+        tracing::info!(people = people.len(), "merging calls");
+        let (http, token) = (auth.http.clone(), auth.skype_token.clone());
+        Box::pin(async move {
+            cc_request(
+                &http,
+                &token,
+                reqwest::Method::POST,
+                &link,
+                &body,
+                "Merging calls",
+            )
+            .await?;
+            tracing::info!("merge requested");
+            Ok(())
+        })
+    }
+
     /// Bring the meeting's recorder into the call (Teams does when it
     /// starts captions and the recorder isn't there yet).
     pub fn add_recorder_request(
