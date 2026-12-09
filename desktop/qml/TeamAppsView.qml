@@ -22,8 +22,17 @@ Item {
     /// place): no webhooks; Get more apps 24 in, the list 1 in and 890 wide,
     /// 49 down.
     property string chatId: ""
-    readonly property bool chatMode: chatId.length > 0
-    readonly property string scope: chatMode ? chatId : teamThread
+    /// A private or shared channel's own apps (Manage channel ▸ Apps,
+    /// TASK-0640; measured in Teams web 26304, 2026-12-09): laid out as a
+    /// chat's; none shows Teams' picture (245 px) over "Apps are not
+    /// available yet" (18/26 600), "Go to app store to add apps to this
+    /// channel" (14/20, 15 under) and Open app store (brand, 124 x 32, 20
+    /// under).
+    property string channelThread: ""
+    readonly property bool channelMode: channelThread.length > 0
+    readonly property bool chatMode: chatId.length > 0 || channelMode
+    readonly property string scope: channelMode ? channelThread : chatId.length > 0 ? chatId : teamThread
+    property bool loaded: false
     property var apps: []
     property bool descending: false
     property bool sorted: false
@@ -36,18 +45,19 @@ Item {
     }
 
     function load() {
-        if (chatMode) chatBackend.channelAction("chat-apps", "", chatId, "")
+        if (channelMode) chatBackend.channelAction("channel-apps", teamId, channelThread, "")
+        else if (chatMode) chatBackend.channelAction("chat-apps", "", chatId, "")
         else if (teamThread) chatBackend.channelAction("team-apps", teamId, teamThread, "")
     }
-    onScopeChanged: { apps = []; find.text = ""; descending = false; sorted = false; load() }
+    onScopeChanged: { apps = []; loaded = false; find.text = ""; descending = false; sorted = false; load() }
     Component.onCompleted: load()
     Connections {
         target: chatBackend
         function onChannelActionResultChanged() {
             const r = JSON.parse(chatBackend.channelActionResult || "{}")
             if (r.channel !== view.scope) return
-            if ((r.op === "team-apps" || r.op === "chat-apps") && r.ok) view.apps = r.data.apps || []
-            else if (r.op === "team-app-remove" || r.op === "chat-app-remove" || r.op === "team-webhook") {
+            if ((r.op === "team-apps" || r.op === "chat-apps" || r.op === "channel-apps") && r.ok) { view.apps = r.data.apps || []; view.loaded = true }
+            else if (r.op === "team-app-remove" || r.op === "chat-app-remove" || r.op === "channel-app-remove" || r.op === "team-webhook") {
                 if (!r.ok) backend.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
                 view.load()
             }
@@ -155,11 +165,59 @@ Item {
         }
     }
 
+    readonly property bool channelEmpty: channelMode && loaded && apps.length === 0
+    Rectangle {
+        visible: view.channelEmpty
+        anchors.fill: parent
+        color: theme.pick("#FFFFFF", "#292929", "#000000")
+        Column {
+            anchors.centerIn: parent
+            Image {
+                anchors.horizontalCenter: parent.horizontalCenter
+                source: "../assets/illustrations/channel-apps-empty.svg"
+                width: 245; height: 245; sourceSize: Qt.size(490, 490)
+                fillMode: Image.PreserveAspectFit
+            }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                topPadding: 45
+                text: qsTr("Apps are not available yet")
+                textFormat: Text.PlainText
+                font.family: theme.font; font.pixelSize: 18; font.weight: Font.DemiBold; lineHeight: 26; lineHeightMode: Text.FixedHeight
+                color: theme.text
+                Accessible.role: Accessible.Heading
+                Accessible.name: text
+            }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                topPadding: 15
+                text: qsTr("Go to app store to add apps to this channel")
+                textFormat: Text.PlainText
+                font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                color: theme.text
+            }
+            Item { width: 1; height: 20 }
+            Rectangle {
+                id: openStore
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: openStoreText.implicitWidth + 32; height: 32; radius: 4
+                color: osh.hovered ? theme.brandHover : theme.brandFill
+                Text { id: openStoreText; anchors.centerIn: parent; text: qsTr("Open app store"); textFormat: Text.PlainText; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(openStore, "white") }
+                HoverHandler { id: osh; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: view.getMoreApps() }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Open app store")
+            }
+        }
+    }
+
     MenuPopup {
         id: rowMenu
         property var app: null
         margins: 8
-        items: [{ key: "link", label: qsTr("Copy link"), icon: "link-20" }].concat(view.owner ? [{ key: "remove", label: qsTr("Remove"), icon: "delete-20" }] : [])
+        // (A private channel's app has no Remove here until Teams' call for
+        // it is captured: removing it from the team would be wrong.)
+        items: [{ key: "link", label: qsTr("Copy link"), icon: "link-20" }].concat(view.owner && !view.channelMode ? [{ key: "remove", label: qsTr("Remove"), icon: "delete-20" }] : [])
         onPicked: i => {
             const k = items[i].key
             if (k === "link") backend.copyText("https://teams.microsoft.com/l/app/" + rowMenu.app.id + "?source=manage-apps-copy-link")

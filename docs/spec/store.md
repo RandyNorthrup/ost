@@ -414,3 +414,39 @@ Teams' store item click (module 320414, with `enableStoreTileDesignWithoutCta`):
 - **Sections:** "Select a channel" / "Select a chat" / "Select a meeting" with "View more" (the kind's places, at most 12, under a header naming it, Back in the footer); three 56 px rows each (radio at 52, 32 px picture at 88, name 14/20 at 132, a channel's team 12/16 under it); the picked row #EBEBEB.
 - **Scrolling** past 240 (220 without Open) shows a 486 x 88 header: the 48 px picture (radius 6) at (32, 20) and "Choose where to get started" 16/22 semibold at (96, 33).
 - **Go** (96 x 40 brand in a 72 tall footer): the app is used there — its tab is set up (the Add a tab configuration) when it has one for that scope, else it is added to the conversation (bots get an @mention, notification-only bots "About this bot").
+
+## 10. Blocked apps, compose-bar pins and private channels' apps (TASK-0640; Teams 26304, 2026-12-09)
+
+**Request for a blocked app.** In the tenant's app-centric management an
+app is blocked for whoever isn't in its availability ("Specific users or
+groups"); the Store then lists it under "Requires approval". Teams' worker
+(`userAppRequestService`, read from Teams 26304's own code on winpc):
+- `POST {mt}/beta/users/apps/{appId}/appAccessRequests` sends the request,
+  with `{"reasonForRequest": …}` when a reason is given
+  (`createUserAppRequestRequest`);
+- `GET` on the same address reads yours: `{id, status, createdBy,
+  createdDateTime, fulfillmentState}` (`GetUserAppRequestResponseSchema`).
+OST: `store_content::request_app` / `app_request`. The admin center lists
+the requests under Manage apps ▸ Requested apps. (The tenant had no blocked
+app to show Teams' Request dialog with; see TASK-0640's notes.)
+
+**Pinning an app to the compose bar.** Teams' code still has
+`PIN_MESSAGE_EXTENSION` / `UNPIN_MESSAGE_EXTENSION` for a personally
+installed app with a message extension (`POST
+{mt}/beta/users/apps/messageextensions/pinned` with `[{appId, isFavorited,
+order}]`), but Teams 26304's compose box offers no pin: Actions and apps
+(the + flyout: Schedule message, Set delivery options, Schedule meeting,
+Record video clip, then the apps) has no menu on its apps (right-click and
+hover tried on each app, winpc, 2026-12-09), and the compose bar shows no
+app glyphs. OST matches that: no pin option.
+
+**A private channel's apps** (Teams web 26304 as the channel's owner,
+OST Test Team's "OST TASK-0640 private"): Manage channel has Members,
+Analytics, Apps and Tags. Apps lists the channel's own apps
+(`GET {mt}/beta/channels/{threadId}/apps/entitlements`, the worker's
+`getChannelAppEntitlements`); with none it shows Teams' picture (245 px)
+over "Apps are not available yet" (18/26 600), "Go to app store to add apps
+to this channel" (14/20) and Open app store (brand, 124 x 32), which opens
+the Store. Tags is the team's tags. OST: Manage channel ▸ Apps
+(`TeamAppsView` with `channelThread`, `store_content::private_channel_apps`)
+and Tags (`TagsView`), for private and shared channels.

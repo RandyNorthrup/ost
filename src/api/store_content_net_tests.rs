@@ -1427,3 +1427,86 @@ fn store_cards_and_team_app_lists_read_what_they_can() {
     assert_eq!(chat_agent_copilot_ids().len(), 2);
     assert!(mention_bot_from_definition("a", "", &json!({"bots": [{"id": ""}]}), "team").is_none());
 }
+
+#[tokio::test]
+async fn a_blocked_app_is_requested_as_teams_requests_it() {
+    let server = MockServer::start();
+    let client = sign_in(&server);
+    let url =
+        format!("{MT}/beta/users/apps/2a527703-1f6f-4559-a332-d8a7d288cd88/appAccessRequests");
+    server.json("POST", &url, 200, json!({}));
+    request_app(
+        &client,
+        "2a527703-1f6f-4559-a332-d8a7d288cd88",
+        "  For the release review  ",
+    )
+    .await
+    .unwrap();
+    let r = &server.requests_to(&url)[0];
+    assert_eq!(
+        r.json(),
+        json!({"reasonForRequest": "For the release review"})
+    );
+    assert!(
+        r.header("authorization")
+            .is_some_and(|a| a.starts_with("Bearer "))
+    );
+    // No reason: no body, as Teams sends it.
+    request_app(&client, "2a527703-1f6f-4559-a332-d8a7d288cd88", "")
+        .await
+        .unwrap();
+    assert_eq!(server.requests_to(&url)[1].text(), "");
+
+    server.json("GET", &url, 200, json!({"id": "r1", "status": "Pending", "createdBy": "x", "createdDateTime": "2026-12-09T05:00:00Z"}));
+    let got = app_request(&client, "2a527703-1f6f-4559-a332-d8a7d288cd88")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(got["status"], "Pending");
+    server.json("GET", &url, 404, json!({}));
+    assert!(
+        app_request(&client, "2a527703-1f6f-4559-a332-d8a7d288cd88")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    server.json("POST", &url, 403, json!({}));
+    assert!(
+        request_app(&client, "2a527703-1f6f-4559-a332-d8a7d288cd88", "")
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn a_private_channels_apps_are_its_own_entitlements() {
+    let server = MockServer::start();
+    let client = sign_in(&server);
+    let url = format!("{MT}/beta/channels/19%3Apriv%40thread.tacv2/apps/entitlements");
+    server.json("GET", &url, 200, json!({"value": [{"id": "polls", "state": "Installed"}, {"id": "x", "state": "NotInstalled"}]}));
+    let apps = private_channel_apps(&client, "19:priv@thread.tacv2")
+        .await
+        .unwrap();
+    assert_eq!(
+        apps,
+        vec![
+            ("polls".to_string(), "Installed".to_string()),
+            ("x".to_string(), "NotInstalled".to_string())
+        ]
+    );
+    assert_eq!(server.requests_to(&url).len(), 1);
+}
+
+#[test]
+fn a_request_is_read_from_a_reply_or_a_list() {
+    assert_eq!(
+        app_request_from(&json!({"status": "Pending", "id": "1"})).unwrap()["id"],
+        "1"
+    );
+    assert_eq!(
+        app_request_from(&json!({"value": [{"status": "Approved", "id": "2"}]})).unwrap()["id"],
+        "2"
+    );
+    assert!(app_request_from(&json!({"value": []})).is_none());
+    assert!(app_request_from(&json!({})).is_none());
+}

@@ -4124,6 +4124,13 @@ Window {
                 onManageChannel: id => window.openManageChannel(id)
                 // All Channels / Analytics across channels: the team's analytics.
                 onTeamAnalytics: id => window.openManageTeam(id, "analytics")
+                // Apps ▸ Open app store (TASK-0640).
+                onGetMoreApps: { window.manage = null; rail.current = "add" }
+                onChatWithPeople: people => {
+                    window.manage = null
+                    window.composing = true
+                    Qt.callLater(() => { needNewChat().picked = people })
+                }
             }
         }
     }
