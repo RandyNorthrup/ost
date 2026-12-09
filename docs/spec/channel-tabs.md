@@ -224,6 +224,30 @@ Built-in chat tabs are BasicTab or StaticExtensionTab: Chat (order 1),
 Chat Page (`com.microsoft.chattabs.chatnotes`, 3), Q&A and Whiteboard
 (6), Storyline (7).
 
+## Channel calendar (calendar-tab; Teams on the web, 2026-12-09)
+Microsoft's Channel calendar app (`44263ed4-f1ac-4e96-93aa-d24dd50459ea`)
+has no configuration page and no content address: Teams draws both.
+- **Adding** it from **+** opens Teams' own dialog (600 x 279): the app's
+  icon and "Channel calendar", About, Close; "You're adding a calendar to
+  **<channel>** channel." and "All events created and shared to the channel
+  will be added to this calendar." (14/20); "Tab name" with the field
+  holding "Channel Calendar"; Back and Save. No "Post to the channel".
+  Save writes only the thread property:
+  `{"id":"tab::<guid>","order":110000,"definitionId":"44263ed4-…",
+  "directive":"extension-tab","name":"Channel%20Calendar","type":"tab:",
+  "settings":{"subtype":"extension","url":"","dateAdded":"…"}}`.
+- **The tab**: a 40 px bar (Today, ‹ ›, "December 2026 ▾" 14/700; at the
+  right "+ Add new event" and "Work week ▾"), 60 px day headers (the date
+  24/600 #616161, today's 24/700 in brand; the day 12), 81 px hours with a
+  dashed half hour, off hours #F5F5F5 and working hours #FAFAFA (today's
+  white), the mailbox's work days. Its events come from the team's group
+  calendar (`{mt}/v2.0/groups/smtp:<team mail>/calendars/default/calendarView`).
+- OST (ChannelCalendarTab.qml) draws the tab natively from the channel's
+  meetings (api::channel_meetings, as the channel's Meetings pane), and
+  adds it through `add_app_tab` → `add_calendar_tab`. Not yet checked
+  against Teams: how an event tile looks there (the test channel had none)
+  and the view menu's entries (OST offers Day, Work week and Week).
+
 ## Dialogs (module platform-modal)
 Shared header (`dn`):
 - the app's icon and name, when given;
