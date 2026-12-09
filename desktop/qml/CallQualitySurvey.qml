@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 
 // Teams' post-call "How was the call quality?" (its CQF questionnaire in
@@ -233,6 +234,7 @@ Rectangle {
                                 Text {
                                     visible: !otherInput.text
                                     anchors.left: parent.left; anchors.leftMargin: 10; anchors.verticalCenter: parent.verticalCenter
+                                    textFormat: Text.PlainText
                                     text: reason.modelData.label
                                     font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
                                 }
