@@ -97,6 +97,7 @@ Rectangle {
     property bool pinned: false
     signal togglePin()
     function focusSearch() { field.forceActiveFocus() }
+    readonly property Item searchFieldItem: field
     function openProfileForTest() { menu.visible = true; statusMenu.open() }
     function profilePageForTest(page) { statusMenu.close(); if (page === "duration") durationPage.start(); if (page === "note") notePage.start(); menu.visible = true; menu.page = page }
     function closeProfileForTest() { menu.visible = false }
