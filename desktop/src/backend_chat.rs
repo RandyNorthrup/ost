@@ -127,6 +127,10 @@ pub mod qobject {
         /// "We ran into a problem getting your chats and channels." with
         /// Retry).
         #[qproperty(bool, chats_failed)]
+        /// A section change the service refused for a limit, "{n}|{code}"
+        /// (n counts up so the same code toasts again): MaxFolderThreshold
+        /// or MaxItemsPerFolderThreshold.
+        #[qproperty(QString, folder_limit)]
         /// Unsent drafts, newest first: [{id, name, text, time, peerMri}].
         #[qproperty(QString, drafts_json)]
         /// Bumped when Teams pushes a change to your followed threads
@@ -1314,6 +1318,7 @@ pub struct ChatRust {
     typing_avatar_id: QString,
     typing_chats_json: QString,
     chats_failed: bool,
+    folder_limit: QString,
     drafts_json: QString,
     quick_views_version: i32,
     chat_members_json: QString,
@@ -8980,6 +8985,23 @@ impl qobject::ChatBackend {
             let _ = qt.queue(move |mut this| {
                 if let Err(e) = &result {
                     tracing::warn!("section action failed: {}", short_error(e));
+                    let text = format!("{e:#}");
+                    if let Some(code) = ["MaxFolderThreshold", "MaxItemsPerFolderThreshold"]
+                        .into_iter()
+                        .find(|c| text.contains(c))
+                    {
+                        let n = this
+                            .rust()
+                            .folder_limit
+                            .to_string()
+                            .split('|')
+                            .next()
+                            .and_then(|n| n.parse::<u32>().ok())
+                            .unwrap_or(0)
+                            + 1;
+                        this.as_mut()
+                            .set_folder_limit(QString::from(format!("{n}|{code}").as_str()));
+                    }
                 }
                 // The server's state wins (and the next change needs its version).
                 this.as_mut().folders_load();
