@@ -5533,6 +5533,23 @@ Rectangle {
             onHostEvent: (name, json) => { if (name === "tabSaved") { root.pendingOpenTab = hostedTabLoader.shown ? hostedTabLoader.shown.id : ""; root.reloadTabs() } }
         }
     }
+    // A channel's Channel calendar tab: drawn by Teams itself (its tab has
+    // no content address), so natively here (ChannelCalendarTab).
+    readonly property string calendarTabApp: "44263ed4-f1ac-4e96-93aa-d24dd50459ea"
+    readonly property var calendarTab: isChannel ? (channelTabs.find(t => t.name === tab && t.app_id === calendarTabApp) || null) : null
+    signal openChannelMeeting(var meeting)
+    function channelCalendarForTest() { return channelCalendarLoader.item }
+    Loader {
+        id: channelCalendarLoader
+        active: !!root.calendarTab
+        visible: active
+        anchors { top: header.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
+        sourceComponent: ChannelCalendarTab {
+            teamId: root.teamId; channelId: root.chatId
+            onOpenMeeting: m => root.openChannelMeeting(m)
+            onAddEvent: root.scheduleMeeting()
+        }
+    }
     // A meeting chat's Attendance tab.
     function attendanceViewForTest() { return attendanceTabLoader.item || (channelAttendanceLoader.item ? channelAttendanceLoader.item.children[0] : null) }
     Loader {

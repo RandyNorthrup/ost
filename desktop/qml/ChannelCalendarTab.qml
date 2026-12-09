@@ -1,0 +1,304 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtCore
+import "calendar_layout.js" as Layout
+
+// A channel's Channel calendar tab (Microsoft's calendar-tab app,
+// 44263ed4-f1ac-4e96-93aa-d24dd50459ea, which Teams draws itself: its tab
+// has no content address). Measured in Teams on the web as OST Test 2,
+// OST Test Team ▸ OST test channel 2, 2026-12-09:
+// - the bar (40): the calendar-today icon and "Today" (14 #616161), ‹ ›,
+//   the month "December 2026" (14/700 #242424) with a chevron; at the
+//   right "+ Add new event" and the view ("Work week ▾", 14 #616161);
+// - the day headers (60, a #D1D1D1 line on their left): the date "08"
+//   (24, 600 #616161; today 700 in brand) and the day "Tuesday" (12,
+//   today 600 in brand), 10 in;
+// - the hours: 81 a row, the half hour dashed (#E5E5E5) and the hour solid
+//   (#E0E0E0), "4 PM" (12 #616161) in a 51 gutter; off hours #F5F5F5,
+//   working hours #FAFAFA (today's white); a red now line;
+// - the days follow the mailbox's work week (Outlook's options).
+// The events are the team's group calendar narrowed to the channel
+// (api::channel_meetings, as the channel's Meetings pane).
+Rectangle {
+    id: tab
+    property string teamId: ""
+    property string channelId: ""
+    signal openMeeting(var meeting)
+    signal addEvent()
+    color: theme.pick("#F5F5F5", "#1F1F1F", "#000000")
+
+    readonly property int hourHeight: 81
+    readonly property int gutter: 51
+    readonly property int headerHeight: 60
+    readonly property string instanceKey: Math.random().toString(36).slice(2)
+    // The week as Calendar last read it from Outlook's options.
+    Settings { id: weekCache; location: StandardPaths.writableLocation(StandardPaths.AppConfigLocation) + "/calendar.ini"; category: "calendar"; property string weekPrefs: "" }
+    readonly property var week: { try { return JSON.parse(weekCache.weekPrefs || "{}") } catch (e) { return {} } }
+    readonly property int weekStart: week.weekStart >= 0 ? week.weekStart : 0
+    readonly property var workDays: (week.workDays || []).length ? week.workDays : [1, 2, 3, 4, 5]
+    readonly property int workStartMin: week.workStart >= 0 ? week.workStart : 480
+    readonly property int workEndMin: week.workEnd > workStartMin ? week.workEnd : 1020
+
+    property string view: "workweek"      // day | workweek | week
+    property date anchor: new Date()
+    property date now: new Date()
+    Timer { interval: 30000; running: tab.visible; repeat: true; onTriggered: tab.now = new Date() }
+
+    function dayStart(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()) }
+    function addDays(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n) }
+    function sameDay(a, b) { return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate() }
+    readonly property var days: {
+        if (view === "day") return [dayStart(anchor)]
+        if (view === "week") return Array.from({ length: 7 }, (_, i) => addDays(Layout.weekStartOf(anchor, weekStart), i))
+        return Layout.workWeekDays(anchor, weekStart, workDays)
+    }
+    function shift(dir) { anchor = addDays(anchor, dir * (view === "day" ? 1 : 7)) }
+
+    property var meetings: []
+    property int generation: 0
+    property bool failed: false
+    property bool loading: false
+    function load() {
+        if (!teamId || !channelId || !days.length) return
+        generation++; loading = true
+        const from = days[0], to = addDays(days[days.length - 1], 1)
+        chatBackend.channelAction("channel-meetings", teamId, channelId, JSON.stringify({ organizer: "", gen: generation, pane: instanceKey, from: from.getTime(), to: to.getTime() }))
+    }
+    onDaysChanged: if (visible) load()
+    onVisibleChanged: if (visible) { load(); scrollToWork() }
+    onChannelIdChanged: { meetings = []; if (visible) load() }
+    Connections {
+        target: chatBackend
+        function onChannelActionResultChanged() {
+            let r = {}
+            try { r = JSON.parse(chatBackend.channelActionResult || "{}") } catch (e) { return }
+            if (r.op !== "channel-meetings" || r.channel !== tab.channelId) return
+            if (r.ok && r.data && (r.data.gen !== tab.generation || r.data.pane !== tab.instanceKey)) return
+            if (!r.ok && !tab.loading) return
+            tab.loading = false
+            tab.failed = !r.ok
+            tab.meetings = r.ok && r.data ? (r.data.meetings || []) : []
+        }
+    }
+    // Each day's meetings, laid out side by side where they overlap.
+    function dayEvents(d) {
+        const s = d.getTime(), e = addDays(d, 1).getTime()
+        const evs = meetings.filter(m => !m.cancelled && new Date(m.end).getTime() > s && new Date(m.start).getTime() < e)
+            .map(m => ({ m: m, start: Math.max(0, (new Date(m.start).getTime() - s) / 60000), end: Math.min(1440, (new Date(m.end).getTime() - s) / 60000) }))
+            .sort((a, b) => a.start - b.start || b.end - a.end)
+        // Columns: each event takes the first free one of its cluster.
+        const out = []; let cluster = [], clusterEnd = -1
+        const flush = () => { const n = cluster.reduce((a, c) => Math.max(a, c.col + 1), 1); for (const c of cluster) { c.cols = n; out.push(c) } cluster = [] }
+        for (const ev of evs) {
+            if (ev.start >= clusterEnd) { flush(); clusterEnd = -1 }
+            const used = cluster.filter(c => c.end > ev.start).map(c => c.col)
+            let col = 0; while (used.indexOf(col) >= 0) col++
+            ev.col = col; cluster.push(ev); clusterEnd = Math.max(clusterEnd, ev.end)
+        }
+        flush()
+        return out
+    }
+    function scrollToWork() { grid.contentY = Math.max(0, Math.min(grid.contentHeight - grid.height, workStartMin / 60 * hourHeight)) }
+    Component.onCompleted: Qt.callLater(scrollToWork)
+
+    readonly property color secondary: theme.pick("#616161", "#ADADAD", "#FFFFFF")
+    readonly property color lineSolid: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
+    readonly property color lineDash: theme.pick("#E5E5E5", "#383838", "#FFFFFF")
+
+    // The bar.
+    component BarItem: Rectangle {
+        id: bi
+        property string icon: ""
+        property string label: ""
+        property bool strong: false
+        property bool chevron: false
+        property string tip: ""
+        signal clicked()
+        height: 32; radius: 4
+        width: biRow.implicitWidth + 16
+        color: biH.hovered ? theme.rowHover : "transparent"
+        Row {
+            id: biRow
+            anchors.centerIn: parent; spacing: 6
+            FluentIcon { visible: bi.icon !== ""; anchors.verticalCenter: parent.verticalCenter; name: bi.icon; size: 20; color: bi.strong ? theme.text : tab.secondary }
+            Text { visible: bi.label !== ""; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: bi.label; font.family: theme.font; font.pixelSize: 14; font.weight: bi.strong ? Font.Bold : Font.Normal; color: bi.strong ? theme.text : tab.secondary }
+            FluentIcon { visible: bi.chevron; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 16; color: bi.strong ? theme.text : tab.secondary }
+        }
+        HoverHandler { id: biH; cursorShape: Qt.PointingHandCursor }
+        TapHandler { onTapped: bi.clicked() }
+        ToolTip.visible: bi.tip !== "" && biH.hovered; ToolTip.delay: 500; ToolTip.text: bi.tip
+        Accessible.role: Accessible.Button; Accessible.name: bi.tip || bi.label
+        activeFocusOnTab: true
+        Keys.onReturnPressed: clicked(); Keys.onSpacePressed: clicked()
+    }
+    Rectangle {
+        id: bar
+        width: parent.width; height: 40
+        color: theme.pick("#FFFFFF", "#292929", "#000000")
+        Row {
+            x: 20; anchors.verticalCenter: parent.verticalCenter; spacing: 4
+            BarItem { icon: "calendar-today-20"; label: qsTr("Today"); onClicked: tab.anchor = new Date() }
+            BarItem { icon: "chevron-left-20"; tip: tab.view === "day" ? qsTr("Previous day") : qsTr("Previous week"); onClicked: tab.shift(-1) }
+            BarItem { icon: "chevron-right-20"; tip: tab.view === "day" ? qsTr("Next day") : qsTr("Next week"); onClicked: tab.shift(1) }
+            BarItem {
+                id: monthBtn
+                label: theme.fmtDate(tab.days.length ? tab.days[0] : tab.anchor, "MMMM yyyy"); strong: true; chevron: true
+                onClicked: monthMenu.openFor(monthBtn)
+            }
+        }
+        Row {
+            anchors { right: parent.right; rightMargin: 20; verticalCenter: parent.verticalCenter }
+            spacing: 8
+            BarItem { icon: "add-20"; label: qsTr("Add new event"); onClicked: tab.addEvent() }
+            BarItem {
+                id: viewBtn
+                icon: "calendar-work-week-20"; chevron: true
+                label: tab.view === "day" ? qsTr("Day") : tab.view === "week" ? qsTr("Week") : qsTr("Work week")
+                onClicked: viewMenu.openFor(viewBtn)
+            }
+        }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: tab.lineSolid }
+    }
+    MenuPopup {
+        id: viewMenu
+        function openFor(item) { parent = item; x = item.width - width; y = item.height + 2; open() }
+        items: [{ label: qsTr("Day") }, { label: qsTr("Work week") }, { label: qsTr("Week") }]
+        onPicked: i => tab.view = ["day", "workweek", "week"][i]
+    }
+    // The month ▾: the months around this one.
+    MenuPopup {
+        id: monthMenu
+        function openFor(item) { parent = item; x = 0; y = item.height + 2; open() }
+        readonly property var months: Array.from({ length: 7 }, (_, i) => new Date(tab.anchor.getFullYear(), tab.anchor.getMonth() + i - 3, 1))
+        items: months.map(m => ({ label: theme.fmtDate(m, "MMMM yyyy") }))
+        onPicked: i => tab.anchor = months[i]
+    }
+
+    readonly property real colWidth: (width - gutter) / Math.max(1, days.length)
+    // The day headers.
+    Row {
+        id: heads
+        x: tab.gutter; y: bar.height
+        Repeater {
+            model: tab.days
+            Rectangle {
+                required property var modelData
+                readonly property bool today: tab.sameDay(modelData, tab.now)
+                width: tab.colWidth; height: tab.headerHeight
+                color: today ? theme.pick("#FFFFFF", "#292929", "#000000") : "transparent"
+                Rectangle { width: 1; height: parent.height; color: theme.pick("#D1D1D1", "#525252", "#FFFFFF") }
+                Text {
+                    x: 10; y: 4
+                    textFormat: Text.PlainText; text: theme.fmtDate(modelData, "dd")
+                    font.family: theme.font; font.pixelSize: 24; font.weight: parent.today ? Font.Bold : Font.DemiBold
+                    color: parent.today ? theme.brand : tab.secondary
+                }
+                Text {
+                    x: 10; y: 38
+                    textFormat: Text.PlainText; text: theme.fmtDate(modelData, "dddd")
+                    font.family: theme.font; font.pixelSize: 12; font.weight: parent.today ? Font.DemiBold : Font.Normal
+                    color: parent.today ? theme.brand : tab.secondary
+                }
+                Accessible.role: Accessible.ColumnHeader
+                Accessible.name: theme.fmtDate(modelData, "dddd, MMMM d")
+            }
+        }
+    }
+    Rectangle { y: bar.height + tab.headerHeight - 1; width: parent.width; height: 1; color: tab.lineSolid }
+
+    Flickable {
+        id: grid
+        anchors { top: heads.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
+        clip: true
+        contentWidth: width; contentHeight: 24 * tab.hourHeight
+        boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: ScrollBar { }
+        Repeater {
+            model: 24
+            Text {
+                required property int index
+                width: tab.gutter; y: index * tab.hourHeight + 8
+                horizontalAlignment: Text.AlignHCenter
+                textFormat: Text.PlainText; text: index === 0 ? "" : theme.time(new Date(2000, 0, 1, index))
+                font.family: theme.font; font.pixelSize: 12; color: tab.secondary
+            }
+        }
+        Repeater {
+            model: tab.days
+            Item {
+                id: col
+                required property var modelData
+                required property int index
+                readonly property bool today: tab.sameDay(modelData, tab.now)
+                readonly property bool workDay: tab.workDays.indexOf(modelData.getDay()) >= 0
+                x: tab.gutter + index * tab.colWidth; width: tab.colWidth; height: grid.contentHeight
+                Repeater {
+                    model: 48
+                    Rectangle {
+                        required property int index
+                        readonly property int min: index * 30
+                        y: index * tab.hourHeight / 2; width: col.width; height: tab.hourHeight / 2
+                        color: col.workDay && min >= tab.workStartMin && min < tab.workEndMin
+                               ? (col.today ? theme.pick("#FFFFFF", "#292929", "#000000") : theme.pick("#FAFAFA", "#242424", "#000000"))
+                               : theme.pick("#F5F5F5", "#1F1F1F", "#000000")
+                        // The hour's line solid, the half hour's dashed.
+                        Rectangle { visible: index % 2 === 1; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: tab.lineSolid }
+                        Row {
+                            visible: index % 2 === 0
+                            anchors.bottom: parent.bottom; clip: true; width: parent.width
+                            spacing: 3
+                            Repeater { model: Math.ceil(col.width / 6); Rectangle { width: 3; height: 1; color: tab.lineDash } }
+                        }
+                    }
+                }
+                Rectangle { width: 1; height: parent.height; color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
+                // Double click an empty time: the new event form (Teams'
+                // Add new event).
+                TapHandler { onDoubleTapped: tab.addEvent() }
+                Repeater {
+                    model: tab.dayEvents(col.modelData)
+                    Rectangle {
+                        id: tile
+                        required property var modelData
+                        readonly property var m: modelData.m
+                        x: 1 + modelData.col * (col.width - 8) / modelData.cols
+                        width: (col.width - 8) / modelData.cols - 2
+                        y: modelData.start / 60 * tab.hourHeight + 1
+                        height: Math.max(20, (modelData.end - modelData.start) / 60 * tab.hourHeight - 2)
+                        radius: 4; clip: true
+                        color: tileH.hovered ? theme.pick("#DCE0FA", "#3D3E78", "#000000") : theme.pick("#E8EBFA", "#2F2F4A", "#000000")
+                        border.width: theme.highContrast ? 1 : 0; border.color: "#FFFFFF"
+                        Rectangle { width: 4; height: parent.height; radius: 2; color: theme.brand }
+                        Column {
+                            x: 10; y: 4; width: parent.width - 14; spacing: 0
+                            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: tile.m.subject || qsTr("(No title)"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
+                            Text { width: parent.width; elide: Text.ElideRight; visible: tile.height > 36; textFormat: Text.PlainText; text: tile.m.organizer_name || ""; font.family: theme.font; font.pixelSize: 12; color: tab.secondary }
+                        }
+                        HoverHandler { id: tileH; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: tab.openMeeting(tile.m) }
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: tab.openMeeting(tile.m)
+                        Accessible.role: Accessible.Button
+                        Accessible.name: (tile.m.subject || qsTr("(No title)")) + ", " + theme.time(new Date(tile.m.start)) + " - " + theme.time(new Date(tile.m.end))
+                        Rectangle { anchors.fill: parent; radius: 4; color: "transparent"; visible: tile.activeFocus; border.width: 2; border.color: theme.text }
+                    }
+                }
+                // Now.
+                Rectangle {
+                    visible: col.today
+                    readonly property real min: (tab.now.getTime() - col.modelData.getTime()) / 60000
+                    y: min / 60 * tab.hourHeight - 1; width: col.width; height: 2
+                    color: theme.pick("#C4314B", "#E37D80", "#1AEBFF")
+                    Rectangle { x: -4; y: -3; width: 8; height: 8; radius: 4; color: parent.color }
+                }
+            }
+        }
+    }
+    Text {
+        visible: tab.failed
+        anchors.centerIn: grid
+        text: qsTr("Couldn't load the channel's events.")
+        font.family: theme.font; font.pixelSize: 14; color: tab.secondary
+    }
+    function meetingsForTest() { return meetings }
+}

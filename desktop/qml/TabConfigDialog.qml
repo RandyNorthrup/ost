@@ -66,7 +66,7 @@ Popup {
     signal updated(string tabId)
     anchors.centerIn: Overlay.overlay
     modal: true; focus: true
-    width: 600; height: update ? 602.3 : 593.3
+    width: 600; height: root.calendarApp ? 279 : update ? 602.3 : 593.3
     padding: 0
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
@@ -88,7 +88,16 @@ Popup {
     /// answered settings.save.success, the tab is added as Teams'
     /// createPlatformTab adds it (api::tab_add::add_app_tab).
     readonly property bool website: !!app && app.id === "com.microsoft.teamspace.tab.web"
-    readonly property bool valid: website ? (!nameError && !urlError && urlField.text.length > 0) : (appValid && !!configPage.item)
+    /// The Channel calendar app has no configuration page: Teams' own
+    /// dialog names the tab (Teams on the web, 2026-12-09: 600 x 279; "You're
+    /// adding a calendar to **<channel>** channel." and "All events created
+    /// and shared to the channel will be added to this calendar." (14/20)
+    /// from 85; "Tab name" at 149 and its field ("Channel Calendar") at 170;
+    /// Back and Save at 222; no post).
+    readonly property bool calendarApp: !!app && app.id === "44263ed4-f1ac-4e96-93aa-d24dd50459ea"
+    /// The channel's name (the calendar dialog's message).
+    property string placeName: ""
+    readonly property bool valid: website ? (!nameError && !urlError && urlField.text.length > 0) : calendarApp ? !nameError : (appValid && !!configPage.item)
 
     /// Opened from the Store's quick-start dialog (its app): Back returns
     /// there rather than to Add a tab.
@@ -97,7 +106,7 @@ Popup {
         updating = null; backTo = null
         app = a; conversationId = id; teamId = team || ""; channel = isChannel
         saving = false; failure = ""; barShown = true; appValid = false; appSettings = null
-        nameField.text = a && a.name ? a.name : qsTr("Website")
+        nameField.text = root.calendarApp ? qsTr("Channel Calendar") : a && a.name ? a.name : qsTr("Website")
         urlField.text = ""
         post.checked = true
         eventApp = false
@@ -153,12 +162,13 @@ Popup {
         if (!valid || saving) return
         saving = true; failure = ""
         if (website) appHostBackend.addWebsiteTab(teamId, conversationId, nameField.text.trim(), urlField.text, post.checked && !meetingPost)
+        else if (root.calendarApp) root.appSaved({ suggestedDisplayName: root.nameField.text.trim() })
         else configPage.item.requestSave()
     }
     function appSaved(settings) {
         appHostBackend.addAppTab(teamId, conversationId, app.id, app.name || "", JSON.stringify(settings || appSettings || {}), post.checked && !meetingPost)
     }
-    onOpened: urlField.forceActiveFocus()
+    onOpened: if (root.calendarApp) nameField.forceActiveFocus(); else urlField.forceActiveFocus()
     Connections {
         target: appHostBackend
         enabled: root.opened && root.saving
@@ -167,7 +177,7 @@ Popup {
             if (r.op !== "add" || r.conversation !== root.conversationId) return
             root.saving = false
             if (r.ok) { root.close(); root.saved(r.tab) }
-            else root.failure = qsTr("Unable to save %1 tab configuration.").arg(root.website ? nameField.text.trim() : root.app.name)
+            else root.failure = qsTr("Unable to save %1 tab configuration.").arg(root.website || root.calendarApp ? nameField.text.trim() : root.app.name)
         }
     }
 
@@ -269,13 +279,33 @@ Popup {
             }
         }
     }
+    // The Website app's form, and the Channel calendar's own (its message,
+    // then the tab's name).
     Column {
-        visible: root.website
-        x: 24.7; y: 91.9; width: 550.7
+        visible: root.website || root.calendarApp
+        x: 24.7; y: root.calendarApp ? 85 : 91.9; width: 550.7
+        Item {
+            visible: root.calendarApp
+            width: parent.width; height: 64
+            // (Plain texts side by side, the channel's name in bold.)
+            Row {
+                width: parent.width; height: 20
+                Text { id: calPre; textFormat: Text.PlainText; text: qsTr("You're adding a calendar to "); font.family: tabNameLabel.font.family; font.pixelSize: 14; color: tabNameLabel.color }
+                Text { width: Math.min(implicitWidth, parent.width - calPre.implicitWidth - calPost.implicitWidth); elide: Text.ElideRight; textFormat: Text.PlainText; text: root.placeName; font.family: calPre.font.family; font.pixelSize: 14; font.weight: Font.Bold; color: calPre.color }
+                Text { id: calPost; textFormat: Text.PlainText; text: qsTr(" channel."); font.family: calPre.font.family; font.pixelSize: 14; color: calPre.color }
+            }
+            Text {
+                y: 20; width: parent.width; wrapMode: Text.Wrap
+                text: qsTr("All events created and shared to the channel will be added to this calendar.")
+                font.family: calPre.font.family; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: calPre.color
+            }
+            Accessible.role: Accessible.StaticText
+            Accessible.name: qsTr("You're adding a calendar to %1 channel.").arg(root.placeName) + " " + qsTr("All events created and shared to the channel will be added to this calendar.")
+        }
         // The message bar.
         Rectangle {
             id: bar
-            visible: root.barShown
+            visible: root.barShown && root.website
             width: parent.width; height: 32.7; radius: 4
             color: theme.inputFilledDark; border.width: 0.67; border.color: theme.stroke
             FluentIcon { x: 5.6; anchors.verticalCenter: parent.verticalCenter; name: "info-16"; size: 14; color: theme.onFill(bar, theme.text) }
@@ -292,32 +322,35 @@ Popup {
             Accessible.role: Accessible.AlertMessage
             Accessible.name: qsTr("This site will be added as a tab and open in a browser window.")
         }
-        Item { width: 1; height: root.barShown ? 16 : 0 }
+        Item { width: 1; height: root.barShown && root.website ? 16 : 0 }
         Item {
             width: parent.width; height: 20
-            Text { text: qsTr("Tab name"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+            Text { id: tabNameLabel; text: qsTr("Tab name"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
             Text { anchors.right: parent.right; textFormat: Text.PlainText; text: root.nameError; font.family: theme.font; font.pixelSize: 14; color: theme.redForeground3; Accessible.role: Accessible.AlertMessage; Accessible.name: text }
         }
         Field {
             id: nameBox
             a11yName: qsTr("Tab name")
-            iconName: root.nameError ? "error-circle-20-filled" : "checkmark-circle-20-filled"
+            iconName: root.calendarApp ? "" : root.nameError ? "error-circle-20-filled" : "checkmark-circle-20-filled"
             iconColor: root.nameError ? theme.redForeground1 : theme.brandFill
         }
-        Item { width: 1; height: 30 }
+        Item { visible: root.website; width: 1; height: 30 }
         Item {
+            visible: root.website
             width: parent.width; height: 20
             Text { text: qsTr("URL*"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
             Text { anchors.right: parent.right; textFormat: Text.PlainText; text: root.urlError; font.family: theme.font; font.pixelSize: 14; color: theme.redForeground3; Accessible.role: Accessible.AlertMessage; Accessible.name: text }
         }
         Field {
             id: urlBox
+            visible: root.website
             iconName: urlField.text.length === 0 ? "" : root.urlError ? "error-circle-20-filled" : "checkmark-circle-20-filled"
             iconColor: root.urlError ? theme.redForeground1 : theme.brandFill
             a11yName: qsTr("URL")
         }
-        Item { width: 1; height: 10 }
+        Item { visible: root.website; width: 1; height: 10 }
         Text {
+            visible: root.website
             width: parent.width; wrapMode: Text.Wrap
             text: qsTr("*Make sure you're only linking to sites that start with 'https://' and contain trustworthy web content. That way, you and your team can stay secure.")
             font.family: theme.font; font.pixelSize: 12; font.weight: Font.Light; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text
@@ -333,7 +366,7 @@ Popup {
         }
     }
     Text {
-        visible: !root.website && !!root.failure
+        visible: !root.website && !root.calendarApp && !!root.failure
         x: 24.7; y: root.update ? 500.9 : 506.7; width: 550.7
         textFormat: Text.PlainText
         text: root.failure; elide: Text.ElideRight
@@ -345,10 +378,10 @@ Popup {
 
     // Footer.
     Item {
-        x: 24.7; y: root.update ? 520.9 : 526.7; width: 550.7; height: 42
+        x: 24.7; y: root.calendarApp ? 212 : root.update ? 520.9 : 526.7; width: 550.7; height: 42
         Item {
             id: post
-            visible: !root.update && !root.eventApp && !root.meetingPost
+            visible: !root.update && !root.eventApp && !root.meetingPost && !root.calendarApp
             property bool checked: true
             y: 8; width: 56.7 - 24.7 + postLabel.implicitWidth + 12; height: 36
             Rectangle {

@@ -277,6 +277,7 @@ fn main() {
         "qml/CopilotHistoryPane.qml",
         "qml/ScheduledMeetingCard.qml",
         "qml/FindPane.qml",
+        "qml/ChannelCalendarTab.qml",
         "qml/ChannelMeetingsPane.qml",
         "qml/ChannelAudiencePopover.qml",
         "qml/FeedbackWindow.qml",

@@ -3341,6 +3341,10 @@ Window {
             if (kind === "joinMeeting") { window.calendarJoin(d.url, d.subject, d.events); return }
             if (kind === "meetNowLink") { needPreJoin().openMeetNowLink(d.url, d.subject); return }
             if (kind === "meetingChat") { window.calendarMeetingChat(d.url, d.subject, d.events, !!d.recap); return }
+            // A popped-out channel's Channel calendar tab: an event's details,
+            // or the form with the channel filled in.
+            if (kind === "channelMeeting") { window.openChannelMeeting(d.meeting, d.team); return }
+            if (kind === "channelSchedule") { rail.current = "calendar"; needCalendar().newChannelMeeting(d.team, d.teamName, d.channel, d.channelName); return }
             if (kind === "plans") { window.openPlans(true); return }
             if (kind === "eventTemplate") { eventsView.newFromTemplate(d.key); return }
             if (kind === "meetingTabPicker") { window.openMeetingTabPicker(d.home, w.calendar); return }
@@ -4787,6 +4791,7 @@ Window {
         onPickTabApp: app => {
             tabPicker.close()
             tabConfig.meetingTeamThread = tabPicker.meetingPost ? tabPicker.teamThread : ""
+            tabConfig.placeName = tabPicker.channel ? conversation.chatName : ""
             tabConfig.start(app, tabPicker.conversationId, tabPicker.channel ? conversation.teamId : "", tabPicker.channel)
         }
     }
@@ -4827,6 +4832,7 @@ Window {
         chatBackend.selectChat(place.id, place.name)
         if (place.channelMeeting ? app.team_tab || app.channel_meeting_tab : channel ? app.team_tab : place.kind === "meeting" ? app.meeting_tab : app.chat_tab) {
             pendingUse = null
+            tabConfig.placeName = place.name || ""
             tabConfig.start({ id: app.id, name: app.name, icon: app.icon || "", config_url: app.config_url || "" }, place.id, channel ? place.teamId : "", channel)
             // Back returns to the quick-start dialog it came from.
             tabConfig.backTo = app
@@ -5023,6 +5029,9 @@ Window {
         onOpenPrivacySettings: window.launchSettings("privacy")
         // A suggested reply's meeting: Teams' scheduling form for the chat.
         onScheduleMeetingWith: (attendees, startIso, endIso) => { rail.current = "calendar"; needCalendar().newMeetingWith(attendees, startIso, endIso) }
+        // The Channel calendar tab's event: its details, as the channel's
+        // Meetings pane opens them.
+        onOpenChannelMeeting: m => window.openChannelMeeting(m, conversation.teamId)
         // From a channel's header: the form with the channel filled in.
         onScheduleMeeting: {
             rail.current = "calendar"
