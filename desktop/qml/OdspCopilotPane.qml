@@ -268,7 +268,8 @@ FluentSurface {
         anchors.margins: 1
         // (OdspCopilotWeb.qml, by its address: Qt WebEngine is loaded once
         // a web page is first shown; TASK-0492.)
-        onActiveChanged: if (active && !item) setSource("OdspCopilotWeb.qml", { pane: pane, webProfile: webAppsProfile, appHost: appHostBackend, backend: backend })
+        // (Unset when it goes: a Loader's initial properties serve one load.)
+        onActiveChanged: if (active && !item) setSource("OdspCopilotWeb.qml", { pane: pane, webProfile: webAppsProfile, appHost: appHostBackend, backend: backend }); else if (!active) source = ""
     }
     BusyIndicator { anchors.centerIn: parent; running: pane.open && (pane.state_ === "" || pane.state_ === "loading"); visible: running }
     Text {

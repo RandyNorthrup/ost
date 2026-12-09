@@ -3260,7 +3260,10 @@ Rectangle {
                         // address: Qt WebEngine is loaded once a web page is
                         // first shown (TASK-0492).
                         readonly property string player: root.hl && root.hl.player ? root.hl.player : ""
-                        Component.onCompleted: setSource("PinnedPlayerWeb.qml", { player: player, webProfile: webAppsProfile, backend: backend })
+                        // (Its file again each time it's made: a Loader's
+                        // initial properties serve one load only.)
+                        Component.onCompleted: if (active) setSource("PinnedPlayerWeb.qml", { player: player, webProfile: webAppsProfile, backend: backend })
+                        onActiveChanged: if (active) setSource("PinnedPlayerWeb.qml", { player: player, webProfile: webAppsProfile, backend: backend }); else source = ""
                         Binding { target: hlPlayer.item; property: "player"; value: hlPlayer.player; when: hlPlayer.status === Loader.Ready }
                     }
                 }

@@ -644,7 +644,8 @@ Item {
         id: printerLoader
         active: false
         visible: false
-        onActiveChanged: if (active && !item) setSource("WebAppPrinter.qml", { app: root, web: root.web })
+        // (Unset when it goes: a Loader's initial properties serve one load.)
+        onActiveChanged: if (active && !item) setSource("WebAppPrinter.qml", { app: root, web: root.web }); else if (!active) source = ""
     }
     // "Saved to Downloads" with Open, after a print (the PDF is never
     // opened without a click).

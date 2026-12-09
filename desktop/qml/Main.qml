@@ -2951,7 +2951,9 @@ Window {
         Timer { id: renewDone; interval: 5000; onTriggered: if (!backend.renewPage) renewView.active = false }
         // (RenewWeb.qml, by its address: Qt WebEngine is loaded once a web
         // page is first shown; TASK-0492.)
-        onActiveChanged: if (active && !item) setSource("RenewWeb.qml", { webProfile: webAppsProfile, backend: backend })
+        // (Its file again each time it's made: a Loader's initial properties
+        // serve one load only, so the file is unset when it goes.)
+        onActiveChanged: if (active && !item) setSource("RenewWeb.qml", { webProfile: webAppsProfile, backend: backend }); else if (!active) source = ""
     }
     // The browser sign-in's web view renewal, once its refresh token is
     // within an hour of its end (until then the HTTPS refresh renews the
