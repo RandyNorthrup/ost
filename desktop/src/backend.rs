@@ -3108,6 +3108,23 @@ pub(crate) fn prejoin_stopped() -> bool {
     PREJOIN_STOPPED.load(std::sync::atomic::Ordering::SeqCst)
 }
 
+/// The Edit display name waiting for its result (its operation id): Teams
+/// says "Couldn't update display name." when the result rejects it or
+/// none comes within its timeout (TASK-0623).
+pub(crate) static PENDING_RENAME: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+/// Whether a rename result (or its timeout) is the pending rename's: it's
+/// no longer pending then.
+pub(crate) fn take_pending_rename(op: &str) -> bool {
+    let mut p = PENDING_RENAME.lock().unwrap_or_else(|e| e.into_inner());
+    if !op.is_empty() && *p == op {
+        p.clear();
+        true
+    } else {
+        false
+    }
+}
+
 /// The next meeting join is without the computer's audio (a pre-join's
 /// Don't use audio, the companion selection's Add this device): its media
 /// starts held.
@@ -10971,6 +10988,19 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     }
     // The result of our Mute participant / Mute all (the muteUnmuteAsync
     // callback): they show muted at once, as Teams marks them.
+    // A property update's result: a rename the service took (202) but
+    // then refused is Teams' "Couldn't update display name.".
+    if let Some(results) = teams_cli::calling::outgoing::property_results(json) {
+        for r in results.iter().filter(|r| r.key == "displayNameOverride") {
+            tracing::info!(ok = r.ok, phrase = %r.phrase, "rename result");
+            if take_pending_rename(&r.operation_id) && !r.ok {
+                let _ = qt.queue(|_| {
+                    core_status(QString::from(tr("Couldn't update display name.").as_str()))
+                });
+            }
+        }
+        return;
+    }
     if let Some(muted) = teams_cli::calling::outgoing::muted_by_async_result(json) {
         tracing::info!(muted = muted.len(), "mute result");
         if !muted.is_empty() {

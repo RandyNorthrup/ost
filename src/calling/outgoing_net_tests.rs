@@ -2192,7 +2192,7 @@ async fn screen_sharer_attributes_name_the_source_and_its_size() {
 async fn renaming_ourselves_sends_the_display_name_override() {
     let server = server();
     let mut c = call();
-    c.rename_request("Randy (Lab)", 1).await.unwrap();
+    c.rename_request("Randy (Lab)", 1, "op-1").await.unwrap();
     let body = only(&server, &l("updateParticipantProperties")).json();
     assert_eq!(body["to"][0]["id"], me_mri());
     assert_eq!(
@@ -2200,10 +2200,10 @@ async fn renaming_ourselves_sends_the_display_name_override() {
         json!({ "displayNameOverride": { "sequenceNumber": 1, "value": { "displayNameOverrideValue": "Randy (Lab)" } } })
     );
     assert_eq!(body["from"]["id"], me_mri());
-    assert!(body["operationId"].as_str().is_some_and(|o| !o.is_empty()));
+    assert_eq!(body["operationId"], "op-1");
     assert!(body.get("scope").is_none());
     c.properties_link = None;
-    assert!(err_text(c.rename_request("x", 1).await).contains("can't update participants"));
+    assert!(err_text(c.rename_request("x", 1, "op-2").await).contains("can't update participants"));
 }
 
 #[tokio::test]

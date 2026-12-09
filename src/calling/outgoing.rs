@@ -748,19 +748,20 @@ impl OutgoingCall {
     /// Our name for this meeting (Teams' Edit display name: its rename,
     /// an updateParticipantsProperties for ourselves with the
     /// `displayNameOverride` property; `seq` its current sequence number,
-    /// 1 before the first). Teams sends `{from, to, links, operationId}`.
-    pub fn rename_request(&self, name: &str, seq: u64) -> Request<()> {
+    /// 1 before the first). Teams sends `{from, to, links, operationId}`;
+    /// `op` is that operation id, which the result names
+    /// ([`property_results`]).
+    pub fn rename_request(&self, name: &str, seq: u64, op: &str) -> Request<()> {
         let Some(link) = self.properties_link.clone() else {
             return super::call_request::failed(anyhow::anyhow!(
                 "This meeting can't update participants"
             ));
         };
-        let op = uuid::Uuid::new_v4().to_string();
         let body = rename_body(
             &self.me.0,
             name,
             seq,
-            &op,
+            op,
             &signaling::trouter_callback(
                 &self.callbacks.0,
                 &self.callbacks.1,
@@ -4271,6 +4272,62 @@ fn mute_callback(surl: &str, endpoint_id: &str, operation: &str) -> String {
     format!("{surl}callAgent/{endpoint_id}/{operation}/conversation/muteUnmuteAsync/")
 }
 
+/// One participant property's update result, from the event pushed to an
+/// updateParticipantsProperties call's status callback (Teams'
+/// handleUpdateParticipantsPropertiesCompletion: `{operationId,
+/// participantInfos: [{participant: {id, key}, transactionEnd: {code,
+/// subCode, phrase}}]}`). Teams resolves the property's update when its
+/// `transactionEnd.code` is 0 (CODE.SUCCESS) and rejects it otherwise, so a
+/// rename the service accepted (202) can still fail here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PropertyResult {
+    pub operation_id: String,
+    pub participant: String,
+    pub key: String,
+    pub ok: bool,
+    pub phrase: String,
+}
+
+/// Teams waits this long for a property update's result
+/// (updateParticipantsPropertiesCompletionTimeoutSec) and then rejects it.
+pub const PROPERTY_UPDATE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(45);
+
+/// The results an updateParticipantPropertiesStatus event carries; None for
+/// any other event.
+pub fn property_results(json: &str) -> Option<Vec<PropertyResult>> {
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    if !v
+        .get("callAgentPath")?
+        .as_str()?
+        .starts_with("conversation/updateParticipantPropertiesStatus")
+    {
+        return None;
+    }
+    let body = v.get("body")?;
+    let op = body["operationId"].as_str().unwrap_or_default();
+    Some(
+        body["participantInfos"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|i| {
+                let p = i.get("participant")?;
+                Some(PropertyResult {
+                    operation_id: op.to_string(),
+                    participant: p.get("id")?.as_str()?.to_string(),
+                    key: p.get("key")?.as_str()?.to_string(),
+                    ok: i.pointer("/transactionEnd/code").and_then(|c| c.as_i64()) == Some(0),
+                    phrase: i
+                        .pointer("/transactionEnd/phrase")
+                        .and_then(|c| c.as_str())
+                        .unwrap_or_default()
+                        .to_string(),
+                })
+            })
+            .collect(),
+    )
+}
+
 /// Who a mute result says the meeting muted, from the event pushed to the
 /// muteUnmuteAsync callback (`{muteUnmuteResponseAsync, operationId}`);
 /// None for any other event.
@@ -6512,6 +6569,42 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_property_updates_result_says_whether_it_took() {
+        // Teams' handleUpdateParticipantsPropertiesCompletion: code 0 is
+        // success; anything else rejects (a rename then shows "Couldn't
+        // update display name.").
+        let event = serde_json::json!({
+            "callAgentPath": "conversation/updateParticipantPropertiesStatus/",
+            "body": { "operationId": "op-1", "participantInfos": [
+                { "participant": { "id": "8:orgid:me", "key": "displayNameOverride" },
+                  "transactionEnd": { "code": 403, "subCode": 5871, "phrase": "Renaming is disabled" } },
+                { "participant": { "id": "8:orgid:me", "key": "screenSharerAttributes" },
+                  "transactionEnd": { "code": 0, "phrase": "Success" } },
+                { "participant": { "key": "displayNameOverride" }, "transactionEnd": { "code": 0 } }
+            ] }
+        })
+        .to_string();
+        let r = property_results(&event).unwrap();
+        assert_eq!(r.len(), 2, "an entry without its participant is skipped");
+        assert_eq!(
+            r[0],
+            PropertyResult {
+                operation_id: "op-1".into(),
+                participant: "8:orgid:me".into(),
+                key: "displayNameOverride".into(),
+                ok: false,
+                phrase: "Renaming is disabled".into(),
+            }
+        );
+        assert!(r[1].ok);
+        assert_eq!(
+            property_results(r#"{"callAgentPath":"conversation/rosterUpdate/","body":{}}"#),
+            None
+        );
+        assert_eq!(PROPERTY_UPDATE_TIMEOUT.as_secs(), 45);
+    }
 
     /// TASK-0497: the echo bot's invite runs alongside the wait for its
     /// acceptance. An acceptance that comes first wins and leaves the
