@@ -569,10 +569,11 @@ where `{{otherTargets}}` = "# other" / "# others" and n = targets − 1.
    - "Turn on auto-translation" (chat, auto off, message not in the preferred language)
    - "Never translate {{language}}"
    - "Settings"
-   - "Give feedback" (behind a flag)
+   - "Give feedback" (behind a flag; **on** live: Teams desktop on testpc1 lists Translate, Settings, Give feedback for an English message, 2026-12-09)
+   - Turn on auto-translation sets your mode to Auto-translate all messages (`translationMode` ALWAYS_TRANSLATE) and translates the message; Never translate goes back to the original and adds the language to the ones you never translate; Settings opens General ▸ Translation (827430 `L`, its handlers in the same chunk). OST since TASK-0645 (not Give feedback).
 5. **Divider** (`report-concern-option-divider`), then **"Report this message"** (report-a-concern, raised to the top level by `enableReportAConcernOnTopLevel`, live true).
 6. **Divider** (`more-option-divider`), then **"More actions"**, a submenu that opens on hover.
-   - Contents: the rest of the secondary items (L2), then app actions.
+   - Contents: the rest of the secondary items (L2), then app actions: each installed app's message-extension action commands whose `context` holds "message", by the command's title (Teams desktop for ost-test1: Immersive Reader, then "Create a Polly", "Create Planner task", "Create workflows"). Picking one sends `composeExtension/fetchTask` with `commandContext` "message" and the message as `messagePayload`. OST since TASK-0645.
    - Shown when `canHaveL2Menu && canShowApps`. Not shown in the simplified flyout chat, with `disableContextMenuMoreAction`, or in a lobby chat.
    - **Disabled** (not hidden) when L2 is empty.
 7. Developer mode only: Copy Message ID / Copy CDL Key / Copy User ID / Copy Message Content.
