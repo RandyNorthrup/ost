@@ -35,19 +35,24 @@ Rectangle {
     property var events: []
     readonly property string sharedUrl: callBackend.callNotesUrl
     property int seq: 0
+    /// This pane's own requests: the pop-out window's carry a "w" so the
+    /// two panes never take each other's replies (one would otherwise make
+    /// a second notes page).
+    readonly property string rid: popped ? "w" : ""
+    function ours(id, prefix) { return id.indexOf(prefix + rid) === 0 && (rid !== "" || id.charAt(prefix.length) !== "w") }
     function note(e) { events = events.concat([e]); console.info("MEETINGNOTES", e) }
     function open() { if (state_ === "" || state_ === "error") resolve(false) }
     function resolve(force) {
         state_ = "resolving"; error = ""
         note("resolve" + (force ? " (force)" : ""))
-        backend.callNotesRequest("resolve", "notes" + (++seq), JSON.stringify({ force: force ? "1" : "" }))
+        backend.callNotesRequest("resolve", "notes" + rid + (++seq), JSON.stringify({ force: force ? "1" : "" }))
     }
     function show(u, how) { url = u; create = false; state_ = "ready"; note("show " + how); page.active = false; page.active = true }
     function stateForTest() { return JSON.stringify({ state: root.state_, error: root.error, events: root.events, url: root.url.split("?")[0], page: page.item ? JSON.parse(page.item.stateForTest()) : null }) }
     Connections {
         target: backend
         function onCallNotesReply(id, json) {
-            if (id.indexOf("notes") !== 0) return
+            if (!root.ours(id, "notes")) return
             let v = {}
             try { v = JSON.parse(json) } catch (e) {}
             if (v.error) { root.error = v.error; root.state_ = "error"; root.note("error " + v.error); return }
@@ -112,8 +117,8 @@ Rectangle {
             if (k === "copy") backend.copyText(link)
             else if (k === "loop") backend.openExternal(link)
             else if (k === "locations") locations.open()
-            else if (k === "access") backend.callNotesRequest("item", "nmitem" + (++root.seq), JSON.stringify({ url: link }))
-            else if (k === "workspace") backend.callNotesRequest("workspace", "nmws" + (++root.seq), JSON.stringify({ url: link }))
+            else if (k === "access") backend.callNotesRequest("item", "nmitem" + root.rid + (++root.seq), JSON.stringify({ url: link }))
+            else if (k === "workspace") backend.callNotesRequest("workspace", "nmws" + root.rid + (++root.seq), JSON.stringify({ url: link }))
         }
     }
     Connections {
@@ -121,12 +126,12 @@ Rectangle {
         function onCallNotesReply(id, json) {
             let v = {}
             try { v = JSON.parse(json) } catch (e) {}
-            if (id.indexOf("nmitem") === 0) {
+            if (root.ours(id, "nmitem")) {
                 if (v.error) { root.note("access error " + v.error); return }
                 notesShare.openManage({ site: v.site, list: v.list, item: v.item }, v.name, "loop")
                 root.note("access")
-            } else if (id.indexOf("nmws") === 0 && v.url) { backend.openExternal(v.url); root.note("workspace") }
-            else if (id.indexOf("nmtestws") === 0) root.note("workspace url " + (v.url || v.error))
+            } else if (root.ours(id, "nmws") && v.url) { backend.openExternal(v.url); root.note("workspace") }
+            else if (root.ours(id, "nmtestws")) root.note("workspace url " + (v.url || v.error))
         }
     }
     OneDriveShare { id: notesShare }
@@ -152,8 +157,8 @@ Rectangle {
     function menuForTest() { return moreMenu.items.map(i => i.label) }
     // The harness: See who has access as the menu does; Add to Loop
     // workspace's address logged instead of opened.
-    function accessForTest() { backend.callNotesRequest("item", "nmitem" + (++seq), JSON.stringify({ url: root.url || root.sharedUrl })) }
-    function workspaceForTest() { backend.callNotesRequest("workspace", "nmtestws" + (++seq), JSON.stringify({ url: root.url || root.sharedUrl })) }
+    function accessForTest() { backend.callNotesRequest("item", "nmitem" + rid + (++seq), JSON.stringify({ url: root.url || root.sharedUrl })) }
+    function workspaceForTest() { backend.callNotesRequest("workspace", "nmtestws" + rid + (++seq), JSON.stringify({ url: root.url || root.sharedUrl })) }
     function locationsForTest(on) { if (on) locations.open(); else locations.close() }
     function closeAccessForTest() { notesShare.close() }
     Loader {
@@ -168,7 +173,7 @@ Rectangle {
             onCreated: u => {
                 root.url = u
                 root.note("created")
-                backend.callNotesRequest("made", "notes" + (++root.seq), JSON.stringify({ componentUrl: u, driveId: createdInfo.driveId || "", itemId: createdInfo.itemId || "" }))
+                backend.callNotesRequest("made", "notes" + root.rid + (++root.seq), JSON.stringify({ componentUrl: u, driveId: createdInfo.driveId || "", itemId: createdInfo.itemId || "" }))
             }
             onFailed: m => { root.error = m; root.note("page error") }
             Component.onCompleted: root.note("page")
