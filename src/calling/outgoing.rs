@@ -4975,6 +4975,11 @@ impl MeetingLink {
         }
     }
 
+    /// The link names a meeting: by its thread, or by its ID and passcode.
+    pub fn names_a_meeting(&self) -> bool {
+        !self.thread_id.is_empty() || self.meeting_data.is_some()
+    }
+
     /// A join link of either kind ([`Self::parse`], [`Self::parse_short`]).
     pub fn parse_join(url: &str) -> Option<Self> {
         Self::parse(url).or_else(|| Self::parse_short(url))
@@ -5253,6 +5258,12 @@ pub async fn preheat_meeting(
     call_tag: &str,
     cancel: tokio::sync::oneshot::Receiver<()>,
 ) -> Result<OutgoingCall> {
+    // A meeting named neither by its thread nor by its ID would be a new,
+    // empty meeting of our own: the conversation service starts one for a
+    // join that names nothing.
+    if !link.names_a_meeting() {
+        bail!("The link names no meeting");
+    }
     start(
         &link.thread_id,
         Target::MeetingPreheat(link, call_tag),
@@ -5268,6 +5279,21 @@ pub async fn preheat_meeting(
 /// conversationId})`, the active call Teams knows from the meeting chat's
 /// `awareness_conversationLiveState`) instead of starting one
 /// (`call.start`, the conversation first, then the call to it).
+/// The `meetingData` a pre-join's preheat joins with: the going-on call's
+/// (its liveness entry names it), else the link's own (a short
+/// `…/meet/<ID>?p=…` link or Join with an ID: the meeting is known only by
+/// its ID and passcode, so its conversation is joined by them, as Teams'
+/// MeetingData join). Without it the preheat named no meeting and the
+/// conversation service started a new one, which Join now then joined
+/// (OST alone in a meeting of its own, the link's meeting going on
+/// elsewhere).
+fn preheat_meeting_data(
+    live: Option<&serde_json::Value>,
+    link: &MeetingLink,
+) -> Option<serde_json::Value> {
+    live.cloned().or_else(|| link.meeting_data.clone())
+}
+
 fn preheat_joins_ongoing() -> bool {
     crate::api::ecs::setting("meetingJoin", "joinOngoingMeetingInPreheatedFlow")
         .and_then(|v| v.as_bool())
@@ -5698,7 +5724,7 @@ async fn start_tagged(
             let opts = signaling::MeetingJoinOptions {
                 preheat: true,
                 conversation_url: live.map(|(url, _)| url),
-                meeting_data: live.and_then(|(_, md)| md.cloned()),
+                meeting_data: preheat_meeting_data(live.and_then(|(_, md)| md), link),
                 ..Default::default()
             };
             if live.is_some() {
@@ -6911,6 +6937,36 @@ mod tests {
             MeetingLink::parse("https://teams.microsoft.com/l/meetup-join/19%3a%40thread.tacv2/1")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn a_short_links_preheat_joins_its_meeting_by_its_id() {
+        // The regression: a pre-join opened from a /meet/ link preheated a
+        // call that named no meeting (no thread, no meetingData), so the
+        // service started a new one and OST sat in it alone.
+        let s = MeetingLink::parse_join("https://teams.microsoft.com/meet/27717937843796?p=Ab3dEf")
+            .unwrap();
+        assert!(s.names_a_meeting());
+        assert_eq!(
+            preheat_meeting_data(None, &s).unwrap()["meetingCode"],
+            "27717937843796"
+        );
+        // A going-on call's own meetingData wins.
+        let live = serde_json::json!({"meetingCode": "1", "passcode": "x"});
+        assert_eq!(preheat_meeting_data(Some(&live), &s), Some(live));
+        // A thread link has none to send.
+        let t = MeetingLink::parse_join("https://teams.microsoft.com/l/meetup-join/19%3ameeting_YTZlMzU2NjQtMjA2Yy00OGI3LTllYzMtMmM3OWM4NjNlMzkz%40thread.v2/0").unwrap();
+        assert!(t.names_a_meeting());
+        assert_eq!(preheat_meeting_data(None, &t), None);
+        // Nothing named: no preheat (it would be a new, empty meeting).
+        let none = MeetingLink {
+            thread_id: String::new(),
+            message_id: "0".into(),
+            organizer_id: None,
+            tenant_id: None,
+            meeting_data: None,
+        };
+        assert!(!none.names_a_meeting());
     }
 
     #[test]
