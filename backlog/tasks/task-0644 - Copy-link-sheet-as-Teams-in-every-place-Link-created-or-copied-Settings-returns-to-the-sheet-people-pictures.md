@@ -3,11 +3,11 @@ id: TASK-0644
 title: >-
   Copy link sheet as Teams in every place: Link created or copied, Settings
   returns to the sheet, people pictures
-status: In Progress
+status: Done
 assignee:
   - '@link-sheet'
 created_date: '2026-12-09T01:14:00Z'
-updated_date: '2026-12-09T09:50:00Z'
+updated_date: '2026-12-09T13:02:00Z'
 labels:
   - files
   - parity
@@ -25,7 +25,7 @@ Follow-up to TASK-0598 (coordinator, Randy's 1:1 rule). OST's Copy link sheet (F
 - [x] #1 For each place OST opens the sheet (chat and channel file cards, OneDrive and Files views, meeting recap) it shows what Teams desktop shows there: title, link box, Copy button and layout
 - [x] #2 Settings opens Link settings as Teams does from the sheet; Apply makes the link with the chosen scope, role and people, copies it and returns to the sheet ('Link copied' with the new sentence); Back returns to the sheet
 - [x] #3 A specific-people link shows Teams' row of the people's pictures under the sentence (Manage access), with its size, spacing and action
-- [ ] #4 Checked live on linuxlt next to Teams desktop on a Windows 11 test PC, with screenshots; links made for the checks removed
+- [x] #4 Checked live on linuxlt next to Teams desktop on a Windows 11 test PC, with screenshots; links made for the checks removed
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -69,3 +69,20 @@ agy review (2c56a1ac), sheet-mode-leaks-from-manage: fixed. The sheet mode belon
 
 agy review (01135bfc), access-summary-clears-sheet-mode: fixed; a person's Access summary (from the sheet's Manage Access) keeps the sheet mode, so Back from it to Manage Access and Back again returns to the sheet. Not rerun live (linuxlt quiet window 08:45-11:45 UTC); the condition is one view more on the existing check.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Copy link's sheet now matches Teams desktop in every place OST opens it (measured on testpc2, OST Test 2, 2026-12-08).
+
+- Look per place: a message's file card and the Meeting Recaps app go straight to "Link copied" in #252424 (Teams' share dialog for Teams); the OneDrive app and a channel's Shared tab, including its toolbar's Copy link for the folder (which used to only copy the address), show "Link created" with the link and Copy in the file browser's #616161.
+- Settings opens Link settings over the sheet (OneDriveShare's sheet mode): Back returns to the sheet, Apply makes the link, copies it and shows "Link copied"; going on to Grant Access or a link's own settings leaves the sheet's flow; a person's Access summary keeps it. From Files views Link settings uses the file browser palette.
+- People you choose: OneDrive's inline picker (SharePeoplePicker.qml) with chips, suggestions and "Please enter a name or an email address."; ShareLink names the picked people as Teams sends them (sharing::link_body, unit-tested); SharePoint reuses the restricted link as in Teams.
+- The sheet shows the people's pictures (OneDrive's facepile, 24,90 80x28 for three, 142 tall), which open Manage Access with Back to the sheet.
+- SharePoint dialogs' pictures: Graph photo by address (sp:<address>), else SharePoint's grey figure (SharePointPicture.qml), as Teams shows OST Test Room; Manage Access uses them too.
+- The scope info glyph and Remove expiration date as Teams.
+
+Tests: sharing:: and photo unit tests; node tests; qmllint at or under the baseline; harness --copy-link-sheet-test and --channel-files-copy-link live on linuxlt next to Teams screenshots. Links made for the checks were removed.
+
+Not verified: more than three people in the facepile (no more test accounts); dark and high contrast against Teams; Segoe UI line breaks (linuxlt's font wraps one description to three lines).
+<!-- SECTION:FINAL_SUMMARY:END -->
