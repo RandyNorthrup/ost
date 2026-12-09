@@ -29,6 +29,11 @@ Item {
     /// library in SharePoint, where they live).
     property string folderUrl
     readonly property string tag: channel ? "chcreate:" : "odcreate:"
+    /// The window's theme, filesBackend and backend, given by the view
+    /// (Main.qml's ids, so this file names them qualified).
+    property var ui: null
+    property var filesApi: null
+    property var mainApi: null
     signal newFolder()
     signal uploadFiles()
     signal uploadFolder()
@@ -67,7 +72,7 @@ Item {
         else if (key === "files") root.uploadFiles()
         else if (key === "folders") root.uploadFolder()
         else if (key === "forms") make("forms_url", {})
-        else if (key === "editnew" || key === "template") { if (root.folderUrl) backend.openExternal(root.folderUrl) }
+        else if (key === "editnew" || key === "template") { if (root.folderUrl) root.mainApi.openExternal(root.folderUrl) }
         else if (key === "link") linkDialog.openNew()
         else if (key === "text" || key === "markdown") nameDialog.openFor(key)
         else if (root.channel) make("create_doc", { kind: key, name: "" })
@@ -89,16 +94,16 @@ Item {
         if (!root.folder) return
         busy = true
         req++
-        filesBackend.driveAction(root.tag + "c" + req + ":" + op, JSON.stringify({ drive_id: root.folder.drive_id || "", id: root.folder.id || "" }), JSON.stringify(args))
+        root.filesApi.driveAction(root.tag + "c" + req + ":" + op, JSON.stringify({ drive_id: root.folder.drive_id || "", id: root.folder.id || "" }), JSON.stringify(args))
     }
     /// Open what was made, as the Files lists open a file.
     function openMade(r) {
         const it = r.item
-        if (it && !it.is_folder && it.web_url) filesBackend.openFile(it.web_url, it.name, JSON.stringify(it))
-        else if (r.url) filesBackend.openFile(r.url, r.name, it ? JSON.stringify(it) : "{}")
+        if (it && !it.is_folder && it.web_url) root.filesApi.openFile(it.web_url, it.name, JSON.stringify(it))
+        else if (r.url) root.filesApi.openFile(r.url, r.name, it ? JSON.stringify(it) : "{}")
     }
     Connections {
-        target: filesBackend
+        target: root.filesApi
         function onDriveActionDone(op, result, error) {
             if (!op.startsWith(root.tag)) return
             const parts = op.slice(root.tag.length).split(":")
@@ -108,7 +113,7 @@ Item {
             try { r = result ? JSON.parse(result) : null } catch (e) { r = null }
             const kind = parts[1]
             // Forms survey: Microsoft Forms' new form for the library.
-            if (kind === "forms_url") { if (r && r.url) backend.openExternal(r.url); else if (error) root.notice("error", qsTr("Something went wrong"), error); return }
+            if (kind === "forms_url") { if (r && r.url) root.mainApi.openExternal(r.url); else if (error) root.notice("error", qsTr("Something went wrong"), error); return }
             if (error || !r) {
                 if (nameDialog.opened && kind !== "create_link") { nameDialog.error = error || qsTr("Something went wrong"); return }
                 if (linkDialog.opened && kind === "create_link") { linkDialog.error = error || qsTr("Something went wrong"); return }
@@ -123,11 +128,11 @@ Item {
     }
 
     // OneDrive's colours (Fluent, as its pages in Teams draw them).
-    readonly property color ink: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
-    readonly property color strong: theme.pick("#424242", "#D6D6D6")
-    readonly property color accent: theme.pick("#5B5FC7", "#7F85F5")
-    readonly property color line: theme.pick("#D1D1D1", "#666666")
-    readonly property color danger: theme.pick("#C50F1F", "#F1707B", "#FFFFFF")
+    readonly property color ink: root.ui.pick("#424242", "#D6D6D6", "#FFFFFF")
+    readonly property color strong: root.ui.pick("#424242", "#D6D6D6")
+    readonly property color accent: root.ui.pick("#5B5FC7", "#7F85F5")
+    readonly property color line: root.ui.pick("#D1D1D1", "#666666")
+    readonly property color danger: root.ui.pick("#C50F1F", "#F1707B", "#FFFFFF")
 
     // The name dialog: 440 x 240, padding 24, radius 8; the title 20/28
     // 600 and a 32 px Close; the name in a 32 px box 34 under the title,
@@ -145,7 +150,7 @@ Item {
         width: 440; height: 240
         closePolicy: Popup.CloseOnEscape
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+        background: FluentSurface { depth: 64; radius: 8; color: root.ui.surface }
         readonly property bool canCreate: nameInput.text.trim().length > 0 && !root.busy && !(error && nameInput.text === errorFor)
         function openFor(k) {
             kind = k; error = ""; errorFor = ""
@@ -165,27 +170,27 @@ Item {
                 x: 24; y: 24; width: 350.67; height: 31.33
                 textFormat: Text.PlainText
                 text: root.titleOf(nameDialog.kind); elide: Text.ElideRight
-                font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
+                font.family: root.ui.font; font.pixelSize: 20; font.weight: Font.DemiBold
                 lineHeight: 28; lineHeightMode: Text.FixedHeight
                 color: root.ink
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
             }
-            CloseButton { onClicked: nameDialog.close() }
+            CloseButton { owner: root; onClicked: nameDialog.close() }
             Rectangle {
                 id: nameBox
                 x: 24; y: 24 + 31.33 + 33.67; width: 392 - extText.width; height: 32; radius: 4
-                color: theme.pick("#FFFFFF", "#292929", "#000000")
+                color: root.ui.pick("#FFFFFF", "#292929", "#000000")
                 border.width: 0.67; border.color: root.line
                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: nameInput.activeFocus ? 2 : 0.67; radius: 1; color: nameInput.activeFocus ? root.accent : root.strong }
                 TextInput {
                     id: nameInput
                     x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
-                    font.family: theme.font; font.pixelSize: 14; color: root.ink; clip: true
+                    font.family: root.ui.font; font.pixelSize: 14; color: root.ink; clip: true
                     selectByMouse: true
                     Keys.onReturnPressed: nameDialog.accept()
                     Keys.onEnterPressed: nameDialog.accept()
-                    Text { visible: !nameInput.text; text: qsTr("Enter your new name"); color: theme.pick("#707070", "#ADADAD", "#FFFFFF"); font: nameInput.font }
+                    Text { visible: !nameInput.text; text: qsTr("Enter your new name"); color: root.ui.pick("#707070", "#ADADAD", "#FFFFFF"); font: nameInput.font }
                     Accessible.name: qsTr("Enter your new name")
                     Accessible.description: nameDialog.error
                 }
@@ -197,7 +202,7 @@ Item {
                 leftPadding: 5; rightPadding: 5; topPadding: 10
                 textFormat: Text.PlainText
                 text: root.extOf(nameDialog.kind)
-                font.family: theme.font; font.pixelSize: 14; color: root.ink
+                font.family: root.ui.font; font.pixelSize: 14; color: root.ink
             }
             Row {
                 visible: !!nameDialog.error
@@ -208,13 +213,14 @@ Item {
                     width: parent.width - 16
                     wrapMode: Text.Wrap; textFormat: Text.PlainText
                     text: nameDialog.error
-                    font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+                    font.family: root.ui.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
                     color: root.danger
                     Accessible.role: Accessible.AlertMessage
                     Accessible.name: text
                 }
             }
             OdspButton {
+                owner: root
                 x: parent.width - 24 - width; y: parent.height - 24 - 32
                 label: qsTr("Create"); enabled2: nameDialog.canCreate
                 onClicked: nameDialog.accept()
@@ -234,7 +240,7 @@ Item {
         width: 440; height: 288
         closePolicy: Popup.CloseOnEscape
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+        background: FluentSurface { depth: 64; radius: 8; color: root.ui.surface }
         readonly property bool canAdd: /^https?:\/\/[^\s\/]+/i.test(urlInput.text.trim()) && linkName.text.trim().length > 0 && !root.busy
         function openNew() {
             error = ""; nameTyped = false
@@ -253,39 +259,41 @@ Item {
                 x: 24; y: 24; width: 350.67; height: 31.33
                 textFormat: Text.PlainText
                 text: qsTr("Add shortcut")
-                font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
+                font.family: root.ui.font; font.pixelSize: 20; font.weight: Font.DemiBold
                 lineHeight: 28; lineHeightMode: Text.FixedHeight
                 color: root.ink
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
             }
-            CloseButton { onClicked: linkDialog.close() }
+            CloseButton { owner: root; onClicked: linkDialog.close() }
             Column {
                 x: 24; y: 24 + 31.33 + 12; width: 392
                 spacing: 4
-                Text { text: qsTr("Enter URL"); textFormat: Text.PlainText; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.ink }
+                Text { text: qsTr("Enter URL"); textFormat: Text.PlainText; font.family: root.ui.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.ink }
                 Field {
                     id: urlField
+                    owner: root
                     input: urlInput
                     TextInput {
                         id: urlInput
                         x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
-                        font.family: theme.font; font.pixelSize: 14; color: root.ink; clip: true
+                        font.family: root.ui.font; font.pixelSize: 14; color: root.ink; clip: true
                         selectByMouse: true
                         onTextChanged: { linkDialog.error = ""; if (!linkDialog.nameTyped) linkName.text = linkDialog.hostOf(text) }
                         Keys.onReturnPressed: linkDialog.accept()
-                        Text { visible: !urlInput.text; text: "https://example.com"; color: theme.pick("#707070", "#ADADAD", "#FFFFFF"); font: urlInput.font }
+                        Text { visible: !urlInput.text; text: "https://example.com"; color: root.ui.pick("#707070", "#ADADAD", "#FFFFFF"); font: urlInput.font }
                         Accessible.name: qsTr("Enter URL")
                     }
                 }
                 Item { width: 1; height: 12 }
-                Text { text: qsTr("Name"); textFormat: Text.PlainText; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.ink }
+                Text { text: qsTr("Name"); textFormat: Text.PlainText; font.family: root.ui.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.ink }
                 Field {
+                    owner: root
                     input: linkName
                     TextInput {
                         id: linkName
                         x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
-                        font.family: theme.font; font.pixelSize: 14; color: root.ink; clip: true
+                        font.family: root.ui.font; font.pixelSize: 14; color: root.ink; clip: true
                         selectByMouse: true
                         onTextEdited: { linkDialog.nameTyped = true; linkDialog.error = "" }
                         Keys.onReturnPressed: linkDialog.accept()
@@ -297,7 +305,7 @@ Item {
                     width: parent.width; topPadding: 4
                     wrapMode: Text.Wrap; textFormat: Text.PlainText
                     text: linkDialog.error
-                    font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+                    font.family: root.ui.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
                     color: root.danger
                     Accessible.role: Accessible.AlertMessage
                     Accessible.name: text
@@ -307,25 +315,29 @@ Item {
                 anchors.right: parent.right; anchors.rightMargin: 24
                 y: parent.height - 24 - 32
                 spacing: 8
-                OdspButton { label: qsTr("Add shortcut"); enabled2: linkDialog.canAdd; onClicked: linkDialog.accept() }
-                OdspButton { label: qsTr("Cancel"); secondary: true; onClicked: linkDialog.close() }
+                OdspButton { owner: root; label: qsTr("Add shortcut"); enabled2: linkDialog.canAdd; onClicked: linkDialog.accept() }
+                OdspButton { owner: root; label: qsTr("Cancel"); secondary: true; onClicked: linkDialog.close() }
             }
         }
     }
 
     component Field: Rectangle {
+        id: fld
+        /// The CreateFiles whose theme and colours it uses.
+        property var owner
         property Item input
         width: 392; height: 32; radius: 4
-        color: theme.pick("#FFFFFF", "#292929", "#000000")
-        border.width: 0.67; border.color: root.line
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: parent.input && parent.input.activeFocus ? 2 : 0.67; radius: 1; color: parent.input && parent.input.activeFocus ? root.accent : root.strong }
+        color: fld.owner.ui.pick("#FFFFFF", "#292929", "#000000")
+        border.width: 0.67; border.color: fld.owner.line
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: parent.input && parent.input.activeFocus ? 2 : 0.67; radius: 1; color: parent.input && parent.input.activeFocus ? fld.owner.accent : fld.owner.strong }
     }
     component CloseButton: Rectangle {
         id: cb
+        property var owner
         signal clicked()
         x: parent.width - 24 - 32; y: 24; width: 32; height: 31.33; radius: 4
-        color: cbh.hovered ? theme.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(cb, root.strong) }
+        color: cbh.hovered ? cb.owner.ui.menuHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: cb.owner.ui.onFill(cb, cb.owner.strong) }
         HoverHandler { id: cbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: cb.clicked() }
         Accessible.role: Accessible.Button
@@ -333,21 +345,22 @@ Item {
     }
     component OdspButton: Rectangle {
         id: ob
+        property var owner
         property string label
         property bool enabled2: true
         property bool secondary: false
         signal clicked()
         width: Math.max(80, obText.implicitWidth + 24); height: 32; radius: 4
-        color: ob.secondary ? (obh.hovered ? theme.menuHover : theme.surface)
-             : !enabled2 ? theme.pick("#F0F0F0", "#3D3D3D", "#000000") : obh.hovered ? theme.brandHover : theme.brandFill
-        border.width: ob.secondary ? 0.67 : 0; border.color: root.line
+        color: ob.secondary ? (obh.hovered ? ob.owner.ui.menuHover : ob.owner.ui.surface)
+             : !enabled2 ? ob.owner.ui.pick("#F0F0F0", "#3D3D3D", "#000000") : obh.hovered ? ob.owner.ui.brandHover : ob.owner.ui.brandFill
+        border.width: ob.secondary ? 0.67 : 0; border.color: ob.owner.line
         Text {
             id: obText
             anchors.centerIn: parent
             textFormat: Text.PlainText
             text: ob.label
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-            color: theme.onFill(ob, ob.secondary ? root.ink : ob.enabled2 ? "white" : theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F"))
+            font.family: ob.owner.ui.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            color: ob.owner.ui.onFill(ob, ob.secondary ? ob.owner.ink : ob.enabled2 ? "white" : ob.owner.ui.pick("#BDBDBD", "#5C5C5C", "#3FF23F"))
         }
         HoverHandler { id: obh; cursorShape: ob.enabled2 ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: ob.enabled2; onTapped: ob.clicked() }

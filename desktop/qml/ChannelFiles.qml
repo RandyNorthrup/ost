@@ -9,6 +9,11 @@ import QtQuick.Dialogs
 // Modified By, or "This folder is empty".
 Item {
     id: root
+    /// The window's theme, filesBackend and backend (Main.qml's ids), named
+    /// once so the code below and CreateFiles read them qualified.
+    readonly property var ui: theme
+    readonly property var filesApi: filesBackend
+    readonly property var mainApi: backend
     /// The team (group id) and channel (thread id) shown.
     property string teamId
     property string channelId
@@ -38,7 +43,7 @@ Item {
     }
     function open(it) {
         if (it.is_folder) { trail = trail.concat([{ name: it.name, drive_id: it.drive_id, id: it.id, web_url: it.web_url, sp_site: it.sp_site, sp_list: it.sp_list, sp_item: it.sp_item }]); load(teamId, channelId, it.drive_id, it.id) }
-        else if (it.web_url) filesBackend.openFile(it.web_url, it.name, JSON.stringify(it))
+        else if (it.web_url) root.filesApi.openFile(it.web_url, it.name, JSON.stringify(it))
     }
     function back(i) { trail = trail.slice(0, i + 1); load(teamId, channelId, here.drive_id, here.id) }
     function ago(t) {
@@ -48,10 +53,10 @@ Item {
         if (s < 3600) return qsTr("%n minutes ago", "", Math.floor(s / 60))
         if (s < 86400) return qsTr("%n hours ago", "", Math.floor(s / 3600))
         if (s < 172800) return qsTr("Yesterday")
-        return theme.fmtDate(d, "MMMM d")
+        return root.ui.fmtDate(d, "MMMM d")
     }
 
-    Rectangle { anchors.fill: parent; color: theme.surface }
+    Rectangle { anchors.fill: parent; color: root.ui.surface }
 
     // Breadcrumb and actions
     Row {
@@ -116,7 +121,7 @@ Item {
                 onPicked: i => root.more(i)
             }
         }
-        Rectangle { width: 1; height: 20; anchors.verticalCenter: parent.verticalCenter; color: theme.dividerSoft }
+        Rectangle { width: 1; height: 20; anchors.verticalCenter: parent.verticalCenter; color: root.ui.dividerSoft }
         Rectangle {
             id: hcFill1
             width: cuRow.implicitWidth + 24; height: 32; radius: theme.radius
@@ -246,11 +251,11 @@ Item {
     function uploadPaths(paths) {
         if (!root.here || !paths.length) return
         uploadFolderId = root.here.id
-        filesBackend.uploadTo("channel", root.here.drive_id, root.here.id, paths.join("\n"))
+        root.filesApi.uploadTo("channel", root.here.drive_id, root.here.id, paths.join("\n"))
     }
     property string uploadFolderId: ""
     Connections {
-        target: filesBackend
+        target: root.filesApi
         function onDriveUploadProgress(json) {
             let p = null
             try { p = JSON.parse(json) } catch (e) { return }
@@ -276,12 +281,13 @@ Item {
         if (i === 1) createFiles.act("forms")
         else if (i === 2) actions.zip([root.hereItem()])
         else if (i === 7) actions.notice("error", qsTr("Sync isn't available"), qsTr("OneDrive's sync app doesn't run on this device."))
-        else if (i >= 3 && h.web_url) backend.openExternal(h.web_url)
+        else if (i >= 3 && h.web_url) root.mainApi.openExternal(h.web_url)
     }
     // Create or upload's new files (TASK-0638).
     CreateFiles {
         id: createFiles
         channel: true
+        ui: root.ui; filesApi: root.filesApi; mainApi: root.mainApi
         folder: root.here ? { drive_id: root.here.drive_id, id: root.here.id } : null
         folderUrl: root.here && root.here.web_url ? root.here.web_url : ""
         onNewFolder: folderDialog.open()
