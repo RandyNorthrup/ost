@@ -126,6 +126,18 @@ QtObject {
                 o.destroy()
             } catch (e) { console.warn("RC js error", e) }
         }
+        // zoom in|out|reset|up|down|left|right (TASK-0626): the viewed
+        // share's zoom as its Alt+Shift keys do it; logs RC zoom.
+        else if (cmd === "zoom") {
+            const z = callWindow.viewedZoom
+            if (z) {
+                const pan = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] }[arg]
+                if (arg === "in") z.zoomIn(); else if (arg === "out") z.zoomOut(); else if (arg === "reset") z.reset(); else if (pan) z.panBy(pan[0], pan[1])
+            }
+            console.warn("RC zoom", arg, z ? z.levels[z.level] + "% origin " + z.originX.toFixed(1) + "," + z.originY.toFixed(1) : "none")
+        }
+        // tip <control>: show a call bar control's tooltip (for a shot).
+        else if (cmd === "tip") { const b = callWindow.barItem(arg); if (b && b.tipForTest) b.tipForTest(); console.warn("RC tip", arg, b ? b.tip : "none") }
         else console.warn("RC unknown", cmd)
     }
     // --cancel-ring: with --call-out, hang up while the callee is still ringing.

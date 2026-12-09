@@ -1597,6 +1597,14 @@ The chosen layout is saved through `updateUserExperiencePreferences{stageSetting
 | NotControlCapable | hidden |
 
 - Sharer alert (523673): "Presenter mode" / "{{displayName}} is requesting control." [Give control] [Deny]. Afterwards: "{{displayName}} has control." [Take control].
+- **Zoom and pan** (the screen-share stream wrapper in 84048, ZoomUIControls 147156; `enableScreenSharingZoomUIControl` on outside VDI; measured in Teams 26304's web client 2026-12-09, the same calling bundle):
+  - Steps 100, 120, 145, 170, 200 %, applied as a CSS `transform-origin: X% Y%; transform: scale(n/100)` on the stream (the tile clips).
+  - Buttons in the presenter's name tag, after the name (`screen-share-zoom-controls`, 24 tall): Zoom out (`vbss-zoom-out`, Subtract 16 px), Zoom in (`vbss-zoom-in`, Add 16 px), and once zoomed Reset (`vbss-zoom-reset`, PageFit 20 px; aria "Reset zoom to 100%"). 22 × 22 transparent buttons 2 px apart, 2 px after the name and 1 px before the tag's 6 px padding. White glyphs, #BDBDBD disabled (Out at 100 %, In at 200 %), the filled glyph in #5B5FC7 on hover; browser `title` tooltips "Zoom out" / "Zoom in" / "Reset zoom". The name is 12 px, 18 high. Only on the stage item (not the side gallery, call monitor or a flipped layout).
+  - After each step the focus moves to Zoom in (at 100 % or after zooming in) or Zoom out (at 200 % or after zooming out).
+  - Ctrl+wheel over the content zooms in (wheel up) or out. Alt+Shift with + or =, - or _, 0 and the arrows zoom in, out, reset and pan 20 px (the arrows move the view that way). Zoomed in, dragging pans (grab / grabbing cursor).
+  - Teams' arithmetic: a step ends with `origin = 100 - pan/size*100` (its zoom runs again when the level changes). A Ctrl+wheel step takes the pointer as the pan point (wheel up) or the current origin (wheel down), so wheel up at 20 % ends at 80 %, and the next drag first mirrors the pan point back. Announced: "Zoomed in to {n}%", "Zoomed out to {n}%", "Zoom is reset to 100%".
+  - OST: ShareZoom.qml and ShareZoomButtons.qml, for a meeting's content tile and a 1:1 call's shared screen.
+- A 1:1 call's shared screen shows the same name tag (Teams has no "{name} is presenting" label: no such string in its calling resources).
 - Viewer messages: "You have been given screen control", "You didn't get control" / "Your request for control wasn't accepted.", "The person sharing took control back."
 
 ## 11. Compact view ("Meeting compact view", call-monitor service 459205; views 657347)
@@ -1734,7 +1742,7 @@ The chosen layout is saved through `updateUserExperiencePreferences{stageSetting
 | Ctrl+Shift+G | Visual Assist | `enableVisualAssist` false |
 
 - Tooltips append the shortcut: `{{tooltip}} ({{keyboardShortcut}})`.
-- **Share zoom** (the viewer's, Teams 26304 module 253961): levels 100, 120, 145, 170, 200 %; Alt+Shift + / = zoom in, − / _ out, 0 resets ("Zoomed in to {n}%", "Zoomed out to {n}%", reset announced); the arrows pan 20 px of the shared screen, kept on it; a new share starts at 100 %.
+- **Share zoom** (the viewer's, Teams 26304 module 253961): levels 100, 120, 145, 170, 200 %; Alt+Shift + / = zoom in, − / _ out, 0 resets ("Zoomed in to {n}%", "Zoomed out to {n}%", reset announced); the arrows pan 20 px of the shared screen, kept on it; a new share starts at 100 %. OST: ShareZoom (§10, with the name tag's buttons, Ctrl+wheel and dragging).
 - **Global keys on Linux** (TASK-0620): OST binds Ctrl+Shift+Space, Ctrl+Shift+A/S/D and Ctrl+Shift+J/R with the desktop's GlobalShortcuts portal (xdg-desktop-portal; KDE Plasma, GNOME 48+, Hyprland's portal), registered as io.github.RandyNorthrup.ost; the desktop may ask once, and the user may change the keys there. Without the portal they stay application shortcuts.
 - Ctrl+Shift+P (ToggleBackgroundBlurCurrentCall) and Ctrl+Shift+U (ToggleSpeakerMuteCurrentCall) act on the current call.
 - Alternative profile "meetings_alt" (`enableShortcutProfiles`): Alt+A mute, Alt+V video, Alt+Y hand, Alt+Q leave, Alt+S share tray, Alt+H chat.

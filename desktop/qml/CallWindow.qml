@@ -3049,6 +3049,8 @@ Window {
             bottomMargin: captionsWindow.visible && !win.captionsAtTop ? 2.67 : 6
         }
         radius: 6
+        // A 1:1 call's zoomed share stays on the stage (ShareZoom).
+        clip: callZoom.zoomed
         // Teams: a flat stage in meetings, a soft gradient in 1:1 calls.
         color: theme.callBackground
         gradient: win.meeting ? null : oneToOne
@@ -3911,6 +3913,15 @@ Window {
                     width: area ? area.width * contentTile.width : 0
                     height: area ? area.height * contentTile.height : 0
                 }
+                // Teams' viewer zoom and pan (ShareZoom.qml): Ctrl+wheel,
+                // dragging, Alt+Shift keys and the name tag's buttons.
+                ShareZoom {
+                    id: meetingZoom
+                    anchors.fill: parent
+                    target: meetingShare
+                    enabled_: win.presenting && !win.contentShown && win.controlState.state !== "controlling"
+                    onAnnounce: t => win.contentItem.Accessible.announce(t)
+                }
                 // In control of the presenter's screen: our mouse and keys
                 // go to it.
                 ControlCapture {
@@ -3918,14 +3929,27 @@ Window {
                     frame: meetingShare
                     active: win.controlState.state === "controlling"
                 }
+                // The presenter's name tag (12 px, 18 high, padding 6) with
+                // Teams' zoom buttons after the name (ShareZoomButtons.qml).
                 Rectangle {
                     id: hcFill5
                     visible: !win.contentShown
                     anchors { left: parent.left; bottom: parent.bottom; leftMargin: 8; bottomMargin: 8 }
                     height: 24; radius: 4
-                    width: contentName.implicitWidth + 12
+                    width: contentTagRow.implicitWidth + 12
                     color: Qt.rgba(0, 0, 0, 0.5)
-                    Text { id: contentName; x: 6; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: win.presenterName; color: theme.onFill(hcFill5, "white"); font.family: theme.font; font.pixelSize: 14 }
+                    Row {
+                        id: contentTagRow
+                        x: 6; height: parent.height
+                        Text {
+                            id: contentName
+                            anchors.verticalCenter: parent.verticalCenter
+                            height: 18; verticalAlignment: Text.AlignVCenter
+                            textFormat: Text.PlainText; text: win.presenterName
+                            color: theme.onFill(hcFill5, "white"); font.family: theme.font; font.pixelSize: 12
+                        }
+                        ShareZoomButtons { zoom: meetingZoom; visible: meetingZoom.enabled_ }
+                    }
                 }
                 Accessible.role: Accessible.Graphic
                 Accessible.name: qsTr("%1 is presenting").arg(win.presenterName)
@@ -4067,19 +4091,43 @@ Window {
             z: 1
             visible: !win.meeting && hasFrame && win.state === "connected" && !win.held && !win.heldByPeer
         }
+        // Their shared screen zoomed and panned as Teams' viewer does.
+        ShareZoom {
+            id: callZoom
+            anchors.fill: shareVideo
+            z: 1
+            target: shareVideo
+            enabled_: shareVideo.visible && win.controlState.state !== "controlling"
+            onAnnounce: t => win.contentItem.Accessible.announce(t)
+        }
         // In control of their shared screen (a 1:1 call, TASK-0503).
         ControlCapture {
             frame: shareVideo
             z: 2
             active: shareVideo.visible && win.controlState.state === "controlling"
         }
+        // Teams shows a 1:1 call's shared screen as a meeting's: the
+        // presenter's name tag at the bottom left with the zoom buttons
+        // (Teams has no "<name> is presenting" label).
         Rectangle {
+            id: hcFill1to1
             visible: shareVideo.visible
             z: 2
-            anchors { left: parent.left; top: parent.top; margins: 12 }
-            width: shareText.implicitWidth + 16; height: 28; radius: 4
-            color: theme.hc("#CC000000", "#000000")
-            Text { id: shareText; anchors.centerIn: parent; textFormat: Text.PlainText; text: qsTr("%1 is presenting").arg(win.peer); color: "white"; font.family: theme.font; font.pixelSize: theme.small }
+            anchors { left: parent.left; bottom: parent.bottom; leftMargin: 10; bottomMargin: 10 }
+            height: 24; radius: 4
+            width: callTagRow.implicitWidth + 12
+            color: Qt.rgba(0, 0, 0, 0.5)
+            Row {
+                id: callTagRow
+                x: 6; height: parent.height
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: 18; verticalAlignment: Text.AlignVCenter
+                    textFormat: Text.PlainText; text: win.peer
+                    color: theme.onFill(hcFill1to1, "white"); font.family: theme.font; font.pixelSize: 12
+                }
+                ShareZoomButtons { zoom: callZoom; visible: callZoom.enabled_ }
+            }
         }
         // While you share, as Teams: a red-outlined "You're presenting".
         Rectangle {
@@ -5633,52 +5681,7 @@ Window {
                                                        || win.newControls && win.ubar.bar.concat(win.ubar.overflowed).indexOf("ReactionButton") >= 0); onActivated: win.toggleMyHand() }
     Shortcut { sequence: "Ctrl+Shift+L"; enabled: win.live && win.meeting; onActivated: win.announceRaisedHands() }
     Shortcut { sequence: "Ctrl+Shift+E"; enabled: win.controlEnabled("ShareButton"); onActivated: win.runControl("ShareButton") }
-    // Teams' screen share zoom (the viewer's: 253961's zoom and pan):
-    // five levels, 100 to 200 %, about a point that the arrows move 20 px
-    // at a time; announced "Zoomed in to …%" and so on. A new share starts
-    // at 100 %.
-    readonly property var shareZoomLevels: [100, 120, 145, 170, 200]
-    // The zoom on the two shared-screen frames (a meeting's, a 1:1
-    // call's), set on them once the window is made.
-    readonly property Scale meetingShareZoom: Scale { origin.x: meetingShare.width * win.shareZoomX; origin.y: meetingShare.height * win.shareZoomY; xScale: win.shareZoom; yScale: win.shareZoom }
-    readonly property Scale callShareZoom: Scale { origin.x: shareVideo.width * win.shareZoomX; origin.y: shareVideo.height * win.shareZoomY; xScale: win.shareZoom; yScale: win.shareZoom }
-    // A 1:1 call's share sits in its own clipping box, so zoomed it stays
-    // inside the stage (a meeting's tile clips already).
-    Item { id: callShareClip; parent: stage; anchors.fill: parent; z: 1; clip: true }
-    Component.onCompleted: { meetingShare.transform = [meetingShareZoom]; shareVideo.parent = callShareClip; shareVideo.transform = [callShareZoom] }
-    property int shareZoomLevel: 0
-    readonly property real shareZoom: shareZoomLevels[shareZoomLevel] / 100
-    property real shareZoomX: 0.5
-    property real shareZoomY: 0.5
-    /// Someone else's shared screen is on the stage (a meeting's: not
-    /// under Whiteboard or PowerPoint Live).
-    readonly property bool viewingShare: live && !sharing && (meeting ? presenting && !contentShown && !contentPoppedOut : shareShown)
-    onViewingShareChanged: resetShareZoom(false)
-    onShareIdChanged: resetShareZoom(false)
-    function resetShareZoom(announce) {
-        shareZoomLevel = 0; shareZoomX = 0.5; shareZoomY = 0.5
-        if (announce) contentItem.Accessible.announce(qsTr("Zoom is reset to 100%"))
-    }
-    function zoomShare(step) {
-        const next = Math.max(0, Math.min(shareZoomLevels.length - 1, shareZoomLevel + step))
-        if (next === shareZoomLevel) return
-        shareZoomLevel = next
-        contentItem.Accessible.announce(step > 0 ? qsTr("Zoomed in to %1%").arg(shareZoomLevels[next]) : qsTr("Zoomed out to %1%").arg(shareZoomLevels[next]))
-    }
-    /// Pan by 20 px of the shared screen (Teams' B), kept on the screen.
-    function panShare(dx, dy) {
-        const item = meeting ? meetingShare : shareVideo
-        if (!item || item.width <= 0 || item.height <= 0) return
-        shareZoomX = Math.max(0, Math.min(1, shareZoomX + dx * 20 / item.width))
-        shareZoomY = Math.max(0, Math.min(1, shareZoomY + dy * 20 / item.height))
-    }
-    Shortcut { sequences: ["Alt+Shift++", "Alt+Shift+="]; enabled: win.viewingShare; onActivated: win.zoomShare(1) }
-    Shortcut { sequences: ["Alt+Shift+-", "Alt+Shift+_"]; enabled: win.viewingShare; onActivated: win.zoomShare(-1) }
-    Shortcut { sequence: "Alt+Shift+0"; enabled: win.viewingShare; onActivated: win.resetShareZoom(true) }
-    Shortcut { sequence: "Alt+Shift+Up"; enabled: win.viewingShare; onActivated: win.panShare(0, -1) }
-    Shortcut { sequence: "Alt+Shift+Down"; enabled: win.viewingShare; onActivated: win.panShare(0, 1) }
-    Shortcut { sequence: "Alt+Shift+Left"; enabled: win.viewingShare; onActivated: win.panShare(-1, 0) }
-    Shortcut { sequence: "Alt+Shift+Right"; enabled: win.viewingShare; onActivated: win.panShare(1, 0) }
+    // (The viewer's share zoom and its Alt+Shift keys: ShareZoom, below.)
     // Teams' ToggleBackgroundBlurCurrentCall: blur on (your blur kind), or
     // off again to no background.
     Shortcut {
@@ -5715,6 +5718,21 @@ Window {
     // language interpreter tethered to a signer (Teams' tethering: the
     // signer's interpreterIds), it is "<signer> voiced by <interpreter>",
     // with "You" when you are that signer.
+    /// The shared screen being viewed (Teams' zooming context): the
+    /// meeting's content tile or a 1:1 call's stage, else null.
+    readonly property var viewedZoom: meetingZoom.enabled_ ? meetingZoom : callZoom.enabled_ ? callZoom : null
+    // A new presenter (or none) starts at 100 % again.
+    onShareIdChanged: { meetingZoom.forget(); callZoom.forget() }
+    onShareShownChanged: callZoom.forget()
+    // Teams' ZoomInScreenSharing … ZoomPanContentRight (Alt+Shift with +
+    // or =, - or _, 0, the arrows, and the keypad's + - 0).
+    Shortcut { sequences: ["Alt+Shift+=", "Alt+Shift++", "Alt++"]; enabled: !!win.viewedZoom; onActivated: win.viewedZoom.zoomIn() }
+    Shortcut { sequences: ["Alt+Shift+-", "Alt+Shift+_", "Alt+_"]; enabled: !!win.viewedZoom; onActivated: win.viewedZoom.zoomOut() }
+    Shortcut { sequences: ["Alt+Shift+0", "Alt+Shift+)", "Alt+)"]; enabled: !!win.viewedZoom; onActivated: win.viewedZoom.reset() }
+    Shortcut { sequence: "Alt+Shift+Up"; enabled: !!win.viewedZoom; onActivated: win.viewedZoom.panBy(0, -1) }
+    Shortcut { sequence: "Alt+Shift+Down"; enabled: !!win.viewedZoom; onActivated: win.viewedZoom.panBy(0, 1) }
+    Shortcut { sequence: "Alt+Shift+Left"; enabled: !!win.viewedZoom; onActivated: win.viewedZoom.panBy(-1, 0) }
+    Shortcut { sequence: "Alt+Shift+Right"; enabled: !!win.viewedZoom; onActivated: win.viewedZoom.panBy(1, 0) }
     function announceActiveSpeaker() {
         const id = win.speakerId
         const p = !id ? null : (id === win.selfId ? { name: win.selfName } : win.others.find(o => o.id === id))
