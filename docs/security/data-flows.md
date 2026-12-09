@@ -34,10 +34,10 @@ depends on the folder's mode, which is listed where it matters.
 |---|---|---|---|
 | Secret Service: service `ost`, account `teams-tokens[:<profile>]` (`src/config/mod.rs:113-147`) | All tokens, as one entry | The keyring's own encryption and unlock | At sign-out (`src/config/mod.rs:718-729`; `src/auth/oauth.rs:760-766`) |
 | Flatpak: `config/teams-cli/tokens.sealed` (`src/config/portal_secret.rs:29`) | All tokens | AES-256-CTR plus HMAC-SHA-256 under a key derived from a Secret-portal secret (`src/config/portal_secret.rs:97-176`); file 0600 via `write_private` (`src/config/portal_secret.rs:197-202`) | At sign-out |
-| `~/.config/teams-cli/config.toml`, only with **Stay signed in without a keyring** or `OST_NO_KEYRING=1` (`src/config/mod.rs:46-50,148-150`) | All tokens, unencrypted | 0600, atomic (`src/config/mod.rs:756-784`) | At sign-out |
+| `~/.config/teams-cli/config.toml`, only with **Stay signed in without a keyring** or `OST_NO_KEYRING=1` (`src/config/mod.rs:46-50,151-153`) | All tokens, unencrypted | 0600, atomic (`src/config/mod.rs:756-784`) | At sign-out |
 | Memory only, when there is no keyring and no opt-in (`src/config/mod.rs:580-591`) | All tokens | Process memory | When OST quits |
 | Brokered tokens for embedded apps (`src/auth/broker.rs:29-31`) | Per-app NAA tokens | Process memory only | At sign-out or quit |
-| `~/.local/share/OST/QtWebEngine/ost-apps[-<profile>]` and `~/.cache/OST/QtWebEngine/…` (`desktop/src/backend.rs:8952-8991`) | Microsoft sign-in cookies; embedded apps' cookies, local storage, IndexedDB and cache. Session cookies stay in memory for the run (`AllowPersistentCookies`, `desktop/qml/Main.qml`) | QtWebEngine's defaults | Desktop sign-out deletes the account's profile before WebEngine next starts (`desktop/src/backend.rs:9006-9025,13379-13399`). `teams-cli logout` writes the same marker, so the desktop deletes it at its next start (`src/auth/oauth.rs` `logout`). |
+| `~/.local/share/OST/QtWebEngine/ost-apps[-<profile>]` and `~/.cache/OST/QtWebEngine/…` (`desktop/src/backend.rs:8952-8991`) | Microsoft sign-in cookies; embedded apps' cookies, local storage, IndexedDB and cache. Session cookies stay in memory for the run (`AllowPersistentCookies`, `desktop/qml/Main.qml`) | QtWebEngine's defaults | Desktop sign-out deletes the account's profile before WebEngine next starts (`desktop/src/backend.rs:9006-9025,13382-13402`). `teams-cli logout` writes the same marker, so the desktop deletes it at its next start (`src/auth/oauth.rs` `logout`). |
 
 ### Configuration and account state (`~/.config/teams-cli/`, `profiles/<name>/` for another account)
 
@@ -64,11 +64,11 @@ folder is made 0700 by whichever write gets there first.
 
 | File | Personal data | Mode | Retention |
 |---|---|---|---|
-| `ost-desktop[-<profile>].log` | Sign-in and call states, services called and errors, with credentials and personal data masked (below) | 0600 (`desktop/src/main.rs:302-322`) | Truncated at each start. With **Extended diagnostics data**, appended across starts. Only at start is a log over 64 MB moved to `.previous.log` (one generation); while OST runs the log has no size limit (`desktop/src/main.rs:103-108,309-316`) |
+| `ost-desktop[-<profile>].log` | Sign-in and call states, services called and errors, with credentials and personal data masked (below) | 0600 (`desktop/src/main.rs:302-322`) | Truncated at each start. With **Extended diagnostics data**, appended across starts. Only at start is a log over 64 MB moved to `.previous.log` (one generation); while OST runs the log has no size limit (`desktop/src/main.rs:103-108,312-319`) |
 | `drafts.json` | Unsent drafts (HTML) per chat | 0600 (`desktop/src/backend.rs` `save_drafts`) | Until sent or cleared; deleted at sign-out (`desktop/src/backend.rs` `forget_signed_out_account_state`) |
 | `outbox.json` | Queued messages: conversation id, HTML, display name, sender id (`src/api/outbox.rs:32-49`) | 0600, atomic, saves in order (`src/api/outbox.rs` `save_and_notify`); an unreadable file is kept as `outbox.json.bad` | Delivered entries are dropped 10 minutes later, when the outbox next opens; failed ones are kept until sign-out, which empties it in memory and deletes the file (`src/api/outbox.rs` `clear`) |
 | `chat-requests.json` | Chat ids and the user's answers to chat requests | 0600 (`desktop/src/backend.rs` `remember_request_answer`) | Until sign-out |
-| `downloads.json` | Names and paths of files downloaded with OST | 0600 (`src/api/downloads.rs`) | The last 200 (`src/api/downloads.rs:32,62`) |
+| `downloads.json` | Names and paths of files downloaded with OST | 0600 (`src/api/downloads.rs`) | The last 200 (`src/api/downloads.rs:32,65`) |
 
 The folder is made 0700 at start-up, before anything is written to it
 (`desktop/src/main.rs` `prepare_private_folders`), as are `~/.config/ost`
@@ -84,12 +84,12 @@ private.
 | Folder | Contents | Retention |
 |---|---|---|
 | `images/` | Inline message images (0600, `desktop/src/backend.rs:11923-11954`), recording thumbnails, app icons | No eviction |
-| `photos/` | Profile pictures (0600), refetched after 24 hours (`desktop/src/backend.rs:12495,12511-12516`) | No eviction |
+| `photos/` | Profile pictures (0600), refetched after 24 hours (`desktop/src/backend.rs:12495,12514-12519`) | No eviction |
 | `card-images/`, `emoticons/`, `custom-emoji/` | Pictures from cards (any https host) and emoji (`src/api/emoticons.rs:399-441`) | No eviction |
-| `thumbs/`, `preview/`, `sitelogos/` | File thumbnails and previews (`src/api/drive.rs:998,1084,1420`) | No eviction |
+| `thumbs/`, `preview/`, `sitelogos/` | File thumbnails and previews (`src/api/drive.rs:998,1087,1423`) | No eviction |
 | `open/<id>/` | Full copies of OneDrive or SharePoint files opened in a desktop app (`src/api/drive.rs:1436-1459`) | No eviction |
 | `attachments/` | Meeting invitation attachments opened with Preview (`desktop/src/backend.rs:34203-34215`) | No eviction |
-| Clips, shared videos, music, backgrounds, translated strings, feature settings, models | As named | No eviction; models are checked against a pinned SHA-256 (`src/calling/sign_detection.rs:35,193-203`; `src/calling/voice_isolation.rs:33,145`) |
+| Clips, shared videos, music, backgrounds, translated strings, feature settings, models | As named | No eviction; models are checked against a pinned SHA-256 (`src/calling/sign_detection.rs:35,196-206`; `src/calling/voice_isolation.rs:33,148`) |
 | `feedback/<time>/` | Feedback reports: details file (0600, in a 0700 folder; `desktop/src/backend.rs:8917-8945`), screenshots, optional masked log tail | Never cleaned |
 
 No cache has a size limit or expiry (perf review H-3). Everything in
@@ -100,7 +100,7 @@ No cache has a size limit or expiry (perf review H-3). Everything in
 | Where | Contents | Mode | Retention |
 |---|---|---|---|
 | Downloads folder (`downloadDir`, else `$XDG_DOWNLOAD_DIR`, else `~/Downloads`; `desktop/src/backend.rs:7420-7435`) | Downloaded files; printed pages as PDF; profile exports (`desktop/src/backend.rs:36087`) | Umask | The user's |
-| `~/.local/share/ost/backgrounds/uploads/` | Call backgrounds the user added (`desktop/src/video_effects.rs:123-129,205-235`) | Not verified (written by C++) | The user's |
+| `~/.local/share/ost/backgrounds/uploads/` | Call backgrounds the user added (`desktop/src/video_effects.rs:123-129,208-238`) | Not verified (written by C++) | The user's |
 | `~/.config/autostart/ost-desktop.desktop` | Only while **Auto-start OST** is on (`desktop/src/backend.rs:12462-12488`) | Umask | Removed when turned off |
 | `~/.local/share/applications/io.github.RandyNorthrup.ost.desktop` | Only for builds not installed by a package, and not in the Flatpak or Snap (`desktop/src/launcher_badge.rs:265-319`) | Umask | Kept |
 | `~/Desktop/OST Support Logs <time>/` | Collect Support Files: copies of the log (keeping 0600) and `version.txt` (`desktop/src/backend.rs:28324-28355`) | Folder umask | Never cleaned |
@@ -109,7 +109,7 @@ No cache has a size limit or expiry (perf review H-3). Everything in
 | `$XDG_RUNTIME_DIR/ost/graphics/` | Stock event pictures (`src/api/event_form.rs` `graphics_file`) | 0600 in a 0700 folder | Until logout |
 | `$TMPDIR/ost-exclude-<pid>.js` | KWin script with a window title, for about a second (`desktop/src/backend.rs:38010-38039`) | Umask | Deleted after use |
 | `$XDG_RUNTIME_DIR/ost-desktop[-<profile>].sock`, `ost/hid-control` | Single-instance socket; headset control PID (`desktop/src/backend.rs:87-102`; `src/calling/hid_telephony.rs` `control_file`) | In the 0700 runtime folder; the PID file 0600 | Until logout |
-| `teams-cli call-test` only: `/tmp/received_audio.*`, `/tmp/add_recorder_response.json`, raw Trouter frames | Received call audio and call data (`src/calling/call_test.rs:634,1128`; `src/calling/recording.rs:187,611,619`) | Umask, fixed names | Never deleted |
+| `teams-cli call-test` only: `/tmp/received_audio.*`, `/tmp/add_recorder_response.json`, raw Trouter frames | Received call audio and call data (`src/calling/call_test.rs:634,1131`; `src/calling/recording.rs:187,614,622`) | Umask, fixed names | Never deleted |
 
 With `HOME` unset, OST takes the home folder from the password database;
 without one it doesn't start, rather than keep its files in `$TMPDIR`
@@ -148,7 +148,7 @@ model (TB1).
 | `*.trouter.teams.microsoft.com`, `*.trouter.io` | Push channel registration (device endpoint id) | While OST runs |
 | `graph.microsoft.com`, `substrate.office.com`, `outlook.office.com`, `*.sharepoint.com`, `*.officeapps.live.com` | Files, search, people, calendar, Office viewers | On use |
 | `urlp.sfbassets.com` | Link-preview pictures through Teams' preview service (`src/auth/token_hosts.rs:47`) | When a preview shows |
-| `api.flightproxy.teams.microsoft.com` and the media relays Teams hands out | TURN credentials (with the Skype token, `src/calling/turn.rs:68,107-128`); call audio, video and screen share | During calls |
+| `api.flightproxy.teams.microsoft.com` and the media relays Teams hands out | TURN credentials (with the Skype token, `src/calling/turn.rs:68,110-131`); call audio, video and screen share | During calls |
 | `augloop.office.com` | Draft text for **Write with Copilot** (`src/api/compose_copilot.rs:4-23`) | Only when the user asks |
 | Copilot, Loop, Whiteboard and other Microsoft 365 web apps | Whatever the user does in them; Microsoft's web code can send its usual web telemetry | On use |
 | Microsoft content networks (`statics.teams.cdn.office.net`, `*.onecdn.static.microsoft`, `res.cdn.office.net`) | Requests for Teams' own pictures, strings and emoji | On use |
@@ -163,7 +163,7 @@ model (TB1).
 | `media*.giphy.com` | IP address; the GIF requested | When the GIF picker is open, or a received message shows a GIF (`desktop/qml/Conversation.qml:3591-3596`) | **Optional connected experiences** off empties the picker (`desktop/qml/FunPicker.qml:36-40`); GIFs in received messages still load (block `media*.giphy.com` at a proxy to stop them) |
 | `huggingface.co`, `github.com` | IP address; model download | First use of sign language detection or voice isolation | Don't use those features |
 | Third-party Teams app publishers' sites | Whatever the app's pages load; TeamsJS context (UPN, object id, tenant id) and brokered tokens for that app (threat model, TB3) | When the user opens the app | Organization app policies ([hardening.md](hardening.md#web-apps-and-tabs)) |
-| A Diagnostic Data Viewer address the user enters | Update-check and feedback events | 24 hours after the user turns it on (`src/api/ddv.rs:27,108-146`) | Off by default |
+| A Diagnostic Data Viewer address the user enters | Update-check and feedback events | 24 hours after the user turns it on (`src/api/ddv.rs:27,111-149`) | Off by default |
 | `github.com` (in the user's browser) | Feedback title, text and the contact answer, in the issue form's address | Only when the user submits feedback that way | The "Copy text" option sends nothing until the user pastes it |
 | Bluetooth (local radio) | Room mode advertises a beacon (`desktop/src/room_ble.rs:349-374`); proximity checks scan | Room mode; Better Together and room proximity checks | Room mode is opt-in |
 
@@ -171,7 +171,7 @@ model (TB1).
 
 | Service | What | Where |
 |---|---|---|
-| Notification server | Sender name as the title, message preview as the body | `desktop/src/backend.rs:20248-20262,20575-20583` |
+| Notification server | Sender name as the title, message preview as the body | `desktop/src/backend.rs:20248-20262,20578-20586` |
 | Session bus (any client) | Unread count through the Unity launcher entry's `Query` | `desktop/src/launcher_badge.rs:51-68` |
 | NetworkManager | Reads the Wi-Fi network name and access point for work location | `desktop/src/work_location.rs:37-129` |
 | logind | Reads the lock state (away when the screen locks) | `desktop/src/lock_watch.rs:13-36` |
@@ -182,7 +182,7 @@ model (TB1).
   - the tokens;
   - the account's `accounts.json` entry;
   - the account's web profile, before WebEngine next starts
-    (`desktop/src/backend.rs:13356-13416`, `9003-9022`);
+    (`desktop/src/backend.rs:13356-13416`, `9006-9025`);
   - the account's `drafts.json`, `outbox.json` and `chat-requests.json`,
     and its kept timelines, also with `teams-cli logout`
     (`desktop/src/backend.rs` `forget_signed_out_account_state`,

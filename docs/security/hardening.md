@@ -289,7 +289,7 @@ For native packages:
 |---|---|---|
 | Copilot app in the rail and chat list | ECS flag, app installed, and the user's **Copilot** switch (Settings ▸ Chats; *account*, `shouldShowMetaOSCopilotApp`; `desktop/qml/SettingsView.qml:1472-1479`) | What the user types in Copilot, to Microsoft |
 | Write with Copilot (compose box) | Copilot licence plus ECS flags (`desktop/src/backend.rs:8635-8683`) | The draft, to `augloop.office.com`, only when the user asks |
-| Channel and meeting Copilot | Licence plus ECS (`desktop/src/backend.rs:8649,8661-8665`) | The thread or meeting context, to Microsoft |
+| Channel and meeting Copilot | Licence plus ECS (`desktop/src/backend.rs:8649,8664-8668`) | The thread or meeting context, to Microsoft |
 | OneDrive **Ask a question** | Shown in My files without a licence check (`desktop/qml/OneDriveView.qml:557`); the service decides | The question and file context, to Microsoft |
 
 Control Copilot through licences and Microsoft's Copilot settings. On

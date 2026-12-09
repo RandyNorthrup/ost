@@ -16,7 +16,7 @@
 "%1 by %2"		FindPane.qml:765	
 "%1 channels selected"		CrossPostDialog.qml:166	
 "%1 checkbox, press spacebar to select all."		StoreView.qml:607	
-"%1 didn't open: %2"		backend.rs:26041	
+"%1 didn't open: %2"		backend.rs:26044	
 "%1 hour"		BreakoutSettingsDialog.qml:118	
 "%1 is presenting"		CallWindow.qml:3395 CallWindow.qml:3478	
 "%1 isn't available in OST yet."		TabWindow.qml:164	
@@ -87,8 +87,8 @@
 "Add someone"		CallsView.qml:406	
 "Add to %1 workspace"		LoopChromeBar.qml:220 LoopChromeBar.qml:226	
 "Add to Dictionary"		EditorCard.qml:63	
-"Added a shortcut in your OneDrive"		backend.rs:23345	
-"Adding people…"		backend.rs:17288	
+"Added a shortcut in your OneDrive"		backend.rs:23348	
+"Adding people…"		backend.rs:17291	
 "Adding this component will link it to a workspace so you can start organizing and collecting content."		LoopChromeBar.qml:225	
 "Additional people: %1"		LoopAccessPopover.qml:76	
 "Afternoon (after 1:00 PM)"		OutlookAcceptableTimes.qml:167	
@@ -127,13 +127,13 @@
 "CSV files (*.csv)"		BreakoutCsvDialog.qml:136	
 "Call %1"		CallsView.qml:356	
 "Calling %1…"		CallWindow.qml:5568	
-"Calls are available in 1:1 chats"		backend.rs:9741	
-"Calls merged"		backend.rs:14195	
+"Calls are available in 1:1 chats"		backend.rs:9744	
+"Calls merged"		backend.rs:14198	
 "Camera settings"		CameraSettingsDialog.qml:40	
 "Cameras"		ContentCameraDialog.qml:453	
 "Canceled: %1"		ScheduledMeetingCard.qml:84	
 "Cancelled."		ScheduledMeetingCard.qml:143	
-"Cancelling…"		backend.rs:24360	
+"Cancelling…"		backend.rs:24363	
 "Capitalize 'I' (English only)"		OutlookEditorSettings.qml:80	
 "Captions off"	x.roomremote:app_remote_captions_off	RoomRemotePane.qml:162	unknown id
 "Captions on"	x.roomremote:app_remote_captions_on	RoomRemotePane.qml:162	unknown id
@@ -157,8 +157,8 @@
 "Close Music"		VideoClipRecorder.qml:1397	
 "Conciseness"		OutlookEditorSettings.qml:105	
 "Connected without audio"		CallWindow.qml:3510	
-"Consult: %1"		backend.rs:14063	
-"Consult: not someone you can call"		backend.rs:14018	
+"Consult: %1"		backend.rs:14066	
+"Consult: not someone you can call"		backend.rs:14021	
 "Content"	x.roomremote:app_remote_layout_option_content	RoomRemotePane.qml:60	unknown id
 "Content + gallery"	x.roomremote:app_remote_layout_option_content_and_gallery	RoomRemotePane.qml:61	unknown id
 "Controlling"	x.roomremote:app_header_connected_to	RoomRemotePane.qml:129	unknown id
@@ -173,21 +173,21 @@
 "Couldn't cancel your registration."		EventsView.qml:899	
 "Couldn't change it."		EventsView.qml:4381	
 "Couldn't delete the audio recap."		MeetingRecapsView.qml:1397	
-"Couldn't join the meeting"		backend.rs:11598	
-"Couldn't join the meeting: %1"		backend.rs:11671 backend.rs:13258	
+"Couldn't join the meeting"		backend.rs:11601	
+"Couldn't join the meeting: %1"		backend.rs:11674 backend.rs:13261	
 "Couldn't load events."		EventsView.qml:1394	
 "Couldn't load the meeting options."		EventsView.qml:515	
 "Couldn't load this profile."		ProfileCard.qml:680	
 "Couldn't open the event."		EventsView.qml:251 EventsView.qml:485 EventsView.qml:493	
-"Couldn't post your review"		backend.rs:20807	
+"Couldn't post your review"		backend.rs:20810	
 "Couldn't publish the event."		EventsView.qml:4263	
-"Couldn't report the review"		backend.rs:20772	
+"Couldn't report the review"		backend.rs:20775	
 "Couldn't save your setting. Try again."		SettingsView.qml:4991	
-"Couldn't send the picture: %1"		backend.rs:26497	
+"Couldn't send the picture: %1"		backend.rs:26500	
 "Couldn't share to Outlook."		ShareToOutlookDialog.qml:38	
-"Couldn't start the call: %1"		backend.rs:10130	
+"Couldn't start the call: %1"		backend.rs:10133	
 "Couldn't update the link settings. Please try again."		CloudAttach.qml:69	
-"Couldn't upload the picture: %1"		backend.rs:18045	
+"Couldn't upload the picture: %1"		backend.rs:18048	
 "Create a team from %1"		CreateTeamPage.qml:237	
 "Create new folder"		OutlookUploadTo.qml:199 OutlookUploadTo.qml:203	
 "Credit card"		CalendarView.qml:267	
@@ -201,13 +201,13 @@
 "Delete menu."		ClipEditOverlay.qml:320	
 "Delete this event?"		CalendarView.qml:2135	
 "Dial %1"		CallWindow.qml:5480	
-"Dial pad: %1"		backend.rs:14245	
+"Dial pad: %1"		backend.rs:14248	
 "Disconnect room"	x.roomremote:app_remote_end_call	RoomRemotePane.qml:232 RoomRemotePane.qml:239	unknown id
 "Do not include any private or sensitive information."		FeedbackWindow.qml:114	
 "Domains"		ChannelEmailDialog.qml:150	
 "Download failed. Please try again."		EventsView.qml:445	
-"Downloaded %1"		backend.rs:25816	
-"Downloading %1…"		backend.rs:10635	
+"Downloaded %1"		backend.rs:25819	
+"Downloading %1…"		backend.rs:10638	
 "Draft to %1"		DraftsView.qml:119	
 "Drag and drop files here or paste an image from your clipboard"		FeedbackWindow.qml:137	
 "Duplicate menu."		ClipEditOverlay.qml:322	
@@ -273,7 +273,7 @@
 "Help articles for OST, built into the app so they work offline. They're written by the OST project; you can read and improve them on %1."		HelpView.qml:370	
 "Help for OST"		HelpView.qml:163 HelpView.qml:365	
 "High Tech"		VideoClipRecorder.qml:1370	
-"Hold: %1"		backend.rs:13578	
+"Hold: %1"		backend.rs:13581	
 "Hushed face"		OutlookFormPane.qml:115	
 "If the caller mentions [topic], collect [information] first. Then proceed with booking an appointment or take a message for me so I can follow up."		SettingsView.qml:3368	
 "If your contact is based in the European Economic Area or Switzerland, they may need to change the LinkedIn Digital Markets Act %1 for you and others to see their LinkedIn profile here."		ProfileCard.qml:636	
@@ -332,7 +332,7 @@
 "Mute speaker"		AudioFlyout.qml:104 AudioSettingsPane.qml:177	
 "Name your category"		OutlookNewCategory.qml:61 OutlookNewCategory.qml:62	
 "New event | Calendar"		CalendarView.qml:3097 CalendarView.qml:3116	
-"New group chat"		backend.rs:19613	
+"New group chat"		backend.rs:19616	
 "Next decade"		DatePickerField.qml:147	
 "No calls match this filter."		CallsView.qml:366	
 "No file chosen"		TeamAppsView.qml:236	
@@ -376,7 +376,7 @@
 "PNG (*.png)"		TeamAppsView.qml:185	
 "Package delivery"		CalendarView.qml:267	
 "Parent folders"		OutlookUploadTo.qml:122 OutlookUploadTo.qml:123	
-"Parked call"		backend.rs:9758	
+"Parked call"		backend.rs:9761	
 "Party popper"		OutlookFormPane.qml:114	
 "People in your organization with the link can also access this Loop component"		LoopAccessPopover.qml:89	
 "People in your organization with the link can edit"		ComposeBox.qml:1846	
@@ -416,9 +416,9 @@
 "Restore defaults"		CameraSettingsDialog.qml:159	
 "Results for “%1”"		HelpView.qml:265	
 "Save as"		Main.qml:595	
-"Saved %1 to %2"		backend.rs:10252 backend.rs:10646	
+"Saved %1 to %2"		backend.rs:10255 backend.rs:10649	
 "Schedule 1 hour of focus time"		CalendarView.qml:1065	
-"Scheduled %1"		backend.rs:24700	
+"Scheduled %1"		backend.rs:24703	
 "Search all files"		DownloadsFlyout.qml:93 DownloadsFlyout.qml:96	
 "Search emoji"		EmojiPicker.qml:92 EmojiPicker.qml:93	
 "Search for participants"		MeetingOptionsDialog.qml:448 MeetingPeoplePicker.qml:30	
@@ -437,9 +437,9 @@
 "Select an event charm button, %1 icon selected"		MeetingForm.qml:1828	
 "Send reply"		ChannelPosts.qml:845	
 "Send to attendees"		OutlookEmailReminder.qml:349 OutlookEmailReminder.qml:352	
-"Sending update…"		backend.rs:24359	
-"Sending your proposal…"		backend.rs:24361	
-"Sending your response…"		backend.rs:24357	
+"Sending update…"		backend.rs:24362	
+"Sending your proposal…"		backend.rs:24364	
+"Sending your response…"		backend.rs:24360	
 "Sensitive Geopolitical References"		OutlookEditorSettings.qml:106	
 "Sent on %1 at %2"		MeetingForm.qml:2543	
 "Share \"%1\""		OneDriveShare.qml:224	
@@ -571,5 +571,5 @@
 "volume up"	x.roomremote:app_remote_volume_up	RoomRemotePane.qml:221	unknown id
 "work with"		ProfileCard.qml:543	
 "yesterday"		SearchView.qml:1232	
-"…"		i18n.rs:4	
-"…"	<ns>:<key>	i18n.rs:107	
+"…"		i18n.rs:7	
+"…"	<ns>:<key>	i18n.rs:110	

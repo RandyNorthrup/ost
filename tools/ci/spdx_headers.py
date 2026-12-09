@@ -54,9 +54,17 @@ PRUNE = {".git", "target", "node_modules", ".venv", "__pycache__"}
 def tracked_files():
     """The files Git tracks; every file but build output where there's no
     Git (CI's containers check out without it)."""
-    run = subprocess.run(["git", "-c", "safe.directory=*", "ls-files", "-z"], capture_output=True, check=False)
-    if run.returncode == 0:
-        return [p for p in run.stdout.decode().split("\0") if p]
+    try:
+        # Tracked files and new ones not yet added (but not ignored ones).
+        run = subprocess.run(
+            ["git", "-c", "safe.directory=*", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+            capture_output=True,
+            check=False,
+        )
+    except OSError:  # no git installed
+        run = None
+    if run is not None and run.returncode == 0:
+        return sorted({p for p in run.stdout.decode().split("\0") if p})
     found = []
     for root, dirs, names in os.walk("."):
         dirs[:] = sorted(d for d in dirs if d not in PRUNE and not (root == "./fuzz" and d in {"artifacts", "corpus"}))
@@ -94,7 +102,7 @@ def with_header(text, path, prefix):
 
 def main(argv):
     fix = "--fix" in argv
-    only = {a for a in argv if not a.startswith("--")}
+    only = {os.path.normpath(a) for a in argv if not a.startswith("--")}
     missing = []
     for path, prefix in source_files():
         if only and path not in only:
