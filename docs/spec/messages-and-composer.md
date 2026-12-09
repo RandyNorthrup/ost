@@ -110,7 +110,7 @@ Griffel CSS (Teams sets `1rem = 10px`), not from measuring the live window.
   padding `6px 15px 8px`.
   - Others: `--colorNeutralBackground3`.
   - Own: `--colorBrandBackground2` (light), `#2B2B40` (dark).
-  - Grouped corners: `top` → both bottom corners 0; `center` → all four 0; `bottom` → both top corners 0.
+  - Grouped corners: only the **inner** side is squared where grouped bubbles meet (the left for others, the right for yours): `top` → the inner bottom corner 0; `center` → both inner corners 0; `bottom` → the inner top corner 0. Measured on the web 2026-12-09 (others: pixel rows at the join; yours: `border-radius` 6 6 0 6 then 6 0 6 6), TASK-0615; the code read earlier suggested all four.
 - **Text**:
   - Body: `--fontSizeBase300` (14px), `word-break:break-word`.
   - Name and time: `--fontSizeBase200`; time colour `--colorNeutralForeground3`.
@@ -135,8 +135,12 @@ Griffel CSS (Teams sets `1rem = 10px`), not from measuring the live window.
 
   The values follow (breakpoint − offset)/10 with offsets 126 / 220 / 276
   (574122, 7260).
-- With `enableResponsiveFwDeprecation` off (live: **on**, so this does not
-  apply), 1:1 chats in comfy density hide avatars below 720px (`mi`).
+- **Measured** (Teams on the web, 2026-12-09, TASK-0615; panes 440, 680, 840, 1012, 1160 and 1372 px):
+  - The list keeps 14 px for its scroll bar; its runway is at most **1042** wide with 32 px padding (14 under 480), centred in a wider pane, so every message, control row and button moves in by half the rest. The message "root" (W) is the runway's content width, `min(pane − 14, 1042) − 32` (− 14 under 480).
+  - Others: picture column 40 (≥720), 24 (480–719) or 16 (< 480): the 32 px picture (28 under 480) then overlaps the bubble by 8 / 12 px. The picture sits 1.8 under the bubble's top. Body max width W − 198 / − 142 / − 70; without a picture W − 158 / − 118 / − 54.
+  - Yours: the bubble's right edge is 72 / 32 / 28 from the pane's edge, with or without the status icon (root margin 38 with it, 58 without, at ≥720; 0 / 18 and 0 / 14 below); max width W − 198 / − 142 / − 66.
+  - Control and call rows: the icon 6 in from the column's edge at ≥720 (at the edge below), the text 40 in (32 below).
+  - **1:1 chats hide others' pictures below 720 px** (`mi` is live): the bubbles start at the column's edge (pane 680: x 32, max W − 118).
 
 ## 4. Timestamps (221891; formats 494393)
 - Formats:
