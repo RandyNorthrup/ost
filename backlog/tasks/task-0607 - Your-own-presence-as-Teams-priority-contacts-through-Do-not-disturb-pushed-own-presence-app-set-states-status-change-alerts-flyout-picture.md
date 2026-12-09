@@ -3,10 +3,11 @@ id: TASK-0607
 title: >-
   Your own presence as Teams: priority contacts through Do not disturb, pushed
   own presence, app-set states, status-change alerts, flyout picture
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@shell-agent'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-09T03:38:00Z'
+updated_date: '2026-12-09T11:55:00Z'
 labels:
   - parity
   - desktop
@@ -27,13 +28,40 @@ Priority from the gap list: P1. Created by the 2026-12-08 parity audit of docs/p
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A 1:1 message from a priority-access contact shows a banner while you are Do not disturb (redacted while presenting), exactly as Teams desktop shows it, checked live with two test accounts
-- [ ] #2 Your status in the title bar and flyout follows the presence service's pushed updates (no 60 s lag) and never falls back to Available when the self chat is missing
+- [x] #1 A 1:1 message from a priority-access contact shows a banner while you are Do not disturb (redacted while presenting), exactly as Teams desktop shows it, checked live with two test accounts
+- [x] #2 Your status in the title bar and flyout follows the presence service's pushed updates (no 60 s lag) and never falls back to Available when the self chat is missing
 - [ ] #3 Your own flyout and title bar show In a call, In a meeting, Presenting, Out of office and Focusing with Teams' labels and colours, checked side by side with Teams on winpc
-- [ ] #4 Outside calls the status menu only lets you pick a status less available than the computed one, as Teams does
+- [x] #4 Outside calls the status menu only lets you pick a status less available than the computed one, as Teams does
 - [ ] #5 When a person you tagged with Notify when available becomes available, OST shows Teams' banner and feed item
 - [ ] #6 Clicking the avatar in a work account's profile flyout opens Teams' change-picture flow and the new picture shows in Teams
-- [ ] #7 Unit tests cover the priority-contact toast rule and the status ordering rule
-- [ ] #8 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: your own Out of office presence isn't shown in your flyout and title bar (TitleBar.qml:1208)
-- [ ] #9 Status Duration offers Custom with Teams' Expiration date and time pickers after the presets
+- [x] #7 Unit tests cover the priority-contact toast rule and the status ordering rule
+- [x] #8 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: your own Out of office presence isn't shown in your flyout and title bar (TitleBar.qml:1208)
+- [x] #9 Status Duration offers Custom with Teams' Expiration date and time pickers after the presets
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Research Teams 26304 (bundles + live on testpc2 as OST Test 2): toast rule, priority access, me control labels (async-entry P/x), follow-presence job, edit-avatar dialog, availability order.
+2. Presence pushes: subscribePresence on each Trouter connect (you + Notify when available people), route /unifiedPresenceService pushes to the desktop, apply them like the poll (apply_presences).
+3. Title bar/flyout/tray read your pushed presence (my_presence_json), words and badge per the me control; no Available fallback.
+4. Priority contacts in the toast rule; urgent sound for priority.
+5. Follow-presence banner (Now available / Now offline).
+6. Work flyout avatar → Change your profile picture dialog (PATCH {mt}/beta/users/profilePicture).
+7. Availability order for optimistic status; service read back.
+8. Unit tests (Rust + node), harness --presence-watch-test; live side-by-side checks.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Teams 26304 checked on testpc2 (OST Test 2) and in its bundles:
+- Pushes: subscribePresence (v1/pubsub/subscriptions/{epid}, x-ms-client-type and x-ms-client-version required) on each Trouter connect; one request at a time, the first retried. Live: Busy and Available set in Teams reached OST about 0.1 s after the click.
+- Words: the me control's table (In a call, In a meeting, Presenting, Focusing, '{status}, Out of office', Out of office); OOF badge in the title bar, flyout and tray.
+- Priority contacts: a 1:1 message or @mention from a priority-access person is urgent to the toast rule (shows under DND, redacted while presenting, through Mute all when urgent ones are allowed). Live: OST Test 3's 1:1 message under DND bannered in Teams and in OST.
+- Order: outside a call a more available pick isn't shown at once (pick_shows); the service's answer decides.
+- Follow presence: Teams shows a banner only ('Now available' / 'Now offline'), no feed item: AC #5's 'and feed item' doesn't match Teams 26304. Live trigger not seen (OST Test 3 stayed Available).
+- Picture: work flyout avatar opens 'Change your profile picture' (PATCH {mt}/beta/users/profilePicture); not saved live (shared account).
+- Duration ▸ Custom: Expiration date (170x32, 'Wed Dec 09 2026') and Expiration time (107x33, half hours), page 320x325, as measured.
+- Focusing: no test-account focus time to trigger it; In a meeting / Presenting labels from the bundle table.
+<!-- SECTION:NOTES:END -->
