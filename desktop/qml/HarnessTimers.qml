@@ -92,6 +92,13 @@ QtObject {
         else if (cmd === "declinewaiting") callBackend.declineWaitingCall()
         else if (cmd === "hangup") callBackend.hangUp()
         else if (cmd === "hold") callBackend.toggleHold()
+        // transfer <oid> <audio|voicemail> [topic…] (TASK-0622): as the
+        // dialog's Transfer; transferdialog / consultdialog open the
+        // dialogs over the call (which holds it), closedialog closes them.
+        else if (cmd === "transfer") { const p = arg.split(" "); callWindow.transferringTo = p[0]; callBackend.transferCall(p[0], p[1] || "audio", p.slice(2).join(" "), false) }
+        else if (cmd === "transferdialog") callWindow.runControl("CallTransferButtonV2")
+        else if (cmd === "consultdialog") callWindow.runControl("CallConsultativeTransferButtonV2")
+        else if (cmd === "closedialog") callWindow.transferDialogForTest().close()
         else if (cmd === "share") { callWindow.runControl("ShareButton"); callWindow.shareTrayForTest().share(arg || "screen") }
         else if (cmd === "stopshare") { if (callBackend.callSharing) callBackend.toggleShare() }
         else if (cmd === "request") callWindow.screenControl("request", "")

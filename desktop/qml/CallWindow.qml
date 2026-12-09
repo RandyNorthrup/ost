@@ -2013,6 +2013,8 @@ Window {
             else if (controlState.state !== "requested") requestControlDialog.open()
         }
         else if (name === "CallTransferButtonV2" || name === "CallConsultativeTransferButtonV2") {
+            // (its suggestions are the people of your latest calls)
+            if (!callBackend.callsJson) callBackend.loadCalls()
             picker.openAs(name === "CallTransferButtonV2" ? "transfer" : "consult")
             // Teams opens its dialog, then holds the call (toggleHoldCall
             // context "Transfer"; unified-bar `_onTransferClicked`); closing
@@ -7078,6 +7080,7 @@ Window {
     function consultByCallForTest(oid, name) { consultByCall(oid, name) }
     function transferFromConsultForTest() { const c = consulting; consulting = null; transferringTo = c.name; transfer(c.id, c.name, "audio", "", false) }
     function dialPadForTest() { dialPad.open() }
+    function transferDialogForTest() { return picker }
     function leaveMenuForTest() { leaveMenu.open() }
     function audioOptionsForTest() { openAudioOptions(barItem("MicrophoneButton")) }
     function inviteForTest() { side = "people"; inviteDialog.open() }
