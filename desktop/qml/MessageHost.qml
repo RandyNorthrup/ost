@@ -84,7 +84,6 @@ Item {
         messageAppsFor = chatId
         appHostBackend.composeAppRequest("messageApps", messageAppsReq, JSON.stringify({ conversation: chatId }))
     }
-    onChatIdChanged: { messageApps = []; messageAppsFor = "" }
     Connections {
         target: appHostBackend
         function onComposeAppReply(id, json) {
@@ -178,7 +177,7 @@ Item {
         if (!p || p.chat !== root.chatId || p.box !== (root.emojiTarget || root.defaultBox)) return
         root.insertPicked(root.gifMedia(p.gif, src || p.gif.preview))
     }
-    onChatIdChanged: { root.pendingGif = null; gifWait.stop() }
+    onChatIdChanged: { root.pendingGif = null; gifWait.stop(); root.messageApps = []; root.messageAppsFor = "" }
     Connections {
         target: backend
         enabled: root.pendingGif !== null
