@@ -913,6 +913,9 @@
   "desktop/qml/ShareTray.qml": {
    "unqualified": 78
   },
+  "desktop/qml/ShareZoomButtons.qml": {
+   "unqualified": 3
+  },
   "desktop/qml/SharedDisplayWindow.qml": {
    "missing-property": 1,
    "unqualified": 3
