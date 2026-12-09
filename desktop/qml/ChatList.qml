@@ -139,14 +139,16 @@ Rectangle {
             out.push({ id: sid, kind: "section", label: root.folderTitle(sec.folder), folder: sec.folder, level: 1, branch: true, open: sec.folder.expanded })
             if (!sec.folder.expanded) continue
             for (const r of sec.rows) {
-                if (r.type === "chat" && r.chat) out.push({ id: r.chat.id, kind: "chat", label: r.chat.name || "", chat: r.chat, folder: sec.folder, parent: sid, level: 2 })
-                else if (r.type === "channel" && r.channel) out.push({ id: r.channel.id, kind: "channel", label: r.channel.name || "", channel: r.channel, team: r.team, folder: sec.folder, parent: sid, level: 2 })
+                if (r.type === "chat" && r.chat) out.push({ id: r.chat.id, cid: r.chat.id, kind: "chat", label: r.chat.name || "", chat: r.chat, folder: sec.folder, parent: sid, level: 2 })
+                // (A channel in a section is also listed under its team:
+                // the section's row has an id of its own.)
+                else if (r.type === "channel" && r.channel) out.push({ id: root.channelNavId(r.channel.id, sec.folder), cid: r.channel.id, kind: "channel", label: r.channel.name || "", channel: r.channel, team: r.team, folder: sec.folder, parent: sid, level: 2 })
                 else if (r.type === "slice") out.push({ id: "slice:" + r.key, kind: "slice", label: r.label, slice: r.key, parent: sid, level: 2 })
                 else if (r.type === "team" && r.team) {
                     const tid = "team:" + r.team.id
                     const open = root.teamOpen(r.team) && !root.teamsFolded
                     out.push({ id: tid, kind: "team", label: r.team.name || "", team: r.team, folder: sec.folder, parent: sid, level: 2, branch: true, open: open })
-                    if (open) for (const ch of r.team.channels) out.push({ id: ch.id, kind: "channel", label: ch.name || "", channel: ch, team: r.team, parent: tid, level: 3 })
+                    if (open) for (const ch of r.team.channels) out.push({ id: ch.id, cid: ch.id, kind: "channel", label: ch.name || "", channel: ch, team: r.team, parent: tid, level: 3 })
                 }
                 // See more takes the keyboard too (Enter / Space shows more).
                 else if (r.type === "seeMore") out.push({ id: "seeMore:" + r.kind, kind: "seeMore", label: qsTr("See more", "simpleCollab:k3rdi2nfu"), seeMore: r.kind, parent: sid, level: 2 })
@@ -159,6 +161,9 @@ Rectangle {
         return out
     }
     function navItem(id) { return root.navItems.find(x => x.id === id) || null }
+    /// A channel row's place in the keyboard's rows: its id under its team,
+    /// "{id}@{section}" in a section.
+    function channelNavId(id, folder) { return folder ? id + "@" + root.sectionKey(folder) : id }
     /// Where the keyboard starts: the focused row, else the open one.
     function navStart() {
         const items = root.navItems
@@ -200,7 +205,8 @@ Rectangle {
         if (!it) return
         switch (it.kind) {
         case "chat": case "channel":
-            if (it.id !== root.currentId || root.openSlice || root.copilotOpen || root.composing || root.yourTeamsOpen || root.communityOpen || root.requestsOpen) root.chatSelected(it.id, it.label)
+            root.noteKeep(it.cid)
+            if (it.cid !== root.currentId || root.openSlice || root.copilotOpen || root.composing || root.yourTeamsOpen || root.communityOpen || root.requestsOpen) root.chatSelected(it.cid, it.label)
             if (then === "compose") root.focusComposeRequested()
             else if (then === "messages") root.focusMessagesRequested()
             break
@@ -234,7 +240,7 @@ Rectangle {
     function hasMore(it) { return !!it && (it.kind === "chat" || it.kind === "channel" || it.kind === "team" || (it.kind === "section" && root.sectionHasMenu(it.folder))) }
     function openNavMenu(it) {
         if (!root.hasMore(it)) return
-        const row = root.rowsForTest[it.kind === "section" ? it.id : it.kind === "team" ? it.id : it.kind === "channel" ? "ch:" + it.id : it.id]
+        const row = root.rowsForTest[it.kind === "channel" ? "ch:" + it.id : it.id]
         if (!row || !row.openKeyMenu) return
         row.openKeyMenu()
     }
@@ -272,6 +278,9 @@ Rectangle {
     Keys.onPressed: e => root.listKey(e)
     Keys.onReleased: e => { if (root.kbDrag && (e.key === Qt.Key_Alt || e.key === Qt.Key_Shift)) { e.accepted = true; root.kbDrop() } }
     function listKey(e) {
+        // (Not keys a child let through: the filter box, Start
+        // reordering's buttons, the header's buttons.)
+        if (root.Window.activeFocusItem !== root) return
         const ctrl = (e.modifiers & Qt.ControlModifier) !== 0, alt = (e.modifiers & Qt.AltModifier) !== 0
         const shift = (e.modifiers & Qt.ShiftModifier) !== 0, meta = (e.modifiers & Qt.MetaModifier) !== 0
         const up = e.key === Qt.Key_Up, down = e.key === Qt.Key_Down
@@ -309,14 +318,19 @@ Rectangle {
         // live on): a conversation chosen while a filter shows it stays
         // listed while it stays chosen, though opening it made it read; it
         // leaves the filtered list once another is chosen (see keptId).
-        root.keptId = root.currentId && root.filterShows(root.currentId) ? root.currentId : ""
+        // (The pick is noted before the backend marks it read: noteKeep.)
+        root.keptId = root.currentId && (root.currentId === root.pendingKeep || root.filterShows(root.currentId)) ? root.currentId : ""
+        root.pendingKeep = ""
     }
+    property string pendingKeep: ""
+    function noteKeep(id) { root.pendingKeep = id && root.filterShows(id) ? id : "" }
     onChatSelected: (id, name) => { focusId = id; focusOnMore = false }
     /// A row clicked: Teams opens it and puts the focus in its message box
     /// (the chat item's click: ChatInput), the list's ring gone.
     function rowClicked(id, name) {
         root.keyboardNav = false
         followTimer.stop()
+        root.noteKeep(id)
         root.chatSelected(id, name)
         root.focusComposeRequested()
     }
@@ -470,7 +484,7 @@ Rectangle {
         const holder = it.folder && (it.folder.kind === "Favorites" || root.isUsers(it.folder)) ? it.folder : null
         if (it.kind === "team") { const o = root.groupOrder("teams"); return o.indexOf(it.team.thread_id) }
         if (holder) {
-            const idx = holder.items.indexOf(it.id)
+            const idx = holder.items.indexOf(it.cid)
             return slots.findIndex(s => s.folder.id === holder.id && (s.whole || s.index === idx))
         }
         return slots.findIndex(s => s.home)
@@ -479,7 +493,7 @@ Rectangle {
     function kbStart(it) {
         const kind = it.kind
         if (root.filtered || !(kind === "chat" || kind === "channel" || (kind === "team" && root.teamsReorderable))) return false
-        const key = kind === "team" ? it.team.thread_id : it.id
+        const key = kind === "team" ? it.team.thread_id : it.cid
         const slots = root.kbSlots(kind, key)
         const at = root.kbSlotOf(slots, it)
         if (at < 0 || slots.length < 2) return false
@@ -514,6 +528,15 @@ Rectangle {
     // would follow (or over the first), the row itself over it.
     function kbShow() {
         const k = root.kbDrag, s = k.slots[k.at]
+        // The row is picked up first (a team's pick folds the teams), then
+        // placed once the list has laid out again.
+        root.drag = { group: s.group || "", key: k.key, name: k.name, kind: k.kind, photoId: k.photoId, groupChat: k.groupChat, h: k.h, grabY: k.h / 2, keyboard: true }
+        Qt.callLater(root.kbPlace)
+    }
+    function kbPlace() {
+        const k = root.kbDrag
+        if (!k) return
+        const s = k.slots[k.at]
         let lineY = -1
         if (s.group) {
             const rows = root.shownRows(s.group, k.key)
@@ -524,7 +547,6 @@ Rectangle {
             lineY = h ? h.mapToItem(listCol, 0, 0).y + h.height - 2 : 0
         }
         root.dropAt = k.at === k.from ? null : { order: [], lineY: lineY }
-        root.drag = { group: s.group || "", key: k.key, name: k.name, kind: k.kind, photoId: k.photoId, groupChat: k.groupChat, h: k.h, grabY: k.h / 2, keyboard: true }
         root.dragX = 16
         // (Scrolled to the place first, then the row put over it.)
         if (lineY - k.h / 2 < list.contentY) list.contentY = Math.max(0, lineY - k.h / 2 - 8)
@@ -2409,13 +2431,18 @@ Rectangle {
         readonly property bool unread: channel.unread === true && !selected
         // (Also under "ch:" + id, the newest row: a team's rows are made
         // again before the old ones go.)
-        Component.onCompleted: { if (channel && channel.id) { if (!root.rowsForTest[channel.id]) root.rowsForTest[channel.id] = chRow; root.rowsForTest["ch:" + channel.id] = chRow } reg() }
-        Component.onDestruction: { if (channel && root.rowsForTest[channel.id] === chRow) delete root.rowsForTest[channel.id]; if (channel && root.rowsForTest["ch:" + channel.id] === chRow) delete root.rowsForTest["ch:" + channel.id]; if (regGroup) root.unregisterDrag(regGroup, regKey, chRow) }
+        /// Its place in the keyboard's rows (a section's copy has its own).
+        readonly property string navId: channel && channel.id ? root.channelNavId(channel.id, section) : ""
+        // (Registered by that place, and by the channel's id: the copy under
+        // its team, else the section's. A team's rows are made again before
+        // the old ones go, so the newest wins.)
+        Component.onCompleted: { if (navId) { root.rowsForTest["ch:" + navId] = chRow; if (navId !== channel.id) root.rowsForTest[navId] = chRow; if (!section || !root.rowsForTest[channel.id]) root.rowsForTest[channel.id] = chRow } reg() }
+        Component.onDestruction: { for (const k of [channel ? channel.id : "", "ch:" + navId, navId]) if (k && root.rowsForTest[k] === chRow) delete root.rowsForTest[k]; if (regGroup) root.unregisterDrag(regGroup, regKey, chRow) }
         width: list.width; height: 28
         Rectangle {
             x: 16; width: parent.width - 32; height: 28; radius: theme.radius
             color: chRow.selected ? theme.selected : (chHover.hovered ? theme.rowHover : "transparent")
-            border.color: root.ringColor; border.width: root.ringOn(chRow.channel.id) ? 2 : 0
+            border.color: root.ringColor; border.width: root.ringOn(chRow.navId) ? 2 : 0
         }
         Text {
             id: chName
@@ -2433,7 +2460,7 @@ Rectangle {
         }
         NewBadge { id: newBadge; visible: !!chRow.channel.new; x: chName.x + chName.width + 8; anchors.verticalCenter: parent.verticalCenter }
         Text {
-            visible: root.timestamps && !chHover.hovered && !chRow.menuOpen && !root.kbOn(chRow.channel.id) && text.length > 0
+            visible: root.timestamps && !chHover.hovered && !chRow.menuOpen && !root.kbOn(chRow.navId) && text.length > 0
             anchors.right: parent.right; anchors.rightMargin: 28; anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: root.stamp(chRow.channel.last_active)
@@ -2482,12 +2509,12 @@ Rectangle {
         readonly property Item moreForTest: chMore
         Rectangle {
             id: chMore
-            visible: (chHover.hovered || chRow.menuOpen || root.kbOn(chRow.channel.id)) && !chRow.reorderingThis
+            visible: (chHover.hovered || chRow.menuOpen || root.kbOn(chRow.navId)) && !chRow.reorderingThis
             x: parent.width - 16 - 8 - 24; anchors.verticalCenter: parent.verticalCenter
             width: 24; height: 24; radius: theme.radius
             color: chMoreHover.hovered ? theme.hover : "transparent"
             FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: theme.onFill(chMore, chRow.menuOpen ? theme.brand : theme.textStrong) }
-            FocusRing { visible: root.moreRingOn(chRow.channel.id) }
+            FocusRing { visible: root.moreRingOn(chRow.navId) }
             HoverHandler { id: chMoreHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.openChannelMenu(chRow.channel, chRow.team, chMore, null, null, chRow.dragGroup) }
             Accessible.role: Accessible.Button

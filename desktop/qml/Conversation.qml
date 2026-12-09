@@ -307,18 +307,24 @@ Rectangle {
     }
     /// Space on a chat in the list (Teams: MessagePaneLatest): the newest
     /// message takes the focus, once the chat's messages are in.
+    // (For the chat it was asked for, until the message box or another
+    // chat takes over; never in a Posts channel, which has no such list.)
     property bool focusLatestPending: false
+    property string focusLatestChat: ""
     function focusLatestMessage() {
+        if (root.postsLayout) { focusLatestPending = false; return }
+        if (focusLatestPending && focusLatestChat !== root.chatId) { focusLatestPending = false; return }
         rowsNow()
-        if (!list.visible || root.listRows.length === 0 || root.rowsChat !== root.chatId) { focusLatestPending = true; latestWait.restart(); return }
+        if (!list.visible || root.listRows.length === 0 || root.rowsChat !== root.chatId) { focusLatestPending = true; focusLatestChat = root.chatId; latestWait.restart(); return }
         focusLatestPending = false
         focusMessageAt(0)
     }
+    Connections { target: root.input; function onActiveFocusChanged() { if (root.input.activeFocus) root.focusLatestPending = false } }
     Timer { id: latestWait; interval: 8000; onTriggered: root.focusLatestPending = false }
     /// What a letter key does on message m (null: nothing, as Teams where
     /// its menu wouldn't offer it).
     function messageKeyAction(m, k) {
-        if (!m || m.deleted || m.kind === "call" || m.kind === "event") return null
+        if (!m || m.deleted || m.kind === "call" || m.kind === "event" || m.send_state) return null
         const items = []
         for (const it of msgHost.messageMenuItems(m, true, "chat")) { if (!it || it.separator) continue; items.push(it); for (const x of (it.more || [])) items.push(x) }
         const has = key => items.some(it => it.key === key && it.enabled !== false)
@@ -331,7 +337,7 @@ Rectangle {
         case "s": return has("save") || has("unsave") ? () => msgHost.saveMessage(m, has("save")) : null
         case "u": return has("unread") ? () => { chatBackend.markMessageUnread(m.id, m.client_message_id || ""); root.listAnnounce(qsTr("Message marked as unread")) } : null
         case "f": return has("forward") && !root.selecting ? () => msgHost.forwardOne(m) : null
-        case "t": return root.threadsLayout ? () => root.openThread(m.root_id || m.id) : null
+        case "t": return root.threadsLayout && !m.scheduled_at ? () => root.openThread(m.root_id || m.id) : null
         case "q": return has("reply") ? () => msgHost.replyWithQuote(m) : null
         }
         return null
@@ -339,10 +345,22 @@ Rectangle {
     function listAnnounce(t) { list.Accessible.announce(t); console.warn("CONV announce", t) }
     function messageKey(msg, e) {
         const m = msg.modelData
+        // Only the message's own keys: its bar keeps Tab (Teams' bar is a
+        // modalizer); keys an edit box, the bar or a body let through don't
+        // act on the message.
+        const fi = msg.Window.activeFocusItem
+        if (fi !== msg) {
+            if ((e.key === Qt.Key_Tab || e.key === Qt.Key_Backtab) && msg.barFocused) e.accepted = true
+            return
+        }
+        // A deleted, unsent or failed message, or one being edited, only
+        // moves the focus (no bar, menu or actions, as its bar and menu
+        // don't show).
+        const live = !msg.isRow && !m.deleted && !msg.sendPending && !msg.sendFailed && !msg.editingThis
         const ctrl = (e.modifiers & Qt.ControlModifier) !== 0, alt = (e.modifiers & Qt.AltModifier) !== 0
         const shift = (e.modifiers & Qt.ShiftModifier) !== 0, meta = (e.modifiers & Qt.MetaModifier) !== 0
         const i = root.messageIndex(m.id)
-        if ((e.key === Qt.Key_F10 && shift && !ctrl && !alt) || e.key === Qt.Key_Menu) { e.accepted = true; msg.openKeyMenu(); return }
+        if ((e.key === Qt.Key_F10 && shift && !ctrl && !alt) || e.key === Qt.Key_Menu) { e.accepted = true; if (live && !root.selecting) msg.openKeyMenu(); return }
         if (e.key === Qt.Key_Backtab) {
             e.accepted = true
             const p = list.nextItemInFocusChain(false)
@@ -357,13 +375,13 @@ Rectangle {
         case Qt.Key_End: e.accepted = true; root.focusMessageAt(0); return
         case Qt.Key_Tab: e.accepted = true; root.focusCompose(); return
         case Qt.Key_Escape: e.accepted = true; root.leaveToList(); return
-        case Qt.Key_Return: case Qt.Key_Enter: e.accepted = true; if (!msg.isRow && !root.selecting) msg.focusReactions(); return
+        case Qt.Key_Return: case Qt.Key_Enter: e.accepted = true; if (live && !root.selecting) msg.focusReactions(); return
         // Picking messages (Forward ▸ Multiple messages): Space picks or
         // drops the focused one (Teams' multiselect list).
         case Qt.Key_Space: if (root.selecting) { e.accepted = true; if (root.selectableReason(m) === "" || root.selectedIds.indexOf(m.id) >= 0) root.toggleSelected(m) } return
         }
-        if (shift) return
-        if (e.key === Qt.Key_R && !msg.isRow && !m.deleted) { e.accepted = true; msg.focusReactions(); return }
+        if (shift || !live || root.selecting) return
+        if (e.key === Qt.Key_R) { e.accepted = true; msg.focusReactions(); return }
         const act = root.messageKeyAction(m, e.key === Qt.Key_Delete ? "del" : (e.text || "").toLowerCase())
         if (act) { e.accepted = true; act() }
     }
@@ -1263,6 +1281,7 @@ Rectangle {
     function chatAppsForTest() { return chatApps }
     function insertTextForTest(t) { compose.insertText(t) }
     onChatIdChanged: {
+        if (focusLatestPending && focusLatestChat !== chatId) focusLatestPending = false
         const perfT = root.perfOn ? Date.now() : 0
         compose.storageFull = false
         requestPreview = false
@@ -2901,7 +2920,8 @@ Rectangle {
             // The keyboard (root.messageKey): the message takes the focus,
             // its ring around the bubble (or the row), its bar up.
             Keys.onPressed: e => root.messageKey(msg, e)
-            readonly property bool selfFocused: activeFocus && !(actions.item && actions.item.activeFocus)
+            readonly property bool barFocused: !!actions.item && actions.item.activeFocus
+            readonly property bool selfFocused: activeFocus && Window.activeFocusItem === msg
             function openKeyMenu() { if (!msg.isRow && !msg.modelData.deleted) msgHost.openMessageMenu(msg.modelData, bubble, true, 0, bubble.height, "chat", true) }
             // Teams' message: a group named by its sender, text and time.
             Accessible.role: Accessible.Grouping
