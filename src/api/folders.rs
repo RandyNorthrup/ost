@@ -423,7 +423,14 @@ pub async fn update_folder(
     view: Option<&str>,
     hierarchical: Option<bool>,
 ) -> Result<()> {
-    let mut body = serde_json::json!({"folderHierarchyVersion": version, "folderName": folder.title_for_server()});
+    // (As Teams' worker builds it: its base request, then only the fields
+    // being changed; no folder name. With the name, a Display change to
+    // Teams and channels came back 400 Bad Request, 2026-12-09.)
+    let mut body = serde_json::json!({
+        "folderHierarchyVersion": version,
+        "supportsAdditionalSystemGeneratedFolders": true,
+        "supportsSliceItems": true,
+    });
     if let Some(s) = sort {
         body["sortType"] = s.into();
     }

@@ -401,7 +401,7 @@ async fn a_sections_view_sort_and_display_change_only_what_was_picked() {
     .unwrap();
     assert_eq!(
         the_change(&server).json(),
-        json!({ "folderHierarchyVersion": 9, "folderName": "Favorites", "viewType": "UnreadOnly" })
+        json!({ "folderHierarchyVersion": 9, "supportsAdditionalSystemGeneratedFolders": true, "supportsSliceItems": true, "viewType": "UnreadOnly" })
     );
     let server = MockServer::start();
     let client = work_client(&server);
@@ -418,7 +418,7 @@ async fn a_sections_view_sort_and_display_change_only_what_was_picked() {
     .unwrap();
     assert_eq!(
         the_change(&server).json(),
-        json!({ "folderHierarchyVersion": 10, "folderName": "TeamsAndChannels", "isHierarchicalViewEnabled": false })
+        json!({ "folderHierarchyVersion": 10, "supportsAdditionalSystemGeneratedFolders": true, "supportsSliceItems": true, "isHierarchicalViewEnabled": false })
     );
     let server = MockServer::start();
     let client = work_client(&server);
@@ -435,7 +435,7 @@ async fn a_sections_view_sort_and_display_change_only_what_was_picked() {
     .unwrap();
     assert_eq!(
         the_change(&server).json(),
-        json!({ "folderHierarchyVersion": 11, "folderName": "Mine", "sortType": "MostRecent" })
+        json!({ "folderHierarchyVersion": 11, "supportsAdditionalSystemGeneratedFolders": true, "supportsSliceItems": true, "sortType": "MostRecent" })
     );
 }
 
