@@ -875,7 +875,7 @@ Item {
         if (+s === +evStart(e) && +en === +evEnd(e)) return
         const people = (e.attendees || []).filter(a => (a.address || "").toLowerCase() !== (e.organizer_address || "").toLowerCase())
         if (people.length || e.channel_id) { timeChanged.openFor(e, s, en); return }
-        root.events = root.events.map(x => x.id === e.id ? Object.assign({}, x, { start_utc: iso(s), end_utc: iso(en) }) : x)
+        const m = Object.assign({}, moved); m[e.id] = { start_utc: iso(s), end_utc: iso(en) }; moved = m
         root.updateEvent(e.id, e.subject || "", iso(s), iso(en))
     }
     /// The drag under way: the event, its tile, how far (px) and to which
@@ -1065,7 +1065,11 @@ Item {
         if (sameDay(s, new Date(en - 1))) return false
         return LocalDate.fullDayOrMore(s, en) || (s.getHours() === 0 && s.getMinutes() === 0) || (en.getHours() === 0 && en.getMinutes() === 0)
     }
-    readonly property var shown: (showCalendar ? events : []).concat(extraEvents.filter(e => otherSelected.indexOf(e.calendar_id) >= 0))
+    /// Events moved here and not saved yet: shown at their new times
+    /// until the calendar loads again ({id: {start_utc, end_utc}}).
+    property var moved: ({})
+    readonly property var movedEvents: Object.keys(moved).length ? events.map(x => moved[x.id] ? Object.assign({}, x, moved[x.id]) : x) : events
+    readonly property var shown: (showCalendar ? movedEvents : []).concat(extraEvents.filter(e => otherSelected.indexOf(e.calendar_id) >= 0))
         .filter(e => (!e.is_cancelled || e.is_organizer === false) && passesFilters(e))
     // One day's timed pieces in side-by-side lanes (Teams: earlier first,
     // then shorter).
@@ -2776,6 +2780,7 @@ Item {
         return true
     }
     onEventsChanged: {
+        moved = ({})
         if (pendingMeeting) {
             const p = pendingMeeting
             const e = root.events.find(x => (p.joinUrl && x.join_url === p.joinUrl) || (p.icalUid && x.ical_uid === p.icalUid))
