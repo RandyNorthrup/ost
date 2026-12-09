@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-people-pane'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-09T12:16:00Z'
+updated_date: '2026-12-09T13:06:00Z'
 labels:
   - parity
   - desktop
@@ -46,4 +46,6 @@ Priority from the gap list: P1. Created by the 2026-12-08 parity audit of docs/p
 - AC2 corrected: Teams desktop 26304 shows no volume slider in the pre-join (enablePrejoinComputerAudioVolumeSlider off for desktop; the speaker glyph is its on/off button, measured on testpc2). Built as Teams: the speaker button and joining with it off.
 - AC3/AC8 corrected: Teams desktop 26304 shows "Join with your microphone and speakers off to avoid audio disruptions." under Don't use audio (read live from its UI tree on testpc2, 2026-12-09); "Join muted to avoid causing audio disruption." is an older string Teams no longer shows. Subtitles as Teams (narrow popover: Use this device / Dial in or receive a call on my phone / Connect to a Teams room system / We'll mute your mic and speaker).
 - AC8: "More video settings" closes the pre-join camera flyout (measured on testpc2: 360 wide, divider then the 125 x 33 button), opening Settings > Devices.
+
+- Built so far: AC8 is built (More video settings measured on Teams desktop; the Don't use audio wording read live from Teams); OST's flyout not yet captured live.
 <!-- SECTION:NOTES:END -->
