@@ -315,7 +315,7 @@ Item {
             out.push(save)
             const remindPost = root.reminderItem(m)
             if (remindPost) out.push(remindPost)
-            if (own) out.push({ key: "delete", label: qsTr("Delete"), icon: "delete-menu-20", keys: "Del" })
+            if (own) out.push({ key: "delete", label: qsTr("Delete"), icon: "delete-menu-20", keys: "Del", title: qsTr("Delete this message") })
             if (context === "post") out.push(m.pinned
                 ? { key: "unpin", label: qsTr("Unpin for everyone"), icon: "pin-off-20", keys: "P" }
                 : { key: "pin", label: qsTr("Pin for everyone"), icon: "pin-20", keys: "P" })
@@ -358,7 +358,7 @@ Item {
         if (!personal) out.push(save)
         const remind = personal ? null : root.reminderItem(m)
         if (remind) out.push(remind)
-        if (own) out.push({ key: "delete", label: qsTr("Delete"), icon: "delete-menu-20", keys: "Del" })
+        if (own) out.push({ key: "delete", label: qsTr("Delete"), icon: "delete-menu-20", keys: "Del", title: qsTr("Delete this message") })
         out.push(m.pinned
             ? { key: "unpin", label: qsTr("Unpin for everyone"), icon: "pin-off-20", keys: "P" }
             : { key: "pin", label: qsTr("Pin for everyone"), icon: "pin-20", keys: "P" })
