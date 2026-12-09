@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@link-sheet'
 created_date: '2026-12-09T01:14:00Z'
-updated_date: '2026-12-09T07:19:00Z'
+updated_date: '2026-12-09T09:50:00Z'
 labels:
   - files
   - parity
@@ -66,4 +66,6 @@ Cleanup (2026-12-09 ~04:15 UTC; testpc2's Teams was busy with another agent's me
 - The Team budget.xlsx card stays in OST Test 2's own notes chat (its link is gone).
 
 agy review (2c56a1ac), sheet-mode-leaks-from-manage: fixed. The sheet mode belongs to the view the sheet opened (sheetView); going on to any other view (Grant Access, Share with a group, a link's own settings) ends it, so Back and Apply are the share dialog's own again. Live (linuxlt, nice -n 10, OST Test 3 + OST Test Room so the link's members don't change): Manage Access from the pictures ▸ Grant Access gives view main with the sheet mode off; the other steps as before. The default Anyone link OST's Copy link made on Team budget.xlsx in that run was removed again.
+
+agy review (01135bfc), access-summary-clears-sheet-mode: fixed; a person's Access summary (from the sheet's Manage Access) keeps the sheet mode, so Back from it to Manage Access and Back again returns to the sheet. Not rerun live (linuxlt quiet window 08:45-11:45 UTC); the condition is one view more on the existing check.
 <!-- SECTION:NOTES:END -->
