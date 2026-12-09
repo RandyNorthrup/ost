@@ -602,6 +602,28 @@ impl TeamsClient {
         check_response(resp, url).await
     }
 
+    /// [`Self::chat_get`] with more request headers.
+    pub async fn chat_get_with(
+        &self,
+        url: &str,
+        headers: &[(&str, &str)],
+    ) -> Result<reqwest::Response> {
+        let token = self.skype_token()?;
+        token_hosts::ensure(url, Audience::Teams)?;
+        tracing::debug!("Chat GET {}", url);
+        let req = self
+            .http
+            .get(url)
+            .header("Authentication", format!("skypetoken={}", token));
+        let resp = headers
+            .iter()
+            .fold(self.chat_product(req), |r, (k, v)| r.header(*k, *v))
+            .send_timed()
+            .await
+            .with_context(|| format!("Chat GET {} failed", url))?;
+        check_response(resp, url).await
+    }
+
     /// POST using `Authentication: skypetoken=...` header (native chat API).
     pub async fn chat_post(
         &self,

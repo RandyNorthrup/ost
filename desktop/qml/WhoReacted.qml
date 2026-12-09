@@ -22,7 +22,27 @@ Popup {
     property var reaction: null
     property var overflowUsers: []
     signal removeMine(string messageId, string key)
-    readonly property var users: reaction ? reaction.users : overflowUsers
+    // A busy message lists only some of who reacted: the rest are paged in
+    // from the service while the list is open (Teams' Unlimited Reactions,
+    // 763654 `xt`: fetched first, then the ones the message lists).
+    property var fetched: []
+    property string fetchedFor: ""
+    readonly property string listFor: reaction ? messageId + "\n" + reaction.key : ""
+    readonly property bool partial: !!reaction && reaction.count > reaction.users.length
+    readonly property var users: {
+        if (!reaction) return overflowUsers
+        if (!fetched.length || fetchedFor !== listFor) return reaction.users
+        const known = Array.from(reaction.users)
+        const out = fetched.map(f => known.find(k => k.mri === f.mri) || f)
+        for (const k of known) if (!out.some(u => u.mri === k.mri)) out.push(k)
+        return out
+    }
+    Connections {
+        target: chatBackend
+        function onReactionUsersLoaded(id, key, json) {
+            if (root.reaction && id === root.messageId && key === root.reaction.key) { root.fetched = JSON.parse(json); root.fetchedFor = root.listFor }
+        }
+    }
     readonly property bool diverse: reaction ? reaction.variants.length > 1 : true
     // The overflow list can remove our own reactions (a Dismiss16 button at
     // the row's end, the emoji 14.7 before it; measured).
@@ -42,7 +62,10 @@ Popup {
         for (const u of users) { metrics.text = u.name; w = Math.max(w, metrics.advanceWidth) }
         nameWidth = w
     }
-    onOpened: if (focus) list.forceActiveFocus()
+    onOpened: {
+        if (focus) list.forceActiveFocus()
+        if (partial && fetchedFor !== listFor) chatBackend.loadReactionUsers(messageId, reaction.key)
+    }
     TextMetrics { id: metrics; font.family: theme.font; font.pixelSize: theme.base }
     HoverHandler { id: surfaceHover }
 

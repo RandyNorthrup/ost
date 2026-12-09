@@ -6069,6 +6069,45 @@ const NOTIFICATION_BODY_CHARS: usize = 200;
 const TYPING_TTL_SECS: u64 = 22;
 /// Send our own typing indicator at most this often.
 const TYPING_SEND_INTERVAL_SECS: u64 = 20;
+/// No typing indicator in a chat of more members than this (Teams'
+/// maxRosterSizeInGroupChatChatServiceLimit fallback).
+const TYPING_MAX_MEMBERS: usize = 20;
+
+/// Whether Teams sends a typing indicator to this conversation (924321
+/// `U`): not to a channel or its reply chains, a chat not made yet
+/// (`preview-`, `newchat`), or a chat whose members aren't known or are
+/// one (yourself) or more than 20. (Editing happens in the message's own
+/// box, which sends none.)
+pub(crate) fn typing_goes_to(chat_id: &str, members: usize) -> bool {
+    !(chat_id.is_empty()
+        || chat_id.contains(";messageid=")
+        || chat_id.ends_with("@thread.tacv2")
+        || chat_id.ends_with("@thread.skype")
+        || chat_id.contains("preview-")
+        || chat_id == "newchat"
+        || members <= 1
+        || members > TYPING_MAX_MEMBERS)
+}
+
+#[cfg(test)]
+mod typing_gate_tests {
+    use super::typing_goes_to;
+
+    #[test]
+    fn typing_goes_only_to_chats_of_two_to_twenty() {
+        let chat = "19:abc@thread.v2";
+        assert!(typing_goes_to(chat, 2));
+        assert!(typing_goes_to(chat, 20));
+        assert!(!typing_goes_to(chat, 21));
+        // Members not loaded yet, or only you (your notes).
+        assert!(!typing_goes_to(chat, 0));
+        assert!(!typing_goes_to("48:notes", 1));
+        assert!(!typing_goes_to("19:team@thread.tacv2", 5));
+        assert!(!typing_goes_to("19:team@thread.tacv2;messageid=1", 5));
+        assert!(!typing_goes_to("newchat", 3));
+        assert!(!typing_goes_to("", 3));
+    }
+}
 
 /// How long an unanswered call rings before it counts as missed.
 const RING_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);

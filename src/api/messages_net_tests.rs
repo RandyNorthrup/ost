@@ -216,6 +216,46 @@ async fn images_come_only_from_teams_media_store() {
 }
 
 #[tokio::test]
+async fn who_reacted_is_paged_through_the_annotations_with_a_cursor() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let url = format!(
+        "{CHAT}/v1/threads/19%3Ar%40thread.v2/messages/1700/annotations?filter=Type&value=heart&pageSize=100"
+    );
+    server.sequence(
+        "GET",
+        &url,
+        vec![
+            Reply::json(
+                200,
+                json!({"annotations": [{"mri": "8:orgid:p1"}, {"mri": "8:orgid:p2"}], "hasNext": true, "cursor": "c2"}),
+            ),
+            Reply::json(
+                200,
+                json!({"annotations": [{"mri": "8:orgid:p2"}, {"mri": me()}], "hasNext": false}),
+            ),
+        ],
+    );
+    remember_name("8:orgid:p1", "Pat One");
+    remember_name("8:orgid:p2", "Pat Two");
+    remember_name(&me(), "Me Myself");
+    let users = reaction_users(&client, "19:r@thread.v2", "1700", "heart", &me())
+        .await
+        .unwrap();
+    let names: Vec<_> = users.iter().map(|u| (u.name.as_str(), u.me)).collect();
+    assert_eq!(
+        names,
+        [("Pat One", false), ("Pat Two", false), ("Me Myself", true)]
+    );
+    assert!(users.iter().all(|u| u.key == "heart"));
+    let sent = server.requests_to(&url);
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[0].header("cursor"), None);
+    assert_eq!(sent[1].header("cursor"), Some("c2"));
+    assert_eq!(sent[1].method, "GET");
+}
+
+#[tokio::test]
 async fn reactions_are_put_and_deleted_on_the_emotions_property() {
     let server = MockServer::start();
     let client = server.sign_in();
