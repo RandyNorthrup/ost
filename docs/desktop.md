@@ -220,6 +220,22 @@ cargo build --release -p ost-desktop
 On machines with little memory, keep the build parallelism low
 (`cargo build -j 2 …`); the C++ parts are heavy.
 
+### Debugging information
+
+`cargo build` (the dev profile) keeps full debugging information. Release
+builds and the packages leave it out to stay small, but every build keeps
+it when you ask with the usual switch:
+
+| Build | How to keep debugging information |
+|---|---|
+| `cargo build --release` | `CARGO_PROFILE_RELEASE_DEBUG=true` (and `CARGO_PROFILE_RELEASE_STRIP=none`; the packaging scripts strip symbols only when it isn't set) |
+| `.deb` (`build-deb.sh`) | The above, plus `DEB_BUILD_OPTIONS=nostrip`, which `dh_strip` honours |
+| `.rpm` (`build-rpm.sh`, the spec) | `rpmbuild --with debuginfo`: built with it and split into `-debuginfo` and `-debugsource` packages |
+| AppImage and tarball (`build-appimage.sh`, from the release build in `target/`) | The cargo variables above for that build, plus `NO_STRIP=1`, which linuxdeploy honours |
+| AUR `ost` | makepkg's own `debug` option (`OPTIONS+=(debug)` in makepkg.conf) |
+| Flatpak | `CARGO_PROFILE_RELEASE_DEBUG: 'true'` in the `ost` module's `build-options` `env`; flatpak-builder then moves it into the `.Debug` extension instead of dropping it |
+| `install-user.sh` | Installs the binary as built (no `install -s`) |
+
 ## Install and run
 
 ```bash
