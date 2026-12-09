@@ -30,8 +30,12 @@ Item {
     property color errorColor
     property color surface
     property string fontFamily
-    /// A picture id for an entry (the dialog's spPhoto: SharePoint's picture).
-    property var photoOf: function (entry) { return "" }
+    /// An entry's picture as SharePoint's dialogs show it (SharePointPicture:
+    /// "sp:<address>").
+    function photoOf(e) {
+        const mail = e && (e.EntityData && e.EntityData.Email || e.Description || String(e.Key || "").split("|").pop()) || ""
+        return mail.indexOf("@") > 0 ? "sp:" + mail : ""
+    }
     /// The backend, for SharePointPicture.
     property var photoSource: null
     readonly property alias input: box

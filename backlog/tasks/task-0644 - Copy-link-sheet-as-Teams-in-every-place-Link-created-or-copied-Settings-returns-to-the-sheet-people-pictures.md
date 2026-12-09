@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@link-sheet'
 created_date: '2026-12-09T01:14:00Z'
-updated_date: '2026-12-09T03:53:00Z'
+updated_date: '2026-12-09T04:15:00Z'
 labels:
   - files
   - parity
@@ -59,4 +59,9 @@ Live on linuxlt (harness build of this branch, OST Test 2, offscreen 1400x860; -
 - The pictures open Manage Access (People • 4, Links • 2 as Teams); Back returns to the sheet.
 - OST Test Team ▸ General ▸ Shared ▸ Copy link: "Link created", "People in your organization with the link can edit", 138 tall.
 - Pictures: Graph photo by address; none: SharePoint's default figure drawn (SharePointPicture.qml). SharePoint's own userphoto.aspx answers 401 to a bearer token, so OST doesn't use it.
+
+Cleanup (2026-12-09 ~04:15 UTC; testpc2's Teams was busy with another agent's meeting test, so from my own headless Chromium signed in as OST Test 2, then closed and its profile deleted):
+- Team budget.xlsx: OST Test 1 taken off the restricted link again (SharePoint's Manage Access ▸ Links ▸ Remove ▸ Apply, which sends ShareLink with inviteesToRemove); the Anyone edit link made by sending it to my notes chat removed (UnshareLink). Its sharing is back to the one restricted link with OST Test 3 and OST Test Room.
+- OST Test Team ▸ General folder: the organization links made by Teams' and OST's Shared tab Copy link removed; it has none, as before.
+- The Team budget.xlsx card stays in OST Test 2's own notes chat (its link is gone).
 <!-- SECTION:NOTES:END -->

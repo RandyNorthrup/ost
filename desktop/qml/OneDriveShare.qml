@@ -600,7 +600,6 @@ Popup {
                         hover: content.th.menuHover; surface: content.th.surface; fontFamily: content.th.font
                         chipFill: content.th.pick("#F3F2F1", "#3B3A39", "#000000")
                         errorColor: content.th.pick("#A4262C", "#F1707B", "#FFFFFF")
-                        photoOf: e => content.share.spPhoto(e)
                         photoSource: backend
                         onTyped: t => content.share.findPeople(t)
                         onChosen: p => content.share.pickInline(p)
