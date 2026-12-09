@@ -3746,6 +3746,15 @@ async fn recv_loop(ctx: RecvCtx) {
     // a line in the log every 10 s while there are any (diagnostics).
     let mut losses = (0u64, 0u64, 0u64);
     let mut losses_logged = std::time::Instant::now();
+    // The reconnect watch hears the path is alive at most twice a second
+    // (its stamp is shared; packets come by the hundred).
+    let mut alive_noted: Option<std::time::Instant> = None;
+    let mut note_alive = |now: std::time::Instant| {
+        if alive_noted.is_none_or(|t| now.duration_since(t) >= Duration::from_millis(500)) {
+            alive_noted = Some(now);
+            super::call_health::current().path_alive();
+        }
+    };
     let pt = ctx.much_pt.load(Ordering::Relaxed);
     if pt != 0 {
         tracing::info!(pt, "meeting audio per speaker (x-much2)");
@@ -3772,8 +3781,9 @@ async fn recv_loop(ctx: RecvCtx) {
                 }
                 let checked = theirs || ctx.pending.answered(data, &ctx.remote_pwd);
                 if checked {
-                    // (the call's reconnect watch, TASK-0628)
-                    super::call_health::current().path_alive();
+                    // (the call's reconnect watch, TASK-0628: consent, and
+                    // below the peer's authenticated RTP and RTCP)
+                    note_alive(std::time::Instant::now());
                 }
                 if checked && ice_paths.len() < MAX_ICE_PATHS {
                     ice_paths.insert(from);
@@ -3815,6 +3825,12 @@ async fn recv_loop(ctx: RecvCtx) {
                 } else {
                     None
                 };
+                // The peer's authenticated RTCP says the path works too (a
+                // media server that stops answering consent checks, as the
+                // voicemail service's, still reports; TASK-0628).
+                if rtcp_plain.is_some() {
+                    note_alive(std::time::Instant::now());
+                }
                 // Transport-wide feedback on what we send: the send-side
                 // estimate (Teams' send limit).
                 if let (Some(p), Some(b)) = (&rtcp_plain, &ctx.bwe)
@@ -3896,6 +3912,7 @@ async fn recv_loop(ctx: RecvCtx) {
                     ctx.stats.lock().await.packets_undecryptable += 1;
                     continue;
                 };
+                note_alive(arrived);
                 // Congestion control counts only the peer's authenticated
                 // packets (the header and its extensions are in the clear,
                 // so anyone could otherwise fake arrivals).
