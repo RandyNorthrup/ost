@@ -1048,6 +1048,36 @@ Rectangle {
     Shortcut { sequence: "Ctrl+Shift+E"; enabled: root.chatShortcuts && !root.isSelf && !root.isMeetingChat && !root.externalChat; onActivated: root.shareScreen() }
     function chatMenuForTest() { return chatMenu }
     function removeHistoryForTest() { return removeHistoryAsk }
+    // A group chat's Manage notifications ▸, its Customize dialog and
+    // Leave this chat? (as the chat list's; made when first opened).
+    LazyObject {
+        id: chatNotify
+        parentItem: root
+        component: Component {
+            ChatNotifyFlyout {
+                chatId: root.chatId
+                muted: root.chatMuted
+                onDone: chatMenu.close()
+                onCustomize: notifyDialog.get().start({ id: root.chatId, name: root.chatName, muted: root.chatMuted })
+            }
+        }
+    }
+    LazyObject {
+        id: notifyDialog
+        parentItem: root
+        component: Component { ChannelNotifyDialog { chat: true; onOpenNotificationSettings: window.launchSettings("notifications") } }
+    }
+    LazyObject {
+        id: leaveAsk
+        parentItem: root
+        component: Component {
+            LeaveChatDialog {
+                onConfirmed: removeHistory => { const id = root.chatId; chatBackend.leaveChat(id); if (removeHistory) chatBackend.removeChatHistory(id) }
+            }
+        }
+    }
+    function chatNotifyForTest() { return chatNotify.get() }
+    function leaveAskForTest() { return leaveAsk.get() }
     // Teams' "Remove chat history?" (as the chat list's).
     ConfirmDialog {
         id: removeHistoryAsk
@@ -2688,7 +2718,11 @@ Rectangle {
         // Move to section ▸, Remove from section, Mute, Copy link | Remove
         // chat history. Meeting chats: no Schedule meeting or Share screen,
         // and Report a concern in Remove chat history's place; your own
-        // chat: no Schedule meeting, Share screen, Mute or last group.
+        // chat: no Schedule meeting, Share screen, Mute or last group. A
+        // group chat: Manage notifications ▸ after Mark as unread in Mute's
+        // place, and with 3 or more members Leave in Remove chat history's
+        // (Teams desktop on testpc1, 2026-12-09: OST perf chat 18, OST
+        // group test; as the chat list's menu; TASK-0613).
         HeaderAction {
             id: chatMore
             visible: !root.isChannel && !root.pane
@@ -2709,6 +2743,8 @@ Rectangle {
                     root.meetingDetailsShown && !root.meetingDetailsInline ? { key: "meetingDetails", label: qsTr("Meeting details"), icon: "text-bullet-list-20" } : null
                 ].filter(i => i !== null)
                 readonly property bool calls: !root.isSelf && !root.isMeetingChat
+                readonly property bool groupNotify: !!root.chatEntry && !!root.chatEntry.isGroup && !root.chatEntry.peerMri && !root.isSelf && !root.isMeetingChat
+                readonly property bool canLeave: groupNotify && root.chatMembers.length >= 3
                 items: (moved.length ? moved.concat([{ separator: true }]) : []).concat([
                     root.copilotButton ? { key: "copilotHistory", label: qsTr("View Copilot history"), icon: "history-copilot-20" } : null,
                     root.copilotButton ? { separator: true } : null,
@@ -2720,12 +2756,15 @@ Rectangle {
                     calls && !root.externalChat ? { key: "share", label: qsTr("Share screen"), icon: "share-screen-start-20", keys: "Ctrl+Shift+E" } : null,
                     calls ? { separator: true } : null,
                     { key: "unread", label: qsTr("Mark as unread"), icon: "glasses-off-20" },
+                    groupNotify ? { key: "notify", label: qsTr("Manage notifications"), icon: "alert-20", flyout: true } : null,
                     { key: "move", label: qsTr("Move to section"), icon: "star-20", submenu: root.moveTargets() },
                     root.sectionHolder ? { key: "removeFrom", label: qsTr("Remove from section"), icon: "star-off-20" } : null,
-                    root.isSelf ? null : { key: "mute", label: root.chatMuted ? qsTr("Unmute") : qsTr("Mute"), icon: root.chatMuted ? "alert-20" : "alert-off-20" },
+                    root.isSelf || groupNotify ? null : { key: "mute", label: root.chatMuted ? qsTr("Unmute") : qsTr("Mute"), icon: root.chatMuted ? "alert-20" : "alert-off-20" },
                     { key: "link", label: qsTr("Copy link"), icon: "link-20" },
                     root.isSelf ? null : { separator: true },
-                    root.isSelf ? null : root.isMeetingChat ? { key: "report", label: qsTr("Report a concern"), icon: "shield-error-20" } : { key: "removeHistory", label: qsTr("Remove chat history"), icon: "delete-20" }
+                    root.isSelf ? null : root.isMeetingChat ? { key: "report", label: qsTr("Report a concern"), icon: "shield-error-20" }
+                        : canLeave ? { key: "leave", label: qsTr("Leave"), icon: "door-arrow-left-20" }
+                        : { key: "removeHistory", label: qsTr("Remove chat history"), icon: "delete-20" }
                 ]).filter(i => i !== null)
                 onPicked: i => {
                     const k = items[i].key
@@ -2742,7 +2781,19 @@ Rectangle {
                     else if (k === "removeFrom") chatBackend.folderAction("remove", JSON.stringify({ item: root.chatId, from: root.sectionHolder }))
                     else if (k === "report") root.reportConcern()
                     else if (k === "removeHistory") removeHistoryAsk.open()
+                    else if (k === "leave") leaveAsk.get().open()
                 }
+                onFlyoutRequested: (i, r) => {
+                    const f = chatNotify.get()
+                    if (i < 0 || !r) { f.close(); return }
+                    const p = r.mapToItem(chatMenu.contentItem, 0, 0)
+                    f.parent = chatMenu.contentItem
+                    f.x = chatMenu.width - 8
+                    f.y = p.y - 4
+                    f.load()
+                    f.open()
+                }
+                onClosed: if (chatNotify.item) chatNotify.item.close()
                 onSubPicked: (i, j) => {
                     const t = items[i].submenu[j]
                     if (t.newSection) headerSectionDialog.create(root.chatId, root.sectionHolder)
