@@ -78,6 +78,10 @@ Rectangle {
     function prepareInside(l) { l.active = true }
     function prepareProfileForTest() { prepareInside(menuInside) }
     function prepareMoreForTest() { prepareInside(moreInside) }
+    /// The keyboard (or a screen reader) on the profile button and Settings
+    /// and more.
+    function focusProfileForTest() { profile.forceActiveFocus(Qt.TabFocusReason) }
+    function focusMoreForTest() { moreButton.forceActiveFocus(Qt.TabFocusReason) }
     function profileParts() { menuInside.active = true; return root.pr }
     function openProfileForTest() { menu.visible = true; profileParts().statusMenu.open() }
     function profilePageForTest(page) { profileParts().statusMenu.close(); if (page === "duration") profileParts().durationPage.start(); if (page === "note") profileParts().notePage.start(); menu.visible = true; menu.page = page }
@@ -168,6 +172,17 @@ Rectangle {
         signal clicked()
         /// The pointer is on it.
         readonly property bool hovered: hover.hovered
+        // Tab reaches it and Enter or Space presses it, as Teams' title bar
+        // buttons (tabIndex 0).
+        activeFocusOnTab: btn.usable
+        Keys.onPressed: e => { if (btn.usable && (e.key === Qt.Key_Space || e.key === Qt.Key_Return || e.key === Qt.Key_Enter)) { btn.clicked(); e.accepted = true } }
+        Accessible.role: Accessible.Button
+        Accessible.onPressAction: if (btn.usable) btn.clicked()
+        Rectangle {
+            anchors.fill: parent; anchors.margins: -2; radius: btn.radius + 2
+            color: "transparent"; border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
+            visible: btn.activeFocus
+        }
         width: 32; height: 32; radius: theme.radius
         color: hover.hovered && btn.usable ? theme.titleHover : "transparent"
         HoverHandler { id: hover }
@@ -833,6 +848,7 @@ Rectangle {
         Accessible.name: qsTr("Settings and more")
         onClicked: moreMenu.visible = !moreMenu.visible
         onHoveredChanged: if (hovered) root.prepareInside(moreInside)
+        onActiveFocusChanged: if (activeFocus) root.prepareInside(moreInside)
     }
     // With Teams Premium's pill (api::premium::entry: a trial's "N days
     // left"; "Get Premium" during a promo, or for 14 days from when it
@@ -1149,6 +1165,19 @@ Rectangle {
         color: profileHover.hovered ? theme.titleHover : "transparent"
         HoverHandler { id: profileHover; onHoveredChanged: if (hovered) root.prepareInside(menuInside) }
         TapHandler { onTapped: menu.visible = !menu.visible }
+        // Tab reaches it and Enter or Space opens the flyout, as Teams'
+        // (a button, tabIndex 0); the flyout is made when the keyboard (or
+        // a screen reader) comes onto it, as on hover.
+        activeFocusOnTab: true
+        onActiveFocusChanged: if (activeFocus) root.prepareInside(menuInside)
+        Keys.onPressed: e => { if (e.key === Qt.Key_Space || e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { menu.visible = !menu.visible; e.accepted = true } }
+        Accessible.role: Accessible.Button
+        Accessible.onPressAction: menu.visible = !menu.visible
+        Rectangle {
+            anchors.fill: parent; anchors.margins: -2; radius: parent.radius + 2
+            color: "transparent"; border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
+            visible: profile.activeFocus
+        }
         Accessible.name: multi ? qsTr("Your profile, status %1 for %2 in %3").arg(root.statusLabel(root.presence)).arg(root.userMail).arg(root.orgName) : qsTr("Your profile")
         Text {
             visible: profile.multi
