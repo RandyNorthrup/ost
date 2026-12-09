@@ -125,9 +125,17 @@ test("Teams' calendar keys", () => {
     assert.deepEqual(L.keyAction("F1", true, false, false), { act: "pane" });
     assert.deepEqual(L.keyAction("F6", false, false, true), { act: "region", arg: -1 });
     assert.deepEqual(L.keyAction("Tab", false, true, true), { act: "region", arg: -1 });
+    assert.deepEqual(L.keyAction("P", false, true, false), { act: "print" });
+    assert.deepEqual(L.keyAction("F", true, true, false), { act: "forward" });
     // Plain arrows and Tab are the grid's own.
     assert.equal(L.keyAction("Down", false, false, false), null);
     assert.equal(L.keyAction("Tab", false, false, false), null);
+    // Not bound in Teams 26304 (Teams on the web, 2026-12-09): Alt+Shift+5
+    // (Month's agenda pane is off), Ctrl+Alt+1–4, Alt+Q.
+    assert.equal(L.keyAction("5", true, false, true), null);
+    assert.equal(L.keyAction("1", true, true, false), null);
+    assert.equal(L.keyAction("Q", true, false, false), null);
+    assert.equal(L.keyAction("F", false, true, false), null);
 });
 
 test("Category colours by preset", () => {
