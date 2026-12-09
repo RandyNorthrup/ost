@@ -474,6 +474,8 @@ Item {
         bannerDecay.interval = decayMs || 3000; bannerDecay.restart()
     }
     Timer { id: bannerDecay; onTriggered: root.bannerText = "" }
+    // (A banner gone takes its action with it.)
+    onBannerTextChanged: if (!bannerText) bannerAction = ""
     // The Enter setting: "send" (Teams' Default) or "newline".
     property string enterKey: settingsBackend.setting("enterKey") || "send"
     readonly property alias editor: input
@@ -1026,8 +1028,8 @@ Item {
             id: bannerLabel
             x: 16.7; y: root.bannerAction && root.bannerText ? 7.9 : root.noticeH === 28 ? 4 : 4.7
             width: parent.width - 16.7 - (root.bannerAction && root.bannerText ? bannerActionButton.width + 32 : root.bannerDismissible && root.bannerText ? 36 : 16.7)
-            elide: root.bannerAction ? Text.ElideNone : Text.ElideRight
-            wrapMode: root.bannerAction ? Text.Wrap : Text.NoWrap
+            elide: root.bannerAction && root.bannerText ? Text.ElideNone : Text.ElideRight
+            wrapMode: root.bannerAction && root.bannerText ? Text.Wrap : Text.NoWrap
             // Teams' RoamingDraftConflictBanner: its text and a "View draft" link.
             textFormat: root.bannerText ? Text.PlainText : Text.StyledText
             text: root.bannerText ? root.bannerText
