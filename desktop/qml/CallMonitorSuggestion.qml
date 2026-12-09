@@ -1,4 +1,5 @@
 import QtQuick
+import com.ost.desktop
 
 // Teams' "Don't need the floating window?" (the floating UFD the call
 // monitor opens after its Minimize has been clicked 4 times, Teams 26304:
