@@ -15610,8 +15610,12 @@ QtObject {
             if (pic && file && ticks === 8) { shot("pw-picture-chosen"); titleBar.pictureDialogForTest().save(); return }
             if (pic && file && ticks === 14) { console.warn("PW picture", JSON.stringify(titleBar.pictureDialogForTest().stateForTest())); shot("pw-picture-saved"); titleBar.pauseForTest("close"); return }
             if (pic && ticks < 15) return
-            const now = JSON.stringify({ label: titleBar.selfLabel, presence: titleBar.presence, info: titleBar.presenceInfo, tray: window.trayStatusLabel() })
-            if (flyoutAt === ticks) { shot("pw-" + n); titleBar.pauseForTest("close"); return }
+            // (Its last active time changes every poll: not a change here.)
+            const info = Object.assign({}, titleBar.presenceInfo); delete info.lastActive
+            const now = JSON.stringify({ label: titleBar.selfLabel, presence: titleBar.presence, info: info, tray: window.trayStatusLabel() })
+            // The flyout stays open 10 s (for a screen capture beside Teams').
+            if (flyoutAt === ticks) shot("pw-" + n)
+            if (flyoutAt > 0 && ticks === flyoutAt + 9) { titleBar.pauseForTest("close"); flyoutAt = -1 }
             if (now !== last) {
                 last = now; n++
                 console.warn("PW", n, new Date().toISOString(), now)

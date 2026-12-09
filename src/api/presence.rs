@@ -613,6 +613,10 @@ pub fn signed_in_personal() -> bool {
         .is_some_and(|c| crate::auth::is_personal_flow(c.auth_flow.as_deref()))
 }
 
+/// The client version Teams' presence requests carry (module 24139; a
+/// Teams web build string, as OST's search sends).
+const PRESENCE_CLIENT_VERSION: &str = "1415/26110100723";
+
 /// Teams' presence request headers (services_i module 93846 `D`).
 fn headers(
     req: reqwest::RequestBuilder,
@@ -621,6 +625,10 @@ fn headers(
 ) -> reqwest::RequestBuilder {
     let mut req = req
         .header("x-ms-client-user-agent", "Teams-V2-Desktop")
+        // (The pubsub subscription refuses a request without them: "Missing
+        // mandatory header 'x-ms-client-version'".)
+        .header("x-ms-client-type", "cdlworker")
+        .header("x-ms-client-version", PRESENCE_CLIENT_VERSION)
         .header("x-ms-client-caller", caller)
         .header("x-ms-correlation-id", uuid::Uuid::new_v4().to_string())
         .header("Content-Type", "application/json");
