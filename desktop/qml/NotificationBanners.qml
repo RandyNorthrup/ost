@@ -277,27 +277,24 @@ Window {
     }
 
     // (Made for the first sound: a media player starts the media backend
-    // when it's made (TASK-0505), and so does MediaDevices, so the device
-    // list is made with it (TASK-0492).)
+    // when it's made; TASK-0505.)
     Loader {
         id: soundLoader
         active: false
         sourceComponent: Component {
             MediaPlayer {
-                id: player
-                readonly property MediaDevices outputs: MediaDevices {}
-                /// The speaker chosen in Settings ▸ Devices (Teams plays
-                /// notification sounds there), else the default.
-                audioOutput: AudioOutput {
-                    device: {
-                        const want = settingsBackend.setting("speakerDevice")
-                        return player.outputs.audioOutputs.find(d => d.description === want || d.id == want) || player.outputs.defaultAudioOutput
-                    }
-                }
+                audioOutput: AudioOutput { device: root.speaker }
                 onErrorOccurred: (e, msg) => console.warn("BANNER sound error", source, msg)
                 onPlayingChanged: if (playing) console.info("BANNER sound", source)
             }
         }
+    }
+    /// The speaker chosen in Settings ▸ Devices (Teams plays notification
+    /// sounds there), else the default.
+    MediaDevices { id: outputs }
+    readonly property var speaker: {
+        const want = settingsBackend.setting("speakerDevice")
+        return outputs.audioOutputs.find(d => d.description === want || d.id == want) || outputs.defaultAudioOutput
     }
 
     Column {
