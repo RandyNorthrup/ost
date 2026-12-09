@@ -11505,6 +11505,7 @@ icons/mic-off-20.svg: 1.1.347 assets/Mic Off/SVG/ic_fluent_mic_off_20_regular.sv
 icons/mic-off-24.svg: 1.1.347 assets/Mic Off/SVG/ic_fluent_mic_off_24_regular.svg
 icons/mic-off-card-20.svg: 1.1.347 assets/Mic Off/SVG/ic_fluent_mic_off_20_filled.svg
 icons/mic-off.svg: 1.1.347 assets/Mic Off/SVG/ic_fluent_mic_off_24_regular.svg
+icons/mic-prohibited-20-filled.svg: 1.1.347 assets/Mic Prohibited/SVG/ic_fluent_mic_prohibited_20_filled.svg
 icons/mic-prohibited-20.svg: 1.1.347 assets/Mic Prohibited/SVG/ic_fluent_mic_prohibited_20_regular.svg
 icons/microscope-20.svg: 1.1.347 assets/Vote/SVG/ic_fluent_vote_20_regular.svg
 icons/mic.svg: 1.1.347 assets/Mic/SVG/ic_fluent_mic_24_regular.svg
@@ -11953,6 +11954,7 @@ icons/video-person-20-filled.svg: 1.1.347 assets/Video Person/SVG/ic_fluent_vide
 icons/video-person-20.svg: 1.1.347 assets/Video Person/SVG/ic_fluent_video_person_20_regular.svg
 icons/video-person-call-20.svg: 1.1.347 assets/Video Person Call/SVG/ic_fluent_video_person_call_20_regular.svg
 icons/video-person-off-20.svg: 1.1.347 assets/Video Person Off/SVG/ic_fluent_video_person_off_20_regular.svg
+icons/video-prohibited-20-filled.svg: 1.1.347 assets/Video Prohibited/SVG/ic_fluent_video_prohibited_20_filled.svg
 icons/video-prohibited-20.svg: 1.1.310 assets/Video Prohibited/SVG/ic_fluent_video_prohibited_20_regular.svg
 icons/video.svg: 1.1.347 assets/Video/SVG/ic_fluent_video_24_regular.svg
 icons/view-check-16.svg: 1.1.347 assets/Checkmark/SVG/ic_fluent_checkmark_20_regular.svg

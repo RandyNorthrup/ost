@@ -37,7 +37,12 @@ Rectangle {
     property var devices: ({ inputs: [], outputs: [] })
     property string mic: ""
     property string speaker: ""
-    property int volume: 100
+    property int volume: 50
+    /// What unmuting the speaker goes back to.
+    property int volumeBeforeMute: 50
+    /// The speaker volume was set (kept as the speakerVolume setting by
+    /// the call window).
+    signal volumeKept(int volume)
     property int level: 0
     property bool noiseSuppression: true
     /// Joined with Room audio (voice isolation is then unavailable).
@@ -169,7 +174,7 @@ Rectangle {
                         color: spkHover.hovered ? theme.menuHover : "transparent"
                         FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "flyout-speaker-20"; size: 20; color: theme.onFill(hcFill2, theme.textStrong) }
                         HoverHandler { id: spkHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: { root.volume = root.volume > 0 ? 0 : 100; callBackend.setSpeakerVolume(root.volume) } }
+                        TapHandler { onTapped: { if (root.volume > 0) { root.volumeBeforeMute = root.volume; root.volume = 0 } else root.volume = root.volumeBeforeMute > 0 ? root.volumeBeforeMute : 50; callBackend.setSpeakerVolume(root.volume); root.volumeKept(root.volume) } }
                         Accessible.role: Accessible.Button
                         Accessible.name: root.volume > 0 ? qsTr("Mute speaker") : qsTr("Unmute speaker")
                     }
@@ -194,6 +199,8 @@ Rectangle {
                             }
                             onPressed: m => setFrom(m.x)
                             onPositionChanged: m => { if (pressed) setFrom(m.x) }
+                            // Kept once the drag ends (Teams remembers the volume).
+                            onReleased: root.volumeKept(root.volume)
                         }
                         Accessible.role: Accessible.Slider
                         Accessible.name: qsTr("Speaker Volume control")

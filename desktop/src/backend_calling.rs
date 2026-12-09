@@ -34,6 +34,8 @@ pub mod qobject {
         #[qproperty(bool, call_camera_on)]
         /// The global call keys the desktop bound: a JSON list of ids.
         #[qproperty(QString, global_shortcuts_bound)]
+        /// The camera is being turned on (Teams' "Turning on camera…").
+        #[qproperty(bool, call_camera_pending)]
         /// The call is a Teams meeting (joined from its link).
         #[qproperty(bool, call_meeting)]
         /// The meeting's participants: [{id, name, role, active, server_muted, muted, …}].
@@ -1435,6 +1437,9 @@ pub(crate) fn call_can_video() -> bool {
 pub(crate) fn set_call_can_video(v: bool) {
     CALL.with(|o| o.set_call_can_video(v));
 }
+pub(crate) fn set_call_camera_pending(v: bool) {
+    CALL.with(|o| o.set_call_camera_pending(v));
+}
 pub(crate) fn call_camera_on() -> bool {
     CALL.with(|o| *o.call_camera_on()).unwrap_or_default()
 }
@@ -2023,6 +2028,7 @@ pub struct CallRust {
     call_video_offered: bool,
     call_meeting: bool,
     call_can_video: bool,
+    call_camera_pending: bool,
     call_camera_on: bool,
     global_shortcuts_bound: QString,
     call_roster_json: QString,
@@ -2745,8 +2751,12 @@ impl qobject::CallBackend {
             .into_iter()
             .map(|(id, name)| json!({ "id": id, "name": name }))
             .collect();
+        // A microphone named in OST_MIC_DEVICE (a PipeWire source the
+        // capture opens itself) counts as one even when the device list
+        // doesn't show it.
+        let mic_named = std::env::var_os("OST_MIC_DEVICE").is_some_and(|v| !v.is_empty());
         QString::from(
-            json!({ "inputs": inputs, "outputs": outputs, "defaultInput": default_input, "defaultOutput": default_output, "groups": groups, "inputDevices": input_ids })
+            json!({ "inputs": inputs, "outputs": outputs, "defaultInput": default_input, "defaultOutput": default_output, "groups": groups, "inputDevices": input_ids, "micNamed": mic_named })
                 .to_string()
                 .as_str(),
         )
@@ -6852,6 +6862,7 @@ impl qobject::CallBackend {
         // the latest one changes the window, or undoes a failed start.
         let turn = CAMERA_TURNS.fetch_add(1, Ordering::SeqCst) + 1;
         let latest = move || CAMERA_TURNS.load(Ordering::SeqCst) == turn;
+        calling::set_call_camera_pending(on);
         runtime().spawn(async move {
             /// What follows once the call slot is let go.
             enum Next {
@@ -6866,11 +6877,20 @@ impl qobject::CallBackend {
             let next = {
                 let mut guard = call_slot().lock().await;
                 let slot = &mut *guard;
+                let gone = |qt: &cxx_qt::CxxQtThread<qobject::CallBackend>| {
+                    let _ = qt.queue(move |_| {
+                        if latest() {
+                            calling::set_call_camera_pending(false);
+                        }
+                    });
+                };
                 let Some(mut call) = MediaCall::of(slot) else {
+                    gone(&qt);
                     return;
                 };
                 if !is_expected(&call, expected.as_deref()) {
                     tracing::info!("camera: the call changed; not turned");
+                    gone(&qt);
                     return;
                 }
                 // As Teams does, the camera line sends only while the
@@ -6930,14 +6950,20 @@ impl qobject::CallBackend {
                 }
                 Next::Done(result) => result,
             };
-            let _ = qt.queue(move |mut this| match result {
-                // Shown only for the call it was asked in.
-                _ if call_generation() != generation || !latest() => {}
-                Ok(Some(c)) => this.as_mut().show_call_camera(c),
-                Ok(None) => {}
-                Err(e) => {
-                    tracing::info!("camera: {}", short_error(&e));
-                    core_status(QString::from(tr("Your camera failed").as_str()));
+            let _ = qt.queue(move |mut this| {
+                // The turn is over (a later one keeps its own pending).
+                if latest() {
+                    calling::set_call_camera_pending(false);
+                }
+                match result {
+                    // Shown only for the call it was asked in.
+                    _ if call_generation() != generation || !latest() => {}
+                    Ok(Some(c)) => this.as_mut().show_call_camera(c),
+                    Ok(None) => {}
+                    Err(e) => {
+                        tracing::info!("camera: {}", short_error(&e));
+                        core_status(QString::from(tr("Your camera failed").as_str()));
+                    }
                 }
             });
         });

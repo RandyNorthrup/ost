@@ -2527,6 +2527,12 @@ impl OutgoingCall {
             if layout.is_none() {
                 e.layout = self.event.layout.clone();
             }
+            if !super::live_event::names_breakout_managers(json) {
+                e.breakout_managers = self.event.breakout_managers.clone();
+            }
+            if e.conversation_start.is_empty() {
+                e.conversation_start = self.event.conversation_start.clone();
+            }
             e
         });
         let parsed = parsed.or_else(|| {

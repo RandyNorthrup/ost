@@ -409,7 +409,7 @@ Window {
     Shortcut { enabled: window.zoomShortcuts; sequence: "Ctrl+U"; onActivated: { rail.current = "chat"; conversation.focusCompose() } }
     Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+H"; onActivated: rail.current = "chat" }
     Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+A"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected") needCallWindow().pressMic(false) }
-    Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+V"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected" && callBackend.callCanVideo) callBackend.toggleCamera() }
+    Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+V"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected" && callBackend.callCanVideo) needCallWindow().pressCamera() }
     Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+Y"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected") needCallWindow().runControl("RaiseHandsButton") }
     Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+S"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected") needCallWindow().runControl("ShareButton") }
     Shortcut { enabled: window.zoomShortcuts; sequences: ["Alt+Q", "Ctrl+Shift+E"]; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected") needCallWindow().leave() }
@@ -649,7 +649,7 @@ Window {
     // so harness runs don't ask the desktop: start_global_shortcuts).
     readonly property bool globalKeysWanted: backend.signedIn
     onGlobalKeysWantedChanged: if (globalKeysWanted) callBackend.startGlobalShortcuts()
-    Shortcut { sequence: "Ctrl+Shift+O"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected" && callBackend.callCanVideo) callBackend.toggleCamera() }
+    Shortcut { sequence: "Ctrl+Shift+O"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected" && callBackend.callCanVideo) needCallWindow().pressCamera() }
     LazyObject {
         id: shortcutsDialogHolder
         parentItem: window.contentItem

@@ -3264,10 +3264,34 @@ fn event_json(e: &teams_cli::calling::live_event::LiveEvent, busy: &str, failed:
         // A meeting with Q&A on has Teams' Q&A on the bar too (measured in
         // Teams on the web, 2026-11-26: Chat, Q&A, People…); nothing else of
         // an event applies.
-        return if e.qna {
-            serde_json::json!({ "qna": true }).to_string()
-        } else {
+        // Nor does a policy that turns breakout rooms off (Teams'
+        // isBreakoutRoomsAllowed hides Rooms).
+        let mut v = serde_json::Map::new();
+        if e.qna {
+            v.insert("qna".into(), true.into());
+        }
+        if e.breakout_rooms_blocked {
+            v.insert("breakoutRoomsBlocked".into(), true.into());
+        }
+        if !e.conversation_start.is_empty() {
+            v.insert(
+                "conversationStartTime".into(),
+                e.conversation_start.clone().into(),
+            );
+        }
+        if e.ip_video_blocked {
+            v.insert("ipVideoBlocked".into(), true.into());
+        }
+        if !e.breakout_managers.is_empty() {
+            v.insert(
+                "breakoutManagers".into(),
+                e.breakout_managers.clone().into(),
+            );
+        }
+        return if v.is_empty() {
             String::new()
+        } else {
+            serde_json::Value::Object(v).to_string()
         };
     }
     let mut v = serde_json::to_value(e).unwrap_or_default();
