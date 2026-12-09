@@ -240,18 +240,26 @@ Rectangle {
     /// Test hooks: the Recognition dialogs.
     function faceDialogForTest() { return faceDialog }
     function voiceDialogForTest() { return voiceDialog }
-    // Teams' sounds, previewed here (assets/sounds, Teams' own files).
-    MediaPlayer {
-        id: preview
-        property string playingFile: ""
-        audioOutput: AudioOutput {}
-        onPlaybackStateChanged: if (playbackState === MediaPlayer.StoppedState) playingFile = ""
+    // Teams' sounds, previewed here (assets/sounds, Teams' own files). The
+    // player is made at the first preview: a media player loads Qt
+    // Multimedia's backend when it's made, which Settings' first open
+    // shouldn't wait for (TASK-0492).
+    Component {
+        id: previewPlayer
+        MediaPlayer {
+            audioOutput: AudioOutput {}
+            onPlaybackStateChanged: if (playbackState === MediaPlayer.StoppedState) root.previewFile = ""
+        }
     }
+    property var preview: null
+    /// The sound being previewed.
+    property string previewFile: ""
     function previewSound(file) {
+        if (!preview) preview = previewPlayer.createObject(root)
         preview.stop()
-        if (preview.playingFile === file) { preview.playingFile = ""; return }
+        if (root.previewFile === file) { root.previewFile = ""; return }
         preview.source = "../assets/sounds/" + file + ".mp3"
-        preview.playingFile = file
+        root.previewFile = file
         preview.play()
     }
     /// Teams' sound names (settings-app `T`, files in assets/sounds).
@@ -276,7 +284,7 @@ Rectangle {
         property string label: qsTr("Preview sound")
         width: 32; height: 31.3; radius: 4
         color: pbHover.hovered ? theme.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: preview.playingFile === pb.file ? "stop-20-filled" : "play-20"; size: 20; color: theme.onFill(pb, theme.text) }
+        FluentIcon { anchors.centerIn: parent; name: root.previewFile === pb.file ? "stop-20-filled" : "play-20"; size: 20; color: theme.onFill(pb, theme.text) }
         HoverHandler { id: pbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.previewSound(pb.file) }
         Accessible.role: Accessible.Button
