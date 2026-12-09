@@ -720,6 +720,12 @@ pub struct MessageView {
     #[serde(default)]
     pub importance: String,
     pub deleted: bool,
+    /// Deleted by an admin (properties.adminDelete) or hard-deleted for
+    /// data spillage (hardDeleteReason "DataSpillageDeleteMessage" with a
+    /// hardDeleteTime): Teams draws it with no picture and never groups it
+    /// (318259 `_p`, 212529 `En`; TASK-0615).
+    #[serde(default)]
+    pub admin_deleted: bool,
     pub reactions: Vec<Reaction>,
     /// Inline images (Teams' AMS objects), in order.
     pub images: Vec<InlineImage>,
@@ -3206,6 +3212,7 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
     }
     let props = m.get("properties");
     let deleted = props.and_then(|p| p.get("deletetime")).is_some();
+    let admin_deleted = props.is_some_and(deleted_by_admin);
     let edited = props
         .and_then(|p| p.get("edittime"))
         .is_some_and(|e| !e.is_null() && e != "");
@@ -3387,6 +3394,7 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
         text: if deleted { String::new() } else { text },
         edited,
         deleted,
+        admin_deleted,
         reactions,
         follow_explicit,
         url_preview: if deleted {
@@ -5975,6 +5983,22 @@ pub fn read_position(horizon: Option<&str>, bookmark: Option<&str>) -> Option<u6
     }
 }
 
+/// Teams' "deleted by admin" (properties.adminDelete, any truthy value)
+/// or a hard delete for data spillage (`hardDeleteReason`
+/// "DataSpillageDeleteMessage" with a `hardDeleteTime`).
+pub fn deleted_by_admin(props: &serde_json::Value) -> bool {
+    let truthy = |v: &serde_json::Value| match v {
+        serde_json::Value::Bool(b) => *b,
+        serde_json::Value::String(s) => !s.is_empty() && !s.eq_ignore_ascii_case("false"),
+        serde_json::Value::Number(n) => n.as_f64().is_some_and(|n| n != 0.0),
+        _ => false,
+    };
+    props.get("adminDelete").is_some_and(truthy)
+        || (props.get("hardDeleteReason").and_then(|r| r.as_str())
+            == Some("DataSpillageDeleteMessage")
+            && props.get("hardDeleteTime").is_some_and(truthy))
+}
+
 /// Flag the first message from someone else after `horizon` (your read
 /// position when the chat was opened): Teams' "Last read" line goes above
 /// it (212529 `sn`: not a control message, call or event; none when the
@@ -8520,6 +8544,23 @@ mod tests {
             t.iter().map(|m| m.first_unread).collect::<Vec<_>>(),
             [false, false, true]
         );
+    }
+
+    #[test]
+    fn deleted_by_admin_reads_teams_properties() {
+        use super::deleted_by_admin;
+        use serde_json::json;
+        assert!(deleted_by_admin(&json!({"adminDelete": true})));
+        assert!(deleted_by_admin(&json!({"adminDelete": "true"})));
+        assert!(!deleted_by_admin(&json!({"adminDelete": "false"})));
+        assert!(!deleted_by_admin(&json!({"deletetime": "1"})));
+        assert!(deleted_by_admin(&json!({
+            "hardDeleteReason": "DataSpillageDeleteMessage", "hardDeleteTime": "1733700000000"
+        })));
+        // Retention deletes aren't an admin's.
+        assert!(!deleted_by_admin(&json!({
+            "hardDeleteReason": "RetentionDeleteMessage", "hardDeleteTime": "1733700000000"
+        })));
     }
 
     #[test]
