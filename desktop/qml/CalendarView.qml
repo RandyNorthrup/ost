@@ -97,6 +97,9 @@ Item {
     /// calendars and Groups; the ones ticked besides Calendar, and their
     /// events for the range shown.
     property var calendarList: []
+    /// Outlook's calendar groups ({item_id, change_key, group_id, name,
+    /// kind, order}), in its order.
+    property var calendarGroups: []
     property var otherSelected: []
     property var extraEvents: []
     property bool showAllCalendars: false
@@ -689,6 +692,7 @@ Item {
         else if (op === "weather" && !error) weather = r.weather || null
         else if (op === "calendars" && !error) {
             calendarList = r.calendars || []
+            calendarGroups = r.groups || []
             let sel = otherSelected.filter(id => calendarList.some(c => c.id === id))
             // Calendars just added in Outlook's Add calendar come in ticked.
             if (addingCalendar) {
@@ -700,6 +704,8 @@ Item {
             loadExtraEvents()
         }
         else if (op === "calendars") addingCalendar = false
+        // A group's More options done: the pane reads Outlook's groups again.
+        else if (["createGroup", "renameGroup", "deleteGroup", "moveGroup", "arrangeGroup"].indexOf(op) >= 0) calendarAction("calendars", "{}")
         else if (op === "calendarEvents" && !error) { if (r.start === rangeStartIso) extraEvents = r.events || [] }
         else if (op === "saveView" && !error && r.view) {
             const v = r.view, list = savedViews.filter(x => x.id !== v.id)
@@ -1401,12 +1407,62 @@ Item {
         add("mine", "mine", "")
         // (Calendar is there before the list has loaded.)
         if (!calendarList.some(c => c.is_default)) byId.mine.calendars.push({ id: "", name: "", is_default: true })
+        // Outlook's groups in its order (empty ones too: Show all lists
+        // them), then any group only the calendars name.
+        for (const og of calendarGroups) {
+            if (og.kind === "mine") { byId.mine.outlook = og; continue }
+            if (og.kind === "custom" || og.kind === "team") add(og.group_id, og.kind === "team" ? "custom" : og.kind, og.name).outlook = og
+        }
         for (const c of calendarList) {
             const kind = c.section_kind || (c.section === "Groups" ? "groups" : "mine")
             const g = kind === "mine" ? byId.mine : add(c.group_id || kind, kind, c.section || "")
             g.calendars.push(c)
         }
-        return out
+        return out.filter(g => g.kind === "mine" || g.calendars.length > 0 || (g.outlook && g.outlook.kind === "custom"))
+    }
+    /// A group's More options, as Teams' pane gives them (Teams on the web,
+    /// 2026-12-09): yours: Rename, Delete | New calendar group | Arrange by
+    /// name (none to arrange: off) | Move up, Move down; My calendars: the
+    /// same with Rename, Delete and Move up off; your teammates': Rename and
+    /// Delete off, Hide, New calendar group; Groups: New group.
+    function groupMenuItems(g) {
+        const o = g.outlook, kind = o ? o.kind : g.kind
+        if (g.kind === "groups") return [{ label: qsTr("New group"), act: "newM365" }]
+        const mine = kind === "custom"
+        const order = calendarGroups.filter(x => x.kind === "mine" || x.kind === "custom" || x.kind === "team")
+        const i = o ? order.findIndex(x => x.item_id === o.item_id) : -1
+        const head = [{ label: qsTr("Rename"), act: "rename", enabled: mine }, { label: qsTr("Delete"), act: "delete", enabled: mine }, { separator: true }]
+        if (kind === "team") return head.concat([{ label: qsTr("Hide"), act: "hide" }, { label: qsTr("New calendar group"), act: "new" }])
+        return head.concat([{ label: qsTr("New calendar group"), act: "new" }, { separator: true },
+            { label: qsTr("Arrange by name"), act: "arrange", enabled: g.calendars.filter(c => c.entry_id).length > 1 }, { separator: true },
+            { label: qsTr("Move up"), act: "up", enabled: kind !== "mine" && i > 0 }, { label: qsTr("Move down"), act: "down", enabled: i >= 0 && i < order.length - 1 }])
+    }
+    function groupMenuAct(g, act) {
+        const o = g.outlook
+        const order = calendarGroups.filter(x => x.kind === "mine" || x.kind === "custom" || x.kind === "team")
+        const i = o ? order.findIndex(x => x.item_id === o.item_id) : -1
+        if (act === "new") { groupEdit = { key: "new", name: "" }; return }
+        if (act === "rename" && o) { groupEdit = { key: g.key, name: o.name }; return }
+        if (act === "delete" && o) { groupDelete.target = o; groupDelete.open(); return }
+        if (act === "newM365") { backend.openExternal("https://outlook.office.com/groups/action/create"); return }
+        if (act === "hide") { closedGroups = Object.assign({}, closedGroups, { [g.key]: true }); return }
+        if (act === "arrange") { calendarAction("arrangeGroup", JSON.stringify({ calendars: g.calendars.filter(c => c.entry_id).map(c => ({ entry_id: c.entry_id, order: c.order, name: c.is_default ? qsTr("Calendar") : c.name })) })); return }
+        // Move up: between the two before it; Move down: the two after.
+        if (act === "up" && i > 0) calendarAction("moveGroup", JSON.stringify({ id: o.item_id, prev: i > 1 ? order[i - 2].order : "", next: order[i - 1].order }))
+        if (act === "down" && i >= 0 && i < order.length - 1) calendarAction("moveGroup", JSON.stringify({ id: o.item_id, prev: order[i + 1].order, next: i + 2 < order.length ? order[i + 2].order : "" }))
+    }
+    /// The group being named (New calendar group's or Rename's inline box):
+    /// {key, name}, or null.
+    property var groupEdit: null
+    function finishGroupEdit(text) {
+        const e = groupEdit, name = (text || "").trim()
+        groupEdit = null
+        if (!e || !name) return
+        if (e.key === "new") calendarAction("createGroup", JSON.stringify({ name: name }))
+        else {
+            const g = paneGroups.find(x => x.key === e.key)
+            if (g && g.outlook && name !== g.outlook.name) calendarAction("renameGroup", JSON.stringify({ id: g.outlook.item_id, changeKey: g.outlook.change_key, name: name }))
+        }
     }
     function groupLabel(g) {
         return g.kind === "mine" ? qsTr("My calendars") : g.kind === "other" ? qsTr("Other calendars")
@@ -1568,13 +1624,14 @@ Item {
                 Repeater {
                     // (My calendars always shows, with Calendar, so the
                     // default calendar can be ticked again)
-                    model: root.paneGroups.filter(g => g.kind === "mine" || g.calendars.some(c => root.showAllCalendars || root.calendarOn(c)))
+                    model: root.paneGroups.filter(g => g.kind === "mine" || g.calendars.some(c => root.showAllCalendars || root.calendarOn(c)) || (root.showAllCalendars && g.calendars.length === 0))
                     Column {
                         id: grp
                         required property var modelData
                         width: 234
                         topPadding: 13
                         readonly property bool open: !root.closedGroups[modelData.key]
+                        readonly property bool editing: !!root.groupEdit && root.groupEdit.key === modelData.key
                         Item {
                             width: 234; height: 36
                             Rectangle { anchors.fill: parent; radius: 2; color: gh.hovered ? theme.rowHover : "transparent" }
@@ -1596,10 +1653,36 @@ Item {
                                 Accessible.checked: st === 2
                             }
                             Text {
-                                x: 63; width: 234 - 63 - 19; anchors.verticalCenter: parent.verticalCenter
+                                visible: !grp.editing
+                                x: 63; width: 234 - 63 - 40; anchors.verticalCenter: parent.verticalCenter
                                 textFormat: Text.PlainText
                                 text: root.groupLabel(grp.modelData); elide: Text.ElideRight
                                 font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: root.paneText
+                            }
+                            // Rename: the name in a box in its place (Enter
+                            // saves, Esc or leaving it keeps the name).
+                            GroupNameBox {
+                                visible: grp.editing
+                                x: 44; width: 164
+                                anchors.verticalCenter: parent.verticalCenter
+                                active: grp.editing
+                                start: grp.editing ? root.groupEdit.name : ""
+                            }
+                            // More options (shown on hover or focus, Teams'
+                            // 28 px "…").
+                            Rectangle {
+                                id: gMore
+                                visible: !grp.editing && (gh.hovered || gMoreH.hovered || groupMenu.forGroup === grp.modelData.key || activeFocus)
+                                x: 234 - 32; y: 4; width: 28; height: 28; radius: 4
+                                color: gMoreH.hovered || groupMenu.forGroup === grp.modelData.key ? theme.pick("#E8EBFA", "#3D3E78", "#1AEBFF") : "transparent"
+                                FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.paneText }
+                                HoverHandler { id: gMoreH; cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: groupMenu.openFor(grp.modelData, gMore) }
+                                activeFocusOnTab: true
+                                Keys.onReturnPressed: groupMenu.openFor(grp.modelData, gMore)
+                                Keys.onSpacePressed: groupMenu.openFor(grp.modelData, gMore)
+                                Accessible.role: Accessible.Button
+                                Accessible.name: qsTr("More options")
                             }
                             Accessible.role: Accessible.Button
                             Accessible.name: root.groupLabel(grp.modelData)
@@ -1618,9 +1701,16 @@ Item {
                         }
                     }
                 }
+                // New calendar group: a box for its name after the groups.
+                Item {
+                    visible: !!root.groupEdit && root.groupEdit.key === "new"
+                    width: 234; height: visible ? 49 : 0
+                    FluentIcon { x: 17; y: 24; size: 14; name: "chevron-up-16"; color: root.paneText }
+                    GroupNameBox { x: 44; y: 13; width: 184; active: parent.visible; start: "" ; placeholder: qsTr("Add a group name") }
+                }
                 Item { width: 1; height: 12 }
                 PaneRow {
-                    visible: root.otherCalendars.length > 0
+                    visible: root.otherCalendars.length > 0 || root.calendarGroups.some(g => g.kind === "custom")
                     labelX: 48
                     label: root.showAllCalendars ? qsTr("Show selected") : qsTr("Show all")
                     textColor: root.paneLink
@@ -1729,6 +1819,93 @@ Item {
     }
     // A 36 px pane row: an optional icon and its label (Add calendar,
     // Show all).
+    // The box a group's name is typed in (Teams' pane: 30 tall, a 1 px
+    // #8A8A8A border, the brand's 2 px while it has the focus).
+    component GroupNameBox: Rectangle {
+        id: gnb
+        property bool active: false
+        property string start: ""
+        property string placeholder: ""
+        height: 30; radius: 2
+        color: theme.surface
+        border.width: gnIn.activeFocus ? 2 : 1
+        border.color: gnIn.activeFocus ? theme.brand : theme.pick("#8A8A8A", "#ADADAD", "#FFFFFF")
+        onActiveChanged: if (active) { gnIn.text = start; gnIn.selectAll(); gnIn.forceActiveFocus() }
+        TextInput {
+            id: gnIn
+            x: 8; width: parent.width - 16; anchors.verticalCenter: parent.verticalCenter
+            clip: true; selectByMouse: true
+            font.family: theme.font; font.pixelSize: 14; color: theme.text
+            Keys.onReturnPressed: root.finishGroupEdit(text)
+            Keys.onEnterPressed: root.finishGroupEdit(text)
+            Keys.onEscapePressed: root.groupEdit = null
+            onActiveFocusChanged: if (!activeFocus && gnb.active) root.finishGroupEdit(text)
+            Accessible.role: Accessible.EditableText
+            Accessible.name: gnb.placeholder || qsTr("Group name")
+        }
+        Text { visible: !gnIn.text; x: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: gnb.placeholder; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+    }
+    // A group's More options (Teams' Fabric menu: 180 wide, 36 rows, 14
+    // #616161, off #BDBDBD, #D1D1D1 lines).
+    MenuPopup {
+        id: groupMenu
+        property string forGroup: ""
+        property var group: null
+        function openFor(g, item) { group = g; forGroup = g.key; parent = item; x = 0; y = item.height + 2; items = root.groupMenuItems(g); open() }
+        onClosed: forGroup = ""
+        onPicked: i => { const it = items[i]; if (it && it.act && it.enabled !== false && group) root.groupMenuAct(group, it.act) }
+    }
+    // Delete calendar group (Teams' Fabric dialog: 340 wide; the title
+    // 20/400; "Are you sure you want to delete the calendar group?" 14/21
+    // #616161 292 wide; Delete (brand) and Cancel, 83 x 32, radius 2, 8
+    // apart).
+    Popup {
+        id: groupDelete
+        property var target: null
+        parent: Overlay.overlay
+        modal: true; dim: true; focus: true
+        x: Math.round((parent.width - width) / 2); y: Math.round((parent.height - height) / 2)
+        width: 340; height: 185; padding: 0
+        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+        onOpened: gdYes.forceActiveFocus()
+        background: FluentSurface { depth: 64; radius: 2; color: theme.menu }
+        contentItem: Item {
+            Text { x: 24; y: 16; text: qsTr("Delete calendar group"); font.family: theme.font; font.pixelSize: 20; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+            Text { x: 24; y: 63; width: 292; wrapMode: Text.Wrap; text: qsTr("Are you sure you want to delete the calendar group?"); font.family: theme.font; font.pixelSize: 14; lineHeight: 21; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+            Row {
+                anchors.right: parent.right; anchors.rightMargin: 24; y: 129
+                spacing: 8
+                Repeater {
+                    model: [{ t: qsTr("Delete"), primary: true }, { t: qsTr("Cancel"), primary: false }]
+                    Rectangle {
+                        id: gdBtn
+                        required property var modelData
+                        required property int index
+                        width: 83; height: 32; radius: 2
+                        color: modelData.primary ? (gdH.hovered ? theme.brandHover : theme.brandFill) : (gdH.hovered ? theme.rowHover : theme.menu)
+                        border.width: 1; border.color: modelData.primary ? theme.brandFill : theme.pick("#BDBDBD", "#ADADAD", "#FFFFFF")
+                        activeFocusOnTab: true
+                        Component.onCompleted: if (index === 0) gdYes.target = gdBtn
+                        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: gdBtn.modelData.t; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(gdBtn, gdBtn.modelData.primary ? "white" : theme.textSecondary) }
+                        HoverHandler { id: gdH; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: gdBtn.act() }
+                        Keys.onReturnPressed: act()
+                        Keys.onSpacePressed: act()
+                        function act() {
+                            const t = groupDelete.target
+                            groupDelete.close()
+                            if (modelData.primary && t) root.calendarAction("deleteGroup", JSON.stringify({ id: t.item_id }))
+                        }
+                        Rectangle { visible: gdBtn.activeFocus; anchors.fill: parent; anchors.margins: -3; color: "transparent"; border.width: 1; border.color: theme.text }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: modelData.t
+                    }
+                }
+            }
+            // (The first button takes the focus when it opens.)
+            QtObject { id: gdYes; property Item target: null; function forceActiveFocus() { if (target) target.forceActiveFocus() } }
+        }
+    }
     component PaneRow: Item {
         id: prow
         property string icon

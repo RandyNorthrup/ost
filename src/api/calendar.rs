@@ -928,9 +928,102 @@ pub struct CalendarInfo {
     pub color: String,
     /// Whether you can share it (Teams' "…" Share lists these).
     pub can_share: bool,
+    /// Outlook's entry for it in its group (its ItemId as a REST id) and
+    /// its place there (DisplayOrder): Arrange by name moves entries.
+    pub entry_id: String,
+    pub order: String,
     /// Graph's owner address (someone else's calendar you added).
     #[serde(skip)]
     owner: String,
+}
+
+/// One of Outlook's calendar groups as Teams' pane lists them (Show all
+/// shows the empty ones too), in Outlook's order (DisplayOrder).
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+pub struct CalendarGroup {
+    /// The group's ItemId (EWS) and change key: Rename and Delete name it
+    /// so; reorder takes its REST form.
+    pub item_id: String,
+    pub change_key: String,
+    /// Outlook's GroupId (the calendars' `group_id`).
+    pub group_id: String,
+    pub name: String,
+    /// "mine", "other", "people", "custom" (yours) or "team" (your
+    /// teammates', GroupType 4).
+    pub kind: String,
+    pub order: String,
+}
+
+/// Outlook's calendar groups from GetCalendarFoldersV2, in its order.
+pub fn calendar_groups_from(owa: &serde_json::Value) -> Vec<CalendarGroup> {
+    let mut out: Vec<CalendarGroup> = owa["CalendarGroups"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|g| CalendarGroup {
+            item_id: g
+                .pointer("/ItemId/Id")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string(),
+            change_key: g
+                .pointer("/ItemId/ChangeKey")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string(),
+            group_id: g["GroupId"].as_str().unwrap_or_default().to_string(),
+            name: g["GroupName"].as_str().unwrap_or_default().to_string(),
+            kind: match g["GroupType"].as_i64().unwrap_or(-1) {
+                4 => "team".to_string(),
+                t => section_kind(t).to_string(),
+            },
+            order: g["DisplayOrder"].as_str().unwrap_or_default().to_string(),
+        })
+        .collect();
+    out.sort_by(|a, b| a.order.cmp(&b.order));
+    out
+}
+
+/// Arrange by name as Teams' pane does it: the entries in name order, each
+/// one not already next moved after the one before it (Outlook's reorder:
+/// `PreviousDisplayOrder` the one before, `NextDisplayOrder` the entry now
+/// after that one). `entries` are (entry id, order, name). Returns the
+/// moves as (entry id, previous, next); `place` gives each move's new
+/// order back (the reorder's answer) for the moves after it.
+pub fn arrange_moves(
+    entries: &[(String, String, String)],
+    mut place: impl FnMut(&str, Option<&str>, Option<&str>) -> Option<String>,
+) -> Vec<(String, Option<String>, Option<String>)> {
+    let mut current: Vec<(String, String)> = entries
+        .iter()
+        .map(|(i, o, _)| (i.clone(), o.clone()))
+        .collect();
+    current.sort_by(|a, b| a.1.cmp(&b.1));
+    let mut sorted: Vec<&(String, String, String)> = entries.iter().collect();
+    sorted.sort_by_key(|e| e.2.to_lowercase());
+    let mut prev: Option<String> = None;
+    let mut moves = Vec::new();
+    for (id, _, _) in sorted {
+        // The entry that comes after `prev` now.
+        let next = current
+            .iter()
+            .find(|(_, o)| prev.as_ref().is_none_or(|p| o > p))
+            .cloned();
+        if next.as_ref().is_some_and(|(i, _)| i == id) {
+            prev = next.map(|n| n.1);
+            continue;
+        }
+        let next_order = next.map(|n| n.1);
+        let new = place(id, prev.as_deref(), next_order.as_deref());
+        moves.push((id.clone(), prev.clone(), next_order));
+        let Some(new) = new else { break };
+        if let Some(c) = current.iter_mut().find(|(i, _)| i == id) {
+            c.1 = new.clone();
+        }
+        current.sort_by(|a, b| a.1.cmp(&b.1));
+        prev = Some(new);
+    }
+    moves
 }
 
 /// Outlook's well-known calendar groups (GetCalendarFoldersV2 GroupType).
@@ -991,6 +1084,12 @@ fn calendars_in_groups(
                     color.clone()
                 },
                 can_share: base.is_some_and(|b| b.can_share),
+                entry_id: c
+                    .pointer("/ItemId/Id")
+                    .and_then(|i| i.as_str())
+                    .map(rest_folder_id)
+                    .unwrap_or_default(),
+                order: c["DisplayOrder"].as_str().unwrap_or_default().to_string(),
                 owner: String::new(),
             };
             if linked && !owner.is_empty() && !owner.eq_ignore_ascii_case(my_address) {
@@ -1171,6 +1270,15 @@ async fn group_calendars(client: &TeamsClient) -> Vec<CalendarInfo> {
 }
 
 pub async fn calendars(client: &TeamsClient) -> Result<Vec<CalendarInfo>> {
+    Ok(calendars_and_groups(client).await?.0)
+}
+
+/// Your calendars and Outlook's calendar groups (empty with a Graph-only
+/// sign-in).
+pub async fn calendars_and_groups(
+    client: &TeamsClient,
+) -> Result<(Vec<CalendarInfo>, Vec<CalendarGroup>)> {
+    let mut groups = Vec::new();
     let v: serde_json::Value = client
         .graph_get(
             "/me/calendars?$select=id,name,hexColor,isDefaultCalendar,canShare,owner&$top=100",
@@ -1191,6 +1299,8 @@ pub async fn calendars(client: &TeamsClient) -> Result<Vec<CalendarInfo>> {
             is_default: c["isDefaultCalendar"].as_bool().unwrap_or(false),
             color: c["hexColor"].as_str().unwrap_or_default().to_string(),
             can_share: c["canShare"].as_bool().unwrap_or(false),
+            entry_id: String::new(),
+            order: String::new(),
             owner: c["owner"]["address"]
                 .as_str()
                 .unwrap_or_default()
@@ -1203,12 +1313,184 @@ pub async fn calendars(client: &TeamsClient) -> Result<Vec<CalendarInfo>> {
             Ok(owa) => {
                 let me = client.user_principal_name().unwrap_or_default();
                 out = calendars_in_groups(&out, &owa, &me);
+                groups = calendar_groups_from(&owa);
             }
             Err(e) => tracing::debug!("calendar groups: {e:#}"),
         }
     }
     out.extend(group_calendars(client).await);
-    Ok(out)
+    Ok((out, groups))
+}
+
+/// A calendar group's More options (Teams' pane, captured in Teams on the
+/// web 2026-12-09): New calendar group (`CreateCalendarGroup`
+/// `{newGroupName}`), Rename (`RenameCalendarGroup` `{groupId: ItemId,
+/// newGroupName}`), Delete (`DeleteCalendarGroup` `{groupId}`), and Move
+/// up / Move down (`POST outlook/api/v2.0/me/calendarGroups/{id}/reorder`
+/// with the neighbours' `PreviousDisplayOrder` / `NextDisplayOrder`).
+pub async fn calendar_group_action(op: &str, a: &serde_json::Value) -> Result<serde_json::Value> {
+    let s = |k: &str| a[k].as_str().unwrap_or_default().trim().to_string();
+    let id_ok = |id: &str| {
+        !id.is_empty()
+            && id.len() < 400
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"+/=-_".contains(&b))
+    };
+    match op {
+        "createGroup" | "renameGroup" => {
+            let name = s("name");
+            anyhow::ensure!(
+                !name.is_empty() && name.chars().count() <= 255,
+                "A group needs a name"
+            );
+            if op == "createGroup" {
+                return owa_group_answer(
+                    owa_action(
+                        "CreateCalendarGroup",
+                        &serde_json::json!({ "newGroupName": name }),
+                    )
+                    .await?,
+                );
+            }
+            anyhow::ensure!(id_ok(&s("id")) && id_ok(&s("changeKey")), "Not a group");
+            owa_group_answer(
+                owa_action(
+                    "RenameCalendarGroup",
+                    &serde_json::json!({ "groupId": { "__type": "ItemId:#Exchange", "Id": s("id"), "ChangeKey": s("changeKey") }, "newGroupName": name }),
+                )
+                .await?,
+            )
+        }
+        "deleteGroup" => {
+            anyhow::ensure!(id_ok(&s("id")), "Not a group");
+            owa_group_answer(
+                owa_action(
+                    "DeleteCalendarGroup",
+                    &serde_json::json!({ "groupId": s("id") }),
+                )
+                .await?,
+            )
+        }
+        "moveGroup" | "moveCalendar" => {
+            let id = rest_folder_id(&s("id"));
+            anyhow::ensure!(id_ok(&id), "Not a group");
+            let what = if op == "moveGroup" {
+                "calendarGroups"
+            } else {
+                "calendars"
+            };
+            outlook_rest_post(
+                &format!("/api/v2.0/me/{what}/{id}/reorder"),
+                &reorder_body(a["prev"].as_str(), a["next"].as_str()),
+            )
+            .await
+        }
+        "arrangeGroup" => {
+            let entries: Vec<(String, String, String)> = a["calendars"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|c| (s_of(c, "entry_id"), s_of(c, "order"), s_of(c, "name")))
+                .filter(|(i, o, _)| id_ok(i) && !o.is_empty())
+                .collect();
+            // One move at a time: each waits for its new order, which the
+            // ones after it are placed by.
+            let mut list = entries.clone();
+            let mut moved = 0;
+            loop {
+                let mut first = None;
+                arrange_moves(&list, |id, p, n| {
+                    first = Some((id.to_string(), p.map(str::to_string), n.map(str::to_string)));
+                    None
+                });
+                let Some((id, p, n)) = first else { break };
+                anyhow::ensure!(moved < entries.len(), "Arrange by name didn't settle");
+                let answer = outlook_rest_post(
+                    &format!("/api/v2.0/me/calendars/{}/reorder", rest_folder_id(&id)),
+                    &reorder_body(p.as_deref(), n.as_deref()),
+                )
+                .await?;
+                let new = answer["DisplayOrder"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string();
+                anyhow::ensure!(!new.is_empty(), "Outlook didn't say where it went");
+                if let Some(e) = list.iter_mut().find(|e| e.0 == id) {
+                    e.1 = new;
+                }
+                moved += 1;
+            }
+            Ok(serde_json::json!({ "moved": moved }))
+        }
+        _ => bail!("Not a group action: {op}"),
+    }
+}
+
+fn s_of(v: &serde_json::Value, k: &str) -> String {
+    v[k].as_str().unwrap_or_default().to_string()
+}
+
+fn reorder_body(prev: Option<&str>, next: Option<&str>) -> serde_json::Value {
+    let mut b = serde_json::Map::new();
+    let hex = |o: &str| !o.is_empty() && o.len() < 64 && o.bytes().all(|c| c.is_ascii_hexdigit());
+    if let Some(p) = prev.filter(|p| hex(p)) {
+        b.insert("PreviousDisplayOrder".into(), p.into());
+    }
+    if let Some(n) = next.filter(|n| hex(n)) {
+        b.insert("NextDisplayOrder".into(), n.into());
+    }
+    serde_json::Value::Object(b)
+}
+
+/// Outlook's group actions answer `{WasSuccessful, ErrorCode}`.
+fn owa_group_answer(v: serde_json::Value) -> Result<serde_json::Value> {
+    if v["WasSuccessful"].as_bool() == Some(false) {
+        bail!("Outlook refused it ({})", v["ErrorCode"]);
+    }
+    Ok(v)
+}
+
+/// A POST to Outlook's REST API as the hosted calendar sends it (its
+/// token, mailbox anchor and browser User-Agent).
+async fn outlook_rest_post(path: &str, body: &serde_json::Value) -> Result<serde_json::Value> {
+    anyhow::ensure!(
+        path.starts_with("/api/v2.0/me/") && !path.contains(".."),
+        "Not an Outlook path"
+    );
+    let (token, _) = crate::auth::oauth::brokered_token(
+        HOSTED_CALENDAR_APP,
+        "https://outlook.office.com",
+        "https://outlook.office.com/.default",
+        None,
+    )
+    .await?;
+    let cfg = crate::config::Config::load().ok();
+    let tenant = cfg.as_ref().and_then(|c| c.tenant_id()).unwrap_or_default();
+    let anchor = cfg
+        .as_ref()
+        .and_then(|c| c.object_id())
+        .map(|o| format!("OID:{o}@{tenant}"))
+        .unwrap_or_default();
+    let resp = crate::auth::token_hosts::http_client()
+        .post(format!("https://outlook.office.com{path}"))
+        .bearer_auth(token)
+        .header("x-anchormailbox", anchor)
+        .header("user-agent", OWA_USER_AGENT)
+        .header("prefer", "IdType=\"ImmutableId\"")
+        .json(body)
+        .send()
+        .await
+        .context("Outlook didn't answer")?;
+    let status = resp.status();
+    let text = resp.text().await.unwrap_or_default();
+    if !status.is_success() {
+        bail!(
+            "Outlook said {status}: {}",
+            text.chars().take(200).collect::<String>()
+        );
+    }
+    Ok(serde_json::from_str(&text).unwrap_or_default())
 }
 
 /// Events overlapping `[start, end)` in one of your calendars, or a group's.
@@ -5409,6 +5691,64 @@ mod tests {
             ]
         );
         assert!(super::unified_group_calendars(&serde_json::json!({})).is_empty());
+    }
+
+    #[test]
+    fn calendar_groups_and_arrange_by_name_are_teams() {
+        // GetCalendarFoldersV2 as Teams on the web read it (OST Test 2,
+        // 2026-12-09), trimmed.
+        let owa = serde_json::json!({"CalendarGroups": [
+            {"ItemId": {"Id": "G/2+", "ChangeKey": "K2"}, "GroupId": "g2", "GroupName": "OST cal group G", "GroupType": 3, "DisplayOrder": "8F"},
+            {"ItemId": {"Id": "G1", "ChangeKey": "K1"}, "GroupId": "g1", "GroupName": "My Calendars", "GroupType": 0, "DisplayOrder": "7F"},
+            {"ItemId": {"Id": "G3", "ChangeKey": "K3"}, "GroupId": "g3", "GroupName": "Team: OST Test 2", "GroupType": 4, "DisplayOrder": "9F"}]});
+        let g = super::calendar_groups_from(&owa);
+        assert_eq!(
+            g.iter().map(|g| g.name.as_str()).collect::<Vec<_>>(),
+            ["My Calendars", "OST cal group G", "Team: OST Test 2"]
+        );
+        assert_eq!(
+            (
+                g[1].item_id.as_str(),
+                g[1].change_key.as_str(),
+                g[1].kind.as_str()
+            ),
+            ("G/2+", "K2", "custom")
+        );
+        assert_eq!(g[2].kind, "team");
+        // Arrange by name, as Teams moved My calendars (captured): Birthdays
+        // to the front (next 7F), then OST cal second after Calendar
+        // (7F, BF); United States holidays is then in place.
+        let e = |i: &str, o: &str, n: &str| (i.to_string(), o.to_string(), n.to_string());
+        let list = [
+            e("cal", "7F", "Calendar"),
+            e("us", "BF", "United States holidays"),
+            e("bd", "DF", "Birthdays"),
+            e("two", "EF", "OST cal second"),
+        ];
+        let mut answers = vec!["3F", "9F"].into_iter();
+        let moves = super::arrange_moves(&list, |_, _, _| answers.next().map(str::to_string));
+        assert_eq!(
+            moves,
+            [
+                ("bd".to_string(), None, Some("7F".to_string())),
+                (
+                    "two".to_string(),
+                    Some("7F".to_string()),
+                    Some("BF".to_string())
+                ),
+            ]
+        );
+        // In order already: nothing to move.
+        let sorted = [e("a", "1F", "Alpha"), e("b", "2F", "beta")];
+        assert!(super::arrange_moves(&sorted, |_, _, _| None).is_empty());
+        assert_eq!(
+            super::reorder_body(Some("7F"), Some("BF")),
+            serde_json::json!({"PreviousDisplayOrder": "7F", "NextDisplayOrder": "BF"})
+        );
+        assert_eq!(
+            super::reorder_body(None, Some("x\"y")),
+            serde_json::json!({})
+        );
     }
 
     #[test]
