@@ -5826,15 +5826,17 @@ Window {
     }
     // More ▸ View (measured): Gallery, Speaker | Full screen, Focus on
     // content, Show gallery at top, Gallery size ▸ | Turn off other
-    // videos, Show videos first.
-    readonly property var newViewItems: [
+    // videos, Show videos first. A 1:1 Teams call (Teams desktop
+    // 26304, 2026-12-09) has the same list without Gallery size; a 1:1
+    // PSTN call has no Gallery or Speaker.
+    readonly property var newViewItems: (pstnCall ? [] : [
         { action: "gallery", label: qsTr("Gallery"), icon: "nmc-view", checked: layout === "gallery" },
-        { action: "speaker", label: qsTr("Speaker", "calling:k26t72ax"), icon: "nmc-speaker", checked: layout === "speaker" }].concat(signMode ? [{ action: "signLanguage", label: qsTr("Sign language"), icon: "hand-wave-20", checked: layout === "accessibility" }] : []).concat([
+        { action: "speaker", label: qsTr("Speaker", "calling:k26t72ax"), icon: "nmc-speaker", checked: layout === "speaker" }]).concat(signMode ? [{ action: "signLanguage", label: qsTr("Sign language"), icon: "hand-wave-20", checked: layout === "accessibility" }] : []).concat([
         { separator: true },
         { action: "fullscreen", label: qsTr("Full screen"), icon: "nmc-fullscreen", keys: "F11", checked: visibility === Window.FullScreen },
         { action: "focus", label: qsTr("Focus on content"), icon: "nmc-focus", checked: layout === "focus", enabled: shareShown || layout === "focus" },
         { action: "galleryTop", label: galleryAtTop ? qsTr("Show gallery on right") : qsTr("Show gallery at top"), icon: "nmc-gallery-right" }])
-        .concat(layout === "gallery" ? [{ action: "gallerySize", label: qsTr("Gallery size"), icon: "nmc-gallery-size",
+        .concat(layout === "gallery" && !oneOnOne ? [{ action: "gallerySize", label: qsTr("Gallery size"), icon: "nmc-gallery-size",
                                           submenu: gallerySizeRows() }] : [])
         .concat([{ separator: true },
                  { action: "incoming", label: incomingVideoOff ? qsTr("Turn on other videos") : qsTr("Turn off other videos"), icon: "nmc-videos-off" }])
