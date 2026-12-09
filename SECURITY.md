@@ -12,6 +12,16 @@ patched. Update to the newest
 [release](https://github.com/RandyNorthrup/ost/releases/latest) before you
 report a problem, and check that it still happens there.
 
+**How long a release is supported.** OST has no long-term-support
+branches. Each release is supported, with bug fixes and security fixes,
+until the next release is published; from that day on it gets no more
+security updates, and the fix ships only in the new release. Releases
+come every few days to few weeks (see the
+[releases page](https://github.com/RandyNorthrup/ost/releases)). A security
+fix that can't wait for the next planned release gets a release of its
+own. Help with using OST is in [SUPPORT.md](SUPPORT.md); bug reports go to
+the [issue tracker](https://github.com/RandyNorthrup/ost/issues).
+
 ## Security documents
 
 - [Threat model](docs/security/threat-model.md): OST's trust boundaries,
@@ -41,6 +51,9 @@ report a problem, and check that it still happens there.
   and how often it is reviewed.
 - [Release signing](docs/security/release-signing.md): the post-quantum
   (ML-DSA-87) signature over each release's SHA512SUMS and CBOM.
+- [Secrets and credentials](docs/security/secrets.md): which secrets the
+  project uses to build and release OST, where they're stored, who can use
+  them and how they're rotated.
 
 OST is an independent open-source client, not a Microsoft product. It
 holds no security certification and hasn't had a paid third-party audit;
@@ -346,6 +359,47 @@ run against today's advisories.
   [Reporting a vulnerability](#reporting-a-vulnerability). The aim is to
   fix every known vulnerability of medium or higher severity within 60
   days of it becoming public.
+
+## Remediation thresholds
+
+How quickly findings from the automated checks must be dealt with. The
+severity is the one the tool or advisory gives (CVSS for advisories,
+CodeQL's `security-severity` for code scanning).
+
+### Dependencies (software composition analysis)
+
+The tools are `cargo deny` and `cargo audit` (CI's **Dependency audit** job,
+on every push and pull request, and every day on `main`), and GitHub's
+Dependabot alerts for the crates, npm packages, Python tools and Actions.
+
+| Finding | Threshold |
+|---|---|
+| A vulnerability advisory (any severity) in a dependency, found on a pull request | The pull request doesn't merge until it's fixed: the Dependency audit job fails on any advisory |
+| A new advisory for a dependency already on `main` | Critical or high: fixed and released within 14 days. Medium: within 60 days. Low: in the next release |
+| A licence `deny.toml` doesn't allow, an unknown source, or a yanked crate | Fails the Dependency audit job; fixed before the pull request merges |
+| An advisory that has no fixed version, or doesn't affect OST | May be accepted only as [Dependency policy](#dependency-policy) says: its reason and a review date at most three months out, in `deny.toml` and `.cargo/audit.toml` |
+
+**Before a release.** The release workflow runs the whole CI, the
+Dependency audit included, on the exact commit being released, and
+publishes nothing if any of it fails. So no release ships with a known
+advisory or licence violation that hasn't been accepted as above.
+
+### Code (static application security testing)
+
+The tools are CodeQL (Rust, C++, JavaScript and TypeScript, Python and the
+workflows; on every pull request and push to `main`), Clippy with warnings
+as errors, and the linters in [CONTRIBUTING.md](CONTRIBUTING.md#code-style).
+
+| Finding | Threshold |
+|---|---|
+| A new CodeQL alert on a pull request (any severity) | Fixed before the pull request merges, or dismissed by the maintainer with a written reason (a false positive, or code that can't be reached by untrusted input); see [Code review](CONTRIBUTING.md#code-review). The branch rules on `main` require CodeQL's code scanning results, so a pull request with an open new security alert can't merge |
+| A Clippy warning or linter finding | Fails CI; fixed before merging, or allowed for that one finding with its reason in the code |
+| An alert found on `main` (a new query, or a finding missed earlier) | Critical or high: fixed within 14 days. Medium: within 60 days. Low or note: within 90 days or dismissed with a reason |
+
+Only the maintainer dismisses an alert, and every dismissal carries its
+reason in the alert. A finding that turns out to be a vulnerability in a
+release is handled as a reported one: fixed, released, and published as a
+security advisory.
 
 ## Data, tokens and system changes
 

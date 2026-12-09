@@ -2,7 +2,14 @@
 
 | File | Source | Licence |
 |---|---|---|
-| `human_segmentation_pphumanseg_2023mar.onnx` | PP-HumanSeg (PaddleSeg, PaddlePaddle authors), as packaged in [OpenCV Zoo](https://github.com/opencv/opencv_zoo/tree/main/models/human_segmentation_pphumanseg) | Apache License 2.0 |
+| `human_segmentation_pphumanseg_2023mar.onnx` (SHA-256 `552d8a984054e59b5d773d24b9b12022b22046ceb2bbc4c9aaeaceb36a9ddf24`, 6,163,938 bytes) | PP-HumanSeg (PaddleSeg, PaddlePaddle authors), as packaged in [OpenCV Zoo](https://github.com/opencv/opencv_zoo/tree/main/models/human_segmentation_pphumanseg) | Apache License 2.0 |
+
+The model is a data file that tract reads, not code: it holds the network's
+weights and its graph of standard ONNX operators. It is byte for byte the
+file OpenCV Zoo publishes; to check, download
+[`human_segmentation_pphumanseg_2023mar.onnx`](https://github.com/opencv/opencv_zoo/blob/main/models/human_segmentation_pphumanseg/human_segmentation_pphumanseg_2023mar.onnx)
+from there and compare its SHA-256 with the one above (checked on
+2026-12-08).
 
 ## Downloaded at run time
 

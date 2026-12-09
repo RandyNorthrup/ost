@@ -7,14 +7,19 @@ self-certification: the maintainer answers each criterion on
 bestpractices.dev, and this page is the evidence to answer it with. It was
 checked against the criteria in
 [criteria.yml](https://github.com/coreinfrastructure/best-practices-badge/blob/main/criteria/criteria.yml)
-(as of 2026-12-03).
+(as of 2026-12-03; the Baseline controls as of 2026-12-08).
 
 **Status:** OST is project
 [17461](https://www.bestpractices.dev/projects/17461) on bestpractices.dev
-and has the **passing** badge (2026-12-03). **Silver** and **gold** aren't
-met yet; [what's missing](#whats-missing-for-silver-and-gold) lists each
-gap and who can close it. On 2026-12-04 the form showed silver at 96% and
-gold at 39%. A few criteria are statements about the
+and has the **passing** badge (2026-12-03). **Silver** stops at 98%: its
+one unmet MUST is `crypto_weaknesses`, because Teams' media relays require
+MD5 for TURN authentication ([below](#security-and-analysis)). **Gold**
+can't be reached by a single-maintainer project (a second maintainer, a
+second person's review and a human security review are required); every
+other gold criterion is answered with its evidence. The
+[OpenSSF Baseline](#openssf-baseline) controls are answered as well.
+[What's missing](#whats-missing-for-silver-and-gold) lists each gap and who
+can close it. A few criteria are statements about the
 maintainers themselves (secure-design knowledge, response times, 2FA),
 marked **maintainer confirms** below.
 
@@ -96,7 +101,7 @@ Links are to `main`; "the form" means the bestpractices.dev questionnaire.
 | `crypto_floss` | MUST | Yes | OpenSSL (Apache-2.0), RustCrypto (MIT/Apache-2.0) |
 | `crypto_keylength`: NIST minimum key lengths by default | MUST | Yes | TLS keys and suites from the system OpenSSL's defaults (which meet NIST 2030 minimums; Microsoft's endpoints pick P-384/P-521 and AES-256-GCM); call media uses AEAD_AES_256_GCM SRTP with ECDSA P-384 DTLS certificates and P-384 ECDHE, as Teams accepts, with AES-128-CM only for a peer without it; release signatures are ML-DSA-87 ([cryptography.md](cryptography.md)) |
 | `crypto_working`: no broken algorithms by default | MUST | Yes | MD5 and HMAC-SHA1 appear only where the protocol requires them: TURN's long-term credential key (RFC 5766: MD5 of user, realm and password, a key derivation, not a signature) and STUN/SRTP message authentication (HMAC-SHA1, still unbroken as a MAC). Neither is used for anything else. |
-| `crypto_weaknesses`: no algorithms with known serious weaknesses | SHOULD | Partly | As above: SHA-1 (as HMAC) and MD5 (TURN key) are required by the protocols Microsoft's media servers use; OST can't choose others |
+| `crypto_weaknesses`: no algorithms with known serious weaknesses | SHOULD | Partly | As in [silver](#security-and-analysis): MD5 (TURN's credential key) and HMAC-SHA1 (STUN) are required by the protocols Microsoft's media servers use; OST can't choose others |
 | `crypto_pfs`: perfect forward secrecy for key agreement | SHOULD | Partly | TLS 1.2/1.3 with ECDHE for every service connection, offering the post-quantum hybrid X25519MLKEM768 first ([cryptography.md](cryptography.md#measured-tls-key-exchange)); WebRTC call media with DTLS-SRTP (ECDHE). Media keyed by SDES (Teams' desktop dialect) carries its keys in the TLS-protected signalling, which has no forward secrecy of its own. |
 | `crypto_password_storage` | MUST | N/A | OST never stores user passwords: sign-in is OAuth 2.0 in Microsoft's page; only tokens are kept, in the system keyring (SECURITY.md "Token storage") |
 | `crypto_random`: a cryptographically secure RNG for keys and nonces | MUST | Yes | `getrandom` (the OS CSPRNG) for SRTP keys, SDP crypto keys and other secrets (`src/calling/srtp.rs`, `src/calling/sdp.rs`) |
@@ -189,7 +194,7 @@ rows marked **No** below are MUST criteria that don't hold today.
 | Criterion | Level | Met | Evidence |
 |---|---|---|---|
 | `implement_secure_design` | MUST | Yes | [assurance-case.md "Secure design principles"](assurance-case.md#secure-design-principles) |
-| `crypto_weaknesses`: no algorithms with known serious weaknesses | MUST | **No** | MD5 (TURN's long-term credential key, RFC 5766) and HMAC-SHA1 (STUN and SRTP authentication) are required by the protocols Microsoft's media servers speak; OST can't choose others. Neither is used where its collision weakness matters, but MD5 and SHA-1 are what the criterion names |
+| `crypto_weaknesses`: no algorithms with known serious weaknesses | MUST | **No** | Call media through Microsoft's relays depends on MD5: TURN's long-term credential key is MD5(username:realm:password) (RFC 5389/5766), and Teams' relays offer nothing else. On 2026-12-08 an unauthenticated Allocate to `worldaz.relay.teams.microsoft.com:3478` was answered with REALM `rtcmedia` and a NONCE, but no PASSWORD-ALGORITHMS attribute and no RFC 8489 nonce cookie, so the SHA-256 alternative isn't available. STUN's MESSAGE-INTEGRITY is HMAC-SHA1 by protocol (ICE, RFC 8445/8489). SRTP now uses AEAD_AES_256_GCM with Teams; HMAC-SHA1-80 remains only as the fallback for a peer without it ([cryptography.md](cryptography.md)). None of these uses depends on collision resistance, the property that is broken, but MD5 and SHA-1 are the algorithms the criterion names, so this stays **No** while Teams' relays require MD5. Everything OST chooses itself (TLS, its own hashes, token sealing, release signing) uses SHA-2 or stronger |
 | `crypto_algorithm_agility` | SHOULD | Partly | TLS negotiates among OpenSSL's suites; SRTP and TURN algorithms are fixed by Teams' protocols |
 | `crypto_credential_agility` | MUST | Yes | Tokens live in the system keyring (or a separate 0600 file, or the Flatpak's sealed file), apart from configuration and logs; signing out and in replaces them, no rebuild needed |
 | `crypto_used_network`: secure protocols only by default | SHOULD | Yes | Only encrypted protocols on the network: HTTPS for every service and Graph request (the shared client in [token_hosts.rs](../../src/auth/token_hosts.rs) is `https_only`), WSS for the Trouter socket, and SRTP (keys exchanged in the TLS signalling) for call media, which STUN/TURN only carry. The last plain-text path, Trouter turning an `http://` socket address from Microsoft's negotiate reply into `ws://`, is gone: `secure_ws_url` ([websocket.rs](../../src/trouter/websocket.rs)) opens the socket only as `wss://` at a Microsoft host and refuses `http://` and `ws://` (TASK-0467, [threat model TB1](threat-model.md#tb1-microsoft-services-over-tls)). OST's only HTTP listeners are bound to 127.0.0.1, for its own in-app pages |
@@ -206,48 +211,143 @@ rows marked **No** below are MUST criteria that don't hold today.
 
 ## Gold
 
-Gold needs silver plus these. **Not reachable today**: it needs a second
-maintainer, review by a second person, a human security review and per-file
-licence headers.
+Gold needs silver plus these. **Not reachable today**: it needs silver
+(blocked by `crypto_weaknesses`), a second maintainer, review by a second
+person and a human security review. None of those can be met by a
+single-maintainer project with automated tools, and they're marked **No**
+rather than stretched.
 
 | Criterion | Level | Met | Evidence |
 |---|---|---|---|
 | `achieve_silver` | MUST | No | See [Silver](#silver) |
 | `bus_factor` ≥ 2 | MUST | **No** | One maintainer |
-| `contributors_unassociated`: two unassociated significant contributors in the past year | MUST | Yes, **maintainer confirms** | Randy Northrup and Mark Ruvald Pedersen (the original eisbaw/ost, about 29,000 lines in February 2026) have no affiliation of any kind (the maintainer confirmed this on 2026-12-03) |
+| `contributors_unassociated`: two unassociated significant contributors in the past year | MUST | Yes, **maintainer confirms**, until February 2027 | Randy Northrup and Mark Ruvald Pedersen (the original eisbaw/ost, about 29,000 lines in February 2026) have no affiliation of any kind (the maintainer confirmed this on 2026-12-03). Mark's contributions fall out of the one-year window in February 2027; unless another unassociated contributor has made significant contributions by then, this becomes **No** |
 | `copyright_per_file` | MUST | **No** | Source files have no copyright line |
 | `license_per_file` | MUST | **No** | Source files have no `SPDX-License-Identifier: MIT` line |
 | `repo_distributed` | MUST | Yes | Git |
-| `small_tasks`: small tasks labelled for newcomers | MUST | **No** | No "good first issue" labels yet |
+| `small_tasks`: small tasks labelled for newcomers | MUST | Yes | Issues labelled [good first issue](https://github.com/RandyNorthrup/ost/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22), each saying what to change, where and how to check it (#321, #322, #323); [CONTRIBUTING.md, "Small tasks for newcomers"](../../CONTRIBUTING.md#small-tasks-for-newcomers) points to them |
 | `require_2FA` | MUST | Yes, **maintainer confirms** | [GOVERNANCE.md](../../GOVERNANCE.md#two-factor-authentication) requires it for write access; the maintainer is the only one with write access |
 | `secure_2FA`: not SMS | SHOULD | Yes, **maintainer confirms** | GOVERNANCE.md requires TOTP, a security key or a passkey; the maintainer uses an authenticator app (confirmed on 2026-12-03) |
-| `code_review_standards` | MUST | Yes | https://github.com/RandyNorthrup/ost/blob/main/CONTRIBUTING.md#code-review |
+| `code_review_standards` | MUST | Yes | https://github.com/RandyNorthrup/ost/blob/main/CONTRIBUTING.md#code-review : how review is done, what is checked, and what a pull request needs to merge |
 | `two_person_review`: ≥ 50% of changes reviewed by a person other than the author | MUST | **No** | Changes are reviewed by the maintainer, who is their author (with AI coding assistants), plus automated reviews (Codex, Claude). Automated review isn't a person, so it doesn't count |
 | `build_reproducible` | MUST | Yes | As `build_repeatable`: [reproducible-builds.md](reproducible-builds.md), checked weekly by [reproducible.yml](../../.github/workflows/reproducible.yml) |
-| `test_invocation` | MUST | Yes | `cargo test`, `node --test` |
+| `test_invocation` | MUST | Yes | `cargo test` and `node --test`, the standard runners: https://github.com/RandyNorthrup/ost/blob/main/CONTRIBUTING.md#test |
 | `test_continuous_integration` | MUST | Yes | [ci.yml](../../.github/workflows/ci.yml) |
 | `test_statement_coverage90` | MUST | **No** | 87.92% of the lines that can run in CI, 75.27% of all (2026-12-05) |
 | `test_branch_coverage80` | MUST | **No** | Not measured (cargo-llvm-cov's branch coverage needs nightly Rust) |
 | `crypto_used_network` | MUST | Yes | As silver: no plain-text protocol remains (TASK-0467 removed the `ws://` fallback) |
 | `crypto_tls12` | MUST | Yes | As silver |
-| `hardened_site` | MUST | Yes | GitHub sends CSP, HSTS, `X-Content-Type-Options: nosniff` and `X-Frame-Options` |
+| `hardened_site` | MUST | Yes | The site is github.com (repository, releases, wiki): it sends CSP, HSTS, `X-Content-Type-Options: nosniff` and `X-Frame-Options: deny` (re-checked 2026-12-08 on https://github.com/RandyNorthrup/ost) |
 | `security_review` within 5 years | MUST | **No** | The criterion needs human review that finds problems tools can't. In December 2026 an independent AI review (Google Antigravity CLI, Gemini) covered security, performance and the code overall; every finding was verified against the code, the confirmed ones were fixed (#159 to #213) and the [threat model](threat-model.md) was updated. That review was done by a tool, not a person, so it doesn't count |
 | `hardening` | MUST | Yes | As silver |
 | `dynamic_analysis` before every major release | MUST | Partly | The test suites pass on the release commit; fuzzing and sanitizers run weekly, not as a release gate |
 | `dynamic_analysis_enable_assertions` | SHOULD | Yes | Tests and fuzzing run with debug assertions |
+
+## OpenSSF Baseline
+
+The form also asks the [OpenSSF Baseline](https://baseline.openssf.org/)
+controls (version 2026-08-28), in three levels, each its own badge. They
+were checked against
+[baseline_criteria.yml](https://github.com/coreinfrastructure/best-practices-badge/blob/main/criteria/baseline_criteria.yml)
+on 2026-12-08. "Branch rules" means `main`'s branch protection and its code
+scanning ruleset: a pull request is required; ten checks must pass
+(Changed files, Format, Clippy, Build and test, Dependency audit,
+JavaScript tests, the linters, Release build refuses test-harness flags,
+Ubuntu 26.10 package and CodeQL); CodeQL's results must have no new
+security alert of any severity and no error; force pushes and deletion are
+blocked. Only the repository owner can bypass them.
+
+### Level 1
+
+| Control | Met | Evidence |
+|---|---|---|
+| OSPS-AC-01.01 MFA for sensitive resources | Yes, **maintainer confirms** | GitHub requires two-factor authentication of everyone who contributes code; [GOVERNANCE.md](../../GOVERNANCE.md#two-factor-authentication) requires a cryptographic second factor for anyone with access, and the maintainer, the only one, uses an authenticator app |
+| OSPS-AC-02.01 new collaborators get least privilege | Yes | A personal repository has collaborators only when the owner invites them; there are none. [GOVERNANCE.md, "Granting access"](../../GOVERNANCE.md#granting-access): the lowest role that does the job |
+| OSPS-AC-03.01 direct commits to `main` prevented | Yes | Branch rules: changes reach `main` only through a pull request whose required checks passed |
+| OSPS-AC-03.02 deleting `main` prevented | Yes | Branch rules: deletion is blocked |
+| OSPS-BR-01.01 untrusted CI metadata sanitized | Yes | No workflow runs on `pull_request_target`; titles, branch names and inputs reach scripts only through environment variables, and dispatch inputs are checked against a pattern ([SECURITY.md](../../SECURITY.md#how-the-releases-are-built)) |
+| OSPS-BR-01.03 untrusted code gets no privileged credentials | Yes | Pull request runs get a read-only token and no secrets; the only secret is in the `release` environment, which runs on `v*` tags only ([secrets.md](secrets.md)) |
+| OSPS-BR-03.01 official channels encrypted | Yes | Every official URI is HTTPS on github.com: the repository, issues, discussions, the wiki and releases |
+| OSPS-BR-03.02 distribution channels authenticated | Yes | Releases download over HTTPS from GitHub, with a Sigstore attestation for every file and an ML-DSA-87 signature over the checksums ([SECURITY.md](../../SECURITY.md#verifying-a-download)) |
+| OSPS-BR-07.01 no secrets stored in the repository | Yes | Secret scanning with push protection is on; [secrets.md](secrets.md) |
+| OSPS-DO-01.01 user guides | Yes | The [wiki](https://github.com/RandyNorthrup/ost/wiki): installation and every feature |
+| OSPS-DO-02.01 guide for reporting defects | Yes | [CONTRIBUTING.md, "Where to ask"](../../CONTRIBUTING.md#where-to-ask) and the [Report a problem](https://github.com/RandyNorthrup/ost/issues/new/choose) issue form |
+| OSPS-GV-02.01 public discussion | Yes | [Discussions](https://github.com/RandyNorthrup/ost/discussions), issues and pull requests |
+| OSPS-GV-03.01 contribution process | Yes | [CONTRIBUTING.md](../../CONTRIBUTING.md) |
+| OSPS-LE-02.01, LE-02.02 OSI licence for source and releases | Yes | MIT ([LICENSE](../../LICENSE)) |
+| OSPS-LE-03.01 licence in a LICENSE file | Yes | [LICENSE](../../LICENSE) |
+| OSPS-LE-03.02 licence with released assets | Yes | In the released source (`ost-<version>-source.tar.gz`) and installed with every package (`/usr/share/doc/…/LICENSE`) |
+| OSPS-QA-01.01, QA-01.02 public repository and history | Yes | https://github.com/RandyNorthrup/ost (Git) |
+| OSPS-QA-02.01 dependency list | Yes | `Cargo.toml` and `Cargo.lock` (Rust), `package.json` and `package-lock.json` (the Loop host and the linters) |
+| OSPS-QA-04.01 list of codebases | Yes | [GOVERNANCE.md, "Codebases"](../../GOVERNANCE.md#codebases): one repository |
+| OSPS-QA-05.01 no generated executables in the repository | Yes | None: packages are built by CI and attached to releases |
+| OSPS-QA-05.02 no unreviewable binaries | Yes | The binary files are media (images, sounds, fonts), fuzzing inputs and one machine-learning model, a data file whose source and SHA-256 are in [vfx/NOTICE.md](../../vfx/NOTICE.md) (byte for byte OpenCV Zoo's) |
+| OSPS-VM-02.01 security contacts | Yes | [SECURITY.md](../../SECURITY.md#reporting-a-vulnerability) |
+
+### Level 2
+
+| Control | Met | Evidence |
+|---|---|---|
+| OSPS-AC-04.01 CI defaults to the lowest permissions | Yes | The repository's default workflow token is read-only, and every workflow sets read-only permissions at its top |
+| OSPS-BR-02.01 unique version per release | Yes | The release workflow refuses a tag that doesn't match Cargo.toml's version |
+| OSPS-BR-04.01 change log per release | Yes | [CHANGELOG.md](../../CHANGELOG.md), with a Security section, and each release's notes |
+| OSPS-BR-05.01 standardized dependency tooling | Yes | Cargo (`--locked`) and npm (`npm ci` with integrity hashes); pip `--require-hashes` |
+| OSPS-BR-06.01 signed releases or signed manifest | Yes | Sigstore attestations for every file and `SHA512SUMS.mldsa87.sig` ([SECURITY.md](../../SECURITY.md#verifying-a-download)) |
+| OSPS-DO-06.01 how dependencies are selected and tracked | Yes | [SECURITY.md, "Dependency policy"](../../SECURITY.md#dependency-policy) |
+| OSPS-DO-07.01 build instructions | Yes | [CONTRIBUTING.md, "Build"](../../CONTRIBUTING.md#build) and [docs/desktop.md](../desktop.md#build) |
+| OSPS-GV-01.01 people with access to sensitive resources | Yes | [GOVERNANCE.md, "Access to sensitive resources"](../../GOVERNANCE.md#access-to-sensitive-resources) |
+| OSPS-GV-01.02 roles and responsibilities | Yes | [GOVERNANCE.md, "Roles"](../../GOVERNANCE.md#roles) |
+| OSPS-GV-03.02 requirements for acceptable contributions | Yes | [CONTRIBUTING.md](../../CONTRIBUTING.md#pull-requests) ("Pull requests", "Code review") |
+| OSPS-LE-01.01 contributors assert their right on every commit | Once the DCO check is required | [CONTRIBUTING.md](../../CONTRIBUTING.md#developer-certificate-of-origin): every commit is signed off under the DCO, and CI's DCO check fails a pull request with a commit that isn't |
+| OSPS-QA-03.01 status checks pass before merging | Yes | Branch rules: every CI check is required |
+| OSPS-QA-06.01 CI runs tests before a change is accepted | Yes | Build and test (the unit tests) and JavaScript tests are required checks |
+| OSPS-SA-01.01 design documentation | Yes | [architecture.md](../architecture.md) and the threat model's [system overview](threat-model.md#system-overview) |
+| OSPS-SA-02.01 external interfaces | Yes | `teams-cli --help`, the desktop app's options and environment variables ([docs/desktop.md](../desktop.md), [hardening.md](hardening.md#environment-variables)), the inputs it accepts ([input-validation.md](input-validation.md)) |
+| OSPS-SA-03.01 security assessment | Yes | [threat-model.md](threat-model.md), with its risk register |
+| OSPS-VM-01.01 disclosure policy with a timeframe | Yes | [SECURITY.md](../../SECURITY.md#reporting-a-vulnerability): acknowledged within 14 days; medium and higher fixed within 60 days |
+| OSPS-VM-03.01 private reporting | Yes | GitHub private vulnerability reporting |
+| OSPS-VM-04.01 published vulnerability data | Yes | [Security advisories](https://github.com/RandyNorthrup/ost/security/advisories), with affected and fixed versions, and the release notes' Security section |
+
+### Level 3
+
+| Control | Met | Evidence |
+|---|---|---|
+| OSPS-AC-04.02 least privilege per CI job | Yes | Each job asks only for the permission it uses ([SECURITY.md](../../SECURITY.md#how-the-releases-are-built)) |
+| OSPS-BR-01.04 trusted collaborator input sanitized | Yes | Dispatch inputs are checked against a pattern and passed through environment variables |
+| OSPS-BR-02.02 assets tied to the release | Yes | Every file name carries the version, and its attestation names the tag |
+| OSPS-BR-07.02 secrets policy | Yes | [secrets.md](secrets.md) |
+| OSPS-DO-03.01 verifying integrity and authenticity | Yes | [SECURITY.md, "Verifying a download"](../../SECURITY.md#verifying-a-download) |
+| OSPS-DO-03.02 verifying the author's identity | Yes | The same: `--signer-workflow` and `--source-ref` pin the workflow and tag, and the ML-DSA key's fingerprint is published |
+| OSPS-DO-04.01 support scope and duration | Yes | [SECURITY.md, "Supported versions"](../../SECURITY.md#supported-versions) |
+| OSPS-DO-05.01 end of security updates | Yes | The same: a release stops getting security fixes when the next one is published |
+| OSPS-GV-04.01 vetting before escalated access | Yes | [GOVERNANCE.md, "Granting access"](../../GOVERNANCE.md#granting-access) |
+| OSPS-QA-02.02 SBOM with compiled releases | Yes | Three CycloneDX SBOMs per release, attested ([SECURITY.md](../../SECURITY.md#software-bill-of-materials)) |
+| OSPS-QA-04.02 subprojects as strict as the main one | Not applicable | There is one repository |
+| OSPS-QA-06.02 when and how tests run | Yes | [CONTRIBUTING.md, "Test"](../../CONTRIBUTING.md#test) |
+| OSPS-QA-06.03 major changes add tests | Yes | [CONTRIBUTING.md, "Test"](../../CONTRIBUTING.md#test): "Tests come with the change" |
+| OSPS-QA-07.01 a non-author human approves every change | **No** | One maintainer, who is the author; automated reviews aren't people. Needs a second maintainer |
+| OSPS-SA-03.02 threat model and attack surface | Yes | [threat-model.md](threat-model.md): trust boundaries, entry points, threats and mitigations |
+| OSPS-VM-04.02 VEX for vulnerabilities that don't affect OST | **No** | No VEX document yet. No Rust advisory is accepted today, but the libraries the AppImage bundles from Ubuntu aren't triaged into one |
+| OSPS-VM-05.01 SCA remediation thresholds | Yes | [SECURITY.md, "Remediation thresholds"](../../SECURITY.md#remediation-thresholds) |
+| OSPS-VM-05.02 SCA violations fixed before release | Yes | The same: the release runs the Dependency audit on the tagged commit and publishes nothing if it fails |
+| OSPS-VM-05.03 changes blocked on known-vulnerable or malicious dependencies | Yes | Dependency audit (cargo deny and cargo audit against RustSec, which also lists malicious crates; sources limited to crates.io) is a required check |
+| OSPS-VM-06.01 SAST remediation thresholds | Yes | [SECURITY.md, "Remediation thresholds"](../../SECURITY.md#remediation-thresholds) |
+| OSPS-VM-06.02 changes blocked on SAST findings | Yes | Branch rules: CodeQL's results are required, blocking any new security alert and any error |
 
 ## What's missing for silver and gold
 
 | Gap | Level | Who can close it |
 |---|---|---|
 | Statement coverage to 80% (`test_statement_coverage80`) | Silver | Done 2026-12-05 (TASK-0529..0537): 87.92% with the files in docs/testing/coverage.md left out, 75.27% with nothing left out; the Coverage workflow's floor keeps it |
-| MD5 and SHA-1 in TURN, STUN and SRTP (`crypto_weaknesses`) | Silver | Not OST's choice: the protocols Microsoft's media servers require. Stays **No** unless the badge accepts protocol-mandated use |
+| MD5 in TURN and HMAC-SHA1 in STUN (`crypto_weaknesses`) | Silver | Not OST's choice: Teams' relays require them (re-checked 2026-12-08: no RFC 8489 SHA-256 offered). Stays **No** until Microsoft's relays offer SHA-256, and silver stays at 98% with it |
 | A second maintainer (`bus_factor`) | Silver (SHOULD), gold | The maintainer, per [GOVERNANCE.md](../../GOVERNANCE.md#becoming-a-maintainer) |
 | Review by a second person on half of the changes (`two_person_review`) | Gold | Needs a second human reviewer |
+| A non-author human approval of every change (OSPS-QA-07.01) | Baseline 3 | The same |
+| A VEX document (OSPS-VM-04.02) | Baseline 3 | A repository change: triage the bundled libraries' advisories into an OpenVEX file attached to each release |
 | A human security review (`security_review`) | Gold | A person reviews the security requirements and boundaries (the December 2026 review was done by an AI tool) |
 | Copyright and SPDX lines in every source file | Gold | A repository change (mechanical, best done when no other work is in flight) |
-| "Good first issue" labels (`small_tasks`) | Gold | The maintainer, in GitHub Issues |
-| 90% statement and 80% branch coverage | Gold | Contributors |
+| "Good first issue" labels (`small_tasks`) | Gold | Done 2026-12-08: #321, #322, #323 |
+| 90% statement and 80% branch coverage | Gold | Contributors: 87.66% of lines with the listed files left out on 2026-12-09 (Coverage run 48202917239); branch coverage isn't measured yet |
 | Fuzzing and sanitizers as a release gate (`dynamic_analysis`) | Gold | A repository change to release.yml |
 
 ## OpenSSF Scorecard
@@ -287,14 +387,18 @@ Dependency-Update-Tool 10 (with sanitizers.yml included, after #196).
 
 These need the repository owner and can't be changed from a pull request.
 
-1. **Required checks** (Settings ▸ Branches ▸ `main` ▸ Require status
-   checks): today Format, Clippy and Build and test. Add **Dependency
-   audit**, **JavaScript tests**, **Release build refuses test-harness
-   flags** and **Ubuntu 26.10 package**, and turn on **Require branches to
-   be up to date before merging**. (CI's `changes` job skips these on a
-   docs-only push after a passing run, and GitHub counts a skipped required
-   check as passing, so this doesn't block documentation commits.)
-2. **Require a pull request before merging** with **1 approval**,
+1. **Required checks:** done 2026-12-09. Every CI job is required
+   (Changed files, Format, Clippy, Build and test, Dependency audit,
+   JavaScript tests, the linters, Release build refuses test-harness flags,
+   Ubuntu 26.10 package) and CodeQL, with a pull request required (no
+   approvals) and a code scanning ruleset that blocks on any new security
+   alert. Add **DCO** once it has run on a pull request after merging.
+   **Require branches to be up to date before merging** is still off.
+   (CI's `changes` job skips these on a docs-only push after a passing run,
+   and GitHub counts a skipped required check as passing, so this doesn't
+   block documentation commits.)
+2. **One approval** on the pull request (a pull request is already
+   required, with none),
    **Dismiss stale approvals when new commits are pushed**, **Require
    approval of the most recent reviewable push** and **Require review from
    Code Owners** (add a `.github/CODEOWNERS`, e.g. `* @RandyNorthrup`).
