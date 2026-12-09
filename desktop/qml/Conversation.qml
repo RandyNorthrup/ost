@@ -5701,6 +5701,9 @@ Rectangle {
             }
         }
     }
+    /// The header as drawn (TASK-0613): the title's width, the tabs on show,
+    /// whether the call control shows.
+    function headerForTest() { return { title: title.width, titleText: title.implicitWidth, tabs: tabsFit.shown.length, hidden: tabsFit.hidden.length, callHidden: root.callHidden, call: callPrimary.visible, meetNow: meetNow.visible, width: header.width, toolbarLeft: header.toolbarLeft } }
     function channelCardForTest() { const c = channelCard.get(); c.showFor(title); return c }
     ChannelMenu {
         id: channelMenu
