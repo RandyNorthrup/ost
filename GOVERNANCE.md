@@ -35,6 +35,64 @@ CodeQL and automated pull request reviews. They help find problems; they
 don't replace the maintainer's decision, and the maintainer is responsible
 for every change merged and every release.
 
+## Access to sensitive resources
+
+Everyone who can reach a sensitive resource of the project, and what they
+can reach. Today that is one person.
+
+| Resource | Who has access |
+|---|---|
+| Repository administration (settings, rulesets, branch protection, collaborators) | Randy Northrup (owner) |
+| Write access and merging to `main`; pushing release tags | Randy Northrup |
+| The `release` environment's secrets ([secrets and credentials](docs/security/secrets.md)) | Randy Northrup, and `release.yml` runs on a `v*` tag |
+| Private vulnerability reports and draft security advisories | Randy Northrup |
+| The project's [bestpractices.dev entry](https://www.bestpractices.dev/projects/17461) | Randy Northrup |
+
+The person named under [Continuity](#continuity) holds the owner's
+credentials only for an emergency and has no access in day-to-day work;
+they aren't listed here by name.
+
+## Granting access
+
+Nobody gets any of the access above, or the right to approve or merge
+changes, without these steps first:
+
+1. **A track record in public.** Sustained contributions in this
+   repository's pull requests, reviews and issues, as in
+   [Becoming a maintainer](#becoming-a-maintainer).
+2. **A known identity.** The maintainer confirms who the person is,
+   beyond a GitHub handle: a real name, and a way to verify it (people
+   who have met in person, a known employer or organization, or a
+   long-standing public identity in other open-source projects).
+3. **Two-factor authentication** on their GitHub account, as
+   [below](#two-factor-authentication).
+4. **The maintainer's decision, in writing.** The person is added to the
+   tables in this file, in a pull request, before or with the access.
+5. **Least privilege.** They get the lowest GitHub role that does the
+   job, and only the secrets they need.
+
+Access is removed when someone steps down or is removed
+([Becoming a maintainer](#becoming-a-maintainer)), and the secrets they
+could read are rotated ([secrets and credentials](docs/security/secrets.md#rotation)).
+
+## Codebases
+
+OST is developed in one repository,
+[RandyNorthrup/ost](https://github.com/RandyNorthrup/ost). Everything
+compiled into a release comes from it:
+
+- the engine and terminal client (`src/`), the desktop app (`desktop/`)
+  and the video effects (`vfx/`);
+- two crates kept in the tree under `vendor/` (copies at fixed upstream
+  commits, ported to zbus 6; [SECURITY.md](SECURITY.md#how-the-releases-are-built));
+- the packaging for every format (`desktop/packaging/`), the AUR's
+  `PKGBUILD`s included.
+
+The [wiki](https://github.com/RandyNorthrup/ost/wiki) is the user
+documentation; it is a separate Git repository but holds no code. Every
+other dependency comes from crates.io, npm or the distributions, at the
+versions and checksums in the lock files.
+
 ## How decisions are made
 
 - **Day-to-day changes** are proposed as pull requests and decided by the
@@ -87,13 +145,16 @@ incapacitated, or otherwise can't or won't continue. For that:
   act on the project if the maintainer can't. Within a week of that being
   confirmed they can create and close issues, accept pull requests and
   publish releases, or hand the repository to a new maintainer.
-- **Releases need no private keys.** A release is built and published by
+- **Releases need no key that a person must hand over.** A release is
+  built and published by
   [.github/workflows/release.yml](.github/workflows/release.yml) on GitHub's
   runners when a version tag is pushed. Its files are signed through
   Sigstore with GitHub's short-lived workflow identity
-  ([Verifying a download](SECURITY.md#verifying-a-download)), so whoever
-  controls the repository can release; there is no signing key to hand
-  over.
+  ([Verifying a download](SECURITY.md#verifying-a-download)). The
+  post-quantum ML-DSA-87 release key is an Actions secret of the
+  repository's `release` environment
+  ([release signing](docs/security/release-signing.md)), which the
+  workflow uses itself. So whoever controls the repository can release.
 - **Everything lives on GitHub**: code, issues, discussions, the wiki,
   releases and CI. There is no separate domain, website or server to keep
   running.

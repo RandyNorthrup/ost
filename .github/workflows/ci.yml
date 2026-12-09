@@ -134,6 +134,24 @@ jobs:
       - name: The CBOM is well-formed
         run: sh tools/ci/check-cbom.sh docs/security/cbom.cdx.json
 
+  # Every commit a pull request adds is signed off under the Developer
+  # Certificate of Origin (CONTRIBUTING.md; OSPS Baseline OSPS-LE-01.01).
+  # Commits from before the check reached main are exempt (see the script).
+  # It runs on documentation-only pushes too: every commit needs it.
+  dco:
+    name: DCO
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # The checkout is the pull request's merge commit: its first parent is
+      # the base branch, its second the pull request's head.
+      - name: Every new commit is signed off by its author
+        run: sh tools/ci/check-dco.sh HEAD^1 HEAD^2
+
   fmt:
     name: Format
     needs: changes

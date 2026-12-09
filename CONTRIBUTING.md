@@ -18,6 +18,17 @@ video effects crate (`vfx/`). By taking part you agree to the
 For a larger change, open an issue or discussion first so the approach can
 be agreed before you write it.
 
+## Small tasks for newcomers
+
+Issues labelled
+[**good first issue**](https://github.com/RandyNorthrup/ost/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+are small, self-contained tasks for new or occasional contributors: a
+missing test, a documentation fix, a small bug. Each one says what to
+change, where, and how to check it. Comment on the issue to say you're
+taking it, then follow the rest of this page. Issues labelled
+[**help wanted**](https://github.com/RandyNorthrup/ost/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22)
+are larger but welcome too.
+
 ## Build
 
 The dependencies and commands are in [docs/desktop.md](docs/desktop.md#build)
@@ -70,6 +81,21 @@ files left out, and 75.27% with nothing left out
 ([docs/testing/coverage.md](docs/testing/coverage.md) lists the files and
 why). The workflow fails below its floor (87%, on the first figure); a
 change shouldn't lower the coverage of the files it touches.
+
+**When the tests run.** Every suite runs on GitHub Actions; the workflow
+files in [.github/workflows](.github/workflows) are the source of truth.
+
+| When | What runs | Workflow |
+|---|---|---|
+| Every pull request and every push to `main` | Format, Clippy, the build and the Rust unit tests, the JavaScript tests, the linters, the dependency audit, the release-build checks and the Ubuntu 26.10 package; CodeQL | `ci.yml`, CodeQL |
+| A pull request that changes a fuzzed parser | Each fuzz target's seeds and fixed crashes, replayed | `fuzz-replay.yml` |
+| A pull request that changes the packaging, and every Monday | The release packages built twice and compared byte for byte | `reproducible.yml` |
+| Every push to `main` and every Monday | The unit tests under coverage, failing below the floor | `coverage.yml` |
+| Every day | The dependency audit against the newest advisories | `advisories.yml` |
+| Every Sunday | Fuzzing with new inputs; ASan, UBSan and Miri | `fuzz.yml`, `sanitizers.yml` |
+| A release tag | The whole of `ci.yml` on the tagged commit, before anything is published | `release.yml` |
+
+Run them locally with the commands above before you open a pull request.
 
 `just e2e` runs the terminal client's end-to-end tests, and the desktop app
 drives itself with test flags
@@ -194,7 +220,10 @@ have the right to submit it under the project's licence. Sign off with
 Signed-off-by: Your Name <you@example.com>
 ```
 
-Every commit in a pull request from someone other than the maintainer needs
-one; use your real name, and make sure the email is one you use on GitHub.
-If you forgot, `git rebase --signoff main` adds it to every commit on your
-branch.
+Every commit in a pull request needs one, the maintainer's included, with
+the same name and email as the commit's author: use your real name, and an
+email you use on GitHub. CI's **DCO** check
+([tools/ci/check-dco.sh](tools/ci/check-dco.sh)) fails a pull request with a
+commit that lacks it (commits from before the check existed are exempt). If
+you forgot, `git rebase --signoff origin/main` adds it to every commit on your
+branch; then force-push.
