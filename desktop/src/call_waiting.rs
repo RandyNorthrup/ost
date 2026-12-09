@@ -541,6 +541,16 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
             }
             tracing::info!(muted, "call waiting: the held meeting changed our mute");
         }
+        // Our sharing's server mute (Share's rules) as the held meeting
+        // now has it, for when it comes back.
+        if let Some(muted) = held
+            .outgoing
+            .as_ref()
+            .and_then(|c| c.endpoint_id())
+            .and_then(|id| teams_cli::calling::share_gate::own_sharing_server_muted(&v, id))
+        {
+            held.ui.sharing_server_muted = muted;
+        }
         kept = true;
     }
     if is_consent_event(json)

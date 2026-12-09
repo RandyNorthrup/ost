@@ -3955,6 +3955,9 @@ impl qobject::CallBackend {
                     );
                     // The group call's dial-in (Teams' Join info ▸ Call me).
                     let phone = phone_json(&call, "", "", "");
+                    // What the join said about sharing (later updates
+                    // repeating it change nothing, so it's shown now).
+                    let capability = call.capability();
                     seed_roster(&qt, &call);
                     slot.outgoing = Some(call);
                     drop(slot);
@@ -3965,6 +3968,7 @@ impl qobject::CallBackend {
                         calling::set_call_can_dtmf(can_dtmf);
                         calling::set_call_can_video(can_video);
                         calling::set_call_can_share(can_share);
+                        this.as_mut().show_capability(capability, false);
                         if group_call && !test {
                             calling::set_call_group(true);
                         }
