@@ -2752,6 +2752,7 @@ Rectangle {
     // and Ctrl+J. In a chat's own list only (Teams: the chat message pane,
     // not a thread's or a channel's).
     property var nav: TimelineNav.opened()
+    onLandOnLastReadChanged: navSoon()
     /// Test hooks (TASK-0614): the navigation state, what the list shows,
     /// the buttons' places, and a button by name.
     function navForTest() {
@@ -2773,7 +2774,7 @@ Rectangle {
             if (it) {
                 // The line's band (the row's top, under a day divider).
                 const top = it.y + (it.modelData.dayDivider ? 30 : 0)
-                seen = top + 36 > list.contentY && top < list.contentY + list.height
+                seen = top + 28 > list.contentY && top < list.contentY + list.height
             }
         }
         const nm = lowest >= 0 ? rows[lowest] : null
@@ -2812,8 +2813,8 @@ Rectangle {
         list.positionViewAtIndex(i, ListView.Center)
         const it = list.itemAtIndex(i)
         if (!it) return
-        const mid = part === "lastRead" ? it.y + (it.modelData.dayDivider ? 30 : 0) + 18 : it.y + it.bubbleY + it.bubbleHeight / 2
-        list.contentY = Math.max(list.originY, Math.min(list.originY + list.contentHeight - list.height, mid - list.height / 2))
+        const mid = part === "lastRead" ? it.y + (it.modelData.dayDivider ? 30 : 0) + 20 : it.y + it.bubbleY + it.bubbleHeight / 2
+        list.contentY = Math.round(Math.max(list.originY, Math.min(list.originY + list.contentHeight - list.height, mid - list.height / 2)))
     }
     // A message you were taken to (a quote, the pinned banner, Find in
     // chat, Jump to last read): Teams' deep-linked message highlight, an
@@ -3080,7 +3081,7 @@ Rectangle {
             // The name line shows for a failed message even within a group.
             readonly property bool showMeta: (!grouped || sendFailed) && !isRow && !scheduledMsg
             // Day divider and "Last read" line sit above the message.
-            readonly property int dividerH: (modelData.dayDivider ? 30 : 0) + (modelData.lastRead ? 36 : 0)
+            readonly property int dividerH: (modelData.dayDivider ? 30 : 0) + (modelData.lastRead ? 28 : 0)
             // Control and call rows sit flush, as in Teams (28 / 36 px rows).
             readonly property int topPad: dividerH + (isRow ? 0 : grouped ? 2 : 12)
             // A grouped message that was edited: Teams puts "Edited" (12 px
@@ -3137,30 +3138,33 @@ Rectangle {
             Loader {
                 active: msg.modelData.lastRead === true
                 y: msg.modelData.dayDivider ? 30 : 0
-                x: root.gutContent; width: parent.width - root.gutContent - root.gutR; height: 36
+                x: root.gutContent; width: parent.width - root.gutContent - root.gutR; height: 28
                 sourceComponent: Item {
                 // Teams' last-read-line (497560): a brand Fluent Divider,
                 // 12/16 bold BrandForeground1 text between BrandStroke1
                 // lines that stop 20.5 short of it (measured 2026-11-10 and
                 // on the web 2026-12-09); white in High contrast. A heading
-                // (role=heading, aria-level 3) for screen readers.
+                // (role=heading, aria-level 3) for screen readers. Its item
+                // is 28 tall: the text 12 down (its margin-top), the rules
+                // through the text's middle (measured on the web
+                // 2026-12-09: 20 under the bubble above, the next bubble 58).
                 readonly property color ink: theme.pick("#5B5FC7", "#7F85F5", "#FFFFFF")
                 Rectangle {
-                    anchors.verticalCenter: parent.verticalCenter
-                    x: 0; width: lastReadText.x - 20.5; height: 0.67; color: parent.ink
+                    y: 20
+                    x: 0; width: lastReadText.x - 20.5; height: Math.max(0.67, 1 / Screen.devicePixelRatio); color: parent.ink
                 }
                 Text {
                     id: lastReadText
-                    anchors.centerIn: parent
+                    anchors.horizontalCenter: parent.horizontalCenter; y: 12
                     text: qsTr("Last read")
                     font.family: theme.font; font.pixelSize: 12; font.weight: Font.Bold
                     lineHeight: 16; lineHeightMode: Text.FixedHeight
                     color: parent.ink
                 }
                 Rectangle {
-                    anchors.verticalCenter: parent.verticalCenter
+                    y: 20
                     x: lastReadText.x + lastReadText.width + 20.5
-                    width: parent.width - x; height: 0.67; color: parent.ink
+                    width: parent.width - x; height: Math.max(0.67, 1 / Screen.devicePixelRatio); color: parent.ink
                 }
                 Accessible.role: Accessible.Heading
                 Accessible.name: qsTr("Last read")
@@ -3426,9 +3430,10 @@ Rectangle {
                     Loader {
                         active: !metaText.agentTag && !metaText.externalTag
                         sourceComponent: Item {
+                            id: timeSpot
                             readonly property string before: root.compact || !msg.mine ? root.senderLabel(msg.modelData) : ""
-                            TextMetrics { id: beforeMetrics; font.family: metaText.font.family; font.pixelSize: metaText.font.pixelSize; font.weight: root.compact ? Font.Bold : Font.Normal; text: parent.before }
-                            TextMetrics { id: gapMetrics; font: metaText.font; text: parent.before ? "  " : "" }
+                            TextMetrics { id: beforeMetrics; font.family: metaText.font.family; font.pixelSize: metaText.font.pixelSize; font.weight: root.compact ? Font.Bold : Font.Normal; text: timeSpot.before }
+                            TextMetrics { id: gapMetrics; font: metaText.font; text: timeSpot.before ? "  " : "" }
                             TextMetrics { id: timeMetrics; font: metaText.font; text: root.stamp(msg.modelData.time) }
                             x: beforeMetrics.advanceWidth + gapMetrics.advanceWidth
                             width: timeMetrics.advanceWidth; height: metaText.height
