@@ -512,6 +512,9 @@
    "missing-property": 1,
    "unqualified": 95
   },
+  "desktop/qml/JumpButton.qml": {
+   "unqualified": 1
+  },
   "desktop/qml/KeyboardShortcuts.qml": {
    "unqualified": 75
   },
