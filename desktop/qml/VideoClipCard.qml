@@ -135,14 +135,21 @@ Item {
     property var mediaPlayer: null
     readonly property var player: mediaPlayer || idlePlayer
     readonly property var audio: mediaPlayer ? mediaPlayer.audioOutput : idleAudio
+    /// Where the player draws: the card, or the full-screen window.
+    readonly property var videoTarget: root.fullScreen ? fullVideoLoader.item : videoLoader.item
     function needPlayer() {
         if (!mediaPlayer) {
             videoLoader.active = true
             fullVideoLoader.active = true
-            mediaPlayer = playerMaker.createObject(root)
+            const p = playerMaker.createObject(root, { videoOutput: root.videoTarget })
+            p.playbackStateChanged.connect(() => { if (p.playbackState === MediaPlayer.StoppedState && root.state_ === "playback" && p.duration > 0 && p.position >= p.duration - 250) root.state_ = "ended" })
+            p.errorOccurred.connect((e, s) => { root.error = s; root.state_ = "preview" })
+            p.mediaStatusChanged.connect(() => { if ((p.mediaStatus === MediaPlayer.LoadedMedia || p.mediaStatus === MediaPlayer.BufferedMedia) && root.seekOnLoad > 0) { p.position = root.seekOnLoad; root.seekOnLoad = 0 } })
+            mediaPlayer = p
         }
         return mediaPlayer
     }
+    onVideoTargetChanged: if (mediaPlayer) mediaPlayer.videoOutput = videoTarget
     QtObject {
         id: idlePlayer
         readonly property int playbackState: MediaPlayer.StoppedState
@@ -158,13 +165,7 @@ Item {
     QtObject { id: idleAudio; property bool muted: false; property real volume: 1 }
     Component {
         id: playerMaker
-        MediaPlayer {
-            audioOutput: AudioOutput {}
-            videoOutput: root.fullScreen ? fullVideoLoader.item : videoLoader.item
-            onPlaybackStateChanged: if (playbackState === MediaPlayer.StoppedState && root.state_ === "playback" && duration > 0 && position >= duration - 250) root.state_ = "ended"
-            onErrorOccurred: (e, s) => { root.error = s; root.state_ = "preview" }
-            onMediaStatusChanged: if ((mediaStatus === MediaPlayer.LoadedMedia || mediaStatus === MediaPlayer.BufferedMedia) && root.seekOnLoad > 0) { position = root.seekOnLoad; root.seekOnLoad = 0 }
-        }
+        MediaPlayer { audioOutput: AudioOutput {} }
     }
 
     Rectangle { id: hcFill1; anchors.fill: parent; color: "black"; visible: root.state_ === "playback" || root.state_ === "loading" }
