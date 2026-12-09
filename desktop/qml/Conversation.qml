@@ -1786,19 +1786,18 @@ Rectangle {
             y: root.narrowTitle ? 10 : root.titleMail ? 9 : (parent.height - height) / 2
             height: root.narrowTitle ? 20 : implicitHeight
             lineHeight: root.narrowTitle ? 20 : 1; lineHeightMode: root.narrowTitle ? Text.FixedHeight : Text.ProportionalHeight
-            // Teams' title and tabs share the header as CSS flex does
-            // (565846: the title area `flex: 0 1 auto`, at least 30 px; the
-            // tabs `flex-grow: 1`, their overflow under "+N"; the toolbar
-            // fixed): both whole while they fit, else each gives up its
-            // share of what's missing, by its own width (testpc1,
-            // 2026-12-09: a 711 px header cut a group chat's title and
-            // showed Chat, Shared and "+2"). TASK-0613.
+            // Teams' title is as wide as its text (565846 `forceFitContent`:
+            // min-width fit-content) and the tabs take what's left, the rest
+            // under "+N" (testpc1, 2026-12-09: a 711 px header kept "OST
+            // Test 2" whole beside five tabs). Only when even the open tab,
+            // "+N" and Add a tab don't fit beside it does it give way, as
+            // flex shrinks both (at least 30 px). TASK-0613.
             // Narrow: Teams' title (and the tab dropdown under it) ends where
             // the toolbar starts (measured: 220.2 px at a 452 px header).
             readonly property real accessoriesW: (externalBadge.visible ? externalBadge.width + 5 : 0) + (renameButton.visible ? renameButton.width + 4 : 0)
             width: Math.max(0, Math.min(implicitWidth, root.narrowTitle ? root.narrowTitleEnd - x
                 : root.isChannel ? parent.width * 0.35
-                : root.titleShare(implicitWidth + accessoriesW, header.toolbarLeft - x - 2, tabs.visible ? tabsFit.natural : 0) - accessoriesW))
+                : root.titleShare(implicitWidth + accessoriesW, header.toolbarLeft - x - 2, tabs.visible ? tabsFit.minimum : 0) - accessoriesW))
             elide: Text.ElideRight
             textFormat: Text.PlainText
             text: root.chatName
@@ -1929,6 +1928,13 @@ Rectangle {
             const selIdx = Math.max(0, names.indexOf(root.tab))
             const maxW = root.width >= 768 ? 150 : 70
             return names.reduce((a, n, i) => a + Math.min(maxW, (i === selIdx ? tabFontSel : tabFont).advanceWidth(root.tabLabel(i)) + 12), 0) + 10 + (root.canAddTab ? 32 : 0)
+          }
+          /// The least the tabs take: the open tab, "+N" and Add a tab.
+          readonly property real minimum: {
+            const names = root.tabNames
+            const selIdx = Math.max(0, names.indexOf(root.tab))
+            const maxW = root.width >= 768 ? 150 : 70
+            return names.length === 0 ? 0 : Math.min(maxW, tabFontSel.advanceWidth(root.tabLabel(selIdx)) + 12) + (names.length > 1 ? tabFont.advanceWidth("+" + names.length) + 4 : 0) + 10 + (root.canAddTab ? 32 : 0)
           }
           readonly property var shown: {
             const names = root.tabNames
