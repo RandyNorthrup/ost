@@ -131,6 +131,23 @@ async fn set_property(client: &TeamsClient, channel: &str, name: &str, value: &s
     Ok(())
 }
 
+/// Fold or unfold a team in the chat list, saved as Teams saves it: your
+/// `collapsed` property on the team's conversation (Teams'
+/// ConversationProperty.Collapsed, read back as the team's isCollapsed).
+pub async fn set_team_collapsed(
+    client: &TeamsClient,
+    team_thread: &str,
+    collapsed: bool,
+) -> Result<()> {
+    set_property(
+        client,
+        team_thread,
+        "collapsed",
+        if collapsed { "true" } else { "false" },
+    )
+    .await
+}
+
 /// Your channel properties (notifications, follow-all, favourite).
 pub async fn properties(client: &TeamsClient, channel: &str) -> Result<serde_json::Value> {
     let url = format!(

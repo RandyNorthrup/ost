@@ -2308,3 +2308,18 @@ async fn invitations_to_your_teams_are_read_accepted_or_declined() {
         err(answer_invitation(&client, "inv-2", None).await.unwrap_err()).contains("Invitation")
     );
 }
+
+#[tokio::test]
+async fn folding_a_team_saves_its_collapsed_property() {
+    let (server, client) = start();
+    let url = format!("{}/properties?name=collapsed", conv(TEAM));
+    server.json("PUT", &conv(TEAM), 200, json!({}));
+    set_team_collapsed(&client, TEAM, true).await.unwrap();
+    set_team_collapsed(&client, TEAM, false).await.unwrap();
+    let sent = server.requests_to(&conv(TEAM));
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[0].method, "PUT");
+    assert!(sent[0].url.starts_with(&url), "{}", sent[0].url);
+    assert_eq!(sent[0].json(), json!({"collapsed": "true"}));
+    assert_eq!(sent[1].json(), json!({"collapsed": "false"}));
+}

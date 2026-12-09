@@ -886,9 +886,11 @@ pub mod qobject {
         /// Change the chat list's sections as Teams does: `action` is
         /// "expand"/"collapse" (folder id), "expandAll"/"collapseAll",
         /// "create" (name, optional item and from), "rename" (folder id,
-        /// name), "delete" (folder id), "move" (item, to, optional from) or
-        /// "remove" (item, from) or "reorder" (folder id, order: the
-        /// section's conversation ids in their new order). `args` is a JSON
+        /// name), "delete" (folder id), "move" (item, to, optional from and
+        /// index) or "remove" (item, from) or "reorder" (folder id, order:
+        /// the section's conversation ids in their new order), "update"
+        /// (folder id, any of sort, view, hierarchical) or "slice" (Quick
+        /// views' folder id, item: the slice, gesture). `args` is a JSON
         /// object.
         #[qinvokable]
         fn folder_action(self: Pin<&mut ChatBackend>, action: &QString, args: &QString);
@@ -8339,6 +8341,43 @@ impl qobject::ChatBackend {
                     .collect()
             })
             .unwrap_or_default();
+        // So do a section's View, Sort and Display, and a slice's Show.
+        if action == "update" || action == "slice" {
+            let mut next = current.clone();
+            if let Some(f) = next.folders.iter_mut().find(|f| f.id == arg(&args, "id")) {
+                if let Some(v) = args.get("sort").and_then(|v| v.as_str()) {
+                    f.sort = v.to_string();
+                }
+                if let Some(v) = args.get("view").and_then(|v| v.as_str()) {
+                    f.view = v.to_string();
+                }
+                if let Some(v) = args.get("hierarchical").and_then(|v| v.as_bool()) {
+                    f.hierarchical = v;
+                }
+                if action == "slice" {
+                    let item = arg(&args, "item");
+                    let gesture = arg(&args, "gesture");
+                    let nav = args.get("firstNav").and_then(|v| v.as_i64());
+                    match f.slices.iter_mut().find(|x| x.id == item) {
+                        Some(x) => {
+                            x.gesture = gesture;
+                            if let Some(t) = nav {
+                                x.first_nav = t;
+                            }
+                        }
+                        None => f.slices.push(api::folders::SliceItem {
+                            id: item,
+                            gesture,
+                            first_seen: 0,
+                            first_nav: nav.unwrap_or(0),
+                        }),
+                    }
+                }
+            }
+            let text = serde_json::to_string(&next).unwrap_or_default();
+            self.as_mut().rust_mut().folders = next;
+            self.as_mut().set_folders_json(QString::from(text.as_str()));
+        }
         if action == "reorder" {
             let mut next = current.clone();
             if let Some(f) = next.folders.iter_mut().find(|f| f.id == arg(&args, "id")) {
@@ -8399,6 +8438,29 @@ impl qobject::ChatBackend {
                         folders::remove_item(&client, version, &a("item"), &a("from")).await
                     }
                     "reorder" => folders::reorder_items(&client, version, &a("id"), &order).await,
+                    "update" => {
+                        let f = find(&a("id")).context("No such section")?;
+                        folders::update_folder(
+                            &client,
+                            version,
+                            &f,
+                            args.get("sort").and_then(|v| v.as_str()),
+                            args.get("view").and_then(|v| v.as_str()),
+                            args.get("hierarchical").and_then(|v| v.as_bool()),
+                        )
+                        .await
+                    }
+                    "slice" => {
+                        folders::set_slice_gesture(
+                            &client,
+                            version,
+                            &a("id"),
+                            &a("item"),
+                            &a("gesture"),
+                            args.get("firstNav").and_then(|v| v.as_i64()),
+                        )
+                        .await
+                    }
                     _ => anyhow::bail!("Unknown section action"),
                 }
             }
@@ -9012,6 +9074,12 @@ impl qobject::ChatBackend {
                     "notify-tagged" => {
                         let t = api::contacts::tagged(&client).await?;
                         Ok(json!(t.iter().map(|(mri, id, email)| json!({ "mri": mri, "id": id, "email": email })).collect::<Vec<_>>()))
+                    }
+                    // A team folded or unfolded in the list (its General
+                    // channel's thread is the team's): "true" / "false".
+                    "team-collapsed" => {
+                        api::channels::set_team_collapsed(&client, &channel, arg == "true").await?;
+                        Ok(json!({ "collapsed": arg == "true" }))
                     }
                     "notify-on" => {
                         let a: serde_json::Value = serde_json::from_str(&arg).unwrap_or_default();

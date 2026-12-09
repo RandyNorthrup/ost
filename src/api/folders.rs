@@ -29,6 +29,27 @@ pub struct Folder {
     pub expanded: bool,
     /// Conversations (or Quick views' slices) in the section, in order.
     pub items: Vec<String>,
+    /// The section's View: "All" or "UnreadOnly" (Teams'
+    /// conversationFolderViewType; "All" when the server says nothing).
+    pub view: String,
+    /// Teams and channels' Display: teams with their channels (true, the
+    /// default) or channels only.
+    pub hierarchical: bool,
+    /// Quick views' slices: how each shows (Teams' selectedGesture:
+    /// AlwaysShowWhenNonEmpty, ShowIfUnread or Hide) and when it was first
+    /// seen (`firstSeenAt`, ms; 0 unknown), by slice id.
+    pub slices: Vec<SliceItem>,
+}
+
+/// A Quick views slice's settings (see Folder::slices).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct SliceItem {
+    pub id: String,
+    pub gesture: String,
+    pub first_seen: i64,
+    /// When you first opened it (`firstNavAt`, ms; 0 never): Teams' "New"
+    /// badge stays until then.
+    pub first_nav: i64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -118,6 +139,46 @@ pub fn folders_from(v: &serde_json::Value) -> Folders {
                         i.get("conversationId")
                             .and_then(|c| c.as_str())
                             .map(str::to_string)
+                    })
+                    .collect(),
+                view: {
+                    let v = s(f, "viewType");
+                    let v = if v.is_empty() {
+                        s(f, "conversationFolderViewType")
+                    } else {
+                        v
+                    };
+                    if v.is_empty() { "All".into() } else { v }
+                },
+                hierarchical: f
+                    .get("isHierarchicalViewEnabled")
+                    .and_then(|e| e.as_bool())
+                    .unwrap_or(true),
+                slices: f
+                    .get("conversationFolderItems")
+                    .and_then(|i| i.as_array())
+                    .into_iter()
+                    .flatten()
+                    .filter(|i| i.get("itemType").and_then(|t| t.as_str()) == Some("Slice"))
+                    .filter_map(|i| {
+                        let id = i.get("conversationId")?.as_str()?.to_string();
+                        let ms = |k: &str| match i.get(k) {
+                            Some(serde_json::Value::Number(n)) => n.as_i64().unwrap_or(0),
+                            Some(serde_json::Value::String(t)) => t
+                                .parse::<i64>()
+                                .ok()
+                                .or_else(|| {
+                                    crate::clock::parse_instant(t).map(crate::clock::millis)
+                                })
+                                .unwrap_or(0),
+                            _ => 0,
+                        };
+                        Some(SliceItem {
+                            id,
+                            gesture: s(i, "selectedGesture"),
+                            first_seen: ms("firstSeenAt"),
+                            first_nav: ms("firstNavAt"),
+                        })
                     })
                     .collect(),
                 kind,
@@ -347,6 +408,62 @@ pub fn reorder_items_body(version: i64, folder_id: &str, order: &[String]) -> se
         "supportsSliceItems": true,
         "actions": [{"action": "ReorderItems", "folderId": folder_id, "newItemsOrder": order}],
     })
+}
+
+/// Change a section's Sort (`sortType`), View (`viewType`: All,
+/// UnreadOnly) or, for Teams and channels, Display
+/// (`isHierarchicalViewEnabled`): Teams' updateConversationFolder, which
+/// sends only what changes (measured: Teams web's section menu,
+/// 2026-12-09).
+pub async fn update_folder(
+    client: &TeamsClient,
+    version: i64,
+    folder: &Folder,
+    sort: Option<&str>,
+    view: Option<&str>,
+    hierarchical: Option<bool>,
+) -> Result<()> {
+    let mut body = serde_json::json!({"folderHierarchyVersion": version, "folderName": folder.title_for_server()});
+    if let Some(s) = sort {
+        body["sortType"] = s.into();
+    }
+    if let Some(v) = view {
+        body["viewType"] = v.into();
+    }
+    if let Some(h) = hierarchical {
+        body["isHierarchicalViewEnabled"] = h.into();
+    }
+    send(
+        client,
+        reqwest::Method::PUT,
+        &format!("/{}", encode(&folder.id)),
+        body,
+    )
+    .await
+}
+
+/// How a Quick views slice shows (Teams' UpdateItem with its
+/// selectedGesture: AlwaysShowWhenNonEmpty, ShowIfUnread or Hide), and
+/// (`first_nav`, ms) when you first opened it.
+pub async fn set_slice_gesture(
+    client: &TeamsClient,
+    version: i64,
+    folder_id: &str,
+    slice: &str,
+    gesture: &str,
+    first_nav: Option<i64>,
+) -> Result<()> {
+    let mut action = serde_json::json!({"action": "UpdateItem", "folderId": folder_id, "itemId": slice, "selectedGesture": gesture});
+    if let Some(t) = first_nav {
+        action["firstNavAt"] = t.into();
+    }
+    send(
+        client,
+        reqwest::Method::POST,
+        "",
+        serde_json::json!({"folderHierarchyVersion": version, "actions": [action]}),
+    )
+    .await
 }
 
 /// Take a conversation out of a section.
