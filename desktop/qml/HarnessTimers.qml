@@ -4164,6 +4164,13 @@ QtObject {
                 if (step === 2) console.warn("CALTEST drag", needCalendar().dragForTest(p[0], parseInt(p[1] || "0"), parseFloat(p[2] || "0"), p[3] || ""))
                 else if (step === 3) cap("drag")
                 else if (step === 6) { const e = ev(p[0]); console.warn("CALTEST dragged", JSON.stringify(e ? [e.start_utc, e.end_utc] : null)); cap("dragged"); Qt.quit() }
+            } else if (arg("cal-cards") && step >= 2) {
+                // --cal-cards=<subject>|<subject>…: each event's card, a step
+                // to open and one to capture (TASK-0636).
+                const list = arg("cal-cards").split("|"), k = Math.floor((step - 2) / 2), sub = list[k]
+                if (!sub) { Qt.quit(); return }
+                if ((step - 2) % 2 === 0) console.warn("CALTEST card", sub, needCalendar().cardForTest(sub))
+                else { console.warn("CALTEST card layout", sub, JSON.stringify(needCalendar().cardLayoutForTest())); cap("card-" + k); needCalendar().detailsForTest.close() }
             } else if (arg("cal-keys") && step >= 2) {
                 // --cal-keys=<key>,<key>…: Teams' calendar keys ("Alt+Shift+1",
                 // "Ctrl+Alt+Left", "Home"…) one a step, each one's range.
