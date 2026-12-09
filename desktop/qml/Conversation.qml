@@ -1245,6 +1245,13 @@ Rectangle {
     // disabled or write-locked thread, a blocked chat, a one-on-one with a
     // bot (none of OST's bots can be called) and a group chat with only you
     // left in it.
+    /// The title area's width (text and badges) when it shares `avail` with
+    /// tabs `tabsW` wide, as CSS flex-shrink shares the shortfall.
+    function titleShare(titleW, avail, tabsW) {
+        if (titleW + tabsW <= avail) return titleW
+        const short = titleW + tabsW - avail
+        return Math.max(30, titleW - short * titleW / (titleW + tabsW))
+    }
     readonly property bool callHidden: !!chatEntry && (!!chatEntry.disabled || !!chatEntry.readOnly || !!chatEntry.messagingDisabled
         || !!chatEntry.bot || (!!chatEntry.alone && !root.isMeetingChat))
     /// Teams' tooltip on a disabled call control.
@@ -1779,19 +1786,19 @@ Rectangle {
             y: root.narrowTitle ? 10 : root.titleMail ? 9 : (parent.height - height) / 2
             height: root.narrowTitle ? 20 : implicitHeight
             lineHeight: root.narrowTitle ? 20 : 1; lineHeightMode: root.narrowTitle ? Text.FixedHeight : Text.ProportionalHeight
-            // Teams' title is as wide as its text (fit-content) while it
-            // and the toolbar fit: the tabs take what's left and put the
-            // rest under "+N" (565846; testpc1 2026-12-09, a 711 px header
-            // kept a 237 px title whole beside Chat, Shared and "+2").
-            // Only when even that doesn't fit does it elide, keeping room
-            // for the "+N" and Add a tab (52) after its badge and pencil;
-            // never under 30 px (TASK-0613).
+            // Teams' title and tabs share the header as CSS flex does
+            // (565846: the title area `flex: 0 1 auto`, at least 30 px; the
+            // tabs `flex-grow: 1`, their overflow under "+N"; the toolbar
+            // fixed): both whole while they fit, else each gives up its
+            // share of what's missing, by its own width (testpc1,
+            // 2026-12-09: a 711 px header cut a group chat's title and
+            // showed Chat, Shared and "+2"). TASK-0613.
             // Narrow: Teams' title (and the tab dropdown under it) ends where
             // the toolbar starts (measured: 220.2 px at a 452 px header).
             readonly property real accessoriesW: (externalBadge.visible ? externalBadge.width + 5 : 0) + (renameButton.visible ? renameButton.width + 4 : 0)
             width: Math.max(0, Math.min(implicitWidth, root.narrowTitle ? root.narrowTitleEnd - x
                 : root.isChannel ? parent.width * 0.35
-                : Math.max(30, header.toolbarLeft - x - accessoriesW - (tabs.visible ? 2 + 52 : 0))))
+                : root.titleShare(implicitWidth + accessoriesW, header.toolbarLeft - x - 2, tabs.visible ? tabsFit.natural : 0) - accessoriesW))
             elide: Text.ElideRight
             textFormat: Text.PlainText
             text: root.chatName
@@ -1915,6 +1922,14 @@ Rectangle {
         FontMetrics { id: tabFontSel; font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold }
         QtObject {
           id: tabsFit
+          /// The tabs' own width, all shown, with Add a tab (Teams' tab
+          /// wrapper's flex basis).
+          readonly property real natural: {
+            const names = root.tabNames
+            const selIdx = Math.max(0, names.indexOf(root.tab))
+            const maxW = root.width >= 768 ? 150 : 70
+            return names.reduce((a, n, i) => a + Math.min(maxW, (i === selIdx ? tabFontSel : tabFont).advanceWidth(root.tabLabel(i)) + 12), 0) + 10 + (root.canAddTab ? 32 : 0)
+          }
           readonly property var shown: {
             const names = root.tabNames
             const selIdx = Math.max(0, names.indexOf(root.tab))
