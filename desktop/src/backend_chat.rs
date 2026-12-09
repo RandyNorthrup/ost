@@ -4123,7 +4123,9 @@ impl qobject::ChatBackend {
             .unwrap_or_default();
         let presenting = teams_cli::api::presence::changes().borrow().call
             == teams_cli::api::presence::CallState::Presenting;
-        let decision = toast_decision(&availability, presenting, false);
+        // Teams' Meeting started toast gets through Do not disturb (as an
+        // urgent one does: shown, redacted while presenting; TASK-0606).
+        let decision = toast_decision(&availability, presenting, true);
         if decision == Toast::Drop {
             return;
         }
