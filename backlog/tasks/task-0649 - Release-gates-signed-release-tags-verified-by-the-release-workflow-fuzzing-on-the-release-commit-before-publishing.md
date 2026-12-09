@@ -3,11 +3,11 @@ id: TASK-0649
 title: >-
   Release gates: signed release tags verified by the release workflow, fuzzing
   on the release commit before publishing
-status: In Progress
+status: Done
 assignee:
   - '@openssf-badge'
 created_date: '2026-12-09T03:10:00Z'
-updated_date: '2026-12-09T09:42:00Z'
+updated_date: '2026-12-09T14:28:00Z'
 labels: []
 dependencies: []
 priority: high
@@ -41,4 +41,19 @@ OpenSSF silver version_tags_signed (tags were annotated, not signed) and gold dy
 - Added the tag key to docs/security/secrets.md, the badge map rows and CONTRIBUTING's test table.
 
 - agy review 1 (dc357bf3), all four fixed: fuzz findings upload only on failure when the release calls the Fuzz workflow (a passing run's logs landed in the release job's merged artifact download, among the published files); the tag check also requires the signed tag object's own name and commit to match the pushed tag (tested: an rc tag re-pushed as the final name is refused); build-appimage.sh honours a caller's NO_STRIP=1 (skips its strip and the check); the RPM debuginfo build skips the path remapping so find-debuginfo sees real paths. A full rpmbuild --with debuginfo is not test-built (no container runtime on the free build boxes).
+
+- rpmbuild --with debuginfo test-built on a GitHub runner (run 48280174774, Fedora 45): -debuginfo and -debugsource packages written, with the .debug file and the .rs sources.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Release gates for the OpenSSF badge, plus debugging information on request.
+
+- Signed tags: .github/release-tag-signers lists the release tag key (Ed25519, on the release laptop; the repository signs annotated tags with it). release.yml refuses a v* tag that is lightweight, unsigned, signed by a key not in the file on main, or whose signed tag object names another tag or commit.
+- Fuzzing gate: release.yml calls fuzz.yml on the tagged commit (every target 2 minutes, no cache); the release job needs it. Called from the release, findings go to the log instead of artifacts.
+- Debugging information: rpmbuild --with debuginfo (RPM_WITH=debuginfo for build-rpm.sh) and NO_STRIP=1 for build-appimage.sh; docs/desktop.md lists every format.
+- Docs: release-signing.md (Signed tags), fuzzing.md, SECURITY.md, secrets.md, CONTRIBUTING.md, the badge map.
+
+Checks: release dry run 48275911358 green (every package, all fuzz shards, CI, release job); rpmbuild --with debuginfo test build 48280174774 green (-debuginfo/-debugsource with .debug and sources); tag signature and tag-name checks tested locally; agy clean after two rounds of fixes.
+<!-- SECTION:FINAL_SUMMARY:END -->
