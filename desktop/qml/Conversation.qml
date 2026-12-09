@@ -2769,6 +2769,15 @@ Rectangle {
     // and Ctrl+J. In a chat's own list only (Teams: the chat message pane,
     // not a thread's or a channel's).
     property var nav: TimelineNav.opened()
+    /// "Edited"'s tooltip (Teams 436560 `V`: "Edited {{editTime}}", the
+    /// time as the message time's tooltip; TASK-0616).
+    function editedTip(m) { return m && m.edit_time > 0 ? qsTr("Edited %1").arg(theme.messageStampLong(m.edit_time)) : qsTr("Edited") }
+    /// Messages whose delete failed (Teams' "Delete failed", 436560 `Q`).
+    property var deleteFailedIds: ({})
+    Connections {
+        target: chatBackend
+        function onDeleteFailed(id) { const o = Object.assign({}, root.deleteFailedIds); o[id] = true; root.deleteFailedIds = o }
+    }
     onLandOnLastReadChanged: navSoon()
     /// Test hooks (TASK-0614): the navigation state, what the list shows,
     /// the buttons' places, and a button by name.
@@ -3096,7 +3105,9 @@ Rectangle {
             readonly property bool sendPending: modelData.send_state === "sending" || modelData.send_state === "retrying"
             readonly property bool sendFailed: modelData.send_state === "failed"
             // The name line shows for a failed message even within a group.
-            readonly property bool showMeta: (!grouped || sendFailed) && !isRow && !scheduledMsg
+            // (A message whose delete failed shows it on its name line.)
+            readonly property bool deleteFailed: root.deleteFailedIds[modelData.id] === true && !modelData.deleted
+            readonly property bool showMeta: (!grouped || sendFailed || deleteFailed) && !isRow && !scheduledMsg
             // The "Last read" line, then the day divider, sit above the message.
             readonly property int dividerH: (modelData.dayDivider ? 30 : 0) + (modelData.lastRead ? 28 : 0)
             // Control and call rows sit flush, as in Teams (28 / 36 px rows).
@@ -3370,6 +3381,10 @@ Rectangle {
                     text: qsTr("Edited")
                     font.family: theme.font; font.pixelSize: theme.small
                     color: theme.textSecondary
+                    HoverHandler { id: groupedEditedHover }
+                    ToolTip.visible: groupedEditedHover.hovered
+                    ToolTip.delay: 500
+                    ToolTip.text: root.editedTip(msg.modelData)
                 }
                 MessageStatusIcons { message: msg.modelData }
                 }
@@ -3471,6 +3486,18 @@ Rectangle {
                             ToolTip.visible: timeHover.hovered
                             ToolTip.delay: 500
                             ToolTip.text: metaText.longStamp
+                            // "Edited", 3 spaces after the time: its tooltip.
+                            TextMetrics { id: editedGap; font: metaText.font; text: "   " }
+                            TextMetrics { id: editedMetrics; font: metaText.font; text: qsTr("Edited") }
+                            Item {
+                                visible: msg.modelData.edited === true && !msg.sendFailed
+                                x: timeMetrics.advanceWidth + editedGap.advanceWidth
+                                width: editedMetrics.advanceWidth; height: parent.height
+                                HoverHandler { id: editedHover }
+                                ToolTip.visible: editedHover.hovered
+                                ToolTip.delay: 500
+                                ToolTip.text: root.editedTip(msg.modelData)
+                            }
                         }
                     }
                 }
@@ -3527,6 +3554,30 @@ Rectangle {
                         ToolTip.delay: 500
                         ToolTip.text: metaText.longStamp
                     }
+                    }
+                }
+                // Teams' "Delete failed" (436560 `Q`, data-tid
+                // message-delete-failed-title): small error text with the
+                // ErrorCircle icon, its tooltip the same (TASK-0616).
+                Loader {
+                    active: msg.deleteFailed
+                    anchors.verticalCenter: metaText.verticalCenter
+                    sourceComponent: Row {
+                    spacing: 4
+                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "error-circle-12"; size: 12; color: theme.redForeground1 }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
+                        text: qsTr("Delete failed")
+                        font.family: theme.font; font.pixelSize: theme.small
+                        color: theme.redForeground1
+                    }
+                    HoverHandler { id: delFailHover }
+                    ToolTip.visible: delFailHover.hovered
+                    ToolTip.delay: 500
+                    ToolTip.text: qsTr("Delete failed")
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: qsTr("Delete failed")
                     }
                 }
                 // Teams' delivery option label: IMPORTANT / URGENT, 12 px
@@ -4819,16 +4870,21 @@ Rectangle {
             // tooltip.
             Loader {
                 active: msg.mine && !msg.isRow && !msg.editingThis && (msg.scheduledMsg || msg.sendPending || msg.sendFailed || msg.modelData.latestSeen === true || (msg.modelData.latestMine === true && !msg.modelData.seen))
-                x: bubble.x + bubble.width + 8
-                y: bubble.y + bubble.height - 14
+                // Teams' status icon box (318259 `bc`, measured on the web
+                // 2026-12-09; TASK-0616): 16 px from 480 (12 under), 4 after
+                // the bubble from 720 (2 under), at the bubble's bottom.
+                readonly property int iconSize: root.width >= 480 ? 16 : 12
+                x: bubble.x + bubble.width + (root.width >= 720 ? 4 : 2)
+                y: bubble.y + bubble.height - iconSize
                 sourceComponent: FluentIcon {
                 id: statusIcon
                 readonly property bool seen: msg.modelData.latestSeen === true
                 readonly property string tip: msg.scheduledMsg ? qsTr("Scheduled") : msg.sendPending ? (msg.modelData.send_note || "")
                     : msg.sendFailed ? qsTr("Failed")
                     : seen ? (root.isGroup ? qsTr("Seen by everyone") : qsTr("Seen")) : qsTr("Sent")
-                name: msg.scheduledMsg ? "clock-12" : msg.sendPending ? "circle-12" : msg.sendFailed ? "warning-12-filled" : seen ? "seen-12" : "sent-12"
-                size: 12; color: msg.sendFailed ? theme.redForeground1 : theme.brand
+                readonly property int px: root.width >= 480 ? 16 : 12
+                name: (msg.scheduledMsg ? "clock-" : msg.sendPending ? "circle-" : msg.sendFailed ? "warning-" : seen ? "seen-" : "sent-") + px + (msg.sendFailed ? "-filled" : "")
+                size: px; color: msg.sendFailed ? theme.redForeground1 : theme.brand
                 HoverHandler { id: statusHover }
                 Loader {
                     active: statusHover.hovered
