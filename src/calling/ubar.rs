@@ -878,6 +878,8 @@ impl Facts {
             // The test call's classic bar has no Apps either (measured
             // 2026-11-18: Raise, React, View, Controls, Copilot, More).
             "MeetingAppsAddButton" => !self.pstn && !self.echo,
+            // Resume takes Hold's place while held (Teams on the web 26304,
+            // 2026-12-09: on hold the bar has Resume and no Hold).
             "HoldButton" => self.p2p && !self.on_hold && !self.voicemail,
             "MergeCallsButton" => self.consult,
             "CallParkButton" => self.p2p && self.can_park && !self.on_hold && !self.voicemail,
@@ -1533,7 +1535,7 @@ mod tests {
         assert!(!group.bar.iter().any(|n| n == "MeetingDetailsButton"
             || n == "StartBreakoutRoomButton"
             || n == "OrganizerControlButton"));
-        // 1:1 on hold: Resume, no Hold.
+        // 1:1 on hold: Resume, no Hold (measured live 2026-12-09).
         let held = arrange(
             &Facts {
                 p2p: true,

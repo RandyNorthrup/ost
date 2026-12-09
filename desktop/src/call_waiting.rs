@@ -227,9 +227,11 @@ fn switch_blocked(slot: &CallSlot) -> Option<&'static str> {
     }
 }
 
-/// The toast's text for the waiting call.
-fn toast_json(name: &str, id: &str, video: bool) -> String {
-    serde_json::json!({ "name": name, "id": id, "video": video }).to_string()
+/// The toast's text for the waiting call: who, whether it's a video
+/// call, and Teams' header and lines (`toast`).
+fn toast_json(name: &str, id: &str, video: bool, toast: &str) -> String {
+    let toast = serde_json::from_str::<serde_json::Value>(toast).unwrap_or_default();
+    serde_json::json!({ "name": name, "id": id, "video": video, "toast": toast }).to_string()
 }
 
 /// A call came while we're busy: ring it as the waiting call (Teams' toast
@@ -249,8 +251,9 @@ pub(super) fn ring(
         call.call_id(),
     );
     tracing::info!(video, "call waiting: a second call rings");
+    let lines = super::incoming_toast_json(&call);
     slot.waiting = Some(call);
-    let toast = toast_json(&name, &id, video);
+    let toast = toast_json(&name, &id, video, &lines);
     let _ = qt.queue(move |_| calling::set_call_waiting_json(QString::from(toast.as_str())));
     // Unanswered, it rings out (the service sends it to voicemail and
     // Activity gets the missed call): the toast goes.
@@ -740,6 +743,7 @@ impl calling::qobject::CallBackend {
                         &c.caller_name(),
                         &c.caller_id().unwrap_or_default(),
                         c.has_video(),
+                        &super::incoming_toast_json(c),
                     );
                     let _ = qt.queue(move |_| {
                         calling::set_call_waiting_json(QString::from(toast.as_str()));
@@ -1093,9 +1097,14 @@ mod tests {
             "nothing to wait behind: it rings as usual"
         );
         assert_eq!(
-            serde_json::from_str::<serde_json::Value>(&toast_json("OST Test 3", "8:orgid:x", true))
-                .unwrap(),
-            serde_json::json!({"name": "OST Test 3", "id": "8:orgid:x", "video": true})
+            serde_json::from_str::<serde_json::Value>(&toast_json(
+                "OST Test 3",
+                "8:orgid:x",
+                true,
+                "{\"title\":\"OST Test 3\"}"
+            ))
+            .unwrap(),
+            serde_json::json!({"name": "OST Test 3", "id": "8:orgid:x", "video": true, "toast": {"title": "OST Test 3"}})
         );
     }
 

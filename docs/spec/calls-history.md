@@ -2,8 +2,41 @@
 
 What the Calls app's header and its History list show, and how a call with
 a phone number appears there. OST draws them in `desktop/qml/CallsView.qml`.
-The rows come from the call log stream (`48:calllogs`), read by
-`src/api/chat.rs` (`call_history`, `call_records`).
+The rows come from Teams' call history service, read by
+`src/api/chat.rs` (`call_history_service`, `call_records`); the call log
+stream (`48:calllogs`, `call_history`) is the fallback when the service
+can't be read.
+
+## Where the history comes from (TASK-0606, Teams 26304 read 2026-12-09)
+
+- **The service.** Teams' worker reads `GET https://teams.microsoft.com/api/csa/<region>/api/v1/calling/users/me/callhistory?pageSize=100`
+  (the chat service aggregator, an AAD token for chatsvcagg; Teams' `Rpr`,
+  `callHistorySyncSettings.historicalSyncFetchSize` 100). Older pages: the
+  reply's `_metadata.backwardSyncContinuationToken` in `x-ms-continuation`.
+  Each message is a call log as the stream has it (`properties.call-log`,
+  `messageType` instead of `messagetype`), plus `properties.recordings`
+  and, for a call the caller left a voicemail on,
+  `properties.voicemail {messageId, voicemailCallId,
+  voicemailInternetMessageId, voicemailGroupType, startTime, endTime,
+  isDeleted}` (Teams' `voicemailMetadata`; a deleted one is left out).
+- **How many.** ECS `callHistoryItemLimits.personal` (100 unless set;
+  ost-test1 gets 3000, ost-test3 100 on 2026-12-09), as Teams'
+  `hasMoreCallLogsToFetchFromServer`. MC1485056 ("Upgraded call history":
+  up to 3,000 records or 6 months; GA by late January 2027).
+- **A missed call and its voicemail are one row** (MC1485056): the missed
+  call's row carries the voicemail. Its second line stays Teams' label for
+  the call ("Missed incoming", 519822 `ie`: a missed row with
+  voicemailMetadata keeps calling_history_label_for_missed_regular_call; a
+  row with a voicemail that wasn't missed says "Forwarded to voicemail");
+  the row's extra-info cell (287061 `ql`, before the date) shows the
+  Voicemail glyph (20, red on a missed call). The Voicemail filter keeps
+  rows with a voicemail (`isOwnVoicemail || voicemailMetadata`); Missed
+  keeps missed calls, with or without one.
+- Seen in Teams on the web as ost-test3 (2026-12-09, not yet on the
+  upgraded history): its two voicemails from 2026-12-03 still show as two
+  rows each, "Missed incoming" and a separate own-voicemail row "Forwarded
+  to voicemail" with the voicemail's length (45 s, 15 s). OST follows the
+  upgraded (consolidated) history.
 
 The figures were measured in Teams 26304 with ost-test1, on 2026-11-29: the
 desktop app on winpc (at 1.5x), and the same build's web client read over

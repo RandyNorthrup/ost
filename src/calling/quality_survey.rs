@@ -270,6 +270,104 @@ pub fn questionnaire(
     serde_json::json!({ "question": question, "categories": cats })
 }
 
+/// Teams' short-call cutoffs: you hung up within 5 s of connecting (8 s in
+/// a meeting); the prompt is sampled at 1.0 (TASK-0628).
+pub fn is_short_call(kind: CallKind, connected_ms: u64) -> bool {
+    connected_ms
+        < if kind == CallKind::Meeting {
+            8000
+        } else {
+            5000
+        }
+}
+
+/// Teams' short-call questionnaire (ShortDurationHangup, 527114
+/// `createItems`): "Call ended: <seconds>" ("Meeting ended: …", the seconds
+/// since the call began), "We noticed your call was pretty short. Can you
+/// let us know why?" and its reasons, shuffled: one category, the first
+/// item's "Have other feedback?" a text box of at most 100 characters.
+/// None for calls Teams asks nothing about (a phone or interop call).
+pub fn short_questionnaire(
+    kind: CallKind,
+    seconds_since_start: u64,
+    mut rand: impl FnMut(usize) -> usize,
+) -> Option<serde_json::Value> {
+    use crate::i18n::{fill, tr_id};
+    let mut items: Vec<(&str, String)> = match kind {
+        CallKind::Meeting => vec![
+            (
+                "short_duration_other",
+                tr_id("Have other feedback?", "calling:k83yrfl2w"),
+            ),
+            (
+                "short_duration_checking_out_features",
+                tr_id("It wasn't a real meeting", "calling:kdxoiwgyr"),
+            ),
+            (
+                "short_duration_connecting_too_long",
+                tr_id("It took too long to connect", "calling:kcxwzxevi"),
+            ),
+            (
+                "short_duration_thought_calling_everyone",
+                tr_id("I started an echo", "calling:kcxqexnc"),
+            ),
+        ],
+        CallKind::OneToOne | CallKind::Group => vec![
+            (
+                "short_duration_other",
+                tr_id("Have other feedback?", "calling:k83yrfl2w"),
+            ),
+            (
+                "short_duration_trying_out_calling",
+                tr_id(
+                    "I didn't need to make a call. I was just trying it out.",
+                    "calling:k2eljhocj",
+                ),
+            ),
+            (
+                "short_duration_called_by_mistake",
+                tr_id("I started the call by accident.", "calling:k1phebhmk"),
+            ),
+            (
+                "short_duration_start_video_by_mistake",
+                tr_id(
+                    "I started a video call but only wanted audio.",
+                    "calling:k4q9pb4gz",
+                ),
+            ),
+        ],
+        _ => return None,
+    };
+    shuffle(&mut items, &mut rand);
+    let header = if kind == CallKind::Meeting {
+        fill(
+            &tr_id("Meeting ended: %1", "calling:kcwdqlu40"),
+            &[&seconds_since_start.to_string()],
+        )
+    } else {
+        fill(
+            &tr_id("Call ended: %1", "calling:k26uhchue"),
+            &[&seconds_since_start.to_string()],
+        )
+    };
+    let items: Vec<serde_json::Value> = items
+        .into_iter()
+        .map(|(id, label)| {
+            let mut i = serde_json::json!({ "id": id, "label": label });
+            if id == "short_duration_other" {
+                i["editLength"] = serde_json::json!(100);
+            }
+            i
+        })
+        .collect();
+    Some(serde_json::json!({
+        "short": true,
+        "header": header,
+        "question": tr_id("We noticed your call was pretty short. Can you let us know why?", "calling:k2l3x840q"),
+        "categories": [{ "id": "other", "label": "", "items": items }],
+    }))
+}
+
 /// A category's name as Teams' survey shows it (calling_cqf_category_*).
 fn category_label(c: &Category) -> String {
     use crate::i18n::tr_id;
@@ -392,6 +490,31 @@ pub fn report_details(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_short_call_asks_why_with_teams_items() {
+        assert!(is_short_call(CallKind::OneToOne, 4999));
+        assert!(!is_short_call(CallKind::OneToOne, 5000));
+        assert!(is_short_call(CallKind::Meeting, 7999));
+        let q = short_questionnaire(CallKind::OneToOne, 7, |_| 0).unwrap();
+        assert_eq!(q["header"], "Call ended: 7");
+        assert_eq!(
+            q["question"],
+            "We noticed your call was pretty short. Can you let us know why?"
+        );
+        let items = q["categories"][0]["items"].as_array().unwrap();
+        assert_eq!(items.len(), 4);
+        let other = items
+            .iter()
+            .find(|i| i["id"] == "short_duration_other")
+            .unwrap();
+        assert_eq!(other["editLength"], 100);
+        assert_eq!(
+            short_questionnaire(CallKind::Meeting, 3, |_| 0).unwrap()["header"],
+            "Meeting ended: 3"
+        );
+        assert!(short_questionnaire(CallKind::Pstn, 3, |_| 0).is_none());
+    }
     use super::*;
 
     #[test]

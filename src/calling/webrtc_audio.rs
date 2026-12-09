@@ -3771,6 +3771,10 @@ async fn recv_loop(ctx: RecvCtx) {
                     tracing::info!(%from, len, "ICE: a check we didn't answer (not signed with our password)");
                 }
                 let checked = theirs || ctx.pending.answered(data, &ctx.remote_pwd);
+                if checked {
+                    // (the call's reconnect watch, TASK-0628)
+                    super::call_health::current().path_alive();
+                }
                 if checked && ice_paths.len() < MAX_ICE_PATHS {
                     ice_paths.insert(from);
                 }
