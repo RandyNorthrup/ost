@@ -136,8 +136,8 @@ Window {
                 required property var modelData
                 required property int index
                 x: 106.67 + index * 46; y: 4; width: 32; height: 32; radius: 4
-                color: btHover.hovered && !modelData.disabled ? theme.rowHover : "transparent"
-                opacity: modelData.disabled ? 0.45 : 1
+                color: btHover.hovered && !hcFill2.modelData.disabled ? theme.rowHover : "transparent"
+                opacity: hcFill2.modelData.disabled ? 0.45 : 1
                 FluentIcon {
                     x: parent.modelData.count !== undefined ? 2.23 : 6; y: 6; size: 20
                     name: parent.modelData.icon
@@ -154,19 +154,19 @@ Window {
                 HoverHandler { id: btHover; cursorShape: parent.modelData.disabled ? Qt.ArrowCursor : Qt.PointingHandCursor }
                 TapHandler {
                     onTapped: {
-                        const a = parent.modelData.act
-                        if (a === "camera") cw.call.toggleCamera()
+                        const a = parent.modelData.act, w = cw, c = w.call
+                        if (a === "camera") c.toggleCamera()
                         // Teams' call monitor in no audio mode shows the
                         // call window instead of turning audio on.
-                        else if (a === "mic" && !cw.call.hasAudio) cw.restore()
-                        else if (a === "mic") cw.call.toggleMute()
+                        else if (a === "mic" && !c.hasAudio) w.restore()
+                        else if (a === "mic") c.toggleMute()
                         // Teams: Stop sharing stops it; Share shows the call
                         // window with its share tray.
                         else if (a === "share" && parent.modelData.disabled) return
-                        else if (a === "share" && cw.call.sharing) cw.call.runControl("ShareButton")
-                        else if (a === "share") { cw.restore(); cw.call.runControl("ShareButton") }
-                        else if (a === "raise") cw.call.toggleHand()
-                        else { cw.call.side = a === "people" ? "people" : cw.call.side; cw.restore() }
+                        else if (a === "share" && c.sharing) c.runControl("ShareButton")
+                        else if (a === "share") { w.restore(); c.runControl("ShareButton") }
+                        else if (a === "raise") c.toggleHand()
+                        else { c.side = a === "people" ? "people" : c.side; w.restore() }
                     }
                 }
                 Accessible.role: Accessible.Button
