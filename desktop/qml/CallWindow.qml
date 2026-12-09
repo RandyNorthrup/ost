@@ -4540,6 +4540,7 @@ Window {
             Avatar { ring: false; size: 144; name: win.peer; photoId: callBackend.callPeerId; anchors.horizontalCenter: parent.horizontalCenter }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
+                textFormat: Text.PlainText
                 text: win.state === "calling" ? qsTr("Calling…")
                     : win.state === "connecting" ? qsTr("Connecting...", "calling:kdya2sghq")
                     : win.state === "ended" ? qsTr("Call ended")
@@ -6977,6 +6978,7 @@ Window {
     // transfer the call dialogs (TransferDialog).
     TransferDialog {
         id: picker
+        look: theme
         directory: win.directory
         suggestions: win.transferSuggestions
         excluded: [win.myOid, win.peerOid]

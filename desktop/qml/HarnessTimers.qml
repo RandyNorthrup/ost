@@ -8070,6 +8070,7 @@ QtObject {
             const log = n => console.warn("TRANSFERDLG", n, Math.round(dlg.width) + "x" + Math.round(dlg.height), "rows", JSON.stringify(dlg.rowsForTest()), "chosen", JSON.stringify(dlg.chosen), "to", dlg.to, "canTransfer", dlg.canTransfer)
             if (step === 0) {
                 dlg = Qt.createComponent("TransferDialog.qml").createObject(window.contentItem, {
+                    look: theme,
                     suggestions: window.recentCallPeople(), excluded: [backend.userMri],
                     directory: Qt.binding(() => chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson) : [])
                 })
