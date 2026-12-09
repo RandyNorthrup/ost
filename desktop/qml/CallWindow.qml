@@ -451,7 +451,7 @@ Window {
     // being rung (Teams' "Calling..." tile and roster row).
     readonly property var others: roster.filter(p => p.id !== selfId)
         .concat(invites.filter(i => !roster.some(p => (p.id || "").toLowerCase() === (i.id || "").toLowerCase()))
-                       .map(i => ({ id: i.id, name: i.name, calling: true, muted: false })))
+                       .map(i => ({ id: i.id, name: i.name, calling: !i.failed, failed: i.failed || "", muted: false })))
     // In-room attendees (Teams' hybrid companion join): once you add a
     // nearby Teams Room (Cast, Room audio), your endpoint names it
     // (meetingRoom) and everyone in the room with you, the room too, is
@@ -664,8 +664,11 @@ Window {
         if (manager && hands.length > 0) out.push({ k: "lowerHands", t: qsTr("Lower all hands"), icon: "hand-right-off-20" })
         if (organizer) out.push({ k: "attendance", t: qsTr("Download attendance list"), icon: "arrow-download-20" })
         if (manager && spotlighted.length > 1) out.push({ k: "stopSpotlights", t: qsTr("Stop all spotlights"), icon: "spotlight-20" })
-        if (organizer) out.push(locked ? { k: "unlock", t: qsTr("Unlock the meeting"), icon: "lock-closed-20" }
-                                       : { k: "lock", t: qsTr("Lock the meeting"), icon: "lock-closed-20" })
+        // (Teams' Ta: not in a breakout room or its main meeting while it
+        // has rooms, breakoutRoomsCount 0.)
+        if (organizer && !inBreakoutRoom && !heldMeeting && breakoutRooms.length === 0)
+            out.push(locked ? { k: "unlock", t: qsTr("Unlock the meeting"), icon: "lock-closed-20" }
+                            : { k: "lock", t: qsTr("Lock the meeting"), icon: "lock-closed-20" })
         return out
     }
     /// Teams' Controls menu (organizers), read from the meeting's options
@@ -737,7 +740,8 @@ Window {
         else if (k === "restrictCamera" || k === "allowCamera") { restrictAsk.modality = 2; restrictAsk.open() }
         else if (k === "lowerHands") { lowerHandsAsk.count = hands.length; lowerHandsAsk.open() }
         else if (k === "attendance") downloadAttendance()
-        else if (k === "stopSpotlights") meetingAction("stopSpotlights")
+        // Teams asks first (634992 with action "stop").
+        else if (k === "stopSpotlights") spotlightAsk.ask("stopAll", {})
         else if (k === "lock" || k === "unlock") { lockAsk.locked = locked; lockAsk.open() }
     }
     readonly property bool remoteVideoShown: remoteVideo.visible
@@ -777,10 +781,10 @@ Window {
         ? [{ name: selfMeetingName, id: "me", you: true, mutedNow: muted || !hasAudio, hand: handRaised,
              role: (roster.find(p => p.id === selfId) || {}).role || "", interpreter: !!(roster.find(p => p.id === selfId) || {}).interpreter, spotlight: (roster.find(p => p.id === selfId) || {}).spotlight || "", restrictions: (roster.find(p => p.id === selfId) || {}).restrictions || {}, meetingRoom: myRoom }]
           .concat(others.map(p => ({ name: p.name, id: p.id, you: false, mutedNow: p.muted, role: p.role, hand: !!p.hand, handState: p.hand || "", restrictions: p.restrictions || {}, guest: !!p.guest, suspected: !!p.suspected, spotlight: p.spotlight || "", signLine: signLine(p), signFirst: signMode && (iSign ? p.sign_role === "signLanguageInterpreter" : p.sign_role === "dhhSigner"),
-                                     room: !!p.room, meetingRoom: p.meeting_room || "", calling: !!p.calling, interpreter: !!p.interpreter })))
+                                     room: !!p.room, meetingRoom: p.meeting_room || "", calling: !!p.calling, failed: p.failed || "", interpreter: !!p.interpreter })))
         : [{ name: selfName || qsTr("You"), id: "me", you: true, mutedNow: muted || !hasAudio },
            { name: peer, id: callBackend.callPeerId, you: false, mutedNow: false }]
-          .concat(invites.map(i => ({ name: i.name, id: i.id, you: false, mutedNow: false, calling: true })))
+          .concat(invites.map(i => ({ name: i.name, id: i.id, you: false, mutedNow: false, calling: !i.failed, failed: i.failed || "" })))
     /// Hold: you put the call on hold, or the other person did.
     property bool held: false
     property bool heldByPeer: false
@@ -2956,7 +2960,11 @@ Window {
             spotlightAsk.action = a
             spotlightAsk.who = p
             const mine = !!p.self
-            if (a === "spotlight") {
+            if (a === "stopAll") {
+                spotlightAsk.title = qsTr("Stop spotlighting all videos?")
+                spotlightAsk.body = qsTr("The videos will no longer be highlighted for everyone in the meeting.")
+                spotlightAsk.confirmText = qsTr("Stop spotlighting")
+            } else if (a === "spotlight") {
                 spotlightAsk.title = qsTr("Spotlight for everyone?")
                 spotlightAsk.body = mine ? qsTr("You'll highlight your video for everyone in the meeting.") : qsTr("You'll highlight this video for everyone in the meeting.")
                 spotlightAsk.confirmText = qsTr("Spotlight for everyone")
@@ -2968,6 +2976,7 @@ Window {
             spotlightAsk.open()
         }
         onConfirmed: {
+            if (spotlightAsk.action === "stopAll") { win.meetingAction("stopSpotlights"); return }
             const p = spotlightAsk.who, id = p.self ? win.selfId : p.id
             const state = p.self ? ((win.spotlighted.find(s => s.id === win.selfId) || {}).spotlight || "") : (p.spotlight || "")
             win.participantAction(spotlightAsk.action, id, p.name || "", state)

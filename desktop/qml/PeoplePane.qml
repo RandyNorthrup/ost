@@ -900,8 +900,34 @@ Rectangle {
             // Right-click opens the same menu (Teams' context menu on the row).
             TapHandler {
                 acceptedButtons: Qt.RightButton
-                enabled: !p.chatOnly && !p.calling && root.meeting
+                enabled: !p.chatOnly && !p.calling && !p.failed && root.meeting
                 onTapped: ev => participantMenu.openAt(parent, ev.position.x, ev.position.y, p)
+            }
+            // Someone invited who wasn't added: Teams' leaving row says why
+            // ("Declined", "No response", "Adding failed") with a Retry
+            // button that rings them again (calling-roster Hd; TASK-0623).
+            Row {
+                visible: !!p.failed
+                anchors.right: parent.right; anchors.rightMargin: 14
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 4
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: p.failed === "declined" ? qsTr("Declined", "calling:kahfev5lc") : p.failed === "addingFailed" ? qsTr("Adding failed") : qsTr("No response", "calling:k2s2pwbo7")
+                    font.family: theme.font; font.pixelSize: 12
+                    color: theme.textSecondary
+                }
+                Rectangle {
+                    id: retryButton
+                    width: 32; height: 32; radius: 4
+                    color: retryHover.hovered ? theme.hover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; name: "arrow-clockwise-20"; size: 20; color: theme.onFill(retryButton, theme.textStrong) }
+                    HoverHandler { id: retryHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: root.invite(p.id || "", p.name || "") }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Retry", "calling:kacnl7fw9")
+                    Accessible.onPressAction: root.invite(p.id || "", p.name || "")
+                }
             }
             // Someone invited and still being rung: Teams' "Calling..."
             // where the mic would be, no menu, and an inline Cancel
@@ -938,7 +964,7 @@ Rectangle {
                 Accessible.onPressAction: root.participantAction("cancelInvite", p.id || "", p.name || "", "")
             }
             FluentIcon {
-                visible: !p.chatOnly && !p.calling && !(moreButton.visible)
+                visible: !p.chatOnly && !p.calling && !p.failed && !(moreButton.visible)
                 x: parent.width - 40; anchors.verticalCenter: parent.verticalCenter
                 name: parent.audioRestricted && p.mutedNow ? "mic-prohibited-20" : p.mutedNow ? "mic-off-20" : "roster-mic-20"; size: 20
                 color: theme.text
@@ -949,7 +975,7 @@ Rectangle {
             // place opens their menu.
             Rectangle {
                 id: moreButton
-                visible: !p.chatOnly && !p.calling && root.meeting && (rowHover.hovered || participantMenu.forId === (p.id || ""))
+                visible: !p.chatOnly && !p.calling && !p.failed && root.meeting && (rowHover.hovered || participantMenu.forId === (p.id || ""))
                 x: parent.width - 42; anchors.verticalCenter: parent.verticalCenter
                 width: 24; height: 23.33; radius: 4
                 color: moreHover.hovered ? theme.hover : "transparent"

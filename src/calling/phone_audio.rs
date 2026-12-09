@@ -632,6 +632,36 @@ pub fn call_me_back_body(
 
 /// What an add-participant callback says about `phone_mri`: Some(Ok) when
 /// it joined, Some(Err(text)) with Teams' message when it failed.
+/// Why someone invited into the call wasn't added, as Teams' roster says it
+/// on their leaving row (its participantStateReason, calling-roster Hd):
+/// "declined" (Declined: they declined, 603), "noResponse" (NotReachable /
+/// TemporarilyUnavailable: unanswered, 408 / 480 / 487) or "addingFailed"
+/// (AddingFailed: anything else). From the addParticipantFailure's
+/// `transactionEnd` code for them.
+pub fn invite_failure_reason(event: &Value, mri: &str) -> Option<&'static str> {
+    let body = event.get("body").unwrap_or(event);
+    let same = |id: &str| id.eq_ignore_ascii_case(mri);
+    let end = if let Some(infos) = body.get("participantInfos").and_then(Value::as_array) {
+        infos
+            .iter()
+            .find(|i| {
+                i.pointer("/participant/id")
+                    .and_then(Value::as_str)
+                    .is_some_and(same)
+            })
+            .and_then(|i| i.get("transactionEnd"))
+    } else {
+        body.get("participants")
+            .and_then(Value::as_object)
+            .and_then(|m| m.iter().find(|(k, _)| same(k)).map(|(_, v)| v))
+    }?;
+    Some(match end.get("code").and_then(Value::as_i64) {
+        Some(603) => "declined",
+        Some(408 | 480 | 487) => "noResponse",
+        _ => "addingFailed",
+    })
+}
+
 pub fn call_me_back_result(event: &Value, phone_mri: &str) -> Option<Result<(), String>> {
     let path = event
         .get("callAgentPath")
@@ -713,6 +743,35 @@ pub fn failure_text(end: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_invite_that_failed_says_why_as_teams_roster_does() {
+        let failure = |code: i64| {
+            serde_json::json!({ "callAgentPath": "conversation/addParticipantFailure/", "body": {
+                "participantInfos": [{ "participant": { "id": "8:orgid:ann" }, "transactionEnd": { "code": code, "phrase": "x" } }] } })
+        };
+        assert_eq!(
+            invite_failure_reason(&failure(603), "8:orgid:ANN"),
+            Some("declined")
+        );
+        assert_eq!(
+            invite_failure_reason(&failure(480), "8:orgid:ann"),
+            Some("noResponse")
+        );
+        assert_eq!(
+            invite_failure_reason(&failure(408), "8:orgid:ann"),
+            Some("noResponse")
+        );
+        assert_eq!(
+            invite_failure_reason(&failure(500), "8:orgid:ann"),
+            Some("addingFailed")
+        );
+        assert_eq!(invite_failure_reason(&failure(603), "8:orgid:bob"), None);
+        // The older shape: participants keyed by MRI.
+        let old =
+            serde_json::json!({ "body": { "participants": { "8:orgid:ann": { "code": 603 } } } });
+        assert_eq!(invite_failure_reason(&old, "8:orgid:ann"), Some("declined"));
+    }
 
     fn join_response() -> Value {
         json!({"meetingDetails": {

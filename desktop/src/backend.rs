@@ -10706,7 +10706,16 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 Ok(()) => tracing::info!("the person invited joined the call"),
                 Err(text) => tracing::info!(%text, "the person invited wasn't added"),
             }
-            let _ = qt.queue(move |mut this| this.as_mut().invite_ended(&mri));
+            // Not added: Teams' row says why (Declined / No response /
+            // Adding failed) with Retry, while they leave the roster.
+            let reason = outcome
+                .is_err()
+                .then(|| teams_cli::calling::phone_audio::invite_failure_reason(&v, &mri))
+                .flatten();
+            let _ = qt.queue(move |mut this| match reason {
+                Some(r) => this.as_mut().invite_failed(&mri, r),
+                None => this.as_mut().invite_ended(&mri),
+            });
             return;
         }
         if let Some(call) = slot.outgoing.as_mut()
