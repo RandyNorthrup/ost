@@ -647,10 +647,17 @@ Item {
         WhoReacted {
             id: whoReacted
             onRemoveMine: (id, key) => root.react(id, key, false)
+            onUsersWanted: (id, key) => chatBackend.loadReactionUsers(id, key)
             onHoveredChanged: if (!hovered && !focus) whoCloseTimer.restart()
         }
     }
     property var whoReactedObj: null
+    // A busy message's full who-reacted list (TASK-0616).
+    Connections {
+        target: chatBackend
+        enabled: !!root.whoReactedObj
+        function onReactionUsersLoaded(id, key, json) { root.whoReactedObj.usersLoaded(id, key, json) }
+    }
     function whoReactedNow() { if (!whoReactedObj) whoReactedObj = whoReactedC.createObject(root); return whoReactedObj }
     property var whoPending: null
     Timer {
