@@ -222,8 +222,8 @@ rather than stretched.
 | `achieve_silver` | MUST | No | See [Silver](#silver) |
 | `bus_factor` ≥ 2 | MUST | **No** | One maintainer |
 | `contributors_unassociated`: two unassociated significant contributors in the past year | MUST | Yes, **maintainer confirms**, until February 2027 | Randy Northrup and Mark Ruvald Pedersen (the original eisbaw/ost, about 29,000 lines in February 2026) have no affiliation of any kind (the maintainer confirmed this on 2026-12-03). Mark's contributions fall out of the one-year window in February 2027; unless another unassociated contributor has made significant contributions by then, this becomes **No** |
-| `copyright_per_file` | MUST | **No** | Source files have no copyright line |
-| `license_per_file` | MUST | **No** | Source files have no `SPDX-License-Identifier: MIT` line |
+| `copyright_per_file` | MUST | Yes | Every source file of OST's own starts with `SPDX-FileCopyrightText: Copyright the OST contributors`; CI's Lint job fails on one without it ([tools/ci/spdx_headers.py](../../tools/ci/spdx_headers.py)). Third-party code in `vendor/` and `desktop/vendor/` keeps its own notices |
+| `license_per_file` | MUST | Yes | The same files carry `SPDX-License-Identifier: MIT`, checked by the same job |
 | `repo_distributed` | MUST | Yes | Git |
 | `small_tasks`: small tasks labelled for newcomers | MUST | Yes | Issues labelled [good first issue](https://github.com/RandyNorthrup/ost/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22), each saying what to change, where and how to check it (#321, #322, #323); [CONTRIBUTING.md, "Small tasks for newcomers"](../../CONTRIBUTING.md#small-tasks-for-newcomers) points to them |
 | `require_2FA` | MUST | Yes, **maintainer confirms** | [GOVERNANCE.md](../../GOVERNANCE.md#two-factor-authentication) requires it for write access; the maintainer is the only one with write access |
@@ -345,7 +345,7 @@ blocked. Only the repository owner can bypass them.
 | A non-author human approval of every change (OSPS-QA-07.01) | Baseline 3 | The same |
 | A VEX document (OSPS-VM-04.02) | Baseline 3 | A repository change: triage the bundled libraries' advisories into an OpenVEX file attached to each release |
 | A human security review (`security_review`) | Gold | A person reviews the security requirements and boundaries (the December 2026 review was done by an AI tool) |
-| Copyright and SPDX lines in every source file | Gold | A repository change (mechanical, best done when no other work is in flight) |
+| Copyright and SPDX lines in every source file | Gold | Done 2026-12-09 (TASK-0648) |
 | "Good first issue" labels (`small_tasks`) | Gold | Done 2026-12-08: #321, #322, #323 |
 | 90% statement and 80% branch coverage | Gold | Contributors: 87.66% of lines with the listed files left out on 2026-12-09 (Coverage run 48202917239); branch coverage isn't measured yet |
 | Fuzzing and sanitizers as a release gate (`dynamic_analysis`) | Gold | A repository change to release.yml |

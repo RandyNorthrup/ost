@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@openssf-badge'
 created_date: '2026-12-09T03:07:00Z'
-updated_date: '2026-12-09T03:07:00Z'
+updated_date: '2026-12-09T09:25:00Z'
 labels: []
 dependencies: []
 priority: high
@@ -33,4 +33,6 @@ Gold requires a copyright statement and a licence statement in each source file.
 - tools/ci/spdx_headers.py --fix added the header to 1,145 files (one already had it).
 - Line references to shifted files updated in threat-model.md, data-flows.md, hardening.md, spec/presence.md and untranslated.txt by a one-off script; snapshot docs (docs/parity, docs/research, docs/perf, docs/qa, audit-2026-12-05.md, backlog) keep the line numbers of the commit they describe; GitHub links pinned to a commit or tag are untouched.
 - To land: rebase on main at a quiet moment and re-run --fix so files added since get the header.
+
+- Rebased on 65cd09f5 (after #324 and #329); --fix added the header to tools/ci/check-dco.sh (new on main); badge map rows updated.
 <!-- SECTION:NOTES:END -->
