@@ -798,6 +798,8 @@ async fn messages_are_sent_as_teams_sends_them() {
     let typing = sent[2].json();
     assert_eq!(typing["messagetype"], "Control/Typing");
     assert_eq!(typing["content"], "");
+    assert_eq!(typing["contenttype"], "Application/Message");
+    assert!(typing.get("imdisplayname").is_none(), "{typing}");
 
     // A refused send is an error.
     server.json("POST", &url, 403, json!({"errorCode": 403}));
