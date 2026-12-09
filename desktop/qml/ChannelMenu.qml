@@ -244,7 +244,8 @@ Item {
             const k = items[i].key
             if (k === "top" || k === "bottom") root.act(k === "top" ? "posts-at-top" : "posts-at-bottom")
             else if (k === "meetings") root.viewMeetings()
-            else if (k === "unread" || k === "read") root.act(k)
+            // (Teams announces it: ChannelMarkedAs(Un)readLabel; TASK-0645.)
+            else if (k === "unread" || k === "read") { root.act(k); root.Accessible.announce(k === "unread" ? qsTr("Channel marked as unread", "chatList:k711uvhd7") : qsTr("Channel marked as read", "chatList:k94kt28j2")) }
             else if (k === "go") root.goToChannel()
             else if (k === "details") root.openDetails()
             else if (k === "window") root.openInNewWindow()

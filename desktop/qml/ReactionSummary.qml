@@ -53,9 +53,9 @@ Row {
             }
             // Click toggles: removes our exact reaction, else adds
             // it in our skin tone (Teams); refused at the limit.
-            readonly property bool refused: summary.atLimit && !modelData.mine
+            readonly property bool refused: host.canReact === false || (summary.atLimit && !modelData.mine)
             TapHandler { onTapped: if (!pillBox.refused) host.react(summary.messageId, pillBox.modelData.mine ? pillBox.modelData.my_key : backend.emoticonToned(pillBox.modelData.key), !pillBox.modelData.mine) }
-            LimitTip { visible: pillBox.refused && pillHover.hovered }
+            LimitTip { visible: pillBox.refused && pillHover.hovered && host.canReact !== false }
             TapHandler { acceptedButtons: Qt.RightButton; onTapped: host.openWhoReacted(pillBox, summary.messageId, pillBox.modelData, true) }
             Accessible.role: Accessible.Button
             Accessible.checked: modelData.mine
@@ -85,6 +85,7 @@ Row {
         Accessible.name: qsTr("%n overflow reactions.", "", people)
     }
     Rectangle {
+        visible: host.canReact !== false
         width: 34; height: 26; radius: 13
         color: theme.surface
         border.color: theme.divider

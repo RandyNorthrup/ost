@@ -931,6 +931,12 @@ Rectangle {
     // and write it as plain text.
     // Test hook: show the hover bar on this message (--actions-test).
     property string forceBarId: ""
+    // Teams' hover bar keeps a 1500 ms pointer safe zone (Fluent's
+    // safeZone timeout, 318259 `Xc`; TASK-0645): leaving a message upwards,
+    // towards its bar over the message above, keeps that bar up for 1.5 s
+    // and the message above's own bar down, so the pointer can reach ···.
+    property string safeBarId: ""
+    Timer { id: safeBarTimer; interval: 1500; onTriggered: root.safeBarId = "" }
     // The message being quoted in the compose box (Reply with quote).
     property var quoting: null
     function replyWithQuote(m) {
@@ -2798,7 +2804,7 @@ Rectangle {
                     else if (k === "mute") chatBackend.setChatMuted(root.chatId, !root.chatMuted)
                     else if (k === "meeting") root.scheduleMeeting()
                     else if (k === "link") chatBackend.copyChatLink()
-                    else if (k === "unread") { const m = root.messages.filter(m => m.kind === "message").pop(); if (m) chatBackend.markMessageUnread(m.id, m.client_message_id || "") }
+                    else if (k === "unread") { const m = root.messages.filter(m => m.kind === "message").pop(); if (m) chatBackend.markMessageUnread(m.id, m.client_message_id || ""); header.Accessible.announce(qsTr("Chat marked as unread", "chatList:k1kdnps48")) }
                     else if (k === "window") root.openInNewWindow()
                     else if (k === "share") root.shareScreen()
                     else if (k === "removeFrom") chatBackend.folderAction("remove", JSON.stringify({ item: root.chatId, from: root.sectionHolder }))
@@ -4922,7 +4928,14 @@ Rectangle {
                 reactions: msg.reactions
                 }
             }
-            HoverHandler { id: msgHover }
+            HoverHandler {
+                id: msgHover
+                // (Left upwards, towards the bar: its safe zone.)
+                onHoveredChanged: {
+                    if (hovered) { if (root.safeBarId === msg.modelData.id) { safeBarTimer.stop(); root.safeBarId = "" } }
+                    else if (actions.shown && point.position.y <= bubble.y + 4) { root.safeBarId = msg.modelData.id; safeBarTimer.restart() }
+                }
+            }
             // Fluent's focus ring on the focused message: 2 px, 2 outside
             // the bubble (Teams' ::after, inset -2), radius 4.
             Rectangle {
@@ -5030,7 +5043,8 @@ Rectangle {
             Loader {
                 id: actions
                 readonly property bool can: !msg.isRow && !msg.modelData.deleted && !msg.sendPending && !msg.sendFailed && !msg.editingThis && !root.selecting
-                readonly property bool wanted: can && (msgHover.hovered || (!!msgHost.messageMenu && (msgHost.messageMenu.opened || msgHost.messageMenu.closing) && !msgHost.messageMenu.rightClick && msgHost.messageMenu.message && msgHost.messageMenu.message.id === msg.modelData.id) || root.forceBarId === msg.modelData.id || msg.activeFocus || actions.activeFocus)
+                    && (root.safeBarId === "" || root.safeBarId === msg.modelData.id)
+                readonly property bool wanted: can && (msgHover.hovered || root.safeBarId === msg.modelData.id || (!!msgHost.messageMenu && (msgHost.messageMenu.opened || msgHost.messageMenu.closing) && !msgHost.messageMenu.rightClick && msgHost.messageMenu.message && msgHost.messageMenu.message.id === msg.modelData.id) || root.forceBarId === msg.modelData.id || msg.activeFocus || actions.activeFocus)
                 readonly property bool shown: !!item && item.visible
                 property bool made: false
                 onWantedChanged: if (wanted) made = true
