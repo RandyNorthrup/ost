@@ -1616,7 +1616,8 @@ impl qobject::AppHostBackend {
     }
 
     pub fn request_app(mut self: Pin<&mut Self>, app_id: &QString, reason: &QString) {
-        self.as_mut().app_request(app_id.to_string(), Some(reason.to_string()));
+        self.as_mut()
+            .app_request(app_id.to_string(), Some(reason.to_string()));
     }
 
     pub fn load_app_request(mut self: Pin<&mut Self>, app_id: &QString) {
@@ -1650,7 +1651,8 @@ impl qobject::AppHostBackend {
                         json!({ "app": app, "error": short_error(&e), "sent": false })
                     }
                 };
-                this.as_mut().set_app_request_json(QString::from(v.to_string().as_str()));
+                this.as_mut()
+                    .set_app_request_json(QString::from(v.to_string().as_str()));
             });
         });
     }
