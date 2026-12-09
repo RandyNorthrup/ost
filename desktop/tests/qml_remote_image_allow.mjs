@@ -15,6 +15,7 @@ export const REMOTE_IMAGE_ALLOW = [
   { file: "BannerImageDialog.qml", id: "5c048d0210", why: PICKED }, // dlg.source
   { file: "CalendarView.qml", id: "d3df7e278b", why: "dashTile() returns a data:image/svg+xml OST builds" }, // root.dashTile(root.calDash)
   { file: "CalendarView.qml", id: "63c0f08ed2", why: "dashTile() returns a data:image/svg+xml OST builds" }, // root.dashTile(root.calPrimary)
+  { file: "CalendarView.qml", id: "986ebae146", why: "dashTile() returns a data:image/svg+xml OST builds" }, // root.dashTile(root.calDay)
   { file: "CallQualitySurvey.qml", id: "473fac4096", why: "noUrl/yesUrl are backend.emoticonUrl cache files" }, // modelData.rating === 1 ? root.noUrl : root.yesUrl
   { file: "CallWindow.qml", id: "dcdffe824b", why: "reactionUrl() goes through backend.cardImage" }, // win.reactionUrl(parent.modelData.n, false)
   { file: "ChannelPosts.qml", id: "ac40f9444b", why: "image_local: " + CACHE + ", or the outbox's local copy" }, // postHead.ann.image_local

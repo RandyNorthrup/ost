@@ -10,7 +10,7 @@ import vm from "node:vm";
 const SOURCE = readFileSync(new URL("../qml/calendar_layout.js", import.meta.url), "utf8")
     .replace(/^\.pragma library\s*$/m, "");
 const lib = {};
-vm.runInNewContext(SOURCE + "\nObject.assign(out, { workWeekStart, weekStartOf, workWeekDays, weekNumber, categoryColor, linesOf, shareLines, tileLines, tileFields, overflowKeys, toolbarLabels, paneOverlay, OVERFLOW_PADDING });", { out: lib, Date });
+vm.runInNewContext(SOURCE + "\nObject.assign(out, { dropTimes, resizeTimes, keyAction, workWeekStart, weekStartOf, workWeekDays, weekNumber, categoryColor, linesOf, shareLines, tileLines, tileFields, overflowKeys, toolbarLabels, paneOverlay, OVERFLOW_PADDING });", { out: lib, Date });
 // Arrays and objects from the script's own realm, as plain ones here.
 const plain = v => v instanceof Date || typeof v !== "object" ? v : JSON.parse(JSON.stringify(v));
 const L = Object.fromEntries(Object.entries(lib).map(([k, f]) => [k, typeof f === "function" ? (...a) => plain(f(...a)) : f]));
@@ -81,6 +81,53 @@ test("Week numbers as Outlook counts them", () => {
     // First full week, from Sunday: 2027's starts on Sunday Jan 3.
     assert.equal(L.weekNumber(new Date(2027, 0, 2), 0, 3), 52);
     assert.equal(L.weekNumber(new Date(2027, 0, 3), 0, 3), 1);
+});
+
+const hm = d => d.getHours() + ":" + String(d.getMinutes()).padStart(2, "0");
+
+test("A dragged event lands on the slots, its length kept", () => {
+    // Teams: OST cal drag C (10:00–10:30 Wed) dragged a day right and an
+    // hour down (80 px at 80 px an hour) lands Thu 11:00–11:30.
+    const [s, e] = [...lib.dropTimes(new Date(2026, 11, 9, 10, 0), new Date(2026, 11, 9, 10, 30), 1, 60, 30)];
+    assert.equal(day(s) + " " + hm(s), "2026-12-10 11:00");
+    assert.equal(hm(e), "11:30");
+    // A drag of 40 minutes snaps to the nearest 30-minute slot; 14 to none.
+    assert.equal(hm(lib.dropTimes(new Date(2026, 11, 9, 10, 0), new Date(2026, 11, 9, 11, 0), 0, 40, 30)[0]), "10:30");
+    assert.equal(hm(lib.dropTimes(new Date(2026, 11, 9, 10, 0), new Date(2026, 11, 9, 11, 0), 0, 14, 30)[0]), "10:00");
+    // Off-slot starts snap too (a 10:22 meeting dropped at 15-minute slots).
+    assert.equal(hm(lib.dropTimes(new Date(2026, 11, 9, 10, 22), new Date(2026, 11, 9, 11, 52), 0, 0, 15)[0]), "10:15");
+    // Never off the day's top or past its end.
+    assert.equal(hm(lib.dropTimes(new Date(2026, 11, 9, 0, 30), new Date(2026, 11, 9, 1, 30), 0, -120, 30)[0]), "0:00");
+    const late = lib.dropTimes(new Date(2026, 11, 9, 22, 0), new Date(2026, 11, 9, 23, 0), 0, 180, 30);
+    assert.equal(hm(late[0]) + "-" + hm(late[1]), "23:00-0:00");
+});
+
+test("A resized event keeps at least one slot", () => {
+    const s = new Date(2026, 11, 9, 10, 0), e = new Date(2026, 11, 9, 10, 30);
+    assert.equal(hm(lib.resizeTimes(s, e, "bottom", 50, 30)[1]), "11:30");
+    assert.equal(hm(lib.resizeTimes(s, e, "bottom", -80, 30)[1]), "10:30");
+    assert.equal(hm(lib.resizeTimes(s, e, "top", -35, 30)[0]), "9:30");
+    assert.equal(hm(lib.resizeTimes(s, e, "top", 90, 30)[0]), "10:00");
+});
+
+test("Teams' calendar keys", () => {
+    assert.deepEqual(L.keyAction("1", true, false, true), { act: "view", arg: "day" });
+    assert.deepEqual(L.keyAction("2", true, false, true), { act: "view", arg: "workweek" });
+    assert.deepEqual(L.keyAction("3", true, false, true), { act: "view", arg: "week" });
+    assert.deepEqual(L.keyAction("4", true, false, true), { act: "view", arg: "month" });
+    assert.deepEqual(L.keyAction("3", true, false, false), { act: "days", arg: 3 });
+    assert.equal(L.keyAction("8", true, false, false), null);
+    assert.deepEqual(L.keyAction("Left", true, true, false), { act: "shift", arg: { unit: "period", by: -1 } });
+    assert.deepEqual(L.keyAction("Down", true, false, false), { act: "shift", arg: { unit: "week", by: 1 } });
+    assert.deepEqual(L.keyAction("PageUp", true, false, false), { act: "shift", arg: { unit: "month", by: -1 } });
+    assert.deepEqual(L.keyAction("Home", false, false, false), { act: "today" });
+    assert.deepEqual(L.keyAction("Y", true, false, true), { act: "today" });
+    assert.deepEqual(L.keyAction("F1", true, false, false), { act: "pane" });
+    assert.deepEqual(L.keyAction("F6", false, false, true), { act: "region", arg: -1 });
+    assert.deepEqual(L.keyAction("Tab", false, true, true), { act: "region", arg: -1 });
+    // Plain arrows and Tab are the grid's own.
+    assert.equal(L.keyAction("Down", false, false, false), null);
+    assert.equal(L.keyAction("Tab", false, false, false), null);
 });
 
 test("Category colours by preset", () => {
