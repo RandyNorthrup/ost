@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-09T11:52:00Z'
+updated_date: '2026-12-09T13:52:00Z'
 labels:
   - parity
   - desktop
@@ -57,4 +57,8 @@ Priority from the gap list: P1. Created by the 2026-12-08 parity audit of docs/p
 - AC4: Ctrl+Shift+J / Ctrl+Shift+R checked with the harness banner, not a real Meeting started toast yet.
 - AC5: History reads the call history service with each call's voicemail; the Voicemail filter and Details' Voicemail card checked against Teams on the web (ost-test3).
 - Test voicemails my calls left: one in ost-test2's mailbox (08:49 UTC) deleted; none left in ost-test1's or ost-test3's.
+
+- AC8 (2026-12-09, Teams 26304): a group chat's Audio/Video call asks first when the chat has more than 2 members (944031 chat call button, ECS enableGroupCallFromChatConfirmationDialog, on in prod and unset for the test accounts): measured in Teams on the web (ost-test3, chat with ost-test1 and ost-test2, Meet now ▾ ▸ Audio call): 600 x 126, "Are you sure you want to call everyone in the group?" 20/28 semibold, [Cancel] [Confirm] 96 x 32, Cancel places no call. OST: Conversation.groupCall (header menu and Alt+Shift+A/V), ConfirmDialog bodyless. Then everyone is rung at once (GroupCallKind::Ring, participants.to all members, as the dial-box capture showed).
+- AC8 call waiting: Teams rings a call that comes while another is active with beep.mp3 (services-calling-service-adapters getRingtoneAssetUrl: ECS enableCallWaitingRingtone, on), a 5 s asset looped: a beep every 5 s. OST's ringer now plays Beep for a waiting call.
+- AC7: the Meeting started toast takes the urgent path in toast_decision (shown in Do not disturb, redacted while presenting).
 <!-- SECTION:NOTES:END -->

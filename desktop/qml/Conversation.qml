@@ -1120,6 +1120,30 @@ Rectangle {
     function msgHostForTest() { return msgHost }
     function leaveAskForTest() { return leaveAsk.get() }
     // Teams' "Remove chat history?" (as the chat list's).
+    // Teams asks before a group chat's call rings everyone (944031's
+    // chat call button: ECS enableGroupCallFromChatConfirmationDialog, on,
+    // and more than 2 members; measured in Teams on the web 26304,
+    // 2026-12-09: 600 x 126, "Are you sure you want to call everyone in the
+    // group?" 20/28 semibold, [Cancel] [Confirm] 96 x 32; TASK-0606).
+    function groupCall(video) {
+        if (root.isGroup && root.chatMembers.length > 2
+                && backend.ecsSetting("calling", "enableGroupCallFromChatConfirmationDialog") !== "false") {
+            groupCallConfirm.video = video
+            groupCallConfirm.open()
+        } else if (video) root.videoCall()
+        else root.call()
+    }
+    ConfirmDialog {
+        id: groupCallConfirm
+        property bool video: false
+        dialogWidth: 600
+        bodyless: true
+        body: ""
+        title: qsTr("Are you sure you want to call everyone in the group?", "calling:k2mjfalip")
+        cancelText: qsTr("Cancel", "calling:k9przwwus")
+        confirmText: qsTr("Confirm", "calling:k2w4a4b0a")
+        onConfirmed: groupCallConfirm.video ? root.videoCall() : root.call()
+    }
     ConfirmDialog {
         id: removeHistoryAsk
         width: 600
@@ -2579,7 +2603,7 @@ Rectangle {
                 id: groupCallMenu
                 x: parent.width - width; y: parent.height + 4
                 items: [{ label: qsTr("Audio call"), icon: "call-20", enabled: !root.callsDisabled }]
-                onPicked: root.call()
+                onPicked: root.groupCall(false)
             }
         }
         // Meeting chats: Teams' Join (chat-join-button, measured on winpc):
