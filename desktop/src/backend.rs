@@ -7848,6 +7848,10 @@ fn apply_translations(chat_id: &str, timeline: &mut [api::messages::MessageView]
             continue;
         }
         let source = source_language(&m.language_stamp, &settings.target, &tuner);
+        if let Some(code) = api::translation::foreign_language(&settings, source.as_ref()) {
+            m.foreign_language_name = translation_language_name(&code);
+            m.foreign_language = code;
+        }
         let original_of_auto = auto.contains(&key) && matches!(entry, Some((_, false)));
         if entry.is_none() && auto_translate(&settings, source.as_ref()) {
             wanted.push(m.id.clone());

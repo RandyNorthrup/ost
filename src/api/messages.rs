@@ -914,6 +914,13 @@ pub struct MessageView {
     /// component, or a message with app deep links (TASK-0645).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_edit: bool,
+    /// Its language, code and name, when it isn't one you read (the
+    /// Translation menu's Turn on auto-translation and Never translate
+    /// {language}; TASK-0645).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub foreign_language: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub foreign_language_name: String,
     /// A channel announcement's banner.
     #[serde(default)]
     pub announcement: Option<Announcement>,
