@@ -3,6 +3,8 @@ use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
 fn main() {
     let mut qml = vec![
         "qml/Main.qml",
+        "qml/WebProfile.qml",
+        "qml/RenewWeb.qml",
         "qml/Theme.qml",
         "qml/PlainToolTips.qml",
         "qml/FluentIcon.qml",
@@ -17,6 +19,7 @@ fn main() {
         "qml/Avatar.qml",
         "qml/AvailabilityBox.qml",
         "qml/SignIn.qml",
+        "qml/SignInWeb.qml",
         "qml/CallWindow.qml",
         "qml/CallsView.qml",
         "qml/CallsDialPane.qml",
@@ -53,6 +56,8 @@ fn main() {
         "qml/DeviceCartDialog.qml",
         "qml/ManageAppsView.qml",
         "qml/WebApp.qml",
+        "qml/WebAppWeb.qml",
+        "qml/WebAppPrinter.qml",
         "qml/AppDetailsDialog.qml",
         "qml/ContextlessDialog.qml",
         "qml/AgentStore.qml",
@@ -148,6 +153,7 @@ fn main() {
         "qml/EffectTile.qml",
         "qml/VideoEffectsState.qml",
         "qml/VideoFilterHost.qml",
+        "qml/VideoFilterWeb.qml",
         "qml/AvatarHost.qml",
         "qml/AvatarNotice.qml",
         "qml/AvatarPicker.qml",
@@ -190,6 +196,7 @@ fn main() {
         "qml/TaskModuleDialog.qml",
         "qml/ShareToOutlookDialog.qml",
         "qml/ImmersiveReader.qml",
+        "qml/ImmersiveReaderWeb.qml",
         "qml/EventsView.qml",
         "qml/EventPeoplePicker.qml",
         "qml/EventStagePreview.qml",
@@ -301,6 +308,7 @@ fn main() {
         "qml/SharePeoplePicker.qml",
         "qml/SharePointPicture.qml",
         "qml/OdspCopilotPane.qml",
+        "qml/OdspCopilotWeb.qml",
         "qml/FileActions.qml",
         "qml/DetailsPane.qml",
         "qml/FilePreview.qml",
@@ -330,6 +338,7 @@ fn main() {
         "qml/PaPane.qml",
         "qml/ChatNotesTab.qml",
         "qml/LoopPage.qml",
+        "qml/LoopPageWeb.qml",
         "qml/LoopCard.qml",
         "qml/LoopAccessPopover.qml",
         "qml/LoopChromeBar.qml",
@@ -351,6 +360,7 @@ fn main() {
         "qml/LoopCommandingSurface.qml",
         "qml/RecapCard.qml",
         "qml/RecapWindow.qml",
+        "qml/PinnedPlayerWeb.qml",
         "qml/AudioRecapPlayer.qml",
         "qml/RecapShareDialog.qml",
         "qml/RecapTemplateEditor.qml",
@@ -365,6 +375,7 @@ fn main() {
         "qml/SharingControlBar.qml",
         "qml/ContentStage.qml",
         "qml/PptLiveStage.qml",
+        "qml/PptLiveWeb.qml",
         "qml/AnnotationOverlay.qml",
         "qml/ControlAlert.qml",
         "qml/ControlCapture.qml",
@@ -553,10 +564,9 @@ fn main() {
     // qt6-shadertools) into OUT_DIR and served beside the QML as
     // shaders/<name>.frag.qsb.
     let shader_qrc = bake_shaders();
-    // Qt WebEngine comes with Qt's installation, or from a prefix of its own
-    // (see webengine_apart).
-    let webengine = webengine_apart();
-    let webengine_is_qts = webengine.is_none();
+    // Qt WebEngine isn't linked: QML loads it (its QtWebEngine import) the
+    // first time a web page is shown, so an idle OST doesn't hold its
+    // libraries (TASK-0492; src/webengine.cpp).
     // By default cxx-qt-build exports a crate's C++ headers and watches the
     // whole crate folder for them. This crate has no headers, so that watch
     // only made editing a test, a package file or anything else under
@@ -585,22 +595,12 @@ fn main() {
         .qt_module("Multimedia")
         .qrc_resources(resources)
         .qrc(&shader_qrc);
-    let builder = if webengine.is_none() {
-        builder.qt_module("WebEngineQuick")
-    } else {
-        builder
-    };
-    let webengine_includes: Vec<std::path::PathBuf> =
-        webengine.map(|l| l.include_paths).unwrap_or_default();
     // The C++ side's test-harness-only code (diagnostics and test hooks)
     // is compiled only into harness builds, as the Rust side's is.
     let harness = std::env::var_os("CARGO_FEATURE_TEST_HARNESS").is_some();
     // SAFETY: only adds source files and include paths to the C++ build.
     let builder = unsafe {
         builder.cc_builder(|cc| {
-            for p in &webengine_includes {
-                cc.include(p);
-            }
             if harness {
                 cc.define("OST_TEST_HARNESS", None);
             }
@@ -777,29 +777,17 @@ fn main() {
     // here, in a fixed order (the order the libraries depend on each
     // other), gives every build the same link line.
     if !cfg!(target_os = "macos") {
-        let web = webengine_is_qts;
         for m in [
             "QuickControls2",
             "Multimedia",
-            "WebEngineQuick",
-            "WebEngineCore",
             "Quick",
             "OpenGL",
-            "WebChannel",
             "Qml",
             "Network",
-            "Positioning",
-            "WebChannelQuick",
             "Gui",
             "Core",
         ] {
-            if web
-                || !(m.starts_with("WebEngine")
-                    || m.starts_with("WebChannel")
-                    || m == "Positioning")
-            {
-                println!("cargo::rustc-link-lib=Qt6{m}");
-            }
+            println!("cargo::rustc-link-lib=Qt6{m}");
         }
     }
 }
@@ -955,23 +943,6 @@ fn qmake_query(key: &str) -> Vec<String> {
         }
     }
     out
-}
-
-/// Qt WebEngine installed in a prefix of its own, outside Qt's installation:
-/// Flathub's QtWebEngine BaseApp puts it in /app beside the KDE runtime's Qt
-/// in /usr. Qt's installation then has no .prl file for it (cxx-qt-build
-/// links Qt modules by those), so it is linked from its pkg-config file
-/// instead. None where Qt's installation has it, as on distributions.
-fn webengine_apart() -> Option<pkg_config::Library> {
-    let libs = qmake_query("QT_INSTALL_LIBS");
-    let first = libs.first()?;
-    if std::path::Path::new(first)
-        .join("libQt6WebEngineQuick.prl")
-        .exists()
-    {
-        return None;
-    }
-    pkg_config::Config::new().probe("Qt6WebEngineQuick").ok()
 }
 
 fn find_qsb() -> Option<std::path::PathBuf> {

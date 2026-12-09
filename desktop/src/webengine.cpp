@@ -1,6 +1,7 @@
-// QtWebEngine must be set up before the QGuiApplication exists (it
-// shares an OpenGL context with Qt Quick); cxx-qt-lib has no binding for
-// it, so this one call is plain C++.
+// Qt WebEngine needs Qt Quick on a graphics API it can share textures with,
+// chosen before the QGuiApplication exists. OST doesn't link Qt WebEngine:
+// QML loads it (its QtWebEngine import) the first time a web page is shown
+// (TASK-0492), so this one call is plain Qt Quick.
 #include <QtCore/QCoreApplication>
 #include <QtCore/QPointer>
 #include <QtCore/QTimer>
@@ -8,11 +9,16 @@
 #include <QtGui/QMouseEvent>
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickWindow>
-#include <QtWebEngineQuick/qtwebenginequickglobal.h>
 
 extern "C" void ost_webengine_initialize() noexcept
 {
-    QtWebEngineQuick::initialize();
+    // What QtWebEngineQuick::initialize() does (Qt 6.10; its
+    // QtWebEngineCore::initialize() is empty): OpenGL, unless an API Qt
+    // WebEngine also supports was chosen.
+    const auto api = QQuickWindow::graphicsApi();
+    if (api != QSGRendererInterface::OpenGL && api != QSGRendererInterface::Vulkan && api != QSGRendererInterface::Metal
+        && api != QSGRendererInterface::Direct3D11)
+        QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
 }
 
 #include <QtCore/QList>

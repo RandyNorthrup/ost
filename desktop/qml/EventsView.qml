@@ -1,8 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
-import QtWebEngine
-import "pinned_nav.mjs" as PinnedNav
 import com.ost.desktop
 
 // Teams' Events app, drawn natively as Teams draws it itself (it is not a
@@ -3255,24 +3253,15 @@ Rectangle {
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: Math.min(804, parent.width - 220); height: width * 452 / 804; radius: 8; color: "#000000"; clip: true
                     Loader {
+                        id: hlPlayer
                         anchors.fill: parent
                         active: hlTab.visible && !!root.hl && !!root.hl.player
-                        sourceComponent: WebEngineView {
-                            url: root.hl.player
-                            settings.javascriptCanOpenWindows: false
-                            settings.localContentCanAccessRemoteUrls: false
-                            onNewWindowRequested: req => { const u = req.requestedUrl.toString(); if (u.indexOf("https://") === 0) backend.openExternal(u) }
-                            // The player stays on its own site
-                            // (pinned_nav.mjs); a link off it opens in the
-                            // browser.
-                            onNavigationRequested: req => {
-                                const u = req.url.toString()
-                                if (PinnedNav.navigation(u, req.isMainFrame, PinnedNav.originOf(root.hl && root.hl.player || "")) !== "reject") return
-                                req.reject()
-                                if (req.isMainFrame && req.navigationType === WebEngineNavigationRequest.LinkClickedNavigation && u.indexOf("https://") === 0) backend.openExternal(u)
-                            }
-                            Component.onCompleted: profile = webAppsProfile.shared()
-                        }
+                        // The player page (PinnedPlayerWeb.qml), by its
+                        // address: Qt WebEngine is loaded once a web page is
+                        // first shown (TASK-0492).
+                        readonly property string player: root.hl && root.hl.player ? root.hl.player : ""
+                        Component.onCompleted: setSource("PinnedPlayerWeb.qml", { player: player, webProfile: webAppsProfile, backend: backend })
+                        Binding { target: hlPlayer.item; property: "player"; value: hlPlayer.player; when: hlPlayer.status === Loader.Ready }
                     }
                 }
                 Item { width: 1; height: 16; visible: hlTab.has }

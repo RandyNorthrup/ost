@@ -62,6 +62,8 @@ Rectangle {
     /// 2026-11-20: Open in new window, About, Share app, …): its window,
     /// its details, sharing it.
     signal popOutRequested(string key)
+    /// The pointer came onto an app's tile or View more apps row.
+    signal appHovered(string key)
     signal aboutRequested(string key)
     signal shareRequested(string key)
     /// The apps whose personal page OST hosts as Teams does (key → app id).
@@ -534,7 +536,8 @@ Rectangle {
                         font.family: theme.font; font.pixelSize: theme.caption; font.weight: Font.DemiBold
                     }
                 }
-                HoverHandler { id: hover }
+                // The pointer on a web app's tile: Qt WebEngine loads (Main).
+                HoverHandler { id: hover; onHoveredChanged: if (hovered) railItem.rail.appHovered(railItem.modelData.key) }
                 // (One path for a click and an assistive technology's press:
                 // TASK-0662.)
                 function activate() { if (!railItem.modelData.divider) railItem.rail.activate(railItem.modelData.key) }
@@ -769,7 +772,12 @@ Rectangle {
                     readonly property Item row: flyoutRow
                     width: 269; height: modelData.divider ? 5 : 40
                     Rectangle { visible: !!slot.modelData.divider; x: 2; y: 2; width: 268; height: 1; color: theme.dividerSoft }
-                    FlyoutRow { id: flyoutRow; visible: !slot.modelData.divider; entry: slot.modelData; onActivated: root.openFlyoutEntry(slot.modelData) }
+                    FlyoutRow {
+                        id: flyoutRow; visible: !slot.modelData.divider; entry: slot.modelData
+                        onActivated: root.openFlyoutEntry(slot.modelData)
+                        // The pointer on a web app's row: Qt WebEngine loads (Main).
+                        onWarmUp: if (!slot.modelData.store) root.appHovered(slot.modelData.key)
+                    }
                 }
             }
             // Nothing found: Teams' "No results found", a divider and its
@@ -898,10 +906,13 @@ Rectangle {
             text: row.entry.label || ""; elide: Text.ElideRight
             font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(row, theme.text)
         }
-        HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
-        // (Its user opens the entry: an inline component can't reach this
-        // file's root; TASK-0662.)
+        HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) row.warmUp() }
+        // (Its user opens the entry, and loads Qt WebEngine ahead of a web
+        // app's open: an inline component can't reach this file's root;
+        // TASK-0662.)
         signal activated()
+        /// The pointer on the row (TASK-0492).
+        signal warmUp()
         function activate() { row.activated() }
         TapHandler { onTapped: row.activate() }
         TapHandler {
