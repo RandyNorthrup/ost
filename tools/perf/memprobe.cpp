@@ -342,9 +342,8 @@ void probe()
         // what they held, as if they were made when first opened.
         const int killMin = qEnvironmentVariableIntValue("MEMPROBE_KILLPOPUPS");
         if (killMin > 0) {
-            settle(engine);
-            Mem a = mem();
-            QString pa = priv();
+            // (Chosen, and held by QPointer, before settle(): a popup the
+            // settling deletes is skipped, never touched.)
             QList<QPointer<QObject>> doomed;
             int objs = 0;
             for (auto &x : pops) {
@@ -358,6 +357,9 @@ void probe()
                     objs += x.first;
                 }
             }
+            settle(engine);
+            Mem a = mem();
+            QString pa = priv();
             for (auto &p : doomed)
                 if (p)
                     delete p.data();
@@ -372,6 +374,10 @@ void probe()
                         .arg(a.rss - b.rss, 0, 'f', 1)
                         .arg(a.anon - b.anon, 0, 'f', 1)
                         .arg(fmt(a), pa, fmt(b), priv()));
+            // The subtrees listed above may be gone now: nothing after this
+            // runs (MEMPROBE_KILL and the rest would read them).
+            fflush(stderr);
+            return;
         }
     }
     fflush(stderr);
