@@ -220,7 +220,7 @@ Item {
                 id: handRow
                 anchors.centerIn: parent; spacing: 4
                 Text { anchors.verticalCenter: parent.verticalCenter; visible: RaisedHands.handNumber(mt.handAt) > 0; textFormat: Text.PlainText; text: RaisedHands.handNumber(mt.handAt); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.handBadgeText }
-                Text { anchors.verticalCenter: parent.verticalCenter; text: mt.call ? mt.call.handGlyph(mt.self ? backend.skinTone : (mt.person.hand_tone || 0)) : "\u270B"; font.pixelSize: 16 }
+                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: mt.call ? mt.call.handGlyph(mt.self ? backend.skinTone : (mt.person.hand_tone || 0)) : "\u270B"; font.pixelSize: 16 }
             }
             Accessible.role: Accessible.StaticText
             Accessible.name: qsTr("Hand raised")
