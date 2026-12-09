@@ -874,6 +874,17 @@ pub async fn new_chat_suggestions(
     my_oid: &str,
     local: &[LocalChat],
 ) -> Result<Vec<serde_json::Value>> {
+    new_chat_suggestions_with(keyword, my_oid, local, &[]).await
+}
+
+/// [`new_chat_suggestions`] with your teams' tags (Teams' teamTagResults:
+/// [`match_tags`] over `teams/users/me/teams/tagCards`).
+pub async fn new_chat_suggestions_with(
+    keyword: &str,
+    my_oid: &str,
+    local: &[LocalChat],
+    tags: &[serde_json::Value],
+) -> Result<Vec<serde_json::Value>> {
     let token =
         crate::auth::oauth::access_token_for("https://substrate.office.com/.default").await?;
     // Teams' flights for this call (captured on winpc 2026-11-21): with
@@ -891,7 +902,7 @@ pub async fn new_chat_suggestions(
         .error_for_status()?
         .json()
         .await?;
-    let mut out = new_chat_arrange(&reply, my_oid, local, keyword);
+    let mut out = new_chat_arrange_with(&reply, my_oid, local, keyword, &match_tags(tags, keyword));
     // An address typed in full: Teams also asks who has it outside the
     // org, Teams free people included, and lists them in its federated
     // slot (after five people) with an External tag.
@@ -902,6 +913,71 @@ pub async fn new_chat_suggestions(
         }
     }
     Ok(out)
+}
+
+/// Teams' tag search for the To: line (worker people-targeting
+/// `searchTags`, Teams 26304): your teams' tags with members (the tag cards
+/// of `teams/users/me/teams/tagCards?tagType=any`, each `{tagId, tagName,
+/// tagType, memberCount, threadId, threadName}`), matched on the text
+/// typed without a leading "@", ignoring case: the name equal to it, then
+/// starting with it, then containing it, then holding all its words, then
+/// the team's name holding all its words. Each group is sorted by
+/// tagType (descending), name, team name and team. Items: {kind: tag, id,
+/// team (its thread), tag_name, team_name, name: "{tag} ({team})", count}.
+pub fn match_tags(cards: &[serde_json::Value], query: &str) -> Vec<serde_json::Value> {
+    let q = query.trim();
+    if q.is_empty() {
+        return Vec::new();
+    }
+    let q = q.strip_prefix('@').unwrap_or(q).to_lowercase();
+    let words: Vec<&str> = q.split_whitespace().collect();
+    let all_words = |t: &str| !words.is_empty() && words.iter().all(|w| t.contains(w));
+    let s = |v: &serde_json::Value, k: &str| v[k].as_str().unwrap_or_default().to_string();
+    let mut groups: [Vec<&serde_json::Value>; 5] = Default::default();
+    for c in cards {
+        if c["memberCount"].as_u64().unwrap_or(0) == 0 {
+            continue;
+        }
+        let name = s(c, "tagName").trim().to_lowercase();
+        let team = s(c, "threadName").trim().to_lowercase();
+        let g = if name == q {
+            0
+        } else if name.starts_with(&q) {
+            1
+        } else if name.contains(&q) {
+            2
+        } else if all_words(&name) {
+            3
+        } else if all_words(&team) {
+            4
+        } else {
+            continue;
+        };
+        groups[g].push(c);
+    }
+    let mut out = Vec::new();
+    for mut g in groups {
+        g.sort_by(|a, b| {
+            s(b, "tagType")
+                .cmp(&s(a, "tagType"))
+                .then(s(a, "tagName").cmp(&s(b, "tagName")))
+                .then(s(a, "threadName").cmp(&s(b, "threadName")))
+                .then(s(a, "threadId").cmp(&s(b, "threadId")))
+        });
+        for c in g {
+            let (tag, team) = (s(c, "tagName"), s(c, "threadName"));
+            out.push(serde_json::json!({
+                "kind": "tag",
+                "id": s(c, "tagId"),
+                "team": s(c, "threadId"),
+                "tag_name": tag,
+                "team_name": team,
+                "name": format!("{tag} ({team})"),
+                "count": c["memberCount"].as_u64().unwrap_or(0),
+            }));
+        }
+    }
+    out
 }
 
 /// Whether the picker's text is one whole email address (what Teams'
@@ -1050,6 +1126,18 @@ pub fn new_chat_arrange(
     local: &[LocalChat],
     query: &str,
 ) -> Vec<serde_json::Value> {
+    new_chat_arrange_with(reply, my_oid, local, query, &[])
+}
+
+/// [`new_chat_arrange`] with tags found ([`match_tags`]): Teams' slot of 5
+/// tags (teamTagResults) after the 15 more people.
+pub fn new_chat_arrange_with(
+    reply: &serde_json::Value,
+    my_oid: &str,
+    local: &[LocalChat],
+    query: &str,
+    tags: &[serde_json::Value],
+) -> Vec<serde_json::Value> {
     let s = |v: &serde_json::Value| v.as_str().unwrap_or_default().to_string();
     let (mut people, mut dls, mut chats, mut channels, mut teams) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
@@ -1191,22 +1279,25 @@ pub fn new_chat_arrange(
     }
     chats.extend(extra);
 
-    const SLOTS: [(&str, usize); 7] = [
+    const SLOTS: [(&str, usize); 8] = [
         ("person", 5),
         ("chat", 3),
         ("channel", 3),
         ("team", 1),
         ("dl", 2),
         ("person", 15),
+        ("tag", 5),
         ("", 0),
     ];
     const MAX: usize = 22;
-    let lists: [(&str, &Vec<serde_json::Value>); 5] = [
+    let tags = tags.to_vec();
+    let lists: [(&str, &Vec<serde_json::Value>); 6] = [
         ("person", &people),
         ("chat", &chats),
         ("channel", &channels),
         ("team", &teams),
         ("dl", &dls),
+        ("tag", &tags),
     ];
     let mut used = vec![0usize; lists.len()];
     let (mut out, mut overflow) = (Vec::new(), Vec::new());
@@ -1724,6 +1815,44 @@ async fn fill_by_thread(client: &super::client::TeamsClient, found: &mut Found) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tags_match_as_teams_searches_them() {
+        let card = |id: &str, name: &str, team: &str, n: u64| serde_json::json!({"tagId": id, "tagName": name, "threadName": team, "threadId": format!("19:{id}@thread.tacv2"), "memberCount": n, "tagType": "team"});
+        let cards = vec![
+            card("a", "OST test tag", "OST Test Team", 1),
+            card("b", "Testers", "Other", 2),
+            card("c", "ost", "Zeta", 3),
+            card("d", "Empty ost", "OST Test Team", 0),
+            card("e", "Designers", "OST Test Team", 4),
+            card("f", "my ost tag", "Alpha", 1),
+        ];
+        let ids = |q: &str| {
+            match_tags(&cards, q)
+                .iter()
+                .map(|t| t["id"].as_str().unwrap().to_string())
+                .collect::<Vec<_>>()
+        };
+        // Equal, then starting with it, then containing it; then the team's
+        // name; none without members.
+        assert_eq!(ids("OST"), ["c", "a", "f", "e"]);
+        assert_eq!(ids("@ost"), ids("ost"));
+        assert_eq!(ids("tag ost"), ["a", "f"]);
+        assert!(ids("").is_empty());
+        let t = &match_tags(&cards, "ost test")[0];
+        assert_eq!(t["kind"], "tag");
+        assert_eq!(t["name"], "OST test tag (OST Test Team)");
+        assert_eq!(t["count"], 1);
+    }
+
+    #[test]
+    fn tags_take_their_slot_after_the_people() {
+        let reply = serde_json::json!({"Groups": []});
+        let tags = vec![serde_json::json!({"kind": "tag", "id": "t1", "name": "x (y)"})];
+        let out = new_chat_arrange_with(&reply, "", &[], "x", &tags);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0]["kind"], "tag");
+    }
 
     #[test]
     fn teams_free_people_found_by_address_go_in_the_federated_slot() {

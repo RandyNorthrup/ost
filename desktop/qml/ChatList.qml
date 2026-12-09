@@ -164,7 +164,7 @@ Rectangle {
     /// The rows the keyboard goes through, in order: {id, kind, label,
     /// level, parent, open (branches), …}.
     readonly property var navLabels: ({ copilot: qsTr("Copilot"), requests: qsTr("Requests"), seeMore: qsTr("See more", "simpleCollab:k3rdi2nfu"),
-                                        seeAllTeams: qsTr("See all your teams"), joinCommunities: qsTr("Join communities"), newMessage: qsTr("New message") })
+                                        seeAllTeams: qsTr("See all your teams"), seeAllChannels: qsTr("See all channels"), joinCommunities: qsTr("Join communities"), newMessage: qsTr("New message") })
     readonly property var navItems: ChatNav.rows({ showCopilot: root.showCopilot, pane: root.pane, personal: root.personal, hasRequests: root.requests.length > 0,
                                                    filtered: root.filtered, sections: root.sections, teamsFolded: root.teamsFolded, labels: root.navLabels,
                                                    sectionKey: f => root.sectionKey(f), folderTitle: f => root.folderTitle(f), teamOpen: t => root.teamOpen(t) })
@@ -224,6 +224,7 @@ Rectangle {
         case "requests": root.openRequests(); break
         case "seeMore": root.seeMore(it.seeMore); break
         case "seeAllTeams": root.openYourTeams(); break
+        case "seeAllChannels": root.manageTeam(it.team.id); break
         case "joinCommunities": root.openCommunities(); break
         case "newMessage": root.openComposing(); break
         case "section": case "team": root.toggleNav(it); break
@@ -1027,6 +1028,8 @@ Rectangle {
     readonly property var shownTeams: (category && category !== "channels") ? []
         : teams.map(t => ({ id: t.id, thread_id: t.thread_id, name: t.name, new: t.new, expanded: t.expanded !== false,
                             "public": !!t["public"], secret: !!t.secret,
+                            // (Hidden channels: Teams' See all channels row.)
+                            someHidden: (t.channels || []).some(ch => ch.shown === false),
                             channels: (t.channels || []).filter(ch => channelShown(t, ch)) }))
                .filter(t => t.channels.length > 0 && (!unreadOn || t.channels.some(c => c.unread || c.id === root.keptId)))
     // ---- Paging (Teams' conversations resolver, shared worker 26304) ----
@@ -2802,6 +2805,8 @@ Rectangle {
         onManageChannel: root.manageChannel(channel.id, channel.name)
         onWorkflows: root.channelWorkflows(channel.id)
         onStartReordering: (group, id) => root.startReorder(group, id)
+        onGoToTeam: root.manageTeam(teamId)
+        onManageTeamTags: root.manageTags(teamId)
         listRow: true
     }
     // From a row's ··· (px null): under it or above it (Fluent's
@@ -2813,8 +2818,9 @@ Rectangle {
         const p = button.mapFromItem(row, point.position.x, point.position.y)
         return p.x >= 0 && p.y >= 0 && p.x < button.width && p.y < button.height
     }
-    function openChannelMenu(channel, team, anchor, px, py, group) {
+    function openChannelMenu(channel, team, anchor, px, py, group, underTeam) {
         channelMenu.reorderGroup = root.singlePointReordering && group ? group : ""
+        channelMenu.fromHierarchy = underTeam !== false
         channelMenu.channel = channel
         channelMenu.teamId = team ? team.id : ""
         channelMenu.teamName = team ? team.name : ""
@@ -2853,6 +2859,9 @@ Rectangle {
         /// Display ▸ Channels only: a row of its own, 32 tall, with its
         /// team's picture (20, square) at 32 and the name at 64, as a chat's.
         property bool flat: false
+        /// Listed under its team (Teams' team hierarchy), not in a section
+        /// or Channels only: its menu has no Go to team.
+        readonly property bool underTeam: !section && !flat
         readonly property bool selected: channel.id === root.currentId
         readonly property bool unread: channel.unread === true && !selected
         // (Also under "ch:" + id, the newest row: a team's rows are made
@@ -2912,7 +2921,7 @@ Rectangle {
             // the channel in a new window.
             onDoubleTapped: point => { if (!root.onButton(chMore, chRow, point)) root.popOut({ kind: "channel", channel: chRow.channel }) }
         }
-        function openKeyMenu() { root.openChannelMenu(chRow.channel, chRow.team, chMore, null, null, chRow.dragGroup) }
+        function openKeyMenu() { root.openChannelMenu(chRow.channel, chRow.team, chMore, null, null, chRow.dragGroup, chRow.underTeam) }
         // Reordering: in Favorites or one of your sections (a channel
         // doesn't move within its team, as in Teams).
         readonly property string dragGroup: chRow.section && root.sectionReorderable(chRow.section) ? chRow.section.id : ""
@@ -2950,13 +2959,13 @@ Rectangle {
             FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: theme.onFill(chMore, chRow.menuOpen ? theme.brand : theme.textStrong) }
             FocusRing { visible: root.moreRingOn(chRow.navId) }
             HoverHandler { id: chMoreHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.openChannelMenu(chRow.channel, chRow.team, chMore, null, null, chRow.dragGroup) }
+            TapHandler { onTapped: root.openChannelMenu(chRow.channel, chRow.team, chMore, null, null, chRow.dragGroup, chRow.underTeam) }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("More options for %1").arg(chRow.channel.name)
         }
         TapHandler {
             acceptedButtons: Qt.RightButton
-            onTapped: point => root.openChannelMenu(chRow.channel, chRow.team, chRow, point.position.x, point.position.y, chRow.dragGroup)
+            onTapped: point => root.openChannelMenu(chRow.channel, chRow.team, chRow, point.position.x, point.position.y, chRow.dragGroup, chRow.underTeam)
         }
         Accessible.role: Accessible.TreeItem
         // Teams' channel item: name, type name (Channel) and Unread.
@@ -3101,6 +3110,31 @@ Rectangle {
         Repeater {
             model: teamRows.open ? teamRows.team.channels : []
             ChannelRow { required property var modelData; channel: modelData; team: teamRows.team }
+        }
+        // See all channels (Teams' channel-list-item-seeall, Teams desktop
+        // 26304 on testpc2, 2026-12-09): under a team with hidden channels,
+        // in the brand colour where a channel's name goes; it opens the
+        // team's page on its Channels tab, where hidden ones can be shown.
+        Item {
+            id: seeAllCh
+            readonly property string navId: "seeAllChannels:" + teamRows.team.id
+            visible: teamRows.open && teamRows.team.someHidden === true && !root.filtered
+            width: list.width; height: visible ? 28 : 0
+            Component.onCompleted: root.rowsForTest[navId] = seeAllCh
+            Component.onDestruction: if (root.rowsForTest[navId] === seeAllCh) delete root.rowsForTest[navId]
+            Rectangle {
+                x: 16; width: parent.width - 32; height: 28; radius: theme.radius
+                color: seeAllChHover.hovered ? theme.hover : "transparent"
+                border.color: root.ringColor; border.width: root.ringOn(seeAllCh.navId) ? 2 : 0
+            }
+            Text {
+                x: 64; y: 4; text: qsTr("See all channels"); font.family: theme.font; font.pixelSize: theme.base; color: theme.brand
+                Accessible.ignored: true
+            }
+            HoverHandler { id: seeAllChHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: root.manageTeam(teamRows.team.id) }
+            Accessible.role: Accessible.TreeItem
+            Accessible.name: qsTr("See all channels")
         }
     }
 

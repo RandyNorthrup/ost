@@ -1107,6 +1107,32 @@ pub mod qobject {
 use super::*;
 
 domain::domain_slot!(CHAT, qobject::ChatBackend);
+
+/// Your teams' tag cards for the To: line, kept 10 minutes (Teams keeps
+/// them in its people-targeting cache).
+static TAG_CARDS: std::sync::Mutex<Option<(std::time::Instant, Vec<serde_json::Value>)>> =
+    std::sync::Mutex::new(None);
+
+async fn my_tag_cards_cached(client: &TeamsClient) -> Vec<serde_json::Value> {
+    if let Ok(g) = TAG_CARDS.lock()
+        && let Some((at, cards)) = g.as_ref()
+        && at.elapsed() < std::time::Duration::from_secs(600)
+    {
+        return cards.clone();
+    }
+    match api::teams::my_tag_cards(client).await {
+        Ok(cards) => {
+            if let Ok(mut g) = TAG_CARDS.lock() {
+                *g = Some((std::time::Instant::now(), cards.clone()));
+            }
+            cards
+        }
+        Err(e) => {
+            tracing::debug!("tag cards: {}", short_error(&e));
+            Vec::new()
+        }
+    }
+}
 pub(crate) fn chats_json() -> QString {
     CHAT.with(|o| o.chats_json().clone()).unwrap_or_default()
 }
@@ -1732,14 +1758,20 @@ impl qobject::ChatBackend {
                     }
                     return anyhow::Ok(items);
                 }
-                let me = client.and_then(|c| c.object_id()).unwrap_or_default();
+                let me = client.as_ref().and_then(|c| c.object_id()).unwrap_or_default();
+                // Your teams' tags (Teams' teamTagResults), fetched once in a
+                // while: a failure only leaves them out.
+                let tags = match &client {
+                    Some(c) if !q.is_empty() => my_tag_cards_cached(c).await,
+                    _ => Vec::new(),
+                };
                 let items: Vec<serde_json::Value> = if q.is_empty() {
                     api::search::zero_state_people(&me, &my_mail, &my_name).await?
                         .into_iter()
                         .map(|mut p| { p["id"] = p["oid"].clone(); p["kind"] = "person".into(); p })
                         .collect()
                 } else {
-                    api::search::new_chat_suggestions(&q, &me, &local).await?
+                    api::search::new_chat_suggestions_with(&q, &me, &local, &tags).await?
                 };
                 anyhow::Ok(items)
             }
@@ -1757,7 +1789,8 @@ impl qobject::ChatBackend {
                             .map(|p| {
                                 let kind = p["kind"].as_str().unwrap_or("person").to_string();
                                 json!({ "id": p["id"], "name": p["name"], "plain_name": p["plain_name"], "sub": p["sub"], "guest": p["guest"], "upn": p["upn"], "external": p["external"],
-                                        "kind": kind, "chat": matches!(kind.as_str(), "chat" | "channel" | "team"), "group": p["group"] })
+                                        "kind": kind, "chat": matches!(kind.as_str(), "chat" | "channel" | "team"), "group": p["group"],
+                                        "team": p["team"], "count": p["count"] })
                             })
                             .collect();
                         let v = json!({ "query": q, "items": items });
@@ -8894,6 +8927,11 @@ impl qobject::ChatBackend {
                     }
                     "delete-channel" => {
                         api::channels::delete_channel(&client, &team_thread, &team, &channel).await?;
+                        Ok(serde_json::Value::Null)
+                    }
+                    // Leave channel (a private or shared channel's menu).
+                    "leave-channel" => {
+                        api::channels::leave_channel(&client, &team_thread, &team, &channel).await?;
                         Ok(serde_json::Value::Null)
                     }
                     "recommend" | "unrecommend" => {

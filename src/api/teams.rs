@@ -755,6 +755,33 @@ async fn csa_tag_request(
     Ok(serde_json::from_str(&text).unwrap_or(serde_json::Value::Null))
 }
 
+/// Your teams' tag cards, for the To: line's tag search (Teams 26304's
+/// getTeamsTagCards: `GET teams/users/me/teams/tagCards?tagType=any&
+/// pageSize=500`, tagType any while enableScheduledTags is on): the cards
+/// of every team's `teamTagCards[].tagCards`, each with its team's
+/// `threadId` and `threadName`.
+pub async fn my_tag_cards(client: &TeamsClient) -> Result<Vec<serde_json::Value>> {
+    let v = csa_tag_request(
+        client,
+        reqwest::Method::GET,
+        "v1/teams/users/me/teams/tagCards?tagType=any&pageSize=500",
+        None,
+        None,
+    )
+    .await?;
+    Ok(team_tag_cards(&v))
+}
+
+/// The cards of a `teams/users/me/teams/tagCards` reply.
+pub fn team_tag_cards(v: &serde_json::Value) -> Vec<serde_json::Value> {
+    v["teamTagCards"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|t| t["tagCards"].as_array().cloned().unwrap_or_default())
+        .collect()
+}
+
 /// `GET teams/{team}/tagCards?tagType=any` and `teams/{team}/deletedTags`.
 pub async fn tag_list(client: &TeamsClient, team_thread: &str) -> Result<TagList> {
     let v = csa_tag_request(
@@ -1105,6 +1132,20 @@ pub async fn tag_people(client: &TeamsClient, mris: &[String]) -> Vec<TagPerson>
 #[cfg(test)]
 mod tag_tests {
     use super::*;
+
+    #[test]
+    fn your_teams_tag_cards_are_flattened() {
+        let v = serde_json::json!({"teamTagCards": [
+            {"tagCards": [{"tagId": "a", "threadName": "T1"}]},
+            {"tagCards": []},
+            {"tagCards": [{"tagId": "b"}, {"tagId": "c"}]}
+        ]});
+        let cards = team_tag_cards(&v);
+        let ids: Vec<&str> = cards.iter().map(|c| c["tagId"].as_str().unwrap()).collect();
+        assert_eq!(team_tag_cards(&v).len(), 3);
+        assert_eq!(ids, ["a", "b", "c"]);
+        assert!(team_tag_cards(&serde_json::json!({})).is_empty());
+    }
 
     #[test]
     fn tags_are_read_and_written_as_teams() {

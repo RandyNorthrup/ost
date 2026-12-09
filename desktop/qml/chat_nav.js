@@ -36,6 +36,8 @@ function rows(s) {
                 const open = s.teamOpen(r.team) && !s.teamsFolded
                 out.push({ id: tid, kind: "team", label: r.team.name || "", team: r.team, folder: sec.folder, parent: sid, level: 2, branch: true, open: open })
                 if (open) for (const ch of r.team.channels) out.push({ id: ch.id, cid: ch.id, kind: "channel", label: ch.name || "", channel: ch, team: r.team, parent: tid, level: 3 })
+                // Teams' See all channels, under a team with hidden channels.
+                if (open && r.team.someHidden === true && !s.filtered) out.push({ id: "seeAllChannels:" + r.team.id, kind: "seeAllChannels", label: L.seeAllChannels, team: r.team, parent: tid, level: 3 })
             }
             // See more takes the keyboard too (Enter / Space shows more).
             else if (r.type === "seeMore") out.push({ id: "seeMore:" + r.kind, kind: "seeMore", label: L.seeMore, seeMore: r.kind, parent: sid, level: 2 })

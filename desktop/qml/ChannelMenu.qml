@@ -32,11 +32,20 @@ Item {
     property bool postsOrder: true
     /// Manage team's channel rows: no Hide / Show (the row has its own).
     property bool rowMode: false
+    /// The chat backend, held once (qmllint: one unqualified access).
+    readonly property var backendRef: chatBackend
     /// The section it's in, for Move to section.
-    readonly property var folderList: chatBackend.foldersJson ? (JSON.parse(chatBackend.foldersJson).folders || []) : []
+    readonly property var folderList: root.backendRef.foldersJson ? (JSON.parse(root.backendRef.foldersJson).folders || []) : []
     readonly property string holder: { const f = folderList.find(f => (f.kind === "Favorites" || f.kind === "UserCreated" || f.kind === "UserDefined") && f.items.indexOf(root.channel.id) >= 0); return f ? f.id : "" }
     signal goToChannel()
     signal openInNewWindow()
+    /// Opened from a row under its team (Teams' team hierarchy): no Remove
+    /// from section, Manage team tags or Go to team there.
+    property bool fromHierarchy: true
+    /// Go to team: the team's page (Manage team ▸ Channels); Manage team
+    /// tags: its Tags tab.
+    signal goToTeam()
+    signal manageTeamTags()
     /// The section the row is in, when it offers Start reordering ("").
     property string reorderGroup: ""
     signal startReordering(string group, string channelId)
@@ -61,12 +70,12 @@ Item {
         out.push({ label: qsTr("New section"), icon: "folder-add-20", newSection: true })
         return out
     }
-    function act(op, arg) { chatBackend.channelAction(op, root.teamId, root.channel.id, arg || "") }
+    function act(op, arg) { root.backendRef.channelAction(op, root.teamId, root.channel.id, arg || "") }
 
     // Owners' items for a channel other than General (Teams: Recommend for
     // everyone / Stop recommending, then Archive channel and Delete
     // channel); an archived channel has Teams' short menu.
-    readonly property bool teamOwner: { const t = JSON.parse(chatBackend.teamsJson || "[]").find(t => t.id === root.teamId); return !!t && t.owner === true }
+    readonly property bool teamOwner: { const t = JSON.parse(root.backendRef.teamsJson || "[]").find(t => t.id === root.teamId); return !!t && t.owner === true }
     readonly property bool ownedChannel: (root.channel.owner === true || teamOwner) && root.channel.general !== true
     /// The chat list's channel row (Teams' ChannelListItem entry point,
     /// Teams desktop 26304 on winpc, 2026-11-29, and its channel menu
@@ -86,17 +95,25 @@ Item {
             : { key: "unread", label: qsTr("Mark as unread"), icon: "glasses-off-20" },
          { key: "notify", label: qsTr("Manage notifications"), icon: "alert-20", flyout: true },
          { key: "move", label: qsTr("Move to section"), icon: "star-20", submenu: root.moveTargets() },
+         // (Teams desktop 26304 on testpc2, 2026-12-09: a channel in
+         // Favorites adds Remove from section, Manage team tags and Go to
+         // team; under its team it has none of them.)
+         !root.fromHierarchy && root.holder ? { key: "removeFrom", label: qsTr("Remove from section"), icon: "star-off-20" } : null,
          root.channel.shown === false ? { key: "show", label: qsTr("Show"), icon: "eye-20" } : { key: "hide", label: qsTr("Hide"), icon: "eye-off-20" },
          { separator: true },
          root.channel.channel_type === 1 && (root.channel.owner === true || root.teamOwner) ? { key: "addMembers", label: qsTr("Add members"), icon: "person-add-20" } : null,
+         root.canShare ? { key: "share", label: qsTr("Share channel"), icon: "share-20", submenu: root.shareTargets } : null,
          // (General: its owners only, as in the header; Teams on the web
          // shows a member's General row without it.)
          root.channel.general !== true || root.teamOwner ? { key: "edit", label: qsTr("Edit channel"), icon: "edit-20" } : null,
          root.threads ? null : { key: "manage", label: qsTr("Manage channel"), icon: "settings-20" },
+         !root.fromHierarchy && root.teamMember ? { key: "teamTags", label: qsTr("Manage team tags"), icon: "tag-20" } : null,
          { key: "link", label: qsTr("Copy link"), icon: "link-20" },
          { key: "email", label: qsTr("Get email address"), icon: "mail-20" },
-         { key: "workflows", label: qsTr("Workflows"), icon: "workflows-20" }],
-        root.ownedChannel && !root.threads || root.canDelete ? [{ separator: true }] : [],
+         { key: "workflows", label: qsTr("Workflows"), icon: "workflows-20" },
+         !root.fromHierarchy ? { key: "goTeam", label: qsTr("Go to team"), icon: "people-team-20", enabled: root.teamMember } : null],
+        root.ownedChannel && !root.threads || root.canDelete || root.canLeave ? [{ separator: true }] : [],
+        root.canLeave ? [{ key: "leave", label: qsTr("Leave channel"), icon: "person-arrow-left-20" }] : [],
         root.ownedChannel && !root.threads ? [{ key: "archive", label: qsTr("Archive channel"), icon: "archive-20" }] : [],
         root.canDelete ? [{ key: "delete", label: qsTr("Delete channel"), icon: "delete-20" }] : []
     ).filter(i => i !== null)
@@ -135,8 +152,21 @@ Item {
     /// View meetings leads the header menu unless the Meetings pane is open.
     property bool meetingsShown: true
     signal viewMeetings()
-    readonly property var teamEntry: JSON.parse(chatBackend.teamsJson || "[]").find(t => t.id === root.teamId) || ({})
+    readonly property var teamEntry: JSON.parse(root.backendRef.teamsJson || "[]").find(t => t.id === root.teamId) || ({})
     readonly property bool channelAdmin: root.channel.owner === true && (root.channel.channel_type || 0) !== 0
+    /// In the team's own list (not a channel-only member of a shared
+    /// channel): Manage team tags, and Go to team enabled.
+    readonly property bool teamMember: !!root.teamEntry.id
+    /// Share channel ▸: a shared channel's owners (Teams' rules `za`).
+    readonly property bool canShare: (root.channel.channel_type || 0) === 2 && root.channelAdmin && root.channel.archived !== true
+    readonly property var shareTargets: [
+        { label: qsTr("With people"), share: "people" },
+        { label: qsTr("With team"), share: "team" },
+        { label: qsTr("With a team you own"), share: "own" }
+    ]
+    /// Leave channel: a private or shared channel (Teams' canLeave), not
+    /// in an archived team.
+    readonly property bool canLeave: (root.channel.channel_type || 0) !== 0 && root.teamEntry.archived !== true
     readonly property bool canDelete: root.channel.general !== true && teamEntry.archived !== true
         && (root.teamOwner || root.channelAdmin
             || ((root.channel.channel_type || 0) === 0 && (teamEntry.role === "guest" ? (teamEntry.member_delete_channels === true && teamEntry.guest_delete_channels === true) : teamEntry.member_delete_channels === true)))
@@ -159,6 +189,7 @@ Item {
          root.channel.shown === false ? { key: "show", label: qsTr("Show"), icon: "eye-20" } : { key: "hide", label: qsTr("Hide"), icon: "eye-off-20" },
          { separator: true },
          root.channel.channel_type === 1 && (root.channel.owner === true || root.teamOwner) ? { key: "addMembers", label: qsTr("Add members"), icon: "person-add-20" } : null,
+         root.canShare ? { key: "share", label: qsTr("Share channel"), icon: "share-20", submenu: root.shareTargets } : null,
          // General is renamed by its owners only (Teams: rename General
          // needs the channel's admin).
          root.channel.general !== true || root.teamOwner ? { key: "edit", label: qsTr("Edit channel"), icon: "edit-20" } : null,
@@ -166,7 +197,8 @@ Item {
          { key: "link", label: qsTr("Copy link"), icon: "link-20" },
          { key: "email", label: qsTr("Get email address"), icon: "mail-20" },
          { key: "workflows", label: qsTr("Workflows"), icon: "workflows-20" }],
-        root.channelAdmin && root.channel.general !== true || root.canDelete ? [{ separator: true }] : [],
+        root.channelAdmin && root.channel.general !== true || root.canDelete || root.canLeave ? [{ separator: true }] : [],
+        root.canLeave ? [{ key: "leave", label: qsTr("Leave channel"), icon: "person-arrow-left-20" }] : [],
         root.channelAdmin && root.channel.general !== true && !root.threads ? [{ key: "archive", label: qsTr("Archive channel"), icon: "archive-20" }] : [],
         root.canDelete ? [{ key: "delete", label: qsTr("Delete channel"), icon: "delete-20" }] : []
     ).filter(i => i !== null)
@@ -218,7 +250,7 @@ Item {
             else if (k === "window") root.openInNewWindow()
             else if (k === "reorder") root.startReordering(root.reorderGroup, root.channel.id)
             else if (k === "hide" || k === "show") root.act(k)
-            else if (k === "addMembers") { const team = JSON.parse(chatBackend.teamsJson || "[]").find(x => x.id === root.teamId) || {}; root.needShareMembers().shareMode = false; root.needShareMembers().startChannel(root.teamId, team.thread_id || "", root.teamName, root.channel.id, root.channel.name) }
+            else if (k === "addMembers") { const team = JSON.parse(root.backendRef.teamsJson || "[]").find(x => x.id === root.teamId) || {}; root.needShareMembers().shareMode = false; root.needShareMembers().startChannel(root.teamId, team.thread_id || "", root.teamName, root.channel.id, root.channel.name) }
             else if (k === "edit") root.needEditDialog().start(root.channel)
             else if (k === "manage") root.manageChannel()
             else if (k === "link") root.act("copy-link", root.channel.name)
@@ -227,11 +259,16 @@ Item {
             else if (k === "recommend" || k === "unrecommend" || k === "restore") root.act(k)
             else if (k === "archive") archiveDialog.start(root.channel)
             else if (k === "delete") deleteDialog.start(root.channel)
+            else if (k === "removeFrom") root.backendRef.folderAction("remove", JSON.stringify({ item: root.channel.id, from: root.holder }))
+            else if (k === "teamTags") root.manageTeamTags()
+            else if (k === "goTeam") root.goToTeam()
+            else if (k === "leave") leaveDialog.start(root.channel)
         }
         onSubPicked: (i, j) => {
             const t = items[i].submenu[j]
-            if (t.newSection) root.needSectionDialog().create(root.channel.id, root.holder)
-            else if (t.to) chatBackend.folderAction("move", JSON.stringify({ item: root.channel.id, to: t.to, from: root.holder }))
+            if (t.share) root.share(t.share)
+            else if (t.newSection) root.needSectionDialog().create(root.channel.id, root.holder)
+            else if (t.to) root.backendRef.folderAction("move", JSON.stringify({ item: root.channel.id, to: t.to, from: root.holder }))
         }
     }
     // Made when first opened (TASK-0492).
@@ -254,6 +291,40 @@ Item {
     }
     readonly property var shareMembers: shareMembersHolder.item
     function needShareMembers() { return shareMembersHolder.get() }
+    // Share channel ▸ (a shared channel's owners): With people (the Add
+    // members dialog in its share mode), With team and With a team you own
+    // (the dialogs Manage channel uses; With a team you own leaves out the
+    // teams it's already shared with).
+    LazyObject {
+        id: shareDialogHolder
+        parentItem: root
+        component: Component {
+            ShareChannelDialog { id: shareDialogSelf; parent: Overlay.overlay }
+        }
+    }
+    readonly property var shareDialog: shareDialogHolder.item
+    function share(kind) {
+        const thread = root.teamEntry.thread_id || ""
+        if (kind === "people") {
+            const d = root.needShareMembers()
+            d.shareMode = true
+            d.startChannel(root.teamId, thread, root.teamName, root.channel.id, root.channel.name || "")
+            return
+        }
+        const d = shareDialogHolder.get()
+        d.sharedTeamIds = []
+        if (kind === "own") root.backendRef.channelAction("shared-with", root.teamId, root.channel.id, "")
+        d.start(kind, root.channel, root.teamId, thread)
+    }
+    Connections {
+        target: root.backendRef
+        enabled: !!root.shareDialog && root.shareDialog.opened
+        function onChannelActionResultChanged() {
+            const r = JSON.parse(root.backendRef.channelActionResult || "{}")
+            if (r.op === "shared-with" && r.ok && r.channel === root.channel.id)
+                root.shareDialog.sharedTeamIds = ((r.data.teams && r.data.teams.linkedTeams) || []).map(t => t.groupId)
+        }
+    }
 
     // Manage notifications ▸
     Popup {
@@ -364,6 +435,9 @@ Item {
         property var channel: ({})
         property string titleText
         property string actionText
+        property string cancelText: qsTr("Cancel")
+        /// No action button (Teams' last-owner notice has Close only).
+        property bool actionShown: true
         default property alias body: bodyCol.data
         signal accepted()
         function start(c) { channel = c; open() }
@@ -391,19 +465,65 @@ Item {
                 width: 96; height: 31.3; radius: 4
                 color: cdCancelHover.hovered ? theme.rowHover : theme.surface
                 border.color: theme.stroke; border.width: 0.67
-                Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, theme.text) }
+                Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: cd.cancelText; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, theme.text) }
                 HoverHandler { id: cdCancelHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: cd.close() }
-                Accessible.role: Accessible.Button; Accessible.name: qsTr("Cancel")
+                Accessible.role: Accessible.Button; Accessible.name: cd.cancelText
             }
             Rectangle {
                 id: hcFill3
-                width: 96; height: 31.3; radius: 4
+                visible: cd.actionShown
+                // (Fluent's button: 96 at least, wider for a longer label.)
+                width: Math.max(96, cdAction.implicitWidth + 24); height: 31.3; radius: 4
                 color: cdOkHover.hovered ? theme.brandHover : theme.brandFill
-                Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: cd.actionText; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, "white") }
+                Text { id: cdAction; anchors.centerIn: parent; textFormat: Text.PlainText; text: cd.actionText; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, "white") }
                 HoverHandler { id: cdOkHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { cd.close(); cd.accepted() } }
                 Accessible.role: Accessible.Button; Accessible.name: cd.actionText
+            }
+        }
+    }
+    // Leave channel (Teams 26304's leave dialog, enableLeaveChannelV2 on,
+    // its new flow): "Leave channel?" and, with no team giving you the
+    // channel (a private channel, or a shared one you were added to),
+    // "You won't be able to access the channel unless you're added again.";
+    // with a team that does, "The channel will no longer show in your list,
+    // but you can join again to bring it back." Leave channel / Cancel. Its
+    // only owner gets "Assign a new channel owner before leaving" with
+    // Close. A failure: "Something went wrong when you tried to leave." with
+    // Try again. Leaving goes through removeThreadMembership
+    // (api::channels::leave_channel).
+    ChannelDialog {
+        id: leaveDialog
+        property bool lastOwner: false
+        property bool failed: false
+        readonly property bool teamAccess: (channel.channel_type || 0) === 2 && root.teamMember
+        titleText: failed ? "" : lastOwner ? qsTr("Assign a new channel owner before leaving") : qsTr("Leave channel?")
+        actionText: failed ? qsTr("Try again") : qsTr("Leave channel")
+        actionShown: !lastOwner
+        cancelText: lastOwner ? qsTr("Close") : qsTr("Cancel")
+        function startFailed(c) { channel = c; lastOwner = false; failed = true; open() }
+        onAboutToShow: if (!failed) { lastOwner = false; if (channel.owner === true) root.backendRef.channelAction("channel-members", root.teamId, channel.id, "") }
+        onClosed: failed = false
+        onAccepted: root.backendRef.channelAction("leave-channel", root.teamId, channel.id, "")
+        Text {
+            width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText
+            text: leaveDialog.failed ? qsTr("Something went wrong when you tried to leave.")
+                : leaveDialog.lastOwner ? qsTr("You're the only owner of the this channel. You'll need to assign an owner to replace you before you can leave.")
+                : leaveDialog.teamAccess ? qsTr("The channel will no longer show in your list, but you can join again to bring it back.")
+                : qsTr("You won't be able to access the channel unless you're added again.")
+            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+        }
+        Item { width: 1; height: 12 }
+        Connections {
+            target: root.backendRef
+            enabled: leaveDialog.channel && !!leaveDialog.channel.id
+            function onChannelActionResultChanged() {
+                const r = JSON.parse(root.backendRef.channelActionResult || "{}")
+                if (r.channel !== leaveDialog.channel.id) return
+                if (r.op === "channel-members" && r.ok && leaveDialog.opened && !leaveDialog.failed)
+                    leaveDialog.lastOwner = (r.data.members || []).filter(m => m.owner).length === 1 && leaveDialog.channel.owner === true
+                else if (r.op === "leave-channel" && !r.ok) leaveDialog.startFailed(leaveDialog.channel)
             }
         }
     }
@@ -413,7 +533,7 @@ Item {
         titleText: qsTr("Archive the %1 channel?").arg(channel.name || "")
         actionText: qsTr("Archive")
         onOpened: readOnly = false
-        onAccepted: chatBackend.channelAction("archive", root.teamId, channel.id, JSON.stringify({ readOnly: readOnly }))
+        onAccepted: root.backendRef.channelAction("archive", root.teamId, channel.id, JSON.stringify({ readOnly: readOnly }))
         Text {
             width: parent.width; wrapMode: Text.Wrap
             text: qsTr("This will freeze all conversations in the channel. You can restore the channel any time.")
@@ -440,8 +560,8 @@ Item {
         id: deleteDialog
         titleText: qsTr("Delete the %1 channel from the %2 team").arg(channel.name || "").arg(root.teamName)
         actionText: qsTr("Delete")
-        onAccepted: chatBackend.channelAction("delete-channel", root.teamId, channel.id, "")
-        readonly property string site: { const t = JSON.parse(chatBackend.teamsJson || "[]").find(t => t.id === root.teamId); return t ? t.site_url || "" : "" }
+        onAccepted: root.backendRef.channelAction("delete-channel", root.teamId, channel.id, "")
+        readonly property string site: { const t = JSON.parse(root.backendRef.teamsJson || "[]").find(t => t.id === root.teamId); return t ? t.site_url || "" : "" }
         Text {
             width: parent.width; wrapMode: Text.Wrap
             textFormat: Text.StyledText

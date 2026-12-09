@@ -757,6 +757,92 @@ pub async fn add_private_channel_members(
     Ok(())
 }
 
+/// Where Leave channel goes (Teams 26304's removeThreadMembership): a
+/// channel with its own group (shared, or private on a group, as this
+/// tenant's are: enablePrivateChannelOnLWGT2Consumption) leaves through the
+/// provisioning service, `DELETE teams/{team group}/channels/OID:{channel
+/// group}/users/OID:{you}@{your tenant}?forceSync=false`; any other private
+/// channel through the middle tier, `DELETE beta/teams/{team}/channels/
+/// {channel}/members/{your mri}`.
+pub fn leave_channel_path(
+    group_id: &str,
+    team_thread: &str,
+    channel: &str,
+    channel_group: Option<&str>,
+    me_oid: &str,
+    me_tenant: &str,
+    me_mri: &str,
+) -> (bool, String) {
+    match channel_group {
+        Some(own) => (
+            true,
+            format!(
+                "teams/{}/channels/{}/users/{}?forceSync=false",
+                super::path_segment(group_id),
+                enc(own),
+                enc(&format!("OID:{me_oid}@{me_tenant}"))
+            ),
+        ),
+        None => (
+            false,
+            format!(
+                "beta/teams/{}/channels/{}/members/{}",
+                enc(team_thread),
+                enc(channel),
+                enc(me_mri)
+            ),
+        ),
+    }
+}
+
+/// Leave a private or shared channel (Teams' Leave channel); see
+/// [`leave_channel_path`].
+pub async fn leave_channel(
+    client: &TeamsClient,
+    team_thread: &str,
+    group_id: &str,
+    channel: &str,
+) -> Result<()> {
+    let thread_url = format!(
+        "{}/v1/threads/{}?view=msnp24Equivalent",
+        client.chat_service_url(),
+        enc(channel)
+    );
+    let thread: serde_json::Value = client
+        .chat_get(&thread_url)
+        .await?
+        .json()
+        .await
+        .context("Channel")?;
+    let own = private_channel_group(&thread["properties"]);
+    let me_mri = client.self_mri().context("Who you are")?;
+    let me_oid = client.object_id().context("Who you are")?;
+    let me_tenant = client.tenant_id().context("Your tenant")?;
+    let (prov, path) = leave_channel_path(
+        group_id,
+        team_thread,
+        channel,
+        own.as_deref(),
+        &me_oid,
+        &me_tenant,
+        &me_mri,
+    );
+    let (base, token) = if prov {
+        provisioning(client).await?
+    } else {
+        middle_tier(client).await?
+    };
+    client
+        .http()
+        .delete(format!("{base}/{path}"))
+        .bearer_auth(&token)
+        .send()
+        .await?
+        .error_for_status()
+        .context("Leave channel")?;
+    Ok(())
+}
+
 /// Teams' provisioning service and a token for it (its resource is
 /// teamsAndChannelsProvisioningServiceConstants.resource, prod
 /// https://templates.teams.microsoft.com).
@@ -3649,6 +3735,38 @@ mod tests {
             add_members_body("g", &[(g2.mri.clone(), member_role(false, g2.is_guest))])["users"][0]
                 ["role"],
             2
+        );
+    }
+
+    #[test]
+    fn leave_channel_targets_as_teams() {
+        let (prov, path) = leave_channel_path(
+            "6a1b2c3d-0000-4000-8000-000000000001",
+            "19:team@thread.tacv2",
+            "19:ch@thread.tacv2",
+            Some("OID:7e0f@tenant-1"),
+            "me-oid",
+            "tenant-1",
+            "8:orgid:me-oid",
+        );
+        assert!(prov);
+        assert_eq!(
+            path,
+            "teams/6a1b2c3d-0000-4000-8000-000000000001/channels/OID%3A7e0f%40tenant-1/users/OID%3Ame-oid%40tenant-1?forceSync=false"
+        );
+        let (prov, path) = leave_channel_path(
+            "g",
+            "19:team@thread.tacv2",
+            "19:ch@thread.tacv2",
+            None,
+            "me-oid",
+            "tenant-1",
+            "8:orgid:me-oid",
+        );
+        assert!(!prov);
+        assert_eq!(
+            path,
+            "beta/teams/19%3Ateam%40thread.tacv2/channels/19%3Ach%40thread.tacv2/members/8%3Aorgid%3Ame-oid"
         );
     }
 

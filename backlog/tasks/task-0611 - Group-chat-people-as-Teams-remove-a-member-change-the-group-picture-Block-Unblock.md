@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T01:03:00Z'
+updated_date: '2026-12-09T12:01:00Z'
 labels:
   - parity
   - desktop
@@ -33,6 +34,12 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 <!-- AC:BEGIN -->
 - [ ] #1 Remove from chat works from the roster for chats of 3+ and shows Teams' control row
 - [ ] #2 The group picture can be changed and shows for every member as in Teams
-- [ ] #3 Block / Unblock (1:1) and Block bot conversation follow Teams' availability rules and take effect on the service
+- [x] #3 Block / Unblock (1:1) and Block bot conversation follow Teams' availability rules and take effect on the service
 - [ ] #4 Live check with the test accounts against Teams desktop on testpc1/testpc2
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- AC #3 (chat list part, TASK-0608–0610's PR): Block / Unblock comes last in a 1:1 chat's ··· menu, only with someone outside the org (Teams' canBlock; an in-org 1:1 has none, checked on Teams web as OST Test 3), using the blocked people list. Block bot conversation was already in AppRail.
+<!-- SECTION:NOTES:END -->
