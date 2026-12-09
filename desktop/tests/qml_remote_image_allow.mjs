@@ -65,5 +65,5 @@ export const REMOTE_IMAGE_ALLOW = [
   { file: "VideoClipCard.qml", id: "9e6cab780d", why: "thumb_local: " + CACHE + ", or the recorder's grabbed frame" }, // root.videoClip.thumb_local
   { file: "VideoClipRecorder.qml", id: "358a98277f", why: "the parent Image's source, which goes through backend.picture" }, // parent.source
   { file: "VideoClipRecorder.qml", id: "920517d9ed", why: "frames the recorder grabbed and saved locally" }, // shots[...]
-  { file: "WebApp.qml", id: "e4d2daa3e7", why: "the web view's icon (image://favicon/…)" }, // web.icon
+  { file: "WebApp.qml", id: "a779f81b93", why: "the web view's icon (image://favicon/…)" }, // root.web.icon
 ];
