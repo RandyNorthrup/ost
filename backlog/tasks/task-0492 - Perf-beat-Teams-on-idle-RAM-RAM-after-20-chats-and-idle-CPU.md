@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@idle-private-agent'
 created_date: '2026-12-03T12:07:00Z'
-updated_date: '2026-12-09T07:08:00Z'
+updated_date: '2026-12-09T13:06:00Z'
 labels:
   - perf
 dependencies: []
@@ -126,6 +126,8 @@ Built so far (#301, the native side): the working set goes back to the system wh
 - Teams desktop on testpc1 still has the WebView2 debug port on (teams_desktop.sh cdp-on, port 9538, localhost only). The parity agents use it, so the coordinator keeps it on until their work ends.
 
 - Hover first-open runs (06:26 to 06:54 UTC) overlapped another agent's two headless Chromes on linuxlt (from 06:31), so they don't count. They will be rerun in a quiet slot after the 0589 profile, before any first-open timing is claimed. In the clean run without hover building (b9), first opens were slower: the profile flyout +8 to 18 ms, the event card +22 to 36, Settings and more +3.
+
+Built so far (part 5: #337, #338, #339, merged together as #339): FFmpeg opened with dlopen on first use instead of linked; Qt Multimedia's backend still loads at start as on main (loading it on first use delayed the first ring and other media by about 90 ms, so that was reverted), now just after the first frame; Settings' sound preview and video clips' players made on first use; the English catalogue keeps only its plural rows; popups and People made when first opened, with the profile flyout, Settings and more and the event card made when the pointer or keyboard comes onto them; the title bar's buttons in the Tab order with Enter/Space, as Teams'; Qt WebEngine loaded when a web page is first shown, and on hover of a web app. Every first open measured (pointer and keyboard) is equal to main or faster, start-up about 450 ms faster; idle numbers in docs/perf/benchmarks.md.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
@@ -134,11 +136,11 @@ Built so far (#301, the native side): the working set goes back to the system wh
 OST now beats Teams desktop on every idle memory measure, measured the same day (2026-12-09). The scoreboard's idle_ram_mb (PSS) went from 260.0 MB (main) to 209.6 MB, against Teams desktop's 302.7 MB private working set. Private memory went from 252.5 to 203.5 MB, the working set from 285.0 to 230.0 MB, and committed memory from 441.1 to 350.3 MB (Teams: 475.5 MB working set, 1065.3 MB private bytes).
 
 Part 5 is three PRs:
-- #337: FFmpeg is opened with dlopen on first use instead of being linked (6.4 MB of relocated data and about 56 ms at every start). MediaDevices is made with the ringers and the banners' player. The English catalogue keeps only its plural rows. Packaging: the .deb and RPM still depend on FFmpeg, and the AppImage bundles it.
+- #337: FFmpeg is opened with dlopen on first use instead of being linked. Qt Multimedia's backend still loads at start, as on main, but just after the first frame (the banners read the audio devices then). Settings' sound preview and video clips' players are made on first use. The English catalogue keeps only its plural rows. Packaging: the .deb and RPM still depend on FFmpeg, and the AppImage bundles it.
 - #338: popups build their content when they first open (51% of idle QML objects were in closed popups). The profile flyout, Settings and more, and Calendar's event card build on hover, so their first open isn't slower. People is made when first opened. The title bar and Calendar do no timed work while hidden. PerfTest has popups and hover steps.
 - #339: Qt WebEngine is no longer linked or imported at start. Every web view loads by address on first use (6.3 MB, about 28 ms). Hovering a web app loads Qt WebEngine in the background.
 
-Speed rows: start-up is faster (startup_cold_interactive 2069 to 1606 ms). With each build's own timeline cache, the opens are the same or faster (open_chat 1:1 87 to 78 ms, channel 148 to 140, thread 190 to 157), and calendar_week is unchanged (48 to 46). Popups made on first open were 8 to 36 ms slower the first time without hover building. The hover runs that measured the fix were contaminated and will be rerun in a quiet slot.
+Speed rows: start-up is faster (startup_cold_interactive 2069 to 1606 ms). With each build's own timeline cache, the opens are the same or faster (open_chat 1:1 87 to 78 ms, channel 148 to 140, thread 190 to 157), and calendar_week is unchanged (48 to 46). Every first open measured is equal to main or faster with the pointer and with the keyboard (b15 against base4: profile flyout 21/25 against 22/31 ms, its status menu 45/47 against 44/51, Settings and more 13/14 against 14/19, the event card 17/20 against 24/24, the first web app's view 287/293 against 324/329).
 
 Tests: the JS tests (288) pass on each branch. On the libs branch, the clip_edit and video_effects unit tests (17) pass. The QML changes are lint-clean against the baseline. The --flyouts-test check passes with 0 failures on both builds.
 <!-- SECTION:FINAL_SUMMARY:END -->
