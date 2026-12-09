@@ -1779,10 +1779,19 @@ Rectangle {
             y: root.narrowTitle ? 10 : root.titleMail ? 9 : (parent.height - height) / 2
             height: root.narrowTitle ? 20 : implicitHeight
             lineHeight: root.narrowTitle ? 20 : 1; lineHeightMode: root.narrowTitle ? Text.FixedHeight : Text.ProportionalHeight
-            // Long names elide so the tabs and actions keep their place.
+            // Teams' title is as wide as its text (fit-content) while it
+            // and the toolbar fit: the tabs take what's left and put the
+            // rest under "+N" (565846; testpc1 2026-12-09, a 711 px header
+            // kept a 237 px title whole beside Chat, Shared and "+2").
+            // Only when even that doesn't fit does it elide, keeping room
+            // for the "+N" and Add a tab (52) after its badge and pencil;
+            // never under 30 px (TASK-0613).
             // Narrow: Teams' title (and the tab dropdown under it) ends where
             // the toolbar starts (measured: 220.2 px at a 452 px header).
-            width: Math.max(0, Math.min(implicitWidth, root.narrowTitle ? root.narrowTitleEnd - x : parent.width * 0.35))
+            readonly property real accessoriesW: (externalBadge.visible ? externalBadge.width + 5 : 0) + (renameButton.visible ? renameButton.width + 4 : 0)
+            width: Math.max(0, Math.min(implicitWidth, root.narrowTitle ? root.narrowTitleEnd - x
+                : root.isChannel ? parent.width * 0.35
+                : Math.max(30, header.toolbarLeft - x - accessoriesW - (tabs.visible ? 2 + 52 : 0))))
             elide: Text.ElideRight
             textFormat: Text.PlainText
             text: root.chatName
