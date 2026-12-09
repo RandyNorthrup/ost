@@ -1477,7 +1477,12 @@ async fn outlook_rest_post(path: &str, body: &serde_json::Value) -> Result<serde
         .bearer_auth(token)
         .header("x-anchormailbox", anchor)
         .header("user-agent", OWA_USER_AGENT)
-        .header("prefer", "IdType=\"ImmutableId\"")
+        // (Outlook's reorder needs its ReorderCalendars behaviour, as the
+        // page asks for it.)
+        .header(
+            "prefer",
+            "exchange.behavior=\"ReorderCalendars\", IdType=\"ImmutableId\"",
+        )
         .json(body)
         .send()
         .await
