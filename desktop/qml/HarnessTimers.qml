@@ -3048,7 +3048,11 @@ QtObject {
                 else if (mark2 > 0 && t === mark2 + 26) { log("rename to OST Test 2 (Lab)"); callBackend.participantAction("rename", cw.selfId, "OST Test 2 (Lab)", "") }
                 else if (mark2 > 0 && t === mark2 + 46) { log("own row", cw.people[0].name, "status", backend.statusText || ""); grabCw("rename") }
                 else if (mark2 > 0 && t === mark2 + 48) { log("invite", room); if (room) cw.invitePerson(room, "OST Test Room") }
-                else if (mark2 > 0 && t === mark2 + 62) { log("after the invite", sections()); grabCw("invite") }
+                else if (mark2 > 0 && t === mark2 + 62) {
+                    const r = JSON.parse(cw.peoplePaneForTest().rowsForTest()).find(x => x.kind === "person" && x.p && x.p.id === room)
+                    log("after the invite", sections(), "room row", r ? JSON.stringify({ calling: r.p.calling, failed: r.p.failed }) : "none")
+                    grabCw("invite")
+                }
                 else if (mark2 > 0 && t === mark2 + 64) { if (room) callBackend.participantAction("cancelInvite", room, "OST Test Room", "") }
                 else if (mark2 > 0 && t === mark2 + 70) { log("after cancel", sections()); callBackend.participantAction("rename", cw.selfId, "", ""); }
                 else if (mark2 > 0 && t === mark2 + 78) callBackend.hangUp()

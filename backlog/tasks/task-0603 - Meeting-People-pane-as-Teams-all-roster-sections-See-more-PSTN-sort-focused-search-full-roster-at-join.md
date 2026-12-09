@@ -3,10 +3,11 @@ id: TASK-0603
 title: >-
   Meeting People pane as Teams: all roster sections, See more, PSTN sort,
   focused search, full roster at join
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude-people-pane'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-09T02:57:00Z'
+updated_date: '2026-12-09T12:16:00Z'
 labels:
   - parity
   - desktop
@@ -27,11 +28,19 @@ Priority from the gap list: P1. Created by the 2026-12-08 parity audit of docs/p
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The pane shows Teams' sections in Teams' order with counts, hiding empty ones; Others invited carries RSVP status
-- [ ] #2 A section over 20 rows shows See more, which drills in with Teams' back button and aria
-- [ ] #3 PSTN participants sort after you and before the rest
-- [ ] #4 The search box has focus when the pane opens
-- [ ] #5 Roles, mute and raised hands of people present before you joined show at once (checked live)
-- [ ] #6 Checked side by side with Teams desktop in the test meeting; unit tests for the sort and sections
+- [x] #1 The pane shows Teams' sections in Teams' order with counts, hiding empty ones; Others invited carries RSVP status
+- [x] #2 A section over 20 rows shows See more, which drills in with Teams' back button and aria
+- [x] #3 PSTN participants sort after you and before the rest
+- [x] #4 The search box has focus when the pane opens
+- [x] #5 Roles, mute and raised hands of people present before you joined show at once (checked live)
+- [x] #6 Checked side by side with Teams desktop in the test meeting; unit tests for the sort and sections
 - [ ] #7 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: Stop all spotlights has no confirmation (CallWindow.qml:645), and Lock the meeting isn't hidden while breakout rooms are open (CallWindow.qml:572); "More info" for a single waiting person (LobbyToast.qml:103-106)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Sections, order, counts, RSVP, 20-row cap with See more and the drill-in, hands/you/signer/PSTN sort, search focus: desktop/qml/roster_sections.mjs (node tests) and PeoplePane.qml; traced from calling-roster 26304.
+- Live (testpc1 WSL OST as OST Test 3, Teams desktop 26304 as OST Test 2 on testpc2, 2026-12-09): In this meeting / Others invited with RSVP lines and presence, drill-in and back, search focused, matched side by side; OST Test 2's role, mute and raised hand (rank 1) showed on OST's first roster frame; the raised-hand pill and ring match.
+- AC7 (recheck gaps): Stop all spotlights now asks first ("Stop spotlighting all videos?", 634992 action "stop"); Lock the meeting is hidden in a breakout room or while the meeting has rooms (calling-roster Ta: breakoutRoomsCount 0); the lobby toast's one-person "More info" link opens the People pane (523598, ECS enableShowParticipantsListLinkInLobby on). Built from Teams' code; not yet seen live (needs two spotlights / breakout rooms / a guest in the lobby).
+<!-- SECTION:NOTES:END -->
