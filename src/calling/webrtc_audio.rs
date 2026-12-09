@@ -2599,10 +2599,15 @@ impl WebRtcAudioSession {
 
     /// Whether this call has a screen-sharing line we can send on.
     pub fn can_share(&self) -> bool {
+        self.share_blocker().is_none()
+    }
+
+    /// Why we can't send a screen on this call (`None`: we can).
+    pub fn share_blocker(&self) -> Option<&'static str> {
         #[cfg(feature = "screencast")]
         {
             let Some(mid) = self.share_mid() else {
-                return false;
+                return Some("no screen-sharing line");
             };
             // Ours to add (TASK-0523).
             if self
@@ -2611,15 +2616,19 @@ impl WebRtcAudioSession {
                 .unwrap_or_else(|e| e.into_inner())
                 .is_some()
             {
-                return true;
+                return None;
             }
             let g = self.local_sdp.lock().unwrap_or_else(|e| e.into_inner());
-            sections(&g.0).iter().any(|(m, t)| {
+            if g.0.is_empty() {
+                return Some("no answer of ours recorded");
+            }
+            let open = sections(&g.0).iter().any(|(m, t)| {
                 m.as_deref() == Some(mid.as_str()) && t.split_whitespace().nth(1) != Some("0")
-            })
+            });
+            (!open).then_some("our answer turned the sharing line down")
         }
         #[cfg(not(feature = "screencast"))]
-        false
+        Some("built without screen sharing")
     }
 
     /// Our re-offer making `change` (camera or screen on or off), keeping

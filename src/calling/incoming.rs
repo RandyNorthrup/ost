@@ -1969,9 +1969,21 @@ impl ActiveCall {
 
     /// We can share our screen in this call (Share usable).
     pub fn can_share(&self) -> bool {
-        self.me.is_some()
-            && self.renegotiation_link.is_some()
-            && self.webrtc.as_ref().is_some_and(|w| w.can_share())
+        self.share_blocker().is_none()
+    }
+
+    /// Why we can't share our screen in this call (`None`: we can).
+    pub fn share_blocker(&self) -> Option<&'static str> {
+        if self.me.is_none() {
+            return Some("answered without our participant (not a forked call)");
+        }
+        if self.renegotiation_link.is_none() {
+            return Some("no mediaRenegotiation link");
+        }
+        match &self.webrtc {
+            None => Some("no WebRTC media"),
+            Some(w) => w.share_blocker(),
+        }
     }
 
     /// Whether we can change our media with re-offers (camera, screen).
