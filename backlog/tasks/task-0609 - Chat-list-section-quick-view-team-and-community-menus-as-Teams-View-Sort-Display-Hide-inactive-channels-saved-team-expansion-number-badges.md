@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-09T12:01:00Z'
+updated_date: '2026-12-09T14:36:00Z'
 labels:
   - parity
   - desktop
@@ -69,4 +69,9 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 - Channel menu, Teams desktop 26304 as OST Test 2 (2026-12-09). Under its team, General has: Open in new window | Mark as unread, Manage notifications ▸, Move to section ▸, Hide | Manage channel, Copy link, Get email address, Workflows. The same channel in Favorites also gets Remove from section (after Move to section), Manage team tags (after Manage channel) and Go to team (last). Go to team opens the team's page on Channels. OST now does the same, plus Share channel ▸ for a shared channel's owners. Leave channel (private/shared) is in progress.
 - See all channels (channel-list-item-seeall): under a team that has hidden channels, it opens the team's page. Built, along with its keyboard row.
 - Still open: Hide inactive channels (not offered to OST Test 3), team-row badges, the community menu (no community to measure), a quick view's Open in new window and Start reordering, section drag, the section emoji icon and the 50 × 50 limits, and the header's Leave channel.
+
+- Built so far (2026-12-09, #333):
+  - #10 / #11: Remove from section, Manage team tags and Go to team, in a section only (--chat-sections-check, testpc1). Share channel ▸ (With people / With team / With a team you own, the dialogs Manage channel uses) for a shared channel's owners. Leave channel for private and shared channels, in the row and header menus, with Teams' new-flow dialog and calls. Leave and Share were not exercised live: the test accounts have no private or shared channel to leave. Left unchecked until they are.
+  - #9: See all channels under a team with hidden channels (live: OST Test Team for OST Test 3). The section emoji icon and the 50 × 50 limits are still open; their API and strings are in the spec §3.0a.
+  - Open for the follow-up PR: #2, #3, #5, #6, #8 and the rest of #9.
 <!-- SECTION:NOTES:END -->
