@@ -503,6 +503,7 @@ glance-horizontal-20.svg	1.1.347	assets/Glance Horizontal/SVG/ic_fluent_glance_h
 glasses-20.svg	1.1.347	assets/Glasses/SVG/ic_fluent_glasses_20_regular.svg	-
 glasses-off-20.svg	1.1.347	assets/Glasses Off/SVG/ic_fluent_glasses_off_20_regular.svg	-
 globe-16.svg	1.1.347	assets/Globe/SVG/ic_fluent_globe_16_regular.svg	-
+globe-20-filled.svg	1.1.347	assets/Globe/SVG/ic_fluent_globe_20_filled.svg	-
 globe-20.svg	1.1.347	assets/Globe/SVG/ic_fluent_globe_20_regular.svg	-
 grid-16.svg	1.1.347	assets/Grid/SVG/ic_fluent_grid_16_regular.svg	-
 grid-20-filled.svg	1.1.347	assets/Grid/SVG/ic_fluent_grid_20_filled.svg	-
@@ -528,6 +529,7 @@ headset-20.svg	1.1.347	assets/Headset/SVG/ic_fluent_headset_20_regular.svg	-
 heart-20.svg	1.1.347	assets/Heart/SVG/ic_fluent_heart_20_regular.svg	-
 highlight-20.svg	1.1.347	assets/Highlight/SVG/ic_fluent_highlight_20_regular.svg	-
 history-16.svg	1.1.347	assets/History/SVG/ic_fluent_history_16_regular.svg	-
+history-20-filled.svg	1.1.347	assets/History/SVG/ic_fluent_history_20_filled.svg	-
 history-20.svg	1.1.347	assets/History/SVG/ic_fluent_history_20_regular.svg	-
 history-copilot-20.svg	1.1.347	assets/History/SVG/ic_fluent_history_20_regular.svg	-
 home-20-filled.svg	1.1.347	assets/Home/SVG/ic_fluent_home_20_filled.svg	-
@@ -536,6 +538,8 @@ image-20.svg	1.1.347	assets/Image/SVG/ic_fluent_image_20_regular.svg	-
 image-add-20.svg	1.1.347	assets/Image Add/SVG/ic_fluent_image_add_20_regular.svg	-
 image-add-24.svg	1.1.347	assets/Image Add/SVG/ic_fluent_image_add_24_regular.svg	-
 image-edit-20.svg	1.1.347	assets/Image Edit/SVG/ic_fluent_image_edit_20_regular.svg	-
+image-multiple-20-filled.svg	1.1.347	assets/Image Multiple/SVG/ic_fluent_image_multiple_20_filled.svg	-
+image-multiple-20.svg	1.1.347	assets/Image Multiple/SVG/ic_fluent_image_multiple_20_regular.svg	-
 image-sparkle-20.svg	1.1.347	assets/Image Sparkle/SVG/ic_fluent_image_sparkle_20_regular.svg	-
 important-20-filled.svg	1.1.347	assets/Important/SVG/ic_fluent_important_20_filled.svg	-
 important-20.svg	1.1.347	assets/Important/SVG/ic_fluent_important_20_regular.svg	-

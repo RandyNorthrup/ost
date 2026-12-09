@@ -11403,6 +11403,7 @@ icons/glance-horizontal-20.svg: 1.1.347 assets/Glance Horizontal/SVG/ic_fluent_g
 icons/glasses-20.svg: 1.1.347 assets/Glasses/SVG/ic_fluent_glasses_20_regular.svg
 icons/glasses-off-20.svg: 1.1.347 assets/Glasses Off/SVG/ic_fluent_glasses_off_20_regular.svg
 icons/globe-16.svg: 1.1.347 assets/Globe/SVG/ic_fluent_globe_16_regular.svg
+icons/globe-20-filled.svg: 1.1.347 assets/Globe/SVG/ic_fluent_globe_20_filled.svg
 icons/globe-20.svg: 1.1.347 assets/Globe/SVG/ic_fluent_globe_20_regular.svg
 icons/grid-16.svg: 1.1.347 assets/Grid/SVG/ic_fluent_grid_16_regular.svg
 icons/grid-20-filled.svg: 1.1.347 assets/Grid/SVG/ic_fluent_grid_20_filled.svg
@@ -11428,6 +11429,7 @@ icons/headset-20.svg: 1.1.347 assets/Headset/SVG/ic_fluent_headset_20_regular.sv
 icons/heart-20.svg: 1.1.347 assets/Heart/SVG/ic_fluent_heart_20_regular.svg
 icons/highlight-20.svg: 1.1.347 assets/Highlight/SVG/ic_fluent_highlight_20_regular.svg
 icons/history-16.svg: 1.1.347 assets/History/SVG/ic_fluent_history_16_regular.svg
+icons/history-20-filled.svg: 1.1.347 assets/History/SVG/ic_fluent_history_20_filled.svg
 icons/history-20.svg: 1.1.347 assets/History/SVG/ic_fluent_history_20_regular.svg
 icons/history-copilot-20.svg: 1.1.347 assets/History/SVG/ic_fluent_history_20_regular.svg
 icons/home-20-filled.svg: 1.1.347 assets/Home/SVG/ic_fluent_home_20_filled.svg
@@ -11436,6 +11438,8 @@ icons/image-20.svg: 1.1.347 assets/Image/SVG/ic_fluent_image_20_regular.svg
 icons/image-add-20.svg: 1.1.347 assets/Image Add/SVG/ic_fluent_image_add_20_regular.svg
 icons/image-add-24.svg: 1.1.347 assets/Image Add/SVG/ic_fluent_image_add_24_regular.svg
 icons/image-edit-20.svg: 1.1.347 assets/Image Edit/SVG/ic_fluent_image_edit_20_regular.svg
+icons/image-multiple-20-filled.svg: 1.1.347 assets/Image Multiple/SVG/ic_fluent_image_multiple_20_filled.svg
+icons/image-multiple-20.svg: 1.1.347 assets/Image Multiple/SVG/ic_fluent_image_multiple_20_regular.svg
 icons/image-sparkle-20.svg: 1.1.347 assets/Image Sparkle/SVG/ic_fluent_image_sparkle_20_regular.svg
 icons/important-20-filled.svg: 1.1.347 assets/Important/SVG/ic_fluent_important_20_filled.svg
 icons/important-20.svg: 1.1.347 assets/Important/SVG/ic_fluent_important_20_regular.svg
