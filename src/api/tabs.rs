@@ -934,6 +934,21 @@ fn fill_menus(tabs: &mut [Tab], can_update: bool, perms: &HashMap<String, AppFla
             menu.retain(moves);
             context.retain(moves);
         }
+        // The Channel calendar, which Teams draws itself: Expand, Reload,
+        // Copy link, Rename, About, Move left / right and Remove (Teams on
+        // the web, 2026-12-09), no new window or browser, and no tab
+        // conversation.
+        if tab.app_id == super::tab_add::CALENDAR_APP {
+            let native = |m: &MenuItem| {
+                !matches!(
+                    m.key,
+                    "popOut" | "goToWebsite" | "updateTab" | "devicePermissions"
+                )
+            };
+            menu.retain(native);
+            context.retain(native);
+            tab.can_converse = false;
+        }
         tab.menu = menu;
         tab.context_menu = context;
     }
@@ -1387,6 +1402,32 @@ mod tests {
 
     /// The menus Windows Teams showed for OST Test Team › General
     /// (read from the live client, 2026-11-06).
+    #[test]
+    fn the_channel_calendar_tab_has_teams_menu() {
+        // Teams on the web (2026-12-09): Expand tab, Reload tab, Copy link
+        // to tab | Rename, About this tab, Move left, Move right | Remove.
+        let pinned = vec![
+            serde_json::json!({"id": "tab::ff9d5ba7-b082-42a7-a4cc-bbf0d90c0e2b",
+            "appId": super::super::tab_add::CALENDAR_APP, "name": "Channel%20Calendar", "order": 110000.0,
+            "configuration": {"contentUrl": ""}}),
+        ];
+        let t = tabs_from(&pinned, &TabContext::default(), true, &HashMap::new());
+        let cal = t.iter().find(|t| t.name == "Channel Calendar").unwrap();
+        assert_eq!(cal.kind, Kind::Extension);
+        assert!(cal.content_template.is_empty() && !cal.can_converse);
+        let k = keys(&cal.menu);
+        assert!(
+            !k.iter()
+                .any(|k| k.starts_with("popOut") || k.starts_with("goToWebsite")),
+            "{k:?}"
+        );
+        assert!(
+            k.iter().any(|k| k.starts_with("removeTab"))
+                && k.iter().any(|k| k.starts_with("renameTab")),
+            "{k:?}"
+        );
+    }
+
     #[test]
     fn menus_match_the_live_client() {
         let pinned = vec![

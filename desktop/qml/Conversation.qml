@@ -5387,6 +5387,7 @@ Rectangle {
             teamId: root.teamId; channelId: root.chatId
             onOpenMeeting: m => root.openChannelMeeting(m)
             onAddEvent: root.scheduleMeeting()
+            onJoinMeeting: m => root.joinMeetingRequested(m.join_url, m.subject || "")
         }
     }
     // A meeting chat's Attendance tab.

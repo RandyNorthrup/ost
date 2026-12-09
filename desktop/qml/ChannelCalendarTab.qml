@@ -24,6 +24,7 @@ Rectangle {
     property string teamId: ""
     property string channelId: ""
     signal openMeeting(var meeting)
+    signal joinMeeting(var meeting)
     signal addEvent()
     color: theme.pick("#F5F5F5", "#1F1F1F", "#000000")
 
@@ -257,25 +258,54 @@ Rectangle {
                 TapHandler { onDoubleTapped: tab.addEvent() }
                 Repeater {
                     model: tab.dayEvents(col.modelData)
-                    Rectangle {
+                    // A meeting (Teams on the web, 2026-12-09): 2 in from
+                    // the slot, 16 short of the column's edge; a 4 px brand
+                    // bar, then #DCDFFA (radius 0 4 4 0) with the subject
+                    // (12/600) and "<place>  <organizer>" (12, #3D3E78)
+                    // 18 apart from 10 in; a Join button (24 tall, brand,
+                    // 14/600) 8 from the right while it can be joined.
+                    Item {
                         id: tile
                         required property var modelData
                         readonly property var m: modelData.m
-                        x: 1 + modelData.col * (col.width - 8) / modelData.cols
-                        width: (col.width - 8) / modelData.cols - 2
-                        y: modelData.start / 60 * tab.hourHeight + 1
-                        height: Math.max(20, (modelData.end - modelData.start) / 60 * tab.hourHeight - 2)
-                        radius: 4; clip: true
-                        color: tileH.hovered ? theme.pick("#DCE0FA", "#3D3E78", "#000000") : theme.pick("#E8EBFA", "#2F2F4A", "#000000")
-                        border.width: theme.highContrast ? 1 : 0; border.color: "#FFFFFF"
-                        Rectangle { width: 4; height: parent.height; radius: 2; color: theme.brand }
+                        readonly property bool joinable: !!m.join_url && tab.now.getTime() >= new Date(m.start).getTime() - 5 * 60000 && tab.now.getTime() < new Date(m.end).getTime()
+                        x: 2 + modelData.col * (col.width - 16) / modelData.cols
+                        width: (col.width - 16) / modelData.cols - 2
+                        y: modelData.start / 60 * tab.hourHeight + 2
+                        height: Math.max(20, (modelData.end - modelData.start) / 60 * tab.hourHeight - 4)
+                        clip: true
+                        readonly property color ink: theme.pick("#3D3E78", "#DCDFFA", "#FFFFFF")
+                        Rectangle { width: 4; height: parent.height; color: theme.brand }
+                        Rectangle {
+                            x: 4; width: parent.width - 4; height: parent.height
+                            topRightRadius: 4; bottomRightRadius: 4
+                            color: tileH.hovered ? theme.pick("#C5CBFA", "#444791", "#000000") : theme.pick("#DCDFFA", "#2F2F4A", "#000000")
+                            border.width: theme.highContrast ? 1 : 0; border.color: "#FFFFFF"
+                        }
                         Column {
-                            x: 10; y: 4; width: parent.width - 14; spacing: 0
-                            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: tile.m.subject || qsTr("(No title)"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
-                            Text { width: parent.width; elide: Text.ElideRight; visible: tile.height > 36; textFormat: Text.PlainText; text: tile.m.organizer_name || ""; font.family: theme.font; font.pixelSize: 12; color: tab.secondary }
+                            x: 10; y: 2; width: parent.width - 14 - (joinBtn.visible ? joinBtn.width + 8 : 0)
+                            Text { width: parent.width; height: 18; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: tile.m.subject || qsTr("(No title)"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: tile.ink }
+                            Text {
+                                width: parent.width; height: 18; verticalAlignment: Text.AlignVCenter; visible: tile.height >= 36; elide: Text.ElideRight
+                                textFormat: Text.PlainText
+                                text: [tile.m.location || "", tile.m.organizer_name || ""].filter(x => x).join("  ")
+                                font.family: theme.font; font.pixelSize: 12; color: tile.ink
+                            }
                         }
                         HoverHandler { id: tileH; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: tab.openMeeting(tile.m) }
+                        Rectangle {
+                            id: joinBtn
+                            visible: tile.joinable && tile.width > 120
+                            anchors.right: parent.right; anchors.rightMargin: 8; y: Math.min(8, (parent.height - height) / 2)
+                            width: joinText.implicitWidth + 16; height: 24; radius: 4
+                            color: joinH.hovered ? theme.brandHover : theme.brandFill
+                            Text { id: joinText; anchors.centerIn: parent; text: qsTr("Join"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(joinBtn, theme.textOnBrand) }
+                            HoverHandler { id: joinH; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: tab.joinMeeting(tile.m) }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: qsTr("Join")
+                        }
                         activeFocusOnTab: true
                         Keys.onReturnPressed: tab.openMeeting(tile.m)
                         Accessible.role: Accessible.Button
