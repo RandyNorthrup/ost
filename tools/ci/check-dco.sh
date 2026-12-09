@@ -18,7 +18,9 @@ head=$2
 
 bad=0
 checked=0
-for c in $(git rev-list --no-merges --reverse "$base..$head"); do
+# Assigned first, so a bad range fails here instead of checking nothing.
+commits=$(git rev-list --no-merges --reverse "$base..$head")
+for c in $commits; do
   checked=$((checked + 1))
   name=$(git log -1 --format='%an' "$c")
   author=$(git log -1 --format='%an <%ae>' "$c")

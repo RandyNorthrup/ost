@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@openssf-badge'
 created_date: '2026-12-09T02:55:00Z'
-updated_date: '2026-12-09T03:44:00Z'
+updated_date: '2026-12-09T04:48:00Z'
 labels: []
 dependencies: []
 priority: high
@@ -46,4 +46,6 @@ Randy 2026-12-09: get as close to gold as honestly possible. The badge form's 64
 - Created good-first-issue issues #321, #322, #323 (small_tasks).
 
 - agy review 1 (9786fd16), all four fixed: Dependabot sign-offs (bot accounts sign off under their name with another address) are accepted by name; the committer-date cutoff is gone (it could be bypassed with a backdated date, and base..head never includes main anyway); GOVERNANCE/SECURITY now list the three vendored crates (qt-build-utils too); secrets.md says where Sigstore attestations can also be made (attest_dry_run, backfill).
+
+- agy review 2 (8a9014ce), both fixed: check-dco.sh assigns git rev-list's output before the loop, so a bad range fails (exit 128) instead of checking nothing; the Dependency audit now also runs npm audit on the Loop host's bundled npm packages (desktop/vendor/fluid-loader, the only npm code that ships; clean today), and SECURITY.md says exactly what the audit covers and that Dependabot covers what never ships.
 <!-- SECTION:NOTES:END -->

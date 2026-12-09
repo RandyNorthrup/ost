@@ -333,7 +333,8 @@ run against today's advisories.
   in its `package-lock.json`.
 - **Checked on every change.** CI's **Dependency audit** job
   (`tools/ci/dependency-audit.sh`) runs `cargo deny` (advisories, licences,
-  sources, bans) and `cargo audit` on every push and pull request, and fails
+  sources, bans), `cargo audit` and, for the Loop host's bundled npm
+  packages, `npm audit` on every push and pull request, and fails
   with a message saying what failed and how to fix it. It's one of the
   checks a pull request must pass before it merges.
 - **Checked every day.** The **Advisories** workflow runs the same check on
@@ -369,21 +370,27 @@ CodeQL's `security-severity` for code scanning).
 
 ### Dependencies (software composition analysis)
 
-The tools are `cargo deny` and `cargo audit` (CI's **Dependency audit** job,
-on every push and pull request, and every day on `main`), and GitHub's
-Dependabot alerts for the crates, npm packages, Python tools and Actions.
+The tools are CI's **Dependency audit** job (on every push and pull
+request, and every day on `main`), which checks everything that ships:
+`cargo deny` and `cargo audit` for every crate in `Cargo.lock`, and
+`npm audit` for the npm packages in the Loop host's bundle
+(`desktop/vendor/fluid-loader`). GitHub's Dependabot alerts cover the
+same, plus what never ships: the linters' npm and Python packages, the fuzz
+targets' crates and the Actions.
 
 | Finding | Threshold |
 |---|---|
-| A vulnerability advisory (any severity) in a dependency, found on a pull request | The pull request doesn't merge until it's fixed: the Dependency audit job fails on any advisory |
+| A vulnerability advisory (any severity) in a dependency that ships (a crate in `Cargo.lock`, or an npm package in the Loop host's bundle), found on a pull request | The pull request doesn't merge until it's fixed: the Dependency audit job fails on any advisory |
 | A new advisory for a dependency already on `main` | Critical or high: fixed and released within 14 days. Medium: within 60 days. Low: in the next release |
 | A licence `deny.toml` doesn't allow, an unknown source, or a yanked crate | Fails the Dependency audit job; fixed before the pull request merges |
 | An advisory that has no fixed version, or doesn't affect OST | May be accepted only as [Dependency policy](#dependency-policy) says: its reason and a review date at most three months out, in `deny.toml` and `.cargo/audit.toml` |
 
 **Before a release.** The release workflow runs the whole CI, the
 Dependency audit included, on the exact commit being released, and
-publishes nothing if any of it fails. So no release ships with a known
-advisory or licence violation that hasn't been accepted as above.
+publishes nothing if any of it fails. So no release ships a crate or npm
+package with a known advisory, or a crate with a licence violation, that
+hasn't been accepted as above. Dependabot alerts for what doesn't ship
+follow the thresholds for dependencies already on `main`.
 
 ### Code (static application security testing)
 
