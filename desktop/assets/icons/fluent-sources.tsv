@@ -310,6 +310,7 @@ chevron-up-20.svg	1.1.347	assets/Chevron Up/SVG/ic_fluent_chevron_up_20_regular.
 chevron-up-down-20-filled.svg	1.1.347	assets/Chevron Up Down/SVG/ic_fluent_chevron_up_down_20_filled.svg	-
 chevron-up-down-20.svg	1.1.347	assets/Chevron Up Down/SVG/ic_fluent_chevron_up_down_20_regular.svg	-
 circle-12.svg	1.1.347	assets/Circle/SVG/ic_fluent_circle_12_regular.svg	-
+circle-16.svg	1.1.347	assets/Circle/SVG/ic_fluent_circle_16_regular.svg	-
 circle-20-filled.svg	1.1.347	assets/Circle/SVG/ic_fluent_circle_20_filled.svg	-
 circle-20.svg	1.1.347	assets/Radio Button/SVG/ic_fluent_radio_button_20_regular.svg	-
 city-20.svg	1.1.347	assets/City/SVG/ic_fluent_city_20_regular.svg	-
@@ -319,6 +320,7 @@ clipboard-task-list-ltr-24-filled.svg	1.1.347	assets/Clipboard Task List LTR/SVG
 clipboard-task-list-ltr-24.svg	1.1.347	assets/Clipboard Task List LTR/SVG/ic_fluent_clipboard_task_list_ltr_24_regular.svg	-
 clock-12-filled.svg	1.1.347	assets/Clock/SVG/ic_fluent_clock_12_filled.svg	-
 clock-12.svg	1.1.347	assets/Clock/SVG/ic_fluent_clock_12_regular.svg	-
+clock-16.svg	1.1.347	assets/Clock/SVG/ic_fluent_clock_16_regular.svg	-
 clock-20.svg	1.1.347	assets/Clock/SVG/ic_fluent_clock_20_regular.svg	-
 clock-alarm-16-filled.svg	1.1.347	assets/Clock Alarm/SVG/ic_fluent_clock_alarm_16_filled.svg	-
 clock-alarm-16.svg	1.1.347	assets/Clock Alarm/SVG/ic_fluent_clock_alarm_16_regular.svg	-
@@ -878,12 +880,14 @@ search-20-filled.svg	1.1.347	assets/Search/SVG/ic_fluent_search_20_filled.svg	-
 search-20.svg	1.1.347	assets/Search/SVG/ic_fluent_search_20_regular.svg	-
 section-add-20.svg	1.1.347	assets/Collections Add/SVG/ic_fluent_collections_add_20_regular.svg	-
 seen-12.svg	1.1.347	assets/Eye/SVG/ic_fluent_eye_12_filled.svg	-
+seen-16.svg	1.1.347	assets/Eye/SVG/ic_fluent_eye_16_filled.svg	-
 select-object-20.svg	1.1.347	assets/Select Object/SVG/ic_fluent_select_object_20_regular.svg	-
 send-16.svg	1.1.347	assets/Send/SVG/ic_fluent_send_16_regular.svg	-
 send-20-filled.svg	1.1.347	assets/Send/SVG/ic_fluent_send_20_filled.svg	-
 send-20.svg	1.1.347	assets/Send/SVG/ic_fluent_send_20_regular.svg	-
 send-clock-20.svg	1.1.347	assets/Send Clock/SVG/ic_fluent_send_clock_20_regular.svg	-
 sent-12.svg	1.1.347	assets/Checkmark Circle/SVG/ic_fluent_checkmark_circle_12_regular.svg	-
+sent-16.svg	1.1.347	assets/Checkmark Circle/SVG/ic_fluent_checkmark_circle_16_regular.svg	-
 settings-16.svg	1.1.347	assets/Settings/SVG/ic_fluent_settings_16_regular.svg	-
 settings-20-filled.svg	1.1.347	assets/Settings/SVG/ic_fluent_settings_20_filled.svg	-
 settings-20.svg	1.1.347	assets/Settings/SVG/ic_fluent_settings_20_regular.svg	-
@@ -1055,6 +1059,7 @@ waffle-20.svg	1.1.347	assets/Grid Dots/SVG/ic_fluent_grid_dots_20_regular.svg	-
 wand-20-filled.svg	1.1.347	assets/Wand/SVG/ic_fluent_wand_20_filled.svg	-
 wand-20.svg	1.1.347	assets/Wand/SVG/ic_fluent_wand_20_regular.svg	-
 warning-12-filled.svg	1.1.347	assets/Warning/SVG/ic_fluent_warning_12_filled.svg	-
+warning-16-filled.svg	1.1.347	assets/Warning/SVG/ic_fluent_warning_16_filled.svg	-
 warning-20-filled.svg	1.1.347	assets/Warning/SVG/ic_fluent_warning_20_filled.svg	-
 warning-20.svg	1.1.310	assets/Warning/SVG/ic_fluent_warning_20_regular.svg	-
 weather-sunny-20.svg	1.1.347	assets/Weather Sunny/SVG/ic_fluent_weather_sunny_20_regular.svg	-

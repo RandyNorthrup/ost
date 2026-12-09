@@ -726,6 +726,10 @@ pub struct MessageView {
     /// (318259 `_p`, 212529 `En`; TASK-0615).
     #[serde(default)]
     pub admin_deleted: bool,
+    /// When it was last edited (properties.edittime, ms; 0 when not or
+    /// unknown): Teams' tooltip "Edited Today at 3:04 PM" (TASK-0616).
+    #[serde(default)]
+    pub edit_time: i64,
     pub reactions: Vec<Reaction>,
     /// Inline images (Teams' AMS objects), in order.
     pub images: Vec<InlineImage>,
@@ -3216,6 +3220,14 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
     let edited = props
         .and_then(|p| p.get("edittime"))
         .is_some_and(|e| !e.is_null() && e != "");
+    // When (ms): Teams' "Edited" tooltip, "Edited {{editTime}}" (436560).
+    let edit_time = props
+        .and_then(|p| p.get("edittime"))
+        .and_then(|e| {
+            e.as_i64()
+                .or_else(|| e.as_str().and_then(|s| s.trim().parse().ok()))
+        })
+        .unwrap_or(0);
     // Card messages: the SWIFT payload's cards, with its text as the body.
     let (cards, carousel, content) = if kind == "RichText/Media_Card" {
         match swift_payload(&s("/content")) {
@@ -3395,6 +3407,7 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
         edited,
         deleted,
         admin_deleted,
+        edit_time,
         reactions,
         follow_explicit,
         url_preview: if deleted {
@@ -3479,6 +3492,54 @@ fn follow_of(e: &serde_json::Value, me: &str) -> Option<bool> {
             .or_else(|| v.as_i64().map(|n| n == 1))
             .unwrap_or(false),
     )
+}
+
+/// Your reaction changed at once, before the service answers (Teams'
+/// optimistic toggle, 573742; TASK-0616): the pills rebuilt as the service
+/// will send them back, with yours (`key`, one per emoticon: another skin
+/// tone replaces it) added or taken off. Names already known are kept.
+pub fn with_my_reaction(
+    pills: &[Reaction],
+    key: &str,
+    on: bool,
+    me: &str,
+    now_ms: i64,
+) -> Vec<Reaction> {
+    let common = common_key(key);
+    let mut raw: Vec<serde_json::Value> = Vec::new();
+    let mut push = |k: &str, mri: &str, time: i64| {
+        let wire = super::emoticons::server_key(k);
+        let user = serde_json::json!({ "mri": mri, "time": time });
+        match raw.iter_mut().find(|e| e["key"] == wire) {
+            Some(e) => {
+                if let Some(users) = e["users"].as_array_mut() {
+                    users.push(user);
+                }
+            }
+            None => raw.push(serde_json::json!({ "key": wire, "users": [user] })),
+        }
+    };
+    for p in pills {
+        for u in &p.users {
+            if !(u.me && p.key == common) {
+                push(&u.key, &u.mri, u.time);
+            }
+        }
+    }
+    if on {
+        push(key, me, now_ms);
+    }
+    let mut out = reactions_of(&serde_json::Value::Array(raw), me);
+    for u in out.iter_mut().flat_map(|p| p.users.iter_mut()) {
+        if let Some(known) = pills
+            .iter()
+            .flat_map(|p| &p.users)
+            .find(|o| o.mri == u.mri && !o.name.is_empty())
+        {
+            u.name = known.name.clone();
+        }
+    }
+    out
 }
 
 fn reactions_of(e: &serde_json::Value, me: &str) -> Vec<Reaction> {
@@ -8561,6 +8622,36 @@ mod tests {
         assert!(!deleted_by_admin(&json!({
             "hardDeleteReason": "RetentionDeleteMessage", "hardDeleteTime": "1733700000000"
         })));
+    }
+
+    #[test]
+    fn my_reaction_shows_at_once_and_comes_off_again() {
+        use super::{reactions_of, with_my_reaction};
+        let me = "8:orgid:me";
+        let pills = reactions_of(
+            &serde_json::json!([{"key": "heart", "users": [{"mri": "8:orgid:a", "time": 5}]}]),
+            me,
+        );
+        // Adding a like: a new pill, ours first.
+        let on = with_my_reaction(&pills, "yes", true, me, 9);
+        assert_eq!(on.len(), 2);
+        assert_eq!(
+            (on[0].key.as_str(), on[0].mine, on[0].count),
+            ("yes", true, 1)
+        );
+        // Adding a heart too: the heart's count goes up.
+        let two = with_my_reaction(&on, "heart", true, me, 10);
+        let heart = two.iter().find(|p| p.key == "heart").unwrap();
+        assert_eq!((heart.count, heart.mine), (2, true));
+        // Another skin tone replaces ours on the same emoticon.
+        let tone = with_my_reaction(&two, "yes-tone2", true, me, 11);
+        let like = tone.iter().find(|p| p.key == "yes").unwrap();
+        assert_eq!((like.count, like.my_key.as_str()), (1, "yes-tone2"));
+        // Taking it off removes the pill when nobody else has it.
+        let off = with_my_reaction(&tone, "yes-tone2", false, me, 12);
+        assert!(off.iter().all(|p| p.key != "yes"));
+        let heart = off.iter().find(|p| p.key == "heart").unwrap();
+        assert_eq!(heart.count, 2);
     }
 
     #[test]

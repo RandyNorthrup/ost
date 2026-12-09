@@ -2285,6 +2285,15 @@ pub async fn send_html_with_client(
     Ok(())
 }
 
+/// The body Teams posts for "typing" (`Control/Typing`).
+fn typing_body() -> serde_json::Value {
+    serde_json::json!({
+        "content": "",
+        "contenttype": "Application/Message",
+        "messagetype": "Control/Typing",
+    })
+}
+
 /// Tell the chat's other members you are typing (Teams clients send this
 /// every few seconds while the compose box changes).
 pub async fn send_typing(client: &TeamsClient, chat_id: &str) -> Result<()> {
@@ -2294,14 +2303,9 @@ pub async fn send_typing(client: &TeamsClient, chat_id: &str) -> Result<()> {
         base,
         super::path_segment(chat_id)
     );
-    let mut body = serde_json::json!({
-        "content": "",
-        "messagetype": "Control/Typing",
-        "contenttype": "text",
-    });
-    if let Some(name) = client.display_name() {
-        body["imdisplayname"] = serde_json::Value::String(name);
-    }
+    // Teams' body exactly (sendTypingIndicator, worker inner_c `DP`;
+    // TASK-0616): no display name, contenttype "Application/Message".
+    let body = typing_body();
     client.chat_post(&url, &body).await?;
     Ok(())
 }
@@ -4682,5 +4686,16 @@ mod retention_tests {
         ] {
             assert_eq!(retention_horizon(&v), 0, "{v}");
         }
+    }
+}
+
+#[cfg(test)]
+mod typing_tests {
+    #[test]
+    fn typing_body_is_teams_own() {
+        assert_eq!(
+            super::typing_body(),
+            serde_json::json!({"content": "", "contenttype": "Application/Message", "messagetype": "Control/Typing"})
+        );
     }
 }
