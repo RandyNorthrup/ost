@@ -368,6 +368,8 @@ Rectangle {
             return
         }
         if (ctrl || alt || meta) return
+        // (Shift+Up / Down: nothing, as in Teams.)
+        if (shift && (e.key === Qt.Key_Up || e.key === Qt.Key_Down)) return
         switch (e.key) {
         case Qt.Key_Up: e.accepted = true; root.focusMessageAt(i + 1); return
         case Qt.Key_Down: e.accepted = true; root.focusMessageAt(i - 1); return
@@ -2920,7 +2922,9 @@ Rectangle {
             // The keyboard (root.messageKey): the message takes the focus,
             // its ring around the bubble (or the row), its bar up.
             Keys.onPressed: e => root.messageKey(msg, e)
-            readonly property bool barFocused: !!actions.item && actions.item.activeFocus
+            // (The Loader is a focus scope: true while its bar, or its
+            // ···, has the keyboard.)
+            readonly property bool barFocused: !!actions.item && actions.activeFocus
             readonly property bool selfFocused: activeFocus && Window.activeFocusItem === msg
             function openKeyMenu() { if (!msg.isRow && !msg.modelData.deleted) msgHost.openMessageMenu(msg.modelData, bubble, true, 0, bubble.height, "chat", true) }
             // Teams' message: a group named by its sender, text and time.
@@ -4544,7 +4548,7 @@ Rectangle {
             Loader {
                 id: actions
                 readonly property bool can: !msg.isRow && !msg.modelData.deleted && !msg.sendPending && !msg.sendFailed && !msg.editingThis && !root.selecting
-                readonly property bool wanted: can && (msgHover.hovered || (!!msgHost.messageMenu && (msgHost.messageMenu.opened || msgHost.messageMenu.closing) && !msgHost.messageMenu.rightClick && msgHost.messageMenu.message && msgHost.messageMenu.message.id === msg.modelData.id) || root.forceBarId === msg.modelData.id || msg.activeFocus)
+                readonly property bool wanted: can && (msgHover.hovered || (!!msgHost.messageMenu && (msgHost.messageMenu.opened || msgHost.messageMenu.closing) && !msgHost.messageMenu.rightClick && msgHost.messageMenu.message && msgHost.messageMenu.message.id === msg.modelData.id) || root.forceBarId === msg.modelData.id || msg.activeFocus || actions.activeFocus)
                 readonly property bool shown: !!item && item.visible
                 property bool made: false
                 onWantedChanged: if (wanted) made = true

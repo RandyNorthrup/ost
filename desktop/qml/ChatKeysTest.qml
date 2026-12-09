@@ -158,11 +158,14 @@ Item {
                 return
             case 21:
                 root.check("Down comes back to the newest", root.focusedMessageId() === root.newestId)
+                // (Shift+Up does nothing, as in Teams; keyClick is delivered at once.)
+                root.k(Qt.Key_Up, Qt.ShiftModifier)
+                root.check("Shift+Up leaves the focus where it is", root.focusedMessageId() === root.newestId)
                 root.k(Qt.Key_Return)
                 return
             case 22: {
                 const bar = C.hoverBarForTest(root.newestId)
-                root.check("Enter goes to the first quick reaction", !!bar && bar.activeFocus && bar.kbIndex === 0)
+                root.check("Enter goes to the first quick reaction, the bar up", !!bar && bar.activeFocus && bar.kbIndex === 0 && bar.visible)
                 root.shot("reaction")
                 root.k(Qt.Key_Escape)
                 return
@@ -175,7 +178,7 @@ Item {
             }
             case 24: {
                 const bar = C.hoverBarForTest(root.newestId)
-                root.check("R focuses the reactions", !!bar && bar.activeFocus && bar.kbIndex === 0)
+                root.check("R focuses the reactions, the bar up", !!bar && bar.activeFocus && bar.kbIndex === 0 && bar.visible)
                 root.k(Qt.Key_Escape)
                 return
             }

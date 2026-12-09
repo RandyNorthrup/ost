@@ -144,7 +144,7 @@ Rectangle {
     function navStart() {
         const items = root.navItems
         let i = items.findIndex(x => x.id === root.focusId)
-        if (i < 0 && root.currentId) i = items.findIndex(x => x.id === root.currentId)
+        if (i < 0 && root.currentId) i = items.indexOf(root.rowOf(root.currentId))
         if (i < 0 && root.openSlice) i = items.findIndex(x => x.id === "slice:" + root.openSlice)
         return i
     }
@@ -200,7 +200,8 @@ Rectangle {
     function openFocused() { root.openNav(root.navItem(root.focusId), "") }
     /// The keyboard back on the open row (Esc from a message, Teams).
     function focusCurrentRow() {
-        const id = root.currentId && root.navItem(root.currentId) ? root.currentId : root.openSlice ? "slice:" + root.openSlice : ""
+        const row = root.currentId ? root.rowOf(root.currentId) : null
+        const id = row ? row.id : root.openSlice ? "slice:" + root.openSlice : ""
         root.focusId = id
         root.focusOnMore = false
         root.keyboardNav = true
@@ -299,8 +300,20 @@ Rectangle {
         root.pendingKeep = ""
     }
     property string pendingKeep: ""
-    function noteKeep(id) { root.pendingKeep = id && root.filterShows(id) ? id : "" }
-    onChatSelected: (id, name) => { focusId = id; focusOnMore = false }
+    // (Picked again while already open, currentId doesn't change: kept now.)
+    function noteKeep(id) {
+        root.pendingKeep = id && root.filterShows(id) ? id : ""
+        if (root.pendingKeep && id === root.currentId) root.keptId = id
+    }
+    /// A conversation's keyboard row: the focused one if it is that
+    /// conversation's (a channel in a section is listed under its team too),
+    /// else its own row, else its row in a section.
+    function rowOf(id) {
+        const f = root.navItem(root.focusId)
+        if (f && f.cid === id) return f
+        return root.navItems.find(x => x.id === id) || root.navItems.find(x => x.cid === id) || null
+    }
+    onChatSelected: (id, name) => { const r = root.rowOf(id); focusId = r ? r.id : id; focusOnMore = false }
     /// A row clicked: Teams opens it and puts the focus in its message box
     /// (the chat item's click: ChatInput), the list's ring gone.
     function rowClicked(id, name) {
@@ -457,7 +470,10 @@ Rectangle {
         return out
     }
     function kbSlotOf(slots, it) {
-        const holder = it.folder && (it.folder.kind === "Favorites" || root.isUsers(it.folder)) ? it.folder : null
+        // (A channel in a section is also listed under its team: its
+        // section holds it there too.)
+        const holds = f => f.kind === "Favorites" || root.isUsers(f)
+        const holder = it.folder && holds(it.folder) ? it.folder : (it.cid ? root.folders.find(f => holds(f) && f.items.indexOf(it.cid) >= 0) || null : null)
         if (it.kind === "team") { const o = root.groupOrder("teams"); return o.indexOf(it.team.thread_id) }
         if (holder) {
             const idx = holder.items.indexOf(it.cid)
