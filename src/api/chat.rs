@@ -2415,6 +2415,11 @@ pub struct ChatInfo {
     /// tops the fully loaded chat with "We've deleted older messages due to
     /// your org's retention policy." (212529 `an`, TASK-0614).
     pub retention_ms: i64,
+    /// You hid the chat at this time (the conversation property
+    /// `historyHiddenTime`, ms; 0 for none): Teams keeps the messages up to
+    /// then out of its timeline, under "Show hidden chat history"
+    /// (ThreadActivity/ShowChatHistory; TASK-0616).
+    pub history_hidden_ms: i64,
     /// A meeting's group chat for its organizers and helpers (Teams'
     /// `meetingChatType` "Backroom"): "event" for a town hall's or a
     /// webinar's (Teams' "Event group"), "meeting" for a meeting's
@@ -3132,6 +3137,11 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 .thread_properties
                 .as_ref()
                 .and_then(|p| p.extra.get("retentionHorizonV2"))
+                .map_or(0, retention_horizon),
+            history_hidden_ms: conv
+                .properties
+                .as_ref()
+                .and_then(|p| p.get("historyHiddenTime"))
                 .map_or(0, retention_horizon),
             unread,
             request: raw_convs.get(i).is_some_and(is_chat_request),
