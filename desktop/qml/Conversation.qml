@@ -936,6 +936,11 @@ Rectangle {
     // towards its bar over the message above, keeps that bar up for 1.5 s
     // and the message above's own bar down, so the pointer can reach ···.
     property string safeBarId: ""
+    // Teams shows the hover bar only to a member of the chat (318259,
+    // isUserMember): once its roster is in and you aren't on it (a chat
+    // you left, opened from search), there's none (TASK-0645).
+    readonly property bool userMember: isChannel || pane || chatMembers.length === 0
+        || chatMembers.some(m => String(m.mri || "").toLowerCase() === String(backend.userMri || "").toLowerCase())
     Timer { id: safeBarTimer; interval: 1500; onTriggered: root.safeBarId = "" }
     // The message being quoted in the compose box (Reply with quote).
     property var quoting: null
@@ -5045,7 +5050,7 @@ Rectangle {
             Loader {
                 id: actions
                 readonly property bool can: !msg.isRow && !msg.modelData.deleted && !msg.sendPending && !msg.sendFailed && !msg.editingThis && !root.selecting
-                    && (root.safeBarId === "" || root.safeBarId === msg.modelData.id)
+                    && (root.safeBarId === "" || root.safeBarId === msg.modelData.id) && root.userMember
                 readonly property bool wanted: can && (msgHover.hovered || root.safeBarId === msg.modelData.id || (!!msgHost.messageMenu && (msgHost.messageMenu.opened || msgHost.messageMenu.closing) && !msgHost.messageMenu.rightClick && msgHost.messageMenu.message && msgHost.messageMenu.message.id === msg.modelData.id) || root.forceBarId === msg.modelData.id || msg.activeFocus || actions.activeFocus)
                 readonly property bool shown: !!item && item.visible
                 property bool made: false
