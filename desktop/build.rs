@@ -167,6 +167,7 @@ fn main() {
         "qml/BreakoutCsvDialog.qml",
         "qml/BreakoutRoomsPane.qml",
         "qml/BreakoutTextDialog.qml",
+        "qml/RenameMyselfDialog.qml",
         "qml/GreetingDialog.qml",
         "qml/CameraSettingsDialog.qml",
         "qml/CallAlert.qml",

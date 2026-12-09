@@ -166,6 +166,8 @@ QtObject {
     property int presentStarted: 0
     /// --join-preview-attendee: steps spent waiting for the event's facts.
     property int previewWait: 0
+    /// --join-connecting: the pre-join captures taken while it connects.
+    property int connectingShots: 0
     property int presentAccepted: 0
     property int presentGiven: 0
     property int controlAsked: 0
@@ -2937,6 +2939,38 @@ QtObject {
         }
     },
 
+    // --prejoin-narrow: resize the pre-join to 700, capture it and its
+    // More audio options, then back to its width.
+    Timer {
+        id: narrowShot
+        interval: 900; repeat: true
+        property int phase: 0
+        property int wide: 0
+        onRunningChanged: if (running) phase = 0
+        onTriggered: {
+            const pj = needPreJoin()
+            const grab = n => pj.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + n + ".png")))
+            if (phase === 0) { wide = pj.width; pj.width = 700 }
+            else if (phase === 1) { grab("narrow"); console.warn("JOIN narrow", pj.narrow, pj.narrowW, pj.compositeDevice) }
+            else if (phase === 2) pj.narrowAudioMenuForTest(true)
+            else if (phase === 3) grab("narrow-menu")
+            else if (phase === 4) { pj.narrowAudioMenuForTest(false); pj.width = wide }
+            else stop()
+            phase++
+        }
+    },
+    // --join-connecting's captures of the pre-join while it connects.
+    Timer {
+        id: connectingShot
+        interval: 150; repeat: true
+        onTriggered: {
+            const pj = needPreJoin()
+            const n = harness.connectingShots++
+            console.warn("JOIN connecting", n, "visible", pj.visible, "connecting", pj.connecting, "state", callBackend.callState, "callWindow", window.prejoinConnecting)
+            if (pj.visible) pj.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-connecting-" + n + ".png")))
+            if (!pj.visible || n >= 40) stop()
+        }
+    },
     Timer {
         running: Qt.application.arguments.indexOf("--join-test") >= 0 && backend.signedIn
                  && (harness.joinUrl.length > 0 || calendarBackend.calendarJson.indexOf(harness.joinSubject) >= 0)
@@ -2967,6 +3001,10 @@ QtObject {
             } else if (step === 1) {
                 if (Qt.application.arguments.indexOf("--join-noaudio") >= 0) needPreJoin().audio = "room"
                 needPreJoin().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-prejoin.png")))
+                // --prejoin-narrow (TASK-0625): the same pre-join 700 wide.
+                if (Qt.application.arguments.indexOf("--prejoin-narrow") >= 0) narrowShot.start()
+            } else if (step === 2 && narrowShot.running) {
+                return
             } else if (step === 2) {
                 // --join-noaudio: pick Room audio (capture), then Don't use audio.
                 if (Qt.application.arguments.indexOf("--join-noaudio") >= 0) needPreJoin().audio = "none"
@@ -2988,8 +3026,18 @@ QtObject {
                     if (harness.previewWait === 101) { needPreJoin().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-prejoin-menu.png"))); return }
                     needPreJoin().close(); needPreJoin().joinAsAttendee(); step++; return
                 }
+                // --join-connecting (TASK-0605): Join now as the button does,
+                // the pre-join's Connecting state captured every 150 ms.
+                if (Qt.application.arguments.indexOf("--join-connecting") >= 0) {
+                    const pj = needPreJoin()
+                    console.warn("JOIN prejoin state", JSON.stringify({ micOn: pj.micOn, cameraOn: pj.cameraOn, speakerOn: pj.speakerOn, canJoin: pj.canJoin, online: pj.online, autoMuted: pj.autoMuted, present: pj.presentCount, summary: pj.participantSummary, meetingType: pj.meetingType }))
+                    pj.joinNow()
+                    harness.connectingShots = 0
+                    connectingShot.start()
+                    step++; return
+                }
                 needPreJoin().close(); needPreJoin().join(!noAudio && Qt.application.arguments.indexOf("--join-muted") < 0, !noAudio, cam)
-            } else if (step >= 3 && step <= 6 && !callBackend.callState && needPreJoin().visible) {
+            } else if (step >= 3 && step <= 6 && !callBackend.callState && needPreJoin().visible && !needPreJoin().connecting) {
                 // Join with an ID can open the pre-join screen late: join once it's there.
                 console.warn("JOIN retry")
                 needPreJoin().close(); needPreJoin().join(Qt.application.arguments.indexOf("--join-muted") < 0, true, needPreJoin().cameraOn)
@@ -3059,6 +3107,20 @@ QtObject {
             } else if (step === 8 && Qt.application.arguments.indexOf("--join-camera") >= 0) {
                 // --join-camera: turn the camera on in the meeting.
                 callBackend.toggleCamera()
+            } else if (step >= 3 && step <= 14 && Qt.application.arguments.indexOf("--join-roster") >= 0) {
+                // --join-roster (TASK-0603): the People pane as the call
+                // connects: its rows (roles, mute, hands of those already
+                // there), the search box's focus, an invitee drill-in and
+                // back; JOIN roster lines, -roster-*.png.
+                const cw = needCallWindow()
+                const shot = n => cw.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-roster-" + n + ".png")))
+                const pp = cw.peoplePaneForTest()
+                if (step === 3) cw.side = "people"
+                else if (step === 4 || step === 6 || step === 9) { console.warn("JOIN roster", step, callBackend.callState, pp.stateForTest(), pp.rowsForTest()); shot(step) }
+                else if (step === 10) pp.drillForTest("invited")
+                else if (step === 11) { console.warn("JOIN roster drill", pp.stateForTest(), pp.rowsForTest()); shot("drill") }
+                else if (step === 12) pp.drillForTest("")
+                else if (step === 13) { console.warn("JOIN roster back", pp.stateForTest()); shot("back") }
             } else if (step >= 8 && step <= 24 && Qt.application.arguments.indexOf("--join-people") >= 0) {
                 // --join-people: the participant menu on the first guest:
                 // capture it, Pin (capture), Unpin, Spotlight (capture),

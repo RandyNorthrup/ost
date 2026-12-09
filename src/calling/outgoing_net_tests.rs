@@ -772,6 +772,51 @@ async fn spotlight_publishes_for_the_person_and_stopping_removes_the_state() {
 }
 
 #[tokio::test]
+async fn restricting_one_attendee_publishes_or_removes_their_state() {
+    let server = server();
+    let mut c = call();
+    let none = std::collections::BTreeMap::new();
+    // Disable mic in a meeting whose attendees may unmute: their own
+    // "attendeeAudioRestricted" state, content {}.
+    let op = c.attendee_restriction_op("8:orgid:ann", false, true, false, &none);
+    op.run(&mut c).await.unwrap();
+    let body = only(&server, &l("publishState")).json();
+    assert_eq!(body["scope"], "specified");
+    assert_eq!(body["to"], json!([{ "id": "8:orgid:ann" }]));
+    assert_eq!(
+        body["publishedState"]["stateType"],
+        "attendeeAudioRestricted"
+    );
+    assert_eq!(body["publishedState"]["level"], "user");
+    assert_eq!(body["publishedState"]["content"], json!({}));
+
+    // Allow mic again: that state goes.
+    let states: std::collections::BTreeMap<String, String> =
+        [("attendeeAudioRestricted".to_string(), "st-1".to_string())].into();
+    let op = c.attendee_restriction_op("8:orgid:ann", false, false, false, &states);
+    op.run(&mut c).await.unwrap();
+    assert_eq!(
+        only(&server, &l("removeState")).json()["stateIds"],
+        json!(["st-1"])
+    );
+
+    // Allow camera where attendees' cameras are off: an
+    // "attendeeVideoUnrestricted" state.
+    let op = c.attendee_restriction_op("8:orgid:ann", true, false, true, &none);
+    op.run(&mut c).await.unwrap();
+    let sent = server.requests_to(&l("publishState"));
+    assert_eq!(
+        sent[1].json()["publishedState"]["stateType"],
+        "attendeeVideoUnrestricted"
+    );
+
+    // Nothing to remove: refused, nothing sent.
+    let op = c.attendee_restriction_op("8:orgid:ann", true, true, true, &none);
+    assert!(err_text(op.run(&mut c).await).contains("no attendeeVideoUnrestricted state"));
+    assert_eq!(server.requests_to(&l("removeState")).len(), 1);
+}
+
+#[tokio::test]
 async fn clearing_a_state_for_everyone_and_removing_our_own() {
     let server = server();
     let mut c = call();
@@ -2141,6 +2186,24 @@ async fn screen_sharer_attributes_name_the_source_and_its_size() {
         body["links"]["updateParticipantPropertiesStatus"],
         cb("conversation/updateParticipantPropertiesStatus/")
     );
+}
+
+#[tokio::test]
+async fn renaming_ourselves_sends_the_display_name_override() {
+    let server = server();
+    let mut c = call();
+    c.rename_request("Randy (Lab)", 1).await.unwrap();
+    let body = only(&server, &l("updateParticipantProperties")).json();
+    assert_eq!(body["to"][0]["id"], me_mri());
+    assert_eq!(
+        body["to"][0]["propertyBag"],
+        json!({ "displayNameOverride": { "sequenceNumber": 1, "value": { "displayNameOverrideValue": "Randy (Lab)" } } })
+    );
+    assert_eq!(body["from"]["id"], me_mri());
+    assert!(body["operationId"].as_str().is_some_and(|o| !o.is_empty()));
+    assert!(body.get("scope").is_none());
+    c.properties_link = None;
+    assert!(err_text(c.rename_request("x", 1).await).contains("can't update participants"));
 }
 
 #[tokio::test]

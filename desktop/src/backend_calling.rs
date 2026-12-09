@@ -123,6 +123,9 @@ pub mod qobject {
         #[qproperty(QString, call_share_meeting)]
         /// The meeting server-muted our sharing.
         #[qproperty(bool, call_sharing_server_muted)]
+        /// People may change their display name for the meeting (its
+        /// enableParticipantRenaming): Edit display name.
+        #[qproperty(bool, call_participant_renaming)]
         /// The meeting's transcript (or Copilot's) runs: AI is on.
         #[qproperty(bool, call_ai_on)]
         /// Teams' recording indicator: "Transcribing", "Recording",
@@ -306,6 +309,11 @@ pub mod qobject {
         /// The call's chat members, with presence (People pane: "People
         /// added to the chat").
         #[qproperty(QString, call_chat_members_json)]
+        /// The People pane's not-in-call sections (TASK-0603): {invited:
+        /// [{id, email, name, rsvp}] (the meeting's invitees from your
+        /// calendar, Teams' "Others invited"), suggestions: [{id, name}]
+        /// (a channel meeting's recent contributors)}.
+        #[qproperty(QString, call_roster_extras_json)]
         /// The meeting's lobby chat thread (Teams' organizers messaging
         /// people in the lobby), once opened; "" otherwise.
         #[qproperty(QString, call_lobby_thread)]
@@ -454,6 +462,10 @@ pub mod qobject {
         /// Microphones and speakers: {"inputs": [...], "outputs": [...]}.
         #[qinvokable]
         fn audio_devices(self: Pin<&mut CallBackend>) -> QString;
+        /// The machine has a network to reach the meeting over (Teams'
+        /// pre-join enables Join now only while you're online).
+        #[qinvokable]
+        fn network_online(self: &CallBackend) -> bool;
         /// The call's speaker volume, 0-100 (Teams' in-call slider).
         #[qinvokable]
         fn speaker_volume(self: Pin<&mut CallBackend>) -> i32;
@@ -761,6 +773,10 @@ pub mod qobject {
         /// Fill call_meeting_info_json for Teams' Meeting info pane.
         #[qinvokable]
         fn load_meeting_info(self: Pin<&mut CallBackend>);
+        /// Fill call_roster_extras_json, as Teams' People pane reads its
+        /// invitees and suggestions when it opens.
+        #[qinvokable]
+        fn load_roster_extras(self: Pin<&mut CallBackend>);
         /// Teams' "Copy join info": the meeting's invitation, as HTML and
         /// text.
         #[qinvokable]
@@ -1278,7 +1294,9 @@ pub mod qobject {
             title: &QString,
         );
         /// A meeting participant's ··· menu: "mute", "spotlight",
-        /// "unspotlight", "attendee", "presenter" or "remove".
+        /// "unspotlight", "lowerHand", "restrictAudio" / "unrestrictAudio",
+        /// "restrictVideo" / "unrestrictVideo", "attendee", "presenter",
+        /// "remove", "cancelInvite" or "rename" (ourselves, to `name`).
         #[qinvokable]
         fn participant_action(
             self: Pin<&mut CallBackend>,
@@ -1612,6 +1630,13 @@ pub(crate) fn call_sharing_server_muted() -> bool {
 pub(crate) fn set_call_sharing_server_muted(v: bool) {
     CALL.with(|o| o.set_call_sharing_server_muted(v));
 }
+pub(crate) fn call_participant_renaming() -> bool {
+    CALL.with(|o| *o.call_participant_renaming())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_participant_renaming(v: bool) {
+    CALL.with(|o| o.set_call_participant_renaming(v));
+}
 pub(crate) fn call_ai_on() -> bool {
     CALL.with(|o| *o.call_ai_on()).unwrap_or_default()
 }
@@ -1929,6 +1954,9 @@ pub(crate) fn set_header_call_video(v: bool) {
 pub(crate) fn set_call_chat_members_json(v: QString) {
     CALL.with(|o| o.set_call_chat_members_json(v));
 }
+pub(crate) fn set_call_roster_extras_json(v: QString) {
+    CALL.with(|o| o.set_call_roster_extras_json(v));
+}
 pub(crate) fn call_lobby_thread() -> QString {
     CALL.with(|o| o.call_lobby_thread().clone())
         .unwrap_or_default()
@@ -2018,6 +2046,7 @@ pub struct CallRust {
     call_everyone_presents: bool,
     call_share_meeting: QString,
     call_sharing_server_muted: bool,
+    call_participant_renaming: bool,
     call_ai_on: bool,
     call_recording_state: QString,
     call_recording_tip: QString,
@@ -2081,6 +2110,7 @@ pub struct CallRust {
     room_remote_json: QString,
     header_call_video: bool,
     call_chat_members_json: QString,
+    call_roster_extras_json: QString,
     call_lobby_thread: QString,
     call_breakout_json: QString,
     call_breakout_rooms_json: QString,
@@ -2707,6 +2737,10 @@ impl qobject::CallBackend {
                 .to_string()
                 .as_str(),
         )
+    }
+
+    pub fn network_online(&self) -> bool {
+        teams_cli::calling::device_health::network_online()
     }
 
     pub fn speaker_volume(self: Pin<&mut Self>) -> i32 {
@@ -5036,6 +5070,7 @@ impl qobject::CallBackend {
         calling::set_call_attendee_restrictions(0);
         calling::set_call_share_meeting(QString::default());
         calling::set_call_sharing_server_muted(false);
+        calling::set_call_participant_renaming(false);
         calling::set_call_speaking_while_muted(false);
         calling::set_call_timer_json(QString::default());
         calling::set_call_ai_indicator(false);
@@ -5141,6 +5176,9 @@ impl qobject::CallBackend {
         );
         if calling::call_share_meeting() != share {
             calling::set_call_share_meeting(share);
+        }
+        if calling::call_participant_renaming() != cap.participant_renaming {
+            calling::set_call_participant_renaming(cap.participant_renaming);
         }
         if calling::call_ai_facilitator() != cap.facilitator {
             calling::set_call_ai_facilitator(cap.facilitator);
@@ -6109,6 +6147,107 @@ impl qobject::CallBackend {
             let _ = qt.queue(move |mut this| {
                 this.as_mut().rust_mut().meeting_join_info = copy;
                 calling::set_call_meeting_info_json(QString::from(json.as_str()));
+            });
+        });
+    }
+
+    /// Teams' People pane, as it opens: the meeting's invitees from your
+    /// calendar's event (useInvitedUsersFromCallingCalendar: each address
+    /// resolved to a Teams user by mail, those without one left out, the
+    /// organizer marked "Organizer") and, in a channel meeting, the
+    /// channel's five most recent contributors (its Suggestions:
+    /// membersConnection RECENT_CONTRIBUTORS, `first` 5).
+    pub fn load_roster_extras(self: Pin<&mut Self>) {
+        let thread = calling::call_thread_id().to_string();
+        if thread.is_empty() || !calling::call_meeting() {
+            return;
+        }
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let ical = call_slot()
+                .lock()
+                .await
+                .outgoing
+                .as_ref()
+                .and_then(|c| c.meeting_info())
+                .map(|i| i.ical_uid)
+                .unwrap_or_default();
+            let client = match TeamsClient::new().await {
+                Ok(c) => c,
+                Err(e) => {
+                    tracing::info!("roster extras: {}", short_error(&e));
+                    return;
+                }
+            };
+            let invited = async {
+                if ical.is_empty() {
+                    return Ok(Vec::new());
+                }
+                let Some((organizer, attendees)) =
+                    api::calendar::meeting_invitees(&client, &ical).await?
+                else {
+                    return Ok(Vec::new());
+                };
+                let list = teams_cli::calling::roster::invitee_list(&organizer, attendees);
+                let emails: Vec<String> = list.iter().map(|a| a.address.clone()).collect();
+                let users = api::rooms::resolve(&client, &emails).await?;
+                anyhow::Ok(teams_cli::calling::roster::invitees_json(&list, &users))
+            };
+            let suggestions = async {
+                if !thread.ends_with("@thread.tacv2") && !thread.ends_with("@thread.skype") {
+                    return Ok(Vec::new());
+                }
+                let people = api::channels::channel_people_first(&client, &thread, 5).await?;
+                anyhow::Ok(
+                    people
+                        .into_iter()
+                        .map(|(id, name)| serde_json::json!({ "id": id, "name": name }))
+                        .collect::<Vec<_>>(),
+                )
+            };
+            let (invited, suggestions) = tokio::join!(invited, suggestions);
+            let mut invited = invited.unwrap_or_else(|e| {
+                tracing::info!("roster invitees: {}", short_error(&e));
+                Vec::new()
+            });
+            let mut suggestions = suggestions.unwrap_or_else(|e| {
+                tracing::info!("roster suggestions: {}", short_error(&e));
+                Vec::new()
+            });
+            // Their presence on their pictures, as Teams' rows show it.
+            let mris: Vec<String> = invited
+                .iter()
+                .chain(suggestions.iter())
+                .filter_map(|u| u["id"].as_str().map(str::to_string))
+                .collect();
+            if !mris.is_empty() {
+                let presence = teams_cli::api::presence::get_presences(
+                    &teams_cli::auth::token_hosts::http_client(),
+                    &mris,
+                )
+                .await
+                .unwrap_or_default();
+                for u in invited.iter_mut().chain(suggestions.iter_mut()) {
+                    if let Some(p) = presence.iter().find(|p| {
+                        u["id"]
+                            .as_str()
+                            .is_some_and(|i| p.mri.eq_ignore_ascii_case(i))
+                    }) {
+                        u["presence"] = serde_json::json!(p.availability);
+                    }
+                }
+            }
+            tracing::info!(
+                invited = invited.len(),
+                suggestions = suggestions.len(),
+                "roster extras"
+            );
+            let json =
+                serde_json::json!({ "invited": invited, "suggestions": suggestions }).to_string();
+            let _ = qt.queue(move |_| {
+                if calling::call_thread_id().to_string() == thread {
+                    calling::set_call_roster_extras_json(QString::from(json.as_str()));
+                }
             });
         });
     }
@@ -8075,6 +8214,7 @@ impl qobject::CallBackend {
     pub(super) fn load_call_chat_members(self: Pin<&mut Self>) {
         let thread = calling::call_thread_id().to_string();
         calling::set_call_chat_members_json(QString::from("[]"));
+        calling::set_call_roster_extras_json(QString::from("{}"));
         if thread.is_empty() {
             return;
         }
@@ -9188,6 +9328,15 @@ impl qobject::CallBackend {
             name.to_string(),
             state_id.to_string(),
         );
+        // An attendee's own mic or camera restriction: their states now,
+        // and whether the meeting restricts every attendee's (bits 1 mic,
+        // 2 camera).
+        let them = self.rust().roster.iter().find(|p| p.id == id);
+        let restrictions = them.map(|p| p.restrictions.clone()).unwrap_or_default();
+        // Our display name override's sequence number (Teams sends it
+        // back, 1 before the first rename).
+        let rename_seq = them.and_then(|p| p.rename_seq).unwrap_or(1);
+        let meeting_bits = calling::call_attendee_restrictions();
         let qt = self.qt_thread();
         let generation = call_generation();
         runtime().spawn(async move {
@@ -9203,10 +9352,38 @@ impl qobject::CallBackend {
                 "lowerHand" if !state.is_empty() => {
                     outgoing_op(|c| c.remove_state_op(&state, "Lower hand")).await
                 }
+                // Teams' Disable mic / Allow mic / Disable camera / Allow
+                // camera on an attendee (its RestrictAudio …).
+                "restrictAudio" | "unrestrictAudio" | "restrictVideo" | "unrestrictVideo" => {
+                    let video = action.ends_with("Video");
+                    let restrict = action.starts_with("restrict");
+                    let meeting = meeting_bits & if video { 2 } else { 1 } != 0;
+                    outgoing_op(|c| {
+                        c.attendee_restriction_op(&id, video, restrict, meeting, &restrictions)
+                    })
+                    .await
+                }
                 "attendee" | "presenter" => {
                     outgoing_request(|c| c.set_role_request(&id, &action)).await
                 }
                 "remove" => outgoing_request(|c| c.remove_request(&id, &name)).await,
+                // Edit display name (ourselves): the name for this meeting.
+                "rename" => outgoing_request(|c| c.rename_request(&name, rename_seq))
+                    .await
+                    .map(|r| {
+                        r.map_err(|_| anyhow::anyhow!("{}", tr("Couldn't update display name.")))
+                    }),
+                // Someone still being rung: Teams' inline Cancel (its
+                // CancelNudge) takes them off the call and the row goes.
+                "cancelInvite" => {
+                    let gone = id.clone();
+                    let _ = qt.queue(move |this| {
+                        if call_generation() == generation {
+                            this.invite_ended(&gone)
+                        }
+                    });
+                    outgoing_request(|c| c.remove_request(&id, &name)).await
+                }
                 _ => Some(Ok(())),
             };
             let Some(result) = result else {

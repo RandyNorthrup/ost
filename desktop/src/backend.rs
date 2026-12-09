@@ -3329,10 +3329,30 @@ async fn preheat_for_prejoin(
                             // Its title and times, for a pre-join opened
                             // from a link (Teams' pre-join shows them).
                             if let Some(i) = teams_cli::calling::meeting_info::from_join_response(d) {
+                                // (And how many are in it already: Teams'
+                                // auto-mute, TASK-0605.)
+                                // (And who is in it already: Teams' auto-mute
+                                // and the header's participant summary,
+                                // TASK-0605, TASK-0625.)
+                                let people = teams_cli::calling::roster::prejoin_people(
+                                    &call.joined_roster(),
+                                    call.endpoint_id(),
+                                );
+                                tracing::info!(present = %people["present"], organizers = %people["organizers"], "pre-join: people in the meeting");
                                 let info = serde_json::json!({
                                     "title": i.title,
                                     "start": i.start.map(|t| t.to_string()).unwrap_or_default(),
                                     "end": i.end.map(|t| t.to_string()).unwrap_or_default(),
+                                    "present": people["present"],
+                                    "organizers": people["organizers"],
+                                    "lobby": people["lobby"],
+                                    "people": people["people"],
+                                    "meetingType": teams_cli::calling::meeting_options::meeting_type(d),
+                                    // Teams' pre-join alert (TASK-0625): OST
+                                    // signs in, so never as a guest.
+                                    "alert": teams_cli::calling::meeting_options::meeting_capability(d)
+                                        .and_then(|c| teams_cli::calling::meeting_options::prejoin_alert(&c, false))
+                                        .unwrap_or_default(),
                                 })
                                 .to_string();
                                 let _ = qt.queue(move |_| calling::set_prejoin_info_json(QString::from(info.as_str())));

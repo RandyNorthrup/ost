@@ -745,6 +745,35 @@ impl OutgoingCall {
         })
     }
 
+    /// Our name for this meeting (Teams' Edit display name: its rename,
+    /// an updateParticipantsProperties for ourselves with the
+    /// `displayNameOverride` property; `seq` its current sequence number,
+    /// 1 before the first). Teams sends `{from, to, links, operationId}`.
+    pub fn rename_request(&self, name: &str, seq: u64) -> Request<()> {
+        let Some(link) = self.properties_link.clone() else {
+            return super::call_request::failed(anyhow::anyhow!(
+                "This meeting can't update participants"
+            ));
+        };
+        let op = uuid::Uuid::new_v4().to_string();
+        let body = rename_body(
+            &self.me.0,
+            name,
+            seq,
+            &op,
+            &signaling::trouter_callback(
+                &self.callbacks.0,
+                &self.callbacks.1,
+                "conversation/updateParticipantPropertiesStatus/",
+            ),
+        );
+        let net = self.net();
+        Box::pin(async move {
+            net.post(&link, &body, "Rename").await?;
+            Ok(())
+        })
+    }
+
     /// Clear a guest's bot screening (Teams' markParticipantAsNotBot: an
     /// updateParticipantsProperties for that participant).
     fn mark_not_bot(&self, id: &str) -> Request<()> {
@@ -1049,6 +1078,55 @@ impl OutgoingCall {
             "This meeting can't spotlight",
             body,
             "Spotlight",
+        )
+    }
+
+    /// Restrict or allow one attendee's mic (`video` false) or camera:
+    /// Teams' restrictAttendeeAudio / unrestrictAttendeeAudio and the video
+    /// pair (its attendee restriction service), which publish a user-level
+    /// state on them (content `{}`) or remove theirs
+    /// ([`roster::restriction_change`]). `states` are their restriction
+    /// states (type to state id), `meeting_restricted` whether the meeting
+    /// restricts every attendee's mic (or camera).
+    pub fn attendee_restriction_op(
+        &mut self,
+        id: &str,
+        video: bool,
+        restrict: bool,
+        meeting_restricted: bool,
+        states: &std::collections::BTreeMap<String, String>,
+    ) -> Op<Self, ()> {
+        let what = match (video, restrict) {
+            (false, true) => "Disable mic",
+            (false, false) => "Allow mic",
+            (true, true) => "Disable camera",
+            (true, false) => "Allow camera",
+        };
+        let (publish, state_type) =
+            super::roster::restriction_change(video, restrict, meeting_restricted);
+        if !publish {
+            return match states.get(state_type) {
+                Some(state) => self.remove_state_op(state, what),
+                None => Op::fail(anyhow::anyhow!("{what}: they have no {state_type} state")),
+            };
+        }
+        self.state_seq += 1;
+        let body = serde_json::json!({
+            "from": self.me.0.clone(),
+            "publishedState": {
+                "content": {},
+                "level": "user",
+                "stateType": state_type,
+                "sequenceNumber": self.state_seq,
+            },
+            "scope": "specified",
+            "to": [{ "id": id }],
+        });
+        self.state_request(
+            self.state_links.0.clone(),
+            "This meeting can't restrict attendees",
+            body,
+            what,
         )
     }
 
@@ -4301,6 +4379,31 @@ fn screen_sharer_body(
             },
         }],
         "scope": "self",
+        "links": { "updateParticipantPropertiesStatus": status_link },
+        "operationId": op,
+    })
+}
+
+/// Teams' updateParticipantsProperties body for our display name in the
+/// meeting (its `_G` payload around `{id, propertyBag}` for ourselves).
+fn rename_body(
+    me: &serde_json::Value,
+    name: &str,
+    seq: u64,
+    op: &str,
+    status_link: &str,
+) -> serde_json::Value {
+    serde_json::json!({
+        "from": { "id": me["id"], "endpointId": me["endpointId"], "participantId": me["participantId"] },
+        "to": [{
+            "id": me["id"],
+            "propertyBag": {
+                "displayNameOverride": {
+                    "sequenceNumber": seq,
+                    "value": { "displayNameOverrideValue": name },
+                },
+            },
+        }],
         "links": { "updateParticipantPropertiesStatus": status_link },
         "operationId": op,
     })
