@@ -300,3 +300,12 @@ export function floatLeft(index, room) {
 }
 /// How many may float at once (the overlay's primary capacity).
 export const FLOAT_CAPACITY = 50;
+
+/// Teams' audio bar overflow (254305 calculateVisibleAndHiddenItemCount):
+/// with `count` people and room for `slots`, how many the "+N" slot hides
+/// (0 when everyone fits; the slot itself takes one place, and a "+1" is
+/// never shown).
+export function overflowHidden(count, slots) {
+    if (slots <= 0 || count <= slots) return 0;
+    return count - (slots - 1);
+}

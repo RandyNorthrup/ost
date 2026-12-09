@@ -3561,7 +3561,28 @@ Window {
                 : meOverlay ? []
                 : speakerView
                 ? sideOrdered.concat(sideSelf ? [win.selfEntry] : [])
+                : audioBar ? audioOrdered
                 : (win.hideMe || win.meInGallery ? [] : [win.selfEntry])
+            // Videos first (Teams' PrioritizeVideoView, checked in Teams web
+            // 2026-12-09): the videos fill the centre's grid; everyone without
+            // video (you too, without your camera) is in the bar, Teams'
+            // LeanAudioStage, sized as the side bar; when they don't all fit,
+            // its last slot is "+N" for the rest (no pages).
+            readonly property bool audioBar: !win.stageOnly && !content && !speakerView && !meOverlay && win.layout === "gallery"
+                && win.videosFirst && videoPeople.length > 0 && audioPeople.length > 0
+            readonly property var videoPeople: win.othersOrdered.filter(p => win.hasVideo(p))
+            readonly property var audioPeople: (win.hideMe || win.cameraOn ? [] : [win.selfEntry]).concat(win.othersOrdered.filter(p => !win.hasVideo(p)))
+            readonly property var audioOrdered: {
+                if (!win.videosFirst) return []
+                const ids = audioPeople.map(p => p.id)
+                const room = Math.max(1, sideGrid.pageSize - (ids.length > sideGrid.pageSize ? 1 : 0))
+                const out = Stage.stageOrder({ prev: memo.audio, ids: ids, fixed: win.cameraOn ? [] : [win.selfEntry.id],
+                                               speakers: promoted(Math.min(room, ids.length), []), pageSize: room, frozen: frozen })
+                memo.audio = out
+                return out.map(id => audioPeople.find(p => p.id === id)).filter(p => !!p)
+            }
+            /// How many the "+N" slot stands for (0: everyone fits).
+            readonly property int audioHidden: audioBar ? Stage.overflowHidden(sideCount, sideGrid.pageSize) : 0
             // Teams' active speaker swap and raised-hand promotion
             // (meeting_stage.mjs): nothing moves while anyone is pinned or
             // spotlighted, or off the first page.
@@ -3574,12 +3595,12 @@ Window {
             // Teams' order (the side bar's page is its MixedStage).
             // The orders shown last (kept outside the bindings' dependencies:
             // each rebuild starts from the one before, as Teams' buckets do).
-            readonly property var memo: ({ gallery: [], side: [] })
+            readonly property var memo: ({ gallery: [], side: [], audio: [] })
             readonly property bool speakerSide: speakerView && !content && !meOverlay && !win.stageOnly
             readonly property bool sideSelf: !(win.hideMe || speaker.self || isFeatured(win.selfEntry))
             readonly property var sideCandidates: speakerSide ? win.othersOrdered.filter(p => !isFeatured(p) && p !== speaker) : []
             // How many are in the bar (without reading its order).
-            readonly property int sideCount: speakerSide ? sideCandidates.length + (sideSelf ? 1 : 0) : sideAll.length
+            readonly property int sideCount: speakerSide ? sideCandidates.length + (sideSelf ? 1 : 0) : audioBar ? audioPeople.length : sideAll.length
             readonly property var sideIds: {
                 if (!speakerSide) return []
                 const ids = sideCandidates.map(p => p.id)
@@ -3596,16 +3617,19 @@ Window {
             // every page of the bar, at its end.)
             readonly property bool selfDocked: speakerSide && sideSelf
             readonly property int sideRoom: Math.max(1, sideGrid.pageSize - (selfDocked ? 1 : 0))
-            readonly property var sidePages: selfDocked ? Stage.pages(sideCandidates.length, sideRoom, sidePageWanted)
-                                                        : Stage.pages(sideCount, sideGrid.pageSize, sidePageWanted)
+            readonly property var sidePages: audioBar ? Stage.pages(1, 1, 0)
+                                                      : selfDocked ? Stage.pages(sideCandidates.length, sideRoom, sidePageWanted)
+                                                      : Stage.pages(sideCount, sideGrid.pageSize, sidePageWanted)
             readonly property int sidePage: sidePages.page
-            readonly property var side: selfDocked ? Stage.pageItems(sideOrdered, sideRoom, sidePage).concat([win.selfEntry])
-                                                   : Stage.pageItems(sideAll, sideGrid.pageSize, sidePage)
+            readonly property var side: audioBar ? sideAll.slice(0, sideCount - audioHidden)
+                                      : selfDocked ? Stage.pageItems(sideOrdered, sideRoom, sidePage).concat([win.selfEntry])
+                                      : Stage.pageItems(sideAll, sideGrid.pageSize, sidePage)
             // Everyone in the gallery, in pages of the gallery size, in
             // Teams' order: you (in the gallery) and the people your sign
             // language role signs with keep their places; with Show videos
             // first, the videos come first.
             readonly property var galleryCandidates: win.stageOnly ? win.shownOnly
+                : audioBar ? (win.hideMe || !win.meInGallery || !win.cameraOn ? [] : [win.selfEntry]).concat(videoPeople)
                 : (win.hideMe || !win.meInGallery ? [] : [win.selfEntry]).concat(win.othersOrdered)
             readonly property var galleryFixed: win.stageOnly ? [] : (win.hideMe || !win.meInGallery ? [] : [win.selfEntry.id]).concat(win.signFirst.map(p => p.id))
             readonly property var galleryIds: {
@@ -3617,7 +3641,7 @@ Window {
                 const speakers = promoted(visible, fixedOn)
                 const prev = memo.gallery
                 let out
-                if (!win.videosFirst || win.stageOnly)
+                if (!win.videosFirst || win.stageOnly || audioBar)
                     out = Stage.stageOrder({ prev: prev, ids: ids, fixed: galleryFixed, speakers: speakers, pageSize: size, firstPage: first, frozen: frozen })
                 else {
                     // Videos first: the videos, then everyone else, each kept
@@ -3899,6 +3923,38 @@ Window {
                         // swaps the videos to the centre, the content aside.
                         TapHandler { enabled: tiles.content; onTapped: win.contentFlipped = true }
                     }
+                }
+                // Teams' "+N" in the audio bar's last slot (measured in Teams
+                // web: the tile's 2 px inset, its camera-off background and
+                // edge, a 48 px NeutralBackground5 circle with "+N" at 14/600
+                // NeutralForeground1); it opens the People pane.
+                Item {
+                    visible: tiles.audioHidden > 0
+                    width: sideTiles.slotW; height: sideTiles.slotH
+                    Rectangle {
+                        anchors { fill: parent; margins: 2 }
+                        radius: 6
+                        color: theme.callBackground
+                        border.width: 1; border.color: theme.tileBorder
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: 48; height: 48; radius: 24
+                            color: theme.pick("#EBEBEB", "#0A0A0A", "#000000")
+                            border.width: theme.highContrast ? 1 : 0; border.color: theme.text
+                            Text {
+                                anchors.centerIn: parent
+                                textFormat: Text.PlainText
+                                text: "+" + tiles.audioHidden
+                                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                                color: theme.text
+                            }
+                        }
+                    }
+                    TapHandler { onTapped: win.side = "people" }
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("%1 more participants").arg(tiles.audioHidden)
+                    Accessible.onPressAction: win.side = "people"
                 }
             }
             // The bar's pages: under a side bar; at both ends of a top bar
@@ -4715,15 +4771,17 @@ Window {
             contentItem.Accessible.announce(more > 0 ? qsTr("%1 + %n others raised hand", "calling:kdafqfqki_mf", more).arg(name) : qsTr("%1's hand is raised").arg(name))
         }
     }
+    /// The raised-hand alert's text: the name it shows, "\u00A0+ n" for the others.
+    readonly property string handAlertText: ((roster.find(p => p.id === handAlertId) || {}).name || "")
+        + (otherHands.length > 1 ? "\u00A0+ " + (otherHands.length - 1) : "")
     CallAlert {
         id: handAlert
-        readonly property var who: win.roster.find(p => p.id === win.handAlertId) || ({})
         visible: false
         x: stage.x + (stage.width - width) / 2
         y: win.belowBar + 10.7
         z: 6
         icon: "hand-right-20-filled"
-        text: (who.name || "") + (win.otherHands.length > 1 ? "\u00A0+ " + (win.otherHands.length - 1) : "")
+        text: win.handAlertText
         onDismissed: visible = false
     }
     // Teams' auto-lower (LowerHandPrompt, enableAutoLowerHand): speaking

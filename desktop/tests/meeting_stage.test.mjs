@@ -161,3 +161,10 @@ test("floating reactions: sizes, shapes and the 25-step pattern", () => {
     assert.equal(S.floatLeft(5, 1000), 950);
     assert.equal(S.floatLeft(25, 1000), 500);
 });
+
+test("the audio bar's +N slot", () => {
+    assert.equal(S.overflowHidden(8, 8), 0);
+    assert.equal(S.overflowHidden(9, 8), 2);
+    assert.equal(S.overflowHidden(5, 3), 3);
+    assert.equal(S.overflowHidden(3, 0), 0);
+});
