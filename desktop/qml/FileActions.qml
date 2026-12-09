@@ -364,13 +364,15 @@ Item {
     /// error}.
     function uploadNotice(p, place) {
         const what = p.count === 1 ? p.name : qsTr("%1 items").arg(p.count)
+        // (%1 and %2 filled in one pass: a name may hold "%2" itself.)
+        const fill = t => t.replace(/%([12])/g, (m, n) => n === "1" ? what : place)
         if (p.state === "error") {
-            notice("error", p.count === 1 ? qsTr("%1 wasn't uploaded to %2").arg(what).arg(place) : qsTr("%1 weren't uploaded to %2").arg(what).arg(place), p.error)
+            notice("error", fill(p.count === 1 ? qsTr("%1 wasn't uploaded to %2") : qsTr("%1 weren't uploaded to %2")), p.error)
             toast.boldPart = what
             return
         }
         const done = p.state === "done"
-        notice(done ? "done" : "progress", (done ? qsTr("Uploaded %1 to %2") : qsTr("Uploading %1 to %2")).arg(what).arg(place))
+        notice(done ? "done" : "progress", fill(done ? qsTr("Uploaded %1 to %2") : qsTr("Uploading %1 to %2")))
         toast.boldPart = what
         toast.progress = done ? -1 : (p.total > 0 ? Math.min(1, p.sent / p.total) : 0)
     }
@@ -405,7 +407,8 @@ Item {
             topPadding: 3.5
             Text {
                 width: parent.width; wrapMode: Text.Wrap
-                textFormat: toast.boldPart ? Text.StyledText : Text.PlainText
+                // (Styled only when the title is the escaped one below.)
+                textFormat: toast.boldPart && toast.title.indexOf(toast.boldPart) >= 0 ? Text.StyledText : Text.PlainText
                 text: toast.boldPart && toast.title.indexOf(toast.boldPart) >= 0
                     ? toast.th.esc(toast.title.slice(0, toast.title.indexOf(toast.boldPart))) + "<b>" + toast.th.esc(toast.boldPart) + "</b>"
                       + toast.th.esc(toast.title.slice(toast.title.indexOf(toast.boldPart) + toast.boldPart.length))

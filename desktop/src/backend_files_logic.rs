@@ -30,11 +30,17 @@ pub(crate) fn save_target(path: &str) -> Option<(PathBuf, PathBuf)> {
 }
 
 /// The bytes an upload of `path` sends: a file's size, or every file's in
-/// a folder (symbolic links skipped, as a folder upload skips them; 32
-/// folders deep at most).
+/// a folder. A path picked or dropped is followed as the upload follows it;
+/// inside a folder, symbolic links are skipped as a folder upload skips
+/// them (32 folders deep at most).
 pub(crate) fn upload_bytes(path: &std::path::Path) -> u64 {
     fn walk(p: &std::path::Path, depth: usize) -> u64 {
-        let Ok(meta) = std::fs::symlink_metadata(p) else {
+        let meta = if depth == 0 {
+            std::fs::metadata(p)
+        } else {
+            std::fs::symlink_metadata(p)
+        };
+        let Ok(meta) = meta else {
             return 0;
         };
         if meta.is_file() {

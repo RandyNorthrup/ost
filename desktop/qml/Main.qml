@@ -3782,7 +3782,7 @@ Window {
                 copilotOn: window.copilotInstalled
                 onLoad: (v, d, i) => filesBackend.driveLoad(v, d, i)
                 onDownload: json => filesBackend.driveDownload(json)
-                onUpload: (d, f, paths) => filesBackend.driveUpload(d, f, paths)
+                onUpload: (d, f, paths) => filesBackend.uploadTo(oneDriveSelf.uploadTag, d, f, paths)
                 onNewFolder: (d, p, name) => filesBackend.driveNewFolder(d, p, name)
                 onRemove: (d, i) => filesBackend.driveDelete(d, i)
                 onFavorite: (d, i, on) => filesBackend.driveFavorite(d, i, on)

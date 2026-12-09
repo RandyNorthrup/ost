@@ -10605,7 +10605,7 @@ QtObject {
                 // and the clean-up would delete someone else's file).
                 if (find(uploaded)) { console.warn("OPENAPP refused: My files already has", uploaded); quit(""); return }
                 console.warn("OPENAPP upload", uploaded)
-                filesBackend.driveUpload(needOneDrive().here.drive_id, needOneDrive().here.item_id, upload)
+                filesBackend.uploadTo(needOneDrive().uploadTag, needOneDrive().here.drive_id, needOneDrive().here.item_id, upload)
                 phase = "upload"
             } else if (phase === "upload") {
                 // The backend reloads the listing once the upload is done.

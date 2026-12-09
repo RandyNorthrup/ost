@@ -28,7 +28,8 @@ Item {
     /// The folder's address (Edit New menu and Add Template open the
     /// library in SharePoint, where they live).
     property string folderUrl
-    readonly property string tag: channel ? "chcreate:" : "odcreate:"
+    // (Each instance its own: the main window's and a pop-out's.)
+    readonly property string tag: (channel ? "chcreate-" : "odcreate-") + Math.floor(Math.random() * 1e9) + ":"
     /// The window's theme, filesBackend and backend, given by the view
     /// (Main.qml's ids, so this file names them qualified).
     property var ui: null
@@ -241,7 +242,7 @@ Item {
         closePolicy: Popup.CloseOnEscape
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
         background: FluentSurface { depth: 64; radius: 8; color: root.ui.surface }
-        readonly property bool canAdd: /^https?:\/\/[^\s\/]+/i.test(urlInput.text.trim()) && linkName.text.trim().length > 0 && !root.busy
+        readonly property bool canAdd: /^https?:\/\/[^\s\/]+/i.test(urlInput.text.trim()) && !/[\x00-\x1f\x7f]/.test(urlInput.text.trim()) && linkName.text.trim().length > 0 && !root.busy
         function openNew() {
             error = ""; nameTyped = false
             urlInput.text = ""; linkName.text = ""

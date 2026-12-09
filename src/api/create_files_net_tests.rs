@@ -162,7 +162,7 @@ async fn text_files_and_links_are_added_to_the_folder() {
     let r = &server.requests_to(&sub)[0];
     assert_eq!(
         r.text(),
-        "[InternetShortcut]\r\nURL=https://example.com\r\n"
+        "[InternetShortcut]\r\nURL=https://example.com/\r\n"
     );
     assert_eq!(r.header("content-type"), Some("application/octet-stream"));
 

@@ -275,7 +275,12 @@ pub async fn add_file(f: &Folder, name: &str, body: Vec<u8>) -> Result<String> {
 
 /// An Internet shortcut's text, as SharePoint's Add shortcut writes it.
 pub fn internet_shortcut(address: &str) -> String {
-    format!("[InternetShortcut]\r\nURL={address}\r\n")
+    // The address as the URL standard writes it (percent-encoded, one
+    // line), so nothing in it can start another line of the file.
+    let url = url::Url::parse(address.trim())
+        .map(|u| u.to_string())
+        .unwrap_or_else(|_| address.chars().filter(|c| !c.is_control()).collect());
+    format!("[InternetShortcut]\r\nURL={url}\r\n")
 }
 
 /// Add shortcut's Name before one is typed: the address's host
@@ -287,10 +292,13 @@ pub fn link_name(address: &str) -> String {
         .unwrap_or_default()
 }
 
-/// An address Add shortcut takes: http or https with a host.
+/// An address Add shortcut takes: http or https with a host, on one line
+/// (no control characters, which the URL parser would quietly drop).
 pub fn good_link(address: &str) -> bool {
-    url::Url::parse(address.trim())
-        .is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some())
+    let a = address.trim();
+    !a.chars().any(char::is_control)
+        && url::Url::parse(a)
+            .is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some())
 }
 
 /// Create or upload ▸ Forms survey: Microsoft Forms' new form for the
@@ -385,9 +393,17 @@ mod tests {
         assert!(good_link("https://example.com"));
         assert!(!good_link("javascript:alert(1)"));
         assert!(!good_link("file:///etc/passwd"));
+        assert!(!good_link(
+            "https://example.com/\r\nIconFile=\\\\host\\x.ico"
+        ));
+        assert!(!good_link("https://exa\tmple.com"));
         assert_eq!(
             internet_shortcut("https://example.com"),
-            "[InternetShortcut]\r\nURL=https://example.com\r\n"
+            "[InternetShortcut]\r\nURL=https://example.com/\r\n"
+        );
+        assert_eq!(
+            internet_shortcut("https://example.com/\r\nIconFile=x"),
+            "[InternetShortcut]\r\nURL=https://example.com/IconFile=x\r\n"
         );
         assert_eq!(
             source_doc(
