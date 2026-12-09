@@ -35,6 +35,7 @@ Item {
     function clear() { pending = [] }
     function remove(key) { pending = pending.filter(c => c.key !== key) }
     readonly property string tag: "cloud-attach-" + Math.floor(Math.random() * 1e9) + ":"
+    property int seq: 0
 
     /// Files from the Attach popover or the cloud file picker into the
     /// compose box (Teams reads each for its card).
@@ -42,8 +43,11 @@ Item {
         for (const f of list) {
             const key = f.web_url
             if (!key || pending.some(c => c.key === key)) continue
-            pending = pending.concat([{ key: key, name: f.name, kind: f.kind || "", loading: true }])
-            filesBackend.driveAction(tag + encodeURIComponent(key) + ":attach_prepare",
+            // (Its number: a late answer for an earlier card of the same
+            // file, say in another chat, is told apart.)
+            const seq = ++ca.seq
+            pending = pending.concat([{ key: key, name: f.name, kind: f.kind || "", loading: true, seq: seq }])
+            filesBackend.driveAction(tag + seq + "|" + encodeURIComponent(key) + ":attach_prepare",
                 JSON.stringify({ name: f.name, web_url: f.web_url, drive_id: f.drive_id || "", id: f.id || "", kind: f.kind || "" }),
                 JSON.stringify({ check_chat: checkChat || "" }))
         }
@@ -68,12 +72,17 @@ Item {
             if (!op.startsWith(ca.tag)) return
             const rest = op.slice(ca.tag.length)
             const cut = rest.lastIndexOf(":")
-            const key = decodeURIComponent(rest.slice(0, cut))
             const kind = rest.slice(cut + 1)
+            let head = rest.slice(0, cut)
+            const bar = kind === "attach_prepare" ? head.indexOf("|") : -1
+            const seq = bar >= 0 ? Number(head.slice(0, bar)) : -1
+            if (bar >= 0) head = head.slice(bar + 1)
+            const key = decodeURIComponent(head)
             if (kind === "attach_prepare") {
-                // (The card was removed, or the box sent or cleared, meanwhile.)
+                // (The card was removed, or the box sent or cleared, or it's
+                // an earlier card's answer, meanwhile.)
                 const was = ca.pending.find(x => x.key === key)
-                if (!was) return
+                if (!was || was.seq !== seq) return
                 if (error) { ca.remove(key); ca.failed(qsTr("Couldn't attach the file. Please try again.")); return }
                 const v = JSON.parse(result)
                 let file = v.file

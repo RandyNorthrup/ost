@@ -36,6 +36,9 @@ Item {
     property var mainApi: null
     property var filesApi: null
     property var chatApi: null
+    /// Whether files can be sent here (the conversation's: not where files
+    /// are off, nor a read-only or closed chat).
+    property bool canUpload: true
     /// The chat shown.
     property string chatId: ""
     /// Whether the tab shows (it loads when it first shows for a chat).
@@ -59,7 +62,7 @@ Item {
                                   { key: "links", label: qsTr("Links"), icon: "globe-20" }, { key: "media", label: qsTr("Media"), icon: "image-multiple-20" }]
     property string filter: ""
     property var selected: ({})
-    readonly property string tag: "chat-shared:"
+    readonly property string tag: "chat-shared-" + Math.floor(Math.random() * 1e9) + ":"
     property int req: 0
 
     function reload() {
@@ -70,7 +73,7 @@ Item {
         root.filesApi.driveAction(root.tag + "s" + req + ":chat_shared", "{}", JSON.stringify({ chat: chatId }))
     }
     onShownChanged: if (shown && loadedFor !== chatId) reload()
-    onChatIdChanged: { attach.clear(); looked = ({}); items = []; selected = ({}); filter = ""; filterInput.text = ""; loadedFor = ""; if (shown) reload() }
+    onChatIdChanged: { attach.clear(); looked = ({}); wantedPicture = null; items = []; selected = ({}); filter = ""; filterInput.text = ""; loadedFor = ""; if (shown) reload() }
     Connections {
         target: root.filesApi
         function onDriveActionDone(op, result, error) {
@@ -121,6 +124,14 @@ Item {
         if (["mp4", "mov", "avi", "wmv", "webm", "mkv"].indexOf(k) >= 0) return "ft-video-32"
         return "ft-genericfile-32"
     }
+    /// A picture opened before it was fetched: it opens when it arrives
+    /// (backend.picture bumps emoticonsVersion), or not after 20 s.
+    property var wantedPicture: null
+    Connections {
+        target: root.mainApi
+        function onEmoticonsVersionChanged() { if (root.wantedPicture && root.mainApi.picture(root.wantedPicture.ams)) root.openPicture(root.wantedPicture) }
+    }
+    Timer { id: wantedGiveUp; interval: 20000; onTriggered: root.wantedPicture = null }
     /// A file's key in FileCardMenu: its file address, else its link.
     function cardKey(it) { return it.file_url || it.url }
     /// Files whose favorite state was asked for (once each, on hover).
@@ -146,10 +157,12 @@ Item {
     /// from the message (so its sender, time and Show message fit each),
     /// the ones already fetched and the one opened.
     function openPicture(it) {
+        if (!root.mainApi.picture(it.ams)) { root.wantedPicture = it; wantedGiveUp.restart(); return }
+        root.wantedPicture = null
         const list = []
         let at = 0
         for (const m of root.media) {
-            if (m.message_id !== it.message_id) continue
+            if (m !== it && (!it.message_id || m.message_id !== it.message_id)) continue
             const p = root.mainApi.picture(m.ams)
             if (m === it) at = list.length
             if (p || m === it) list.push({ local_path: p, width: 0, height: 0 })
@@ -287,7 +300,7 @@ Item {
             }
             Rectangle {
                 id: uploadButton
-                visible: root.pill !== "media"
+                visible: root.pill !== "media" && root.canUpload
                 width: root.compact ? 32 : upRow.implicitWidth + 24; height: 32; radius: 4
                 color: uh.hovered ? root.ui.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : root.ui.surface
                 border.width: 0.67; border.color: root.edge
