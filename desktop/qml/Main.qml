@@ -1,11 +1,9 @@
 import QtQuick
 import QtMultimedia
 import QtQuick.Window
-import QtWebEngine
 import QtQuick.Dialogs
 import com.ost.desktop
 import "calendar_place.mjs" as CalPlace
-import "sign_in_nav.mjs" as SignInNav
 import "title_nav.mjs" as TitleNav
 import "activity_menu.mjs" as ActivityMenu
 
@@ -69,44 +67,24 @@ Window {
     // The profile, and with it Qt WebEngine and its zygote processes, is
     // made only when the first view takes it (shared()): making the
     // WebEngineProfilePrototype alone starts them (TASK-0492).
-    Component {
-        id: webAppsProfileMaker
-        WebEngineProfilePrototype {
-            storageName: backend.webStorageName()
-            // As a browser keeps them: persistent cookies on disk
-            // (Microsoft's "Stay signed in" session, which the silent
-            // renewal uses), session cookies only for this run.
-            persistentCookiesPolicy: WebEngineProfile.AllowPersistentCookies
-            httpCacheType: WebEngineProfile.DiskHttpCache
-            // Every permission request reaches OST's own check (the app,
-            // its pages, its App permissions), so turning a permission off
-            // takes effect: Qt would otherwise remember a site's location
-            // and notification grants on disk and stop asking.
-            persistentPermissionsPolicy: WebEngineProfile.PersistentPermissionsPolicy.AskEveryTime
-        }
-    }
     QtObject {
         id: webAppsProfile
-        // (A child of the window, so the quit closes it in order:
-        // src/webengine.cpp.)
-        property QtObject prototype: null
-        // Every page and frame: no camera device is touched until the page
-        // holds the camera or microphone (src/media_gate.js). Added when the
-        // first view takes the profile, before any of them has a document.
-        property bool gated: false
+        // (WebProfile.qml, made by its address on first use: Qt WebEngine
+        // is loaded only once a web page is first shown; TASK-0492. A child
+        // of the window, so the quit closes it in order: src/webengine.cpp.)
+        property var impl: null
+        // Qt WebEngine loaded ahead of a web app's first open, while the
+        // pointer is on the app (in the background; the open waits for
+        // what isn't done), so that open is no slower than when OST loaded
+        // it at start. Nothing is made: no profile, no web processes.
+        property var warming: []
+        function warm() {
+            if (impl || warming.length) return
+            warming = ["WebProfile.qml", "WebAppWeb.qml"].map(f => Qt.createComponent(f, Component.Asynchronous))
+        }
         function shared() {
-            if (!prototype) prototype = webAppsProfileMaker.createObject(window)
-            const p = prototype.instance()
-            if (gated) return p
-            gated = true
-            const gate = WebEngine.script()
-            gate.name = "ost-media-gate"
-            gate.sourceCode = (Qt.application.arguments.indexOf("--media-gate-log") >= 0 ? "const __OST_MEDIA_LOG = true;\n" : "") + appHostBackend.mediaGateScript()
-            gate.injectionPoint = WebEngineScript.DocumentCreation
-            gate.worldId = WebEngineScript.MainWorld
-            gate.runsOnSubFrames = true
-            p.userScripts.insert(gate)
-            return p
+            if (!impl) impl = Qt.createComponent("WebProfile.qml").createObject(window, { backend: backend, appHost: appHostBackend })
+            return impl.shared()
         }
     }
     Theme {
@@ -2971,21 +2949,9 @@ Window {
             function onRenewPageChanged() { if (backend.renewPage) { renewDone.stop(); renewView.active = true } else if (renewView.active) renewDone.restart() }
         }
         Timer { id: renewDone; interval: 5000; onTriggered: if (!backend.renewPage) renewView.active = false }
-        sourceComponent: WebEngineView {
-            // The shared profile exists once everything is complete (WebApp).
-            property bool ready: false
-            Component.onCompleted: { profile = webAppsProfile.shared(); ready = true }
-            url: ready && backend.renewPage ? backend.renewPage : "about:blank"
-            // As SignIn.qml: only the page itself answers the renewal; a
-            // frame going to the return address is refused (sign_in_nav.mjs).
-            onNavigationRequested: req => {
-                if (SignInNav.navigation(req.url.toString(), req.isMainFrame,
-                                         u => backend.signInReturnAddress(u),
-                                         u => backend.signInNavigated(u, true)) === "reject")
-                    req.reject()
-            }
-            onPermissionRequested: p => p.deny()
-        }
+        // (RenewWeb.qml, by its address: Qt WebEngine is loaded once a web
+        // page is first shown; TASK-0492.)
+        onActiveChanged: if (active && !item) setSource("RenewWeb.qml", { webProfile: webAppsProfile, backend: backend })
     }
     // The browser sign-in's web view renewal, once its refresh token is
     // within an hour of its end (until then the HTTPS refresh renews the
@@ -3010,6 +2976,7 @@ Window {
         z: 5
         sourceComponent: Component {
             SignIn {
+                theme: window.appTheme
                 page: backend.signInPage
                 webProfile: webAppsProfile
                 busy: backend.busy
@@ -3037,6 +3004,8 @@ Window {
         bottomReserve: mtmaHub.visible ? mtmaHub.height : 0
         hubPinned: mtmaHub.pinned.length
         onUpgradeRequested: window.openPlans(true)
+        // The pointer on a web app's tile or row: Qt WebEngine loads.
+        onAppHovered: key => { if (window.hostedAppKey(key)) webAppsProfile.warm() }
         // View more apps' Search in Store: the Store's search for the text.
         onStoreSearchRequested: query => { window.needStore().showSearch(query); rail.pick("add") }
         showNames: window.appBarNames
@@ -3855,6 +3824,11 @@ Window {
         w.closing.connect(() => { var rest = Object.assign({}, window.appWindows); delete rest[key]; window.appWindows = rest; Qt.callLater(() => w.destroy()) })
         w.show()
         return w
+    }
+    /// A key of the apps hosted beside the app bar (web apps).
+    function hostedAppKey(key) {
+        for (let i = 0; i < hostedModel.count; i++) if (JSON.parse(hostedModel.get(i).json).key === key) return true
+        return false
     }
     function popOutApp(key) {
         if (rail.coreWindowKeys.indexOf(key) >= 0) return window.popOutCore(key)

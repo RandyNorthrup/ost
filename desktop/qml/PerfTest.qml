@@ -732,6 +732,29 @@ Item {
     }
 
     function driveItems() { return ((refs.kOneDrive || {}).driveData || {}).items || [] }
+    // webapp: the first web app opened (Whiteboard, as View more apps
+    // opens it): its view made, with a frame (webapp_view: Qt WebEngine
+    // loaded and the view created), then its page loaded (webapp_load).
+    function step_webapp(done) {
+        const view = () => { const v = win.hostedAppView("whiteboard"); return v ? v.view : null }
+        const click = () => {
+            const start = Date.now()
+            refs.kRail.openAppNow("whiteboard")
+            timed(start, () => !!view(), 30000, (ms, ok) => {
+                log("webapp_view", ok ? ms : "timeout")
+                timed(start, () => !!view() && view().loadProgress === 100, 60000, (ms2, ok2) => {
+                    log("webapp_load", ok2 ? ms2 : "timeout")
+                    refs.kRail.pickNow("chat")
+                    done()
+                })
+            })
+        }
+        // (--perf-hover-ms=<ms>: the pointer on the app's row that long
+        // before the click.)
+        const hoverMs = Number(arg("--perf-hover-ms", "0"))
+        if (hoverMs > 0 && refs.kRail.appHovered) { refs.kRail.appHovered("whiteboard"); later(hoverMs, click) } else click()
+    }
+
     function step_onedrive(done) {
         const start = Date.now()
         refs.kRail.pickNow("onedrive")

@@ -1252,7 +1252,7 @@ Rectangle {
     }
     function openRecap(m, recap, part) {
         // (Teams' Shared files list the meeting's attendance report.)
-        const w = recapWindow.createObject(null, { recap: root.recapRef(m, recap), startTab: part === "transcript" ? "transcript" : "", hasAttendance: root.hasAttendanceReport || !!m.call_id })
+        const w = recapWindow().createObject(null, { recap: root.recapRef(m, recap), startTab: part === "transcript" ? "transcript" : "", hasAttendance: root.hasAttendanceReport || !!m.call_id })
         w.goToChat.connect(() => {})
         // Its Attendance opens the meeting chat in a window of its own on
         // the report, as from Meeting Recaps (Teams on winpc 2026-11-23,
@@ -1271,7 +1271,7 @@ Rectangle {
         // (Its Shared files list Attendance when the meeting has a report,
         // as Teams' meetingThreadProperties.hasAttendanceReport: looked up
         // once the window knows the meeting's organizer.)
-        const w = recapWindow.createObject(null, { recap: Object.assign({ tenant_id: backend.tenantId(), ical_uid: "", organizer_id: "", call_id: "", file_url: "" }, ref), startTab: tab || "", findAttendance: true })
+        const w = recapWindow().createObject(null, { recap: Object.assign({ tenant_id: backend.tenantId(), ical_uid: "", organizer_id: "", call_id: "", file_url: "" }, ref), startTab: tab || "", findAttendance: true })
         w.toast.connect(d => root.toastRequested(d))
         w.openAttendance.connect(() => root.attendanceOf(w.recap.thread_id || "", w.recap.subject || ""))
         w.show(); w.raise(); w.requestActivate()
@@ -1279,7 +1279,11 @@ Rectangle {
         console.info("RECAPCARD open", tab || "highlights")
     }
     property var lastRecapWindow: null
-    Component { id: recapWindow; RecapWindow {} }
+    // The recap window's component (RecapWindow.qml), made by its address
+    // when first needed: Qt WebEngine is loaded once a web page is first
+    // shown (TASK-0492).
+    property Component recapWindowComponent: null
+    function recapWindow() { if (!recapWindowComponent) recapWindowComponent = Qt.createComponent("RecapWindow.qml"); return recapWindowComponent }
     // A recap window's Attendance (opened from Meeting Recaps' Home): the
     // meeting's chat in a window of its own on its Attendance report, as
     // Teams' openAttendanceTabInMeetingRecapOfChat (Main's ChatWindow),

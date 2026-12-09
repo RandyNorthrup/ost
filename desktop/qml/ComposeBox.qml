@@ -42,6 +42,8 @@ import "bot_menu.mjs" as BotMenu
 Item {
     id: root
     property bool editing: false
+    // The app sign-in window's component (AppAuthWindow.qml), once needed.
+    property Component authWindow: null
     // Editing a sent message (Teams' in-place edit box, measured on winpc
     // 2026-11-23, TASK-0263): Format, Emoji, Attach files, Write with
     // Copilot and Actions and apps, then Cancel and Done (no Loop
@@ -505,7 +507,10 @@ Item {
     /// newest is kept for --app-auth-test.
     property var lastAuthWindow: null
     function openAppAuth(u, domains) {
-        const w = authWindow.createObject(null, { url: u, validDomains: domains })
+        // (By its address, when first needed: Qt WebEngine is loaded once a
+        // web page is first shown; TASK-0492.)
+        if (!root.authWindow) root.authWindow = Qt.createComponent("AppAuthWindow.qml")
+        const w = root.authWindow.createObject(null, { url: u, validDomains: domains })
         lastAuthWindow = w
         w.finished.connect((ok, result) => {
             if (ok) chatBackend.appLinkAction("requery", root.previewUrl, root.chatId, result)
@@ -1822,7 +1827,6 @@ Item {
                     root.openAppAuth(u, root.appCard.valid_domains || [])
                 }
             }
-            Component { id: authWindow; AppAuthWindow {} }
             // Teams' attachment card for a cloud file (file-well, measured
             // on winpc 2026-11-13): 320 x 237.3 under the text (13 in, 15
             // under its line), radius 6, 0.67 #E0E0E0 and a soft shadow; a

@@ -52,7 +52,9 @@ use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
 use tracing_subscriber::EnvFilter;
 
 unsafe extern "C" {
-    /// QtWebEngineQuick::initialize() (src/webengine.cpp).
+    /// The graphics API Qt WebEngine needs, as QtWebEngineQuick::initialize()
+    /// sets it (src/webengine.cpp; Qt WebEngine itself is loaded when a web
+    /// page is first shown).
     fn ost_webengine_initialize();
     /// Quitting, before the QML engine goes: pending deleteLater()s done,
     /// the web views counted and the web profiles (their pages with them)
@@ -901,7 +903,7 @@ fn main() {
     backend::wipe_web_storage_if_signed_out();
     // Before the application: Teams' web apps (Whiteboard…) are embedded.
     // SAFETY: no arguments; on the main thread, once, before the
-    // QGuiApplication exists, as QtWebEngineQuick::initialize requires.
+    // QGuiApplication exists, as the graphics API must be chosen.
     unsafe { ost_webengine_initialize() };
     let mut app = QGuiApplication::new();
     // Wayland compositors match windows to io.github.RandyNorthrup.ost.desktop

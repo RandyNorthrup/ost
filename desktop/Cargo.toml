@@ -51,8 +51,6 @@ test-harness = ["teams-cli/dev-hooks"]
 
 [build-dependencies]
 cxx-qt-build = "0.10"
-# Qt WebEngine from its own prefix (the Flatpak BaseApp), see build.rs.
-pkg-config = "0.3"
 
 [dev-dependencies]
 # The engine's local HTTPS test server and signed-in test configuration
