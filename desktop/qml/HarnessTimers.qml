@@ -6421,7 +6421,7 @@ QtObject {
             const log = (...a) => console.warn("CLKEYS", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const key = k => { chatList.forceActiveFocus(); if (k === "down") chatList.moveFocus(1); else if (k === "enter") chatList.openFocused() }
             switch (step) {
-            case 0: before = chatList.enterToOpen; rail.current = "chat"; { const c = chatList.navItems[0]; chatBackend.selectChat(c.id, c.name) } break
+            case 0: before = chatList.enterToOpen; rail.current = "chat"; { const c = chatList.navItems.find(x => x.kind === "chat"); chatBackend.selectChat(c.id, c.label) } break
             case 1: log("start", chatBackend.currentChatName, "enterToOpen", chatList.enterToOpen); key("down"); break
             case 2: log("down opens", chatBackend.currentChatName, chatList.focusId === chatBackend.currentChatId); window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-auto.png"))); needSettings().setPropForTest("userPersonalSettings", "messagingSettings.disableAutomaticConvSwitchOnKeyboardNav", true); break
             case 4: log("enterToOpen", chatList.enterToOpen); key("down"); break

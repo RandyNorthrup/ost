@@ -8384,12 +8384,14 @@ impl qobject::ChatBackend {
                     "delete" => folders::delete(&client, version, &a("id")).await,
                     "move" => {
                         let from = a("from");
-                        folders::move_item(
+                        let index = args.get("index").and_then(|v| v.as_i64()).unwrap_or(0);
+                        folders::move_item_at(
                             &client,
                             version,
                             &a("item"),
                             &a("to"),
                             (!from.is_empty()).then_some(from.as_str()),
+                            index,
                         )
                         .await
                     }

@@ -495,6 +495,15 @@ where `{{otherTargets}}` = "# other" / "# others" and n = targets − 1.
 - **Keyboard**:
   - Focusing a message opens the popover. Enter moves to the first reaction; Esc closes.
   - The hidden button "More message options" toggles the popover.
+  - Measured (TASK-0599): every row takes the focus, control and call rows
+    too (role group, named by sender, text and time). Shift+Tab from the
+    message box lands on the newest message (or on a "Jump to newest"
+    button that shows); Up / Down move, Home / End go to the oldest /
+    newest loaded, Tab goes back to the message box. The focused message
+    shows its bar and Fluent's ring: a 2 px solid #000000 `::after`, inset
+    −2 px, radius 4. Enter puts the focus on Like, Left / Right move along
+    the bar (Tab stays in it), Esc comes back to the message with the bar
+    still up; Esc on the message goes to the chat list's open row.
 
 ## 12. Right-click (736982, 629737 `ft`)
 - The message is wrapped in a context menu. It is not offered for lobby chats
@@ -1587,6 +1596,24 @@ Teams' recorder is Microsoft Stream's `StreamCameraEmbed.aspx`. Its frame-ancest
 | Ctrl+O | pop out conversation | Ctrl+Alt+= / Ctrl+Alt+- | insert / delete table row or column |
 
 Menu items show the shortcut text; hover-bar buttons expose it through `aria-keyshortcuts` instead.
+
+**Measured (TASK-0599: Teams web 2026-12-09 as OST Test 3, Teams desktop
+26304 on testpc2 as OST Test 2 through WebView2 CDP).** The letter keys act
+on the focused message (763654 `k`), each only where its menu item would
+show: E edit in place (yours), Del delete (yours; Backspace too on macOS;
+the focus stays, "Message deleted. Press enter to activate the undo button
+section." is announced), P pin / unpin, S save / unsave (the toast "Your
+item has been saved" with View, which opens Saved), U mark as unread ("Message
+marked as unread" announced, the focus stays), F Forward (its dialog, not
+while picking messages), T open thread (only with a reply chain, so a
+threaded channel; nothing in a chat), R the first quick reaction, Q quote
+into the message box (which takes the focus). Shift+F10 opens the
+right-click menu (reaction strip on top, the focus on Like), placed on the
+message. Shift+Up / Down did nothing on either client: no text selection
+grew from a focused or a triple-clicked message, and in Forward ▸ Multiple
+messages the list is a listbox where Up / Down move and Space picks.
+Alt+Shift+R (ReplyToMessage; Alt+R on the web) quotes the chat's last
+message, yours too, unless it was deleted or is a control message.
 
 ## 21. Services (chat service `{chatsvc}/v1/users/ME/conversations` unless noted; worker `inner_services_i`)
 | action | GraphQL (client) | REST |

@@ -372,7 +372,10 @@ Item {
     // (Closing too: Esc puts the focus back on its ···, which keeps the bar
     // up from then on.)
     function menuOpenFor(id, context) { const mm = messageMenuObj; return forceChannelBarId === id || !!mm && (mm.opened || mm.closing) && !mm.rightClick && !!mm.message && mm.message.id === id && mm.context === context }
-    function openMessageMenu(m, anchor, rightClick, px, py, context) {
+    /// `keyboard`: Shift+F10 on a focused message (Teams' ContextMenu
+    /// command): the right-click menu, placed on the message as its ···
+    /// menu is (below its start, or above it near the window's bottom).
+    function openMessageMenu(m, anchor, rightClick, px, py, context, keyboard) {
         if (m.mine && root.isGroup) chatBackend.loadMessageReaders(m.id)
         messageMenuNow().message = m
         messageMenuNow().rightClick = rightClick
@@ -382,7 +385,7 @@ Item {
         // ···: under the button, start-aligned (over the conversation), or
         // above it when it doesn't fit below, as Teams' Fluent menu
         // (MenuPopup.openFor); a right-click: at the point.
-        if (rightClick) messageMenuNow().openAt(anchor, px, py)
+        if (rightClick && !keyboard) messageMenuNow().openAt(anchor, px, py)
         else messageMenuNow().openFor(anchor)
     }
     Component {
@@ -418,7 +421,7 @@ Item {
                 else if (it.key === "ask-copilot") root.askCopilotRequested(m)
                 else if (it.key === "report") { chatBackend.reportResult = ""; reportDialogNow().message = m; reportDialogNow().open() }
                 else if (it.key === "copy-link") chatBackend.copyMessageLink(JSON.stringify({ id: m.id, sender: m.sender || "", text: m.text || "", root_id: m.root_id || "" }), JSON.stringify({ team_id: root.teamId, team_name: root.teamName, channel_name: root.isChannel ? root.chatName : "", conversation: root.discoverActions ? root.chatId : "" }))
-                else if (it.key === "save" || it.key === "unsave") chatBackend.setMessageSaved(m.id, it.key === "save")
+                else if (it.key === "save" || it.key === "unsave") root.saveMessage(m, it.key === "save")
                 else if (it.key === "pin" || it.key === "unpin") chatBackend.setMessagePinned(m.id, it.key === "pin")
                 else if (it.key === "unread") chatBackend.markMessageUnread(m.id, m.client_message_id || "")
                 else if (it.key === "follow" || it.key === "unfollow") chatBackend.setThreadFollowing(m.id, it.key === "follow")
@@ -450,6 +453,13 @@ Item {
     Component { id: reportDialogC; ReportDialog { id: reportDialog } }
     property var reportDialogObj: null
     function reportDialogNow() { if (!reportDialogObj) reportDialogObj = reportDialogC.createObject(root); return reportDialogObj }
+    /// Save this message / Unsave (the menu's item and the S key): Teams
+    /// confirms a save with "Your item has been saved" and View, which
+    /// opens Quick views ▸ Saved (measured on Teams web 2026-12-09).
+    function saveMessage(m, on) {
+        chatBackend.setMessageSaved(m.id, on)
+        if (on) backend.toastJson = JSON.stringify({ id: Date.now(), text: qsTr("Your item has been saved"), intent: "success", view: "saved" })
+    }
     function forwardOne(m) { forwardDialogNow().messages = []; forwardDialogNow().message = m; forwardDialogNow().open() }
     /// Forward several selected messages (Next in the selection footer).
     function forwardMany(list) {

@@ -293,8 +293,21 @@ pub async fn move_item(
     to: &str,
     from: Option<&str>,
 ) -> Result<()> {
+    move_item_at(client, version, item, to, from, 0).await
+}
+
+/// Put a conversation into a section at `index` (Teams' keyboard drag
+/// drops it between two of the section's items), taking it out of `from`.
+pub async fn move_item_at(
+    client: &TeamsClient,
+    version: i64,
+    item: &str,
+    to: &str,
+    from: Option<&str>,
+    index: i64,
+) -> Result<()> {
     let mut actions = vec![
-        serde_json::json!({"action": "AddItem", "folderId": to, "itemId": item, "itemIndex": 0}),
+        serde_json::json!({"action": "AddItem", "folderId": to, "itemId": item, "itemIndex": index.max(0)}),
     ];
     if let Some(from) = from {
         actions.push(serde_json::json!({"action": "RemoveItem", "folderId": from, "itemId": item}));

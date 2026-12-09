@@ -429,6 +429,8 @@ Window {
     // Slack's shortcuts.
     Shortcut { sequences: window.slackShortcuts ? ["Ctrl+Shift+\\", "Ctrl+|"] : ["Ctrl+Alt+R"]; onActivated: if (conversation.visible) conversation.reactToLatest() }
     Shortcut { sequence: "Alt+P"; onActivated: if (conversation.visible) conversation.toggleDetails() }
+    // Teams' Reply to message: the last message quoted in the message box.
+    Shortcut { sequence: "Alt+Shift+R"; onActivated: if (conversation.visible) conversation.replyToLatest() }
     Shortcut { sequence: "Alt+Shift+O"; onActivated: if (conversation.visible) conversation.attachFile() }
     // Teams' Mark all as read (Shift+Esc) and Collapse all sections (Alt+Q)
     // are the chat list header's commands: they act while the list shows.
@@ -1929,6 +1931,11 @@ Window {
                 if (d.view === "reminders") {
                     d.action = qsTr("View"); d.inline = true
                     d.onAction = () => { rail.current = "chat"; chatList.openQuick("reminders") }
+                }
+                // "Your item has been saved" with View: Quick views ▸ Saved.
+                if (d.view === "saved") {
+                    d.action = qsTr("View"); d.inline = true
+                    d.onAction = () => { rail.current = "chat"; chatList.openQuick("saved") }
                 }
                 window.showToast(d)
             }
@@ -4082,6 +4089,10 @@ Window {
         onOpenCopilot: window.leaving(() => { window.composing = false; draftsOpen = false; mentionsOpen = false; requestsOpen = false; yourTeamsOpen = false; quickOpen = ""; window.manage = null; window.manageTeamId = ""; copilotOpen = true })
         onOpenYourTeams: window.leaving(() => window.openYourTeams("teams"))
         onOpenChatWindow: (id, name, photo, presence) => window.openChatWindow(id, name, photo, presence)
+        // Enter / a click on a chat: its message box; Space: its newest
+        // message (a conversation without a message box keeps the list's).
+        onFocusComposeRequested: Qt.callLater(() => { conversation.focusCompose(); if (!conversation.composeFocused) chatList.forceActiveFocus() })
+        onFocusMessagesRequested: Qt.callLater(() => conversation.focusLatestMessage())
         onManageChatApps: (id, name) => { window.composing = false; draftsOpen = false; mentionsOpen = false; window.manage = null; window.manageTeamId = ""; yourTeamsOpen = false; communityOpen = ""; if (chatBackend.currentChatId !== id) chatBackend.selectChat(id, name); conversation.manageApps = true }
         onChatWorkflows: (id, name) => workflowsDialog.startChat(id, name)
         onMarkAllRead: appType => chatBackend.markAllRead(appType)
@@ -4805,6 +4816,8 @@ Window {
     }
     Conversation {
         id: conversation
+        // Esc on a message: the chat list's open row (Teams).
+        onLeaveToList: chatList.focusCurrentRow()
         // (Squeezed to nothing while a thread with Copilot takes its place.)
         clip: threadsPane.shown && threadsPane.copilotOpen
         // Sent from a chat shown in the new chat form: the form is done.

@@ -86,63 +86,244 @@ Rectangle {
     }
     signal openMentions()
     signal chatSelected(string id, string name)
-    // Keyboard: Up / Down move through the chats and channels shown (a
-    // focus ring on the row). Teams opens each as you arrive; with Settings
-    // ▸ General's "Use Enter or Spacebar to show content" on, Enter or Space
-    // opens it.
+    // ---- Keyboard (Teams' list is a Fluent tree: role tree, measured on
+    // Teams web 2026-12-09, whose simple-collab-app is Teams desktop's;
+    // docs/spec/chat-list-and-header.md §5.1) ----
+    // Up / Down move a focus ring (2 px NeutralForeground1, radius 4)
+    // through every row shown: Copilot, the section headers (level 1),
+    // their quick views, chats, teams and communities (level 2), a team's
+    // channels (level 3), See more and the link rows. Home / End go to the
+    // first / last row, a letter to the next row whose name starts with it.
+    // Left folds an open section or team, else goes to the row's parent;
+    // Right unfolds a folded one, else moves to the row's ··· if it has one
+    // (Enter, Space or Down open its menu; Left or Esc go back to the row). A chat,
+    // channel, quick view or community opens 200 ms after the focus lands
+    // on it (Teams' focus follows selection), unless Settings ▸ General ▸
+    // "Use Enter or Spacebar to show content" is on. Enter opens it and puts
+    // the focus in its message box, Space on its newest message; on a
+    // section or team they fold it. Ctrl+Enter opens a chat or channel in a
+    // new window (Teams' PopoutSelectedItem), as a double-click does.
+    // Shift+F10 opens the row's menu. Alt+Shift+Up / Down (Ctrl optional)
+    // pick the row up and move it (Teams' keyboard drag, see kbStart).
     property bool enterToOpen: false
     property string focusId: ""
+    /// The keyboard is on the focused row's ··· (Right from the row).
+    property bool focusOnMore: false
     /// The ring shows while you use the keyboard (not after a click).
     property bool keyboardNav: false
+    /// Enter / Space opened a conversation: the focus goes to its message
+    /// box / its newest message (Main hands these to the conversation).
+    signal focusComposeRequested()
+    signal focusMessagesRequested()
+    /// The focus ring on this row / on its ···; a row the keyboard is on
+    /// shows its ··· as hover does.
+    function ringOn(id) { return root.activeFocus && root.keyboardNav && root.focusId === id && !root.focusOnMore }
+    function moreRingOn(id) { return root.activeFocus && root.keyboardNav && root.focusId === id && root.focusOnMore }
+    function kbOn(id) { return root.activeFocus && root.keyboardNav && root.focusId === id }
+    /// Fluent's colorStrokeFocus2 (Teams desktop's tree item outline:
+    /// 2 px solid #000000, radius 4; white in the dark themes).
+    readonly property color ringColor: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
+    // A team's open state: the server's (CSA isCollapsed), or what you set.
+    property var teamOpenSet: ({})
+    function teamOpen(t) { const o = root.teamOpenSet[t.id]; return o === undefined ? t.expanded !== false : o }
+    function setTeamOpen(t, open) { const m = Object.assign({}, root.teamOpenSet); m[t.id] = open; root.teamOpenSet = m }
+    function sectionKey(f) { return f.id || f.kind }
+    /// The rows the keyboard goes through, in order: {id, kind, label,
+    /// level, parent, open (branches), …}.
     readonly property var navItems: {
         const out = []
+        if (root.showCopilot && root.pane !== "teams") out.push({ id: "copilot", kind: "copilot", label: qsTr("Copilot"), level: 1 })
+        if (root.personal && root.requests.length > 0 && !root.filtered) out.push({ id: "requests", kind: "requests", label: qsTr("Requests"), level: 1 })
         for (const sec of root.sections) {
+            const sid = "sec:" + root.sectionKey(sec.folder)
+            out.push({ id: sid, kind: "section", label: root.folderTitle(sec.folder), folder: sec.folder, level: 1, branch: true, open: sec.folder.expanded })
             if (!sec.folder.expanded) continue
             for (const r of sec.rows) {
-                if (r.type === "chat" && r.chat) out.push({ id: r.chat.id, name: r.chat.name })
-                else if (r.type === "channel" && r.channel) out.push({ id: r.channel.id, name: r.channel.name })
+                if (r.type === "chat" && r.chat) out.push({ id: r.chat.id, kind: "chat", label: r.chat.name || "", chat: r.chat, folder: sec.folder, parent: sid, level: 2 })
+                else if (r.type === "channel" && r.channel) out.push({ id: r.channel.id, kind: "channel", label: r.channel.name || "", channel: r.channel, team: r.team, folder: sec.folder, parent: sid, level: 2 })
+                else if (r.type === "slice") out.push({ id: "slice:" + r.key, kind: "slice", label: r.label, slice: r.key, parent: sid, level: 2 })
+                else if (r.type === "team" && r.team) {
+                    const tid = "team:" + r.team.id
+                    const open = root.teamOpen(r.team) && !root.teamsFolded
+                    out.push({ id: tid, kind: "team", label: r.team.name || "", team: r.team, folder: sec.folder, parent: sid, level: 2, branch: true, open: open })
+                    if (open) for (const ch of r.team.channels) out.push({ id: ch.id, kind: "channel", label: ch.name || "", channel: ch, team: r.team, parent: tid, level: 3 })
+                }
                 // See more takes the keyboard too (Enter / Space shows more).
-                else if (r.type === "seeMore") out.push({ id: "seeMore:" + r.kind, name: "", seeMore: r.kind })
-                else if (r.type === "community" && r.community) out.push({ id: r.community.id, name: r.community.name, community: r.community })
+                else if (r.type === "seeMore") out.push({ id: "seeMore:" + r.kind, kind: "seeMore", label: qsTr("See more", "simpleCollab:k3rdi2nfu"), seeMore: r.kind, parent: sid, level: 2 })
+                else if (r.type === "community" && r.community) out.push({ id: r.community.id, kind: "community", label: r.community.name || "", community: r.community, parent: sid, level: 2 })
+                else if (r.type === "seeAllTeams") out.push({ id: "seeAllTeams", kind: "seeAllTeams", label: qsTr("See all your teams"), parent: sid, level: 2 })
+                else if (r.type === "joinCommunities") out.push({ id: "joinCommunities", kind: "joinCommunities", label: qsTr("Join communities"), parent: sid, level: 2 })
+                else if (r.type === "newMessage") out.push({ id: "newMessage", kind: "newMessage", label: qsTr("New message"), parent: sid, level: 2 })
             }
         }
         return out
     }
+    function navItem(id) { return root.navItems.find(x => x.id === id) || null }
+    /// Where the keyboard starts: the focused row, else the open one.
+    function navStart() {
+        const items = root.navItems
+        let i = items.findIndex(x => x.id === root.focusId)
+        if (i < 0 && root.currentId) i = items.findIndex(x => x.id === root.currentId)
+        if (i < 0 && root.openSlice) i = items.findIndex(x => x.id === "slice:" + root.openSlice)
+        return i
+    }
     function moveFocus(step) {
-        const items = navItems
+        const items = root.navItems
         if (items.length === 0) return
-        keyboardNav = true
-        let i = items.findIndex(x => x.id === (focusId || currentId))
-        i = i < 0 ? (step > 0 ? 0 : items.length - 1) : Math.max(0, Math.min(items.length - 1, i + step))
-        focusId = items[i].id
-        if (!enterToOpen && items[i].community) openCommunity(items[i].community)
-        else if (!enterToOpen && !items[i].seeMore) chatSelected(items[i].id, items[i].name)
-        const row = rowsForTest[focusId]
-        if (row) {
-            const y = row.mapToItem(listCol, 0, 0).y
-            if (y < list.contentY) list.contentY = y
-            else if (y + row.height > list.contentY + list.height) list.contentY = y + row.height - list.height
+        const i = root.navStart()
+        root.focusAt(i < 0 ? (step > 0 ? 0 : items.length - 1) : Math.max(0, Math.min(items.length - 1, i + step)), true)
+    }
+    /// Put the ring on row i; `follow`: open it after Teams' 200 ms.
+    function focusAt(i, follow) {
+        const items = root.navItems
+        if (i < 0 || i >= items.length) return
+        root.keyboardNav = true
+        root.focusOnMore = false
+        root.focusId = items[i].id
+        if (!root.activeFocus) root.forceActiveFocus()
+        root.revealRow(root.focusId)
+        followTimer.stop()
+        if (follow && !root.enterToOpen && root.opensOnFocus(items[i])) followTimer.restart()
+    }
+    function opensOnFocus(it) { return ["chat", "channel", "slice", "community", "copilot", "requests"].indexOf(it.kind) >= 0 }
+    Timer { id: followTimer; interval: 200; onTriggered: { const it = root.navItem(root.focusId); if (it && root.activeFocus) root.openNav(it, "") } }
+    function revealRow(id) {
+        const row = root.rowsForTest[id]
+        if (!row || !row.visible) return
+        const y = row.mapToItem(listCol, 0, 0).y
+        if (y < list.contentY) list.contentY = y
+        else if (y + row.height > list.contentY + list.height) list.contentY = y + row.height - list.height
+    }
+    /// Open (or fold) a row; then "compose" or "messages" moves the focus
+    /// into the conversation (Teams' Enter and Space).
+    function openNav(it, then) {
+        if (!it) return
+        switch (it.kind) {
+        case "chat": case "channel":
+            if (it.id !== root.currentId || root.openSlice || root.copilotOpen || root.composing || root.yourTeamsOpen || root.communityOpen || root.requestsOpen) root.chatSelected(it.id, it.label)
+            if (then === "compose") root.focusComposeRequested()
+            else if (then === "messages") root.focusMessagesRequested()
+            break
+        case "slice": root.openSliceKey(it.slice); break
+        case "community": root.openCommunity(it.community); break
+        case "copilot": root.openCopilot(); break
+        case "requests": root.openRequests(); break
+        case "seeMore": root.seeMore(it.seeMore); break
+        case "seeAllTeams": root.openYourTeams(); break
+        case "joinCommunities": root.openCommunities(); break
+        case "newMessage": root.openComposing(); break
+        case "section": case "team": root.toggleNav(it); break
         }
     }
-    function openFocused() {
-        const it = navItems.find(x => x.id === focusId)
-        if (it && it.seeMore) seeMore(it.seeMore)
-        else if (it && it.community) openCommunity(it.community)
-        else if (it) chatSelected(it.id, it.name)
+    function openFocused() { root.openNav(root.navItem(root.focusId), "") }
+    /// The keyboard back on the open row (Esc from a message, Teams).
+    function focusCurrentRow() {
+        const id = root.currentId && root.navItem(root.currentId) ? root.currentId : root.openSlice ? "slice:" + root.openSlice : ""
+        root.focusId = id
+        root.focusOnMore = false
+        root.keyboardNav = true
+        root.forceActiveFocus()
+        if (id) root.revealRow(id)
     }
-    Keys.onUpPressed: moveFocus(-1)
-    Keys.onDownPressed: moveFocus(1)
-    Keys.onReturnPressed: openFocused()
-    Keys.onEnterPressed: openFocused()
-    Keys.onSpacePressed: openFocused()
+    function openSliceKey(k) { if (k === "mentions") root.openMentions(); else if (k === "drafts") root.openDrafts(); else root.openQuick(k) }
+    function toggleNav(it) {
+        if (it.kind === "section") chatBackend.folderAction(it.folder.expanded ? "collapse" : "expand", JSON.stringify({ id: it.folder.id }))
+        else if (it.kind === "team") root.setTeamOpen(it.team, !root.teamOpen(it.team))
+    }
+    /// The rows with a ··· (Right reaches it, Shift+F10 opens its menu).
+    function hasMore(it) { return !!it && (it.kind === "chat" || it.kind === "channel" || it.kind === "team" || (it.kind === "section" && root.sectionHasMenu(it.folder))) }
+    function openNavMenu(it) {
+        if (!root.hasMore(it)) return
+        const row = root.rowsForTest[it.kind === "section" ? it.id : it.kind === "team" ? it.id : it.kind === "channel" ? "ch:" + it.id : it.id]
+        if (!row || !row.openKeyMenu) return
+        row.openKeyMenu()
+    }
+    function navLeft() {
+        const it = root.navItem(root.focusId)
+        if (!it) return
+        if (root.focusOnMore) { root.focusOnMore = false; return }
+        if (it.branch && it.open) { root.toggleNav(it); return }
+        if (it.parent) root.focusAt(root.navItems.findIndex(x => x.id === it.parent), false)
+    }
+    function navRight() {
+        const it = root.navItem(root.focusId)
+        if (!it || root.focusOnMore) return
+        if (it.branch && !it.open) { root.toggleNav(it); return }
+        // (An open section without a ··· keeps the focus: Teams web
+        // 2026-12-09, Quick views.)
+        if (root.hasMore(it)) { root.focusOnMore = true; root.keyboardNav = true }
+    }
+    // Typeahead: the next row whose name starts with the letter.
+    function typeahead(ch) {
+        const items = root.navItems
+        if (!items.length) return
+        const from = root.navStart()
+        for (let n = 1; n <= items.length; n++) {
+            const j = (from + n + items.length) % items.length
+            if ((items[j].label || "").charAt(0).toLowerCase() === ch) { root.focusAt(j, true); return }
+        }
+    }
+    /// A double-click or Ctrl+Enter: the chat or channel in a new window.
+    function popOut(it) {
+        if (!it) return
+        if (it.kind === "chat") root.openChatWindow(it.chat.id, it.chat.name || "", it.chat.peerMri || "", it.chat.presence || "")
+        else if (it.kind === "channel") root.openChannelWindow(it.channel.id)
+    }
+    Keys.onPressed: e => root.listKey(e)
+    Keys.onReleased: e => { if (root.kbDrag && (e.key === Qt.Key_Alt || e.key === Qt.Key_Shift)) { e.accepted = true; root.kbDrop() } }
+    function listKey(e) {
+        const ctrl = (e.modifiers & Qt.ControlModifier) !== 0, alt = (e.modifiers & Qt.AltModifier) !== 0
+        const shift = (e.modifiers & Qt.ShiftModifier) !== 0, meta = (e.modifiers & Qt.MetaModifier) !== 0
+        const up = e.key === Qt.Key_Up, down = e.key === Qt.Key_Down
+        if ((up || down) && alt && shift && !meta) { e.accepted = true; root.kbMove(up ? -1 : 1); return }
+        if (root.kbDrag) { if (e.key === Qt.Key_Escape) { e.accepted = true; root.kbCancel() } return }
+        const enter = e.key === Qt.Key_Return || e.key === Qt.Key_Enter
+        const it = root.navItem(root.focusId)
+        if (enter && ctrl && !alt && !shift) { e.accepted = true; root.popOut(it); return }
+        if (e.key === Qt.Key_F10 && shift && !ctrl && !alt || e.key === Qt.Key_Menu) { e.accepted = true; root.keyboardNav = true; root.openNavMenu(it); return }
+        if (ctrl || alt || meta) return
+        if (root.focusOnMore) {
+            if (enter || e.key === Qt.Key_Space || down) { e.accepted = true; root.openNavMenu(it) }
+            else if (e.key === Qt.Key_Left || e.key === Qt.Key_Escape) { e.accepted = true; root.focusOnMore = false }
+            else if (up) e.accepted = true
+            return
+        }
+        if (shift && e.key !== Qt.Key_Space && !enter) { if (e.text && e.text.length === 1 && e.text.trim()) { e.accepted = true; root.typeahead(e.text.toLowerCase()) } return }
+        switch (e.key) {
+        case Qt.Key_Up: e.accepted = true; root.moveFocus(-1); return
+        case Qt.Key_Down: e.accepted = true; root.moveFocus(1); return
+        case Qt.Key_Home: e.accepted = true; root.focusAt(0, true); return
+        case Qt.Key_End: e.accepted = true; root.focusAt(root.navItems.length - 1, true); return
+        case Qt.Key_Left: e.accepted = true; root.keyboardNav = true; root.navLeft(); return
+        case Qt.Key_Right: e.accepted = true; root.keyboardNav = true; root.navRight(); return
+        case Qt.Key_Return: case Qt.Key_Enter: e.accepted = true; followTimer.stop(); root.openNav(it, "compose"); return
+        case Qt.Key_Space: e.accepted = true; followTimer.stop(); root.openNav(it, "messages"); return
+        }
+        if (e.text && e.text.length === 1 && e.text.trim()) { e.accepted = true; root.typeahead(e.text.toLowerCase()) }
+    }
     onCurrentIdChanged: {
-        if (!activeFocus) focusId = ""
+        if (!activeFocus) { focusId = ""; focusOnMore = false }
         // (A chat opened from below the Chats page stays listed; see openedBelow.)
         root.openedBelow = ChatPage.noteOpened(root.others, shownOf("RecentChats"), root.currentId, root.openedBelow)
+        // Teams' snapshot-and-sort (enableSnapshotAndSortOnConversationSelect,
+        // live on): a conversation chosen while a filter shows it stays
+        // listed while it stays chosen, though opening it made it read; it
+        // leaves the filtered list once another is chosen (see keptId).
+        root.keptId = root.currentId && root.filterShows(root.currentId) ? root.currentId : ""
     }
-    // A click on a row hands the list the keyboard (Up / Down from there).
-    onChatSelected: (id, name) => { focusId = id; if (!activeFocus) forceActiveFocus() }
-    onActiveFocusChanged: if (!activeFocus) keyboardNav = false
+    onChatSelected: (id, name) => { focusId = id; focusOnMore = false }
+    /// A row clicked: Teams opens it and puts the focus in its message box
+    /// (the chat item's click: ChatInput), the list's ring gone.
+    function rowClicked(id, name) {
+        root.keyboardNav = false
+        followTimer.stop()
+        root.chatSelected(id, name)
+        root.focusComposeRequested()
+    }
+    // (The ring and the ··· focus stay set while a menu the keyboard opened
+    // has the focus: its Esc brings them back. They show only while the
+    // list has the focus.)
+    onActiveFocusChanged: if (!activeFocus) { followTimer.stop(); if (kbDrag) kbCancel() }
     signal newChat()
 
     // ---- Reordering (spec §5.3, measured on winpc 2026-11-16) ----
@@ -229,7 +410,7 @@ Rectangle {
     }
     Shortcut {
         sequence: "Esc"
-        enabled: !!root.drag && !root.dragCancelled
+        enabled: !!root.drag && !root.drag.keyboard && !root.dragCancelled
         onActivated: { root.dragCancelled = true; root.dropAt = null }
     }
     // Start reordering.
@@ -247,6 +428,129 @@ Rectangle {
     function reordering(group, key) { return reorderGroup === group && reorderKey === key && !!key }
     // Teams fold up while one moves (dragged, or Start reordering).
     readonly property bool teamsFolded: (!!drag && drag.group === "teams") || reorderGroup === "teams"
+    // ---- Keyboard drag (Teams' dnd-kit keyboard sensor, 653656; measured
+    // on Teams web 2026-12-09) ----
+    // On a chat or channel in Favorites, one of your sections or Chats, or
+    // on a team, Alt+Shift (Ctrl too, as Teams documents it) with Up / Down
+    // picks the row up ("Start chat rearrange") and each arrow moves it a
+    // place: within its section, on into the sections around it (the row
+    // shows where it would go, with the drop line), and out of Favorites or
+    // your section into Chats (or Teams and channels for a channel). Each
+    // move is announced. Letting go of Alt or Shift drops it there and
+    // saves it as a mouse drop does (or "No changes were made in position");
+    // Esc puts it back.
+    property var kbDrag: null
+    property string lastAnnounce: ""
+    function announce(t) { root.lastAnnounce = t; root.Accessible.announce(t); console.warn("CHATLIST announce", t) }
+    /// Where a row can be dropped, in the list's order: {folder, index}
+    /// for a Custom-sorted section's places, {folder, home: true} for the
+    /// one place in Chats (or Teams and channels), {folder, whole: true}
+    /// for a folded or Most recent sorted section of yours.
+    function kbSlots(kind, key) {
+        const out = []
+        if (kind === "team") {
+            const order = root.groupOrder("teams").filter(k => k !== key)
+            const f = root.folders.find(f => f.kind === "TeamsAndChannels") || { kind: "TeamsAndChannels", title: "" }
+            for (let i = 0; i <= order.length; i++) out.push({ folder: f, index: i, group: "teams", order: order })
+            return out
+        }
+        for (const sec of root.sections) {
+            const f = sec.folder
+            if (f.kind === "Favorites" || root.isUsers(f)) {
+                if (!f.id) continue
+                const custom = (f.sort || "UserDefinedCustomOrder") === "UserDefinedCustomOrder"
+                if (!custom || !f.expanded) { out.push({ folder: f, whole: true }); continue }
+                const order = f.items.filter(k => k !== key)
+                for (let i = 0; i <= order.length; i++) out.push({ folder: f, index: i, group: f.id, order: order })
+            } else if (f.kind === (kind === "channel" ? "TeamsAndChannels" : "RecentChats")) out.push({ folder: f, home: true })
+        }
+        return out
+    }
+    function kbSlotOf(slots, it) {
+        const holder = it.folder && (it.folder.kind === "Favorites" || root.isUsers(it.folder)) ? it.folder : null
+        if (it.kind === "team") { const o = root.groupOrder("teams"); return o.indexOf(it.team.thread_id) }
+        if (holder) {
+            const idx = holder.items.indexOf(it.id)
+            return slots.findIndex(s => s.folder.id === holder.id && (s.whole || s.index === idx))
+        }
+        return slots.findIndex(s => s.home)
+    }
+    function kbName(id) { const c = root.chatById(id); if (c) return c.name || ""; const ch = root.channelById(id); if (ch) return ch.channel.name; const t = root.teams.find(t => t.thread_id === id); return t ? t.name : "" }
+    function kbStart(it) {
+        const kind = it.kind
+        if (root.filtered || !(kind === "chat" || kind === "channel" || (kind === "team" && root.teamsReorderable))) return false
+        const key = kind === "team" ? it.team.thread_id : it.id
+        const slots = root.kbSlots(kind, key)
+        const at = root.kbSlotOf(slots, it)
+        if (at < 0 || slots.length < 2) return false
+        const row = root.rowsForTest[kind === "channel" ? "ch:" + it.id : it.id]
+        root.kbDrag = { kind: kind, key: key, id: it.id, slots: slots, from: at, at: at, name: it.label,
+                        photoId: kind === "team" ? "team:" + it.team.id : kind === "chat" ? (it.chat.peerMri || (it.chat.isGroup === true && !root.isMeeting(it.chat) ? "chat:" + it.chat.id : "")) : "",
+                        groupChat: kind === "chat" && it.chat.isGroup === true && !it.chat.peerMri, h: row ? row.height : 32 }
+        // Teams' "Start {{itemType}} rearrange".
+        root.announce(kind === "team" ? qsTr("Start team rearrange") : kind === "channel" ? qsTr("Start channel rearrange") : qsTr("Start chat rearrange"))
+        return true
+    }
+    function kbMove(d) {
+        if (!root.kbDrag) { const it = root.navItem(root.focusId); if (!it || !root.kbStart(it)) return }
+        const k = root.kbDrag
+        const at = Math.max(0, Math.min(k.slots.length - 1, k.at + d))
+        root.kbDrag = Object.assign({}, k, { at: at })
+        root.kbShow()
+        root.announce(root.kbText(false))
+    }
+    /// What a place is called (Teams' drag_move_* / drop_* texts).
+    function kbText(placed) {
+        const k = root.kbDrag
+        if (k.at === k.from) return placed ? qsTr("No changes were made in position") : qsTr("Item is in the original position")
+        const s = k.slots[k.at], name = root.folderTitle(s.folder)
+        if (s.home || s.whole) return placed ? qsTr("Item placed within the %1 section").arg(name) : qsTr("Item moved in the %1 section").arg(name)
+        if (s.index === 0) return placed ? qsTr("Item placed at the top of the %1 section").arg(name) : qsTr("Item moved to the top of the %1 section").arg(name)
+        if (s.index >= s.order.length) return placed ? qsTr("Item placed at the bottom of the %1 section").arg(name) : qsTr("Item moved to the bottom of the %1 section").arg(name)
+        const after = root.kbName(s.order[s.index - 1]), before = root.kbName(s.order[s.index])
+        return placed ? qsTr("Item placed after %1 and before %2").arg(after).arg(before) : qsTr("Item moved after the %1 and above the %2").arg(after).arg(before)
+    }
+    // The row shown where it would go: the drop line under the row it
+    // would follow (or over the first), the row itself over it.
+    function kbShow() {
+        const k = root.kbDrag, s = k.slots[k.at]
+        let lineY = -1
+        if (s.group) {
+            const rows = root.shownRows(s.group, k.key)
+            if (rows.length) lineY = s.index === 0 ? rows[0].y : rows[Math.min(s.index, rows.length) - 1].y + rows[Math.min(s.index, rows.length) - 1].h - 2
+        }
+        if (lineY < 0) {
+            const h = root.rowsForTest["sec:" + root.sectionKey(s.folder)]
+            lineY = h ? h.mapToItem(listCol, 0, 0).y + h.height - 2 : 0
+        }
+        root.dropAt = k.at === k.from ? null : { order: [], lineY: lineY }
+        root.drag = { group: s.group || "", key: k.key, name: k.name, kind: k.kind, photoId: k.photoId, groupChat: k.groupChat, h: k.h, grabY: k.h / 2, keyboard: true }
+        root.dragX = 16
+        // (Scrolled to the place first, then the row put over it.)
+        if (lineY - k.h / 2 < list.contentY) list.contentY = Math.max(0, lineY - k.h / 2 - 8)
+        else if (lineY + k.h / 2 > list.contentY + list.height) list.contentY = Math.min(Math.max(0, list.contentHeight - list.height), lineY + k.h / 2 - list.height + 8)
+        root.dragY = listCol.mapToItem(root, 0, lineY).y
+    }
+    function kbDrop() {
+        const k = root.kbDrag
+        if (!k) return
+        root.announce(root.kbText(true))
+        root.kbDrag = null
+        root.drag = null; root.dropAt = null
+        if (k.at === k.from) return
+        const s = k.slots[k.at], from = k.slots[k.from]
+        const fromId = from.folder && (from.folder.kind === "Favorites" || root.isUsers(from.folder)) ? from.folder.id : ""
+        if (k.kind === "team") { const o = s.order.slice(); o.splice(s.index, 0, k.key); root.commitOrder("teams", o); return }
+        if (s.home) { chatBackend.folderAction("remove", JSON.stringify({ item: k.key, from: fromId })); return }
+        if (fromId === s.folder.id && s.group) { const o = s.order.slice(); o.splice(s.index, 0, k.key); root.commitOrder(s.group, o); return }
+        chatBackend.folderAction("move", JSON.stringify({ item: k.key, to: s.folder.id, from: fromId, index: s.whole ? 0 : s.index }))
+    }
+    function kbCancel() {
+        if (!root.kbDrag) return
+        root.kbDrag = null
+        root.drag = null; root.dropAt = null
+        root.announce(qsTr("Drag and drop operation cancelled. Item returned to its original position."))
+    }
     // A click elsewhere in the list ends Start reordering (the window's
     // other clicks move the focus off its buttons, which ends it too).
     TapHandler {
@@ -478,16 +782,28 @@ Rectangle {
         if (category === "channels" || category === "communities") return false
         if (category === "chats" && isMeeting(c)) return false
         if (category === "meetings" && !isMeeting(c)) return false
-        if (category === "unmuted" && c.muted) return false
-        if (unreadOn && !c.unread) return false
+        if (category === "unmuted" && c.muted && c.id !== root.keptId) return false
+        if (unreadOn && !c.unread && c.id !== root.keptId) return false
         return nameMatches(c.name)
     }
     function channelShown(t, ch) {
         if (!ch.shown && ch.id !== root.currentId) return false
         if (category && category !== "channels") return false
-        if (unreadOn && !ch.unread) return false
+        if (unreadOn && !ch.unread && ch.id !== root.keptId) return false
         return nameMatches(t.name) || nameMatches(ch.name)
     }
+    /// The chosen conversation kept in a filtered list (snapshot-and-sort,
+    /// see onCurrentIdChanged); a new filter starts without it.
+    property string keptId: ""
+    function filterShows(id) {
+        if (!root.filtered) return false
+        const c = root.chatById(id)
+        if (c) return root.chatShown(c)
+        const ch = root.channelById(id)
+        return !!ch && root.channelShown(ch.team, ch.channel)
+    }
+    /// Sections with a ··· menu (Right and Shift+F10 reach it).
+    function sectionHasMenu(f) { return root.isUsers(f) }
     function chatById(id) { return chats.find(c => c.id === id) }
     function channelById(id) {
         for (const t of teams) { const ch = (t.channels || []).find(c => c.id === id); if (ch) return { team: t, channel: ch } }
@@ -512,7 +828,7 @@ Rectangle {
         : teams.map(t => ({ id: t.id, thread_id: t.thread_id, name: t.name, new: t.new, expanded: t.expanded !== false,
                             "public": !!t["public"], secret: !!t.secret,
                             channels: (t.channels || []).filter(ch => channelShown(t, ch)) }))
-               .filter(t => t.channels.length > 0 && (!unreadOn || t.channels.some(c => c.unread)))
+               .filter(t => t.channels.length > 0 && (!unreadOn || t.channels.some(c => c.unread || c.id === root.keptId)))
     // ---- Paging (Teams' conversations resolver, shared worker 26304) ----
     // Chats lists its first page and "See more" under it: 25 chats, or 20
     // while the Meeting chats or Muted chats section is on or the Muted
@@ -544,9 +860,9 @@ Rectangle {
         if (Object.keys(root.pageShown).length > 0) root.pageShown = ({})
         if (root.openedBelow.length > 0) root.openedBelow = []
     }
-    onCategoryChanged: resetPages()
-    onUnreadOnChanged: resetPages()
-    onNameFilterChanged: resetPages()
+    onCategoryChanged: { resetPages(); keptId = "" }
+    onUnreadOnChanged: { resetPages(); keptId = "" }
+    onNameFilterChanged: { resetPages(); keptId = "" }
     /// One page of a section's items: the first `shownOf(kind)`, then the
     /// chats opened from further down and the open one (Teams'
     /// selectedIdHint loads them into the list, where they stay; see
@@ -850,9 +1166,11 @@ Rectangle {
     Item {
         id: header
         width: parent.width; height: 61
+        readonly property string title: root.pane === "teams" ? qsTr("Teams") : qsTr("Chat")
         Text {
             x: 32; y: 19
-            text: root.pane === "teams" ? qsTr("Teams") : qsTr("Chat")
+            textFormat: Text.PlainText
+            text: header.title
             font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold
             color: theme.text
         }
@@ -1077,6 +1395,11 @@ Rectangle {
         Column {
             id: listCol
             width: list.width
+            // Teams' tree (role tree): "Filter active" while a filter is on
+            // (measured on Teams web 2026-12-09; "Teams" otherwise in the
+            // combined list).
+            Accessible.role: Accessible.Tree
+            Accessible.name: root.filtered ? qsTr("Filter active") : root.pane === "combined" ? qsTr("Teams") : header.title
             // Copilot: a single row above Quick views (Teams'
             // list-item-metaos-copilot, measured 32 tall at the list's top),
             // which opens Copilot beside the list as Teams hosts it.
@@ -1085,7 +1408,7 @@ Rectangle {
             ListRow {
                 visible: root.showCopilot && root.pane !== "teams"
                 height: visible ? 32 : 0
-                label: qsTr("Copilot"); icon: "mo-copilot"
+                label: qsTr("Copilot"); icon: "mo-copilot"; navId: "copilot"
                 selected: root.copilotOpen
                 onClicked: root.openCopilot()
             }
@@ -1094,7 +1417,7 @@ Rectangle {
             ListRow {
                 visible: root.personal && root.requests.length > 0 && !root.filtered
                 height: visible ? 32 : 0
-                label: qsTr("Requests"); icon: "mail-20"
+                label: qsTr("Requests"); icon: "mail-20"; navId: "requests"
                 selected: root.requestsOpen
                 unread: root.requestsUnread > 0
                 badge: root.requestsUnread
@@ -1154,6 +1477,7 @@ Rectangle {
                     // Quick views end with a hairline (12 below, the next
                     // section 4 after it).
                     SectionHeader {
+                        navId: "sec:" + root.sectionKey(sec.folder)
                         label: root.folderTitle(sec.folder)
                         open: sec.folder.expanded
                         userSection: root.isUsers(sec.folder)
@@ -1307,7 +1631,7 @@ Rectangle {
     Component {
         id: sliceComp
         ListRow {
-            label: parent.row.label; icon: parent.row.icon
+            label: parent.row.label; icon: parent.row.icon; navId: "slice:" + parent.row.key
             unread: parent.row.unread > 0; badge: parent.row.badge || 0; marks: true
             strong: parent.row.strong === true; isNew: parent.row.isNew === true
             selected: parent.row.key === "mentions" ? root.mentionsOpen : parent.row.key === "drafts" ? root.draftsOpen : root.quickOpen === parent.row.key
@@ -1316,7 +1640,7 @@ Rectangle {
     }
     Component {
         id: newMessageComp
-        ListRow { label: qsTr("New message"); icon: "compose-20"; selected: root.composing; onClicked: root.openComposing() }
+        ListRow { label: qsTr("New message"); icon: "compose-20"; navId: "newMessage"; selected: root.composing; onClicked: root.openComposing() }
     }
     // See all your teams: Teams' Your teams and channels page (the row
     // shows as chosen while it's open).
@@ -1324,9 +1648,13 @@ Rectangle {
         id: seeAllComp
         Item {
             width: list.width; height: 28
+            id: seeAllRow
+            Component.onCompleted: root.rowsForTest["seeAllTeams"] = seeAllRow
+            Component.onDestruction: if (root.rowsForTest["seeAllTeams"] === seeAllRow) delete root.rowsForTest["seeAllTeams"]
             Rectangle {
                 x: 16; width: parent.width - 32; height: 28; radius: theme.radius
                 color: root.yourTeamsOpen ? theme.selected : "transparent"
+                border.color: root.ringColor; border.width: root.ringOn("seeAllTeams") ? 2 : 0
             }
             Text {
                 x: 31; y: 4; text: qsTr("See all your teams"); font.family: theme.font; font.pixelSize: theme.base; color: theme.brand
@@ -1339,7 +1667,11 @@ Rectangle {
     Component {
         id: joinCommunitiesComp
         Item {
+            id: joinRow
             width: list.width; height: 28
+            Component.onCompleted: root.rowsForTest["joinCommunities"] = joinRow
+            Component.onDestruction: if (root.rowsForTest["joinCommunities"] === joinRow) delete root.rowsForTest["joinCommunities"]
+            Rectangle { x: 16; width: parent.width - 32; height: 28; radius: theme.radius; color: "transparent"; border.color: root.ringColor; border.width: root.ringOn("joinCommunities") ? 2 : 0 }
             Text {
                 x: 31; y: 4; text: qsTr("Join communities"); font.family: theme.font; font.pixelSize: theme.base; color: theme.brand
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -1366,7 +1698,7 @@ Rectangle {
                 x: 16; width: parent.width - 32; height: 28; radius: theme.radius
                 color: smHover.hovered ? theme.rowHover : "transparent"
                 // Fluent's keyboard focus ring (Up / Down reach it).
-                border.color: theme.text; border.width: root.activeFocus && root.keyboardNav && root.focusId === sm.navKey ? 2 : 0
+                border.color: root.ringColor; border.width: root.ringOn(sm.navKey) ? 2 : 0
             }
             Text {
                 x: 36; anchors.verticalCenter: parent.verticalCenter
@@ -1392,7 +1724,7 @@ Rectangle {
             }
             HoverHandler { id: smHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.seeMore(sm.row.kind) }
-            Accessible.role: Accessible.Button
+            Accessible.role: Accessible.TreeItem
             Accessible.name: sm.row.count > 0 ? qsTr("See more", "simpleCollab:k3rdi2nfu") + ", " + qsTr("%n unread", "", sm.row.count) : qsTr("See more", "simpleCollab:k3rdi2nfu")
             Accessible.onPressAction: root.seeMore(sm.row.kind)
         }
@@ -1413,7 +1745,7 @@ Rectangle {
                 id: crFill
                 x: 16; width: parent.width - 32; height: 32; radius: theme.radius
                 color: cr.selected ? theme.selected : (crHover.hovered ? theme.rowHover : "transparent")
-                border.color: theme.text; border.width: root.activeFocus && root.keyboardNav && root.focusId === cr.community.id ? 2 : 0
+                border.color: root.ringColor; border.width: root.ringOn(cr.community.id) ? 2 : 0
             }
             Avatar {
                 x: 32; y: 6
@@ -1435,8 +1767,8 @@ Rectangle {
             Component.onCompleted: if (cr.community.id) root.rowsForTest[cr.community.id] = cr
             Component.onDestruction: if (cr.community.id && root.rowsForTest[cr.community.id] === cr) delete root.rowsForTest[cr.community.id]
             HoverHandler { id: crHover; onHoveredChanged: root.rowHover(cr, hovered, ...cr.tipArgs()) }
-            TapHandler { onTapped: { root.keyboardNav = false; root.openCommunity(cr.community) } }
-            Accessible.role: Accessible.Button
+            TapHandler { onTapped: { root.keyboardNav = false; root.focusId = cr.community.id; root.openCommunity(cr.community) } }
+            Accessible.role: Accessible.TreeItem
             Accessible.name: cr.community.name || ""
             Accessible.onPressAction: root.openCommunity(cr.community)
         }
@@ -1655,7 +1987,7 @@ Rectangle {
             x: 16; width: parent.width - 32; height: parent.height; radius: theme.radius
             color: row.selected ? theme.selected : (hover.hovered ? theme.rowHover : "transparent")
             // Fluent's keyboard focus ring.
-            border.color: theme.text; border.width: root.activeFocus && root.keyboardNav && root.focusId === row.chat.id ? 2 : 0
+            border.color: root.ringColor; border.width: root.ringOn(row.chat.id) ? 2 : 0
         }
         Avatar {
             visible: !row.chat.muted
@@ -1733,7 +2065,7 @@ Rectangle {
             y: row.twoLine ? 30 : (parent.height - height) / 2
             color: theme.brand
         }
-        readonly property bool showMore: (hover.hovered || row.menuOpen) && !row.reorderingThis
+        readonly property bool showMore: (hover.hovered || row.menuOpen || root.kbOn(row.chat.id)) && !row.reorderingThis
         readonly property Item moreForTest: moreButton
         Rectangle {
             id: moreButton
@@ -1741,6 +2073,7 @@ Rectangle {
             x: parent.width - 16 - 32; y: row.twoLine ? 14.3 : 4.3; width: 24; height: 23.3; radius: 4
             color: moreHover.hovered ? theme.hover : "transparent"
             FluentIcon { anchors.centerIn: parent; name: moreHover.hovered ? "more-horizontal-20-filled" : "more-horizontal-20"; size: 20; color: theme.onFill(moreButton, theme.textStrong) }
+            FocusRing { visible: root.moreRingOn(row.chat.id) }
             HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: row.openMenu(0, 0, moreButton) }
             Accessible.role: Accessible.Button
@@ -1748,7 +2081,12 @@ Rectangle {
         }
         function tipArgs() { return [row.chat.name || "", "", row.width - 58, row.twoLine ? 8 : 6] }
         HoverHandler { id: hover; onHoveredChanged: root.rowHover(row, hovered, ...row.tipArgs()) }
-        TapHandler { onTapped: point => { if (!root.onButton(moreButton, row, point)) { root.keyboardNav = false; root.chatSelected(row.chat.id, row.chat.name) } } }
+        TapHandler {
+            onTapped: point => { if (!root.onButton(moreButton, row, point)) root.rowClicked(row.chat.id, row.chat.name) }
+            // Teams: a double-click opens the chat in a new window.
+            onDoubleTapped: point => { if (!root.onButton(moreButton, row, point)) root.popOut({ kind: "chat", chat: row.chat }) }
+        }
+        function openKeyMenu() { row.openMenu(0, 0, moreButton) }
         TapHandler { acceptedButtons: Qt.RightButton; onTapped: ev => row.openMenu(ev.position.x, ev.position.y) }
         // Teams' chat menu (measured on winpc 2026-11-09), in Teams' order:
         // Open in new window | Mark as read/unread, Move to section ▸,
@@ -1962,9 +2300,12 @@ Rectangle {
                 onConfirmed: removeHistory => { chatBackend.leaveChat(row.chat.id); if (removeHistory) chatBackend.removeChatHistory(row.chat.id) }
             }
         }
-        Accessible.role: Accessible.Button
-        // Teams' chat item support texts (Unread message, Muted, Meeting in progress).
-        Accessible.name: [row.chat.name || ""].concat(row.unread ? [qsTr("Unread message", "simpleCollab:k6punc3yb")] : [], row.chat.muted ? [qsTr("Muted", "simpleCollab:k6txiz02a")] : [], row.chat.liveCall ? [qsTr("Meeting in progress", "simpleCollab:kaxe10mlq")] : []).join(", ")
+        Accessible.role: Accessible.TreeItem
+        // Teams' chat item support texts: its kind (Chat, Group chat,
+        // Meeting chat), the name, then Unread message, Muted, Meeting in
+        // progress; "Has context menu" as its description.
+        Accessible.description: qsTr("Has context menu")
+        Accessible.name: [root.isMeeting(row.chat) ? qsTr("Meeting chat") : row.chat.isGroup === true && !row.chat.peerMri ? qsTr("Group chat") : qsTr("Chat"), row.chat.name || ""].concat(row.unread ? [qsTr("Unread message", "simpleCollab:k6punc3yb")] : [], row.chat.muted ? [qsTr("Muted", "simpleCollab:k6txiz02a")] : [], row.chat.liveCall ? [qsTr("Meeting in progress", "simpleCollab:kaxe10mlq")] : []).join(", ")
     }
 
     // A meeting chat's Report a concern: Teams' "Report a security concern"
@@ -2074,7 +2415,7 @@ Rectangle {
         Rectangle {
             x: 16; width: parent.width - 32; height: 28; radius: theme.radius
             color: chRow.selected ? theme.selected : (chHover.hovered ? theme.rowHover : "transparent")
-            border.color: theme.text; border.width: root.activeFocus && root.keyboardNav && root.focusId === chRow.channel.id ? 2 : 0
+            border.color: root.ringColor; border.width: root.ringOn(chRow.channel.id) ? 2 : 0
         }
         Text {
             id: chName
@@ -2092,7 +2433,7 @@ Rectangle {
         }
         NewBadge { id: newBadge; visible: !!chRow.channel.new; x: chName.x + chName.width + 8; anchors.verticalCenter: parent.verticalCenter }
         Text {
-            visible: root.timestamps && !chHover.hovered && !chRow.menuOpen && text.length > 0
+            visible: root.timestamps && !chHover.hovered && !chRow.menuOpen && !root.kbOn(chRow.channel.id) && text.length > 0
             anchors.right: parent.right; anchors.rightMargin: 28; anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: root.stamp(chRow.channel.last_active)
@@ -2104,7 +2445,13 @@ Rectangle {
         HoverHandler { id: chHover; onHoveredChanged: root.rowHover(chRow, hovered, ...chRow.tipArgs()) }
         // (Not for its ···: both TapHandlers see that click, and opening
         // the channel took the keyboard from the menu it opened.)
-        TapHandler { onTapped: point => { if (!root.onButton(chMore, chRow, point)) { root.keyboardNav = false; root.chatSelected(chRow.channel.id, chRow.channel.name) } } }
+        TapHandler {
+            onTapped: point => { if (!root.onButton(chMore, chRow, point)) root.rowClicked(chRow.channel.id, chRow.channel.name) }
+            // Teams desktop (enableChannelL1ViewPopout): a double-click opens
+            // the channel in a new window.
+            onDoubleTapped: point => { if (!root.onButton(chMore, chRow, point)) root.popOut({ kind: "channel", channel: chRow.channel }) }
+        }
+        function openKeyMenu() { root.openChannelMenu(chRow.channel, chRow.team, chMore, null, null, chRow.dragGroup) }
         // Reordering: in Favorites or one of your sections (a channel
         // doesn't move within its team, as in Teams).
         readonly property string dragGroup: chRow.section && root.sectionReorderable(chRow.section) ? chRow.section.id : ""
@@ -2135,11 +2482,12 @@ Rectangle {
         readonly property Item moreForTest: chMore
         Rectangle {
             id: chMore
-            visible: (chHover.hovered || chRow.menuOpen) && !chRow.reorderingThis
+            visible: (chHover.hovered || chRow.menuOpen || root.kbOn(chRow.channel.id)) && !chRow.reorderingThis
             x: parent.width - 16 - 8 - 24; anchors.verticalCenter: parent.verticalCenter
             width: 24; height: 24; radius: theme.radius
             color: chMoreHover.hovered ? theme.hover : "transparent"
             FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: theme.onFill(chMore, chRow.menuOpen ? theme.brand : theme.textStrong) }
+            FocusRing { visible: root.moreRingOn(chRow.channel.id) }
             HoverHandler { id: chMoreHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.openChannelMenu(chRow.channel, chRow.team, chMore, null, null, chRow.dragGroup) }
             Accessible.role: Accessible.Button
@@ -2149,7 +2497,7 @@ Rectangle {
             acceptedButtons: Qt.RightButton
             onTapped: point => root.openChannelMenu(chRow.channel, chRow.team, chRow, point.position.x, point.position.y, chRow.dragGroup)
         }
-        Accessible.role: Accessible.Button
+        Accessible.role: Accessible.TreeItem
         // Teams' channel item: name, type name (Channel) and Unread.
         Accessible.name: [chRow.channel.name, qsTr("Channel", "simpleCollab:k3vac73tj")].concat(chRow.unread ? [qsTr("Unread", "simpleCollab:k213k6al8")] : []).join(", ")
     }
@@ -2188,6 +2536,9 @@ Rectangle {
         Accessible.name: rbButton.up ? qsTr("Move Up") : qsTr("Move Down")
     }
 
+    // Fluent's keyboard focus ring on a row's ··· (2 px, radius 4).
+    component FocusRing: Rectangle { anchors.fill: parent; radius: 4; color: "transparent"; border.width: 2; border.color: root.ringColor }
+
     // Teams' "New" badge: brand pill, 10/14 semibold.
     component NewBadge: Rectangle {
         id: hcFill3
@@ -2200,7 +2551,7 @@ Rectangle {
     component TeamRows: Column {
         id: teamRows
         property var team
-        property bool userOpen: teamRows.team.expanded !== false
+        readonly property bool userOpen: root.teamOpen(teamRows.team)
         // Teams fold up while one is being moved.
         readonly property bool open: userOpen && !root.teamsFolded
         // Bold only while collapsed (Teams: not an expanded branch).
@@ -2229,6 +2580,7 @@ Rectangle {
             Rectangle {
                 x: 16; width: parent.width - 32; height: 32; radius: theme.radius
                 color: teamHover.hovered ? theme.rowHover : "transparent"
+                border.color: root.ringColor; border.width: root.ringOn("team:" + teamRows.team.id) ? 2 : 0
             }
             FluentIcon {
                 x: 18; y: 10
@@ -2258,17 +2610,19 @@ Rectangle {
             function tipArgs() { return [teamRows.team.name, root.teamTypeLabel(teamRows.team), teamHeader.width - 18, 6] }
             HoverHandler { id: teamHover; onHoveredChanged: root.rowHover(teamHeader, hovered, ...teamHeader.tipArgs()) }
             // (Not for its ···, which opens the team's menu.)
-            TapHandler { onTapped: point => { if (!root.onButton(teamMore, teamMore.parent, point)) teamRows.userOpen = !teamRows.userOpen } }
+            TapHandler { onTapped: point => { if (!root.onButton(teamMore, teamMore.parent, point)) { root.keyboardNav = false; root.focusId = "team:" + teamRows.team.id; root.setTeamOpen(teamRows.team, !teamRows.userOpen) } } }
+            function openKeyMenu() { root.openTeamMenu(teamRows.team, teamMore, 0, -teamMenu.menu.implicitHeight - 3) }
             // Its menu: "More team options" (24 x 23.3, 8 from the row's
             // end) on hover, or a right-click (Teams' team menu).
             readonly property bool menuOpen: teamMenu.menu.opened && teamMenu.team.id === teamRows.team.id
             Rectangle {
                 id: teamMore
-                visible: (teamHover.hovered || parent.menuOpen) && !teamHeader.reorderingThis
+                visible: (teamHover.hovered || parent.menuOpen || root.kbOn("team:" + teamRows.team.id)) && !teamHeader.reorderingThis
                 x: parent.width - 16 - 8 - 24; anchors.verticalCenter: parent.verticalCenter
                 width: 24; height: 23.3; radius: theme.radius
                 color: teamMoreHover.hovered ? theme.hover : "transparent"
                 FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: theme.onFill(teamMore, teamMore.parent.menuOpen ? theme.brand : theme.textStrong) }
+                FocusRing { visible: root.moreRingOn("team:" + teamRows.team.id) }
                 HoverHandler { id: teamMoreHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.openTeamMenu(teamRows.team, teamMore, 0, -teamMenu.menu.implicitHeight - 3) }
                 Accessible.role: Accessible.Button
@@ -2278,7 +2632,7 @@ Rectangle {
                 acceptedButtons: Qt.RightButton
                 onTapped: point => root.openTeamMenu(teamRows.team, parent, point.position.x, point.position.y)
             }
-            Accessible.role: Accessible.Button
+            Accessible.role: Accessible.TreeItem
             // Teams' team header: name and type name (Team); Teams' open state is
             // aria-expanded, which Qt's Accessible lacks, so it is spoken here.
             Accessible.name: [teamRows.team.name, qsTr("Team", "simpleCollab:k2af5wske")].join(", ") + (teamRows.open ? qsTr(", expanded") : qsTr(", collapsed"))
@@ -2309,12 +2663,17 @@ Rectangle {
         property bool isNew: false
         /// Teams free's Requests count: an outlined circle, not a brand pill.
         property bool plainBadge: false
+        /// Its place in the keyboard's rows (navItems id).
+        property string navId: ""
+        Component.onCompleted: if (navId) root.rowsForTest[navId] = lr
+        Component.onDestruction: if (navId && root.rowsForTest[navId] === lr) delete root.rowsForTest[navId]
         signal clicked()
         width: list.width; height: 32
         Rectangle {
             id: lrFill
             x: 16; width: parent.width - 32; height: 32; radius: theme.radius
             color: lr.selected ? theme.selected : (lrHover.hovered ? theme.rowHover : "transparent")
+            border.color: root.ringColor; border.width: lr.navId && root.ringOn(lr.navId) ? 2 : 0
         }
         FluentIcon { x: 32; y: 6; name: lr.icon; size: 20; color: theme.onFill(lrFill, lr.selected || lr.unread ? theme.text : theme.textSecondary) }
         Text {
@@ -2348,8 +2707,8 @@ Rectangle {
             }
         }
         HoverHandler { id: lrHover }
-        TapHandler { onTapped: lr.clicked() }
-        Accessible.role: Accessible.Button
+        TapHandler { onTapped: { root.keyboardNav = false; if (lr.navId) root.focusId = lr.navId; lr.clicked() } }
+        Accessible.role: Accessible.TreeItem
         Accessible.name: lr.badge > 0 ? lr.label + ", " + qsTr("%n unread", "", lr.badge) : lr.label
     }
 
@@ -2360,9 +2719,18 @@ Rectangle {
         property string label
         property bool open: true
         property bool userSection: false
+        property string navId: ""
+        Component.onCompleted: if (navId) root.rowsForTest[navId] = sh
+        Component.onDestruction: if (navId && root.rowsForTest[navId] === sh) delete root.rowsForTest[navId]
+        onNavIdChanged: if (navId) root.rowsForTest[navId] = sh
         signal toggled()
         signal menuRequested(real px, real py)
+        function openKeyMenu() { sh.menuRequested(hcFill4.x, hcFill4.y + hcFill4.height) }
         width: list.width; height: 28
+        Rectangle {
+            x: 16; width: parent.width - 32; height: 28; radius: theme.radius; color: "transparent"
+            border.color: root.ringColor; border.width: sh.navId && root.ringOn(sh.navId) ? 2 : 0
+        }
         FluentIcon {
             x: 18; y: 8
             name: sh.open ? "chevron-down-12" : "chevron-right-12"; size: 12
@@ -2377,19 +2745,20 @@ Rectangle {
         }
         Rectangle {
             id: hcFill4
-            visible: sh.userSection && shHover.hovered
+            visible: sh.userSection && (shHover.hovered || root.kbOn(sh.navId))
             x: parent.width - 16 - 32; y: 2; width: 24; height: 23.3; radius: 4
             color: smHover.hovered ? theme.hover : "transparent"
             FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: theme.onFill(hcFill4, theme.textStrong) }
+            FocusRing { visible: root.moreRingOn(sh.navId) }
             HoverHandler { id: smHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: sh.menuRequested(parent.x, parent.y + parent.height) }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("More section options")
         }
         HoverHandler { id: shHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: if (!smHover.hovered) sh.toggled() }
+        TapHandler { onTapped: if (!smHover.hovered) { root.keyboardNav = false; if (sh.navId) root.focusId = sh.navId; sh.toggled() } }
         TapHandler { acceptedButtons: Qt.RightButton; enabled: sh.userSection; onTapped: ev => sh.menuRequested(ev.position.x, ev.position.y) }
-        Accessible.role: Accessible.Button
+        Accessible.role: Accessible.TreeItem
         Accessible.name: sh.label + (sh.open ? qsTr(", expanded") : qsTr(", collapsed"))
 
     }

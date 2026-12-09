@@ -277,6 +277,107 @@ Rectangle {
         Qt.callLater(() => { const it = list.itemAtIndex(i); if (it && it.focusReactions) it.focusReactions() })
         return id
     }
+    // ---- The message list's keyboard (Teams: each message takes the
+    // focus and shows its hover bar while it has it; docs/spec/
+    // messages-and-composer.md §11, §20; measured on Teams web 2026-12-09
+    // as OST Test 3, whose message pane is Teams desktop's) ----
+    // Shift+Tab from the message box (or Tab into the list) lands on the
+    // newest message, with Fluent's ring (2 px, 2 outside the bubble,
+    // radius 4). Up / Down go to the older / newer one (control and call
+    // rows too), Home / End to the oldest / newest loaded, Tab back to the
+    // message box, Esc to the chat list's open row. Enter goes to the
+    // message's first quick reaction (Esc there comes back to the message).
+    // Teams' letter keys act where the message's menu offers the same: E
+    // edit (yours), Del delete (yours), P pin / unpin, S save / unsave, U
+    // mark as unread, F forward, T open its thread (a threaded channel), R
+    // the reactions, Q reply with quote. Shift+F10 opens its menu (the
+    // right-click one). Shift+Up / Down do nothing here (Teams desktop
+    // 26304 on testpc2, 2026-12-09: its SelectPrevious / SelectNext left a
+    // focused message, and a triple-clicked one's selection, as they were).
+    signal leaveToList()
+    function messageIndex(id) { return root.listRows.findIndex(m => m.id === id) }
+    function focusMessageAt(i) {
+        rowsNow()
+        if (!list.visible || i < 0 || i >= root.listRows.length) return false
+        list.positionViewAtIndex(i, ListView.Contain)
+        const it = list.itemAtIndex(i)
+        if (!it) return false
+        it.forceActiveFocus(Qt.TabFocusReason)
+        return true
+    }
+    /// Space on a chat in the list (Teams: MessagePaneLatest): the newest
+    /// message takes the focus, once the chat's messages are in.
+    property bool focusLatestPending: false
+    function focusLatestMessage() {
+        rowsNow()
+        if (!list.visible || root.listRows.length === 0 || root.rowsChat !== root.chatId) { focusLatestPending = true; latestWait.restart(); return }
+        focusLatestPending = false
+        focusMessageAt(0)
+    }
+    Timer { id: latestWait; interval: 8000; onTriggered: root.focusLatestPending = false }
+    /// What a letter key does on message m (null: nothing, as Teams where
+    /// its menu wouldn't offer it).
+    function messageKeyAction(m, k) {
+        if (!m || m.deleted || m.kind === "call" || m.kind === "event") return null
+        const items = []
+        for (const it of msgHost.messageMenuItems(m, true, "chat")) { if (!it || it.separator) continue; items.push(it); for (const x of (it.more || [])) items.push(x) }
+        const has = key => items.some(it => it.key === key && it.enabled !== false)
+        switch (k) {
+        case "e": return has("edit") ? () => msgHost.startEdit(m) : null
+        case "del":
+            if (has("delete-scheduled")) return () => chatBackend.cancelScheduled(m.draft_id)
+            return has("delete") ? () => { root.deleteMessage(m.id); root.listAnnounce(qsTr("Message deleted. Press enter to activate the undo button section.")) } : null
+        case "p": return has("pin") || has("unpin") ? () => chatBackend.setMessagePinned(m.id, has("pin")) : null
+        case "s": return has("save") || has("unsave") ? () => msgHost.saveMessage(m, has("save")) : null
+        case "u": return has("unread") ? () => { chatBackend.markMessageUnread(m.id, m.client_message_id || ""); root.listAnnounce(qsTr("Message marked as unread")) } : null
+        case "f": return has("forward") && !root.selecting ? () => msgHost.forwardOne(m) : null
+        case "t": return root.threadsLayout ? () => root.openThread(m.root_id || m.id) : null
+        case "q": return has("reply") ? () => msgHost.replyWithQuote(m) : null
+        }
+        return null
+    }
+    function listAnnounce(t) { list.Accessible.announce(t); console.warn("CONV announce", t) }
+    function messageKey(msg, e) {
+        const m = msg.modelData
+        const ctrl = (e.modifiers & Qt.ControlModifier) !== 0, alt = (e.modifiers & Qt.AltModifier) !== 0
+        const shift = (e.modifiers & Qt.ShiftModifier) !== 0, meta = (e.modifiers & Qt.MetaModifier) !== 0
+        const i = root.messageIndex(m.id)
+        if ((e.key === Qt.Key_F10 && shift && !ctrl && !alt) || e.key === Qt.Key_Menu) { e.accepted = true; msg.openKeyMenu(); return }
+        if (e.key === Qt.Key_Backtab) {
+            e.accepted = true
+            const p = list.nextItemInFocusChain(false)
+            if (p) p.forceActiveFocus(Qt.BacktabFocusReason)
+            return
+        }
+        if (ctrl || alt || meta) return
+        switch (e.key) {
+        case Qt.Key_Up: e.accepted = true; root.focusMessageAt(i + 1); return
+        case Qt.Key_Down: e.accepted = true; root.focusMessageAt(i - 1); return
+        case Qt.Key_Home: e.accepted = true; root.focusMessageAt(root.listRows.length - 1); return
+        case Qt.Key_End: e.accepted = true; root.focusMessageAt(0); return
+        case Qt.Key_Tab: e.accepted = true; root.focusCompose(); return
+        case Qt.Key_Escape: e.accepted = true; root.leaveToList(); return
+        case Qt.Key_Return: case Qt.Key_Enter: e.accepted = true; if (!msg.isRow && !root.selecting) msg.focusReactions(); return
+        // Picking messages (Forward ▸ Multiple messages): Space picks or
+        // drops the focused one (Teams' multiselect list).
+        case Qt.Key_Space: if (root.selecting) { e.accepted = true; if (root.selectableReason(m) === "" || root.selectedIds.indexOf(m.id) >= 0) root.toggleSelected(m) } return
+        }
+        if (shift) return
+        if (e.key === Qt.Key_R && !msg.isRow && !m.deleted) { e.accepted = true; msg.focusReactions(); return }
+        const act = root.messageKeyAction(m, e.key === Qt.Key_Delete ? "del" : (e.text || "").toLowerCase())
+        if (act) { e.accepted = true; act() }
+    }
+    /// Teams' "Reply to message" (Alt+Shift+R, ReplyToMessage): the
+    /// chat's last message quoted into the message box, unless it was
+    /// deleted or is a control message.
+    function replyToLatest() {
+        rowsNow()
+        if (!list.visible || root.listRows.length === 0) return false
+        const m = root.listRows.find(x => !x.scheduled_at && x.send_state !== "sending")
+        if (!m || m.deleted || m.kind === "call" || m.kind === "event") return false
+        msgHost.replyWithQuote(m)
+        return true
+    }
     function toggleDetails() { participants.visible = !participants.visible }
     // A channel's tabs, as Teams lists them: Posts, Shared (its Files
     // tab), then the channel's own tabs in order (Page, Notes, apps).
@@ -2690,6 +2791,7 @@ Rectangle {
             root.perfModelAt = Date.now()
         }
         list.rowsSynced()
+        if (root.focusLatestPending) Qt.callLater(root.focusLatestMessage)
         // (A fresh load of a chat shown from its kept messages may change
         // no row count: the open lands here once they are in.)
         root.land()
@@ -2748,6 +2850,10 @@ Rectangle {
             }
         }
         model: rowModel
+        // Tab / Shift+Tab into the list: the newest message takes the focus
+        // (Teams' message list).
+        activeFocusOnTab: true
+        onActiveFocusChanged: if (activeFocus && Window.activeFocusItem === list) root.focusLatestMessage()
         // (No current item to follow: an update keeps the view where it is.)
         currentIndex: -1
         highlightFollowsCurrentItem: false
@@ -2792,6 +2898,15 @@ Rectangle {
             // always on top: raise the message while its bar shows.
             z: actions.shown ? 2 : 1
             function focusReactions() { actions.made = true; actions.item.focusReactions() }
+            // The keyboard (root.messageKey): the message takes the focus,
+            // its ring around the bubble (or the row), its bar up.
+            Keys.onPressed: e => root.messageKey(msg, e)
+            readonly property bool selfFocused: activeFocus && !(actions.item && actions.item.activeFocus)
+            function openKeyMenu() { if (!msg.isRow && !msg.modelData.deleted) msgHost.openMessageMenu(msg.modelData, bubble, true, 0, bubble.height, "chat", true) }
+            // Teams' message: a group named by its sender, text and time.
+            Accessible.role: Accessible.Grouping
+            Accessible.focusable: true
+            Accessible.name: isRow ? (rowLoader.item ? rowLoader.item.label : "") : [modelData.sender || "", modelData.deleted ? qsTr("This message has been deleted.") : (modelData.text || ""), root.stamp(modelData.time)].filter(x => x).join(", ")
             // (A control or call row as shown, for the harness.)
             function rowForTest() { return { kind: modelData.kind, event: modelData.event ? modelData.event.kind : "", state: modelData.call_state || "", time: isCall || recordingRow ? root.stamp(modelData.time) : "", text: rowLoader.item ? rowLoader.item.label : "", attendance: attendanceCard } }
             readonly property bool reactionsFocused: !!actions.item && actions.item.activeFocus
@@ -4302,6 +4417,27 @@ Rectangle {
                 }
             }
             HoverHandler { id: msgHover }
+            // Fluent's focus ring on the focused message: 2 px, 2 outside
+            // the bubble (Teams' ::after, inset -2), radius 4.
+            Rectangle {
+                readonly property bool onBubble: !msg.isRow && !msg.editingThis
+                visible: msg.selfFocused
+                z: 6
+                x: onBubble ? bubble.x - 2 : root.gutL - 2
+                y: onBubble ? bubble.y - 2 : msg.topPad - 2
+                width: onBubble ? bubble.width + 4 : list.width - root.gutL - root.gutR + 4
+                height: onBubble ? bubble.height + 4 : msg.height - msg.topPad + 4
+                radius: 4; color: "transparent"
+                border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
+            }
+            // Teams' hidden "More message options" button (for screen
+            // readers): it shows or hides the message's bar.
+            Item {
+                width: 4; height: 4; y: msg.bubbleY
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("More message options")
+                Accessible.onPressAction: root.forceBarId = root.forceBarId === msg.modelData.id ? "" : msg.modelData.id
+            }
             // Selecting (Forward ▸ Multiple messages): the row's checkbox
             // and a layer over the row that toggles it.
             Loader {
@@ -4388,7 +4524,7 @@ Rectangle {
             Loader {
                 id: actions
                 readonly property bool can: !msg.isRow && !msg.modelData.deleted && !msg.sendPending && !msg.sendFailed && !msg.editingThis && !root.selecting
-                readonly property bool wanted: can && (msgHover.hovered || (!!msgHost.messageMenu && (msgHost.messageMenu.opened || msgHost.messageMenu.closing) && !msgHost.messageMenu.rightClick && msgHost.messageMenu.message && msgHost.messageMenu.message.id === msg.modelData.id) || root.forceBarId === msg.modelData.id)
+                readonly property bool wanted: can && (msgHover.hovered || (!!msgHost.messageMenu && (msgHost.messageMenu.opened || msgHost.messageMenu.closing) && !msgHost.messageMenu.rightClick && msgHost.messageMenu.message && msgHost.messageMenu.message.id === msg.modelData.id) || root.forceBarId === msg.modelData.id || msg.activeFocus)
                 readonly property bool shown: !!item && item.visible
                 property bool made: false
                 onWantedChanged: if (wanted) made = true
@@ -4404,7 +4540,8 @@ Rectangle {
                     ? [{ key: "edit", icon: "edit-20", tip: qsTr("Edit") }]
                     : [{ key: "reply", icon: "quote-reply-20", tip: qsTr("Reply with quote") }])
                 onThreadRequested: m => root.openThread(m.root_id || m.id)
-                onKeyboardDone: root.focusCompose()
+                // Esc on the bar: back to the message (Teams).
+                onKeyboardDone: msg.forceActiveFocus(Qt.OtherFocusReason)
                 onActiveFocusChanged: if (!activeFocus && root.forceBarId === msg.modelData.id) root.forceBarId = ""
                 visible: actions.can && (actions.wanted || bar.hovered)
                 y: bubble.y - height
