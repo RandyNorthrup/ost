@@ -328,6 +328,7 @@ fn main() {
         "qml/UndoDeleteButton.qml",
         "qml/JumpButton.qml",
         "qml/ChannelCard.qml",
+        "qml/ChatNotifyFlyout.qml",
         "qml/ReasoningBlock.qml",
         "qml/OdslBlock.qml",
         "qml/CodeCard.qml",

@@ -19723,6 +19723,12 @@ QtObject {
                 else if (cmd === "openchannel") { const [tn, cn] = arg.split(" / "); const t = JSON.parse(chatBackend.teamsJson || "[]").find(t => t.name === tn); const c = t && (t.channels || []).find(c => c.name === cn); console.warn("TL channel", c ? c.id : "none"); if (c) { rail.current = "chat"; chatBackend.selectChat(c.id, c.name) } }
                 else if (cmd === "chatflags") console.warn("TL chatflags", JSON.stringify(chatList.chats.filter(c => c.bot || c.alone || c.disabled || c.readOnly || c.messagingDisabled).map(c => ({ id: c.id, name: c.name, bot: !!c.bot, alone: !!c.alone, disabled: !!c.disabled, readOnly: !!c.readOnly }))))
                 else if (cmd === "header") console.warn("TL header", JSON.stringify(conversation.headerForTest()))
+                // chatmenu: the header's More chat options (opened, listed);
+                // notify: its Manage notifications flyout; closemenu.
+                else if (cmd === "chatmenu") { const m = conversation.chatMenuForTest(); m.open(); console.warn("TL chatmenu", JSON.stringify(m.items.map(i => i.separator ? "|" : i.label))) }
+                else if (cmd === "notify") { const m = conversation.chatMenuForTest(); const i = m.items.findIndex(i => i.key === "notify"); const f = conversation.chatNotifyForTest(); f.parent = m.contentItem; f.x = m.width - 8; f.y = 100; f.load(); f.open(); console.warn("TL notify", i, f.current) }
+                else if (cmd === "leaveask") { conversation.leaveAskForTest().open(); console.warn("TL leaveask") }
+                else if (cmd === "closemenu") { conversation.chatMenuForTest().close(); if (conversation.leaveAskForTest().opened) conversation.leaveAskForTest().close() }
                 else if (cmd === "card") { const c = conversation.channelCardForTest(); console.warn("TL card", JSON.stringify({ x: c.x, y: c.y, w: c.width, h: c.height, channel: c.channel, people: c.people, activity: c.activity, description: c.description })) }
                 // TASK-0616's message states: delete <id> (Delete failed on
                 // someone else's), react <id> <key> <0|1>, states <id>.
