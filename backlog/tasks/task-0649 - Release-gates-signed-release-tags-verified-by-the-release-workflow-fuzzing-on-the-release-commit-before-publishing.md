@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@openssf-badge'
 created_date: '2026-12-09T03:10:00Z'
-updated_date: '2026-12-09T09:25:00Z'
+updated_date: '2026-12-09T09:42:00Z'
 labels: []
 dependencies: []
 priority: high
@@ -39,4 +39,6 @@ OpenSSF silver version_tags_signed (tags were annotated, not signed) and gold dy
 
 - Dry run 48218857692: the four fuzz shards ran through workflow_call and passed with the rest of CI; its ubuntu job failed on main's packed-relocation AppImage bug, fixed separately in #329 (TASK-0650). Rebased on 65cd09f5 for a clean dry run.
 - Added the tag key to docs/security/secrets.md, the badge map rows and CONTRIBUTING's test table.
+
+- agy review 1 (dc357bf3), all four fixed: fuzz findings upload only on failure when the release calls the Fuzz workflow (a passing run's logs landed in the release job's merged artifact download, among the published files); the tag check also requires the signed tag object's own name and commit to match the pushed tag (tested: an rc tag re-pushed as the final name is refused); build-appimage.sh honours a caller's NO_STRIP=1 (skips its strip and the check); the RPM debuginfo build skips the path remapping so find-debuginfo sees real paths. A full rpmbuild --with debuginfo is not test-built (no container runtime on the free build boxes).
 <!-- SECTION:NOTES:END -->

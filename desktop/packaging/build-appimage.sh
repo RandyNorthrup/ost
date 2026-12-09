@@ -103,7 +103,10 @@ export APPIMAGE_EXTRACT_AND_RUN=1
 # which is too old to read the packed relative relocations (.relr.dyn,
 # DT_RELR) ost-desktop and teams-cli are linked with (desktop/build.rs,
 # TASK-0492): "unknown type [0x13] section .relr.dyn", and the build stops.
-# It strips nothing here; the system's strip does the same job below.
+# It strips nothing here; the system's strip does the same job below,
+# unless the caller set NO_STRIP=1 to keep debugging information
+# (docs/desktop.md, "Debugging information").
+keep_debug=${NO_STRIP:-}
 export NO_STRIP=1
 export QML_SOURCES_PATHS="$SRC/desktop/qml"
 export EXTRA_PLATFORM_PLUGINS="libqwayland.so;libqxcb.so"
@@ -174,27 +177,29 @@ fi
 # shellcheck disable=SC2086  # each entry is a glob (libGL*.so*), expanded on purpose
 for e in $EXCLUDES; do rm -f AppDir/usr/lib/$e; done
 
-# Strip every ELF file in the bundle with the system's strip (binutils from
-# the build's distribution, which knows .relr.dyn), as linuxdeploy did with
-# its own (see NO_STRIP above): the libraries, Qt's plugins and QML modules,
-# QtWebEngineProcess and OST's two binaries. strip without options removes
-# the symbol tables and debugging sections, as linuxdeploy's call did.
-find AppDir -type f \( -name '*.so' -o -name '*.so.*' -o -path 'AppDir/usr/bin/*' -o -path 'AppDir/usr/libexec/*' \) |
-  LC_ALL=C sort | while read -r f; do
-    if [ "$(head -c 4 "$f" | od -An -tx1 | tr -d ' \n')" = 7f454c46 ]; then
-      strip "$f"
-    fi
-  done
-# Nothing in the bundle may keep a symbol table or debugging sections (the
-# AppImage's size is on the scoreboard).
-unstripped=$(find AppDir -type f \( -name '*.so' -o -name '*.so.*' -o -path 'AppDir/usr/bin/*' -o -path 'AppDir/usr/libexec/*' \) -exec sh -c '
-  for f; do
-    if readelf -SW "$f" 2>/dev/null | grep -Eq "[[:space:]]\.(symtab|debug_[a-z_]+)[[:space:]]"; then echo "$f"; fi
-  done' sh {} +)
-if [ -n "$unstripped" ]; then
-  echo "error: not stripped:" >&2
-  echo "$unstripped" >&2
-  exit 1
+if [ "$keep_debug" != 1 ]; then
+  # Strip every ELF file in the bundle with the system's strip (binutils from
+  # the build's distribution, which knows .relr.dyn), as linuxdeploy did with
+  # its own (see NO_STRIP above): the libraries, Qt's plugins and QML modules,
+  # QtWebEngineProcess and OST's two binaries. strip without options removes
+  # the symbol tables and debugging sections, as linuxdeploy's call did.
+  find AppDir -type f \( -name '*.so' -o -name '*.so.*' -o -path 'AppDir/usr/bin/*' -o -path 'AppDir/usr/libexec/*' \) |
+    LC_ALL=C sort | while read -r f; do
+      if [ "$(head -c 4 "$f" | od -An -tx1 | tr -d ' \n')" = 7f454c46 ]; then
+        strip "$f"
+      fi
+    done
+  # Nothing in the bundle may keep a symbol table or debugging sections (the
+  # AppImage's size is on the scoreboard).
+  unstripped=$(find AppDir -type f \( -name '*.so' -o -name '*.so.*' -o -path 'AppDir/usr/bin/*' -o -path 'AppDir/usr/libexec/*' \) -exec sh -c '
+    for f; do
+      if readelf -SW "$f" 2>/dev/null | grep -Eq "[[:space:]]\.(symtab|debug_[a-z_]+)[[:space:]]"; then echo "$f"; fi
+    done' sh {} +)
+  if [ -n "$unstripped" ]; then
+    echo "error: not stripped:" >&2
+    echo "$unstripped" >&2
+    exit 1
+  fi
 fi
 
 install -Dm644 "$SRC/desktop/packaging/io.github.RandyNorthrup.ost.metainfo.xml" \

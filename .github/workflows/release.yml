@@ -161,6 +161,12 @@ jobs:
           git show origin/main:.github/release-tag-signers > "$RUNNER_TEMP/release-tag-signers"
           git -c gpg.ssh.allowedSignersFile="$RUNNER_TEMP/release-tag-signers" verify-tag "$TAG" 2>&1 ||
             { echo "::error::$TAG isn't signed by a key in .github/release-tag-signers on main"; exit 1; }
+          # The signature covers the tag object, whose own name and commit must
+          # be this tag's: a signed v1.2.3-rc1 pushed again as v1.2.3 fails.
+          named=$(git cat-file tag "refs/tags/$TAG" | sed -n 's/^tag //p' | head -n 1)
+          [ "$named" = "$TAG" ] || { echo "::error::the signed tag object is named $named, not $TAG"; exit 1; }
+          [ "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$GITHUB_SHA" ] ||
+            { echo "::error::$TAG doesn't point at the commit being released ($GITHUB_SHA)"; exit 1; }
 
   # CI (audit, format, clippy, every test, the release-build and 26.10
   # package checks) on exactly the commit being released, alongside the

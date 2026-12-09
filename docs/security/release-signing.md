@@ -124,9 +124,12 @@ signed, and stay that way (release tags can't be moved or replaced).
   `git tag -s`) signs it.
 - **Enforced:** release.yml's first job checks the pushed tag with
   `git verify-tag` against `.github/release-tag-signers` as it is on
-  `main` (not the tagged commit's copy). An unsigned tag, a lightweight
-  tag, or one signed by any other key stops the release before anything is
-  built.
+  `main` (not the tagged commit's copy), and checks that the signed tag
+  object carries this tag's own name and points at the commit being
+  released. An unsigned tag, a lightweight tag, one signed by any other
+  key, or a signed tag pushed again under another name (say a
+  `-rc1` tag pushed as the final version) stops the release before
+  anything is built.
 - **Verify a tag yourself:**
 
   ```sh

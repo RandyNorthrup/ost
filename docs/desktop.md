@@ -231,7 +231,7 @@ it when you ask with the usual switch:
 | `cargo build --release` | `CARGO_PROFILE_RELEASE_DEBUG=true` (and `CARGO_PROFILE_RELEASE_STRIP=none`; the packaging scripts strip symbols only when it isn't set) |
 | `.deb` (`build-deb.sh`) | The above, plus `DEB_BUILD_OPTIONS=nostrip`, which `dh_strip` honours |
 | `.rpm` (`build-rpm.sh`, the spec) | `rpmbuild --with debuginfo`: built with it and split into `-debuginfo` and `-debugsource` packages |
-| AppImage and tarball (`build-appimage.sh`, from the release build in `target/`) | The cargo variables above for that build, plus `NO_STRIP=1`, which linuxdeploy honours |
+| AppImage and tarball (`build-appimage.sh`, from the release build in `target/`) | The cargo variables above for that build, plus `NO_STRIP=1` for `build-appimage.sh`, which then strips nothing (and doesn't check that everything is stripped) |
 | AUR `ost` | makepkg's own `debug` option (`OPTIONS+=(debug)` in makepkg.conf) |
 | Flatpak | `CARGO_PROFILE_RELEASE_DEBUG: 'true'` in the `ost` module's `build-options` `env`; flatpak-builder then moves it into the `.Debug` extension instead of dropping it |
 | `install-user.sh` | Installs the binary as built (no `install -s`) |
