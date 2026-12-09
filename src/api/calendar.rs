@@ -3000,10 +3000,162 @@ fn busiest(
     best.0
 }
 
+/// A local time with its offset ("2026-11-17T15:00:00-08:00") as UTC
+/// ("2026-11-17T23:00:00").
+pub fn offset_to_utc(t: &str) -> Result<String> {
+    let b = t.as_bytes();
+    let num = |a: usize, n: usize| -> Result<i64> {
+        t.get(a..a + n)
+            .and_then(|x| x.parse::<i64>().ok())
+            .with_context(|| format!("Not a time: {t}"))
+    };
+    if b.len() < 19 {
+        bail!("Not a time: {t}");
+    }
+    let (y, mo, d, h, mi, se) = (
+        num(0, 4)?,
+        num(5, 2)?,
+        num(8, 2)?,
+        num(11, 2)?,
+        num(14, 2)?,
+        num(17, 2)?,
+    );
+    // The offset after the seconds (and any fraction): Z, +HH:MM or -HH:MM.
+    let rest = &t[19..];
+    let rest = rest.trim_start_matches(|c: char| c == '.' || c.is_ascii_digit());
+    let off = if rest.is_empty() || rest == "Z" {
+        0
+    } else {
+        let sign = if rest.starts_with('-') { -1 } else { 1 };
+        let hh: i64 = rest
+            .get(1..3)
+            .and_then(|x| x.parse().ok())
+            .with_context(|| format!("Not a time: {t}"))?;
+        let mm: i64 = rest.get(4..6).and_then(|x| x.parse().ok()).unwrap_or(0);
+        sign * (hh * 60 + mm)
+    };
+    // Days from the civil date (Howard Hinnant's days_from_civil), then back.
+    let days = |y: i64, m: i64, d: i64| {
+        let y = if m <= 2 { y - 1 } else { y };
+        let era = y.div_euclid(400);
+        let yoe = y - era * 400;
+        let mp = (m + 9) % 12;
+        let doy = (153 * mp + 2) / 5 + d - 1;
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        era * 146097 + doe - 719468
+    };
+    let mins = days(y, mo, d) * 1440 + h * 60 + mi - off;
+    let (z, m_of_day) = (mins.div_euclid(1440), mins.rem_euclid(1440));
+    let z = z + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let dd = doy - (153 * mp + 2) / 5 + 1;
+    let mm = if mp < 10 { mp + 3 } else { mp - 9 };
+    let yy = yoe + era * 400 + if mm <= 2 { 1 } else { 0 };
+    Ok(format!(
+        "{yy:04}-{mm:02}-{dd:02}T{:02}:{:02}:{se:02}",
+        m_of_day / 60,
+        m_of_day % 60
+    ))
+}
+
+/// A new event for Graph from the form (another of your calendars):
+/// subject, details, times (UTC), all day, place, people, show as, a Teams
+/// meeting.
+pub fn graph_event_from_form(form: &MeetingForm) -> Result<serde_json::Value> {
+    let (start, end) = if form.all_day {
+        (
+            format!("{}T00:00:00", form.start.get(..10).unwrap_or_default()),
+            format!("{}T00:00:00", form.end.get(..10).unwrap_or_default()),
+        )
+    } else {
+        (offset_to_utc(&form.start)?, offset_to_utc(&form.end)?)
+    };
+    let mut body = serde_json::json!({
+        "subject": form.subject,
+        "body": { "contentType": "html", "content": form.body_html },
+        "start": { "dateTime": start, "timeZone": "UTC" },
+        "end": { "dateTime": end, "timeZone": "UTC" },
+        "isAllDay": form.all_day,
+        "attendees": form.attendees.iter().filter(|a| a.address.contains('@')).map(|a| serde_json::json!({
+            "emailAddress": { "address": a.address, "name": a.name },
+            "type": if a.kind.eq_ignore_ascii_case("optional") { "optional" } else { "required" },
+        })).collect::<Vec<_>>(),
+    });
+    if !form.location.is_empty() {
+        body["location"] = serde_json::json!({ "displayName": form.location });
+    }
+    let show = match form.show_as.to_lowercase().as_str() {
+        "free" => "free",
+        "tentative" => "tentative",
+        "oof" | "outofoffice" => "oof",
+        "workingelsewhere" => "workingElsewhere",
+        "busy" => "busy",
+        _ => "",
+    };
+    if !show.is_empty() {
+        body["showAs"] = serde_json::json!(show);
+    }
+    // A daily or weekly repeat (Teams' patternType 1 and 2) as Graph's.
+    if let Some(r) = &form.recurrence {
+        const DAYS: [&str; 7] = [
+            "sunday",
+            "monday",
+            "tuesday",
+            "wednesday",
+            "thursday",
+            "friday",
+            "saturday",
+        ];
+        let range = |kind: &str| {
+            let mut v = serde_json::json!({ "type": kind, "startDate": r["range"]["startDate"].as_str().unwrap_or(form.start.get(..10).unwrap_or_default()) });
+            if let Some(e) = r["range"]["endDate"].as_str().filter(|e| !e.is_empty()) {
+                v["endDate"] = serde_json::json!(e);
+            }
+            v
+        };
+        let end_kind = if r["range"]["endDate"]
+            .as_str()
+            .is_some_and(|e| !e.is_empty())
+        {
+            "endDate"
+        } else {
+            "noEnd"
+        };
+        match r["patternType"].as_u64() {
+            Some(1) => {
+                body["recurrence"] = serde_json::json!({ "pattern": { "type": "daily", "interval": r["daily"]["interval"].as_u64().unwrap_or(1) }, "range": range(end_kind) })
+            }
+            Some(2) => {
+                let days: Vec<&str> = r["weekly"]["daysOfTheWeek"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|d| d.as_u64())
+                    .filter_map(|d| DAYS.get(d as usize).copied())
+                    .collect();
+                body["recurrence"] = serde_json::json!({ "pattern": { "type": "weekly", "interval": r["weekly"]["interval"].as_u64().unwrap_or(1), "daysOfWeek": days }, "range": range(end_kind) });
+            }
+            _ => bail!("This repeat can't go to another calendar yet"),
+        }
+    }
+    if form.online {
+        body["isOnlineMeeting"] = serde_json::json!(true);
+        body["onlineMeetingProvider"] = serde_json::json!("teamsForBusiness");
+    }
+    Ok(body)
+}
+
 /// The scheduling form's fields (as MeetingForm.qml sends them).
 #[derive(Debug, Clone, Default, serde::Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct MeetingForm {
+    /// A new event's calendar when not your default one (the form's
+    /// calendar picker): its Graph id.
+    pub calendar_id: String,
     pub subject: String,
     /// Local times with their offset (`2026-11-17T15:00:00-08:00`).
     pub start: String,
@@ -3258,6 +3410,20 @@ pub async fn schedule(
     } else {
         form
     };
+    // Another of your calendars (the form's picker): Graph's create in it.
+    if !form.calendar_id.is_empty() && form.channel.is_none() {
+        let body = graph_event_from_form(form)?;
+        let v: serde_json::Value = client
+            .graph_post(
+                &format!("/me/calendars/{}/events", event_path_id(&form.calendar_id)?),
+                &body,
+            )
+            .await?
+            .json()
+            .await
+            .context("Create event reply")?;
+        return Ok(v);
+    }
     let (base, token) = crate::api::tabs::middle_tier(client).await?;
     let post = |url: String, body: serde_json::Value| {
         let token = token.clone();
@@ -4787,6 +4953,55 @@ mod tests {
             w,
             serde_json::json!({"weekStart": 1, "workDays": [0, 1, 3, 5], "workStart": 480, "workEnd": 1020,
             "weekNumbers": true, "firstWeekOfYear": 0, "weather": {"enabled": false, "unit": 0, "locations": []}})
+        );
+    }
+
+    #[test]
+    fn local_times_with_offsets_become_utc() {
+        assert_eq!(
+            super::offset_to_utc("2026-11-17T15:00:00-08:00").unwrap(),
+            "2026-11-17T23:00:00"
+        );
+        assert_eq!(
+            super::offset_to_utc("2026-12-31T20:30:00-05:00").unwrap(),
+            "2027-01-01T01:30:00"
+        );
+        assert_eq!(
+            super::offset_to_utc("2026-03-01T01:00:00+05:30").unwrap(),
+            "2026-02-28T19:30:00"
+        );
+        assert_eq!(
+            super::offset_to_utc("2024-03-01T00:15:00+01:00").unwrap(),
+            "2024-02-29T23:15:00"
+        );
+        assert_eq!(
+            super::offset_to_utc("2026-11-17T15:00:00.000Z").unwrap(),
+            "2026-11-17T15:00:00"
+        );
+        assert!(super::offset_to_utc("soon").is_err());
+    }
+
+    #[test]
+    fn a_new_event_for_another_calendar_goes_as_graphs() {
+        let form: super::MeetingForm = serde_json::from_value(serde_json::json!({"calendarId": "CAL2", "subject": "Plan",
+            "start": "2026-12-10T09:00:00-08:00", "end": "2026-12-10T09:30:00-08:00", "online": true, "showAs": "WorkingElsewhere",
+            "attendees": [{"address": "ost-test3@scnetsolutions.com", "name": "OST Test 3", "type": "Optional"}],
+            "recurrence": {"patternType": 2, "weekly": {"interval": 1, "daysOfTheWeek": [1, 3]}, "range": {"startDate": "2026-12-10", "endDate": ""}}})).unwrap();
+        let b = super::graph_event_from_form(&form).unwrap();
+        assert_eq!(
+            b["start"],
+            serde_json::json!({"dateTime": "2026-12-10T17:00:00", "timeZone": "UTC"})
+        );
+        assert_eq!(b["showAs"], "workingElsewhere");
+        assert_eq!(b["attendees"][0]["type"], "optional");
+        assert_eq!(b["onlineMeetingProvider"], "teamsForBusiness");
+        assert_eq!(
+            b["recurrence"]["pattern"],
+            serde_json::json!({"type": "weekly", "interval": 1, "daysOfWeek": ["monday", "wednesday"]})
+        );
+        assert_eq!(
+            b["recurrence"]["range"],
+            serde_json::json!({"type": "noEnd", "startDate": "2026-12-10"})
         );
     }
 
