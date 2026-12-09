@@ -76,9 +76,10 @@ Popup {
     property bool filesLook: false
     /// The view the sheet opened ("settings" or "manage"). Going on from it
     /// (Grant Access, a link's own settings, Share with a group) is the
-    /// share dialog's own flow again, so the sheet mode ends there.
+    /// share dialog's own flow again, so the sheet mode ends there; a
+    /// person's Access summary is part of Manage Access and keeps it.
     property string sheetView: ""
-    onViewChanged: if (sheetMode && view !== sheetView) sheetMode = false
+    onViewChanged: if (sheetMode && view !== sheetView && !(sheetView === "manage" && view === "access")) sheetMode = false
     signal sheetBack()
     signal sheetApplied(int scope, bool edit, string expiration, string password, var people)
     /// Apply with "People you choose" and no one picked: OneDrive's
