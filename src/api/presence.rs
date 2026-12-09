@@ -53,6 +53,40 @@ impl Kind {
     }
 }
 
+/// Teams' availability order, most to least available (Microsoft's
+/// presence admin guide: Available > Busy > In a meeting > In a call > Do
+/// not disturb > Be right back > Away > Offline), for a status or an
+/// activity in any case; `None` when it has no place. The same table as
+/// desktop/qml/presence.mjs `rank`.
+pub fn rank(presence: &str) -> Option<u8> {
+    Some(match presence.to_ascii_lowercase().as_str() {
+        "available" | "availableidle" => 0,
+        "busy" | "busyidle" => 1,
+        "inameeting" => 2,
+        "inacall" | "inaconferencecall" => 3,
+        "donotdisturb" | "presenting" | "urgentinterruptionsonly" | "focusing" => 4,
+        "berightback" => 5,
+        "away" | "inactive" => 6,
+        "offline" | "offwork" => 7,
+        _ => return None,
+    })
+}
+
+/// Whether a status you pick can show at once, before the presence
+/// service answers: in a call any status holds for the call; otherwise
+/// only one less available than what you show now (Teams' rule, which the
+/// service applies). Either way the service's answer has the last word.
+pub fn pick_shows(availability: &str, activity: &str, picked: &str, in_call: bool) -> bool {
+    if in_call {
+        return true;
+    }
+    let now = rank(activity).max(rank(availability));
+    match (now, rank(picked)) {
+        (Some(now), Some(want)) => want >= now,
+        _ => true,
+    }
+}
+
 /// Your settable statuses, as Teams' status menu lists and names them:
 /// (availability key, label in the app language).
 pub fn statuses() -> [(&'static str, String); 6] {
@@ -431,6 +465,152 @@ pub async fn set_call_state(http: &reqwest::Client, call: CallState) {
     if let Err(e) = put_endpoint(http, &epid, body, "calling-state-changed").await {
         tracing::warn!("call-state presence publish failed: {e:#}");
     }
+}
+
+// ---- Pushed presence (Teams' presenceUpdateEvent) ----
+
+/// Whose presence the service pushes to this endpoint: you, and the
+/// people tagged Notify when available (Teams' PresenceSyncStrategy
+/// follows both), lowercase MRIs.
+fn followed() -> &'static std::sync::Mutex<Vec<String>> {
+    static F: std::sync::OnceLock<std::sync::Mutex<Vec<String>>> = std::sync::OnceLock::new();
+    F.get_or_init(Default::default)
+}
+
+/// The connected socket's push address (`<surl>unifiedPresenceService`)
+/// and endpoint id, while a socket is up.
+fn push_target() -> &'static std::sync::Mutex<Option<(String, String)>> {
+    static T: std::sync::OnceLock<std::sync::Mutex<Option<(String, String)>>> =
+        std::sync::OnceLock::new();
+    T.get_or_init(Default::default)
+}
+
+/// Where the presence service pushes to a socket at `surl`: Teams'
+/// `trouterUri`, `<surl>unifiedPresenceService`.
+pub fn push_uri(surl: &str) -> String {
+    format!("{}/unifiedPresenceService", surl.trim_end_matches('/'))
+}
+
+/// A pushed request's path is the presence service's (`…/unifiedPresenceService`).
+pub fn is_push_path(url: &str) -> bool {
+    url.trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .is_some_and(|last| last.eq_ignore_ascii_case("unifiedPresenceService"))
+}
+
+/// Teams' subscribePresence body (`POST v1/pubsub/subscriptions/{epid}`):
+/// `{trouterUri, shouldPurgePreviousSubscriptions, subscriptionsToAdd:
+/// [{mri, source: "ups"}], subscriptionsToRemove}`.
+pub fn subscription_body(
+    trouter_uri: &str,
+    purge: bool,
+    add: &[String],
+    remove: &[String],
+) -> serde_json::Value {
+    let list = |m: &[String]| {
+        m.iter()
+            .map(|mri| serde_json::json!({ "mri": mri, "source": "ups" }))
+            .collect::<Vec<_>>()
+    };
+    serde_json::json!({
+        "trouterUri": trouter_uri,
+        "shouldPurgePreviousSubscriptions": purge,
+        "subscriptionsToAdd": list(add),
+        "subscriptionsToRemove": list(remove),
+    })
+}
+
+async fn subscribe(http: &reqwest::Client, epid: &str, body: &serde_json::Value) -> Result<()> {
+    let target = Target::current().await?;
+    let resp = target
+        .sign(headers(
+            http.post(target.url(&format!("/v1/pubsub/subscriptions/{epid}"))),
+            Some(epid),
+            "presence-sync-strategy:subscribePresence",
+        ))
+        .body(body.to_string())
+        .send()
+        .await
+        .context("Presence subscription failed to send")?;
+    let status = resp.status();
+    if !status.is_success() {
+        let text = resp.text().await.unwrap_or_default();
+        bail!(
+            "Presence subscription failed: HTTP {status} {}",
+            text.chars().take(300).collect::<String>()
+        );
+    }
+    Ok(())
+}
+
+/// A socket connected (`surl`, endpoint `epid`): ask the presence service
+/// to push the followed people's presence to it, replacing whatever an
+/// earlier socket had (Teams' onStartup: `shouldPurgePreviousSubscriptions`).
+pub async fn subscribe_pushes(http: &reqwest::Client, surl: &str, epid: &str, me: Option<&str>) {
+    let uri = push_uri(surl);
+    *push_target().lock().unwrap_or_else(|e| e.into_inner()) =
+        Some((uri.clone(), epid.to_string()));
+    let mut add: Vec<String> = me.map(str::to_ascii_lowercase).into_iter().collect();
+    for m in followed().lock().unwrap_or_else(|e| e.into_inner()).iter() {
+        if !add.contains(m) {
+            add.push(m.clone());
+        }
+    }
+    if add.is_empty() {
+        return;
+    }
+    match subscribe(http, epid, &subscription_body(&uri, true, &add, &[])).await {
+        Ok(()) => tracing::info!(people = add.len(), "presence pushes subscribed"),
+        Err(e) => tracing::warn!("presence subscription failed: {e:#}"),
+    }
+}
+
+/// The socket closed: nothing is pushed until the next one subscribes.
+pub fn pushes_stopped() {
+    *push_target().lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// Follow these people's presence by push (Notify when available, and
+/// you), adding and dropping subscriptions on the live socket as the list
+/// changes. Lowercase MRIs.
+pub async fn follow(http: &reqwest::Client, mris: Vec<String>) {
+    let mris: Vec<String> = mris.into_iter().map(|m| m.to_ascii_lowercase()).collect();
+    let (add, remove) = {
+        let mut f = followed().lock().unwrap_or_else(|e| e.into_inner());
+        let add: Vec<String> = mris.iter().filter(|m| !f.contains(m)).cloned().collect();
+        let remove: Vec<String> = f.iter().filter(|m| !mris.contains(m)).cloned().collect();
+        *f = mris;
+        (add, remove)
+    };
+    let target = push_target()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let (Some((uri, epid)), false) = (target, add.is_empty() && remove.is_empty()) else {
+        return;
+    };
+    if let Err(e) = subscribe(http, &epid, &subscription_body(&uri, false, &add, &remove)).await {
+        tracing::warn!("presence subscription change failed: {e:#}");
+    }
+}
+
+/// A push from the presence service (`{"presence": [{mri, etag, source,
+/// presence: {…}}], "isSnapshot": …}`): the people it brings, read as
+/// getpresence's answer. `consumer`: a personal account's.
+pub fn parse_push(body: &str, consumer: bool) -> Vec<UserPresence> {
+    serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .map(|v| parse_presences(&v["presence"], consumer))
+        .unwrap_or_default()
+}
+
+/// Whether the signed-in account is a personal one (its presence notes
+/// are plain text).
+pub fn signed_in_personal() -> bool {
+    crate::config::Config::load()
+        .ok()
+        .is_some_and(|c| crate::auth::is_personal_flow(c.auth_flow.as_deref()))
 }
 
 /// Teams' presence request headers (services_i module 93846 `D`).
@@ -1083,6 +1263,9 @@ pub struct UserPresence {
     pub last_active: String,
     /// Out of office (`calendarData.isOutOfOffice`).
     pub out_of_office: bool,
+    /// Focus time (`extensions.focus.value`, Viva Insights): Teams names
+    /// Do not disturb "Focusing" then.
+    pub focus: bool,
 }
 
 /// The most people one presence request asks about (larger lists go in
@@ -1218,6 +1401,12 @@ fn parse_presences(v: &serde_json::Value, consumer: bool) -> Vec<UserPresence> {
                     .pointer("/calendarData/isOutOfOffice")
                     .and_then(|x| x.as_bool())
                     .unwrap_or(false),
+                // (Teams' `USe`: any truthy value.)
+                focus: p.pointer("/extensions/focus/value").is_some_and(|v| {
+                    v.as_bool().unwrap_or(false)
+                        || v.as_str().is_some_and(|s| !s.is_empty() && s != "false")
+                        || v.as_i64().is_some_and(|n| n != 0)
+                }),
                 work_location: p
                     .pointer("/workLocation/location")
                     .and_then(|x| x.as_str())
@@ -1367,6 +1556,40 @@ mod presence_tests {
     }
 
     #[test]
+    fn pushes_are_subscribed_and_read_as_teams_does() {
+        let surl = "https://pub-ent-euno-11-t.trouter.teams.microsoft.com:3443/v4/f/AbC/";
+        let uri = push_uri(surl);
+        assert_eq!(
+            uri,
+            "https://pub-ent-euno-11-t.trouter.teams.microsoft.com:3443/v4/f/AbC/unifiedPresenceService"
+        );
+        assert!(is_push_path("/v4/f/AbC/unifiedPresenceService"));
+        assert!(is_push_path("/v4/f/AbC/unifiedpresenceservice/"));
+        assert!(!is_push_path("/v4/f/AbC/messaging"));
+        assert!(!is_push_path(""));
+        let body = subscription_body(&uri, true, &["8:orgid:me".into()], &[]);
+        assert_eq!(
+            body,
+            serde_json::json!({"trouterUri": uri, "shouldPurgePreviousSubscriptions": true,
+                "subscriptionsToAdd": [{"mri": "8:orgid:me", "source": "ups"}], "subscriptionsToRemove": []})
+        );
+        let push = serde_json::json!({"presence": [{"mri": "8:orgid:me", "etag": "1", "source": "ups",
+            "presence": {"availability": "DoNotDisturb", "activity": "DoNotDisturb",
+                "calendarData": {"isOutOfOffice": true}, "extensions": {"focus": {"value": true}},
+                "lastActiveTime": "2026-12-09T10:00:00Z"}}], "isSnapshot": false});
+        let p = parse_push(&push.to_string(), false);
+        assert_eq!(p.len(), 1);
+        assert_eq!(
+            (p[0].availability.as_str(), p[0].activity.as_str()),
+            ("DoNotDisturb", "DoNotDisturb")
+        );
+        assert!(p[0].out_of_office && p[0].focus);
+        assert_eq!(p[0].last_active, "2026-12-09T10:00:00Z");
+        assert!(parse_push("not json", false).is_empty());
+        assert!(parse_push("{}", false).is_empty());
+    }
+
+    #[test]
     fn parses_presence_service_reply() {
         let v = serde_json::json!([
             {"mri": "8:orgid:a", "presence": {"availability": "Available", "activity": "Available"}},
@@ -1389,6 +1612,31 @@ mod kind_tests {
     use super::{Kind, label, statuses};
 
     // The same table as desktop/tests/presence.test.mjs (Presence.qml).
+    #[test]
+    fn availability_order_is_teams_and_holds_back_more_available_picks() {
+        use super::{pick_shows, rank};
+        let order = [
+            "Available",
+            "Busy",
+            "InAMeeting",
+            "InACall",
+            "DoNotDisturb",
+            "BeRightBack",
+            "Away",
+            "Offline",
+        ];
+        for (i, p) in order.iter().enumerate() {
+            assert_eq!(rank(p), Some(i as u8), "{p}");
+        }
+        assert_eq!(rank("whatever"), None);
+        assert!(!pick_shows("Away", "Away", "Available", false));
+        assert!(!pick_shows("Busy", "InAMeeting", "Busy", false));
+        assert!(pick_shows("Busy", "InAMeeting", "DoNotDisturb", false));
+        assert!(pick_shows("Available", "Available", "Away", false));
+        assert!(pick_shows("Busy", "InACall", "Available", true));
+        assert!(pick_shows("", "", "Available", false));
+    }
+
     #[test]
     fn kinds_match_the_qml_table_in_any_case() {
         let want = [

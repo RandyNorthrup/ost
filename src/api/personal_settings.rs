@@ -363,21 +363,24 @@ pub fn contact_sync_link_from(address: &str, v: &Value) -> Option<String> {
 /// own bytes as the body (labelled application/json all the same; a
 /// base64 body is refused, 400 "Unable to process image"). It becomes
 /// your Microsoft account's picture ("Changes will be reflected in your
-/// Microsoft account.").
+/// Microsoft account."). A work account's is the same request (the
+/// profile flyout's avatar, Teams' `updateTfwProfileAvatar`), and becomes
+/// its Microsoft 365 picture.
 pub async fn set_picture(client: &TeamsClient, bytes: &[u8]) -> Result<()> {
     picture_check(bytes)?;
-    let (base, token) = mt(client).await?;
-    let req = client
-        .http()
-        .patch(format!("{base}/beta/users/profilePicture"))
-        .header("x-ms-client-type", "cdlworker")
-        .header(
-            "x-ms-client-caller",
-            "edit-avatar-dialog:updateMsaProfileAvatar",
-        )
-        .header("x-ms-client-version", super::tfl_people::TFL_WEB_VERSION)
-        .header("content-type", "application/json")
-        .body(bytes.to_vec());
+    let (base, token) = super::tabs::middle_tier(client).await?;
+    let req = picture_headers(
+        client,
+        client
+            .http()
+            .patch(format!("{base}/beta/users/profilePicture")),
+        if client.is_personal() {
+            "edit-avatar-dialog:updateMsaProfileAvatar"
+        } else {
+            "edit-avatar-dialog:updateTfwProfileAvatar"
+        },
+    )
+    .body(bytes.to_vec());
     let r = client.middle_tier_auth(req, &token).send().await?;
     let status = r.status();
     if !status.is_success() {
@@ -390,20 +393,35 @@ pub async fn set_picture(client: &TeamsClient, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// The edit-avatar dialog's headers: Teams' worker client type and caller,
+/// and Teams free's web version for a personal account.
+fn picture_headers(
+    client: &TeamsClient,
+    req: reqwest::RequestBuilder,
+    caller: &str,
+) -> reqwest::RequestBuilder {
+    let req = req
+        .header("x-ms-client-type", "cdlworker")
+        .header("x-ms-client-caller", caller)
+        .header("content-type", "application/json");
+    if client.is_personal() {
+        req.header("x-ms-client-version", super::tfl_people::TFL_WEB_VERSION)
+    } else {
+        req
+    }
+}
+
 /// Remove ▸ Save: `DELETE {mt}/beta/users/profilePicture` (back to your
 /// initials).
 pub async fn remove_picture(client: &TeamsClient) -> Result<()> {
-    let (base, token) = mt(client).await?;
-    let req = client
-        .http()
-        .delete(format!("{base}/beta/users/profilePicture"))
-        .header("x-ms-client-type", "cdlworker")
-        .header(
-            "x-ms-client-caller",
-            "edit-avatar-dialog:removeSelfProfilePicture",
-        )
-        .header("x-ms-client-version", super::tfl_people::TFL_WEB_VERSION)
-        .header("content-type", "application/json");
+    let (base, token) = super::tabs::middle_tier(client).await?;
+    let req = picture_headers(
+        client,
+        client
+            .http()
+            .delete(format!("{base}/beta/users/profilePicture")),
+        "edit-avatar-dialog:removeSelfProfilePicture",
+    );
     client
         .middle_tier_auth(req, &token)
         .send()

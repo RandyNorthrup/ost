@@ -611,10 +611,40 @@ For a forced status, Never (the 9999 date) means **no**
 
   OST has none of it.
 - [ ] Compose banner for a pinned status note or OOF of the chat partner.
-- [ ] Toast filter with DND/Presenting drop, urgent and priority-contact
-  breakthrough, presenting redaction, and busy/meeting sound mute. OST's
-  `should_notify` ignores presence (desktop/src/backend.rs:981-994,
-  2307-2390).
+- [x] Toast filter with DND/Presenting drop, urgent and priority-contact
+  breakthrough, presenting redaction, and busy/meeting sound mute
+  (`toast_decision`, TASK-0041; priority contacts TASK-0607:
+  `from_priority_contact` reads Settings ▸ Privacy ▸ Manage priority access
+  at start and after each change, and a 1:1 message or @mention from one
+  of them is urgent to the rule and plays the urgent sound).
+- [x] Your own presence is pushed (TASK-0607): on each Trouter connect OST
+  sends Teams' subscribePresence (`POST v1/pubsub/subscriptions/{epid}`,
+  `trouterUri` `<surl>unifiedPresenceService`, purge, you plus the people
+  tagged Notify when available), and the pushes (`{"presence": [...]}` on
+  `…/unifiedPresenceService`) update the title bar, the flyout and the
+  tray at once; the minute poll stays behind them. The title bar no longer
+  reads the self chat's entry, so it never shows Available by default.
+- [x] Your status line as the me control words it (async-entry `P` / `x`,
+  TASK-0607): In a call, In a meeting, Presenting, Focusing (focus time,
+  `extensions.focus.value`, under Do not disturb), "{activity}, Out of
+  office", Out of office; Away for an idle Available; Fluent's out-of-office
+  badge drawing. Teams' taskbar uses the same words, and so does OST's tray.
+- [x] Teams' availability order (Available > Busy > In a meeting > In a call >
+  Do not disturb > Be right back > Away > Offline): outside a call a more
+  available pick than what shows doesn't take over at once; the service's
+  answer, pushed and read back, has the last word.
+- [x] Notify when available (TASK-0607): the tagged people's presence is
+  pushed, and Teams' follow-presence toast (pre-warm job
+  `follow-presence-event-subscription-job`) shows when one becomes
+  Available or goes Offline from another known availability and isn't out
+  of office: their name, "Now available" / "Now offline" (presence
+  `presence_status_change_online/offline`), their picture; it opens your
+  1:1 chat, and is dropped under Do not disturb like any toast. Teams adds
+  no Activity item for it.
+- [x] Change your picture from the work flyout (TASK-0607): the avatar is
+  Teams' "Change profile photo" item (camera on hover, "Change or add
+  profile picture"); its dialog "Change your profile picture" sends
+  `PATCH {mt}/beta/users/profilePicture` (Teams' `updateTfwProfileAvatar`).
 - [ ] Self-presence watchdog: Away/Offline pushed while active → re-create
   the endpoint after 120 s.
 - [ ] CLI `set_presence` uses Graph `setUserPreferredPresence` with wrong

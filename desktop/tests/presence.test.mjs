@@ -52,3 +52,45 @@ test("call activities Teams names on their own", () => {
     assert.equal(activity("Available"), "");
     assert.equal(activity(""), "");
 });
+
+test("your status line, as Teams' me control words it", async () => {
+    const { selfStatus } = await import("../qml/presence.mjs");
+    const s = (availability, activity, extra) => selfStatus({ availability, activity, ...extra });
+    assert.deepEqual(s("Available", "Available"), { word: "Available", outOfOffice: false });
+    assert.deepEqual(s("Busy", "InACall"), { word: "InACall", outOfOffice: false });
+    assert.deepEqual(s("Busy", "InAConferenceCall"), { word: "InACall", outOfOffice: false });
+    assert.deepEqual(s("Busy", "InAMeeting"), { word: "InAMeeting", outOfOffice: false });
+    assert.deepEqual(s("DoNotDisturb", "Presenting"), { word: "Presenting", outOfOffice: false });
+    assert.deepEqual(s("Away", "Away"), { word: "Away", outOfOffice: false });
+    assert.deepEqual(s("AvailableIdle", "Inactive"), { word: "Away", outOfOffice: false });
+    assert.deepEqual(s("Offline", "OffWork"), { word: "Offline", outOfOffice: false });
+    assert.deepEqual(s("BeRightBack", "BeRightBack"), { word: "BeRightBack", outOfOffice: false });
+    // Focus time under Do not disturb is Focusing, unless presenting.
+    assert.deepEqual(s("DoNotDisturb", "DoNotDisturb", { focus: true }), { word: "Focusing", outOfOffice: false });
+    assert.deepEqual(s("DoNotDisturb", "Presenting", { focus: true }), { word: "Presenting", outOfOffice: false });
+    assert.deepEqual(s("Available", "Available", { focus: true }), { word: "Available", outOfOffice: false });
+    // Out of office: beside a status of its own, else on its own.
+    assert.deepEqual(s("Busy", "InACall", { outOfOffice: true }), { word: "InACall", outOfOffice: true });
+    assert.deepEqual(s("Available", "Available", { outOfOffice: true }), { word: "Available", outOfOffice: true });
+    assert.deepEqual(s("Away", "Away", { outOfOffice: true }), { word: "OutOfOffice", outOfOffice: false });
+    assert.deepEqual(s("Offline", "OffWork", { outOfOffice: true }), { word: "OutOfOffice", outOfOffice: false });
+    assert.deepEqual(s("Offline", "OutOfOffice", { outOfOffice: false }), { word: "Unknown", outOfOffice: false });
+    // No activity: the availability.
+    assert.deepEqual(s("DoNotDisturb", ""), { word: "DoNotDisturb", outOfOffice: false });
+    assert.deepEqual(selfStatus(null), { word: "Unknown", outOfOffice: false });
+});
+
+test("Teams' availability order decides whether a picked status shows", async () => {
+    const { rank, pickShows } = await import("../qml/presence.mjs");
+    const order = ["Available", "Busy", "InAMeeting", "InACall", "DoNotDisturb", "BeRightBack", "Away", "Offline"];
+    order.forEach((p, i) => assert.equal(rank(p), i, p));
+    assert.equal(rank("whatever"), -1);
+    // Outside calls only a less available status takes over...
+    assert.equal(pickShows({ availability: "Away", activity: "Away" }, "Available", false), false);
+    assert.equal(pickShows({ availability: "Busy", activity: "InAMeeting" }, "Busy", false), false);
+    assert.equal(pickShows({ availability: "Busy", activity: "InAMeeting" }, "DoNotDisturb", false), true);
+    assert.equal(pickShows({ availability: "Available", activity: "Available" }, "Away", false), true);
+    // ...in a call any does; unknown states don't hold anything back.
+    assert.equal(pickShows({ availability: "Busy", activity: "InACall" }, "Available", true), true);
+    assert.equal(pickShows({}, "Available", false), true);
+});

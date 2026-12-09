@@ -755,13 +755,14 @@ Window {
     readonly property string trayKind: Presence.kind(myPresence)
     // (The status as the tray's menu names it: Away and Offline as they
     // are, not the status menu's Appear away and Appear offline.)
-    function trayStatusLabel(p) { return Presence.label(p) || p || qsTr("Available") }
+    // (Teams' taskbar words your status as its me control does.)
+    function trayStatusLabel() { return titleBar.selfLabel }
     // The tray (desktop/src/tray.rs): kept current from here; it calls
     // back for Show and Quit.
     readonly property bool trayShown: backend.signedIn && (Qt.application.arguments.length <= 1 || Qt.application.arguments.indexOf("--tray") >= 0)
     function refreshTray() {
         if (trayShown)
-            backend.updateTray(trayKind, trayStatusLabel(myPresence), backend.userName + (backend.orgName ? " | " + backend.orgName : ""))
+            backend.updateTray(trayKind, trayStatusLabel(), backend.userName + (backend.orgName ? " | " + backend.orgName : ""))
     }
     // Teams' taskbar badge (Windows' overlay on its taskbar button): the
     // app bar's badges added up (Activity, Chat), else your presence.
@@ -808,7 +809,10 @@ Window {
     }
     onTrayShownChanged: refreshTray()
     onTrayKindChanged: { refreshTray(); refreshTaskbarBadge() }
-    onMyPresenceChanged: { refreshTray(); if (backend.signedIn) backend.noteAccountPresence(myPresence) }
+    onMyPresenceChanged: { refreshTray(); if (backend.signedIn && myPresence) backend.noteAccountPresence(myPresence) }
+    // ("In a call" over Busy changes the words, not the badge.)
+    readonly property string traySelfLabel: titleBar.selfLabel
+    onTraySelfLabelChanged: refreshTray()
     Connections {
         target: backend
         function onUserNameChanged() { window.refreshTray() }
@@ -2003,10 +2007,10 @@ Window {
         width: parent.width
         z: 10
         userName: backend.userName
-        presence: {
-            const me = chatList.chats.find(c => c.isSelf)
-            return me && me.presence ? me.presence : "Available"
-        }
+        // Yours as the presence service pushes it (Teams'
+        // presenceUpdateEvent), never a guess.
+        presenceInfo: { try { return backend.myPresenceJson ? JSON.parse(backend.myPresenceJson) : {} } catch (e) { return {} } }
+        presence: presenceInfo.availability || ""
         onSignOut: backend.signOut()
         chats: chatList.chats
         people: chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson) : []

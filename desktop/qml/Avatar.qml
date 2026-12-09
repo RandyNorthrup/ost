@@ -67,6 +67,8 @@ Rectangle {
     /// Presence availability (Available, Busy, DoNotDisturb, Away,
     /// BeRightBack, Offline…); empty hides the badge.
     property string presence: ""
+    /// Out of office (the badge's open / purple drawing).
+    property bool outOfOffice: false
     /// What shows behind a picture (an agent's logo sits on Teams'
     /// NeutralBackground2).
     property color photoBackground: "transparent"
@@ -249,6 +251,7 @@ Rectangle {
         x: root.width - total; y: root.height - total
         sourceComponent: PresenceBadge {
             presence: root.presence
+            outOfOffice: root.outOfOffice
             total: badgeLoader.total
         }
     }

@@ -445,13 +445,39 @@ async fn load_all_has_each_part_that_answered() {
 }
 
 #[tokio::test]
+async fn a_work_accounts_picture_goes_to_its_middle_tier() {
+    // The profile flyout's avatar (Teams' updateTfwProfileAvatar): the same
+    // request, to the work account's middle tier, with its bearer only.
+    const WORK_MT: &str = "https://teams.microsoft.com/api/mt/amer";
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let path = format!("{WORK_MT}/beta/users/profilePicture");
+    server.json("PATCH", &path, 200, json!({}));
+    server.on("DELETE", &path, |_| Reply::status(204));
+    set_picture(&client, PNG).await.unwrap();
+    remove_picture(&client).await.unwrap();
+    let sent = server.requests_to(&path);
+    assert_eq!(sent.len(), 2);
+    assert_eq!(
+        (sent[0].method.as_str(), sent[0].body.as_slice()),
+        ("PATCH", PNG)
+    );
+    assert_eq!(
+        sent[0].header("x-ms-client-caller"),
+        Some("edit-avatar-dialog:updateTfwProfileAvatar")
+    );
+    assert_eq!(sent[0].header("x-skypetoken"), None);
+    assert_eq!(sent[0].header("x-ms-client-version"), None);
+    assert_eq!(sent[1].method, "DELETE");
+}
+
+#[tokio::test]
 async fn a_work_account_has_none_of_these() {
     let server = MockServer::start();
     let client = server.sign_in();
     let err = me(&client).await.unwrap_err();
     assert!(format!("{err}").contains("Not a personal account"));
     assert!(insider(&client).await.is_err());
-    assert!(remove_picture(&client).await.is_err());
     assert!(
         set_contact_sync(&client, SYNC_ID, "Outlook", "a@b.test", true)
             .await

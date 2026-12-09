@@ -557,6 +557,13 @@ where
     if let Err(e) = crate::api::presence::publish_endpoint(&http, &epid).await {
         tracing::warn!("Presence endpoint publish failed: {:#}", e);
     }
+    // Have your presence (and the people you follow) pushed here, as
+    // Teams' presenceUpdateEvent, instead of waiting for a poll.
+    let me = crate::config::Config::load()
+        .ok()
+        .and_then(|c| c.self_mri());
+    crate::api::presence::subscribe_pushes(&http, &session.surl, &epid, me.as_deref()).await;
+    let _pushes = PresencePushes;
     // Report the user's activity as Teams does (docs/spec/presence.md):
     // `active` unless the machine is locked, sent twice on connect (the
     // second 10 s later), then on each lock change; chat pushes only flow
@@ -921,6 +928,15 @@ async fn handle_frame(
             return;
         }
 
+        // Presence pushes (the people this socket follows), already
+        // acknowledged.
+        if crate::api::presence::is_push_path(&data.url) {
+            if let Some(body) = &data.body {
+                publish(EventKind::Presence, body.clone());
+            }
+            return;
+        }
+
         if let Some((body, internal)) = data_frame_call(data) {
             if internal {
                 tracing::warn!("dropped a pushed call event on one of OST's own paths");
@@ -949,6 +965,16 @@ async fn handle_frame(
         }
     }
     say!("Frame: {}", text);
+}
+
+/// While alive, the presence service pushes to this session's socket;
+/// dropped with the session, so a follow change waits for the next one.
+struct PresencePushes;
+
+impl Drop for PresencePushes {
+    fn drop(&mut self) {
+        crate::api::presence::pushes_stopped();
+    }
 }
 
 /// A `3:::` data frame: Trouter's HTTP-over-WebSocket request (`{id,

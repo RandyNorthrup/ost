@@ -280,6 +280,11 @@ pub mod qobject {
         /// When the status you set ends (ISO UTC), or "" (Teams' "Until …"
         /// for paused notifications).
         #[qproperty(QString, my_status_ends)]
+        /// Your presence as the presence service pushes it (Teams'
+        /// presenceUpdateEvent, with the minute poll behind it):
+        /// {availability, activity, outOfOffice, focus, lastActive}; ""
+        /// until the service first answers.
+        #[qproperty(QString, my_presence_json)]
         /// The open profile card: Graph's profile with manager, reports,
         /// schedule, and presence {availability, activity, lastActive,
         /// note, outOfOffice, workLocation}; {loading} while it loads.
@@ -1433,6 +1438,7 @@ pub struct BackendRust {
     status_note_result: QString,
     my_note_json: QString,
     my_status_ends: QString,
+    my_presence_json: QString,
     profile_card_json: QString,
     my_work_location: QString,
     my_work_location_detail: QString,
@@ -6076,6 +6082,43 @@ fn toast_decision(availability: &str, presenting: bool, urgent: bool) -> Toast {
         return Toast::Drop;
     }
     Toast::Show
+}
+
+/// Teams' `isFromPriorityContact` (async-entry 16100 `showMessage`): a 1:1
+/// message or an @mention (activity UserContact / Mention / Reaction) from
+/// someone on your priority access list (lowercase MRIs).
+fn from_priority_contact(
+    one_on_one: bool,
+    mention: bool,
+    sender: &str,
+    priority: &HashSet<String>,
+) -> bool {
+    (one_on_one || mention) && !sender.is_empty() && priority.contains(&sender.to_ascii_lowercase())
+}
+
+/// Teams' follow-presence rule (PresenceManager
+/// `shouldNotifyFollowPresenceChange` with change detection): a banner
+/// when someone you follow becomes Available or goes Offline, from a
+/// different known availability, and isn't out of office.
+fn follow_presence_alert(before: Option<&str>, now: &str, out_of_office: bool) -> bool {
+    let now_is = |a: &str| now.eq_ignore_ascii_case(a);
+    (now_is("Available") || now_is("Offline"))
+        && before.is_some_and(|b| !b.is_empty() && !b.eq_ignore_ascii_case(now))
+        && !out_of_office
+}
+
+/// Your presence for the title bar and the profile flyout (TitleBar's
+/// `presenceInfo`): availability, activity, out of office, focus time and
+/// when you were last active.
+fn my_presence_json(p: &teams_cli::api::presence::UserPresence) -> String {
+    json!({
+        "availability": p.availability,
+        "activity": p.activity,
+        "outOfOffice": p.out_of_office,
+        "focus": p.focus,
+        "lastActive": p.last_active,
+    })
+    .to_string()
 }
 
 /// Longest message text shown in a notification.
@@ -14174,6 +14217,67 @@ mod toast_tests {
         assert_eq!(toast_decision("DoNotDisturb", false, true), Toast::Show);
         assert_eq!(toast_decision("DoNotDisturb", true, false), Toast::Drop);
         assert_eq!(toast_decision("Available", true, true), Toast::Redacted);
+    }
+
+    #[test]
+    fn priority_contacts_break_through_do_not_disturb_as_teams_does() {
+        let priority: HashSet<String> = ["8:orgid:boss".to_string()].into_iter().collect();
+        // A 1:1 message or an @mention from them is urgent to the rule.
+        assert!(from_priority_contact(
+            true,
+            false,
+            "8:orgid:BOSS",
+            &priority
+        ));
+        assert!(from_priority_contact(
+            false,
+            true,
+            "8:orgid:boss",
+            &priority
+        ));
+        // A group chat message without a mention isn't, nor is anyone else.
+        assert!(!from_priority_contact(
+            false,
+            false,
+            "8:orgid:boss",
+            &priority
+        ));
+        assert!(!from_priority_contact(
+            true,
+            true,
+            "8:orgid:other",
+            &priority
+        ));
+        assert!(!from_priority_contact(true, true, "", &priority));
+        let urgent = from_priority_contact(true, false, "8:orgid:boss", &priority);
+        assert_eq!(toast_decision("DoNotDisturb", false, urgent), Toast::Show);
+        assert_eq!(
+            toast_decision("DoNotDisturb", true, urgent),
+            Toast::Redacted
+        );
+        let other = from_priority_contact(true, false, "8:orgid:other", &priority);
+        assert_eq!(toast_decision("DoNotDisturb", false, other), Toast::Drop);
+    }
+
+    #[test]
+    fn followed_people_alert_on_available_or_offline_only() {
+        assert!(follow_presence_alert(Some("Away"), "Available", false));
+        assert!(follow_presence_alert(Some("Busy"), "Offline", false));
+        // Unchanged, first seen, out of office, or another state: no banner.
+        assert!(!follow_presence_alert(
+            Some("Available"),
+            "available",
+            false
+        ));
+        assert!(!follow_presence_alert(None, "Available", false));
+        assert!(!follow_presence_alert(Some(""), "Available", false));
+        assert!(!follow_presence_alert(Some("Away"), "Available", true));
+        assert!(!follow_presence_alert(Some("Available"), "Busy", false));
+        assert!(!follow_presence_alert(
+            Some("Available"),
+            "BeRightBack",
+            false
+        ));
     }
 }
 

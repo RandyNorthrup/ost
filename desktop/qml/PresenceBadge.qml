@@ -7,14 +7,26 @@ import QtQuick
 Item {
     id: badge
     property string presence: ""
+    /// Out of office (Fluent's PresenceBadge `outOfOffice`): available is
+    /// the open green check, busy an open red circle, do not disturb the
+    /// open red bar, away and offline the purple out-of-office arrow.
+    property bool outOfOffice: false
     /// Badge size: Fluent's 6, 10, 12, 16, 20 or 28 px.
     property int total: 10
     readonly property string p: presence.toLowerCase()
     // (Presence.qml's table; "blocked": someone you blocked, Teams free's
     // red blocked badge.)
-    readonly property string kind: Presence.kinds[p] || "unknown"
+    readonly property string baseKind: Presence.kinds[p] || "unknown"
+    readonly property string kind: outOfOffice && (baseKind === "away" || baseKind === "offline") ? "oof" : baseKind
     readonly property color ink: kind === "available" ? theme.hc("#13A10E", "#FFFFFF") : kind === "away" ? theme.hc("#EAA300", "#FFFFFF")
         : (kind === "busy" || kind === "dnd" || kind === "blocked") ? theme.hc("#D13438", "#FFFFFF") : kind === "oof" ? theme.hc("#C239B3", "#FFFFFF") : theme.textSecondary
+    readonly property int px: total <= 10 ? 10 : total <= 12 ? 12 : total <= 16 ? 16 : 20
+    // Fluent's getIcon: out of office draws the regular (open) glyphs.
+    readonly property string glyph: !outOfOffice ? "presence-" + kind + "-" + px
+        : kind === "available" ? "presence-available-" + px + "-regular"
+        : kind === "busy" ? "presence-unknown-" + px
+        : kind === "dnd" ? "presence-dnd-" + px + "-regular"
+        : "presence-" + kind + "-" + px
     visible: presence.length > 0
     width: total; height: total
     Rectangle {
@@ -25,7 +37,7 @@ Item {
     FluentIcon {
         anchors.fill: parent
         size: badge.total
-        name: "presence-" + badge.kind + "-" + (badge.total <= 10 ? 10 : badge.total <= 12 ? 12 : badge.total <= 16 ? 16 : 20)
+        name: badge.glyph
         color: badge.ink
     }
     Accessible.name: presence

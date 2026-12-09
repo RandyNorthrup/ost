@@ -39,6 +39,34 @@ QtObject {
         return ""
     }
 
+    /// Your status line, as Teams' profile flyout and title bar word it
+    /// (nova:me_control_presence_activity_*: "In a call", "Focusing",
+    /// "Busy, Out of office", "Out of office"…). `p`: {availability,
+    /// activity, outOfOffice, focus}.
+    function selfLabel(p) {
+        const s = P.selfStatus(p)
+        const w = selfWord(s.word)
+        return s.outOfOffice ? qsTr("%1, Out of office").arg(w) : w
+    }
+    function selfWord(w) {
+        switch (w) {
+        case "Available": return qsTr("Available")
+        case "Away": return qsTr("Away")
+        case "BeRightBack": return qsTr("Be right back")
+        case "Busy": return qsTr("Busy")
+        case "DoNotDisturb": return qsTr("Do not disturb")
+        case "Focusing": return qsTr("Focusing")
+        case "InACall": return qsTr("In a call")
+        case "InAMeeting": return qsTr("In a meeting")
+        case "Offline": return qsTr("Offline")
+        case "Presenting": return qsTr("Presenting")
+        case "OutOfOffice": return qsTr("Out of office")
+        }
+        return qsTr("Unknown")
+    }
+    /// Teams' availability order (Available 0 … Offline 7, -1 unknown).
+    function rank(p) { return P.rank(p) }
+
     /// A call activity as Teams names it ("In a call", "In a conference
     /// call", "In a meeting", "Presenting"), or "".
     function activityLabel(a) {
