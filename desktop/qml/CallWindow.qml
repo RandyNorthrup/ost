@@ -3573,6 +3573,7 @@ Window {
                     source: "share"
                     fit: true
                     letterbox: false
+                    // (Teams' zoom on someone's shared screen: shareZoomOf.)
                     readonly property var area: contentTile.comp ? contentTile.comp.content : null
                     x: area ? area.x * contentTile.width : 0
                     y: area ? area.y * contentTile.height : 0
@@ -5147,6 +5148,58 @@ Window {
                                                        // The new controls raise hands from React.
                                                        || win.newControls && win.ubar.bar.concat(win.ubar.overflowed).indexOf("ReactionButton") >= 0); onActivated: win.toggleHand() }
     Shortcut { sequence: "Ctrl+Shift+E"; enabled: win.live && (win.canShare || win.sharing); onActivated: win.runControl("ShareButton") }
+    // Teams' screen share zoom (the viewer's: 253961's zoom and pan):
+    // five levels, 100 to 200 %, about a point that the arrows move 20 px
+    // at a time; announced "Zoomed in to …%" and so on. A new share starts
+    // at 100 %.
+    readonly property var shareZoomLevels: [100, 120, 145, 170, 200]
+    // The zoom on the two shared-screen frames (a meeting's, a 1:1
+    // call's), set on them once the window is made.
+    readonly property Scale meetingShareZoom: Scale { origin.x: meetingShare.width * win.shareZoomX; origin.y: meetingShare.height * win.shareZoomY; xScale: win.shareZoom; yScale: win.shareZoom }
+    readonly property Scale callShareZoom: Scale { origin.x: shareVideo.width * win.shareZoomX; origin.y: shareVideo.height * win.shareZoomY; xScale: win.shareZoom; yScale: win.shareZoom }
+    // A 1:1 call's share sits in its own clipping box, so zoomed it stays
+    // inside the stage (a meeting's tile clips already).
+    Item { id: callShareClip; parent: stage; anchors.fill: parent; z: 1; clip: true }
+    Component.onCompleted: { meetingShare.transform = [meetingShareZoom]; shareVideo.parent = callShareClip; shareVideo.transform = [callShareZoom] }
+    property int shareZoomLevel: 0
+    readonly property real shareZoom: shareZoomLevels[shareZoomLevel] / 100
+    property real shareZoomX: 0.5
+    property real shareZoomY: 0.5
+    /// Someone else's shared screen is on the stage (a meeting's: not
+    /// under Whiteboard or PowerPoint Live).
+    readonly property bool viewingShare: live && !sharing && (meeting ? presenting && !contentShown && !contentPoppedOut : shareShown)
+    onViewingShareChanged: resetShareZoom(false)
+    onShareIdChanged: resetShareZoom(false)
+    function resetShareZoom(announce) {
+        shareZoomLevel = 0; shareZoomX = 0.5; shareZoomY = 0.5
+        if (announce) contentItem.Accessible.announce(qsTr("Zoom is reset to 100%"))
+    }
+    function zoomShare(step) {
+        const next = Math.max(0, Math.min(shareZoomLevels.length - 1, shareZoomLevel + step))
+        if (next === shareZoomLevel) return
+        shareZoomLevel = next
+        contentItem.Accessible.announce(step > 0 ? qsTr("Zoomed in to %1%").arg(shareZoomLevels[next]) : qsTr("Zoomed out to %1%").arg(shareZoomLevels[next]))
+    }
+    /// Pan by 20 px of the shared screen (Teams' B), kept on the screen.
+    function panShare(dx, dy) {
+        const item = meeting ? meetingShare : shareVideo
+        if (!item || item.width <= 0 || item.height <= 0) return
+        shareZoomX = Math.max(0, Math.min(1, shareZoomX + dx * 20 / item.width))
+        shareZoomY = Math.max(0, Math.min(1, shareZoomY + dy * 20 / item.height))
+    }
+    Shortcut { sequences: ["Alt+Shift++", "Alt+Shift+="]; enabled: win.viewingShare; onActivated: win.zoomShare(1) }
+    Shortcut { sequences: ["Alt+Shift+-", "Alt+Shift+_"]; enabled: win.viewingShare; onActivated: win.zoomShare(-1) }
+    Shortcut { sequence: "Alt+Shift+0"; enabled: win.viewingShare; onActivated: win.resetShareZoom(true) }
+    Shortcut { sequence: "Alt+Shift+Up"; enabled: win.viewingShare; onActivated: win.panShare(0, -1) }
+    Shortcut { sequence: "Alt+Shift+Down"; enabled: win.viewingShare; onActivated: win.panShare(0, 1) }
+    Shortcut { sequence: "Alt+Shift+Left"; enabled: win.viewingShare; onActivated: win.panShare(-1, 0) }
+    Shortcut { sequence: "Alt+Shift+Right"; enabled: win.viewingShare; onActivated: win.panShare(1, 0) }
+    // Teams' ToggleBackgroundBlurCurrentCall: blur on (your blur kind), or
+    // off again to no background.
+    Shortcut {
+        sequence: "Ctrl+Shift+P"; enabled: win.live && win.canVideo
+        onActivated: { if (videoEffects.background === "blur") videoEffects.setBackground("none"); else videoEffects.setBlur(videoEffects.blurKind) }
+    }
     // Language and speech ▸ Show / Hide live captions.
     Shortcut { sequence: "Alt+Shift+C"; enabled: win.live && win.ubar.more.some(sec => sec.items.some(i => i.name === "LanguageSpeechMenuControl" || i.name === "ClosedCaptionsButton")); onActivated: win.setCaptions(!win.captionsOn) }
     // Admit the person the lobby notification shows.
@@ -5195,21 +5248,35 @@ Window {
         return text
     }
     Shortcut { sequences: window.zoomShortcuts ? ["Ctrl+2"] : ["Ctrl+Alt+Shift+S"]; enabled: win.live; onActivated: win.announceActiveSpeaker() }
-    // Ctrl+Space: talk while held when muted (Teams' temporary unmute).
+    // Ctrl+Space: talk while held when muted (Teams' temporary unmute,
+    // PushToTalk), wherever the window's focus is, unless Settings ▸
+    // Accessibility's "Keyboard shortcut to unmute" (enablePushToTalk) is
+    // off. The press unmutes; the keyboard then goes to talkCatcher for the
+    // key's release, which mutes again and gives the focus back.
     property bool talkHeld: false
+    readonly property bool pushToTalkOn: {
+        let s = {}
+        try { s = JSON.parse(settingsBackend.settingsJson || "{}") } catch (e) {}
+        return String((s.props || {}).enablePushToTalk) !== "false"
+    }
+    property Item talkFocusBefore: null
+    Shortcut {
+        sequence: "Ctrl+Space"; autoRepeat: false
+        enabled: win.pushToTalkOn && win.live && win.hasAudio && win.muted && !win.talkHeld
+        onActivated: {
+            win.talkHeld = true; win.talkFocusBefore = win.activeFocusItem
+            win.toggleMute(); talkCatcher.forceActiveFocus()
+        }
+    }
     Item {
-        focus: true
-        Keys.onPressed: e => {
-            if (e.key === Qt.Key_Space && e.modifiers === Qt.ControlModifier && !e.isAutoRepeat
-                && win.live && win.hasAudio && win.muted) {
-                win.talkHeld = true; win.toggleMute(); e.accepted = true
-            }
-        }
+        id: talkCatcher
         Keys.onReleased: e => {
-            if (e.key === Qt.Key_Space && !e.isAutoRepeat && win.talkHeld) {
-                win.talkHeld = false; if (!win.muted) win.toggleMute(); e.accepted = true
-            }
+            if (!win.talkHeld || e.isAutoRepeat || (e.key !== Qt.Key_Space && e.key !== Qt.Key_Control)) return
+            win.talkHeld = false; if (!win.muted) win.toggleMute(); e.accepted = true
+            if (win.talkFocusBefore) win.talkFocusBefore.forceActiveFocus()
         }
+        // Focus lost mid-hold (another window): mute again.
+        onActiveFocusChanged: if (!activeFocus && win.talkHeld) { win.talkHeld = false; if (!win.muted) win.toggleMute() }
     }
     // Apps: what Teams offers in a call. Planner and OneNote open in the
     // main window; Whiteboard and Clipchamp are web apps.
@@ -6638,6 +6705,8 @@ Window {
     // Teams' Sharing control bar while we share (SharingControlBar.qml), in
     // 1:1 calls too (Teams desktop's, measured 2026-12-03: the same bar,
     // Give control among it).
+    /// Teams' "Go to the sharing toolbar" (Ctrl+Shift+Space, global).
+    function goToSharingToolbar() { if (sharingBarLoader.item) sharingBarLoader.item.goToToolbar() }
     Loader {
         id: sharingBarLoader
         active: win.sharing

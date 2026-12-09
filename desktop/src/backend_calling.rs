@@ -32,6 +32,8 @@ pub mod qobject {
         /// The current call can carry our video, and whether the camera is on.
         #[qproperty(bool, call_can_video)]
         #[qproperty(bool, call_camera_on)]
+        /// The global call keys the desktop bound: a JSON list of ids.
+        #[qproperty(QString, global_shortcuts_bound)]
         /// The call is a Teams meeting (joined from its link).
         #[qproperty(bool, call_meeting)]
         /// The meeting's participants: [{id, name, role, active, server_muted, muted, …}].
@@ -460,6 +462,12 @@ pub mod qobject {
         /// its level meter (nothing played), or let it go.
         #[qinvokable]
         fn audio_test_meter(self: Pin<&mut CallBackend>, on: bool);
+        /// Teams' OS-wide call keys (TASK-0620): bind them with the
+        /// desktop's GlobalShortcuts portal; each press arrives as
+        /// global_shortcut(id), and the keys the desktop bound go to
+        /// global_shortcuts_bound. Once per run.
+        #[qinvokable]
+        fn start_global_shortcuts(self: Pin<&mut CallBackend>);
         /// Settings ▸ Recognition: your profiles and consent, into
         /// recognition_json.
         #[qinvokable]
@@ -515,6 +523,9 @@ pub mod qobject {
         fn avatars_app_ready(self: Pin<&mut CallBackend>);
         #[qsignal]
         fn face_capture_result(self: Pin<&mut CallBackend>, result: QString);
+        /// A global call key was pressed (its id in global_shortcuts).
+        #[qsignal]
+        fn global_shortcut(self: Pin<&mut CallBackend>, id: QString);
         #[qsignal]
         fn voice_capture_result(self: Pin<&mut CallBackend>, result: QString);
 
@@ -1934,6 +1945,7 @@ pub struct CallRust {
     call_meeting: bool,
     call_can_video: bool,
     call_camera_on: bool,
+    global_shortcuts_bound: QString,
     call_roster_json: QString,
     call_video_json: QString,
     call_speaker_mri: QString,
@@ -2752,6 +2764,45 @@ impl qobject::CallBackend {
             let _ = qt.queue(move |this| {
                 this.set_audio_test_state("monitor", if ok { "ready" } else { "error" })
             });
+        });
+    }
+
+    pub fn start_global_shortcuts(self: Pin<&mut Self>) {
+        static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        // A test build binds them only when asked (OST_GLOBAL_SHORTCUTS=1),
+        // so harness runs don't make the desktop ask about them.
+        if cfg!(feature = "test-harness")
+            && std::env::var_os("OST_GLOBAL_SHORTCUTS").is_none_or(|v| v != "1")
+        {
+            return;
+        }
+        if STARTED.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let bound_qt = qt.clone();
+            let result = teams_cli::calling::global_shortcuts::listen(
+                move |ids| {
+                    tracing::info!(?ids, "global call keys bound");
+                    let text = serde_json::to_string(&ids).unwrap_or_default();
+                    let _ = bound_qt.queue(move |mut this| {
+                        this.as_mut()
+                            .set_global_shortcuts_bound(QString::from(text.as_str()));
+                    });
+                },
+                move |id| {
+                    tracing::info!(%id, "global call key");
+                    let _ = qt.queue(move |mut this| {
+                        this.as_mut().global_shortcut(QString::from(id.as_str()));
+                    });
+                },
+            )
+            .await;
+            if let Err(e) = result {
+                // No portal: the keys stay application shortcuts.
+                tracing::info!("global call keys: {e:#}");
+            }
         });
     }
 

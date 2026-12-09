@@ -308,6 +308,12 @@ pub mod qobject {
         /// Open a chat and load its messages.
         #[qinvokable]
         fn select_chat(self: Pin<&mut ChatBackend>, chat_id: &QString, chat_name: &QString);
+        /// Teams' Ctrl+Shift+J / Ctrl+Shift+R for a meeting-started
+        /// notification shown by the system (no in-app banner): join it
+        /// (`kind` "join") or open its chat, while it's on screen (20 s).
+        /// False when there is none.
+        #[qinvokable]
+        fn meeting_toast_action(self: Pin<&mut ChatBackend>, kind: &QString) -> bool;
         /// Send a message to the open chat, then reload it.
         #[qinvokable]
         fn send_message(self: Pin<&mut ChatBackend>, text: &QString);
@@ -3894,6 +3900,16 @@ impl qobject::ChatBackend {
             with_core(|b| b.banner_requested(QString::from(banner.to_string().as_str())));
             return;
         }
+        // Remembered for the keyboard (meeting_toast_action).
+        *last_meeting_toast()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(MeetingToast {
+            at: std::time::Instant::now(),
+            chat_id: chat_id.clone(),
+            chat_name: chat_name.clone(),
+            join_url: join_url.clone(),
+            scheduled,
+        });
         let mut toast = crate::notify_bus::Toast::new(title, body)
             .action("join", &tr("Join"))
             .action(second.0, &second.1)
@@ -3926,6 +3942,35 @@ impl qobject::ChatBackend {
                 }
             })),
         );
+    }
+
+    pub fn meeting_toast_action(mut self: Pin<&mut Self>, kind: &QString) -> bool {
+        let Some(t) = last_meeting_toast()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+            .filter(|t| t.at.elapsed() < std::time::Duration::from_secs(20))
+        else {
+            return false;
+        };
+        self.as_mut().select_chat(
+            &QString::from(t.chat_id.as_str()),
+            &QString::from(t.chat_name.as_str()),
+        );
+        with_core(|b| b.activate_requested());
+        if kind.to_string() == "join" {
+            if t.scheduled && !t.join_url.is_empty() {
+                CALL.with(|call| {
+                    call.prejoin_requested(
+                        QString::from(t.join_url.as_str()),
+                        QString::from(t.chat_name.as_str()),
+                    )
+                });
+            } else {
+                CALL.with(|call| call.join_group_call());
+            }
+        }
+        true
     }
 
     /// "Team > Channel" for a channel id, from the teams list.
@@ -10196,4 +10241,19 @@ impl qobject::ChatBackend {
             });
         });
     }
+}
+
+/// The last meeting-started notification shown by the system (Teams'
+/// toast keys act on it while it is up).
+struct MeetingToast {
+    at: std::time::Instant,
+    chat_id: String,
+    chat_name: String,
+    join_url: String,
+    scheduled: bool,
+}
+
+fn last_meeting_toast() -> &'static std::sync::Mutex<Option<MeetingToast>> {
+    static LAST: OnceLock<std::sync::Mutex<Option<MeetingToast>>> = OnceLock::new();
+    LAST.get_or_init(|| std::sync::Mutex::new(None))
 }

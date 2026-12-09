@@ -103,7 +103,7 @@ openh264-sys2 = { version = "0.9", optional = true }
 sdl2 = { version = "0.39", optional = true }
 # Screen sharing (ScreenCast portal), cameras in the Flatpak (Camera portal)
 # and, in the Flatpak, the key the sign-in is sealed with (Secret portal).
-ashpd = { version = "0.14", default-features = false, features = ["tokio", "screencast", "remote_desktop", "camera", "secret"] }
+ashpd = { version = "0.14", default-features = false, features = ["tokio", "screencast", "remote_desktop", "camera", "secret", "global_shortcuts"] }
 # v0_3_53 as cpal asks for it (camera_pw.rs uses its TARGET_OBJECT), so the
 # video feature builds without audio too.
 pipewire = { version = "0.10", optional = true, features = ["v0_3_53"] }

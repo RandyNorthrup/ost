@@ -1,10 +1,11 @@
 ---
 id: TASK-0620
 title: 'Call shortcuts as Teams: OS-wide call keys and the remaining in-call shortcuts'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude-callbar'
 created_date: '2026-12-09T01:03:00Z'
-updated_date: '2026-12-09T02:57:00Z'
+updated_date: '2026-12-09T11:53:00Z'
 labels:
   - parity
   - desktop
@@ -26,10 +27,29 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Ctrl+Shift+Space and Ctrl+Shift+A/S/D/J/R work while another application has focus (e.g. via the xdg-desktop-portal GlobalShortcuts portal, with a fallback where it's missing)
+- [x] #1 Ctrl+Shift+Space and Ctrl+Shift+A/S/D/J/R work while another application has focus (e.g. via the xdg-desktop-portal GlobalShortcuts portal, with a fallback where it's missing)
 - [ ] #2 Ctrl+Shift+P toggles background blur, as Teams (Ctrl+Shift+U comes with mic-camera-button-states, Ctrl+Shift+L with raise-hand-completion-as-teams)
 - [ ] #3 Alt+Shift + / − / 0 / arrows zoom, reset and pan shared content when viewing a share
 - [ ] #4 Live check against Teams desktop for each shortcut, with OST unfocused for the global ones
-- [ ] #5 Leaving by shortcut (Ctrl+Shift+H, and the Zoom set's Alt+Q / Ctrl+Shift+E) never opens the Leave confirmation, as Teams
-- [ ] #6 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: it ignores the "Keyboard shortcut to unmute" setting and fires only while one Item has focus (CallWindow.qml:5198-5207); "Keyboard shortcut to unmute" doesn't gate Ctrl+Space (enablePushToTalk is never read by the handler, CallWindow.qml:5203)
+- [x] #5 Leaving by shortcut (Ctrl+Shift+H, and the Zoom set's Alt+Q / Ctrl+Shift+E) never opens the Leave confirmation, as Teams
+- [x] #6 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: it ignores the "Keyboard shortcut to unmute" setting and fires only while one Item has focus (CallWindow.qml:5198-5207); "Keyboard shortcut to unmute" doesn't gate Ctrl+Space (enablePushToTalk is never read by the handler, CallWindow.qml:5203)
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Read Teams' global key map (504800) and the portal API (ashpd GlobalShortcuts).
+2. Bind Teams' global keys through the GlobalShortcuts portal; one QML handler for in-app and global presses.
+3. Ctrl+Shift+J/R on the newest meeting-started card; Ctrl+Shift+P blur; Alt+Shift share zoom with Teams' levels.
+4. Shortcut leaves skip the confirmation; Ctrl+Space push-to-talk gated by enablePushToTalk, any focus.
+5. Live: KDE portal on linuxlt with OST unfocused; Teams desktop calls.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Built: calling::global_shortcuts (ashpd GlobalShortcuts, registered as io.github.RandyNorthrup.ost), CallBackend.start_global_shortcuts/global_shortcut, Main.qml callKey(id) (in-app and global, de-duplicated), NotificationBanners.meetingToastAction, SharingControlBar.goToToolbar, Ctrl+Shift+P, Alt+Shift share zoom (Teams 253961: levels 100/120/145/170/200, 20 px pan, announcements), Ctrl+Shift+H / Alt+Q leave without the confirmation, Ctrl+Space gated by enablePushToTalk at any focus.
+- Live (linuxlt, KDE Plasma 6, 2026-12-09): KDE asked "Global Shortcuts Requested — OST wants to register the following 6 shortcuts"; once approved all six bound; with the desktop focused a virtual keyboard's Ctrl+Shift+D reached OST, and declined a real incoming call from Teams desktop on testpc1 (Call reject 202). The test registration was removed from KDE afterwards.
+- Without the portal (testpc WSL) the keys stay application shortcuts.
+- Not live-checked yet: Ctrl+Shift+P (no camera on the test PCs), share zoom (needs someone sharing to OST), Ctrl+Shift+J/R (needs a meeting-started card).
+<!-- SECTION:NOTES:END -->

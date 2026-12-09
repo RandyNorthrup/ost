@@ -29,7 +29,9 @@ MouseArea {
     // out mirrored, so its x runs the other way (src/i18n.cpp).
     function fx(mx) { return frame ? area.mapToItem(frame, mx, 0).x : mx }
     function nx(mx) { return (fx(mx) - px) / (fw * pictureScale) }
-    function ny(my) { return (my - py) / (fh * pictureScale) }
+    // (Through the frame's own transform too: the viewer's share zoom.)
+    function fy(my) { return frame ? area.mapToItem(frame, 0, my).y : my }
+    function ny(my) { return (fy(my) - py) / (fh * pictureScale) }
     function inside(mx, my) { const x = nx(mx), y = ny(my); return x >= 0 && x < 1 && y >= 0 && y < 1 }
     function button(b) { return b === Qt.RightButton ? 1 : b === Qt.MiddleButton ? 2 : 0 }
     onPositionChanged: mouse => {
