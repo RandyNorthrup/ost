@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-09T12:01:00Z'
+updated_date: '2026-12-09T14:36:00Z'
 labels:
   - parity
   - desktop
@@ -62,4 +62,6 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - AC #5: General shown alone (in a section, or with Channels only) reads as its team's name; checked by --chat-sections-check.
 - AC #6: "We ran into a problem getting your chats and channels." (or "…your chats." / "…your channels.") with Retry, which reloads.
 - (External) goes after an external chat's preview. The Followed charm, (SMS), drafts and the hidden-chat rules (AC #8) are still open.
+
+- Still open for the follow-up PR: #1 drafts, #3 Followed and (SMS), #4 the Private/Shared screen-reader text (Teams 26304's rows show no icon), #8 declined meeting chats and the 30 s channel hoist.
 <!-- SECTION:NOTES:END -->
