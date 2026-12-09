@@ -127,6 +127,12 @@ dev-hooks = []
 # Adds `fuzzing` modules only; nothing else changes. Never in a release.
 fuzzing = []
 
+# One codegen unit: the release binary is 23 MB smaller and starts faster
+# (TASK-0589, docs/perf/benchmarks.md), at the cost of a longer release
+# build.
+[profile.release]
+codegen-units = 1
+
 # openh264's YUV to RGB conversion runs per pixel; keep it fast in debug
 # builds too.
 [profile.dev.package.openh264]
