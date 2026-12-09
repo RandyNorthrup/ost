@@ -580,6 +580,10 @@ pub mod qobject {
         /// Put text on the clipboard (a code block's Copy) and say so.
         #[qinvokable]
         fn copy_text(self: Pin<&mut Backend>, text: &QString);
+        /// Put a picture from OST's own picture cache (a path or file URL)
+        /// on the clipboard and say so (the Shared tab's Copy image).
+        #[qinvokable]
+        fn copy_picture(self: Pin<&mut Backend>, path: &QString);
         /// Show Teams' in-app toast from QML (`intent`: "success", "error"
         /// or "" for neutral), as the backend's own toasts do through
         /// toastJson.

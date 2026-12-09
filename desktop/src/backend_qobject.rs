@@ -1773,6 +1773,20 @@ impl qobject::Backend {
         }
     }
 
+    pub fn copy_picture(mut self: Pin<&mut Self>, path: &QString) {
+        // Only a file in OST's own cache (as the file system resolves it).
+        let Some(file) = file_inside(&path.to_string(), Some(cache_base())) else {
+            return;
+        };
+        let Ok(p) = std::ffi::CString::new(file.to_string_lossy().as_bytes()) else {
+            return;
+        };
+        // SAFETY: a NUL-terminated path, read by Qt before returning.
+        if unsafe { ost_set_clipboard_image(p.as_ptr()) } {
+            self.as_mut().toast(&tr("Copied to clipboard"), "success");
+        }
+    }
+
     pub fn show_toast(self: Pin<&mut Self>, text: &QString, intent: &QString) {
         self.toast(&text.to_string(), &intent.to_string());
     }

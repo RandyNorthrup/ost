@@ -3002,8 +3002,18 @@ impl qobject::ChatBackend {
             .or_else(|| {
                 std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache"))
             })
-            .map(|b| b.join("ost").join("images"));
-        let Some(path) = file_inside(&local_path.to_string(), cache) else {
+            .map(|b| b.join("ost"));
+        // Messages' pictures, or the fetched ones (the Shared tab's media).
+        let Some(path) = file_inside(
+            &local_path.to_string(),
+            cache.as_ref().map(|c| c.join("images")),
+        )
+        .or_else(|| {
+            file_inside(
+                &local_path.to_string(),
+                cache.map(|c| c.join("card-images")),
+            )
+        }) else {
             return;
         };
         let Some(dir) = download_dir() else { return };
