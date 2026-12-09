@@ -182,9 +182,35 @@ pub struct Media {
     /// The media processor's estimate of what we can receive (bit/s).
     pub receive_estimate: AtomicU64,
     codecs: Mutex<HashMap<Kind, String>>,
+    /// When the media path last proved it works (an ICE check of theirs
+    /// reached us, or one of ours, a consent check every 4 s, was
+    /// answered): Unix ms, 0 before the first.
+    path_ok_ms: AtomicU64,
+}
+
+/// Unix time now, in ms.
+fn now_unix_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or_default()
 }
 
 impl Media {
+    /// The media path works now (see `path_ok_ms`).
+    pub fn path_alive(&self) {
+        self.path_ok_ms.store(now_unix_ms(), Ordering::Relaxed);
+    }
+
+    /// How long ago the media path last worked (ms), or `None` before it
+    /// ever did. Teams' media stack calls a call disconnected once ICE
+    /// consent stops and reconnects for up to 90 s (pluginless
+    /// `reconnectTimeLimit`).
+    pub fn path_age_ms(&self) -> Option<u64> {
+        let at = self.path_ok_ms.load(Ordering::Relaxed);
+        (at != 0).then(|| now_unix_ms().saturating_sub(at))
+    }
+
     /// The stream of `kind` with SSRC `ssrc` (created on first use).
     pub fn stream(&self, kind: Kind, ssrc: u32) -> Arc<Stream> {
         self.streams
@@ -716,6 +742,22 @@ pub fn processing_type(codec: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_media_path_age_starts_when_it_first_works() {
+        let media = Media::default();
+        assert_eq!(media.path_age_ms(), None);
+        media.path_alive();
+        assert!(media.path_age_ms().is_some_and(|a| a < 1000));
+        media
+            .path_ok_ms
+            .store(now_unix_ms() - 12_000, Ordering::Relaxed);
+        assert!(
+            media
+                .path_age_ms()
+                .is_some_and(|a| (12_000..13_000).contains(&a))
+        );
+    }
 
     #[test]
     fn values_are_written_as_teams_writes_them() {

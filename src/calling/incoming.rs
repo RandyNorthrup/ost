@@ -31,6 +31,10 @@ pub struct IncomingCall {
     /// `callNotification.conversationType` "groupCall"), measured
     /// 2026-11-18 on a Teams group chat's Audio call.
     group_thread: Option<String>,
+    /// What Teams' toast says besides the caller (forwarded, delegated,
+    /// a queue's call, private line, spam, topic), from the push and,
+    /// once attached, the full invitation.
+    context: super::call_toast::ToastContext,
 }
 
 /// A ringing call's group chat, when it is a group call.
@@ -65,11 +69,13 @@ impl IncomingCall {
             .is_some()
         {
             let group_thread = group_thread_of(&v);
+            let context = super::call_toast::ToastContext::from_push(&v);
             return Some(Self {
                 notification: None,
                 forked: Some(v),
                 attached: None,
                 group_thread,
+                context,
             });
         }
         let notification = super::parse_call_notification(json)?;
@@ -85,6 +91,7 @@ impl IncomingCall {
             forked: None,
             attached: None,
             group_thread: group_thread_of(&v),
+            context: super::call_toast::ToastContext::from_push(&v),
         })
     }
 
@@ -92,6 +99,12 @@ impl IncomingCall {
     /// everyone in the chat); `None` for a 1:1 call.
     pub fn group_thread(&self) -> Option<&str> {
         self.group_thread.as_deref()
+    }
+
+    /// What Teams' incoming-call toast says about the call besides who
+    /// calls.
+    pub fn toast_context(&self) -> &super::call_toast::ToastContext {
+        &self.context
     }
 
     /// The caller's display name, or "Unknown caller".
@@ -186,7 +199,16 @@ impl IncomingCall {
     /// full invitation is kept for answering.
     pub fn probed(&mut self, attached: Result<CallNotification>) {
         match attached {
-            Ok(n) => self.attached = Some(n),
+            Ok(n) => {
+                if let Some(inv) = n.call_invitation.as_ref() {
+                    self.context.merge_invitation(&serde_json::json!({
+                        "spamProperties": inv.spam_properties,
+                        "customContext": inv.custom_context,
+                        "transferor": inv.transferor,
+                    }));
+                }
+                self.attached = Some(n)
+            }
             Err(e) => tracing::info!("Early attach failed: {:#}", e),
         }
     }

@@ -7,7 +7,34 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ## [Unreleased]
 
+### Added
+
+- Calls: an incoming call's notification says why it reached you, as Teams
+  does: Forwarded by, Call for (a delegator or a call queue), Transferred
+  by, On behalf of, with that person's picture; a private line's, a group's
+  and a call topic's second line; and forwarded or delegated calls ring
+  with the ringtone chosen for them. Ctrl+Shift+J joins from a Meeting
+  started notification and Ctrl+Shift+R opens its chat (TASK-0606).
+- Calls: History now comes from Teams' call history service, as many calls
+  as your organization allows (up to 3,000), and a missed call with a
+  voicemail is one entry with a voicemail icon; the Voicemail filter lists
+  them (TASK-0606, TASK-0630).
+- Calls: when the connection goes during a call, the call says "Hold on"
+  and waits up to 90 seconds for it; if it doesn't come back, the call
+  window says it dropped and offers Call back or Rejoin. A call you hang up
+  within seconds of connecting asks why, as Teams does (for those who turned
+  the call quality survey on). A queue's call someone else answered says
+  who (TASK-0628).
+
 ### Changed
+
+- Calls: ending a call closes its window at once, as Teams does, instead of
+  showing "Call ended" for two seconds (TASK-0628).
+- Calls: holding and resuming a call is announced to screen readers;
+  Transfer and Consult hold the call first and leave it held on Cancel; the
+  dial pad is always usable (TASK-0622).
+- Calls: Speed dial is kept in your account (your contacts' speed dial tag),
+  so Teams and OST show the same list (TASK-0630).
 
 - Memory: OST holds far less while it sits idle. What isn't on screen is
   made the first time it's opened instead of at start: OneDrive, search

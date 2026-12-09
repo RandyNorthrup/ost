@@ -409,6 +409,7 @@ async fn an_invitation_with_nothing_to_answer_is_refused() {
         forked: None,
         attached: None,
         group_thread: None,
+        context: Default::default(),
     };
     let e = auth()
         .answer(call.clone(), false, true)
@@ -1455,6 +1456,7 @@ fn invitations_tell_group_calls_meetings_and_tenants() {
         forked: None,
         attached: None,
         group_thread: None,
+        context: Default::default(),
     };
     assert_eq!(empty.call_id(), None);
     assert_eq!(empty.caller_id(), None);

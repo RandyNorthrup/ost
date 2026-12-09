@@ -5535,10 +5535,11 @@ fn health_sampler() -> &'static std::sync::Mutex<teams_cli::calling::call_health
     S.get_or_init(Default::default)
 }
 
-/// How many calls the Calls history shows.
-/// How many call log messages the Calls history reads (Teams lists the
-/// whole history; the service keeps it for a limited time).
-const CALL_HISTORY_LIMIT: usize = 1000;
+/// The most calls the Calls history reads (Teams' upgraded history keeps
+/// 3,000 or six months, MC1485056).
+const CALL_HISTORY_LIMIT: usize = 3000;
+/// Teams' callHistoryItemLimits.personal when ECS doesn't set it.
+const CALL_HISTORY_DEFAULT_LIMIT: usize = 100;
 
 /// What the Calls history needs beyond the logs, as Teams resolves it:
 /// people's names (and given names, for group calls), each call's chat
@@ -11481,6 +11482,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         let peer_id = call.caller_id().unwrap_or_default();
         let video = call.has_video();
         let call_id = call.call_id();
+        let toast = incoming_toast_json(&call);
         slot.ringing = Some(call);
         drop(slot);
         tracing::info!(video, "incoming call");
@@ -11499,6 +11501,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             let _ = qt.queue(move |_| {
                 calling::set_call_peer(QString::from(peer.as_str()));
                 calling::set_call_peer_id(QString::from(peer_id.as_str()));
+                calling::set_call_toast_json(QString::from(toast.as_str()));
                 calling::set_call_video_offered(video);
                 calling::set_call_meeting(false);
                 calling::set_call_scheduled(false);
@@ -11539,8 +11542,13 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                     call.probed(probed);
                 }
                 let video = call.has_video();
+                // The full invitation may add to the toast (a phone call's
+                // spam verdict, the call's topic).
+                let toast = incoming_toast_json(call);
                 drop(slot);
                 tracing::info!(video, "incoming call probed");
+                let _ =
+                    qt.queue(move |_| calling::set_call_toast_json(QString::from(toast.as_str())));
                 if video {
                     let _ = qt.queue(move |_| calling::set_call_video_offered(true));
                 }
@@ -11804,7 +11812,25 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             tracing::info!(reason = r.key(), "call ended for a reason");
             let _ = qt.queue(move |_| calling::set_call_end_reason(QString::from(r.key())));
         }
-        let was_ringing = slot.ringing.take().is_some();
+        let ringing = slot.ringing.take();
+        let was_ringing = ringing.is_some();
+        // A call queue's call someone else took: Teams' toast says so for
+        // 4 s (createCallAnsweredElsewhereNotification; ECS
+        // enableCQUpdatableToast, TASK-0628). Other calls' toasts just go.
+        if let Some(call) = ringing
+            .as_ref()
+            .filter(|c| c.toast_context().is_call_queue())
+            && let Some((_, name)) = serde_json::from_str::<serde_json::Value>(json)
+                .ok()
+                .and_then(|v| teams_cli::calling::call_toast::accepted_elsewhere(&v))
+        {
+            let mut toast: serde_json::Value =
+                serde_json::from_str(&incoming_toast_json(call)).unwrap_or_default();
+            toast["answered"] =
+                serde_json::Value::from(teams_cli::calling::call_toast::answered_line(&name));
+            let text = toast.to_string();
+            let _ = qt.queue(move |_| calling::set_call_toast_json(QString::from(text.as_str())));
+        }
         // The other side ended it: drop media without signalling an end.
         // A waiting group call answered over another (call waiting): its
         // late callbacks aren't the held call's once it's back.
@@ -15747,3 +15773,24 @@ mod call_slot_tests {
 #[cfg(test)]
 #[path = "backend_helper_tests.rs"]
 mod helper_tests;
+
+/// The ringing call's toast for the UI (Teams' header and lines,
+/// TASK-0606): `calling::call_toast::toast_json` for its invitation.
+pub(crate) fn incoming_toast_json(call: &IncomingCall) -> String {
+    // Teams shows a spam verdict only with ECS enablePstnSpamDetection
+    // (off by default).
+    let mut context = call.toast_context().clone();
+    if api::ecs::setting("calling", "enablePstnSpamDetection").and_then(|v| v.as_bool())
+        != Some(true)
+    {
+        context.spam = false;
+    }
+    teams_cli::calling::call_toast::toast_json(
+        &context,
+        &call.caller_id().unwrap_or_default(),
+        &call.caller_name(),
+        call.group_thread().is_some(),
+        false,
+    )
+    .to_string()
+}

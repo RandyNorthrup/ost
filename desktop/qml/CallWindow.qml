@@ -1390,7 +1390,11 @@ Window {
     property int seconds: 0
     property real heldAt: 0
     property int heldSeconds: 0
-    onHeldChanged: { heldAt = Date.now(); heldSeconds = 0 }
+    onHeldChanged: {
+        heldAt = Date.now(); heldSeconds = 0
+        // Teams' announcements (aria_announce_call_on_hold / _resumed).
+        if (live) contentItem.Accessible.announce(held ? qsTr("You've put the call on hold", "calling:kavpndb2k") : qsTr("Call resumed", "calling:k3klwx74o"))
+    }
     Timer {
         interval: 1000; repeat: true
         running: win.visible && win.held
@@ -1991,6 +1995,10 @@ Window {
         else if (name === "CallTransferButtonV2" || name === "CallConsultativeTransferButtonV2") {
             picker.mode = name === "CallTransferButtonV2" ? "transfer" : "consult"
             picker.parent = barItem(name); picker.open()
+            // Teams opens its dialog, then holds the call (toggleHoldCall
+            // context "Transfer"; unified-bar `_onTransferClicked`); closing
+            // the dialog leaves it held, Resume beside Hold (TASK-0622).
+            if (!held) toggleHold()
         }
         else if (name === "DialpadButton") { if (dialPad.visible) dialPad.close(); else { dialPad.parent = barItem(name); dialPad.open() } }
         else if (name === "HoldButton" || name === "ResumeButton") toggleHold()
@@ -2032,7 +2040,9 @@ Window {
         // (Without audio it stays usable: it turns audio on, as Teams'.)
         if (name === "MicrophoneButton") return true
         if (name === "ShareButton") return (canShare || sharing) && !shareGate.disabled
-        if (name === "DialpadButton") return live && canDtmf
+        // Teams' dial pad is always usable (showDtmfKeypad; its keys send
+        // DTMF where the call can carry it).
+        if (name === "DialpadButton") return live
         if (name === "HoldButton") return live && hasAudio
         if (name === "RealTimeTextButton") return !rttOn
         // Waiting for approval; or the sharer's company turned it off.
@@ -4524,6 +4534,8 @@ Window {
                 FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "pause"; size: 20; color: theme.text }
                 Text {
                     textFormat: Text.PlainText
+                    // (the held side reads plain "On hold", as Teams on the
+                    // web 26304 showed it live, 2026-12-09)
                     text: win.held ? qsTr("On hold") + " " + win.clock(win.heldSeconds) : qsTr("On hold")
                     color: theme.text
                     font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold
@@ -7690,12 +7702,94 @@ Window {
         Accessible.role: Accessible.Button
         Accessible.name: bb.label
     }
+    // Teams' network reconnect (TASK-0628; pluginless reconnectTimeLimit
+    // 90 s, calling screen Reconnecting / 2pReconnecting): once the media
+    // path stops answering ICE consent for 10 s the stage says "Hold on"
+    // while the call waits for it to come back; back within 90 s, the call
+    // goes on; otherwise it's ended and the window says it dropped, with
+    // Call back (a call) or Rejoin (a meeting).
+    property bool reconnecting: false
+    property real reconnectingSince: 0
+    // Who to call back once it dropped (the call's peer goes with it).
+    property string dropPeer: ""
+    property string dropPeerId: ""
+    signal callBack(string mri, string name)
+    readonly property int reconnectAfterMs: 10000
+    readonly property int reconnectLimitMs: 90000
+    Timer {
+        interval: 1000; repeat: true
+        running: win.state === "connected" && !win.testCall
+        onRunningChanged: if (!running) win.reconnecting = false
+        onTriggered: {
+            const age = callBackend.callMediaPathAgeMs()
+            if (age < 0) return
+            if (!win.reconnecting && age >= win.reconnectAfterMs) {
+                console.info("RECONNECT: media path silent for", age, "ms")
+                win.reconnecting = true
+                win.reconnectingSince = Date.now()
+                win.contentItem.Accessible.announce(qsTr("Hold on"))
+            } else if (win.reconnecting && age < win.reconnectAfterMs) {
+                console.info("RECONNECT: media path back")
+                win.reconnecting = false
+            } else if (win.reconnecting && Date.now() - win.reconnectingSince >= win.reconnectLimitMs) {
+                console.info("RECONNECT: gave up; the call dropped")
+                win.reconnecting = false
+                win.dropPeer = win.peer
+                win.dropPeerId = callBackend.callPeerId
+                win.retryReason = win.meeting ? "networkReconnectMeeting" : "networkReconnect"
+                callBackend.hangUp()
+            }
+        }
+    }
+    Rectangle {
+        visible: win.reconnecting && win.state === "connected"
+        anchors.fill: stage
+        z: 50
+        radius: stage.radius
+        color: theme.callBackground
+        Column {
+            anchors.centerIn: parent
+            width: Math.min(parent.width - 40, 520)
+            spacing: 15
+            Row {
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: 15
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "call-missed-20"; size: 24; color: theme.text }
+                Text {
+                    textFormat: Text.PlainText
+                    text: qsTr("Hold on")
+                    font.family: theme.font; font.pixelSize: 18; font.weight: Font.DemiBold
+                    lineHeight: 25.7; lineHeightMode: Text.FixedHeight
+                    color: theme.text
+                    Accessible.role: Accessible.Heading
+                    Accessible.name: text
+                }
+            }
+            Text {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                text: win.meeting ? qsTr("Looks like something went wrong. We're trying to get you back into the meeting.")
+                                  : qsTr("Looks like something went wrong. We're trying to get you back on the call.")
+                font.family: theme.font; font.pixelSize: 14
+                lineHeight: 20; lineHeightMode: Text.FixedHeight
+                color: theme.text
+            }
+        }
+    }
     RetryScreen {
         anchors.fill: parent; anchors.topMargin: titleRow.height
         z: 100
         visible: win.retryReason !== ""
         reason: win.retryReason
-        onRetry: { win.retryReason = ""; win.rejoin() }
+        // A dropped 1:1 call is called back; anything else rejoined.
+        onRetry: {
+            const r = win.retryReason
+            win.retryReason = ""
+            if ((r === "networkReconnect" || r === "callDropped") && win.dropPeerId) win.callBack(win.dropPeerId, win.dropPeer)
+            else win.rejoin()
+        }
         onDismiss: win.retryReason = ""
     }
     signal handoffDone()
@@ -7942,13 +8036,34 @@ Window {
         // A chat's group call isn't a meeting (Teams' CQF call types).
         return scheduled || adhocMeeting ? "meeting" : "group"
     }
+    // You hung up (Leave, Ctrl+Shift+H): Teams' short-call prompt asks why
+    // when that was soon after connecting (TASK-0628); when the call
+    // began, for its "Call ended: <seconds>".
+    property bool leftByMe: false
+    property real startedAt: 0
+    // (connectedAt is cleared as the call ends; this one is kept for it)
+    property real connectedMark: 0
+    onLeave: leftByMe = true
     Connections {
         target: win
         function onStateChanged() {
-            if (win.state === "connected") { win.qualitySurvey = null; return }
+            if (win.state === "calling" || win.state === "connecting") { if (!win.startedAt) win.startedAt = Date.now(); win.leftByMe = false }
+            if (win.state === "connected") { win.qualitySurvey = null; if (!win.startedAt) win.startedAt = Date.now(); win.connectedMark = win.connectedAt || Date.now(); return }
+            if (win.state === "") { win.startedAt = 0; win.connectedMark = 0; win.leftByMe = false }
             if (win.state !== "ended" || win.testCall || win.qualitySurvey || win.retryReason || win.handoff) return
             const kind = win.qualityCallKind()
-            if (win.seconds < (kind === "meeting" ? 8 : 5)) return
+            const connectedMs = win.connectedMark > 0 ? Date.now() - win.connectedMark : 0
+            if (connectedMs < (kind === "meeting" ? 8000 : 5000)) {
+                // Only for a call that connected and that you ended.
+                if (!win.leftByMe || win.connectedMark <= 0) return
+                const sinceStart = Math.floor((Date.now() - (win.startedAt || win.connectedMark)) / 1000)
+                const shortJson = callBackend.callShortSurvey(kind, connectedMs, sinceStart)
+                if (!shortJson) return
+                win.qualityKind = kind
+                win.qualitySeconds = Math.floor(connectedMs / 1000)
+                win.qualitySurvey = JSON.parse(shortJson)
+                return
+            }
             const json = callBackend.callQualitySurvey(kind, win.canVideo)
             if (!json) return
             win.qualityKind = kind
@@ -7965,8 +8080,8 @@ Window {
         survey: win.qualitySurvey || ({})
         onSendFeedback: reasons => {
             const all = (win.qualitySurvey.categories || []).reduce((a, c) => a.concat(c.items), [])
-            const labels = reasons.map(r => (all.find(i => i.id === r) || {}).label).filter(l => !!l)
-            const text = "The call quality had issues" + (labels.length ? ": " + labels.join("; ") : ".")
+            const labels = reasons.map(r => r.indexOf("other: ") === 0 ? r.slice(7) : (all.find(i => i.id === r) || {}).label).filter(l => !!l)
+            const text = (win.qualitySurvey["short"] ? "The call was short" : "The call quality had issues") + (labels.length ? ": " + labels.join("; ") : ".")
             win.qualityFeedback(text, callBackend.callQualityDetails(win.qualityKind, win.qualitySeconds, JSON.stringify(reasons)))
         }
         onFinished: { win.qualitySurvey = null; win.qualitySurveyDone() }

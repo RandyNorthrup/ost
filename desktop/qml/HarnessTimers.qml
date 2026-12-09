@@ -328,6 +328,32 @@ QtObject {
             step++
         }
     },
+    // --calls-voicemail-test with --shots=<dir> (TASK-0606, TASK-0630): the
+    // Calls history's calls with a voicemail: logs VOICEMAIL rows (all, then
+    // the Voicemail filter), captures voicemail-list.png, opens the first
+    // one's Details, waits for its voicemail (logs it, without the audio's
+    // path) and captures voicemail-details.png, then quits.
+    Timer {
+        readonly property var args: Qt.application.arguments
+        running: args.indexOf("--calls-voicemail-test") >= 0 && backend.signedIn
+        interval: 2500; repeat: true
+        property int step: 0
+        property int wait: 0
+        onTriggered: {
+            const dir = (args.find(a => a.startsWith("--shots=")) || "--shots=/tmp/calls").slice(8) + "/"
+            const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "voicemail-" + n + ".png"))
+            const v = callsView
+            if (step === 0) rail.current = "calls"
+            else if (step === 1 && (!v || v.calls.length === 0) && ++wait < 20) return
+            else if (step === 2) { console.warn("VOICEMAIL calls", v.calls.length, "with voicemail", v.calls.filter(c => !!c.voicemail).length); v.rowsForTest().slice(0, 12).forEach(r => console.warn("VOICEMAIL row", r)); shot("all") }
+            else if (step === 3) v.filterForTest("", "voicemail")
+            else if (step === 4) { v.rowsForTest().forEach(r => console.warn("VOICEMAIL filtered", r)); shot("list") }
+            else if (step === 5) { v.unfilterForTest(); v.filter = "voicemail"; if (v.shown.length) v.detailsForTest(0) }
+            else if (step === 6) { const j = callBackend.voicemailJson ? JSON.parse(callBackend.voicemailJson) : null; if (!j && ++wait < 30) return; if (j) { const c = Object.assign({}, j); c.audio = c.audio ? "(file)" : ""; console.warn("VOICEMAIL details", JSON.stringify(c)) } shot("details") }
+            else if (step === 7) Qt.quit()
+            step++
+        }
+    },
     // --calls-pstn-test with --shots=<dir> (TASK-0398): a call with a phone
     // number in the Calls history as Teams desktop shows it: logs CALLS pstn
     // lines (the header's geometry, the row and its accessible name, its ···
@@ -8016,6 +8042,35 @@ QtObject {
             else if (wait && voice.finished && st < wait + 40) { shot("voice-done"); voice.close(); callBackend.loadRecognition(); step = 200 }
             else if (st === 202) { console.warn("CARDS recognition-after", JSON.stringify(needSettings().cardsForTest()), callBackend.recognitionJson); shot("page-after") }
             else if (st >= 204 || st === 60) Qt.quit()
+        }
+    },
+
+    // --call-toast-test=<forward|delegator|transfer|onbehalf|queue|private|group|plain>[,compact]:
+    // an incoming call's toast with Teams' context (TASK-0606), shown until
+    // OST quits; CALLTOAST gives its size.
+    Timer {
+        readonly property string arg: (Qt.application.arguments.find(a => a.indexOf("--call-toast-test=") === 0) || "").slice(18)
+        running: arg !== ""
+        interval: 3000
+        onTriggered: {
+            const [kind, size] = arg.split(",")
+            if (size === "compact") settingsBackend.setSetting("notificationSize", "COMPACT")
+            const t2 = "8:orgid:9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5"
+            const ctx = ({
+                forward: { headerTitle: qsTr("Forwarded by"), headerName: "OST Test 3", headerMri: "8:orgid:01c4860d-5776-4b16-8736-6a739fcc8b34", subtitle: qsTr("is calling you"), title: "OST Test 2" },
+                delegator: { headerTitle: qsTr("Call for"), headerName: "OST Test 3", headerMri: "8:orgid:01c4860d-5776-4b16-8736-6a739fcc8b34", subtitle: qsTr("is calling you"), title: "OST Test 2" },
+                transfer: { headerTitle: qsTr("Transferred by"), headerName: "OST Test 3", headerMri: "8:orgid:01c4860d-5776-4b16-8736-6a739fcc8b34", subtitle: qsTr("is calling you"), title: "OST Test 2" },
+                onbehalf: { headerTitle: qsTr("On behalf of"), headerName: "OST Test 3", headerMri: "8:orgid:01c4860d-5776-4b16-8736-6a739fcc8b34", subtitle: qsTr("is calling you"), title: "OST Test 2" },
+                queue: { headerTitle: qsTr("Call for"), headerName: "OST support queue", headerMri: "28:orgid:00000000-0000-0000-0000-000000000000", subtitle: qsTr("is calling you"), title: "+1 425-555-0100", videoAllowed: false },
+                private: { subtitle: qsTr("Incoming call to your private line"), title: "OST Test 2" },
+                group: { subtitle: qsTr("is calling you from a group"), title: "OST Test 2" },
+                plain: { subtitle: qsTr("is calling you"), title: "OST Test 2" }
+            })[kind] || {}
+            banners.add(window.callToast({ id: "call", kind: "call", title: "OST Test 2", senderMri: t2, silent: true }, ctx))
+            Qt.callLater(() => {
+                const card = banners.callCardItem()
+                console.warn("CALLTOAST", kind, size || "comfy", card ? Math.round(card.width) + "x" + Math.round(card.height) : "none")
+            })
         }
     },
 

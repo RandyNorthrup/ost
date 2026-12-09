@@ -262,6 +262,9 @@ pub mod qobject {
         /// A second call ringing while we're in a call (Teams' call waiting
         /// toast): {"name", "id", "video"}, or empty.
         #[qproperty(QString, call_waiting_json)]
+        /// The ringing call's toast (Teams' header and lines, from the
+        /// invitation: `call_toast::toast_json`), or empty.
+        #[qproperty(QString, call_toast_json)]
         /// The frame a 1:1 call shows the other person's camera from: empty
         /// for "remote" (peer to peer), a receive slot's once the call runs
         /// on Teams' mixer (after a hold, TASK-0504).
@@ -346,6 +349,10 @@ pub mod qobject {
         #[qproperty(QString, call_held_meeting_json)]
         /// Calls history as JSON (newest first).
         #[qproperty(QString, calls_json)]
+        /// The voicemail the Calls history's Details plays (TASK-0630):
+        /// {key, transcript, confidence, durationS, audio (its file),
+        /// isRead}; {key, error} when it can't be read; empty before.
+        #[qproperty(QString, voicemail_json)]
         type CallBackend = super::CallRust;
     }
 
@@ -567,6 +574,18 @@ pub mod qobject {
         #[qinvokable]
         fn call_quality_survey(self: Pin<&mut CallBackend>, kind: &QString, video: bool)
         -> QString;
+        /// Teams' short-call prompt (TASK-0628) for a call you hung up
+        /// within its cutoff (5 s connected, 8 s in a meeting):
+        /// {short, header, question, categories} with the same opt-in as
+        /// the survey (always sampled), else "". `since_start_s`: seconds
+        /// since the call began, for "Call ended: <n>".
+        #[qinvokable]
+        fn call_short_survey(
+            self: Pin<&mut CallBackend>,
+            kind: &QString,
+            connected_ms: i32,
+            since_start_s: i32,
+        ) -> QString;
         /// Report a problem's details for the survey's "Had issues"
         /// (`reasons_json`: the ticked item ids): the reasons and the
         /// call's technical details, no one's name.
@@ -1298,6 +1317,10 @@ pub mod qobject {
         /// connection isn't good.
         #[qinvokable]
         fn nsi_always_shown(self: &CallBackend) -> bool;
+        /// How long ago the call's media path last answered (ms; -1 before
+        /// it ever did): the call window's reconnect watch (TASK-0628).
+        #[qinvokable]
+        fn call_media_path_age_ms(self: &CallBackend) -> i32;
         /// Report a problem's details for the network indicator's "This
         /// was not accurate" (`state_json`: networkStrength, isVideoOn,
         /// isIncomingVideoOn, wired, participantsCount), with the call's
@@ -1385,6 +1408,10 @@ pub mod qobject {
         /// Remove a call from the Calls history (Teams' Remove from view).
         #[qinvokable]
         fn remove_call(self: Pin<&mut CallBackend>, message_id: &QString);
+        /// Read a call log's voicemail (its `voicemailInternetMessageId`)
+        /// and its audio, into voicemail_json.
+        #[qinvokable]
+        fn load_voicemail(self: Pin<&mut CallBackend>, internet_message_id: &QString);
         /// Report a call to Microsoft (Teams' Report a concern); `reported`
         /// is the other person's MRI, empty for a group call.
         #[qinvokable]
@@ -1902,6 +1929,9 @@ pub(crate) fn set_call_held_by_peer(v: bool) {
 pub(crate) fn set_call_waiting_json(v: QString) {
     CALL.with(|o| o.set_call_waiting_json(v));
 }
+pub(crate) fn set_call_toast_json(v: QString) {
+    CALL.with(|o| o.set_call_toast_json(v));
+}
 pub(crate) fn call_remote_frame() -> QString {
     CALL.with(|o| o.call_remote_frame().clone())
         .unwrap_or_default()
@@ -2135,6 +2165,7 @@ pub struct CallRust {
     call_held: bool,
     call_held_by_peer: bool,
     call_waiting_json: QString,
+    call_toast_json: QString,
     call_remote_frame: QString,
     call_e2ee: bool,
     call_e2ee_numbers: QString,
@@ -2287,6 +2318,7 @@ pub struct CallRust {
     /// Others' videos are turned off (View › More options).
     pub(super) incoming_video_off: bool,
     calls_json: QString,
+    voicemail_json: QString,
 }
 
 impl Drop for CallRust {
@@ -8438,6 +8470,30 @@ impl qobject::CallBackend {
         QString::from(cqf::questionnaire(kind, video, rand).to_string().as_str())
     }
 
+    pub fn call_short_survey(
+        mut self: Pin<&mut Self>,
+        kind: &QString,
+        connected_ms: i32,
+        since_start_s: i32,
+    ) -> QString {
+        use teams_cli::calling::quality_survey as cqf;
+        if !teams_cli::policy::current().feedback_allowed() {
+            return QString::default();
+        }
+        let kind = cqf::CallKind::parse(&kind.to_string());
+        let (opted_in, _) = self.cqf_opt_in();
+        if !opted_in || !cqf::is_short_call(kind, connected_ms.max(0) as u64) {
+            return QString::default();
+        }
+        let rand = |n: usize| (uuid::Uuid::new_v4().as_u128() % n.max(1) as u128) as usize;
+        let Some(q) = cqf::short_questionnaire(kind, since_start_s.max(0) as u64, rand) else {
+            return QString::default();
+        };
+        tracing::info!(?kind, connected_ms, "short call prompt");
+        self.as_mut().rust_mut().cqf_metrics = Self::call_health_metrics();
+        QString::from(q.to_string().as_str())
+    }
+
     pub fn call_quality_details(
         &self,
         kind: &QString,
@@ -10118,7 +10174,21 @@ impl qobject::CallBackend {
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
-                let mut calls = api::call_history(&client, CALL_HISTORY_LIMIT).await?;
+                // Teams 26304 reads the call history service (each missed
+                // call with its voicemail, TASK-0606), as many as ECS
+                // callHistoryItemLimits.personal allows (100 unless set:
+                // ost-test1 gets 3000); the call logs when it can't.
+                let limit = api::ecs::setting("calling", "callHistoryItemLimits")
+                    .and_then(|v| v.get("personal").and_then(|n| n.as_u64()))
+                    .map_or(CALL_HISTORY_DEFAULT_LIMIT, |n| n as usize)
+                    .clamp(1, CALL_HISTORY_LIMIT);
+                let mut calls = match api::call_history_service(&client, limit).await {
+                    Ok(calls) => calls,
+                    Err(e) => {
+                        tracing::warn!("call history service failed: {}", short_error(&e));
+                        api::call_history(&client, limit).await?
+                    }
+                };
                 enrich_calls(&client, &mut calls).await;
                 anyhow::Ok(calls)
             }
@@ -10132,6 +10202,51 @@ impl qobject::CallBackend {
                 }
                 Err(e) => tracing::warn!("call history failed: {}", short_error(&e)),
             }
+        });
+    }
+
+    pub fn load_voicemail(self: Pin<&mut Self>, internet_message_id: &QString) {
+        let key = internet_message_id.to_string();
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let result = async {
+                let client = TeamsClient::new().await?;
+                let vm = api::voicemail::by_internet_message_id(&client, &key)
+                    .await?
+                    .ok_or_else(|| anyhow::anyhow!("Voicemail not in the mailbox"))?;
+                let (bytes, kind) = api::voicemail::audio(&client, &vm.id).await?;
+                let ext = if kind.contains("wav") {
+                    "wav"
+                } else if kind.contains("mp4") || kind.contains("m4a") {
+                    "m4a"
+                } else {
+                    "mp3"
+                };
+                // One at a time, in OST's private runtime folder.
+                let path =
+                    teams_cli::private_files::write_new(&format!("voicemail.{ext}"), &bytes)?;
+                anyhow::Ok(serde_json::json!({
+                    "key": key,
+                    "transcript": vm.transcript,
+                    "confidence": vm.confidence,
+                    "durationS": vm.duration_s,
+                    "isRead": vm.is_read,
+                    "audio": path.to_string_lossy(),
+                }))
+            }
+            .await;
+            let json = match result {
+                Ok(v) => v,
+                Err(e) => {
+                    tracing::warn!("voicemail: {}", short_error(&e));
+                    serde_json::json!({ "key": key, "error": true })
+                }
+            };
+            let text = json.to_string();
+            let _ = qt.queue(move |mut this| {
+                this.as_mut()
+                    .set_voicemail_json(QString::from(text.as_str()))
+            });
         });
     }
 
@@ -10270,6 +10385,12 @@ impl qobject::CallBackend {
         let asked = opted_in && (always || cqf::nsi_feedback_sampled(form_on, &ring, roll));
         tracing::info!(opted_in, form_on, ring, asked, "network indicator feedback");
         asked
+    }
+
+    pub fn call_media_path_age_ms(&self) -> i32 {
+        teams_cli::calling::call_health::current()
+            .path_age_ms()
+            .map_or(-1, |a| a.min(i32::MAX as u64) as i32)
     }
 
     pub fn nsi_always_shown(&self) -> bool {

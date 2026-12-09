@@ -122,7 +122,9 @@ Window {
     function priority(t) { return t.kind === "call" ? "call" : t.kind === "msn" ? "high" : "normal" }
     function cardHeight(t) {
         if (!t) return 0
-        if (t.kind === "call") return root.compact ? 114 : 240
+        // Teams' header (who forwarded or transferred the call, the
+        // delegator, the queue) adds 36, 50 in the compact toast.
+        if (t.kind === "call") return (root.compact ? 114 : 240) + (t.header ? (root.compact ? 50 : 36) : 0)
         if (t.kind === "msn") return root.compact ? 130 : 260
         return root.compact ? 76 : (t.quickReply ? 164 : 124)
     }
@@ -311,6 +313,22 @@ Window {
                 onLoaded: item.toast = Qt.binding(() => slot.toast)
             }
         }
+    }
+
+    /// Teams' Ctrl+Shift+J (JoinMeetingFromToast) and Ctrl+Shift+R
+    /// (OpenChatList): the newest "Meeting started" toast on screen joins
+    /// its meeting, or opens its chat (its second button), as clicking it
+    /// would. Whether one was there.
+    function actOnMeetingStarted(join) {
+        for (let i = stack.children.length - 1; i >= 0; i--) {
+            const c = stack.children[i]
+            const t = c.toast
+            if (!t || t.kind !== "msn" || !c.item) continue
+            const second = (t.actions || []).find(a => a.id !== "join")
+            c.item.act(join ? "join" : (second ? second.id : "message"))
+            return true
+        }
+        return false
     }
 
     // ── shared parts ───────────────────────────────────────────────────
@@ -852,6 +870,14 @@ Window {
             id: cc
             color: root.fill
             readonly property string peer: toast ? (toast.title || "") : ""
+            // Teams' second line: "is calling you", "… from a group", the
+            // private line, a spam verdict, the call's topic (TASK-0606).
+            readonly property string line: toast && toast.answered ? toast.answered
+                                           : toast && toast.subtitle !== undefined && toast.subtitle !== "" ? toast.subtitle
+                                           : (toast && toast.header === undefined ? qsTr("is calling you") : "")
+            readonly property var header: toast ? (toast.header || null) : null
+            // The header pushes the caller down: 36 (compact 50).
+            readonly property real down: header ? (root.compact ? 50 : 36) : 0
             // The backplate: the caller's picture (or initials) covering the
             // card, blurred (Teams' 10 px), inside the card's rounded corners.
             Item {
@@ -900,10 +926,52 @@ Window {
                 MoreButton {}
                 HeadButton { icon: "dismiss-20"; label: qsTr("Dismiss notification"); onClicked: cc.ignore() }
             }
-            Picture { visible: !root.compact; x: 140; y: 50; size: 80; toast: cc.toast }
+            // Teams' header (notifications-app's calling notification:
+            // the person's 36 px picture, 10 before "Forwarded by" over
+            // their name in semibold), under the title row.
+            Item {
+                visible: !!cc.header
+                x: 16; y: root.compact ? 12 : 44; width: 328; height: 36
+                Avatar {
+                    size: 36
+                    name: cc.header ? cc.header.name : "?"
+                    photoId: cc.header ? (cc.header.mri || "") : ""
+                }
+                Column {
+                    x: 46; width: (root.compact ? headButtons.x : parent.width) - x - 4
+                    Text {
+                        width: parent.width; height: root.compact ? 16 : 20
+                        verticalAlignment: Text.AlignVCenter
+                        textFormat: Text.PlainText
+                        text: cc.header ? cc.header.title : ""; elide: Text.ElideRight
+                        font.family: theme.font; font.pixelSize: 14
+                        color: "white"
+                    }
+                    Text {
+                        width: parent.width; height: 20
+                        verticalAlignment: Text.AlignVCenter
+                        textFormat: Text.PlainText
+                        text: cc.header ? cc.header.name : ""; elide: Text.ElideRight
+                        font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                        color: "white"
+                    }
+                }
+                // The compact toast's buttons move up to the header.
+                Row {
+                    id: headButtons
+                    visible: root.compact
+                    anchors.right: parent.right; anchors.rightMargin: -4
+                    height: 23.33
+                    MoreButton { small: true }
+                    HeadButton { small: true; icon: "dismiss-20"; label: qsTr("Dismiss notification"); onClicked: cc.ignore() }
+                }
+                Accessible.role: Accessible.StaticText
+                Accessible.name: cc.header ? cc.header.title + " " + cc.header.name : ""
+            }
+            Picture { visible: !root.compact; x: 140; y: 50 + cc.down; size: 80; toast: cc.toast }
             Text {
                 visible: !root.compact
-                x: 16; y: 142; width: 328; height: 16
+                x: 16; y: 142 + cc.down; width: 328; height: 16
                 horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
                 textFormat: Text.PlainText
                 text: cc.peer; elide: Text.ElideRight
@@ -912,19 +980,21 @@ Window {
             }
             Text {
                 visible: !root.compact
-                x: 16; y: 158; width: 328; height: 16
+                x: 16; y: 158 + cc.down; width: 328; height: 16
                 horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-                text: qsTr("is calling you")  // Teams says it for video calls too
+                textFormat: Text.PlainText
+                text: cc.line  // Teams says it for video calls too
+                elide: Text.ElideRight
                 font.family: theme.font; font.pixelSize: 14
                 color: "white"
             }
 
-            Picture { visible: root.compact; x: 16; y: 14; toast: cc.toast }
+            Picture { visible: root.compact; x: 16; y: 14 + cc.down; toast: cc.toast }
             Item {
                 visible: root.compact
-                x: 74; y: 12; width: 274; height: 23.33
+                x: 74; y: 12 + cc.down; width: 274; height: 23.33
                 Text {
-                    width: callButtons.x - 4; height: parent.height
+                    width: (cc.header ? parent.width : callButtons.x) - 4; height: parent.height
                     verticalAlignment: Text.AlignVCenter
                     textFormat: Text.PlainText
                     text: cc.peer; elide: Text.ElideRight
@@ -933,6 +1003,7 @@ Window {
                 }
                 Row {
                     id: callButtons
+                    visible: !cc.header
                     anchors.right: parent.right; height: parent.height
                     MoreButton { small: true }
                     HeadButton { small: true; icon: "dismiss-20"; label: qsTr("Dismiss notification"); onClicked: cc.ignore() }
@@ -940,19 +1011,26 @@ Window {
             }
             Text {
                 visible: root.compact
-                x: 74; y: 37.33; width: 274; height: 16
+                x: 74; y: 37.33 + cc.down; width: 274; height: 16
                 verticalAlignment: Text.AlignVCenter
-                text: qsTr("is calling you")  // Teams says it for video calls too
+                textFormat: Text.PlainText
+                text: cc.line  // Teams says it for video calls too
+                elide: Text.ElideRight
                 font.family: theme.font; font.pixelSize: 14
                 color: "white"
             }
 
             Row {
-                x: 16; y: root.compact ? 70 : 192
+                visible: !cc.toast || !cc.toast.answered
+                x: 16; y: (root.compact ? 70 : 192) + cc.down
                 spacing: 8
-                CallButton { icon: "video-filled"; label: qsTr("Accept with video"); onClicked: cc.waiting ? root.acceptWaitingCall(true) : root.acceptCall(true) }
-                CallButton { icon: "call-filled-24"; label: qsTr("Accept with audio"); onClicked: cc.waiting ? root.acceptWaitingCall(false) : root.acceptCall(false) }
-                CallButton { icon: "call-end-filled"; label: qsTr("Decline call"); decline: true; onClicked: cc.waiting ? root.declineWaitingCall() : root.declineCall() }
+                // Teams offers no video for a queue's call or a phone call;
+                // its buttons share the row (flex-grow), 8 apart.
+                readonly property bool video: !cc.toast || cc.toast.videoAllowed !== false
+                readonly property real each: (328 - spacing * (video ? 2 : 1)) / (video ? 3 : 2)
+                CallButton { visible: parent.video; width: parent.each; icon: "video-filled"; label: qsTr("Accept with video"); onClicked: cc.waiting ? root.acceptWaitingCall(true) : root.acceptCall(true) }
+                CallButton { width: parent.each; icon: "call-filled-24"; label: qsTr("Accept with audio"); onClicked: cc.waiting ? root.acceptWaitingCall(false) : root.acceptCall(false) }
+                CallButton { width: parent.each; icon: "call-end-filled"; label: qsTr("Decline call"); decline: true; onClicked: cc.waiting ? root.declineWaitingCall() : root.declineCall() }
             }
             readonly property bool waiting: !!toast && !!toast.waiting
             // Ignore: the ringing stops; the call isn't declined.
