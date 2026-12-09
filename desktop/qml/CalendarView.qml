@@ -87,7 +87,12 @@ Item {
         firstWeekOfYear = w.firstWeekOfYear || 0
         if (JSON.stringify(w.weather || {}) !== JSON.stringify(weatherCfg)) { weatherCfg = w.weather || {}; loadWeather() }
         calendarLocal.weekPrefs = JSON.stringify(w)
-        if (!same) start = startFor(view === "day" ? start : todayIndex >= 0 ? now : monthView ? focusMonth : start)
+        if (!same) {
+            const was = +start
+            start = startFor(view === "day" ? start : todayIndex >= 0 ? now : monthView ? focusMonth : start)
+            // (The same first day with other days after it: read them too.)
+            if (+start === was) emitRange()
+        }
     }
     property bool splitView: false
     /// Split view needs two calendars shown, and Month has none (Teams:
@@ -804,7 +809,8 @@ Item {
     function runKey(a) {
         if (!a) return false
         if (a.act === "view") { view = a.arg; return true }
-        if (a.act === "days") { numDays = a.arg; view = "day"; return true }
+        // (Already in Day view: the new days are read now, as viewAct does.)
+        if (a.act === "days") { numDays = a.arg; if (view !== "day") view = "day"; else emitRange(); return true }
         if (a.act === "today") { start = startFor(new Date()); scrollToWorkingHours(); defaultSelection(); return true }
         if (a.act === "pane") { togglePane(); return true }
         if (a.act === "region") { focusRegion(a.arg); return true }
