@@ -4183,12 +4183,14 @@ QtObject {
                 if (!it) { log("end"); Qt.quit(); return }
                 if ((step - 2) % 3 === 0) {
                     const [name, act, text] = it.split(":").map(x => x.replace(/~/g, " "))
-                    if (act === "list") { log("list"); return }
+                    if (act === "list") log("list")
+                    else {
                     const g = c.paneGroups.find(x => (x.outlook && x.outlook.name === name) || (name === "mine" && x.kind === "mine"))
                     console.warn("CALTEST group act", name, act, !!g, g ? JSON.stringify(c.groupMenuItems(g).map(i => i.label + (i.enabled === false ? "(off)" : ""))) : "")
                     if (g) c.groupMenuAct(g, act)
                     if (text !== undefined) c.finishGroupEdit(text)
                     if (act === "delete") console.warn("CALTEST group delete", c.confirmGroupDeleteForTest())
+                    }
                 } else if ((step - 2) % 3 === 2) log(it)
             } else if (arg("cal-keys") && step >= 2) {
                 // --cal-keys=<key>,<key>…: Teams' calendar keys ("Alt+Shift+1",
