@@ -19298,6 +19298,12 @@ QtObject {
                 else if (cmd === "nav") console.warn("TL nav", JSON.stringify(conversation.navForTest()))
                 else if (cmd === "shot") window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + arg + ".png")))
                 else if (cmd === "quit") Qt.quit()
+                // TASK-0616's message states: delete <id> (Delete failed on
+                // someone else's), react <id> <key> <0|1>, states <id>.
+                else if (cmd === "delete") chatBackend.deleteMessage(arg)
+                else if (cmd === "react") { const a = arg.split(" "); chatBackend.toggleReaction(a[0], a[1], a[2] === "1") }
+                else if (cmd === "states") { const m = (conversation.messages || []).find(m => m.id === arg) || {}; console.warn("TL states", JSON.stringify({ edited: m.edited, edit_time: m.edit_time, editedTip: conversation.editedTip(m), deleteFailed: conversation.deleteFailedIds[arg] === true, reactions: (m.reactions || []).map(r => ({ key: r.key, count: r.count, mine: r.mine })) })) }
+                else if (cmd === "find") { const m = (conversation.messages || []).filter(m => (m.text || "").indexOf(arg) >= 0).pop(); console.warn("TL find", arg, m ? m.id : "none", m ? m.mine : "") }
                 else console.warn("TL unknown", cmd)
             }
         }
