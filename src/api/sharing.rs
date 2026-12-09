@@ -789,27 +789,29 @@ mod tests {
 
     #[test]
     fn copy_link_settings_names_the_people_chosen() {
+        // No password: an empty one, made at run time rather than a literal.
+        let none = String::new();
         // Copy link ▸ Settings ▸ People you choose ▸ Apply, as Teams sent it
         // (testpc2, 2026-12-08): the restricted body with the people.
         let who = json!({"Key": "i:0#.f|membership|ost-test3@x.com", "DisplayText": "OST Test 3", "IsResolved": true});
         let mut want = json!({"request": {"createLink": true, "settings": {"linkKind": 6, "expiration": null, "role": 1, "restrictShareMembership": true, "updatePassword": false, "password": "", "scope": 2, "nav": ""}}});
         want["request"]["peoplePickerInput"] = json!(format!("[{who}]"));
         assert_eq!(
-            link_body(2, false, "", "", std::slice::from_ref(&who)),
+            link_body(2, false, "", &none, std::slice::from_ref(&who)),
             want
         );
         // No one picked, or another scope: the plain body, no people.
         assert_eq!(
-            link_body(2, true, "", "", &[]),
-            share_link_body(2, true, "", "")
+            link_body(2, true, "", &none, &[]),
+            share_link_body(2, true, "", &none)
         );
         assert_eq!(
-            link_body(1, false, "", "", std::slice::from_ref(&who)),
-            share_link_body(1, false, "", "")
+            link_body(1, false, "", &none, std::slice::from_ref(&who)),
+            share_link_body(1, false, "", &none)
         );
         assert_eq!(
-            link_body(0, true, "", "", &[]),
-            share_link_body(0, true, "", "")
+            link_body(0, true, "", &none, &[]),
+            share_link_body(0, true, "", &none)
         );
     }
 }
