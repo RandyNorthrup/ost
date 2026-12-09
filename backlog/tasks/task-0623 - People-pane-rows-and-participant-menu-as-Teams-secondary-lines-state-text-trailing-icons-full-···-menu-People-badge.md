@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-people-pane'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-09T12:16:00Z'
+updated_date: '2026-12-09T12:20:00Z'
 labels:
   - parity
   - desktop
@@ -34,7 +34,6 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - [x] #4 Edit display name and per-person mic/camera restrictions call Teams' services
 - [x] #5 The People badge and its aria match Teams with people in the lobby and hands raised
 - [x] #6 Checked side by side with Teams desktop in the test meeting
-- [ ] #7 Chat members not in the call get Ring, and the People added to the chat section gets Ring all, as Teams
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -46,4 +45,8 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - Services: per-attendee restriction states (publishState/removeState of attendeeAudioRestricted / attendeeModalitiesUnrestricted / attendeeVideoRestricted / attendeeVideoUnrestricted, 527114 addModalityState) and Edit display name (updateParticipantsProperties displayNameOverride, its status callback; "Couldn't update display name." seen live in a meeting without renaming). Restrictions not tried live (no attendees in the test tenant's meetings).
 - People badge: lobby + raised hands, "{n} people with new activity. Show participants".
 - AC7: in Teams 26304, "Ring" / "Ring all" belong to the chat header's audio drop-in roster ("Ring others to join" dialog, 944031 audio_drop_in_ring_others_to_join_*, ECS enableGroupChatAudioDropin), not to the call/meeting People pane, whose chat members get "Request to join" (calling-roster Nudge, calling_roster_button_request_to_join). Left open for the chat audio drop-in work.
+
+- AC7 (Ring / Ring all) moved to TASK-0652 (group chat audio drop-in's "Ring others to join" dialog): it isn't part of Teams' People pane.
+
+- Failed invites: the reason now follows Teams' own mapping (calling-pluginless _processError: NM(code, subCode) with its Og/_P/EP tables to a terminated reason, getParticipantReasonFromTerminatedReason to the participant's state reason; calling-roster ae/Hd shows Declined (3) "Declined", AddingFailed (1) "Adding failed", NotReachable (4) / TemporarilyUnavailable (40) "No response", each with Retry; anything else just leaves). Ported in phone_audio::invite_failure_reason with unit tests (603 Declined, 480 No response, 487/408 none).
 <!-- SECTION:NOTES:END -->
