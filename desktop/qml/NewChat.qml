@@ -26,9 +26,12 @@ import QtQuick.Dialogs
 // `message()`), as Teams makes the chat as the first message goes.
 Rectangle {
     id: root
+    /// The chat backend and the theme, held once (qmllint: one unqualified
+    /// access each).
+    readonly property var backendRef: chatBackend
     /// The directory search (fallback while Teams' picker answers nothing).
     property var people: []
-    /// Teams' people picker for this form (chatBackend.newChatPeopleJson):
+    /// Teams' people picker for this form (root.backendRef.newChatPeopleJson):
     /// {query, items: [{id, name, sub, guest, upn}]}.
     property var suggested: ({ query: "", items: [] })
     /// The chat list (suggestions, and the chat you already have with a
@@ -132,7 +135,14 @@ Rectangle {
         if (p.chat) { root.openChat(p.id, p.name); return }
         // A distribution list or group: its people join the To: line
         // (Teams' chat with a group, allowChatWithGroup).
-        if (p.kind === "dl") { chatBackend.channelAction("group-people", "", "", p.id); field.text = ""; root.search(""); highlight = -1; field.forceActiveFocus(); return }
+        if (p.kind === "dl") { root.backendRef.channelAction("group-people", "", "", p.id); field.text = ""; root.search(""); highlight = -1; field.forceActiveFocus(); return }
+        // A tag: its people join the To: line (Teams' teamTagResults; OST
+        // Test 2 picking "OST test tag (OST Test Team)" got OST Test 1).
+        if (p.kind === "tag") {
+            const t = JSON.parse(root.backendRef.teamsJson || "[]").find(x => x.thread_id === p.team)
+            if (t) { root.pendingTag = p.id; root.backendRef.channelAction("tag-members", t.id, "", p.id) }
+            field.text = ""; root.search(""); highlight = -1; field.forceActiveFocus(); return
+        }
         if (!picked.some(x => x.id === p.id)) picked = picked.concat([{ id: p.id, name: (p.plain_name || p.name), mail: p.guest || p.external ? (p.sub || "") : (p.upn || p.mail || ""), external: p.external === true }])
         field.text = ""
         root.search("")
@@ -156,17 +166,21 @@ Rectangle {
         return out
     }
     Connections {
-        target: chatBackend
+        target: root.backendRef
         function onChannelActionResultChanged() {
             if (!root.visible) return
-            const r = JSON.parse(chatBackend.channelActionResult || "{}")
-            if (r.op !== "group-people" || !r.ok) return
+            const r = JSON.parse(root.backendRef.channelActionResult || "{}")
+            const tag = r.op === "tag-members" && r.ok && root.pendingTag !== "" && r.data.tag === root.pendingTag
+            if (tag) root.pendingTag = ""
+            if (!tag && (r.op !== "group-people" || !r.ok)) return
             const me = (root.chats.find(c => c.isSelf) || {}).peerMri || ""
             const add = (r.data.people || []).filter(x => x.mri && x.mri !== me).map(x => ({ id: x.mri.replace(/^8:orgid:/, ""), name: x.name, mail: x.mail || "" }))
                 .filter(x => !root.picked.some(y => y.id === x.id))
             root.picked = root.picked.concat(add)
         }
     }
+    /// The tag picked, its people on their way (tag-members).
+    property string pendingTag: ""
     function unpick(id) { picked = picked.filter(x => x.id !== id) }
     /// What the compose box holds, for the chat's own box to send
     /// (Conversation.adoptAndSend): {text, html, media, importance, files,
@@ -683,13 +697,28 @@ Rectangle {
                     required property var modelData
                     required property int index
                     readonly property bool guest: person.modelData.guest === true || person.modelData.external === true
-                    readonly property string second: person.modelData.sub || ""
+                    // A tag: how many people it adds (Teams' people namespace).
+                    readonly property string second: person.modelData.kind === "tag"
+                        ? (person.modelData.count === 1 ? qsTr("1 person will be added") : qsTr("%1 people will be added").arg(person.modelData.count || 0))
+                        : person.modelData.sub || ""
                     width: suggestCol.width; height: guest ? 52 : 50; radius: 4
                     color: hover.hovered || root.highlight === index ? theme.hc(theme.menuHover, theme.hcHighlight) : "transparent"
                     // A chat's merged picture; a channel's or team's team
                     // picture; a list's or group's own.
                     readonly property string kind: person.modelData.kind || (person.modelData.chat ? "chat" : "person")
+                    // A tag (Teams desktop 26304 on testpc2, 2026-12-09): a 32 px
+                    // circle in #C5CBFA with the tag icon (20) in #444791 (the
+                    // light theme's, measured; OST uses them in every theme).
+                    Rectangle {
+                        id: tagCircle
+                        visible: person.kind === "tag"
+                        x: 12; anchors.verticalCenter: parent.verticalCenter
+                        width: 32; height: 32; radius: 16
+                        color: "#C5CBFA"
+                        FluentIcon { anchors.centerIn: parent; size: 20; name: hover.hovered ? "tag-20-filled" : "tag-20"; color: "#444791" }
+                    }
                     Avatar {
+                        visible: person.kind !== "tag"
                         x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32
                         name: (person.modelData.plain_name || person.modelData.name)
                         group: person.kind === "chat"

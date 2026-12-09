@@ -3,10 +3,11 @@ id: TASK-0609
 title: >-
   Chat list section, quick view, team and community menus as Teams: View/Sort,
   Display, Hide inactive channels, saved team expansion, number badges
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-09T03:42:00Z'
+updated_date: '2026-12-09T12:01:00Z'
 labels:
   - parity
   - desktop
@@ -34,15 +35,38 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Every section's ··· and right-click menu has Teams' items for its kind, and View, Sort and Display change the list and are saved on the server
+- [x] #1 Every section's ··· and right-click menu has Teams' items for its kind, and View, Sort and Display change the list and are saved on the server
 - [ ] #2 Hide inactive channels works with Teams' 24-hour rule
 - [ ] #3 Quick view rows have Teams' menu (Open in new window, Start reordering, Show ▸, Hide) and the 14-day New badge
-- [ ] #4 A team's expanded state is saved on the server and survives a restart and shows the same in Teams
+- [x] #4 A team's expanded state is saved on the server and survives a restart and shows the same in Teams
 - [ ] #5 Collapsed sections and team rows show Teams' number badge
 - [ ] #6 Community rows have Teams' menu
-- [ ] #7 Compared with Teams desktop on testpc1 (ost-test1) with a harness test
+- [x] #7 Compared with Teams desktop on testpc1 (ost-test1) with a harness test
 - [ ] #8 Sections can be dragged to a new place, and chats can be dragged from one section into another, saved where Teams saves them; invalid drops are refused
 - [ ] #9 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: the section emoji icon (Add icon / Change / Remove) and the 50 sections × 50 items limits (SectionDialog.qml:82 limits only the name); the "See all channels" row per team
 - [ ] #10 The channel ··· menu has Share channel (shared-channel owners), Leave channel (private/shared), Manage tags, Go to team and Remove from section, with Teams' permission rules
 - [ ] #11 The channel header's More channel options has Leave channel for private and shared channels
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Measure every section, quick view, team, channel and community menu on Teams web (OST Test 3) and Teams desktop 26304 (testpc2), with the bundles
+2. Section menus: View / Sort / Display saved with PUT conversationFolders/{id}; Unread only with See read
+3. Quick view menus and the New badge (slice gestures)
+4. Team fold saved as the collapsed property
+5. Channel menu items by Teams' rules (Remove from section, Manage team tags, Go to team, Share channel, Leave channel); See all channels
+6. Section drag, emoji icon, limits; Hide inactive channels; badges; community menu
+7. --chat-sections-check harness, spec, live runs
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Section menus measured on Teams web (OST Test 3) and Teams desktop 26304 (testpc2), written up in docs/spec/chat-list-and-header.md §3.1. View, Sort and Display are saved with PUT conversationFolders/{id}, sending Teams' base request plus only the changed field (with folderName, Channels only came back 400).
+- AC #4: a team's fold is saved as its collapsed conversation property (Teams' own, 500 ms debounce, its failure toasts) and read back from the CSA list at start.
+- AC #7: --chat-sections-check, 0 failures on testpc1 WSL as OST Test 3 (2026-12-09); everything it changes is put back.
+- Channel menu, Teams desktop 26304 as OST Test 2 (2026-12-09). Under its team, General has: Open in new window | Mark as unread, Manage notifications ▸, Move to section ▸, Hide | Manage channel, Copy link, Get email address, Workflows. The same channel in Favorites also gets Remove from section (after Move to section), Manage team tags (after Manage channel) and Go to team (last). Go to team opens the team's page on Channels. OST now does the same, plus Share channel ▸ for a shared channel's owners. Leave channel (private/shared) is in progress.
+- See all channels (channel-list-item-seeall): under a team that has hidden channels, it opens the team's page. Built, along with its keyboard row.
+- Still open: Hide inactive channels (not offered to OST Test 3), team-row badges, the community menu (no community to measure), a quick view's Open in new window and Start reordering, section drag, the section emoji icon and the 50 × 50 limits, and the header's Leave channel.
+<!-- SECTION:NOTES:END -->

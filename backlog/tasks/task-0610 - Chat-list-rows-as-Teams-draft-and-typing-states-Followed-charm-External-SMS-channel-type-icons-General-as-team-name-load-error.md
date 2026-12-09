@@ -3,10 +3,11 @@ id: TASK-0610
 title: >-
   Chat list rows as Teams: draft and typing states, Followed charm,
   (External)/(SMS), channel type icons, General as team name, load error
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-09T02:57:00Z'
+updated_date: '2026-12-09T12:01:00Z'
 labels:
   - parity
   - desktop
@@ -37,11 +38,28 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 A chat with only a draft shows "Draft" and Teams' draft icon, with Open in new window and Discard in its menu; an emptied draft drops the state
-- [ ] #2 Someone typing shows in the row as in Teams
+- [x] #2 Someone typing shows in the row as in Teams
 - [ ] #3 Followed and (External)/(SMS) charms show where Teams shows them
 - [ ] #4 Private, shared and archived channels carry Teams' icons
-- [ ] #5 A General channel in a section reads as its team's name
-- [ ] #6 A failed list load shows Teams' message and Retry reloads it
+- [x] #5 A General channel in a section reads as its team's name
+- [x] #6 A failed list load shows Teams' message and Retry reloads it
 - [ ] #7 Compared side by side with Teams desktop
 - [ ] #8 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: declined meeting chats aren't hidden, and there's no 30 s temp-hoist for channels (ChatList.qml:476)
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Measure rows on Teams web and Teams desktop 26304, with the bundles
+2. Typing in rows (typingChatsJson), (External), General as the team name, load error with Retry
+3. Drafts, Followed, (SMS), channel type texts, hidden-chat rules (declined meetings, temp hoist)
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Typing (AC #2): dots replace the preview line in a chat's row while someone types there: chats only, rosters of 20 or fewer, not the chosen chat (Teams 26304's rule).
+- AC #5: General shown alone (in a section, or with Channels only) reads as its team's name; checked by --chat-sections-check.
+- AC #6: "We ran into a problem getting your chats and channels." (or "…your chats." / "…your channels.") with Retry, which reloads.
+- (External) goes after an external chat's preview. The Followed charm, (SMS), drafts and the hidden-chat rules (AC #8) are still open.
+<!-- SECTION:NOTES:END -->

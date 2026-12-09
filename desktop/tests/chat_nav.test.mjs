@@ -20,7 +20,7 @@ const general = { id: "19:gen@thread.tacv2", name: "General" };
 const team = { id: "t1", name: "OST Test Team", channels: [general, { id: "19:c2@thread.tacv2", name: "OST test channel 2" }] };
 const state = over => Object.assign({
     showCopilot: true, pane: "combined", personal: false, hasRequests: false, filtered: false, teamsFolded: false,
-    labels: { copilot: "Copilot", requests: "Requests", seeMore: "See more", seeAllTeams: "See all your teams", joinCommunities: "Join communities", newMessage: "New message" },
+    labels: { copilot: "Copilot", requests: "Requests", seeMore: "See more", seeAllTeams: "See all your teams", seeAllChannels: "See all channels", joinCommunities: "Join communities", newMessage: "New message" },
     sectionKey: f => f.id, folderTitle: f => f.kind, teamOpen: () => true,
     sections: [
         { folder: fav, rows: [{ type: "chat", chat: { id: "c-self", name: "OST Test 3 (You)" } }, { type: "channel", channel: general, team }] },
@@ -55,4 +55,13 @@ test("folded sections and teams leave their rows out", () => {
 
 test("no Copilot row in the Teams app's list", () => {
     assert.ok(!rows(state({ pane: "teams" })).some(x => x.id === "copilot"));
+});
+
+test("See all channels follows a team with hidden channels, not while filtered", () => {
+    const hiddenTeam = Object.assign({}, team, { someHidden: true });
+    const secs = state({}).sections.map(s => s.folder === tc ? { folder: tc, rows: [{ type: "team", team: hiddenTeam }] } : s);
+    const ids = Array.from(rows(state({ sections: secs })), x => x.id);
+    assert.equal(ids[ids.indexOf("19:c2@thread.tacv2") + 1], "seeAllChannels:t1");
+    assert.ok(!rows(state({ sections: secs, filtered: true })).some(x => x.kind === "seeAllChannels"));
+    assert.ok(!rows(state({})).some(x => x.kind === "seeAllChannels"));
 });
