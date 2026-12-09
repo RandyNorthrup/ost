@@ -1724,6 +1724,10 @@ impl MediaCall<'_> {
         either!(self, c => c.can_share())
     }
 
+    fn share_blocker(&self) -> Option<&'static str> {
+        either!(self, c => c.share_blocker())
+    }
+
     fn reoffer_pending(&self) -> bool {
         either!(self, c => c.reoffer_pending())
     }
@@ -2182,7 +2186,10 @@ async fn offer_screen(
     {
         let mut slot = call_slot().lock().await;
         let call = MediaCall::of(&mut slot).context("The call has ended")?;
-        anyhow::ensure!(call.can_share(), "This call can't take a shared screen");
+        if let Some(why) = call.share_blocker() {
+            tracing::warn!(why, "share: this call can't take a shared screen");
+            anyhow::bail!("This call can't take a shared screen");
+        }
     }
     let (capture, frames) = teams_cli::calling::screencast::ScreenCapture::start_kind(kind).await?;
     offer_capture(capture, frames, expected.as_deref()).await

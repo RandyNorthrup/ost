@@ -3086,7 +3086,18 @@ impl OutgoingCall {
 
     /// We can share our screen in this call (Share usable).
     pub fn can_share(&self) -> bool {
-        self.renegotiation_link.is_some() && self.media.as_ref().is_some_and(|m| m.can_share())
+        self.share_blocker().is_none()
+    }
+
+    /// Why we can't share our screen in this call (`None`: we can).
+    pub fn share_blocker(&self) -> Option<&'static str> {
+        if self.renegotiation_link.is_none() {
+            return Some("no mediaRenegotiation link");
+        }
+        match &self.media {
+            None => Some("no WebRTC media"),
+            Some(m) => m.share_blocker(),
+        }
     }
 
     /// Whether we can change our media with re-offers (camera, screen).
