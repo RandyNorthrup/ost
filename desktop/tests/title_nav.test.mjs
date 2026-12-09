@@ -51,3 +51,13 @@ test("slash commands in Teams' order, narrowed by what's typed", () => {
     const status = Object.fromEntries(SLASH_COMMANDS.filter(c => c.status).map(c => [c.name, c.status]));
     assert.deepEqual(status, { available: "Available", away: "Away", busy: "Busy", dnd: "DoNotDisturb", brb: "BeRightBack", offline: "Offline" });
 });
+
+test("an app still opening becomes the place it opens", () => {
+    let h = visit([], -1, { view: "chat", chatId: "" });
+    h = visit(h.stack, h.index, { view: "chat", chatId: "a" });
+    assert.deepEqual(h.stack.map(p => p.chatId), ["a"]);
+    h = visit(h.stack, h.index, { view: "settings", page: "" });
+    h = visit(h.stack, h.index, { view: "settings", page: "privacy" });
+    assert.deepEqual(h.stack.map(p => p.view + ":" + (p.page || p.chatId)), ["chat:a", "settings:privacy"]);
+    assert.equal(h.index, 1);
+});

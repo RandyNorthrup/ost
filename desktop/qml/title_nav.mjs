@@ -18,7 +18,12 @@ export function samePlace(a, b) {
 export function visit(stack, index, place, max = HISTORY_MAX) {
     const top = index >= 0 ? stack[index] : null;
     if (samePlace(top, place)) return { stack: stack, index: index };
-    const next = stack.slice(0, index + 1).concat([place]).slice(-max);
+    // An app still opening (Chat before its chat, Settings before its page)
+    // becomes the place it opens: one entry, as Teams keeps.
+    const opening = !!top && top.view === place.view
+        && ((top.view === "chat" && !top.chatId) || (top.view === "settings" && !top.page));
+    const keep = opening ? index : index + 1;
+    const next = stack.slice(0, keep).concat([place]).slice(-max);
     return { stack: next, index: next.length - 1 };
 }
 

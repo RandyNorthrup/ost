@@ -689,7 +689,7 @@ Rectangle {
     readonly property bool slashOn: !gotoOn && !slashCmd && !slashDone && field.text.charAt(0) === "/"
     readonly property var slashMatches: {
         if (!slashOn) return []
-        const apps = slashInstalled.map(a => ({ kind: "slash", name: a.name, app: a, desc: a.short || a.description || "" }))
+        const apps = slashInstalled.filter(a => a.commandBox).map(a => ({ kind: "slash", name: a.name, app: a, desc: a.short || a.description || "" }))
             .concat(slashSuggested.map(a => ({ kind: "slash", name: a.name, app: a, suggested: true, desc: a.short || "" })))
         return TitleNav.slashMatches(field.text, slashBuiltins, apps).concat([{ kind: "moreapps", title: qsTr("More apps") }])
     }
