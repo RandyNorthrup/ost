@@ -3807,6 +3807,8 @@ impl qobject::CallBackend {
         calling::set_call_video_json(QString::from("{}"));
         calling::set_call_speaker_mri(QString::default());
         calling::set_call_speakers_json(QString::default());
+        self.as_mut().rust_mut().hand_pending = None;
+        self.as_mut().rust_mut().roster_hand = false;
         calling::set_call_speaking_json(QString::from("[]"));
         self.as_mut().rust_mut().active_signers.clear();
         calling::set_call_signing_json(QString::from("[]"));
@@ -4932,6 +4934,8 @@ impl qobject::CallBackend {
         calling::set_call_video_json(QString::from("{}"));
         calling::set_call_speaker_mri(QString::default());
         calling::set_call_speakers_json(QString::default());
+        self.as_mut().rust_mut().hand_pending = None;
+        self.as_mut().rust_mut().roster_hand = false;
         calling::set_call_speaking_json(QString::from("[]"));
         self.as_mut().rust_mut().active_signers.clear();
         calling::set_call_signing_json(QString::from("[]"));
