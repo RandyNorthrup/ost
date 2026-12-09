@@ -3,11 +3,11 @@ id: TASK-0589
 title: >-
   Backend split into domain QObjects, harness code out of Main.qml,
   backend_qobject.rs under test (Q25 overall #21)
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-08T00:05:00Z'
-updated_date: '2026-12-08T22:28:00Z'
+updated_date: '2026-12-09T10:52:00Z'
 labels:
   - maintainability
   - testing
@@ -25,8 +25,8 @@ Built so far: HarnessTimers.qml holds most harness timers and is compiled only i
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Backend is split into domain QObjects (account, chat, calling, calendar, files, settings, app host) or a written plan says which parts move first and why, with a measured QML rebuild time before and after
-- [ ] #2 Logic in backend_qobject.rs that isn't Qt glue moves into functions with unit tests, and backend_qobject.rs leaves COVERAGE_IGNORE or the coverage doc says which parts stay excluded and why
+- [x] #1 Backend is split into domain QObjects (account, chat, calling, calendar, files, settings, app host) or a written plan says which parts move first and why, with a measured QML rebuild time before and after
+- [x] #2 Logic in backend_qobject.rs that isn't Qt glue moves into functions with unit tests, and backend_qobject.rs leaves COVERAGE_IGNORE or the coverage doc says which parts stay excluded and why
 - [x] #3 Main.qml's remaining test-harness blocks and *ForTest helpers move to HarnessTimers.qml (or another harness-only file), so a release build instantiates none of them; startup time measured before and after
 <!-- AC:END -->
 
@@ -64,4 +64,13 @@ Built so far: HarnessTimers.qml holds most harness timers and is compiled only i
 - Calling, third part (the call engine): 154 invokables, 25 signals and callsJson move to CallBackend with their state (CallRust) and helpers; backend.rs's call handlers and the impl files call_waiting.rs, presenting.rs, content_share.rs, other_device.rs, room_remote.rs and better_together.rs take CallBackend's thread. Calling reads the core through core_* functions (backend.rs) and writes to the chat side only with with_core; share_action/share_done went to FilesBackend, the clip recorder's file calls stay on Backend.
 
 - Chat, the rest: the chat list and its sections, the open chat's messages, compose and drafts, scheduled messages, chat/channel/thread windows, channels and teams, communities, custom emoji, link previews, message clips and Trouter's chat pushes move to ChatBackend (122 invokables, 16 signals, 38 properties, ChatRust). Backend keeps the account and the app's shell (docs/desktop-backend.md); the core hands the chat list and pushes to CHAT, chat reads the account through core_* and writes to it with with_core.
+
+- Wrap-up: the chat list's and spatial audio's decisions in tested functions (backend_chat_logic.rs, backend_calling_logic.rs); backend_qobject.rs (the account and app shell, ~5,100 lines) stays in COVERAGE_IGNORE with its reason in docs/testing/coverage.md.
+- Performance (docs/perf/benchmarks.md, 'The Backend split'): the split alone cost 10-33 ms of cold start and 10-15 MB of idle code pages against the pre-split build. Release builds now link with one codegen unit and an Intel PT-profiled function order (desktop/link-order.txt.gz, lld --symbol-ordering-file, probed in build.rs). Rotated on linuxlt against the pre-split build: cold chat list 1846 vs 1974 ms (-128 ms, every round), idle 254/226 vs 278/249 MB median (lower in 3 of 4 pairs, level in 1).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The desktop backend is split into domain QObjects: calendarBackend, settingsBackend, filesBackend, appHostBackend, chatBackend and callBackend, with Backend keeping the account and the app's shell (docs/desktop-backend.md). Harness code is out of Main.qml; a one-property change rebuilds in 240 s instead of 396 s (qmlcachegen runs only when QML changes). Each domain's non-glue decisions are in tested backend_<domain>_logic.rs files; the glue files and why they stay out of the coverage figure are in docs/testing/coverage.md. A test checks every backend member QML uses resolves. Release builds use one codegen unit and a profiled function order, so the split ships faster to start (-128 ms cold) and lower at idle than the pre-split build.
+<!-- SECTION:FINAL_SUMMARY:END -->

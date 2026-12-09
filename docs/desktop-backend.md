@@ -174,3 +174,17 @@ files compiled on cargo's jobs at once when it isn't. A Rust-side change of
 any domain, Backend included, now rebuilds in 240 s instead of 396 s (−39%;
 the build script 125 s instead of 285 s). A QML change compiles all of the
 QML again, but in parallel.
+
+## What the split does to start-up and idle memory
+
+Spreading the backend over seven objects spread the code idle OST runs
+over more of the binary: 10–15 MB more of its pages came back after the
+idle trim, and a cold start took 10–33 ms longer. Release builds now link
+with one codegen unit and an order profiled with Intel PT
+(desktop/link-order.txt.gz; build.rs gives it to lld when the link takes
+it): the functions idle OST runs come first in .text, then the start-up's.
+Against the pre-split build that is 128 ms faster to the chat list cold
+and lower at idle (docs/perf/benchmarks.md, "The Backend split").
+Regenerate the order with tools/perf/link_order_profile.sh when the idle
+or start-up path changes a lot; names it no longer finds only lose their
+place.

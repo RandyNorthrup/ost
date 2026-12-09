@@ -60,6 +60,50 @@ Each metric starts at a **start** event and ends at a **stop** event. "Shown" me
 
 Lower is better for every metric.
 
+## The Backend split (TASK-0589): 2026-12-08/09
+
+TASK-0589 split the desktop backend's one QObject into domain objects (docs/desktop-backend.md). This section checks the scoreboard rows the split touches against a build from before it, and records the link changes that keep it at or ahead of that build.
+
+**Builds** (release + `test-harness`, Ubuntu 26.04 on testpc1/testpc2's WSL, run on linuxlt as ost-test1 in profile `spatest`, `OST_CAMERA_DEVICE=/dev/video99`):
+- **base:** `059e01ac`, main before the split (after AC #3).
+- **split:** main with the whole split, linked as before (16 codegen units).
+- **ordered:** main with `codegen-units = 1` and desktop/link-order.txt.gz, lld's `--symbol-ordering-file` (below). It's what the wrap-up PR ships.
+
+**How it ran:** `tools/perf/ost_bench.py`, one launch at a time, the builds' order rotated every round (the first batch always ran base first, which biased cold starts by 30–60 ms), and linuxlt kept quiet for the batches (other agents off it, the build lock held). Each cell is the median, then the range and the number of runs.
+
+### What the split cost before the link changes
+
+- **Cold start** (`startup_cold_chatlist`, 4 rotated rounds, 2026-12-09 00:2x UTC): base 1983 ms, split 1997 ms. Paired, the split was 10–33 ms later in 3 of 4 rounds.
+- **Idle** (10 min, working set / private MB, 2026-12-08 23:00–01:45 UTC): base 244 / 223 in all 4 clean runs; split 259 / 233, 242 / 222, 254 / 231, 259 / 236, 243 / 223, 246 / 225.
+  - Anonymous memory was the same in both (~199 MB).
+  - The split's extra was its own code pages, brought back after the away trim. smaps showed the ost-desktop mapping at 27–33 MB resident, varying with which idle events ran.
+  - The split spread the code those events run (the push channel, presence polling, the other-device refresh) over more of the binary.
+
+### The link changes
+
+- **One codegen unit** (`[profile.release] codegen-units = 1`): the binary is 22.8 MB smaller (320.2 against 343.0 MB). Alone, it starts 13–62 ms faster than base (7 of 8 rotated rounds) but didn't fix idle (240 / 218 and 267 / 237 in two runs).
+- **A profiled function order** (desktop/link-order.txt.gz, build.rs):
+  - An Intel PT trace (every branch, not samples; `tools/perf/link_order_profile.sh`) of a cold start's first 8 s and of 4 minutes idle after the away trim.
+  - It found 2,100 functions of ost-desktop run idle and 23,642 run in the start-up.
+  - lld lays the idle ones out first, then the start-up ones.
+  - build.rs probes the link first (as qt-build-utils picks the linker: lld when the system `ld` is GNU ld.bfd), and links without the order when the linker doesn't take one (GNU ld, gold).
+
+### Result: ordered against base (2026-12-09, 09:14–10:52 UTC, load 0.00–0.23)
+
+| Row | ordered | base | ordered against base |
+|---|---|---|---|
+| `startup_cold_chatlist` | **1846 ms** (1827–1888) n=8 | 1974 ms (1932–2016) n=10 | −128 ms (−6.5%), every round |
+| `qml_ready` (cold) | **1333 ms** (1303–1362) n=8 | 1434 ms (1402–1469) n=10 | −100 ms |
+| Idle working set (RSS) | **254 MB** (233–334) n=4 | 278 MB (246–411) n=6 | −24 MB; lower in 3 of 4 rounds, level in 1 |
+| Idle private | **226 MB** (211–306) n=4 | 249 MB (225–359) n=6 | −23 MB |
+| Idle, the runs without a sign-in renewal | 248 / 224 MB (233–260 / 211–228) n=3 | 270 / 244 MB (246–284 / 225–253) n=4 | −22 / −20 MB |
+
+- **The idle level is higher than on 2026-12-07/08 for every build** (base 278 / 249 today against 244 / 223 the evening before, on the same machine and build). linuxlt had no other OST running, 27 GB free, no swap, the same compositor and a load of at most 0.23.
+  - **Heap:** anonymous memory was ~201–216 MB this morning against ~199 MB the evening before. ost-test1's chat list grew from 411 to 418 chats.
+  - **Sign-in renewal:** from 10:10 UTC, ost-test1's sign-in renewal ran during or at the start of each run (401 answers, then a full reload of the chat list). That added ~80 MB of heap to every build: base's 411 / 359 and 368 / 325, ordered's 334 / 306. The last row leaves those runs out.
+  - The 244 / 226 MB figures (TASK-0492, 2026-12-07) were taken before both. The ordered build is below base in the same conditions.
+- The other scoreboard rows the split touches (chat open, search, calendar, `call_connect`): in the 2026-12-08 alternating runs the split matched base. Chats 525 against 697 ms cold and 60 against 63 ms warm; message search 519 against 538 ms; calendar 32 against 31 ms; `call_connect` 2067 against 2245 ms. Each still beats Teams desktop by the margins in the release scoreboard below.
+
 ## Idle memory against Teams desktop: 2026-12-07 (TASK-0492)
 
 The scoreboard's idle RAM row (above) was OST's one lost row: 652 MB working set and 549 MB private against Teams desktop's 398 and 264 MB. TASK-0492 profiled where that memory was, cut it in two PRs, and measured again with Teams desktop the same day.
