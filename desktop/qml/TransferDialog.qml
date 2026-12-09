@@ -56,7 +56,9 @@ Popup {
     property bool withTopic: false
     property bool ringBack: false
     readonly property bool transferring: mode === "transfer"
-    readonly property bool canTransfer: !!chosen && (!withTopic || topicBox.text.trim().length > 0)
+    /// A topic goes with an audio transfer only.
+    readonly property bool topicOn: withTopic && to === "audio"
+    readonly property bool canTransfer: !!chosen && (!topicOn || topicBox.text.trim().length > 0)
 
     function openAs(m) {
         mode = m
@@ -90,7 +92,7 @@ Popup {
         if (!canTransfer) return
         const c = chosen
         close()
-        root.transferTo(c.id, c.name, root.to, root.withTopic ? topicBox.text.trim() : "", root.ringBackAllowed && root.ringBack)
+        root.transferTo(c.id, c.name, root.to, root.topicOn ? topicBox.text.trim() : "", root.ringBackAllowed && root.ringBack && root.to === "audio")
     }
     // (--transfer-dialog-test)
     function typeForTest(t) { who.text = t }
@@ -246,9 +248,9 @@ Popup {
             usable: !!root.chosen
             onToggled: { root.withTopic = !root.withTopic; if (root.withTopic) Qt.callLater(() => topicBox.forceActiveFocus()) }
         }
-        Item { visible: root.withTopic; width: 1; height: 12 }
+        Item { visible: root.topicOn; width: 1; height: 12 }
         Row {
-            visible: root.withTopic
+            visible: root.topicOn
             height: 19; spacing: 0
             Text { textFormat: Text.PlainText; text: qsTr("Topic of the call", "calling:k4dbh3cpf"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
             Text { textFormat: Text.PlainText; text: " *"; font.family: theme.font; font.pixelSize: 14; color: theme.redForeground3 }
@@ -262,9 +264,9 @@ Popup {
                 Accessible.name: qsTr("Topic of the call. More information")
             }
         }
-        Item { visible: root.withTopic; width: 1; height: 8 }
+        Item { visible: root.topicOn; width: 1; height: 8 }
         Rectangle {
-            visible: root.withTopic
+            visible: root.topicOn
             x: 1; width: parent.width - 2; height: 30; radius: 4
             color: theme.surface
             border.color: theme.stroke; border.width: 0.67
@@ -282,9 +284,9 @@ Popup {
                 Accessible.name: qsTr("Topic of the call. Describe the topic of the call")
             }
         }
-        Item { visible: root.withTopic; width: 1; height: 3 }
+        Item { visible: root.topicOn; width: 1; height: 3 }
         Text {
-            visible: root.withTopic
+            visible: root.topicOn
             textFormat: Text.PlainText
             text: qsTr("%1/%2 characters").arg(topicBox.length).arg(48)
             font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
@@ -328,7 +330,8 @@ Popup {
         property bool primary: false
         property bool usable: true
         signal clicked()
-        width: Math.ceil(dbText.implicitWidth) + 24; height: 32; radius: 4
+        // (Teams' buttons: the label plus 26, as Cancel 72.3 and Transfer 84.2)
+        width: Math.ceil(dbText.implicitWidth) + 26; height: 32; radius: 4
         color: !usable ? theme.bgDisabled : primary ? (dbH.hovered ? theme.brandHover : theme.brandFill) : (dbH.hovered ? theme.menuHover : theme.surface)
         border.color: primary || !usable ? "transparent" : theme.stroke; border.width: 0.67
         Text {
