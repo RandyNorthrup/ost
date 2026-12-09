@@ -782,7 +782,9 @@ Window {
     // here (OST's settings) and applied when a call opens.
     readonly property var savedStage: { try { return JSON.parse(settingsBackend.setting("meetingStageSettings") || "{}") || {} } catch (e) { return {} } }
     function saveStage() {
-        const keep = Object.assign({}, savedStage)
+        // (What's saved now, not what was when the window opened.)
+        let keep = {}
+        try { keep = JSON.parse(settingsBackend.setting("meetingStageSettings") || "{}") || {} } catch (e) { keep = {} }
         if (layout === "gallery" || layout === "speaker") keep.preferredLayout = layout === "speaker" ? "SPEAKER_VIEW" : "MIXED_GRID_VIEW"
         if (storedGallerySize) keep.preferredGallerySize = storedGallerySize
         keep.isPrioritizeVideoLayoutPreference = videosFirst
@@ -3612,7 +3614,7 @@ Window {
             readonly property var sideIds: {
                 if (!speakerSide) return []
                 const ids = sideCandidates.map(p => p.id)
-                const room = Math.max(0, sideGrid.pageSize - (sideSelf ? 1 : 0))
+                const room = Math.max(1, sideGrid.pageSize - (selfDocked ? 1 : 0))
                 const out = Stage.stageOrder({ prev: memo.side, ids: ids, speakers: promoted(Math.min(room, ids.length), []),
                                                pageSize: room, firstPage: sidePage === 0, frozen: frozen })
                 memo.side = out
@@ -3623,7 +3625,7 @@ Window {
             property int sidePageWanted: 0
             // (Your tile in Speaker view is Teams' MyselfVideo position: on
             // every page of the bar, at its end.)
-            readonly property bool selfDocked: speakerSide && sideSelf
+            readonly property bool selfDocked: speakerSide && sideSelf && sideGrid.pageSize >= 2
             readonly property int sideRoom: Math.max(1, sideGrid.pageSize - (selfDocked ? 1 : 0))
             readonly property var sidePages: audioBar ? Stage.pages(1, 1, 0)
                                                       : selfDocked ? Stage.pages(sideCandidates.length, sideRoom, sidePageWanted)
@@ -3988,7 +3990,7 @@ Window {
             }
             // Teams' "Resize side gallery" / "Resize top gallery" divider.
             Item {
-                visible: tiles.side.length > 0
+                visible: tiles.sideCount > 0
                 x: tiles.atTop ? 0 : tiles.width - tiles.sideW - 2
                 y: tiles.atTop ? tiles.sideH - 3 : 0
                 width: tiles.atTop ? tiles.width : 5
