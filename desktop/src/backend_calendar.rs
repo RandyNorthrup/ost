@@ -667,6 +667,11 @@ impl qobject::CalendarBackend {
                     // The day headers' work plan (TASK-0643): the range's
                     // segments, and one day's location.
                     "workPlan" => Ok(json!({ "segments": api::calendar::work_plan(&me.mail, &s("start"), &s("end")).await?, "start": s("start") })),
+                    // The work plan card's colleagues planned in the office.
+                    "officeColleagues" => Ok(json!({
+                        "people": api::calendar::office_colleagues(&me.mail, &me.mail, &s("start"), &s("end"), &s("zone")).await?,
+                        "start": s("start"),
+                    })),
                     "setWorkLocation" => {
                         api::calendar::set_work_location(&me.mail, &args["segment"], &s("type")).await?;
                         Ok(json!({ "start": s("start") }))

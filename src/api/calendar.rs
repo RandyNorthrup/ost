@@ -5337,6 +5337,22 @@ mod tests {
     }
 
     #[test]
+    fn colleagues_in_the_office_are_read() {
+        let c = serde_json::json!({"data": {"listCollaborators": {"collaborators": [
+            {"mailboxId": "OID:1", "primarySmtpAddress": "ost-test1@x.com"}, {"mailboxId": "OID:3", "primarySmtpAddress": "ost-test3@x.com"}, {"mailboxId": "OID:4"}]}}});
+        assert_eq!(
+            super::collaborator_addresses(&c),
+            ["ost-test1@x.com", "ost-test3@x.com"]
+        );
+        let s = serde_json::json!([{"data": {"getSchedule": {"schedules": [
+            {"scheduleId": "ost-test1@x.com", "flexibleWorkingHours": [{"workLocationType": "Remote"}]},
+            {"scheduleId": "ost-test3@x.com", "flexibleWorkingHours": [{"workLocationType": "Office"}]},
+            {"scheduleId": "ost-test4@x.com", "flexibleWorkingHours": null}]}}}]);
+        assert_eq!(super::in_office(&s), ["ost-test3@x.com"]);
+        assert!(super::in_office(&serde_json::json!({})).is_empty());
+    }
+
+    #[test]
     fn the_work_plan_and_weather_answers_are_read() {
         // Shapes from Teams on the web (OST Test 2, 2026-12-09).
         let v = serde_json::json!([{"data": {"flexibleWorkingHoursView": {"segments": [{"id": "S1", "workLocationType": "Office",
@@ -7338,6 +7354,79 @@ pub async fn work_plan(mailbox: &str, start: &str, end: &str) -> Result<serde_js
     }]);
     let v = ows(reqwest::Method::POST, WORK_PLAN_GATEWAY, Some(&body)).await?;
     Ok(work_plan_segments(&v))
+}
+
+/// Who's planned in the office that day (the work plan card's row, Teams
+/// on the web 2026-12-09): Places' suggested collaborators
+/// (`GetCollaborators`, Suggested, 40), then their work plans for the day
+/// (`GetScheduleWithLocationFWH`, WorkPlansOnly); those with an Office
+/// segment that day, by address.
+pub async fn office_colleagues(
+    mailbox: &str,
+    me: &str,
+    start: &str,
+    end: &str,
+    zone: &str,
+) -> Result<Vec<String>> {
+    let at = |t: &str| serde_json::json!({ "dateTime": t, "timeZone": { "name": zone } });
+    // (Places names your mailbox by its object id, as the page does.)
+    let cfg = crate::config::Config::load().ok();
+    let oid = cfg
+        .as_ref()
+        .and_then(|c| Some(format!("OID:{}@{}", c.object_id()?, c.tenant_id()?)))
+        .unwrap_or_else(|| mailbox.to_string());
+    let body = serde_json::json!({
+        "operationName": "GetCollaborators",
+        "variables": { "input": { "mailboxId": oid, "timeRange": { "start": at(start), "end": at(start) },
+            "groupsToInclude": ["Suggested"], "maximumCount": 40 } },
+        "query": COLLABORATORS_QUERY,
+    });
+    let v = ows(reqwest::Method::POST, WORK_PLAN_GATEWAY, Some(&body)).await?;
+    let people = collaborator_addresses(&v);
+    if people.is_empty() {
+        return Ok(Vec::new());
+    }
+    let body = serde_json::json!([{
+        "operationName": "GetScheduleWithLocationFWH",
+        "variables": { "input": { "userId": me, "availabilityViewInterval": 30, "startTime": at(start), "endTime": at(end),
+            "schedules": people, "viewType": "WorkPlansOnly" } },
+        "query": SCHEDULE_FWH_QUERY,
+    }]);
+    let v = ows(reqwest::Method::POST, WORK_PLAN_GATEWAY, Some(&body)).await?;
+    Ok(in_office(&v))
+}
+
+const COLLABORATORS_QUERY: &str = "query GetCollaborators($input: ListCollaboratorsRequest!) {\n  listCollaborators(request: $input) {\n    collaborators {\n      id: mailboxId\n      mailboxId\n      isFavorite\n      suggestedReasons\n      source\n      primarySmtpAddress\n      sortKey\n      __typename\n    }\n    __typename\n  }\n}\n";
+
+const SCHEDULE_FWH_QUERY: &str = "query GetScheduleWithLocationFWH($input: GetScheduleInput) {\n  getSchedule(request: $input) {\n    schedules {\n      availabilityView\n      error {\n        message\n        responseCode\n        diagnosticData\n        __typename\n      }\n      scheduleId\n      workingHours {\n        daysOfWeek\n        startTime\n        endTime\n        timeZone {\n          name\n          __typename\n        }\n        __typename\n      }\n      flexibleWorkingHours {\n        start {\n          dateTime\n          timeZone {\n            name\n            __typename\n          }\n          __typename\n        }\n        end {\n          dateTime\n          timeZone {\n            name\n            __typename\n          }\n          __typename\n        }\n        workLocationType\n        isConfirmed\n        workLocationDetails {\n          id\n          idType\n          displayName\n          annotation\n          locationType\n          locationUri\n          locationSource\n          __typename\n        }\n        __typename\n      }\n      flexibleWorkingHoursError {\n        message\n        responseCode\n        diagnosticData\n        __typename\n      }\n      __typename\n    }\n    __typename\n  }\n}\n";
+
+/// The collaborators' addresses of a GetCollaborators answer.
+pub fn collaborator_addresses(v: &serde_json::Value) -> Vec<String> {
+    v.pointer("/data/listCollaborators/collaborators")
+        .or_else(|| v.pointer("/0/data/listCollaborators/collaborators"))
+        .and_then(|c| c.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|c| c["primarySmtpAddress"].as_str())
+        .filter(|a| a.contains('@'))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Those with an Office segment in a GetScheduleWithLocationFWH answer.
+pub fn in_office(v: &serde_json::Value) -> Vec<String> {
+    v.pointer("/0/data/getSchedule/schedules")
+        .or_else(|| v.pointer("/data/getSchedule/schedules"))
+        .and_then(|s| s.as_array())
+        .into_iter()
+        .flatten()
+        .filter(|s| {
+            s["flexibleWorkingHours"]
+                .as_array()
+                .is_some_and(|f| f.iter().any(|seg| seg["workLocationType"] == "Office"))
+        })
+        .filter_map(|s| s["scheduleId"].as_str().map(str::to_string))
+        .collect()
 }
 
 /// The segments of a WorkingHours answer.
