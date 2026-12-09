@@ -839,12 +839,16 @@ Window {
         if (!meeting) return out
         const seen = {}
         const add = (p, w) => { if (p && !p.self && !seen[p.id]) { seen[p.id] = true; out.push([p.id, w]) } }
-        if (tiles.featured && !presenting)
-            for (const p of tiles.featuredList) add(p, pinGrid.tileW)
-        else if (layout === "speaker" && !presenting && tiles.speaker)
-            add(tiles.speaker, Math.min(tiles.mainW, tiles.mainH * 16 / 9))
-        if (layout !== "speaker" && !presenting)
-            for (const p of tiles.gallery) add(p, galleryTileWidth)
+        // What the stage shows, in its order: the pin area, or the speaker,
+        // or the gallery's page (none of them while content is on stage).
+        if (!tiles.content) {
+            if (tiles.featured)
+                for (const p of tiles.featuredList) add(p, pinGrid.tileW)
+            else if (tiles.speakerView && tiles.speaker)
+                add(tiles.speaker, Math.min(tiles.mainW, tiles.mainH * 16 / 9))
+            if (!tiles.speakerView)
+                for (const p of tiles.gallery) add(p, galleryTileWidth)
+        }
         if (tiles.flip) for (const p of tiles.sideAll) add(p, flipGrid.tileW)
         for (const p of tiles.side) add(p, tiles.sideGrid.tileW)
         return out
@@ -3573,12 +3577,14 @@ Window {
             readonly property bool audioBar: !win.stageOnly && !content && !speakerView && !meOverlay && win.layout === "gallery"
                 && win.videosFirst && videoPeople.length > 0 && audioPeople.length > 0
             readonly property var videoPeople: win.othersOrdered.filter(p => win.hasVideo(p))
-            readonly property var audioPeople: (win.hideMe || win.cameraOn ? [] : [win.selfEntry]).concat(win.othersOrdered.filter(p => !win.hasVideo(p)))
+            // (You go in the bar without your camera, or when you're out of
+            // the gallery.)
+            readonly property var audioPeople: (win.hideMe || (win.cameraOn && win.meInGallery) ? [] : [win.selfEntry]).concat(win.othersOrdered.filter(p => !win.hasVideo(p)))
             readonly property var audioOrdered: {
                 if (!win.videosFirst) return []
                 const ids = audioPeople.map(p => p.id)
                 const room = Math.max(1, sideGrid.pageSize - (ids.length > sideGrid.pageSize ? 1 : 0))
-                const out = Stage.stageOrder({ prev: memo.audio, ids: ids, fixed: win.cameraOn ? [] : [win.selfEntry.id],
+                const out = Stage.stageOrder({ prev: memo.audio, ids: ids, fixed: win.cameraOn && win.meInGallery ? [] : [win.selfEntry.id],
                                                speakers: promoted(Math.min(room, ids.length), []), pageSize: room, frozen: frozen })
                 memo.audio = out
                 return out.map(id => audioPeople.find(p => p.id === id)).filter(p => !!p)

@@ -197,8 +197,9 @@ export function topBarGrid(w, h, count) {
         if (n > best.pageSize || (n === best.pageSize && r.minArea > best.minArea))
             best = { ratio: [r.w, r.h], pageSize: n, minArea: r.minArea };
     }
-    const tileW = h * best.ratio[0] / best.ratio[1];
-    return { ratio: best.ratio, pageSize: best.pageSize, tileW, tileH: h };
+    // A bar narrower than one tile still shows one, shrunk to fit.
+    const tileW = Math.min(h * best.ratio[0] / best.ratio[1], Math.max(w, 0));
+    return { ratio: best.ratio, pageSize: count > 0 ? Math.max(1, best.pageSize) : 0, tileW, tileH: tileW * best.ratio[1] / best.ratio[0] };
 }
 
 /// Gallery at top by itself (enableDynamicNarrowMode): the centre is
