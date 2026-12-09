@@ -11675,6 +11675,7 @@ icons/picture-in-picture-exit-20.svg: 1.1.347 assets/Expand Up Right/SVG/ic_flue
 icons/pill-20.svg: 1.1.347 assets/Pill/SVG/ic_fluent_pill_20_regular.svg
 icons/pin-16-filled.svg: 1.1.347 assets/Pin/SVG/ic_fluent_pin_16_filled.svg
 icons/pin-16.svg: 1.1.347 assets/Pin/SVG/ic_fluent_pin_16_regular.svg
+icons/pin-20-filled.svg: 1.1.347 assets/Pin/SVG/ic_fluent_pin_20_filled.svg
 icons/pin-20.svg: 1.1.347 assets/Pin/SVG/ic_fluent_pin_20_regular.svg
 icons/pin-off-20.svg: 1.1.347 assets/Pin Off/SVG/ic_fluent_pin_off_20_regular.svg
 icons/play-20-filled.svg: 1.1.347 assets/Play/SVG/ic_fluent_play_20_filled.svg

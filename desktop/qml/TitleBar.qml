@@ -195,7 +195,8 @@ Rectangle {
         TapHandler { enabled: btn.usable; onTapped: btn.clicked() }
         TapHandler { enabled: btn.usable; acceptedButtons: Qt.RightButton; onTapped: btn.held() }
         Timer { interval: 1000; running: hover.hovered && btn.usable; onTriggered: btn.held() }
-        FluentIcon { id: glyph; anchors.centerIn: parent; size: 20; color: theme.onFill(btn, btn.usable ? theme.titleIcon : theme.titleIconDisabled) }
+        property color glyphColor: btn.usable ? theme.titleIcon : theme.titleIconDisabled
+        FluentIcon { id: glyph; anchors.centerIn: parent; size: 20; color: theme.onFill(btn, btn.glyphColor) }
     }
 
     // Collapse / Expand app bar (Ctrl+\; Teams 26304, measured on testpc2
@@ -285,7 +286,7 @@ Rectangle {
     // 720 px it folds into a search button until clicked.
     readonly property bool searchFolded: width < 720
     property bool searchOpen: false
-    readonly property real searchRoomEnd: (premiumPill.visible ? premiumPill.x : moreButton.x) - 9
+    readonly property real searchRoomEnd: (unpinButton.visible ? unpinButton.x : premiumPill.visible ? premiumPill.x : moreButton.x) - 9
     readonly property real searchWide: width >= 1680 ? 760 : width >= 1440 ? 664 : width >= 1280 ? 624 : 468
     BarButton {
         id: searchButton
@@ -1121,6 +1122,20 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         Accessible.name: qsTr("Settings and more")
         onClicked: moreMenu.visible = !moreMenu.visible
+    }
+    // Pinned on top, Teams' title bar shows "Unpin window" before ···
+    // (window-always-on-top-button; measured on testpc2 2026-12-09): the
+    // pin in brand, its tooltip with the shortcut.
+    BarButton {
+        id: unpinButton
+        visible: root.pinned
+        icon: "pin-20-filled"; glyphColor: theme.brand
+        anchors.right: premiumPill.visible ? premiumPill.left : moreButton.left
+        anchors.verticalCenter: parent.verticalCenter
+        Accessible.name: qsTr("Unpin window")
+        onClicked: root.togglePin()
+        HoverHandler { id: unpinHover }
+        ToolTip.visible: unpinHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Unpin window") + " (Ctrl+Shift+T)"
     }
     // With Teams Premium's pill (api::premium::entry: a trial's "N days
     // left"; "Get Premium" during a promo, or for 14 days from when it
