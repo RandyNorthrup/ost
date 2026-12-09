@@ -139,6 +139,13 @@ QtObject {
         }
         // tip <control>: show a call bar control's tooltip (for a shot).
         else if (cmd === "tip") { const b = callWindow.barItem(arg); if (b && b.tipForTest) b.tipForTest(); console.warn("RC tip", arg, b ? b.tip : "none") }
+        // TASK-0627: minimize the call window (its compact view shows),
+        // click the compact view's Minimize, pop the Notes out.
+        else if (cmd === "minimize") callWindow.minimizeForTest()
+        else if (cmd === "restore") { callWindow.showNormal(); callWindow.raise() }
+        else if (cmd === "cmclick") { callWindow.compactViewForTest().minimizeClicked(); console.warn("RC cmclick suggestion", !!callWindow.monitorSuggestionForTest()) }
+        else if (cmd === "notes") callWindow.runControl("MeetingDetailsButton")
+        else if (cmd === "notespop") { callWindow.popOutNotes(); console.warn("RC notespop", !!callWindow.notesWindowForTest()) }
         else console.warn("RC unknown", cmd)
     }
     // --cancel-ring: with --call-out, hang up while the callee is still ringing.
