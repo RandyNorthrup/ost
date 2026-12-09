@@ -5194,7 +5194,11 @@ Item {
                             editingId: f.editingId || "", sendPersonalInvites: !!f.sendPersonalInvites, timeZone: root.mtTimeZone,
                             templateId: f.templateId || "", guests: f.guests || [], bodyChanged: !!f.bodyChanged,
                             recurrenceChanged: !!f.recurrenceChanged, targetAudience: f.targetAudience || 0, scope: f.scope || "",
-                            outlook: f.outlook || {}, schedulingEvent: f.schedulingEvent || null
+                            outlook: f.outlook || {}, schedulingEvent: f.schedulingEvent || null,
+                            // A new event's calendar (the form's picker), categories,
+                            // reminder and Private.
+                            calendarId: f.calendarId || "", categories: f.categories || [],
+                            reminder: typeof f.reminder === "number" ? f.reminder : 15, isPrivate: !!f.isPrivate
                         }
                         // (A channel meeting's page sends its place chips and the
                         // rooms it keeps.)
