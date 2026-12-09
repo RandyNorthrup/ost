@@ -1411,7 +1411,7 @@ The chosen layout is saved through `updateUserExperiencePreferences{stageSetting
   - Emoji size by tile height: <100 → 42 px, <150 → 56, <280 → 84, <410 → 112, <715 → 140, <875 → 168, else 224 (a 278.7 × 155 tile: 84). With `enableStageVisualRefresh` it is the size nearest 70% of the tile's shorter side instead (not on in this build).
   - A stack of reactions shows at most 8.
   - OST (TASK-0604): MeetingTile's reaction layer and ReactionSprite.qml; sizes and pictures in meeting_stage.mjs.
-- **Floating overlay** over the stage:
+- **Floating overlay** over the stage (only in a **town hall**: the calling screen mounts `ReactionsOverlaySlot` when the meeting type is TOWNHALL, and the overlay also needs `enableMeetingReactionsOverlay`, a performance mode other than Low and GPU composition; in a meeting Teams desktop showed none, checked on testpc1/testpc2 2026-12-09):
   - Emoji 56 px (74 px when the overlay is ≥ 1228 px wide).
   - Each rises from the bottom over 2.133 s with `cubic-bezier(0,0.83,0.19,1.09)`. Opacity reaches max at 31.2%, holds to 67.2%, then fades.
   - Fewer than 3 concurrent: 95% travel at scale 1. More: random scale 1/0.9/0.8 with travel 95/66.5/38%.
