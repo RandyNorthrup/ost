@@ -263,7 +263,7 @@ Griffel CSS (Teams sets `1rem = 10px`), not from measuring the live window.
 - **Send**: `sendTypingIndicator(convId)` → `POST …/conversations/{id}/messages`
   with `{content:"", contenttype:"Application/Message", messagetype:"Control/Typing"}`.
   - Throttled per conversation, leading edge only, once per `typingIndicator.notificationFrequency` (live **20000 ms**; default 6000).
-  - Not sent while editing, in reply chains, or when members are ≤1 or >20.
+  - Not sent while editing, in reply chains, or when members are ≤1 or >20 (924321 `U`: the chat's `memberIds`, `maxRosterSizeInGroupChatChatServiceLimit` else 20; also not to a chat not made yet, `preview-…` / `newchat`). A channel has no member list there, so nothing is sent in channels either. OST checks the same since TASK-0616 (its edits happen in the message's own box, which sends none).
   - The body has no `imdisplayname` (OST matches it exactly since TASK-0616).
 
 ## 9. System / control messages (75579)
@@ -298,7 +298,7 @@ where `{{otherTargets}}` = "# other" / "# others" and n = targets − 1.
   - The duration is `{h}h {m}m {s}s` with zero parts dropped.
   - There is no duration for a missed call (ended, not a meeting, fewer than 2 participants in `<partlist>`).
   - The row is not rendered when there is no duration or no participants.
-  - aria: "Call ended at {{time}} after {{fullDuration}}".
+  - aria (121919 `$a`): "{{msg}} at {{time}} after {{fullDuration}}" (`calling_call_ended_aria_label`), the row's own text ("Call ended", a meeting chat's "Meeting ended:", an event group's "{title} has ended.") then the time and the long duration (framework `duration_full_mf`: "2 minutes 6 seconds", "1 hour 1 minute 1 second", whole days left out as on the row); an ad hoc meeting's row "Meeting ended at {{time}} after {{fullDuration}}"; a missed call its text alone. OST since TASK-0616.
 - Recording rows read "{{message}} at {{time}}".
 - An Event/Call row counts as ended when the content has `<ended/>` or `partlist type="ended"` (197100).
 
@@ -654,7 +654,7 @@ where `{{otherTargets}}` = "# other" / "# others" and n = targets − 1.
   - GraphQL `updateMessageEmotion(convId, messageId, key, action:"add"|"remove")`.
   - Add: `PUT {chatsvc}/v1/users/ME/conversations/{conv}/messages/{id}/properties?name=emotions[&replace=true]` with body `{"emotions":{"key":"<key>","value":<epoch ms>}}`.
   - Remove: `DELETE` on the same URL with body `{"emotions":{"key":"<key>"}}`.
-  - Who reacted: `GET v1/threads/{conv}/messages/{id}/annotations?filter=Type&value={key}&pageSize=100`.
+  - Who reacted: `GET v1/threads/{conv}/messages/{id}/annotations?filter=Type&value={key}&pageSize=100`, the next page asked for with a `cursor` request header; the answer is `{annotations: [{mri, …}], hasNext, cursor}` (Teams' Unlimited Reactions, 763654 `xt`). A busy message's `emotions` property lists only some of who reacted and its `annotationsSummary.emotions` (`{key: count}`) has the counts: the pill counts from the summary, and while its list is open Teams pages in everyone (`hasNext`), listing the fetched people first, then the ones the message lists. OST since TASK-0616.
 - Note: the `expandedReactionsConfigs.summaryStyle` value ("bubble"/"flat") is
   read only by an unexported hook in 185439, so it has **no visible effect** in
   this build.
