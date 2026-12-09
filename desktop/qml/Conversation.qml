@@ -1610,6 +1610,15 @@ Rectangle {
         id: header
         width: parent.width; height: root.hideHeader ? 0 : theme.headerHeight + (root.pane && root.paneTabs.length ? 47.2 : 0)
         visible: root.chatName.length > 0 && !root.tabExpanded && !root.hideHeader
+        // A channel's header sits on the channel's page colour (Teams'
+        // NeutralBackground2, #FAFAFA; measured on the web 2026-12-09,
+        // TASK-0613), a chat's on the conversation's.
+        Rectangle {
+            visible: root.isChannel && !root.liveBand
+            anchors.fill: parent
+            color: theme.channelPage
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: Math.max(0.67, 1 / Screen.devicePixelRatio); color: theme.divider }
+        }
         Rectangle {
             visible: root.liveBand
             anchors.fill: parent
