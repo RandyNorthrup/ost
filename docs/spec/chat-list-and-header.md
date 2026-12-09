@@ -280,6 +280,19 @@ through `conversationFolderManager.updateConversationFoldersExpandedState({folde
 
 ### 2.3 New message and New items ▾ (`Nb`)
 
+New message's **To:** finds tags too (Teams desktop 26304 on testpc2,
+2026-12-09; worker people-targeting `searchTags`): your teams' tag cards
+(`GET {csa}/v1/teams/users/me/teams/tagCards?tagType=any&pageSize=500`)
+with members, matched on the text without a leading "@": the name equal,
+then starting with it, then containing it, then holding all its words,
+then the team's name holding them; each group by tagType (descending),
+name, team. They take Teams' slot of 5 after the 15 more people. A row:
+a 32 px circle (#C5CBFA) with the tag icon (#444791), "{tag} ({team})" and
+"1 person will be added" / "{n} people will be added"; picking it puts
+its people on the To: line ("OST test tag (OST Test Team)" gave OST
+Test 1). With **New items ▾** as OST Test 2 there is no New community
+(`enableCreateEngageCommunityEntryPoint` off here).
+
 - **New message** button (compose icon), tooltip **"New message"**
   (with `enableSimpleCollabNewMessageRename`, live on) else **"New
   chat"**, shortcut **Ctrl+N**. Opens a new chat; in a pop-out window when
@@ -583,6 +596,17 @@ the team (read back as isCollapsed); failures toast "We couldn't collapse
 the team." / "We couldn't expand the team.".
 
 ### 3.0a Folder writes (Teams' worker ConversationFolderManager)
+
+- Teams 26304's section order (`updateConversationFoldersOrder`): the
+  base request plus `actions: [{action: "ReorderFolders", newFoldersOrder:
+  [folder ids]}]`. A section's icon is `emojiMetadataId` in the create and
+  update bodies (behind `enableSimpleCollabConversationFolderEmojis`, on
+  for OST Test 2 though the bundled config has it off: Teams
+  desktop's Create a new section has **Add icon**, 32 × 32 before the name,
+  opening the emoji picker; menu **Section icon**: **Change** / **Remove**).
+  Limits: "You've reached the 50-section limit. Remove a section to create
+  a new one." and "You've reached the 50-item limit in this section.
+  Remove one and try again."
 
 Every write carries the last `folderHierarchyVersion`.
 - Create: POST `{folderName, sortType, isExpanded, actions:[{action:"AddFolder", itemId?}]}`.
@@ -1048,6 +1072,33 @@ channel. Two items are not on the row:
 Archive channel needs `enableArchiveChannel`, not General, the team not
 archived, and the channel's admin (or the team's, for its own team's
 channel). Delete channel follows `canDelete` above.
+
+**Teams desktop 26304 on testpc2 as OST Test 2, 2026-12-09 (TASK-0609).**
+A member's General under its team: Open in new window | Mark as unread,
+Manage notifications ▸, Move to section ▸, Hide | Manage channel, Copy
+link, Get email address, Workflows. The same channel moved to Favorites
+(where it reads as its team) adds **Remove from section** after Move to
+section, **Manage team tags** after Manage channel and **Go to team** last;
+Go to team opens the team's page on Channels. Remove from section put it
+back. Under a team with hidden channels the last row is **See all
+channels** (`channel-list-item-seeall-{team}`, brand colour where a
+channel's name goes); it opens the same page.
+
+**Leave channel** (Teams 26304's bundles; `enableLeaveChannelV2` on, so the
+new flow): "Leave channel?"; with no team giving you the channel (a private
+channel, or a shared one you were added to) "You won't be able to access
+the channel unless you're added again.", else "The channel will no longer
+show in your list, but you can join again to bring it back."; **Leave
+channel** / **Cancel**. Its last owner gets "Assign a new channel owner
+before leaving" / "You're the only owner of the this channel. You'll need
+to assign an owner to replace you before you can leave." with **Close**; a
+failure "Something went wrong when you tried to leave." with **Try
+again**. The call (`removeThreadMembership`): a shared channel, or a
+private one with its own group (`enablePrivateChannelOnLWGT2Consumption`
+on), `DELETE {provisioning}/teams/{team group}/channels/OID:{channel
+group}@{tenant}/users/OID:{you}@{your tenant}?forceSync=false`; otherwise
+`DELETE {mt}/beta/teams/{team}/channels/{channel}/members/{your mri}`.
+OST: ChannelMenu.qml `leaveDialog`, `api::channels::leave_channel`.
 
 ### 5.6 Team ··· menu (module 274871 `Xn`, classic)
 
