@@ -6,6 +6,7 @@ import "request_ids.mjs" as RequestIds
 import "html_attr.mjs" as HtmlAttr
 import "html_text.mjs" as HtmlText
 import "bot_menu.mjs" as BotMenu
+import "timeline_nav.mjs" as TimelineNav
 
 // The open chat: header with tabs and actions, message list, compose box.
 Rectangle {
@@ -927,6 +928,8 @@ Rectangle {
     /// An event's or meeting's group chat (Teams' backroom chat): "event", "meeting" or "".
     readonly property string backroom: chatEntry && chatEntry.backroom ? chatEntry.backroom : ""
     readonly property bool chatIsCreator: !!(chatEntry && chatEntry.isCreator)
+    /// The org's retention horizon (ms; 0 for none), TASK-0614.
+    readonly property real chatRetention: chatEntry && chatEntry.retention ? chatEntry.retention : 0
     // Someone in the chat uses Teams free (an 8:live: member): Teams' work
     // client shows them as External, says so in a banner and over the
     // compose box, and turns off calls, screen sharing, tabs and files in
@@ -1175,6 +1178,7 @@ Rectangle {
         loadWindowChat()
         qnaTabLoader.url = ""; whiteboardTabLoader.url = ""
         landing = true
+        nav = TimelineNav.opened(); flashId = ""
         manageApps = false
         tabExpanded = false
         tabConversationTab = null
@@ -1373,16 +1377,24 @@ Rectangle {
         // until it ends, in a meeting's chat ("Meeting started"). An
         // event's or meeting's group chat shows it too ("{title} has started.").
         const out = msgs.filter(m => !(m.kind === "call" && m.call_state === "started" && !m.call_huddle && !root.backroom && !root.meetingStartRow(m))).map(m => Object.assign({}, m))
+        // Teams' retention notice (212529 `an`, TASK-0614): over the whole
+        // chat once its oldest page is in (or when nothing is left), while
+        // the org's retention policy has deleted older messages.
+        if (root.chatRetention > 0 && !root.isChannel && !root.threadPane && (!chatBackend.messagesHasOlder || out.length === 0))
+            out.unshift({ id: "retention_deleted", kind: "event", event: { kind: "RetentionDeleted" }, text: "", sender: "", mine: false,
+                          time: out.length > 0 ? out[0].time : new Date().toISOString() })
         let unreadSeen = false, lastReadPlaced = false
         for (let i = 0; i < out.length; i++) {
             const prev = i > 0 ? out[i - 1] : null, cur = out[i]
             // A day divider where the day changes (not above the very first
-            // message shown), and the "Last read" line where unread begins.
+            // message shown), and the "Last read" line where unread begins
+            // (Teams: whenever you'd read some of the chat, above the oldest
+            // message loaded too).
             const day = new Date(cur.time).toDateString()
             cur.dayDivider = prev && new Date(prev.time).toDateString() !== day ? root.dayLabel(cur.time) : ""
             cur.lastRead = root.threadPane
                 ? root.threadLastReadAfter > 0 && !lastReadPlaced && cur.id !== root.threadRoot && Number(cur.id) > root.threadLastReadAfter
-                : cur.first_unread === true && i > 0
+                : cur.first_unread === true
             lastReadPlaced = lastReadPlaced || cur.lastRead
             // Unread when the chat opened, or arrived since (Teams autoplays
             // GIFs only in those; the rest show still with a play button).
@@ -2585,8 +2597,9 @@ Rectangle {
     }
 
     // Settings ▸ Chats ▸ When I open a chat, take me to: the last read
-    // message (Teams' default; its "Last read" line at the top of the view
-    // when there's more than fits) or the newest.
+    // message (Teams' default; its "Last read" line in the middle of the
+    // view when there's more than fits: Teams' scroll target alignment
+    // "center", measured on the web 2026-12-09) or the newest.
     readonly property bool landOnLastRead: { const s = settingsBackend.settingsJson ? JSON.parse(settingsBackend.settingsJson) : {}; const m = (((s.props || {}).userPersonalSettings || {}).messagingSettings || {}); return m.navigateToLastReadMessage !== false }
     property bool landing: false
     // An open lands once its messages are in (not the cached ones shown
@@ -2595,11 +2608,109 @@ Rectangle {
         if (root.rowsDirty) return
         if (!root.landing || list.count === 0 || root.messagesStale) return
         root.landing = false
-        if (!root.landOnLastRead) return
         const i = root.listRows.findIndex(m => m.lastRead === true)
-        if (i >= 0) Qt.callLater(() => list.positionViewAtIndex(i, ListView.End))
+        // (Teams' chatIsReadCached: a chat that opened read shows no Jump
+        // to last read.)
+        root.nav = Object.assign(TimelineNav.opened(), { openedUnread: i >= 0 && !root.threadPane })
+        if (!root.landOnLastRead || i < 0) { root.navNow(); return }
+        Qt.callLater(() => {
+            root.centerRow(i, "lastRead")
+            // Landed short of the newest: Jump to newest (Teams'
+            // _handleScrollToLastReadMessage).
+            Qt.callLater(() => {
+                root.nav = Object.assign({}, root.nav, { landed: !root.threadPane && !TimelineNav.latestInView(root.navView()) })
+                root.navNow()
+            })
+        })
     }
     onMessagesStaleChanged: land()
+
+    // Teams' timeline navigation (TASK-0614; timeline_nav.mjs): the
+    // floating Jump to newest, Jump to last read and New messages buttons,
+    // and Ctrl+J. In a chat's own list only (Teams: the chat message pane,
+    // not a thread's or a channel's).
+    property var nav: TimelineNav.opened()
+    /// Test hooks (TASK-0614): the navigation state, what the list shows,
+    /// the buttons' places, and a button by name.
+    function navForTest() {
+        const b = j => ({ visible: j.visible, x: j.x, y: j.y, width: j.width, height: j.height, text: j.text })
+        return { nav: root.nav, view: navView(), landOnLastRead: root.landOnLastRead, flashId: root.flashId,
+                 lastRead: b(jumpLastRead), newest: b(jumpNewest), newMessages: b(newMessagesButton),
+                 list: { y: list.y, height: list.height, width: list.width, contentY: list.contentY }, composeY: compose.y }
+    }
+    function jumpButtonForTest(name) { return name === "lastread" ? jumpLastRead : name === "newest" ? jumpNewest : newMessagesButton }
+    readonly property bool navOn: list.visible && !root.threadPane && !root.isChannel && !root.readOnly && !root.chatRequest
+    /// What the list shows now, for timeline_nav.mjs.
+    function navView() {
+        const rows = root.listRows
+        const lowest = list.count > 0 ? list.indexAt(list.width / 2, list.contentY + list.height - 2) : -1
+        const lr = rows.findIndex(m => m.lastRead === true)
+        let seen = false
+        if (lr >= 0) {
+            const it = list.itemAtIndex(lr)
+            if (it) {
+                // The line's band (the row's top, under a day divider).
+                const top = it.y + (it.modelData.dayDivider ? 30 : 0)
+                seen = top + 36 > list.contentY && top < list.contentY + list.height
+            }
+        }
+        const nm = lowest >= 0 ? rows[lowest] : null
+        return { lowest: lowest, atNewest: list.count === 0 || list.atYEnd, lastRead: lr, lastReadSeen: seen,
+                 filled: !root.messagesStale && list.count > 0, newestTime: nm ? new Date(nm.time).getTime() : 0 }
+    }
+    function navNow() {
+        if (!root.navOn || root.rowsDirty) return
+        root.nav = TimelineNav.update(root.nav, root.navView(), root.landOnLastRead)
+    }
+    property bool navQueued: false
+    function navSoon() { if (!navQueued) { navQueued = true; Qt.callLater(() => { navQueued = false; navNow() }) } }
+    /// Ctrl+J (Teams' UnreadThreadNavigation): between the last read
+    /// message and the newest.
+    function unreadNavigation() {
+        rowsNow()
+        if (!list.visible) { jumpToNewest(); return }
+        if (TimelineNav.ctrlJ(navView(), landOnLastRead) === "lastRead") jumpToLastRead()
+        else jumpToNewest()
+    }
+    /// Jump to last read: the last message you'd read (the one under the
+    /// "Last read" line), in the middle of the view and highlighted, as a
+    /// deep link (Teams' updateDeeplinkedMessageId).
+    function jumpToLastRead() {
+        rowsNow()
+        root.nav = Object.assign({}, root.nav, { lastReadShown: false, lastReadDone: true })
+        const i = root.listRows.findIndex(m => m.lastRead === true)
+        if (i < 0) return
+        const read = root.listRows[i + 1]
+        if (read) showMessage(read.id)
+        else root.centerRow(i, "lastRead")
+    }
+    /// Put row `i` in the middle of the view: its bubble, or ("lastRead")
+    /// its "Last read" line.
+    function centerRow(i, part) {
+        list.positionViewAtIndex(i, ListView.Center)
+        const it = list.itemAtIndex(i)
+        if (!it) return
+        const mid = part === "lastRead" ? it.y + (it.modelData.dayDivider ? 30 : 0) + 18 : it.y + it.bubbleY + it.bubbleHeight / 2
+        list.contentY = Math.max(list.originY, Math.min(list.originY + list.contentHeight - list.height, mid - list.height / 2))
+    }
+    // A message you were taken to (a quote, the pinned banner, Find in
+    // chat, Jump to last read): Teams' deep-linked message highlight, an
+    // inset 1 px DarkOrange ring fading out over
+    // deeplinkMessageHighlightDuration (live 4 s).
+    property string flashId: ""
+    property int flashSerial: 0
+    Timer { id: flashTimer; interval: 4000; onTriggered: root.flashId = "" }
+    function flash(id) {
+        root.flashId = id
+        root.flashSerial++
+        flashTimer.restart()
+    }
+    /// Go to a message and highlight it (older pages load until it's there).
+    function showMessage(id) {
+        if (!id) return
+        seekId = id; seekTries = 0
+        seek()
+    }
     // The list's rows (newest first), as annotate() makes them, and the
     // ListView's model kept in step with them by key (TASK-0457): an
     // update inserts, removes and changes only the rows that changed, so
@@ -2676,6 +2787,13 @@ Rectangle {
                 }
             }
         }
+        // Others' messages that came while you were reading further up:
+        // Teams' New messages button (the new rows are the newest ones).
+        if (!fresh && added > 0 && root.navOn) {
+            const before = new Set(root.rowKeys), newest = []
+            for (let i = 0; i < next.length && !before.has(keys[i]); i++) newest.push(next[i])
+            root.nav = TimelineNav.arrived(root.nav, newest, wasAtNewest || ownAdded)
+        }
         root.rowKeys = keys
         root.rowJson = json
         root.rowsChat = root.chatId
@@ -2693,6 +2811,7 @@ Rectangle {
         // (A fresh load of a chat shown from its kept messages may change
         // no row count: the open lands here once they are in.)
         root.land()
+        root.navSoon()
     }
     ListView {
         id: list
@@ -2758,7 +2877,9 @@ Rectangle {
         property string keepId: ""
         property real keepOffset: 0
         function topIndex() { return indexAt(width / 2, contentY + 1) }
+        onHeightChanged: root.navSoon()
         onContentYChanged: {
+            root.navSoon()
             if (root.rowsDirty) return
             const i = topIndex()
             if (i >= 0 && i >= count - 3 && chatBackend.messagesHasOlder && !chatBackend.messagesLoadingOlder && keepId === "") {
@@ -2855,6 +2976,7 @@ Rectangle {
             height: isRow ? topPad + (isCall ? (recapCard ? 28 + 14 + 162 : attendanceCard ? 28 + 49.3 : 36) : Math.max(28, (rowLoader.item ? rowLoader.item.rowHeight : 0) + 12))
                 : editingThis ? topPad + (editLoader.item ? editLoader.item.height : 0)
                 : bubbleY + bubble.height + (reactions.length > 0 ? reactionRow.height - 4.3 + 4 : 0) + threadLineH + repliesDivH
+            readonly property real bubbleHeight: bubble.height
             readonly property int maxBubble: root.postsLayout ? Math.min(900, list.width - 144) : root.compact ? list.width - 64 - root.gutR : Math.min(640, list.width * 0.7)
 
             // Measured from Teams: the label's centre 22 px below the
@@ -2878,26 +3000,30 @@ Rectangle {
                 y: msg.modelData.dayDivider ? 30 : 0
                 x: root.gutContent; width: parent.width - root.gutContent - root.gutR; height: 36
                 sourceComponent: Item {
+                // Teams' last-read-line (497560): a brand Fluent Divider,
+                // 12/16 bold BrandForeground1 text between BrandStroke1
+                // lines that stop 20.5 short of it (measured 2026-11-10 and
+                // on the web 2026-12-09); white in High contrast. A heading
+                // (role=heading, aria-level 3) for screen readers.
+                readonly property color ink: theme.pick("#5B5FC7", "#7F85F5", "#FFFFFF")
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
-                    x: 0; width: lastReadText.x - 24; height: 0.67; color: theme.brand
+                    x: 0; width: lastReadText.x - 20.5; height: 0.67; color: parent.ink
                 }
-                // Teams' last-read-line: 12/16 bold brand between 0.67 px
-                // brand lines (measured 2026-11-10).
                 Text {
                     id: lastReadText
                     anchors.centerIn: parent
                     text: qsTr("Last read")
                     font.family: theme.font; font.pixelSize: 12; font.weight: Font.Bold
                     lineHeight: 16; lineHeightMode: Text.FixedHeight
-                    color: theme.brand
+                    color: parent.ink
                 }
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
-                    x: lastReadText.x + lastReadText.width + 24
-                    width: parent.width - x; height: 0.67; color: theme.brand
+                    x: lastReadText.x + lastReadText.width + 20.5
+                    width: parent.width - x; height: 0.67; color: parent.ink
                 }
-                Accessible.role: Accessible.Separator
+                Accessible.role: Accessible.Heading
                 Accessible.name: qsTr("Last read")
                 }
             }
@@ -2923,7 +3049,7 @@ Rectangle {
                          MeetingPolicyUpdated: "error-circle-20",
                          MemberRenamed: "person-edit-20", AddCustomApp: "apps-20", AgentAdded: "apps-20", DeleteCustomApp: "apps-20",
                          RecordingStarted: "record-20", RecordingStopped: "record-stop-20", RecordingSaved: "cloud-arrow-up-20",
-                         Transcript: "slide-text-20", NotesCreated: "document-edit-20" })[msg.modelData.event ? msg.modelData.event.kind : ""] || "person-add-20"
+                         Transcript: "slide-text-20", NotesCreated: "document-edit-20", RetentionDeleted: "chat-20" })[msg.modelData.event ? msg.modelData.event.kind : ""] || "person-add-20"
                 // Recording started is brand (Teams).
                 color: msg.recordingRow && msg.modelData.event.kind === "RecordingStarted" ? theme.brand : theme.textSecondary
             }
@@ -2947,7 +3073,11 @@ Rectangle {
                     // The chat's Notes row: its "Notes" opens the Notes tab
                     // (Teams' FileAdd row, an inline link in the row's colour).
                     readonly property bool notesRow: msg.isEvent && !!msg.modelData.event && msg.modelData.event.kind === "NotesCreated"
-                    textFormat: msg.recordingRow || unverified.length > 0 || notesRow ? Text.RichText : msg.isCall || msg.appAdded ? Text.StyledText : Text.PlainText
+                    // Teams' retention notice, its Learn more a link
+                    // (121919 `ra`; the "Federated" text in a chat with
+                    // people outside the org).
+                    readonly property bool retentionRow: msg.isEvent && !!msg.modelData.event && msg.modelData.event.kind === "RetentionDeleted"
+                    textFormat: msg.recordingRow || unverified.length > 0 || notesRow || retentionRow ? Text.RichText : msg.isCall || msg.appAdded ? Text.StyledText : Text.PlainText
                     linkColor: theme.brandForeground1
                     // A saved recording's "Remove expiration" opens it (Teams
                     // opens its player's About panel, which is web content).
@@ -2969,6 +3099,10 @@ Rectangle {
                             // (Each name is found in the text before it is
                             // escaped: never inside a badge put in already.)
                             return HtmlText.afterNames(msg.modelData.text, unverified, root.escapeHtml, badge)
+                        }
+                        if (retentionRow) {
+                            const learn = "<a href=\"https://go.microsoft.com/fwlink/?linkid=2099839\" style=\"text-decoration: none; color: " + theme.brandForeground1 + "\">" + qsTr("Learn more") + "</a>"
+                            return (root.externalChat ? qsTr("Older messages were deleted due to an org's retention policy. %1") : qsTr("We've deleted older messages due to your org's retention policy. %1")).arg(learn)
                         }
                         if (notesRow) return qsTr("%1 have been created in this chat.", "messaging:kctkghgyc").arg("<a href=\"ost:notes-tab\" style=\"text-decoration: none; color: " + theme.textSecondary + "\">" + qsTr("Notes", "messaging:k9lem59qr") + "</a>")
                         if (msg.isEvent) return msg.modelData.text
@@ -3142,6 +3276,29 @@ Rectangle {
                     }
                         }
                     }
+                    // The time's tooltip (Teams' <time title>, TASK-0614):
+                    // "Today at 3:04 PM", "Yesterday at …", "Friday,
+                    // December 4, 2026 11:25 PM"; screen readers get the
+                    // same with a full stop (its aria-label).
+                    readonly property string longStamp: theme.messageStampLong(msg.modelData.time)
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: agentTag || externalTag ? root.senderLabel(msg.modelData)
+                        : (msg.mine && !root.compact ? "" : root.senderLabel(msg.modelData) + " ") + longStamp + "."
+                    Loader {
+                        active: !metaText.agentTag && !metaText.externalTag
+                        sourceComponent: Item {
+                            readonly property string before: root.compact || !msg.mine ? root.senderLabel(msg.modelData) : ""
+                            TextMetrics { id: beforeMetrics; font.family: metaText.font.family; font.pixelSize: metaText.font.pixelSize; font.weight: root.compact ? Font.Bold : Font.Normal; text: parent.before }
+                            TextMetrics { id: gapMetrics; font: metaText.font; text: parent.before ? "  " : "" }
+                            TextMetrics { id: timeMetrics; font: metaText.font; text: root.stamp(msg.modelData.time) }
+                            x: beforeMetrics.advanceWidth + gapMetrics.advanceWidth
+                            width: timeMetrics.advanceWidth; height: metaText.height
+                            HoverHandler { id: timeHover }
+                            ToolTip.visible: timeHover.hovered
+                            ToolTip.delay: 500
+                            ToolTip.text: metaText.longStamp
+                        }
+                    }
                 }
                 // Teams' "AI agent" tag on an AI bot's messages (its
                 // message-disclaimer, measured on winpc 2026-11-21: 10 px
@@ -3186,6 +3343,16 @@ Rectangle {
                     text: root.stamp(msg.modelData.time) + (msg.modelData.edited ? "   " + qsTr("Edited") : "") + (root.cardUpdated(msg.modelData.id) ? "   " + qsTr("Updated") : "")
                     font.family: theme.font; font.pixelSize: theme.small
                     color: theme.textSecondary
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: metaText.longStamp + "."
+                    TextMetrics { id: agentTimeMetrics; font: parent.font; text: root.stamp(msg.modelData.time) }
+                    Item {
+                        width: agentTimeMetrics.advanceWidth; height: parent.height
+                        HoverHandler { id: agentTimeHover }
+                        ToolTip.visible: agentTimeHover.hovered
+                        ToolTip.delay: 500
+                        ToolTip.text: metaText.longStamp
+                    }
                     }
                 }
                 // Teams' delivery option label: IMPORTANT / URGENT, 12 px
@@ -3469,6 +3636,26 @@ Rectangle {
                 border.color: msg.scheduledMsg ? theme.pick("#D1D1D1", "#666666", "#FFFFFF") : msg.sendFailed ? theme.redBorder1 : root.postsLayout ? theme.dividerSoft
                     : root.threadsLayout && root.openThreadRoot === msg.modelData.id ? theme.brand : bare || root.compact ? "transparent" : theme.transparentStroke
                 x: root.compact ? 64 : msg.mine ? parent.width - root.gutR - width : root.gutContent
+                // A message you were taken to (TASK-0614): Teams' deep-link
+                // highlight, `box-shadow: inset 0 0 0 1px
+                // colorPaletteDarkOrangeBorderActive` (#DA3B01; dark
+                // #E9835E; High contrast #1AEBFF) inside the bubble's edge,
+                // fading out over 4 s (CSS ease).
+                Loader {
+                    active: root.flashId !== "" && root.flashId === msg.modelData.id
+                    anchors.fill: parent; anchors.margins: 1
+                    z: 10
+                    sourceComponent: Rectangle {
+                        color: "transparent"
+                        topLeftRadius: Math.max(0, bubble.topLeftRadius - 1); topRightRadius: Math.max(0, bubble.topRightRadius - 1)
+                        bottomLeftRadius: Math.max(0, bubble.bottomLeftRadius - 1); bottomRightRadius: Math.max(0, bubble.bottomRightRadius - 1)
+                        border.width: 1
+                        border.color: theme.pick("#DA3B01", "#E9835E", "#1AEBFF")
+                        readonly property int serial: root.flashSerial
+                        onSerialChanged: fade.restart()
+                        NumberAnimation on opacity { id: fade; from: 1; to: 0; duration: 4000; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.25, 0.1, 0.25, 1, 1, 1] }
+                    }
+                }
                 Loader {
                     id: scheduleLine
                     active: msg.scheduledMsg
@@ -3901,7 +4088,7 @@ Rectangle {
                     maxWidth: msg.maxBubble - 2 * bubble.pad
                     onOpenOriginal: {
                         const f = msg.modelData.forward
-                        if (f.thread_id === root.chatId) root.jumpToMessage(f.message_id)
+                        if (f.thread_id === root.chatId) root.showMessage(f.message_id)
                         else if (f.thread_id) chatBackend.selectChat(f.thread_id, "")
                     }
                     }
@@ -3914,7 +4101,7 @@ Rectangle {
                     sourceComponent: QuoteCard {
                     quote: msg.modelData.quote || null
                     maxWidth: msg.maxBubble - 2 * bubble.pad
-                    onActivated: root.jumpToMessage(msg.modelData.quote.message_id)
+                    onActivated: root.showMessage(msg.modelData.quote.message_id)
                     }
                 }
                 // A bot's or agent's suggested actions and statements: made
@@ -3991,6 +4178,10 @@ Rectangle {
                     onLinkActivated: link => root.openLink(link)
                     HoverHandler { cursorShape: body.hoveredLink ? Qt.PointingHandCursor : Qt.IBeamCursor }
                     Accessible.name: msg.modelData.text
+                    // A grouped message's time, for screen readers only
+                    // (Teams' persistent timestamp, aria-label "Today at
+                    // 3:04 PM.", TASK-0614).
+                    Accessible.description: msg.showMeta ? "" : theme.messageStampLong(msg.modelData.time) + "."
                     // Inline code's box, behind the text.
                     Loader {
                         z: -1
@@ -4503,6 +4694,47 @@ Rectangle {
         }
     }
 
+    // Teams' floating timeline buttons (TASK-0614; 74041, measured on the
+    // web 2026-12-09): right-aligned 20 in (a pane under 360), 32 (from
+    // 360) or 74 (from 720), 30 in compact density, inside the message
+    // column (at most 1060 wide, centred). "Jump to last read" sits 16
+    // under the top of the messages (under a pinned message's banner);
+    // "Jump to newest" and "New messages" at the bottom of the messages,
+    // 31.8 over the compose box (Teams' chat-pane gutter box between).
+    readonly property real navRight: (root.compact ? 30 : list.width >= 720 ? 74 : list.width >= 360 ? 32 : 20)
+        + (root.compact ? 0 : Math.max(0, (list.width - 1060) / 2))
+    readonly property real navBottom: compose.visible ? compose.y - 31.8 : list.y + list.height
+    JumpButton {
+        id: jumpLastRead
+        visible: root.navOn && root.nav.lastReadShown
+        z: 7
+        x: list.width - root.navRight - width
+        y: (pinBanner.visible ? pinBanner.y + pinBanner.height : externalBanner.visible ? externalBanner.y + externalBanner.height : header.y + header.height) + 16
+        up: true
+        text: qsTr("Jump to last read")
+        shortcut: "Ctrl+J"
+        onClicked: root.jumpToLastRead()
+    }
+    JumpButton {
+        id: jumpNewest
+        visible: root.navOn && root.nav.newestShown
+        z: 7
+        x: list.width - root.navRight - width
+        y: root.navBottom - height
+        text: qsTr("Jump to newest")
+        shortcut: "Ctrl+J"
+        onClicked: root.jumpToNewest()
+    }
+    JumpButton {
+        id: newMessagesButton
+        visible: root.navOn && TimelineNav.newMessagesShown(root.nav, { atNewest: list.atYEnd })
+        z: 7
+        x: list.width - root.navRight - width
+        y: root.navBottom - height
+        text: qsTr("New messages")
+        onClicked: root.jumpToNewest()
+    }
+
     // Suggested replies (Teams' smart replies; api::smart_replies): the
     // service's newest set, for its target message only while that is the
     // chat's newest (not yours, not deleted, not edited since), when
@@ -4978,7 +5210,13 @@ Rectangle {
         if (root.postsLayout) { if (channelPosts.showPost(seekId)) { seekId = ""; return } }
         else {
             const i = root.listRows.findIndex(m => m.id === seekId)
-            if (i >= 0) { list.positionViewAtIndex(i, ListView.Center); seekId = ""; return }
+            if (i >= 0) {
+                // (Teams centres a deep-linked message and highlights it.)
+                root.centerRow(i)
+                root.flash(seekId)
+                seekId = ""
+                return
+            }
         }
         if (chatBackend.messagesHasOlder && seekTries < 40) {
             seekTries++
@@ -6388,7 +6626,7 @@ Rectangle {
                 font.family: theme.font; font.pixelSize: theme.small; font.weight: Font.DemiBold; color: theme.textStrong
             }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.jumpToMessage(root.pinnedBanner.id) }
+            TapHandler { onTapped: root.showMessage(root.pinnedBanner.id) }
             Accessible.role: Accessible.Button
             Accessible.name: root.pinnedBanner ? qsTr("Pinned message banner. Message from %1 sent on %2, %3").arg(root.pinnedBanner.sender).arg(root.pinnedStamp(root.pinnedBanner.time)).arg(root.pinnedBanner.text) : ""
         }
@@ -6403,7 +6641,7 @@ Rectangle {
             margins: 8
             items: [{ key: "view", label: qsTr("View in chat"), icon: "open-20" }, { key: "unpin", label: qsTr("Unpin for everyone"), icon: "pin-off-20" }]
             onPicked: i => {
-                if (items[i].key === "view") root.jumpToMessage(root.pinnedBanner.id)
+                if (items[i].key === "view") root.showMessage(root.pinnedBanner.id)
                 else chatBackend.setMessagePinned(root.pinnedBanner.id, false)
             }
         }

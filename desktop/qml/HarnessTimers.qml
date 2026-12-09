@@ -63,6 +63,7 @@ QtObject {
     // acceptcontrol | deny | give <source> | takeback | shot <name>. Logs
     // "RC" lines, and the call's give / take control state as it changes.
     readonly property string rcCommands: (Qt.application.arguments.find(a => a.startsWith("--rc-commands=")) || "").slice(14)
+    readonly property string tlCommands: (Qt.application.arguments.find(a => a.startsWith("--tl-commands=")) || "").slice(14)
     property int rcDone: 0
     property string rcLastState: ""
     function rcRun(cmd, arg) {
@@ -19266,6 +19267,41 @@ QtObject {
         }
     },
     Timer { id: shareShot; interval: 3000; onTriggered: needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-share.png"))) },
+    // --tl-commands=<file> (TASK-0614 live checks of the timeline's jump
+    // buttons; run with QML_XHR_ALLOW_FILE_READ=1): every second, run each
+    // new line "<n> <command> [arg]" of the file: open <chat id> | scroll
+    // <dy> | oldest | newest | ctrlj | click lastread|newest|new | show <id>
+    // | nav | shot <name> | quit. Logs "TL" lines.
+    Timer {
+        running: harness.tlCommands !== ""
+        interval: 1000; repeat: true
+        property int done: 0
+        onTriggered: {
+            const x = new XMLHttpRequest()
+            x.open("GET", "file://" + harness.tlCommands, false)
+            try { x.send() } catch (e) { return }
+            for (const line of String(x.responseText).split("\n")) {
+                const f = line.trim().split(/\s+/)
+                const n = parseInt(f[0])
+                if (!(n > done)) continue
+                done = n
+                const cmd = f[1], arg = f.slice(2).join(" ")
+                console.warn("TL run", n, cmd, arg)
+                const l = conversation.listForTest()
+                if (cmd === "open") { rail.current = "chat"; chatBackend.selectChat(arg, "") }
+                else if (cmd === "scroll") l.contentY = l.contentY + Number(arg)
+                else if (cmd === "oldest") l.positionViewAtEnd()
+                else if (cmd === "newest") conversation.jumpToNewest()
+                else if (cmd === "ctrlj") conversation.unreadNavigation()
+                else if (cmd === "click") conversation.jumpButtonForTest(arg).clicked()
+                else if (cmd === "show") conversation.showMessage(arg)
+                else if (cmd === "nav") console.warn("TL nav", JSON.stringify(conversation.navForTest()))
+                else if (cmd === "shot") window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + arg + ".png")))
+                else if (cmd === "quit") Qt.quit()
+                else console.warn("TL unknown", cmd)
+            }
+        }
+    },
     Timer {
         running: harness.rcCommands !== ""
         interval: 1000; repeat: true

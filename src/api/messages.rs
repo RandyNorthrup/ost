@@ -5976,15 +5976,19 @@ pub fn read_position(horizon: Option<&str>, bookmark: Option<&str>) -> Option<u6
 }
 
 /// Flag the first message from someone else after `horizon` (your read
-/// position when the chat was opened).
+/// position when the chat was opened): Teams' "Last read" line goes above
+/// it (212529 `sn`: not a control message, call or event; none when the
+/// horizon is 0, a chat never read).
 pub fn mark_first_unread(timeline: &mut [MessageView], horizon: Option<u64>) {
     for m in timeline.iter_mut() {
         m.first_unread = false;
     }
-    let Some(h) = horizon else { return };
+    let Some(h) = horizon.filter(|h| *h > 0) else {
+        return;
+    };
     if let Some(m) = timeline
         .iter_mut()
-        .find(|m| !m.mine && m.id.parse::<u64>().is_ok_and(|id| id > h))
+        .find(|m| !m.mine && m.kind == "message" && m.id.parse::<u64>().is_ok_and(|id| id > h))
     {
         m.first_unread = true;
     }
@@ -8504,6 +8508,18 @@ mod tests {
         assert!(t.iter().all(|m| !m.first_unread));
         super::mark_first_unread(&mut t, None);
         assert!(t.iter().all(|m| !m.first_unread));
+        // A chat never read (horizon 0): no line.
+        super::mark_first_unread(&mut t, Some(0));
+        assert!(t.iter().all(|m| !m.first_unread));
+        // Calls and control messages don't count (Teams' `sn`).
+        let mut t = vec![mk("100", false), mk("200", false), mk("300", false)];
+        t[1].kind = "call".into();
+        t[0].kind = "event".into();
+        super::mark_first_unread(&mut t, Some(50));
+        assert_eq!(
+            t.iter().map(|m| m.first_unread).collect::<Vec<_>>(),
+            [false, false, true]
+        );
     }
 
     #[test]
