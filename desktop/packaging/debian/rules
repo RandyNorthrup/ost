@@ -70,5 +70,10 @@ override_dh_shlibdeps:
 	  ' + avutil_version() + swscale_version()); }' > debian/ffmpeg-stub.c
 	$(CC) debian/ffmpeg-stub.c -o debian/ffmpeg-stub \
 	  $$(pkg-config --libs libavfilter libavformat libavcodec libavutil libswscale)
-	dpkg-shlibdeps -O -e debian/ffmpeg-stub | sed 's/^shlibs:Depends=/ffmpeg:Depends=/' >> debian/ost-desktop.substvars
-	rm -f debian/ffmpeg-stub debian/ffmpeg-stub.c
+	# (Through a file, not a pipe: make's shell has no pipefail, and a
+	# package without FFmpeg's dependencies must fail the build.)
+	dpkg-shlibdeps -O -e debian/ffmpeg-stub > debian/ffmpeg-stub.substvars
+	sed -n 's/^shlibs:Depends=/ffmpeg:Depends=/p' debian/ffmpeg-stub.substvars > debian/ffmpeg-stub.depends
+	grep -q '^ffmpeg:Depends=.*libavcodec' debian/ffmpeg-stub.depends
+	cat debian/ffmpeg-stub.depends >> debian/ost-desktop.substvars
+	rm -f debian/ffmpeg-stub debian/ffmpeg-stub.c debian/ffmpeg-stub.substvars debian/ffmpeg-stub.depends
