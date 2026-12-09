@@ -86,7 +86,7 @@ export const RICH_TEXT_ALLOW = [
   // ContentCameraDialog.qml
   { file: "ContentCameraDialog.qml", id: "ba13beca6c", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("%1 (only you can see this)").arg("<b>" + qsTr("Preview") + "</b>
   // Conversation.qml
-  { file: "Conversation.qml", id: "702ba76cc2", why: "every outside string in it is escaped in QML first (names by html_text.mjs afterNames)" }, // { if (msg.recordingRow) { const e = msg.modelData.event const t = root
+  { file: "Conversation.qml", id: "b819d31770", why: "every outside string in it is escaped in QML first (names by html_text.mjs afterNames); the retention notice is translated text and a fixed link" }, // { if (msg.recordingRow) { const e = msg.modelData.event const t = root
   { file: "Conversation.qml", id: "81e841bf77", why: "every outside string in it is escaped in QML first" }, // agentTag || externalTag ? root.senderLabel(msg.modelData) : root.compa
   { file: "Conversation.qml", id: "a744aa1aed", why: "every outside string in it is escaped in QML first" }, // msg.sharedHead === "thread" ? qsTr("Replied in thread: <0>%1</0>").rep
   { file: "Conversation.qml", id: "885f9f0437", why: "message HTML from the engine's sanitizer; a message with no HTML shows its text escaped" }, // part.isQuote ? bubble.textStyle + theme.messageHtml(part.modelData.flo
