@@ -1148,6 +1148,42 @@ Item {
                     visible: card.replies.length > card.shown.length && !root.selecting && root.repliesSummary(card.replies) !== ""
                     width: parent.width; height: visible ? 41 : 0
                     Rectangle { width: parent.width; height: 1; color: theme.dividerSoft }
+                    // What the replies it hides hold (733522 `Qs`, TASK-0616):
+                    // a mention of you or the channel, or an important one,
+                    // draws Teams' compact indicator bar (4 x 20, 4 in,
+                    // DarkOrangeForeground3 / RedForeground3) and its badge on
+                    // the card's edge; a file, the 20 px Attach icon
+                    // (NeutralForeground3, 12 from the right, "Has
+                    // attachments").
+                    readonly property var hidden: visible ? card.replies.slice(0, card.replies.length - card.shown.length).filter(r => !r.deleted) : []
+                    readonly property bool hasMention: hidden.some(r => r.mention_kind === "me" || r.mention_kind === "channel")
+                    readonly property bool hasImportance: hidden.some(r => r.importance === "high" || r.importance === "urgent")
+                    readonly property bool hasFiles: hidden.some(r => (r.files || []).length > 0)
+                    readonly property var mentioner: hidden.find(r => r.mention_kind === "me") || null
+                    readonly property var mark: hasMention ? (mentioner ? { color: theme.mentionMe, icon: "badge-mention-16", tip: qsTr("%1 mentioned you.").arg(mentioner.sender || "") } : { color: theme.mentionMe, icon: "badge-channel-16", tip: qsTr("Channel message") })
+                        : hasImportance ? { color: theme.danger, icon: "badge-important-16", tip: qsTr("Important badge") } : null
+                    Rectangle {
+                        visible: !!parent.mark
+                        x: 4; y: (parent.height - 20) / 2; width: 4; height: 20; radius: 2
+                        color: parent.mark ? parent.mark.color : "transparent"
+                    }
+                    Item {
+                        id: summaryNubbin
+                        visible: !!parent.mark
+                        x: card.width - 12; y: (parent.height - 24) / 2; z: 6
+                        width: 24; height: 24
+                        FluentSurface { anchors.fill: parent; depth: 4; radius: 12; color: summaryNubbin.parent.mark ? summaryNubbin.parent.mark.color : "transparent" }
+                        FluentIcon { x: 4; y: 4.5; size: 16; name: summaryNubbin.parent.mark ? summaryNubbin.parent.mark.icon : ""; color: "white" }
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: summaryNubbin.parent.mark ? summaryNubbin.parent.mark.tip : ""
+                    }
+                    FluentIcon {
+                        visible: parent.hasFiles
+                        x: parent.width - 12 - 20; y: (parent.height - 20) / 2
+                        name: "attach-20"; size: 20; color: theme.textSecondary
+                        Accessible.role: Accessible.Graphic
+                        Accessible.name: qsTr("Has attachments")
+                    }
                     Text {
                         x: 18; y: 12
                         textFormat: Text.PlainText
