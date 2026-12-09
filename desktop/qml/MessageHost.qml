@@ -11,6 +11,13 @@ import "message_date.mjs" as MessageDate
 // backend by message id (it acts where that message is shown).
 Item {
     id: root
+
+    // Qt WebEngine loaded ahead of this file's first web page, as soon as
+    // the intent is known (TASK-0492): loading ImmersiveReaderWeb.qml by its address
+    // in the background imports QtWebEngine, which the open then finds
+    // loaded. Nothing is made: no profile, no web processes.
+    property var webWarm: null
+    function warmWeb() { if (!root.webWarm) root.webWarm = Qt.createComponent("ImmersiveReaderWeb.qml", Component.Asynchronous) }
     /// The messages shown (for a message's reactions by id).
     property var messages: []
     /// Where the messages are (Copy link and the menus' rules).
@@ -454,6 +461,9 @@ Item {
         id: messageMenuC
         MenuPopup {
             id: messageMenu
+            // (Immersive Reader highlighted, or More actions, which holds it:
+            // Qt WebEngine loads ahead of the click; TASK-0492.)
+            onCurrentChanged: if (messageMenu.current >= 0 && messageMenu.items[messageMenu.current] && ["immersive-reader", "more"].indexOf(messageMenu.items[messageMenu.current].key) >= 0) root.warmWeb()
             property var message: null
             property bool rightClick: false
             property string context: "chat"
@@ -595,6 +605,9 @@ Item {
         id: moreActionsMenuC
         MenuPopup {
             id: moreActionsMenu
+            // (Immersive Reader highlighted, or More actions, which holds it:
+            // Qt WebEngine loads ahead of the click; TASK-0492.)
+            onCurrentChanged: if (moreActionsMenu.current >= 0 && moreActionsMenu.items[moreActionsMenu.current] && ["immersive-reader", "more"].indexOf(moreActionsMenu.items[moreActionsMenu.current].key) >= 0) root.warmWeb()
             property var message: null
             margins: 8
             // (Whatever usage moved here is done as on the menu.)
