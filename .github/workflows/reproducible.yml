@@ -35,6 +35,8 @@ on:
       - build.rs
       - desktop/build.rs
       - .cargo/**
+      # The release link's function order (desktop/build.rs reads it).
+      - desktop/link-order.txt.gz
 
 permissions:
   contents: read
