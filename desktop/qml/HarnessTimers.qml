@@ -3107,7 +3107,7 @@ QtObject {
             } else if (step === 8 && Qt.application.arguments.indexOf("--join-camera") >= 0) {
                 // --join-camera: turn the camera on in the meeting.
                 callBackend.toggleCamera()
-            } else if (step >= 3 && step <= 14 && Qt.application.arguments.indexOf("--join-roster") >= 0) {
+            } else if (step >= 3 && step <= 16 && Qt.application.arguments.indexOf("--join-roster") >= 0) {
                 // --join-roster (TASK-0603): the People pane as the call
                 // connects: its rows (roles, mute, hands of those already
                 // there), the search box's focus, an invitee drill-in and
@@ -3121,6 +3121,11 @@ QtObject {
                 else if (step === 11) { console.warn("JOIN roster drill", pp.stateForTest(), pp.rowsForTest()); shot("drill") }
                 else if (step === 12) pp.drillForTest("")
                 else if (step === 13) { console.warn("JOIN roster back", pp.stateForTest()); shot("back") }
+                // Edit display name's dialog (TASK-0623), whether or not the
+                // meeting offers it.
+                else if (step === 14) { console.warn("JOIN roster canRename", pp.canRename); pp.renameDialogForTest().show(backend.userName) }
+                else if (step === 15) shot("rename")
+                else if (step === 16) pp.closeMenusForTest()
             } else if (step >= 8 && step <= 24 && Qt.application.arguments.indexOf("--join-people") >= 0) {
                 // --join-people: the participant menu on the first guest:
                 // capture it, Pin (capture), Unpin, Spotlight (capture),
