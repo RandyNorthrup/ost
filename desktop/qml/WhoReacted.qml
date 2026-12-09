@@ -37,11 +37,11 @@ Popup {
         for (const k of known) if (!out.some(u => u.mri === k.mri)) out.push(k)
         return out
     }
-    Connections {
-        target: chatBackend
-        function onReactionUsersLoaded(id, key, json) {
-            if (root.reaction && id === root.messageId && key === root.reaction.key) { root.fetched = JSON.parse(json); root.fetchedFor = root.listFor }
-        }
+    /// Asks its host for the whole list (chatBackend.loadReactionUsers),
+    /// which answers with usersLoaded.
+    signal usersWanted(string messageId, string key)
+    function usersLoaded(id, key, json) {
+        if (root.reaction && id === root.messageId && key === root.reaction.key) { root.fetched = JSON.parse(json); root.fetchedFor = root.listFor }
     }
     readonly property bool diverse: reaction ? reaction.variants.length > 1 : true
     // The overflow list can remove our own reactions (a Dismiss16 button at
@@ -64,7 +64,7 @@ Popup {
     }
     onOpened: {
         if (focus) list.forceActiveFocus()
-        if (partial && fetchedFor !== listFor) chatBackend.loadReactionUsers(messageId, reaction.key)
+        if (partial && fetchedFor !== listFor) usersWanted(messageId, reaction.key)
     }
     TextMetrics { id: metrics; font.family: theme.font; font.pixelSize: theme.base }
     HoverHandler { id: surfaceHover }
