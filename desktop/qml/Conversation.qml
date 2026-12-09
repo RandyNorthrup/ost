@@ -7,6 +7,7 @@ import "html_attr.mjs" as HtmlAttr
 import "html_text.mjs" as HtmlText
 import "bot_menu.mjs" as BotMenu
 import "timeline_nav.mjs" as TimelineNav
+import "message_group.mjs" as MessageGroup
 
 // The open chat: header with tabs and actions, message list, compose box.
 Rectangle {
@@ -468,10 +469,30 @@ Rectangle {
     // with the 36 px picture at 16 (yours too, with a 2 x 32 brand bar at 4)
     // and "Name  time" (12/16) at 64; the text (14/20) 17 under it.
     readonly property bool compact: { const s = settingsBackend.settingsJson ? JSON.parse(settingsBackend.settingsJson) : {}; return !isChannel && !pane && (s.props || {}).messageDensity === "COMPACT" }
-    readonly property real gutL: width < 480 ? 14 : 32
+    readonly property real gutL: (width < 480 ? 14 : 32) + colShift
+    // Teams' message column (TASK-0615, measured in Teams on the web
+    // 2026-12-09 at 440-1372 px panes): the list keeps 14 px for its
+    // scroll bar and its runway is at most 1042 wide (32 px padding in it),
+    // centred in a wider pane; everything in it moves in by the half of
+    // what's left over.
+    readonly property real colShift: Math.max(0, (width - 14 - 1042) / 2)
+    /// The runway's content width (Teams' message root): what the bubbles'
+    /// max widths are taken from.
+    readonly property real colWidth: Math.min(width - 14, 1042) - (width < 480 ? 14 : 32)
+    // Others' picture column: 40 from 720, 24 from 480, 16 under (the
+    // 32 px picture, 28 under 480, overlaps the bubble then, as Teams').
+    readonly property real avatarCol: width >= 720 ? 40 : width >= 480 ? 24 : 16
+    // A one-on-one chat under 720 px shows no pictures (Teams' `mi`; live
+    // on the web 2026-12-09: the bubbles start at the column's edge).
+    readonly property bool oneOnOneNarrow: !isGroup && !isMeetingChat && !isChannel && !compact && width < 720
+    /// Where others' bubbles and name lines start.
+    readonly property real msgLeft: noAvatars ? gutContent : oneOnOneNarrow ? gutL + (selecting ? 24 : 0) : gutL + avatarCol + (selecting ? 24 : 0)
     // Without pictures (a lobby's view of the organizers' messages) the
     // bubbles start 16.7 in from the row (Teams' waiting-side Lobby pane).
-    readonly property real gutContent: (noAvatars ? gutL + 16.7 : gutL + 40) + (selecting ? 24 : 0)
+    readonly property real gutContent: (noAvatars ? gutL + 16.7 : gutL + (width >= 720 ? 40 : 32)) + (selecting ? 24 : 0)
+    // A control or call row's icon: 6 in from 720, at the column's edge
+    // under (its text 32 in then; Teams on the web 2026-12-09, TASK-0615).
+    readonly property real rowIconX: gutL + (width >= 720 ? 6 : 0)
     // Forward ▸ Multiple messages (Teams' forward multiselect, 282978 `E`;
     // measured on Teams on the web 2026-11-27): each message gets a 16 px
     // checkbox (radius 2, a 1 px #616161 border; checked brand) 4 in from
@@ -511,7 +532,7 @@ Rectangle {
             if (g) g()
         }
     }
-    readonly property real gutR: width < 480 ? 28 : width < 720 ? 32 : 72
+    readonly property real gutR: (width < 480 ? 28 : width < 720 ? 32 : 72) + colShift
     readonly property real composeGut: width < 480 ? 14 : width < 720 ? 32 : 72
     // While a meeting is live, Teams draws its chat's header in the dark
     // palette (entity-header, measured on winpc): #2F2F4A, white title,
@@ -1401,13 +1422,9 @@ Rectangle {
             unreadSeen = unreadSeen || cur.first_unread === true
             cur.autoplay = unreadSeen || new Date(cur.time) > root.openedAt
             if (!prev) continue
-            const gap = new Date(cur.time) - new Date(prev.time)
-            // Channel posts each get their own card and header; a divider
-            // also starts a new group.
-            const row = k => k === "call" || k === "event"
-            cur.grouped = !root.isChannel && !row(cur.kind) && !row(prev.kind)
-                && !cur.dayDivider && !cur.lastRead && !cur.scheduled_at && !prev.scheduled_at
-                && cur.sender === prev.sender && cur.mine === prev.mine && gap >= 0 && gap < 5 * 60 * 1000
+            // Teams' grouping (message_group.mjs, TASK-0615); channel posts
+            // each get their own card and header.
+            cur.grouped = !root.isChannel && MessageGroup.joins(prev, cur)
         }
         // Whether the next message continues this one's group (Teams squares
         // the corners where grouped bubbles meet).
@@ -2978,7 +2995,14 @@ Rectangle {
                 : editingThis ? topPad + (editLoader.item ? editLoader.item.height : 0)
                 : bubbleY + bubble.height + (reactions.length > 0 ? reactionRow.height - 4.3 + 4 : 0) + threadLineH + repliesDivH
             readonly property real bubbleHeight: bubble.height
-            readonly property int maxBubble: root.postsLayout ? Math.min(900, list.width - 144) : root.compact ? list.width - 64 - root.gutR : Math.min(640, list.width * 0.7)
+            readonly property int maxBubble: root.postsLayout ? Math.min(900, list.width - 144) : root.compact ? list.width - 64 - root.gutR
+                // Teams' max-width: calc(100% - 198px) from 720, -142 from
+                // 480, -70 (yours -66) under, of the column; others' with no
+                // picture -158 / -118 / -54 (yours keep the same edge with or
+                // without their status icon).
+                : root.colWidth - (msg.mine ? (list.width >= 720 ? 198 : list.width >= 480 ? 142 : 66)
+                    : root.noAvatars || root.oneOnOneNarrow ? (list.width >= 720 ? 158 : list.width >= 480 ? 118 : 54)
+                    : (list.width >= 720 ? 198 : list.width >= 480 ? 142 : 70))
 
             // Measured from Teams: the label's centre 22 px below the
             // previous message, 28 px above the next header's.
@@ -3046,7 +3070,7 @@ Rectangle {
                 readonly property string label: rowLabel.text
                 readonly property real rowHeight: callRow.height
             FluentIcon {
-                x: root.gutL + 6; y: msg.topPad + 8
+                x: root.rowIconX; y: msg.topPad + 8
                 size: 20
                 // A meeting chat's calls are meetings (Teams: the video icon).
                 name: msg.isCall ? (msg.modelData.call_huddle || root.isMeetingChat ? "video-20" : msg.modelData.call_state === "missed" ? "call-missed-20" : "call-20")
@@ -3173,10 +3197,14 @@ Rectangle {
                 color: theme.brand
             }
             Loader {
-                active: (!msg.mine || root.compact) && !msg.grouped && !msg.isRow && !root.noAvatars && !root.selecting
-                x: root.compact ? 16 : root.gutL; y: root.compact ? msg.topPad + 8 : msg.bubbleY
+                // (None on a message deleted by an admin or for data
+                // spillage: Teams' `_p`, TASK-0615.)
+                active: (!msg.mine || root.compact) && !msg.grouped && !msg.isRow && !root.noAvatars && !root.oneOnOneNarrow && !root.selecting && !msg.modelData.admin_deleted
+                // (1.8 under the bubble's top: Teams' avatar column,
+                // measured on the web and on testpc1 2026-12-09.)
+                x: root.compact ? 16 : root.gutL; y: root.compact ? msg.topPad + 8 : msg.bubbleY + 1.8
                 sourceComponent: Avatar {
-                size: root.compact ? 36 : 32; name: msg.modelData.sender
+                size: root.compact ? 36 : root.width < 480 ? 28 : 32; name: msg.modelData.sender
                 photoId: (msg.modelData.sender_mri || "") + (msg.modelData.sender_app ? "#" + msg.modelData.sender_app : "")
                 // A bot: its app's icon in a square with 4 px corners (Teams).
                 // An AI agent (a Channel Agent): its logo in a circle on
@@ -3214,7 +3242,7 @@ Rectangle {
                 visible: msg.showMeta && !msg.editingThis
                 y: root.compact ? msg.topPad + 9.3 : msg.topPad
                 spacing: 8
-                x: root.compact ? 64 : msg.mine ? msg.width - root.gutR - width : root.gutContent
+                x: root.compact ? 64 : msg.mine ? msg.width - root.gutR - width : root.msgLeft
                 // (A Row leaves out an inactive Loader, as it does a hidden
                 // item: it has no size.)
                 Loader {
@@ -3642,7 +3670,7 @@ Rectangle {
                 color: msg.scheduledMsg ? theme.pick("#FAFAFA", "#1F1F1F", "#000000") : bare || (root.compact && !msg.sendFailed) ? "transparent" : msg.sendFailed ? theme.redBackground1 : root.postsLayout ? theme.surface : (msg.mine ? theme.brandTint : theme.bubble)
                 border.color: msg.scheduledMsg ? theme.pick("#D1D1D1", "#666666", "#FFFFFF") : msg.sendFailed ? theme.redBorder1 : root.postsLayout ? theme.dividerSoft
                     : root.threadsLayout && root.openThreadRoot === msg.modelData.id ? theme.brand : bare || root.compact ? "transparent" : theme.transparentStroke
-                x: root.compact ? 64 : msg.mine ? parent.width - root.gutR - width : root.gutContent
+                x: root.compact ? 64 : msg.mine ? parent.width - root.gutR - width : root.msgLeft
                 // A message you were taken to (TASK-0614): Teams' deep-link
                 // highlight, `box-shadow: inset 0 0 0 1px
                 // colorPaletteDarkOrangeBorderActive` (#DA3B01; dark
