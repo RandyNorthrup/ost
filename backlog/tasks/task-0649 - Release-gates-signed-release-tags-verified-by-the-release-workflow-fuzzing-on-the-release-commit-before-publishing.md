@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@openssf-badge'
 created_date: '2026-12-09T03:10:00Z'
-updated_date: '2026-12-09T03:23:00Z'
+updated_date: '2026-12-09T09:25:00Z'
 labels: []
 dependencies: []
 priority: high
@@ -22,8 +22,8 @@ OpenSSF silver version_tags_signed (tags were annotated, not signed) and gold dy
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 Release tags are made signed: the repository's git config signs annotated tags with a dedicated SSH key whose public half is in .github/release-tag-signers
-- [ ] #2 release.yml refuses a tag that is lightweight, unsigned, or signed by a key not in .github/release-tag-signers as it is on main
-- [ ] #3 release.yml runs every fuzz target on the tagged commit without the build cache, and publishes nothing unless that run passes
+- [x] #2 release.yml refuses a tag that is lightweight, unsigned, or signed by a key not in .github/release-tag-signers as it is on main
+- [x] #3 release.yml runs every fuzz target on the tagged commit without the build cache, and publishes nothing unless that run passes
 - [x] #4 release-signing.md, fuzzing.md and SECURITY.md describe both, including how anyone verifies a tag
 - [x] #5 Every build and package keeps debugging information when asked with its usual switch (cargo profile variables, DEB_BUILD_OPTIONS=nostrip, rpmbuild --with debuginfo, NO_STRIP, makepkg debug, flatpak-builder), documented in docs/desktop.md
 <!-- AC:END -->
@@ -36,4 +36,7 @@ OpenSSF silver version_tags_signed (tags were annotated, not signed) and gold dy
 - v0.5.0 and older stay unsigned (the tag ruleset forbids moving tags).
 
 - build_preserve_debug: the RPM spec stripped debug info always (debug_package nil + brp-strip); now `rpmbuild --with debuginfo` builds with it and makes -debuginfo/-debugsource. Checked with rpmspec -P in fedora:45 (linuxlt docker): the cargo variables appear only with --with debuginfo. A full rpmbuild --with debuginfo was not run.
+
+- Dry run 48218857692: the four fuzz shards ran through workflow_call and passed with the rest of CI; its ubuntu job failed on main's packed-relocation AppImage bug, fixed separately in #329 (TASK-0650). Rebased on 65cd09f5 for a clean dry run.
+- Added the tag key to docs/security/secrets.md, the badge map rows and CONTRIBUTING's test table.
 <!-- SECTION:NOTES:END -->
