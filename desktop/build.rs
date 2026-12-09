@@ -653,12 +653,13 @@ fn main() {
         // order of what's installed; lld and mold read the order, GNU ld and
         // gold don't, and the build then goes on without it. A trivial
         // program linked the same way answers.
+        // (As qt-build-utils asks: a tool is there when it runs at all; lld's
+        // generic driver answers --help with an error.)
         let help = |cmd: &str| {
             std::process::Command::new(cmd)
                 .arg("--help")
                 .output()
                 .ok()
-                .filter(|o| o.status.success())
                 .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
         };
         let fuse = if flags.contains("-fuse-ld") {
