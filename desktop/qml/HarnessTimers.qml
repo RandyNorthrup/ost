@@ -19553,6 +19553,9 @@ QtObject {
                 else if (cmd === "edit") { const a = arg.split(" "); chatBackend.editMessageWith(a[0], "<p>" + a.slice(1).join(" ") + "</p>", "", "[]", "{}") }
                 else if (cmd === "react") { const a = arg.split(" "); chatBackend.toggleReaction(a[0], a[1], a[2] === "1") }
                 else if (cmd === "states") { const m = (conversation.messages || []).find(m => m.id === arg) || {}; console.warn("TL states", JSON.stringify({ edited: m.edited, edit_time: m.edit_time, editedTip: conversation.editedTip(m), deleteFailed: conversation.deleteFailedIds[arg] === true, reactions: (m.reactions || []).map(r => ({ key: r.key, count: r.count, mine: r.mine })) })) }
+                // whoreacted <id> <key>: the service's full list (TASK-0616).
+                else if (cmd === "whoreacted") { const a = arg.split(" "); chatBackend.reactionUsersLoaded.connect((id, key, json) => console.warn("TL whoreacted", id, key, json)); chatBackend.loadReactionUsers(a[0], a[1]) }
+                else if (cmd === "callaria") { const out = []; const walk = it => { if (it.objectName === "callRow" && it.visible) out.push(it.Accessible.name); for (const c of it.children) walk(c) }; walk(conversation); console.warn("TL callaria", JSON.stringify(out)) }
                 else if (cmd === "find") { const m = (conversation.messages || []).filter(m => (m.text || "").indexOf(arg) >= 0).pop(); console.warn("TL find", arg, m ? m.id : "none", m ? m.mine : "") }
                 else console.warn("TL unknown", cmd)
             }
