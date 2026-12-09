@@ -766,12 +766,29 @@ Window {
     property bool canDtmf: false
     signal dtmf(string key)
     /// View: "gallery" or "speaker"; incoming video can be turned off.
-    property string layout: "gallery"
+    // Teams' stage settings (updateUserExperiencePreferences
+    // {stageSettings{preferredLayout, preferredGallerySize,
+    // isPrioritizeVideoLayoutPreference, isMyselfInGrid}}), kept per user
+    // here (OST's settings) and applied when a call opens.
+    readonly property var savedStage: { try { return JSON.parse(settingsBackend.setting("meetingStageSettings") || "{}") || {} } catch (e) { return {} } }
+    function saveStage() {
+        const keep = Object.assign({}, savedStage)
+        if (layout === "gallery" || layout === "speaker") keep.preferredLayout = layout === "speaker" ? "SPEAKER_VIEW" : "MIXED_GRID_VIEW"
+        if (storedGallerySize) keep.preferredGallerySize = storedGallerySize
+        keep.isPrioritizeVideoLayoutPreference = videosFirst
+        keep.isMyselfInGrid = meInGallery
+        settingsBackend.setSetting("meetingStageSettings", JSON.stringify(keep))
+    }
+    onLayoutChanged: if (layout === "gallery" || layout === "speaker") saveStage()
+    onVideosFirstChanged: saveStage()
+    onMeInGalleryChanged: saveStage()
+    onStoredGallerySizeChanged: saveStage()
+    property string layout: savedStage.preferredLayout === "SPEAKER_VIEW" ? "speaker" : "gallery"
     property bool incomingVideoOff: false
     // Teams' View menu settings for meetings. Gallery size (296162): the
     // stored choice, else the recommended size for what this device can
     // show (Stage.gallerySize; 0: none stored).
-    property int storedGallerySize: 0
+    property int storedGallerySize: savedStage.preferredGallerySize || 0
     /// Teams' device video limit for the gallery: our receive slots.
     readonly property int videoSlots: callBackend.videoSlotCount()
     readonly property var gallerySizes: Stage.gallerySize({ deviceLimit: videoSlots, stored: storedGallerySize, poppedOut: false })
@@ -790,11 +807,13 @@ Window {
     // Which page of the gallery shows, when more people are in it than its
     // size (Teams' "‹ 1/2 ›" under the tiles).
     property int galleryPage: 0
-    property bool videosFirst: false
+    property bool videosFirst: !!savedStage.isPrioritizeVideoLayoutPreference
     property bool galleryAtTop: false
+    /// The content and the videos swapped (Teams' flipped layout).
+    property bool contentFlipped: false
     property bool hideMe: false
     /// Gallery: you are one of its tiles (else you sit in the side gallery).
-    property bool meInGallery: true
+    property bool meInGallery: savedStage.isMyselfInGrid !== false
     /// Speaker: you are ordered with the others in the side gallery (else
     /// docked at its end).
     property bool speakerMeInGallery: false
@@ -816,6 +835,7 @@ Window {
             add(tiles.speaker, Math.min(tiles.mainW, tiles.mainH * 16 / 9))
         if (layout !== "speaker" && !presenting)
             for (const p of tiles.gallery) add(p, galleryTileWidth)
+        if (tiles.flip) for (const p of tiles.sideAll) add(p, flipGrid.tileW)
         for (const p of tiles.side) add(p, tiles.sideGrid.tileW)
         return out
     }
@@ -3515,6 +3535,8 @@ Window {
             // (Popped out, the content has its own window and the stage
             // goes back to people.)
             readonly property bool content: (win.presenting || win.contentShown) && !win.contentPoppedOut
+            readonly property bool flip: content && win.contentFlipped && sideAll.length > 0
+            onContentChanged: if (!content) win.contentFlipped = false
             // Teams (updateShouldMeBeInOverlay, live): with at most two
             // people tiles, the other person fills the stage and you float
             // over it, bottom right.
@@ -3690,9 +3712,15 @@ Window {
             Item {
                 id: contentTile
                 visible: tiles.content
-                x: tiles.mainX + 2; y: tiles.mainY + 2
-                width: tiles.mainW - 4; height: tiles.mainH - 4
+                // Swapped (a video tile picked while content is shared):
+                // the content takes one slot of the bar.
+                x: tiles.flip ? (tiles.atTop ? (tiles.width - width) / 2 : tiles.width - tiles.sideW + 2) : tiles.mainX + 2
+                y: tiles.flip ? (tiles.atTop ? 2 : (tiles.height - height) / 2) : tiles.mainY + 2
+                width: tiles.flip ? (tiles.atTop ? tiles.sideH * 16 / 9 : tiles.sideW) - 4 : tiles.mainW - 4
+                height: tiles.flip ? (tiles.atTop ? tiles.sideH - 4 : (tiles.sideW - 4) * 9 / 16) : tiles.mainH - 4
                 clip: true
+                // Picking the swapped content brings it back to the centre.
+                TapHandler { enabled: tiles.flip; onTapped: win.contentFlipped = false }
                 // Presenter modes (Teams' weatherPerson state): the
                 // presenter's camera composited with the screen, laid out
                 // by Teams' arithmetic (presenter_mode.rs).
@@ -3820,9 +3848,17 @@ Window {
             }
             // The side gallery: Teams' bar grid (a 16:9 column, two 4:3
             // columns, or a row at the top), centred, one page at a time.
+            // Swapped: the people take the centre, in Teams' 16:9 grid.
+            GalleryGrid {
+                id: flipGrid
+                visible: tiles.flip
+                x: tiles.mainX; y: tiles.mainY; width: tiles.mainW; height: tiles.mainH
+                call: win
+                people: tiles.flip ? tiles.sideAll : []
+            }
             Grid {
                 id: sideTiles
-                visible: tiles.side.length > 0
+                visible: tiles.side.length > 0 && !tiles.flip
                 readonly property var g: tiles.sideGrid
                 columns: tiles.atTop ? Math.max(1, tiles.side.length) : g.cols
                 readonly property real slotW: g.tileW
@@ -3841,6 +3877,9 @@ Window {
                         // names from their tags.
                         compact: true
                         width: sideTiles.slotW; height: sideTiles.slotH
+                        // Teams: picking a video while content is shared
+                        // swaps the videos to the centre, the content aside.
+                        TapHandler { enabled: tiles.content; onTapped: win.contentFlipped = true }
                     }
                 }
             }
@@ -4669,8 +4708,10 @@ Window {
         onDismissed: close()
         Timer { id: lowerHandClose; interval: win.lowerHandAlertMs; onTriggered: lowerHandAlert.close() }
     }
-    /// How long the lower-hand prompt stays before it lowers the hand.
-    readonly property int lowerHandAlertMs: 5000
+    /// How long the lower-hand prompt stays before it lowers the hand: an
+    /// Info calling footer alert closes after Teams' temporal timeout
+    /// (Ufd.temporalStackTimeout, 8 s).
+    readonly property int lowerHandAlertMs: 8000
     // Teams' SelectedGallerySizeExceedsLED alert: in Gallery, a gallery
     // size over what this device can show, once a call (dismissable,
     // informational, the regular warning glyph).

@@ -20,7 +20,12 @@ Item {
     /// Your tile floating over the stage (two people): the name tag
     /// without your name, 8 px in.
     property bool overlay: false
-    readonly property bool nameless: compact || overlay
+    /// Teams shows the names of tiles under 250 x 140 only while the tile
+    /// is hovered (or has the keyboard).
+    readonly property bool smallTile: width < 250 || height < 140
+    /// The Call Monitor's tiles never show names.
+    property bool hoverNames: true
+    readonly property bool nameless: overlay || (compact && !hoverNames) || ((compact || smallTile) && !tileHover.hovered && !mt.activeFocus)
     /// Optimize for room shows the videos on the shared display only;
     /// "Turn off other videos" stops theirs.
     property bool forRoom: false
