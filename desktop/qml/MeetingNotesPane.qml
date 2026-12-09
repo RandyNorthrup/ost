@@ -45,7 +45,7 @@ Rectangle {
     function resolve(force) {
         state_ = "resolving"; error = ""
         note("resolve" + (force ? " (force)" : ""))
-        backend.callNotesRequest("resolve", "notes" + rid + (++seq), JSON.stringify({ force: force ? "1" : "" }))
+        backend.callNotesRequest("resolve", "notes" + root.rid + (++seq), JSON.stringify({ force: force ? "1" : "" }))
     }
     function show(u, how) { url = u; create = false; state_ = "ready"; note("show " + how); page.active = false; page.active = true }
     function stateForTest() { return JSON.stringify({ state: root.state_, error: root.error, events: root.events, url: root.url.split("?")[0], page: page.item ? JSON.parse(page.item.stateForTest()) : null }) }
@@ -159,8 +159,8 @@ Rectangle {
     function menuForTest() { return moreMenu.items.filter(i => !i.separator).map(i => i.label) }
     // The harness: See who has access as the menu does; Add to Loop
     // workspace's address logged instead of opened.
-    function accessForTest() { backend.callNotesRequest("item", "nmitem" + rid + (++seq), JSON.stringify({ url: root.url || root.sharedUrl })) }
-    function workspaceForTest() { backend.callNotesRequest("workspace", "nmtestws" + rid + (++seq), JSON.stringify({ url: root.url || root.sharedUrl })) }
+    function accessForTest() { backend.callNotesRequest("item", "nmitem" + root.rid + (++seq), JSON.stringify({ url: root.url || root.sharedUrl })) }
+    function workspaceForTest() { backend.callNotesRequest("workspace", "nmtestws" + root.rid + (++seq), JSON.stringify({ url: root.url || root.sharedUrl })) }
     function locationsForTest(on) { if (on) locations.open(); else locations.close() }
     function closeAccessForTest() { notesShare.close() }
     Loader {
