@@ -73,7 +73,12 @@ Item {
         root.filesApi.driveAction(root.tag + "s" + req + ":chat_shared", "{}", JSON.stringify({ chat: chatId }))
     }
     onShownChanged: { if (!shown) wantedPicture = null; else if (loadedFor !== chatId) reload() }
-    onChatIdChanged: { attach.clear(); looked = ({}); wantedPicture = null; items = []; selected = ({}); filter = ""; filterInput.text = ""; loadedFor = ""; if (shown) reload() }
+    onChatIdChanged: {
+        // (The last chat's answer, if it's still coming, no longer matches.)
+        req++; loading = false; error = ""; again.stop()
+        attach.clear(); looked = ({}); wantedPicture = null; items = []; selected = ({}); filter = ""; filterInput.text = ""; loadedFor = ""
+        if (shown) reload()
+    }
     Connections {
         target: root.filesApi
         function onDriveActionDone(op, result, error) {
@@ -85,7 +90,7 @@ Item {
     }
     // Shared items take a moment to reach the service: look again after
     // something was sent from here.
-    Timer { id: again; interval: 6000; onTriggered: root.reload() }
+    Timer { id: again; interval: 6000; onTriggered: if (root.shown) root.reload(); else root.loadedFor = "" }
 
     function matches(it) {
         const q = root.filter.trim().toLowerCase()
