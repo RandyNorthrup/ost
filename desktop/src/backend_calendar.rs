@@ -664,6 +664,15 @@ impl qobject::CalendarBackend {
                     // Teams' calendar settings: Time scale, the day count,
                     // the Filter menu, Saved views, categories.
                     "prefs" => api::calendar::calendar_prefs(&client).await,
+                    // The day headers' work plan (TASK-0643): the range's
+                    // segments, and one day's location.
+                    "workPlan" => Ok(json!({ "segments": api::calendar::work_plan(&me.mail, &s("start"), &s("end")).await?, "start": s("start") })),
+                    "setWorkLocation" => {
+                        api::calendar::set_work_location(&me.mail, &args["segment"], &s("type")).await?;
+                        Ok(json!({ "start": s("start") }))
+                    }
+                    // The day headers' weather (Calendar settings ▸ Weather).
+                    "weather" => Ok(json!({ "weather": api::calendar::weather(&args["weather"]).await? })),
                     // Your other calendars (the pane's My calendars and
                     // Groups) and their events, for Split view.
                     "calendars" => Ok(json!({ "calendars": api::calendar::calendars(&client).await? })),

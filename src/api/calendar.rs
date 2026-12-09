@@ -2654,6 +2654,12 @@ pub fn week_options(
         "workEnd": if end > start { end } else { 1440 },
         "weekNumbers": opts["ShowWeekNumbers"].as_bool().unwrap_or(false),
         "firstWeekOfYear": opts["FirstWeekOfYear"].as_u64().unwrap_or(0),
+        // Calendar settings ▸ Weather (0 off).
+        "weather": {
+            "enabled": opts["WeatherEnabled"].as_u64().unwrap_or(0) != 0,
+            "unit": opts["WeatherUnit"].as_u64().unwrap_or(0),
+            "locations": opts["WeatherLocations"].as_array().cloned().unwrap_or_default(),
+        },
     })
 }
 
@@ -4780,8 +4786,35 @@ mod tests {
         assert_eq!(
             w,
             serde_json::json!({"weekStart": 1, "workDays": [0, 1, 3, 5], "workStart": 480, "workEnd": 1020,
-            "weekNumbers": true, "firstWeekOfYear": 0})
+            "weekNumbers": true, "firstWeekOfYear": 0, "weather": {"enabled": false, "unit": 0, "locations": []}})
         );
+    }
+
+    #[test]
+    fn the_work_plan_and_weather_answers_are_read() {
+        // Shapes from Teams on the web (OST Test 2, 2026-12-09).
+        let v = serde_json::json!([{"data": {"flexibleWorkingHoursView": {"segments": [{"id": "S1", "workLocationType": "Office",
+            "start": {"dateTime": "2026-12-10T08:00:00-08:00", "timeZone": {"name": "Pacific Standard Time"}},
+            "end": {"dateTime": "2026-12-10T17:00:00-08:00", "timeZone": {"name": "Pacific Standard Time"}},
+            "occurrenceDetails": {"seriesId": "SID", "seriesMasterId": "MID"}, "workLocationDetails": null}]}}}]);
+        let s = super::work_plan_segments(&v);
+        assert_eq!(s[0]["type"], "Office");
+        assert_eq!(s[0]["start"], "2026-12-10T08:00:00-08:00");
+        assert_eq!(s[0]["timeZone"], "Pacific Standard Time");
+        assert_eq!(
+            (s[0]["seriesId"].as_str(), s[0]["seriesMasterId"].as_str()),
+            (Some("SID"), Some("MID"))
+        );
+        let w = serde_json::json!({"WeatherLocations": [{"Id": {"Name": "Seattle"}, "Conditions": {"temp": 50.0, "cap": "Cloudy", "icon": 32.0},
+            "MultidayForecast": {"days": [{"tempHi": 56.0, "tempLo": 40.0, "cap": "Rain", "precip": 91.0, "valid": "2026-12-10T00:00:00-08:00", "icon": "23"}]}}]});
+        let r = super::weather_summary(&w, "F");
+        assert_eq!(r["now"]["cap"], "Cloudy");
+        assert_eq!(r["days"][0]["date"], "2026-12-10");
+        assert_eq!(
+            (r["days"][0]["hi"].as_f64(), r["days"][0]["lo"].as_f64()),
+            (Some(56.0), Some(40.0))
+        );
+        assert_eq!(r["place"], "Seattle");
     }
 
     #[test]
@@ -4792,7 +4825,7 @@ mod tests {
         assert_eq!(
             w,
             serde_json::json!({"weekStart": 0, "workDays": [2, 3, 4, 5, 6], "workStart": 570, "workEnd": 1080,
-            "weekNumbers": false, "firstWeekOfYear": 0})
+            "weekNumbers": false, "firstWeekOfYear": 0, "weather": {"enabled": false, "unit": 0, "locations": []}})
         );
         // Nothing at all: Outlook's defaults.
         let w = super::week_options(&serde_json::Value::Null, &serde_json::Value::Null);
@@ -6646,7 +6679,142 @@ mod older_tests {
 
 /// An Outlook web service path OST may ask for (`ows/…`, relative).
 fn ows_path_ok(path: &str) -> bool {
-    !(path.starts_with('/') || path.contains("..") || !path.starts_with("ows/"))
+    !(path.starts_with('/')
+        || path.contains("..")
+        || !(path.starts_with("ows/") || path == WORK_PLAN_GATEWAY))
+}
+
+/// Outlook's GraphQL gateway, where the hosted calendar reads and sets your
+/// work plan (flexible working hours).
+const WORK_PLAN_GATEWAY: &str = "outlookgatewayb2/graphql";
+
+/// The hosted calendar's work-plan view query (read from Teams on the web,
+/// 2026-12-09): each working-hours segment in the range with its work
+/// location.
+const WORK_PLAN_QUERY: &str = "query WorkingHours($request: GetFlexibleWorkingHoursViewRequest!) {\n  flexibleWorkingHoursView(request: $request) {\n    segments {\n      ...workingHoursView\n      __typename\n    }\n    __typename\n  }\n}\n\nfragment workingHoursView on FlexibleWorkingHoursView {\n  id\n  workLocationType\n  start {\n    dateTime\n    timeZone {\n      name\n      __typename\n    }\n    __typename\n  }\n  end {\n    dateTime\n    timeZone {\n      name\n      __typename\n    }\n    __typename\n  }\n  occurrenceDetails {\n    seriesId\n    seriesMasterId\n    __typename\n  }\n  workLocationDetails {\n    id\n    idType\n    displayName\n    annotation\n    locationType\n    locationUri\n    locationSource\n    __typename\n  }\n  subject\n  isAllDay\n  __typename\n}\n";
+
+/// Its mutation: one day's segment set to a work location.
+const WORK_LOCATION_MUTATION: &str = "mutation UpdateFlexibleWorkingHoursLocationForEmployee($input: UpdateFlexibleWorkingHoursRequest!) {\n  updateFlexibleWorkingHours(request: $input) {\n    segment {\n      id\n      workLocationType\n      __typename\n    }\n    __typename\n  }\n}\n";
+
+/// Your work plan for a range (the calendar's day headers: "My work plan:
+/// Office", Remote, or Add work location): `[{id, start, end, type,
+/// seriesId, seriesMasterId, timeZone}]`, `type` Outlook's
+/// workLocationType (Unspecified, Office, Remote, TimeOff…).
+pub async fn work_plan(mailbox: &str, start: &str, end: &str) -> Result<serde_json::Value> {
+    let body = serde_json::json!([{
+        "operationName": "WorkingHours",
+        "variables": { "request": { "mailboxId": mailbox, "startView": start, "endView": end } },
+        "query": WORK_PLAN_QUERY,
+    }]);
+    let v = ows(reqwest::Method::POST, WORK_PLAN_GATEWAY, Some(&body)).await?;
+    Ok(work_plan_segments(&v))
+}
+
+/// The segments of a WorkingHours answer.
+pub fn work_plan_segments(v: &serde_json::Value) -> serde_json::Value {
+    let segs = v
+        .pointer("/0/data/flexibleWorkingHoursView/segments")
+        .or_else(|| v.pointer("/data/flexibleWorkingHoursView/segments"))
+        .and_then(|s| s.as_array())
+        .cloned()
+        .unwrap_or_default();
+    serde_json::Value::Array(
+        segs.iter()
+            .map(|s| {
+                serde_json::json!({
+                    "id": s["id"], "type": s["workLocationType"],
+                    "start": s["start"]["dateTime"], "end": s["end"]["dateTime"],
+                    "timeZone": s["start"]["timeZone"]["name"],
+                    "seriesId": s["occurrenceDetails"]["seriesId"],
+                    "seriesMasterId": s["occurrenceDetails"]["seriesMasterId"],
+                    "place": s["workLocationDetails"]["displayName"],
+                })
+            })
+            .collect(),
+    )
+}
+
+/// Set one day's work location (the work plan flyout's Office or Remote),
+/// as the hosted calendar does: its segment with the new
+/// `workLocationType`.
+pub async fn set_work_location(mailbox: &str, seg: &serde_json::Value, kind: &str) -> Result<()> {
+    if !["Office", "Remote", "Unspecified"].contains(&kind) {
+        bail!("Not a work location: {kind}");
+    }
+    let tz = seg["timeZone"].as_str().unwrap_or("UTC");
+    let body = serde_json::json!([{
+        "operationName": "UpdateFlexibleWorkingHoursLocationForEmployee",
+        "variables": { "input": { "mailboxId": mailbox, "updateDetails": { "segment": {
+            "id": seg["id"],
+            "start": { "dateTime": seg["start"], "timeZone": { "name": tz } },
+            "end": { "dateTime": seg["end"], "timeZone": { "name": tz } },
+            "occurrenceDetails": { "seriesId": seg["seriesId"], "seriesMasterId": seg["seriesMasterId"] },
+            "workLocationType": kind, "workLocationDetails": null, "subject": "", "isAllDay": false,
+        } } } },
+        "query": WORK_LOCATION_MUTATION,
+    }]);
+    let v = ows(reqwest::Method::POST, WORK_PLAN_GATEWAY, Some(&body)).await?;
+    if let Some(e) = v.pointer("/0/errors/0/message").and_then(|m| m.as_str()) {
+        bail!("Work location: {e}");
+    }
+    Ok(())
+}
+
+/// The calendar's weather (Calendar settings ▸ Weather: `WeatherEnabled`,
+/// `WeatherUnit` 1 Celsius / 2 Fahrenheit, `WeatherLocations`): Outlook's
+/// forecast service for the first location, five days (Teams on the web,
+/// 2026-12-09: `ows/beta/WeatherService/forecast` `{service: "summary",
+/// days: 5, units, ids, locale}`). `{now: {temp, cap, icon}, days: [{date,
+/// hi, lo, cap, icon, precip}], unit, place}`.
+pub async fn weather(weather: &serde_json::Value) -> Result<serde_json::Value> {
+    let loc = &weather["locations"][0];
+    if loc.is_null() {
+        return Ok(serde_json::Value::Null);
+    }
+    let units = if weather["unit"].as_u64() == Some(1) {
+        "C"
+    } else {
+        "F"
+    };
+    let num = |k: &str| {
+        loc[k]
+            .as_str()
+            .and_then(|x| x.parse::<f64>().ok())
+            .or_else(|| loc[k].as_f64())
+            .unwrap_or(0.0)
+    };
+    let body = serde_json::json!({
+        "service": "summary", "days": 5, "units": units,
+        "ids": [{ "__type": "WeatherLocationId:#Exchange", "Longitude": num("Longitude"), "Latitude": num("Latitude"),
+                  "Name": loc["Name"], "EntityId": loc["LocationId"] }],
+        "locale": "en-US",
+    });
+    let v = ows(
+        reqwest::Method::POST,
+        "ows/beta/WeatherService/forecast",
+        Some(&body),
+    )
+    .await?;
+    Ok(weather_summary(&v, units))
+}
+
+/// The forecast answer in the calendar's terms.
+pub fn weather_summary(v: &serde_json::Value, units: &str) -> serde_json::Value {
+    let w = &v["WeatherLocations"][0];
+    let c = &w["Conditions"];
+    let days: Vec<serde_json::Value> = w["MultidayForecast"]["days"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|d| serde_json::json!({
+            "date": d["valid"].as_str().unwrap_or_default().get(..10).unwrap_or_default(),
+            "hi": d["tempHi"], "lo": d["tempLo"], "cap": d["cap"], "icon": d["icon"], "precip": d["precip"],
+        }))
+        .collect();
+    serde_json::json!({
+        "now": { "temp": c["temp"], "cap": c["cap"], "icon": c["icon"] },
+        "days": days, "unit": units, "place": w["Id"]["Name"],
+    })
 }
 
 #[cfg(test)]
