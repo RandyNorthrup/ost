@@ -661,12 +661,12 @@ pub fn invite_failure_reason(event: &Value, mri: &str) -> Option<&'static str> {
             .and_then(|m| m.iter().find(|(k, _)| same(k)).map(|(_, v)| v))
     }?;
     // Teams' getCallEndGivenParticipantFailure: a modality, auto-attendant
-    // or voice-app controller failure (580 / 581 / 582) stands for its
+    // or voice-app controller failure (580 / 581 / 586) stands for its
     // controller's own result.
     let end = match end.get("code").and_then(Value::as_i64) {
         Some(580) => end.get("callControllerTransactionEnd"),
         Some(581) => end.get("atcControllerTransactionEnd"),
-        Some(582) => end.get("cvaControllerTransactionEnd"),
+        Some(586) => end.get("cvaControllerTransactionEnd"),
         _ => None,
     }
     .filter(|e| e.is_object())
