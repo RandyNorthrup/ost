@@ -128,4 +128,7 @@ long each target runs.
 the tagged commit (every target for 2 minutes, without the build cache),
 and its `release` job needs it: a crash, hang or out-of-memory stops the
 release before anything is attached or published. So every release has
-had a fuzzing run with new inputs on exactly its code.
+had a fuzzing run with new inputs on exactly its code. From the release the
+findings aren't uploaded as artifacts (the release job publishes the run's
+artifacts); a failing target's inputs are printed in the job log as base64
+instead.

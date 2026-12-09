@@ -99,11 +99,21 @@ jobs:
       # finding that comes back fails here too.
       - name: Fuzz
         run: FUZZ_TOOLCHAIN="$NIGHTLY" sh fuzz/run.sh "$SECONDS_EACH" "$SHARD" 4
-      # From the release (no_cache), only when the run failed: a passing run's
-      # logs would land in the release job's merged download of every
-      # artifact, among the files it publishes.
+      # Not from the release (no_cache): its release job downloads every
+      # artifact of the run into the files it publishes, a re-run's earlier
+      # attempts included. There the findings go into the log instead.
+      - name: Findings in the log (release)
+        if: ${{ failure() && inputs.no_cache }}
+        run: |
+          for f in fuzz/artifacts/*/*; do
+            [ -f "$f" ] || continue
+            echo "== $f (base64, first 64 KiB)"
+            head -c 65536 "$f" | base64 -w 0
+            echo
+          done
+          tail -n 50 fuzz/logs/*.log 2>/dev/null || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ failure() || (always() && !inputs.no_cache) }}
+        if: ${{ always() && !inputs.no_cache }}
         with:
           name: fuzz-findings-shard-${{ matrix.shard }}
           path: |
