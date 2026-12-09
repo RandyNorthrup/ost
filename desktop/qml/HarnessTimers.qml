@@ -12213,7 +12213,8 @@ QtObject {
         property int step: 0
         onTriggered: {
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
-            const people = peopleApp.data_.contacts || []
+            // (People is made when first opened.)
+            const people = (peopleApp ? peopleApp.data_.contacts : null) || []
             if (step === 0) rail.openApp("people")
             else if (step === 2) {
                 console.warn("APPS contacts", people.length, peopleApp.data_.error || "", "busy", peopleApp.busy)

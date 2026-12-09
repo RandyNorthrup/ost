@@ -716,10 +716,10 @@ Item {
                 const click = () => {
                     const start = Date.now()
                     refs.kCalendar.cardForTest(ev.subject)
-                    timed(start, () => true, 5000, (ms, ok) => {
+                    timed(start, () => refs.kCalendar.detailsForTest.visible, 5000, (ms, ok) => {
                         log("popup_open", ok ? ms : "timeout", "name", "event_card", "open", n)
-                        // (Closed by leaving Calendar and coming back.)
-                        later(1500, () => { refs.kRail.pickNow("chat"); later(1500, () => { refs.kRail.pickNow("calendar"); later(1500, one) }) })
+                        // (Closed, then Calendar left and shown again.)
+                        later(1500, () => { refs.kCalendar.detailsForTest.close(); refs.kRail.pickNow("chat"); later(1500, () => { refs.kRail.pickNow("calendar"); later(1500, one) }) })
                     })
                 }
                 if (hoverMs > 0 && refs.kCalendar.prepareCard) { refs.kCalendar.prepareCard(ev); later(hoverMs, click) } else click()
