@@ -2621,6 +2621,9 @@ impl WebRtcAudioSession {
             {
                 return None;
             }
+            // Our SDP names lines as the other side does (a processor's
+            // meeting offer numbers them its own way).
+            let mid = self.wire_mid(&mid);
             let g = self.local_sdp.lock().unwrap_or_else(|e| e.into_inner());
             if g.0.is_empty() {
                 return Some("no answer of ours recorded");
