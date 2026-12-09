@@ -308,7 +308,7 @@ QtObject {
             else if (step === 4) { const i = find("^OST Test 3 \\| Incoming$"); v.testHover = i; shot("hover-1to1") }
             else if (step === 5) { v.testHover = -1; console.warn("CALLS menu group", JSON.stringify(v.menuForTest(0))) }
             else if (step === 6) shot("menu-group")
-            else if (step === 7) { v.closeMenusForTest(); console.warn("CALLS menu 1to1", JSON.stringify(v.menuForTest(find("^OST Test 3 \\| Incoming$"))), "contacts", JSON.stringify((peopleApp.all || []).map(c => c.name + " " + c.mri))) }
+            else if (step === 7) { v.closeMenusForTest(); console.warn("CALLS menu 1to1", JSON.stringify(v.menuForTest(find("^OST Test 3 \\| Incoming$"))), "contacts", JSON.stringify(window.contacts().map(c => c.name + " " + c.mri))) }
             else if (step === 8) shot("menu-1to1")
             else if (step >= 9 && step <= 20) {
                 // Odd steps open a call's Details, even ones capture it.
@@ -427,7 +427,7 @@ QtObject {
             else if (step === 16) { console.warn("CALLS pstn menu after unblock", JSON.stringify(v.menuForTest(row)), "blocked", v.isBlocked(v.shown[row].peer_mri)); v.closeMenusForTest() }
             else if (step === 17) Qt.quit()
             else if (step === 22) shot("contact")
-            else if (step === 23) { peopleApp.openForTest("close"); Qt.quit() }
+            else if (step === 23) { if (peopleApp) peopleApp.openForTest("close"); Qt.quit() }
             step++
         }
     },

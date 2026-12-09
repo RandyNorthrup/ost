@@ -3099,7 +3099,7 @@ Window {
         const views = { chat: chatList, calendar: calendarHolder, calls: callsHolder, meet: meetHolder, activity: activityView,
                         settings: settingsHolder, search: searchHolder, add: storeHolder, onedrive: oneDriveHolder, office: officeView,
                         help: helpApp, events: eventsView, recaps: recapsView, "tfl-copilot": tflCopilot, "tfl-communities": tflCommunities,
-                        people: backend.personalAccount ? personalPeople : peopleApp }
+                        people: backend.personalAccount ? personalPeople : peopleHolder }
         let v = views[key] || null
         for (let i = 0; !v && i < hostedApps.count; i++) {
             const h = hostedApps.itemAt(i)
@@ -3390,12 +3390,12 @@ Window {
                 people: chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson) : []
                 myMri: backend.userMri
                 presenceFor: mri => { const c = chatList.chats.find(c => c.peerMri === mri); return c ? (c.presence || "") : "" }
-                isContact: mri => (peopleApp.all || []).some(c => (c.mri || "").toLowerCase() === String(mri).toLowerCase())
+                isContact: mri => window.contacts().some(c => (c.mri || "").toLowerCase() === String(mri).toLowerCase())
                 onSearchPeople: q => chatBackend.searchPeople(q)
                 onToast: text => window.showToast({ text: text, intent: "success" })
                 onToastError: text => window.showToast({ text: text, intent: "error" })
                 onShowOrg: mri => { needProfileCard().show(mri); needProfileCard().tab = "organization" }
-                onAddContact: p => peopleApp.addContactFor(p)
+                onAddContact: p => needPeopleApp().addContactFor(p)
                 // A group call's chat by its thread; a person's 1:1 chat.
                 onOpenChat: (mri, name, thread, people) => {
                     if (thread) { rail.current = "chat"; window.composing = false; chatBackend.selectChat(thread, name) }
@@ -4133,17 +4133,41 @@ Window {
     }
     readonly property var store: storeHolder.item
     function needStore() { return storeHolder.get() }
-    PeopleView {
-        id: peopleApp
-        visible: rail.current === "people" && !backend.personalAccount
+    // The People app, made when it's first opened (TASK-0492: kept at
+    // idle, it held 833 objects). The contacts still load at start, as the
+    // app's own start loaded them: the Calls app tells contacts by them.
+    LazyView {
+        id: peopleHolder
+        shown: rail.current === "people" && !backend.personalAccount
+        // (Shown once made: what it does on showing runs as before.)
+        visible: status === Loader.Ready && shown
         anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
-        data_: chatBackend.contactsJson ? JSON.parse(chatBackend.contactsJson) : ({})
-        busy: chatBackend.contactsBusy
-        onLoad: chatBackend.contactsLoad()
-        onChange: (op, json) => chatBackend.contactsOp(op, json)
-        onRemove: id => chatBackend.contactsDelete(id)
-        onChatWith: (mri, name) => needProfileCard().startChat(mri, name)
-        onCallPerson: (mri, name) => needProfileCard().startCall(mri, name, false)
+        Component.onCompleted: chatBackend.contactsLoad()
+        sourceComponent: Component {
+            PeopleView {
+                data_: chatBackend.contactsJson ? JSON.parse(chatBackend.contactsJson) : ({})
+                busy: chatBackend.contactsBusy
+                onLoad: chatBackend.contactsLoad()
+                onChange: (op, json) => chatBackend.contactsOp(op, json)
+                onRemove: id => chatBackend.contactsDelete(id)
+                onChatWith: (mri, name) => needProfileCard().startChat(mri, name)
+                onCallPerson: (mri, name) => needProfileCard().startCall(mri, name, false)
+            }
+        }
+    }
+    readonly property var peopleApp: peopleHolder.item
+    function needPeopleApp() { return peopleHolder.get() }
+    /// Your contacts (the People app's list), read once per change of the
+    /// backend's list.
+    property string contactsRead: ""
+    property var contactsList: []
+    function contacts() {
+        const j = chatBackend.contactsJson
+        if (j !== contactsRead) {
+            contactsRead = j
+            try { contactsList = (j ? JSON.parse(j).contacts : null) || [] } catch (e) { contactsList = [] }
+        }
+        return contactsList
     }
     // A personal account's People app (Teams for personal use's).
     Loader {

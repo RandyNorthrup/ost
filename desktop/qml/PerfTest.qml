@@ -43,6 +43,9 @@ import QtQuick
 //             --perf-search-messages ("perf") and Enter: search_messages
 //             (the results page's first hits)
 //   calendar  calendar_week
+//   popups    popup_open: the title bar's, the chat list's and the open
+//             chat's menus and flyouts, the emoji picker, your profile card
+//             and a Calendar event's card, each opened twice
 //   onedrive  My files: onedrive_root; the "OST perf 300" folder's
 //             first page shown: onedrive_folder300
 //   seedchats make the --perf-seed-chats (2) group chats "OST perf chat <n>"
@@ -654,6 +657,75 @@ Item {
                 })
             })
         })
+    }
+
+    // Popups' opens, first (made then, if made on first use) and second:
+    // popup_open <ms> name <popup> open <1|2>, from the call that opens it
+    // to the first frame presented after it (TASK-0492). Each is closed
+    // again 1.5 s later. --perf-hover-ms=<ms> (default 0): the pointer
+    // rests on the popup's button that long before the click, for the
+    // popups a build makes on hover (a build without that ignores it).
+    readonly property int hoverMs: Number(arg("--perf-hover-ms", "0"))
+    function step_popups(done) {
+        const tb = refs.kTitleBar, cl = refs.kChatList, conv = refs.kConversation
+        const chatId = chatBe.currentChatId
+        const list = [
+            ["profile_flyout", () => { tb.profileFlyoutForTest.visible = true }, () => tb.profileFlyoutForTest.opened, () => { tb.closeProfileForTest() }, () => tb.prepareProfileForTest()],
+            ["status_menu", () => tb.openProfileForTest(), () => tb.profileFlyoutForTest.opened, () => { tb.closeProfileForTest() }],
+            ["settings_more", () => tb.moreMenuForTest(true), () => tb.settingsFlyoutForTest.opened, () => { tb.moreMenuForTest(false) }, () => tb.prepareMoreForTest()],
+            ["chat_more", () => conv.openChatMenuForTest(), () => true, () => conv.closeChatMenuForTest()],
+            ["chat_row_more", () => cl.openRowMenuForTest(chatId), () => true, () => cl.closeRowMenuForTest()],
+            ["new_items", () => cl.openNewItemsForTest(), () => cl.newItemsMenuForTest().opened, () => cl.newItemsMenuForTest().close()],
+            ["list_menu", () => cl.openListMenuForTest(), () => cl.listMenuForTest().opened, () => cl.listMenuForTest().close()],
+            ["emoji_picker", () => conv.funPickerForTest().open(), () => conv.funPickerForTest().opened, () => conv.funPickerForTest().close()],
+            ["profile_card", () => win.needProfileCard().show(be.userMri), () => win.needProfileCard().opened, () => win.needProfileCard().close()]
+        ]
+        let i = 0
+        const one = () => {
+            if (i >= list.length * 2) { step_eventCard(done); return }
+            const [name, open, cond, close, hover] = list[i % list.length]
+            const n = i < list.length ? 1 : 2
+            i++
+            // What the pointer resting on the popup's button does first
+            // (where the build has it), hoverMs before the click.
+            const click = () => {
+                const start = Date.now()
+                try { open() } catch (e) { log("popup_open", "error", "name", name, String(e)); later(500, one); return }
+                timed(start, cond, 5000, (ms, ok) => {
+                    log("popup_open", ok ? ms : "timeout", "name", name, "open", n)
+                    later(1500, () => { try { close() } catch (e) {} later(1500, one) })
+                })
+            }
+            if (hoverMs > 0 && hover) { try { hover() } catch (e) {} later(hoverMs, click) } else click()
+        }
+        one()
+    }
+    // Calendar's event card (the first event of the week), first and
+    // second open.
+    function step_eventCard(done) {
+        refs.kRail.pickNow("calendar")
+        waitFor(() => refs.kCalendar && refs.kCalendar.visible && (cal.calendarJson || "").length > 2, 30000, () => later(1500, () => {
+            let evs = []
+            try { evs = JSON.parse(cal.calendarJson) } catch (e) {}
+            const ev = evs.find(e => e.subject)
+            if (!ev) { log("popup_open none name event_card"); refs.kRail.pickNow("chat"); done(); return }
+            let n = 0
+            const one = () => {
+                if (n >= 2) { refs.kRail.pickNow("chat"); done(); return }
+                n++
+                const click = () => {
+                    const start = Date.now()
+                    refs.kCalendar.cardForTest(ev.subject)
+                    timed(start, () => true, 5000, (ms, ok) => {
+                        log("popup_open", ok ? ms : "timeout", "name", "event_card", "open", n)
+                        // (Closed by leaving Calendar and coming back.)
+                        later(1500, () => { refs.kRail.pickNow("chat"); later(1500, () => { refs.kRail.pickNow("calendar"); later(1500, one) }) })
+                    })
+                }
+                if (hoverMs > 0 && refs.kCalendar.prepareCard) { refs.kCalendar.prepareCard(ev); later(hoverMs, click) } else click()
+            }
+            one()
+        }))
     }
 
     function driveItems() { return ((refs.kOneDrive || {}).driveData || {}).items || [] }
