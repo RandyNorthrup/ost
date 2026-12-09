@@ -1099,6 +1099,12 @@ Held state on the stage (98585):
 - remote hold: "You've been put on hold"
 - calls list (320880): "On Hold" / "Held by {{caller}}"
 
+**Two calls on Teams desktop** (26304, measured 2026-12-09: ost-test1's Teams desktop over WebView2 CDP answered ost-test2, then ost-test3 called; TASK-0631):
+- The second call's toast is the ordinary incoming toast (364 x 240, "OST Test 3 / is calling you") with only Accept with audio and Decline call (159 x 32 each); it rings with beep.mp3 (§ call waiting ringtone, TASK-0606).
+- Accepting holds the first call. Each call has its own window: the held one reads "On hold 00:12" under the picture, its bar has Resume (106 x 32, left of Leave) and no Hold, with Mic, Camera, Share, Copilot, Dial pad, Consult and Transfer disabled; the active one's bar gains Merge Calls (`merge-calls`, 59 x 48, between Transfer and More).
+- Merge Calls opens "Choose a call to merge" (400 x 224, padding 24, radius 8; title 20/28 semibold): a selected row per held call (a 32 px group picture, "Call with" 14/20 over the person 12/16, brand fill), [Cancel] [Merge] 96 x 32. Merge turns the two into one group call window ("OST Test 2, OST Test 3"); the held window closes. Its request comes from Teams desktop's native stack (not visible over CDP); Teams' web stack sends the same merge as a consult merge's: the chat of everyone (getCallingConversationWith), then addParticipant on the shown call with the held person's leg as `replacementDetails`.
+- **OST** (`callBackend.callHeldCallJson`, `mergeHeldCall`, `ActiveCall::merge_in_request`): with a call held for a waiting one, Merge Calls (in More's calling section in OST's 1:1 layout) opens the same dialog; Merge creates or finds the chat of the three of you and adds the held person to the call shown with their leg, then leaves the held call (15 s later for a silent move). Not built yet: a held call's own window or bar with Resume (OST shows the call taken; the held one comes back when it ends), and more than one held call.
+
 **Transfer dialog** (V2, because `enableTransferCopilotSummary` is on):
 - Title: "Transfer the call", or in consult mode "Consult then transfer the call".
 - People picker "Type a name or number" (PSTN numbers allowed; self hidden). Up to `suggestedTransferTargetCount` = 3 suggestions (query `callTransferSuggestions`).

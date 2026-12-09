@@ -96,6 +96,8 @@ QtObject {
         // dialog's Transfer; transferdialog / consultdialog open the
         // dialogs over the call (which holds it), closedialog closes them.
         else if (cmd === "transfer") { var p = arg.split(" "); callWindow.transferringTo = p[0]; callBackend.transferCall(p[0], p[1] || "audio", p.slice(2).join(" "), false) }
+        // merge: Merge Calls with the call held for this one (TASK-0631)
+        else if (cmd === "merge") callBackend.mergeHeldCall()
         else if (cmd === "transferdialog") callWindow.runControl("CallTransferButtonV2")
         else if (cmd === "consultdialog") callWindow.runControl("CallConsultativeTransferButtonV2")
         else if (cmd === "closedialog") callWindow.transferDialogForTest().close()

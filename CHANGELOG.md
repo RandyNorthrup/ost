@@ -9,6 +9,10 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ### Added
 
+- Calls: with a second call taken and the first on hold, Merge Calls brings
+  the held person into the call ("Choose a call to merge", as Teams
+  desktop), which becomes a group call (TASK-0631).
+
 - Calls: Transfer and Consult open Teams' Transfer the call and Consult then
   transfer the call dialogs: suggestions, the person's chip, Transfer to an
   audio call or to their work voicemail, a call topic for the recipient

@@ -282,6 +282,9 @@ pub mod qobject {
         /// A transfer of this call: "transferring" while it's out, "failed"
         /// once the target didn't take it (the call stays held), "" else.
         #[qproperty(QString, call_transfer)]
+        /// Another call of yours held for this one (call waiting): JSON
+        /// {name, peerId}, or "" (Merge Calls, TASK-0631).
+        #[qproperty(QString, call_held_call_json)]
         /// The next "connected" is the same call carried on (a transfer,
         /// merge or park retrieve replaced it without closing the window),
         /// so the call clock keeps running instead of restarting.
@@ -1128,6 +1131,11 @@ pub mod qobject {
         /// Call a phone number typed in the Calls app (Teams' dial pad).
         #[qinvokable]
         fn call_phone_number(self: Pin<&mut CallBackend>, text: &QString);
+        /// Teams' Merge Calls with the call held for this one (call
+        /// waiting): the held person joins this call, which becomes a
+        /// group call on the chat of everyone in both.
+        #[qinvokable]
+        fn merge_held_call(self: Pin<&mut CallBackend>);
         /// Call several people at once (the Calls app's dial box with more
         /// than one person; `oids_json` a JSON array of their object ids),
         /// as Teams does: the group chat of exactly them and you (an
@@ -1988,6 +1996,9 @@ pub(crate) fn call_transfer() -> String {
 pub(crate) fn set_call_transfer(v: &str) {
     CALL.with(|o| o.set_call_transfer(QString::from(v)));
 }
+pub(crate) fn set_call_held_call_json(v: QString) {
+    CALL.with(|o| o.set_call_held_call_json(v));
+}
 pub(crate) fn set_call_continues(v: bool) {
     CALL.with(|o| o.set_call_continues(v));
 }
@@ -2212,6 +2223,7 @@ pub struct CallRust {
     call_e2ee_numbers: QString,
     call_park_code: QString,
     call_transfer: QString,
+    call_held_call_json: QString,
     call_continues: bool,
     call_voicemail: bool,
     call_attendant_test: bool,
@@ -3697,6 +3709,80 @@ impl qobject::CallBackend {
     /// digits, letters and `,;+*#` taken out, normalized by your dial plan
     /// into the number's `4:` id, and titled with the number as Teams
     /// shows it.
+    pub fn merge_held_call(self: Pin<&mut Self>) {
+        let shown_peer = calling::call_peer_id().to_string();
+        let shown_name = calling::call_peer().to_string();
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let my_mri = teams_cli::config::Config::load()
+                .ok()
+                .and_then(|c| c.self_mri())
+                .context("Not signed in");
+            let client = TeamsClient::new().await;
+            let auth = answered_call_auth().await;
+            let Some((held_mri, held_name, held_leg)) =
+                call_waiting::held_person(&*call_slot().lock().await)
+            else {
+                return;
+            };
+            let shown_mri = if shown_peer.contains(':') {
+                shown_peer.clone()
+            } else {
+                teams_cli::identity::user_mri(&shown_peer)
+            };
+            // Teams' mergeCalls: the chat of everyone in both calls (its
+            // getCallingConversationWith), then the held person added to
+            // the call shown with the leg they leave (ReplaceParticipant).
+            let result = async {
+                let members = vec![my_mri?, held_mri.clone(), shown_mri];
+                let thread = api::create_group_chat(&client?, &members, "").await?;
+                let person = outgoing::MergePerson {
+                    id: held_mri.clone(),
+                    participant_id: uuid::Uuid::new_v4().to_string(),
+                    display_name: Some(held_name.clone()).filter(|n| !n.is_empty()),
+                    replacement: held_leg.clone(),
+                };
+                let request = {
+                    let slot = call_slot().lock().await;
+                    match (slot.active.as_ref(), slot.outgoing.as_ref()) {
+                        (Some(call), _) => loaded_auth(&auth).map(|a| {
+                            call.merge_in_request(a, &thread, std::slice::from_ref(&person))
+                        })?,
+                        (None, Some(call)) => {
+                            call.merge_in_request(&thread, std::slice::from_ref(&person))
+                        }
+                        _ => anyhow::bail!("No call"),
+                    }
+                };
+                request.await?;
+                anyhow::Ok(thread)
+            }
+            .await;
+            match result {
+                Ok(thread) => {
+                    tracing::info!(silent = held_leg.is_some(), "held call merged");
+                    let delay = if held_leg.is_some() {
+                        MERGE_LEAVE_DELAY
+                    } else {
+                        std::time::Duration::ZERO
+                    };
+                    call_waiting::leave_held_after_merge(&mut *call_slot().lock().await, delay);
+                    let names = format!("{shown_name}, {held_name}");
+                    let _ = qt.queue(move |_| {
+                        calling::set_call_peer(QString::from(names.as_str()));
+                        calling::set_call_thread_id(QString::from(thread.as_str()));
+                        core_status(QString::from(tr("Calls merged")));
+                    });
+                }
+                Err(e) => {
+                    tracing::warn!("merge held call: {}", short_error(&e));
+                    let _ = qt
+                        .queue(|_| core_status(QString::from(tr("Couldn't merge calls").as_str())));
+                }
+            }
+        });
+    }
+
     pub fn call_people(self: Pin<&mut Self>, oids_json: &QString, title: &QString) {
         let oids: Vec<String> = serde_json::from_str(&oids_json.to_string()).unwrap_or_default();
         if oids.len() < 2 || !calling::call_state().is_empty() {
@@ -8588,6 +8674,7 @@ impl qobject::CallBackend {
         calling::set_call_can_park(false);
         calling::set_call_park_code(QString::default());
         calling::set_call_transfer("");
+        calling::set_call_held_call_json(QString::default());
         calling::set_call_continues(false);
         calling::set_call_voicemail(false);
         calling::set_call_attendant_test(false);

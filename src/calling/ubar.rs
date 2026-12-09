@@ -818,6 +818,9 @@ pub struct Facts {
     pub pstn: bool,
     /// A consult call.
     pub consult: bool,
+    /// Another call of yours is on hold (call waiting): Merge Calls merges
+    /// it into this one (Teams desktop 26304, measured 2026-12-09).
+    pub held_call: bool,
     /// A scheduled meeting (joined from its link), not a chat's group call
     /// or Meet now.
     pub scheduled: bool,
@@ -1179,7 +1182,7 @@ impl Facts {
             // Resume takes Hold's place while held (Teams on the web 26304,
             // 2026-12-09: on hold the bar has Resume and no Hold).
             "HoldButton" => self.p2p && !self.on_hold && !self.voicemail,
-            "MergeCallsButton" => self.consult,
+            "MergeCallsButton" => self.consult || (self.p2p && self.held_call && !self.on_hold),
             "CallParkButton" => self.p2p && self.can_park && !self.on_hold && !self.voicemail,
             // In More (live: the AV framework replaces Devices with these).
             // (CameraEffectsButton: not when AV over IP is blocked.)
@@ -1908,6 +1911,29 @@ mod tests {
                 && !held.bar.contains(&"HoldButton".to_string())
         );
         assert!(!held.bar.contains(&"RaiseHandsButton".to_string()));
+        // Another call held for this one (call waiting): Merge Calls, as
+        // Teams desktop shows it (measured 2026-12-09); not on the held
+        // call itself, nor without one.
+        let p2p = Facts {
+            p2p: true,
+            ..Default::default()
+        };
+        assert!(!p2p.shows("MergeCallsButton"));
+        assert!(
+            Facts {
+                held_call: true,
+                ..p2p.clone()
+            }
+            .shows("MergeCallsButton")
+        );
+        assert!(
+            !Facts {
+                held_call: true,
+                on_hold: true,
+                ..p2p.clone()
+            }
+            .shows("MergeCallsButton")
+        );
     }
 
     /// Teams' Meet now is a meeting (measured on winpc 2026-11-16 with New
