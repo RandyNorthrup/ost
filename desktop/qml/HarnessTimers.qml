@@ -4129,6 +4129,12 @@ QtObject {
                 if ((step - 2) % hold === 0) console.warn("CALTEST card", sub, needCalendar().cardForTest(sub), Date.now())
                 else if ((step - 2) % hold === 1) { console.warn("CALTEST card layout", sub, JSON.stringify(needCalendar().cardLayoutForTest())); cap("card-" + k) }
                 else if ((step - 2) % hold === hold - 1) needCalendar().detailsForTest.close()
+            } else if (arg("cal-oof") && step >= 2) {
+                // --cal-oof=<title> --cal-start=<ISO day>: the work plan's Set
+                // out of office for that day, then the day's plan.
+                const c = needCalendar()
+                if (step === 4) console.warn("CALTEST oof", c.outOfOfficeForTest(new Date(arg("cal-start")), arg("cal-oof")))
+                else if (step === 9) { console.warn("CALTEST oof plan", JSON.stringify(c.workPlan.map(p => [p.type, p.start]))); Qt.quit() }
             } else if (arg("cal-groups") && step >= 2) {
                 // --cal-groups=<plan>: the pane's group menus, one step at a
                 // time ("name:act" or "name:act:new name", "|" apart; acts
