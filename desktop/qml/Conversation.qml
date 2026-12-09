@@ -262,6 +262,8 @@ Rectangle {
     readonly property Item input: compose.editor
     readonly property Item composeBox: compose
     function focusCompose() { if (compose.visible) input.forceActiveFocus() }
+    /// Teams' Move focus to message pane (Ctrl+M): the newest messages.
+    function focusMessages() { root.tab = ""; list.positionViewAtBeginning(); list.forceActiveFocus(Qt.ShortcutFocusReason) }
     function openFind() { finding = true; tab = "" }
     function jumpToNewest() { tab = ""; list.positionViewAtBeginning(); channelPosts.toEnd() }
     // Teams' "React to the last message" (Ctrl+Alt+R; 74041 ca): the

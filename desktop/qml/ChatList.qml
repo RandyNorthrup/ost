@@ -899,6 +899,9 @@ Rectangle {
         widthVw = clampWidth(px) / windowWidth * 100
         widthSave.restart()
     }
+    /// Teams' Focus resizable divider (Ctrl+Alt+Enter): the arrows then
+    /// resize the list 20 px at a time.
+    function focusDivider() { resizeHandle.forceActiveFocus(Qt.ShortcutFocusReason) }
     function resetWidth() { widthVw = defaultWidth / windowWidth * 100; widthSave.restart() }
     // Teams saves the size a moment after the drag ends.
     Timer { id: widthSave; interval: 500; onTriggered: settingsBackend.setSetting("listWidthVw", String(Math.round(root.widthVw * 1e5) / 1e5)) }
