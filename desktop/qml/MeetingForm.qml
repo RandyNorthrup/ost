@@ -99,6 +99,12 @@ Item {
     readonly property bool placesListed: existing && !!channel && !outlookPage
     property bool online: true
     property var channel: null         // {teamId, teamName, channelId, channelName}
+    /// A new event's calendars (Outlook's form shows the picker with two or
+    /// more calendars ticked: Teams, 2026-12-09): [{id, name, color}], the
+    /// default first ("" its id); `targetCalendar` the one picked.
+    property var targetCalendars: []
+    property string targetCalendar: ""
+    property string mailbox: ""
     property bool personalInvites: false
     property bool facilitator: false
     property string showAs: "Busy"
@@ -531,7 +537,7 @@ Item {
     // ── opening ─────────────────────────────────────────────────────
     function reset() {
         loading = true
-        editingId = ""; required = []; optional = []; showOptional = false
+        editingId = ""; required = []; optional = []; showOptional = false; targetCalendar = ""
         allDay = false; recurrence = null; location = ""; online = true
         channel = null; personalInvites = false; facilitator = false; personalMeeting = null; personalDraft++; personalOptionsPending = false
         showAs = "Busy"; tab = "Details"; dirty = false
@@ -798,6 +804,7 @@ Item {
             send: send,
             editingId: editingId,
             sendPersonalInvites: personalInvites,
+            calendarId: mode === "new" ? targetCalendar : "",
             lobbyBypass: lobbyBypass,
             recordAutomatically: recordAuto === "On",
             templateId: virtualAppointment ? "firstparty_e514e598-fba6-4e1f-b8b3-138dd3bca748" : "",
@@ -1529,6 +1536,38 @@ Item {
                             InfoBarButton { label: qsTr("Edit series"); onClicked: root.setScope("series") }
                             InfoBarButton { label: qsTr("Edit this and all following events"); onClicked: root.setScope("following") }
                         }
+                    }
+                }
+            }
+
+            // A new event's calendar (with two or more ticked): its colour's
+            // dot and "Calendar (you@…) ▾" (298 wide, 40 tall, 14 #242424),
+            // as Outlook's form.
+            Item {
+                id: calendarRow
+                readonly property var picked: root.targetCalendars.find(c => c.id === root.targetCalendar) || root.targetCalendars[0] || null
+                visible: root.mode === "new" && !root.channel && root.targetCalendars.length > 1
+                x: root.outlookPage ? 0 : 32; width: 400; height: visible ? 40 : 0
+                Rectangle { x: 14; anchors.verticalCenter: parent.verticalCenter; width: 12; height: 12; radius: 6; color: calendarRow.picked && calendarRow.picked.color ? calendarRow.picked.color : theme.brand }
+                Rectangle {
+                    id: calPick
+                    x: 52; width: 298; height: 40; color: cpH.hovered ? theme.rowHover : "transparent"; radius: 4
+                    Text {
+                        x: 12; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 40; elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                        text: calendarRow.picked ? qsTr("%1 (%2)").arg(calendarRow.picked.name).arg(root.mailbox) : ""
+                        font.family: theme.font; font.pixelSize: 14; color: theme.text
+                    }
+                    FluentIcon { anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.textStrong }
+                    HoverHandler { id: cpH; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: calPickMenu.open() }
+                    Accessible.role: Accessible.ComboBox
+                    Accessible.name: calendarRow.picked ? qsTr("%1 (%2)").arg(calendarRow.picked.name).arg(root.mailbox) : ""
+                    MenuPopup {
+                        id: calPickMenu
+                        y: parent.height + 2
+                        items: root.targetCalendars.map(c => ({ label: qsTr("%1 (%2)").arg(c.name).arg(root.mailbox), checked: c.id === (calendarRow.picked ? calendarRow.picked.id : "") }))
+                        onPicked: i => { root.targetCalendar = root.targetCalendars[i].id; root.markDirty() }
                     }
                 }
             }

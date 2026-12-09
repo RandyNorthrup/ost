@@ -581,6 +581,9 @@ Item {
         needForm()
         formLayer.visible = true
         form.detail = ({})
+        // (The calendars you can add to, when two or more are ticked.)
+        form.mailbox = root.me.mail || ""
+        form.targetCalendars = selectedCalendars > 1 ? [{ id: "", name: qsTr("Calendar"), color: "" }].concat(otherCalendars.filter(c => c.section_kind === "mine" && c.can_share && otherSelected.indexOf(c.id) >= 0).map(c => ({ id: c.id, name: c.name, color: c.color }))) : []
         form.openNew(at, people, channel)
     }
     /// New ▸ Virtual appointment: the meeting form with Teams' Virtual
