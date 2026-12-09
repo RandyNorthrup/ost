@@ -831,6 +831,44 @@ Item {
         submit(form(primaryKind !== "save", 0))
     }
     Shortcut { sequence: "Ctrl+S"; enabled: root.visible && !root.readOnly; onActivated: root.primaryAction() }
+    // Teams' event form keys (Teams on the web, 2026-12-09): Ctrl+Enter
+    // sends a meeting (nothing while the button is an appointment's Save);
+    // Esc closes the form, asking "Discard event" first once something
+    // changed. (A menu or dialog open in the form takes Esc first.)
+    Shortcut { sequences: ["Ctrl+Return", "Ctrl+Enter"]; enabled: root.visible && !root.readOnly && root.primaryKind === "send" && root.primaryEnabled; onActivated: root.primaryAction() }
+    Shortcut { sequence: "Escape"; enabled: root.visible && !discardDialog.visible; onActivated: root.requestClose() }
+    function requestClose() {
+        if (!root.readOnly && (root.dirty || root.outlookChanged)) discardDialog.open()
+        else root.closed()
+    }
+    // Discard event (Teams on the web, 2026-12-09): 600 x 174, radius 8;
+    // "Discard event" 20/600 at 25,25; "Are you sure you want to discard
+    // this event?" (14/20) at 25,75; OK (brand) and Cancel (white, a
+    // #D1D1D1 line), 96 x 32, radius 4, 8 apart, at 117 from the right
+    // edge 25 in; OK has the focus.
+    Popup {
+        id: discardDialog
+        parent: Overlay.overlay
+        modal: true; dim: true; focus: true
+        x: Math.round((parent.width - width) / 2); y: Math.round((parent.height - height) / 2)
+        width: 600; height: 174; padding: 0
+        closePolicy: Popup.CloseOnEscape
+        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+        onOpened: discardOk.forceActiveFocus()
+        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+        contentItem: Item {
+            Text { x: 25; y: 25; text: qsTr("Discard event"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+            Text { x: 25; y: 75; width: 550; wrapMode: Text.Wrap; text: qsTr("Are you sure you want to discard this event?"); font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+            Row {
+                anchors.right: parent.right; anchors.rightMargin: 25; y: 117
+                spacing: 8
+                FormButton { id: discardOk; width: 96; tabbable: true; label: qsTr("OK"); primary: true; onClicked: { discardDialog.close(); root.closed() } }
+                FormButton { width: 96; tabbable: true; label: qsTr("Cancel"); onClicked: discardDialog.close() }
+            }
+            Accessible.role: Accessible.Dialog
+            Accessible.name: qsTr("Discard event")
+        }
+    }
 
     // ── people ──────────────────────────────────────────────────────
     function addPerson(p, opt) {
@@ -5190,6 +5228,13 @@ Item {
         }
         HoverHandler { id: btnHover; enabled: btn.enabledState; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: btn.enabledState; onTapped: btn.clicked() }
+        // (In a dialog: Tab between them, Enter or Space to press.)
+        property bool tabbable: false
+        activeFocusOnTab: tabbable
+        Keys.onReturnPressed: if (enabledState) clicked()
+        Keys.onEnterPressed: if (enabledState) clicked()
+        Keys.onSpacePressed: if (enabledState) clicked()
+        Rectangle { visible: btn.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: btn.radius + 2; color: "transparent"; border.width: 2; border.color: theme.text }
         Accessible.role: Accessible.Button
         Accessible.name: btn.label
     }

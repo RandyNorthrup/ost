@@ -790,6 +790,13 @@ Item {
         if (a.act === "today") { start = startFor(new Date()); scrollToWorkingHours(); defaultSelection(); return true }
         if (a.act === "pane") { togglePane(); return true }
         if (a.act === "region") { focusRegion(a.arg); return true }
+        if (a.act === "print") { openOutlookCommand(["Print"]); return true }
+        if (a.act === "forward") {
+            // The focused event, when it's a meeting.
+            const e = keyEvent
+            if (e && e.id && ((e.attendees || []).length > 0 || !e.is_organizer)) openOwaItem(e, "Forward")
+            return !!e
+        }
         if (a.act === "shift") {
             if (a.arg.unit === "period") shift(a.arg.by)
             else if (a.arg.unit === "month") {
@@ -825,8 +832,10 @@ Item {
     function keyName(k) {
         if (k >= Qt.Key_0 && k <= Qt.Key_9) return String(k - Qt.Key_0)
         return ({ [Qt.Key_Up]: "Up", [Qt.Key_Down]: "Down", [Qt.Key_Left]: "Left", [Qt.Key_Right]: "Right", [Qt.Key_PageUp]: "PageUp", [Qt.Key_PageDown]: "PageDown",
-                  [Qt.Key_Home]: "Home", [Qt.Key_Y]: "Y", [Qt.Key_F1]: "F1", [Qt.Key_F6]: "F6", [Qt.Key_Tab]: "Tab", [Qt.Key_Backtab]: "Tab" })[k] || ""
+                  [Qt.Key_Home]: "Home", [Qt.Key_Y]: "Y", [Qt.Key_P]: "P", [Qt.Key_F]: "F", [Qt.Key_F1]: "F1", [Qt.Key_F6]: "F6", [Qt.Key_Tab]: "Tab", [Qt.Key_Backtab]: "Tab" })[k] || ""
     }
+    /// The event whose tile has the keyboard (Ctrl+Alt+F's).
+    property var keyEvent: null
     function calendarKey(e) {
         const a = CalLayout.keyAction(keyName(e.key), !!(e.modifiers & Qt.AltModifier), !!(e.modifiers & Qt.ControlModifier), !!(e.modifiers & Qt.ShiftModifier) || e.key === Qt.Key_Backtab)
         if (runKey(a)) { e.accepted = true; return true }
@@ -1026,7 +1035,7 @@ Item {
     // grid and its tiles take them first): keyAction's.
     Repeater {
         model: ["Alt+Shift+1", "Alt+Shift+2", "Alt+Shift+3", "Alt+Shift+4", "Alt+1", "Alt+2", "Alt+3", "Alt+4", "Alt+5", "Alt+6", "Alt+7",
-                "Ctrl+Alt+Left", "Ctrl+Alt+Right", "Alt+Up", "Alt+Down", "Alt+PgUp", "Alt+PgDown", "Alt+Shift+Y", "Alt+F1", "F6", "Shift+F6", "Ctrl+Shift+Tab"]
+                "Ctrl+Alt+Left", "Ctrl+Alt+Right", "Alt+Up", "Alt+Down", "Alt+PgUp", "Alt+PgDown", "Alt+Shift+Y", "Alt+F1", "F6", "Shift+F6", "Ctrl+Shift+Tab", "Ctrl+P"]
         Item {
             required property string modelData
             Shortcut {
@@ -2443,7 +2452,8 @@ Item {
                     // The keyboard: Enter opens the event, Delete deletes
                     // (your meeting: Cancel meeting), Ctrl+J joins, Tab and
                     // Shift+Tab go to the next and previous events.
-                    Keys.onShortcutOverride: e => { if (e.key === Qt.Key_J && (e.modifiers & Qt.ControlModifier)) e.accepted = true }
+                    Keys.onShortcutOverride: e => { if ((e.key === Qt.Key_J || e.key === Qt.Key_F) && (e.modifiers & Qt.ControlModifier)) e.accepted = true }
+                    onActiveFocusChanged: if (activeFocus) root.keyEvent = evTile.ev; else if (root.keyEvent === evTile.ev) root.keyEvent = null
                     Keys.onPressed: e => {
                         if (root.calendarKey(e)) return
                         if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { details.close(); root.openPage(evTile.ev); e.accepted = true }

@@ -142,6 +142,11 @@ function keyAction(key, alt, ctrl, shift) {
     if (key === "F1" && alt && !ctrl && !shift) return { act: "pane" };
     if (key === "F6" && !alt && !ctrl) return { act: "region", arg: shift ? -1 : 1 };
     if (key === "Tab" && ctrl && shift && !alt) return { act: "region", arg: -1 };
+    // Ctrl+P prints; Ctrl+Alt+F forwards the focused meeting (Teams on the
+    // web, 2026-12-09: the event's page with its Forward box; nothing on
+    // an appointment).
+    if (key === "P" && ctrl && !alt && !shift) return { act: "print" };
+    if (key === "F" && ctrl && alt && !shift) return { act: "forward" };
     return null;
 }
 
