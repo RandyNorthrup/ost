@@ -94,6 +94,23 @@ pub mod qobject {
             folder_id: &QString,
             paths: &QString,
         );
+        /// Create or upload ▸ Files upload / Folder upload, or files
+        /// dropped on a Files list (TASK-0638): upload local files and
+        /// folders (newline-separated paths) to a folder; `tag` names the
+        /// view asking ("onedrive" also reloads the OneDrive view). Progress
+        /// comes back in drive_upload_progress.
+        #[qinvokable]
+        fn upload_to(
+            self: Pin<&mut FilesBackend>,
+            tag: &QString,
+            drive_id: &QString,
+            folder_id: &QString,
+            paths: &QString,
+        );
+        /// An upload's progress: {tag, folder_id, state: "progress" | "done"
+        /// | "error", count, name, sent, total, error}.
+        #[qsignal]
+        fn drive_upload_progress(self: Pin<&mut FilesBackend>, progress: QString);
         /// OneDrive: add an item to favorites, or take it off.
         #[qinvokable]
         fn drive_favorite(
@@ -827,7 +844,18 @@ impl qobject::FilesBackend {
         folder_id: &QString,
         paths: &QString,
     ) {
-        let (drive_id, folder_id) = (drive_id.to_string(), folder_id.to_string());
+        self.upload_to(&QString::from("onedrive"), drive_id, folder_id, paths);
+    }
+
+    pub fn upload_to(
+        self: Pin<&mut Self>,
+        tag: &QString,
+        drive_id: &QString,
+        folder_id: &QString,
+        paths: &QString,
+    ) {
+        let (tag, drive_id, folder_id) =
+            (tag.to_string(), drive_id.to_string(), folder_id.to_string());
         let paths: Vec<std::path::PathBuf> = paths
             .to_string()
             .lines()
@@ -838,42 +866,73 @@ impl qobject::FilesBackend {
         if paths.is_empty() {
             return;
         }
-        // Teams' Files list announcement: one file, or the count.
-        core_status(QString::from(
-            if paths.len() == 1 {
-                tr("Uploading 1 file")
-            } else {
-                tr("Uploading %1 files").replace("%1", &paths.len().to_string())
-            }
-            .as_str(),
-        ));
         let qt = self.qt_thread();
+        // The bytes to send: files, and every file in the folders chosen.
+        let total: u64 = paths.iter().map(|p| files_logic::upload_bytes(p)).sum();
+        let count = paths.len();
+        let first = paths[0]
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default()
+            .to_string();
+        let report = {
+            let (qt, tag, folder_id, first) =
+                (qt.clone(), tag.clone(), folder_id.clone(), first.clone());
+            move |state: &str, sent: u64, error: &str| {
+                let v = json!({ "tag": tag, "folder_id": folder_id, "state": state, "count": count,
+                    "name": first, "sent": sent, "total": total, "error": error })
+                .to_string();
+                let _ = qt.queue(move |mut this| {
+                    this.as_mut()
+                        .drive_upload_progress(QString::from(v.as_str()))
+                });
+            }
+        };
+        report("progress", 0, "");
         runtime().spawn(async move {
             let started = std::time::Instant::now();
+            let done_before = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
             let result = async {
                 let client = TeamsClient::new().await?;
                 for p in &paths {
-                    api::drive::upload(&client, &drive_id, &folder_id, p).await?;
+                    if p.is_dir() {
+                        upload_tree(&client, &drive_id, &folder_id, p).await?;
+                        done_before.fetch_add(
+                            files_logic::upload_bytes(p),
+                            std::sync::atomic::Ordering::Relaxed,
+                        );
+                        report(
+                            "progress",
+                            done_before.load(std::sync::atomic::Ordering::Relaxed),
+                            "",
+                        );
+                        continue;
+                    }
+                    let base = done_before.load(std::sync::atomic::Ordering::Relaxed);
+                    let r = report.clone();
+                    let sent = move |n: u64| r("progress", base + n, "");
+                    api::drive::upload_with(&client, &drive_id, &folder_id, p, &sent).await?;
+                    done_before.fetch_add(
+                        files_logic::upload_bytes(p),
+                        std::sync::atomic::Ordering::Relaxed,
+                    );
                 }
                 api::drive_speed::timing("upload", started, paths.len());
-                let names: Vec<&str> = paths
-                    .iter()
-                    .filter_map(|p| p.file_name().and_then(|n| n.to_str()))
-                    .collect();
-                anyhow::Ok(names.join(", "))
+                anyhow::Ok(())
             }
             .await;
             forget_kept_listings();
-            let _ = qt.queue(move |mut this| match result {
-                Ok(names) => {
-                    // Teams' toast for an upload done ("Uploaded <name>").
-                    core_status(QString::from(
-                        tr("Uploaded %1").replace("%1", &names).as_str(),
-                    ));
-                    this.as_mut().drive_reload();
-                }
-                Err(e) => core_status(QString::from(short_error(&e).as_str())),
-            });
+            match result {
+                Ok(()) => report("done", total, ""),
+                Err(e) => report(
+                    "error",
+                    done_before.load(std::sync::atomic::Ordering::Relaxed),
+                    &short_error(&e),
+                ),
+            }
+            if tag == "onedrive" {
+                let _ = qt.queue(|mut this| this.as_mut().drive_reload());
+            }
         });
     }
 
@@ -1090,6 +1149,43 @@ impl qobject::FilesBackend {
             let result: anyhow::Result<serde_json::Value> = async {
                 let client = TeamsClient::new().await?;
                 Ok(match kind.as_str() {
+                    // Create or upload's new files in folder `item` (TASK-0638,
+                    // api::create_files): an Office file ("kind", and the
+                    // "name" typed, empty to let SharePoint name it), a text
+                    // or Markdown document, or a link (Add shortcut's
+                    // "url" and "name"). The answer: the address to open,
+                    // the name and the item.
+                    "create_doc" | "create_text" | "create_link" => {
+                        let f = api::create_files::folder(&client, &item.drive_id, &item.id).await?;
+                        let created = match kind.as_str() {
+                            "create_doc" => api::create_files::create_document(&f, &s("kind"), s("name").trim()).await?,
+                            "create_text" => {
+                                let name = format!("{}{}", s("name").trim(), api::create_files::extension(&s("kind")));
+                                let url = api::create_files::add_file(&f, &name, Vec::new()).await?;
+                                api::create_files::Created { url, name }
+                            }
+                            _ => {
+                                let address = s("url").trim().to_string();
+                                if !api::create_files::good_link(&address) {
+                                    anyhow::bail!(tr("Enter a valid URL"));
+                                }
+                                let name = format!("{}.url", s("name").trim());
+                                let body = api::create_files::internet_shortcut(&address).into_bytes();
+                                let url = api::create_files::add_file(&f, &name, body).await?;
+                                api::create_files::Created { url, name }
+                            }
+                        };
+                        forget_kept_listings();
+                        let made = api::create_files::created_item(&client, &item.drive_id, &item.id, &created.name).await.ok();
+                        json!({ "url": created.url, "name": created.name, "item": made })
+                    }
+                    // Create or upload ▸ Forms survey: Forms' new form for
+                    // the folder's library.
+                    "forms_url" => {
+                        let top = api::drive::folder_json(&client, &item.drive_id, "").await?;
+                        let lib = top["webUrl"].as_str().unwrap_or_default();
+                        json!({ "url": api::create_files::forms_url(lib) })
+                    }
                     "libraries" => json!(api::drive::libraries(&client).await?),
                     // Quick access (pinned, then recent libraries) and its
                     // pin / unpin.

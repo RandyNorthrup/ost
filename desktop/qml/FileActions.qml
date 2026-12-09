@@ -353,9 +353,28 @@ Item {
     function notice(state, title, detail, link, linkUrl) {
         toast.state2 = state; toast.title = title; toast.detail = detail || ""
         toast.link = link || ""; toast.linkUrl = linkUrl || ""
+        toast.boldPart = ""; toast.progress = -1
         toast.visible = true
         hideTimer.restart()
     }
+    /// An upload's notice (Teams' OneDrive / library uploads, TASK-0638):
+    /// "Uploading <b>name</b> to <place>" with the bar along its foot, then
+    /// "Uploaded <b>name</b> to <place>" (or the count, "2 items"). `p` is
+    /// filesBackend.driveUploadProgress's {state, count, name, sent, total,
+    /// error}.
+    function uploadNotice(p, place) {
+        const what = p.count === 1 ? p.name : qsTr("%1 items").arg(p.count)
+        if (p.state === "error") {
+            notice("error", p.count === 1 ? qsTr("%1 wasn't uploaded to %2").arg(what).arg(place) : qsTr("%1 weren't uploaded to %2").arg(what).arg(place), p.error)
+            toast.boldPart = what
+            return
+        }
+        const done = p.state === "done"
+        notice(done ? "done" : "progress", (done ? qsTr("Uploaded %1 to %2") : qsTr("Uploading %1 to %2")).arg(what).arg(place))
+        toast.boldPart = what
+        toast.progress = done ? -1 : (p.total > 0 ? Math.min(1, p.sent / p.total) : 0)
+    }
+    function escapeHtml(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
     Rectangle {
         id: toast
         property string state2: "done"
@@ -364,6 +383,10 @@ Item {
         /// An action under the words (Add to playlist's "View").
         property string link
         property string linkUrl
+        /// A part of the title shown bold (an upload's file name).
+        property string boldPart
+        /// An upload's share done (0..1), drawn along the foot; -1 none.
+        property real progress: -1
         visible: false
         z: 10
         width: 390; height: Math.max(48, toastText.implicitHeight + 24)
@@ -372,14 +395,22 @@ Item {
         radius: 4; color: theme.hc("#292929", "#000000")
         FluentIcon {
             x: 12; y: 14; size: 20
-            name: toast.state2 === "error" ? "dismiss-circle-20-filled" : toast.state2 === "progress" ? "arrow-sync-20" : "checkmark-circle-20-filled"
+            name: toast.state2 === "error" ? "dismiss-circle-20-filled" : toast.state2 === "progress" ? "arrow-sync-circle-20-filled" : "checkmark-circle-20-filled"
             color: toast.state2 === "error" ? theme.hc("#F1707B", "#FFFFFF") : toast.state2 === "progress" ? theme.hc("#F0F0F0", "#FFFFFF") : theme.hc("#92C353", "#FFFFFF")
         }
         Column {
             id: toastText
             x: 48; y: 12; width: 294
             topPadding: 3.5
-            Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: toast.title; font.family: theme.font; font.pixelSize: 13; lineHeight: 17; lineHeightMode: Text.FixedHeight; color: theme.hc("#F0F0F0", "#FFFFFF") }
+            Text {
+                width: parent.width; wrapMode: Text.Wrap
+                textFormat: toast.boldPart ? Text.StyledText : Text.PlainText
+                text: toast.boldPart && toast.title.indexOf(toast.boldPart) >= 0
+                    ? root.escapeHtml(toast.title.slice(0, toast.title.indexOf(toast.boldPart))) + "<b>" + root.escapeHtml(toast.boldPart) + "</b>"
+                      + root.escapeHtml(toast.title.slice(toast.title.indexOf(toast.boldPart) + toast.boldPart.length))
+                    : toast.title
+                font.family: theme.font; font.pixelSize: 13; lineHeight: 17; lineHeightMode: Text.FixedHeight; color: theme.hc("#F0F0F0", "#FFFFFF")
+            }
             Text { visible: !!toast.detail; width: parent.width; topPadding: 4; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: toast.detail; font.family: theme.font; font.pixelSize: 13; lineHeight: 17; lineHeightMode: Text.FixedHeight; color: theme.hc("#F0F0F0", "#FFFFFF") }
             Text {
                 visible: !!toast.link
@@ -403,6 +434,15 @@ Item {
             TapHandler { onTapped: toast.visible = false }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Dismiss notification")
+        }
+        // An upload's bar: 2 px along the foot, #F0F0F0 with white done.
+        Rectangle {
+            visible: toast.progress >= 0
+            anchors.bottom: parent.bottom; x: 4; width: parent.width - 8; height: 2
+            color: theme.hc("#F0F0F0", "#FFFFFF")
+            Rectangle { width: parent.width * Math.max(0, toast.progress); height: 2; color: theme.hc("#FFFFFF", "#1AEBFF") }
+            Accessible.role: Accessible.ProgressBar
+            Accessible.name: toast.title
         }
         Accessible.role: Accessible.AlertMessage
         Accessible.name: title + (detail ? ". " + detail : "")
