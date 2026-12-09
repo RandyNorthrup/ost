@@ -633,11 +633,16 @@ pub fn call_me_back_body(
 /// What an add-participant callback says about `phone_mri`: Some(Ok) when
 /// it joined, Some(Err(text)) with Teams' message when it failed.
 /// Why someone invited into the call wasn't added, as Teams' roster says it
-/// on their leaving row (its participantStateReason, calling-roster Hd):
-/// "declined" (Declined: they declined, 603), "noResponse" (NotReachable /
-/// TemporarilyUnavailable: unanswered, 408 / 480 / 487) or "addingFailed"
-/// (AddingFailed: anything else). From the addParticipantFailure's
-/// `transactionEnd` code for them.
+/// on their leaving row: "declined" ("Declined"), "noResponse" ("No
+/// response") or "addingFailed" ("Adding failed"), each with Retry; None
+/// when Teams shows no reason (just "Leaving..."). From the
+/// addParticipantFailure's `transactionEnd` for them, through Teams' own
+/// mapping (calling-pluginless `_processError`: `NM(code, subCode)` to a
+/// terminated reason, `getParticipantReasonFromTerminatedReason` to the
+/// participant's state reason; calling-roster `ae`/`Hd`: Declined (3),
+/// NotReachable (4), AddingFailed (1) and TemporarilyUnavailable (40)
+/// show, Declined and AddingFailed with their text, the rest "No
+/// response").
 pub fn invite_failure_reason(event: &Value, mri: &str) -> Option<&'static str> {
     let body = event.get("body").unwrap_or(event);
     let same = |id: &str| id.eq_ignore_ascii_case(mri);
@@ -655,11 +660,156 @@ pub fn invite_failure_reason(event: &Value, mri: &str) -> Option<&'static str> {
             .and_then(Value::as_object)
             .and_then(|m| m.iter().find(|(k, _)| same(k)).map(|(_, v)| v))
     }?;
-    Some(match end.get("code").and_then(Value::as_i64) {
-        Some(603) => "declined",
-        Some(408 | 480 | 487) => "noResponse",
-        _ => "addingFailed",
-    })
+    let code = end.get("code").and_then(Value::as_i64).unwrap_or(0);
+    let sub = end.get("subCode").and_then(Value::as_i64);
+    match participant_state_reason(terminated_reason(code, sub)) {
+        3 => Some("declined"),
+        1 => Some("addingFailed"),
+        4 | 40 => Some("noResponse"),
+        _ => None,
+    }
+}
+
+/// Teams' `NM(code, subCode)`: a call controller result as its terminated
+/// reason (calling-pluginless, with its `Og`, `_P` and `EP` tables).
+fn terminated_reason(code: i64, sub: Option<i64>) -> i64 {
+    if code == 0 {
+        return match sub {
+            Some(5000 | 5300) => 44,
+            Some(5854) => 55,
+            Some(5855) => 56,
+            _ => 1,
+        };
+    }
+    if let Some(t) = sub.filter(|t| (200_000..=299_999).contains(t)) {
+        return match t - 200_000 {
+            9401 | 9422 => 33,
+            6102 => 1,
+            6423 | 9402 | 9432 => 14,
+            6519 => 3,
+            9403 => 15,
+            9410 => 36,
+            9411 => 37,
+            1000 => 2,
+            9407 => 17,
+            13430 => 18,
+            6009 | 10484 | 10604 | 10404 | 10420 => 19,
+            10403 | 17401 => 20,
+            10408 => 9,
+            10486 | 10600 | 10686 => 11,
+            10487 => 21,
+            10500..=10504 => 3,
+            10480 | 10482 => 22,
+            10603 => 10,
+            13406 | 13416 => 23,
+            _ => 0,
+        };
+    }
+    if sub.is_some_and(|t| (400_000..=499_999).contains(&t)) {
+        return match code {
+            500 => 39,
+            403 => 41,
+            404 => 42,
+            480 => 40,
+            _ => 43,
+        };
+    }
+    match (code, sub) {
+        (403, Some(10005)) => 64,
+        (403, Some(5448)) => 62,
+        (403, Some(5723)) => 66,
+        (403, Some(5354)) => 67,
+        (403, Some(5810)) => 68,
+        (403, Some(10193)) => 70,
+        (403, Some(5724)) => 71,
+        (403, _) => 8,
+        (412, Some(5204)) => 63,
+        (503, Some(800_100)) => 69,
+        (503, _) => 48,
+        (500, _) => 7,
+        (413, Some(5807)) => 73,
+        (413, _) => 59,
+        _ => match code {
+            487 => 12,
+            603 => 10,
+            480 => 2,
+            408 => 6,
+            450 => 30,
+            302 => 75,
+            404 => 24,
+            481 => 46,
+            406 | 400 => 5,
+            410 | 580 => 4,
+            490 => 3,
+            496 => 31,
+            498 => 25,
+            451 => 27,
+            452 => 28,
+            495 => 29,
+            409 | 491 | 470 => 7,
+            488 => 26,
+            497 => 32,
+            412 => 65,
+            c => c,
+        },
+    }
+}
+
+/// Teams' `getParticipantReasonFromTerminatedReason` (calling-pluginless):
+/// the participant's state reason for a terminated reason.
+fn participant_state_reason(t: i64) -> i64 {
+    match t {
+        1 => 0,
+        9 => 2,
+        10 => 3,
+        2 => 4,
+        24 => 8,
+        3 => 9,
+        4 => 10,
+        14 => 12,
+        0 => 11,
+        15 => 13,
+        16 => 14,
+        17 => 15,
+        18 => 16,
+        19 => 17,
+        20 => 18,
+        11 => 19,
+        21 => 20,
+        22 => 21,
+        23 => 22,
+        33 => 25,
+        36 => 26,
+        37 => 27,
+        41 => 30,
+        39 => 28,
+        42 => 31,
+        40 => 29,
+        43 => 32,
+        44 => 33,
+        45 => 34,
+        46 => 35,
+        47 => 36,
+        48 => 37,
+        49 => 38,
+        50 => 39,
+        51 => 40,
+        52 => 41,
+        54 => 42,
+        55 => 44,
+        56 => 45,
+        12 => 23,
+        59 => 46,
+        73 => 59,
+        61 => 47,
+        60 => 48,
+        62 => 49,
+        63 => 50,
+        64 => 5,
+        65 => 51,
+        8 => 52,
+        _ => 11,
+    }
 }
 
 pub fn call_me_back_result(event: &Value, phone_mri: &str) -> Option<Result<(), String>> {
@@ -746,27 +896,42 @@ mod tests {
 
     #[test]
     fn an_invite_that_failed_says_why_as_teams_roster_does() {
-        let failure = |code: i64| {
+        // Through Teams' NM and getParticipantReasonFromTerminatedReason.
+        let failure = |code: i64, sub: Option<i64>| {
+            let mut end = serde_json::json!({ "code": code, "phrase": "x" });
+            if let Some(s) = sub {
+                end["subCode"] = serde_json::json!(s);
+            }
             serde_json::json!({ "callAgentPath": "conversation/addParticipantFailure/", "body": {
-                "participantInfos": [{ "participant": { "id": "8:orgid:ann" }, "transactionEnd": { "code": code, "phrase": "x" } }] } })
+                "participantInfos": [{ "participant": { "id": "8:orgid:ann" }, "transactionEnd": end }] } })
         };
+        // Rejected (603): Declined.
         assert_eq!(
-            invite_failure_reason(&failure(603), "8:orgid:ANN"),
+            invite_failure_reason(&failure(603, Some(0)), "8:orgid:ANN"),
             Some("declined")
         );
         assert_eq!(
-            invite_failure_reason(&failure(480), "8:orgid:ann"),
+            invite_failure_reason(&failure(480, Some(210603)), "8:orgid:ann"),
+            Some("declined")
+        );
+        // No Teams endpoint answered (480): NotReachable, "No response".
+        assert_eq!(
+            invite_failure_reason(&failure(480, Some(0)), "8:orgid:ann"),
             Some("noResponse")
         );
+        // Cancelled (487) and timed out (408): no reason, just leaving.
         assert_eq!(
-            invite_failure_reason(&failure(408), "8:orgid:ann"),
-            Some("noResponse")
+            invite_failure_reason(&failure(487, Some(0)), "8:orgid:ann"),
+            None
         );
         assert_eq!(
-            invite_failure_reason(&failure(500), "8:orgid:ann"),
-            Some("addingFailed")
+            invite_failure_reason(&failure(408, None), "8:orgid:ann"),
+            None
         );
-        assert_eq!(invite_failure_reason(&failure(603), "8:orgid:bob"), None);
+        assert_eq!(
+            invite_failure_reason(&failure(603, None), "8:orgid:bob"),
+            None
+        );
         // The older shape: participants keyed by MRI.
         let old =
             serde_json::json!({ "body": { "participants": { "8:orgid:ann": { "code": 603 } } } });

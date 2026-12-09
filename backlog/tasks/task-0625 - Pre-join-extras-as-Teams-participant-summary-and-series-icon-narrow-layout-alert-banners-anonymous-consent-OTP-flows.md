@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-people-pane'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-09T12:16:00Z'
+updated_date: '2026-12-09T12:20:00Z'
 labels:
   - parity
   - desktop
@@ -41,4 +41,6 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - Narrow (< 720): logo and title on one row, a single audio card with "More audio options" (popover options 48 tall with Teams' subtitles), Cancel and Join now sharing the width, the page scrolling; measured on Teams desktop 26304 at 700 wide (its minimum 374). OST captured at 700.
 - Alerts (calling-app fO, tenant ECS enableAlertForPreJoin on): prevent screen capture first ("This Teams platform doesn't have protection against screenshots, so video will be turned off." + Learn more), then a watermark ("You won't see meeting video. ..."), as on a platform that can neither (meeting_options::prejoin_alert, unit-tested). The View-only notice and WatermarkStreamingJoinAudioOnly need ECS enablePreJoinUxForStreamingAttendees off; it's on in prod, so they don't show for anyone. Not seen live (no Premium meetings in the test tenant).
 - AC4 (rare flows): open. Teams' pre-join dialog manager stops Join now while preMeetingConsent.isRequired (enforceConsentToJoinResult) or isCaptchaRequired; the drop survey is Microsoft's SSFC feedback. Evidence for reachability by signed-in desktop users still to be gathered.
+
+- AC4 code reading (2026-12-09): CAPTCHA and pre-meeting consent are decided by the service per participant, not by the client for anonymous users only: Teams reads them from our own roster entry (calling-pluginless: self participant enableCaptcha, enforceConsentToJoin, preMeetingConsentInfo, otpIdentity, set from the roster and by setEnableCaptcha / setEnforceConsentToJoin), and calling-app's pre-join stops Join now while preMeetingConsent.isRequired or isCaptchaRequired (useGetEnableCaptchaFromObservable: observableCall.enableCaptcha; useGetEnableCaptchaFromRetry: joinOptions.isCaptchaEnabledOnRetry after a CAPTCHA-verification denial). So a signed-in desktop user can be sent them; they are not built yet (the consent and CAPTCHA dialogs and their replies). The drop survey (enablePreJoinDropSurveyTriggers, SSFC) is Microsoft's own feedback form: not applicable to OST.
 <!-- SECTION:NOTES:END -->
