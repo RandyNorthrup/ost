@@ -27,6 +27,15 @@ impl qobject::Backend {
             std::sync::atomic::Ordering::SeqCst,
         );
         runtime().spawn(crate::lock_watch::run());
+        // The network's state, for Teams' offline banner.
+        runtime().spawn(crate::net_state::watch(|offline| {
+            BACKEND.queue(move |mut b| {
+                if *b.network_offline() != offline {
+                    tracing::info!(offline, "network state");
+                    b.as_mut().set_network_offline(offline);
+                }
+            });
+        }));
         // Teams' headset call controls (HID telephony): its buttons come
         // back here.
         teams_cli::calling::hid_telephony::start(|action| {
