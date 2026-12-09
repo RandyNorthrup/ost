@@ -51,12 +51,17 @@ Window {
                     + '<img src="https://pictures.invalid/' + at + '-c.png">'
                 t.forceLayout()
             }
-            if (++round >= %ROUNDS%)
+            if (++round >= %ROUNDS%) {
                 stop()
+                settle.start()
+            }
         }
     }
+    // The checks, once the stress is done and the refusals have settled
+    // (from then, not from the start: a slow runner still runs every round).
     Timer {
-        interval: 2500; running: true
+        id: settle
+        interval: 2500
         onTriggered: {
             const shown = { inside: inside.contentWidth, outside: outside.contentWidth, link: link.contentWidth, markdown: markdown.contentWidth }
             console.log("NETGUARD widths " + JSON.stringify(shown) + " stress-rounds=" + stress.round)
