@@ -13,6 +13,10 @@ Row {
     property var zoom
     leftPadding: 2; rightPadding: 1; spacing: 2
     height: 24
+    // White glyphs, #BDBDBD disabled, the brand colour on hover.
+    readonly property color glyphColor: theme.hc("#FFFFFF", "#FFFFFF")
+    readonly property color disabledColor: theme.hc("#BDBDBD", "#3FF23F")
+    readonly property color hoverColor: theme.brand
 
     // Teams moves the focus as the level changes: to Zoom in at 100 % or
     // after zooming in, to Zoom out at 200 % or after zooming out.
@@ -29,6 +33,7 @@ Row {
     ZoomButton {
         id: outB
         glyph: "subtract-20"; glyphSize: 16
+        glyphColor: zb.glyphColor; disabledColor: zb.disabledColor; hoverColor: zb.hoverColor
         tip: qsTr("Zoom out"); name: qsTr("Zoom out")
         enabled: !!zb.zoom && zb.zoom.level > 0
         onActivated: zb.zoom.zoomOut()
@@ -36,6 +41,7 @@ Row {
     ZoomButton {
         id: inB
         glyph: "add-20"; glyphSize: 16
+        glyphColor: zb.glyphColor; disabledColor: zb.disabledColor; hoverColor: zb.hoverColor
         tip: qsTr("Zoom in"); name: qsTr("Zoom in")
         enabled: !!zb.zoom && zb.zoom.level < zb.zoom.levels.length - 1
         onActivated: zb.zoom.zoomIn()
@@ -43,6 +49,7 @@ Row {
     ZoomButton {
         visible: !!zb.zoom && zb.zoom.zoomed
         glyph: "page-fit-20"; glyphSize: 20
+        glyphColor: zb.glyphColor; disabledColor: zb.disabledColor; hoverColor: zb.hoverColor
         tip: qsTr("Reset zoom"); name: qsTr("Reset zoom to 100%")
         onActivated: { zb.zoom.reset(); inB.forceActiveFocus() }
     }
@@ -53,6 +60,9 @@ Row {
         property int glyphSize: 16
         property string tip
         property string name
+        property color glyphColor
+        property color disabledColor
+        property color hoverColor
         signal activated()
         width: 22; height: 22
         anchors.verticalCenter: parent.verticalCenter
@@ -61,7 +71,7 @@ Row {
             anchors.centerIn: parent
             size: btn.glyphSize
             name: btnHover.hovered && btn.enabled ? btn.glyph + "-filled" : btn.glyph
-            color: !btn.enabled ? theme.hc("#BDBDBD", "#3FF23F") : btnHover.hovered ? theme.brand : theme.hc("#FFFFFF", "#FFFFFF")
+            color: !btn.enabled ? btn.disabledColor : btnHover.hovered ? btn.hoverColor : btn.glyphColor
         }
         // Fluent's keyboard outline (strokeFocus2, 2 px).
         Rectangle {
