@@ -15743,7 +15743,7 @@ QtObject {
             function onBannerRequested(json) {
                 const k = ++presenceWatch.bannerN
                 console.warn("PW banner", k, new Date().toISOString(), json)
-                bannerShot.k = k; bannerShot.restart()
+                presenceWatch.bannerShot.k = k; presenceWatch.bannerShot.restart()
             }
         }
         property var bannerShot: Timer {
