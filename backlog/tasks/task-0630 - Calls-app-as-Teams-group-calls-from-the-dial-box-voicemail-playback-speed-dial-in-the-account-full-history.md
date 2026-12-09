@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T01:04:00Z'
+updated_date: '2026-12-09T02:57:00Z'
 labels:
   - parity
   - desktop
@@ -31,4 +32,5 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - [ ] #3 Speed dial is read and saved where Teams keeps it, so Teams desktop and OST show the same list
 - [ ] #4 Calls history shows as many records as Teams (3,000 / 6 months)
 - [ ] #5 Tests cover the voicemail parsing and the speed dial service; live comparison with Teams desktop on testpc
+- [ ] #6 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: Recap / View summary and the line picker (CallsView.qml:261-273)
 <!-- AC:END -->

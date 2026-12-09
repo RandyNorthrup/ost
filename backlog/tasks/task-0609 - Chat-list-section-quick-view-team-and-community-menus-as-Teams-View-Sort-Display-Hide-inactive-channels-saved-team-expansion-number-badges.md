@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T01:02:00Z'
+updated_date: '2026-12-09T02:57:00Z'
 labels:
   - parity
   - desktop
@@ -40,4 +41,6 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - [ ] #5 Collapsed sections and team rows show Teams' number badge
 - [ ] #6 Community rows have Teams' menu
 - [ ] #7 Compared with Teams desktop on testpc1 (ost-test1) with a harness test
+- [ ] #8 Sections can be dragged to a new place, and chats can be dragged from one section into another, saved where Teams saves them; invalid drops are refused
+- [ ] #9 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: the section emoji icon (Add icon / Change / Remove) and the 50 sections × 50 items limits (SectionDialog.qml:82 limits only the name); the "See all channels" row per team
 <!-- AC:END -->

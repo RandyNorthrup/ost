@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T01:02:00Z'
+updated_date: '2026-12-09T02:57:00Z'
 labels:
   - parity
   - desktop
@@ -32,4 +33,5 @@ Priority from the gap list: P1. Created by the 2026-12-08 parity audit of docs/p
 - [ ] #4 The search box has focus when the pane opens
 - [ ] #5 Roles, mute and raised hands of people present before you joined show at once (checked live)
 - [ ] #6 Checked side by side with Teams desktop in the test meeting; unit tests for the sort and sections
+- [ ] #7 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: Stop all spotlights has no confirmation (CallWindow.qml:645), and Lock the meeting isn't hidden while breakout rooms are open (CallWindow.qml:572); "More info" for a single waiting person (LobbyToast.qml:103-106)
 <!-- AC:END -->

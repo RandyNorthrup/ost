@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T01:05:00Z'
+updated_date: '2026-12-09T02:57:00Z'
 labels:
   - parity
   - desktop
@@ -29,4 +30,5 @@ Priority from the gap list: P3. Created by the 2026-12-08 parity audit of docs/p
 - [ ] #1 Organization background images appear in Teams' position when the tenant sets them, with Teams' policy banners
 - [ ] #2 Decorate is offered where Teams offers it (licence/flag) and generates/apply backgrounds as Teams does, or is documented as not available for the test tenant
 - [ ] #3 Checked side by side with Teams desktop
+- [ ] #4 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: organization (tenant) background images (only Teams' catalog and uploads, desktop/src/video_effects.rs:17, 133)
 <!-- AC:END -->

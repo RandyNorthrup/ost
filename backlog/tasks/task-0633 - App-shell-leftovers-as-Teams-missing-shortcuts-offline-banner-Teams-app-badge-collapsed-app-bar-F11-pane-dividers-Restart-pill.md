@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T01:05:00Z'
+updated_date: '2026-12-09T02:57:00Z'
 labels:
   - parity
   - desktop
@@ -31,5 +32,6 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - [ ] #3 With Collapse app bar the rail keeps Teams' ≡ button, and right-click ▸ Pin AppBar works as in Teams
 - [ ] #4 In the Separate view the Teams app shows Teams' badge count
 - [ ] #5 A staged update (a newer release found) shows Teams' Restart pill beside ··· that restarts OST, or the item is recorded as not applicable with the reason
-- [ ] #6 Pin on top and chat-list double-click behave as Teams desktop does (checked live), and harness tests cover the new shortcuts
+- [ ] #6 Pin on top behaves as Teams desktop does (checked live), and harness tests cover the new shortcuts (chat-list double-click pop-out is TASK-0599)
+- [ ] #7 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: the warning after two pop-out windows ("may slow the system… Proceed"); drag to reorder on the app bar (only Move up / Move down, AppRail.qml:315-316); the count is unread unmuted chats plus Activity only (Main.qml:734-735): no Teams/channel count, mention or followed-thread rules
 <!-- AC:END -->

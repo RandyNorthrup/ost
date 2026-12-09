@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T01:03:00Z'
+updated_date: '2026-12-09T02:57:00Z'
 labels:
   - parity
   - desktop
@@ -40,4 +41,6 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - [ ] #4 Typing is sent with Teams' content type
 - [ ] #5 A reaction shows at once and rolls back on failure
 - [ ] #6 Post summaries carry Teams' icons and the new post compose has Also notify via email, sent as Teams sends it
+- [ ] #7 Typing indicators aren't sent while editing, in reply chains, in channels, or in chats of ≤1 or >20 members (OST checks only the 20 s interval today: backend_chat.rs user_typing)
+- [ ] #8 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: the aria text "Call ended at {time} after {duration}" (no Accessible.name on call rows, Conversation.qml:2905-3060); paging through GET …/annotations
 <!-- AC:END -->

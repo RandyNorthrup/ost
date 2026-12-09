@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T01:06:00Z'
+updated_date: '2026-12-09T02:57:00Z'
 labels:
   - parity
   - desktop
@@ -32,4 +33,5 @@ Priority from the gap list: P3. Created by the 2026-12-08 parity audit of docs/p
 - [ ] #4 The scheduling form offers Teams' target calendar picker
 - [ ] #5 A channel's Channel calendar tab draws and adds events as in Teams
 - [ ] #6 Each checked side by side with Teams desktop on winpc
+- [ ] #7 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: calendar groups' More options menu (New group / Move to / Delete); groups are only listed and ticked (CalendarView.qml:1076-1088)
 <!-- AC:END -->

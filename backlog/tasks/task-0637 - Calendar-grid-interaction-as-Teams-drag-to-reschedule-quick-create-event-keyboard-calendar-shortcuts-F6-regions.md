@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T01:05:00Z'
+updated_date: '2026-12-09T02:57:00Z'
 labels:
   - parity
   - desktop
@@ -31,4 +32,5 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - [ ] #3 Events take keyboard focus; Enter, Delete, Ctrl+J and Tab do what they do in Teams
 - [ ] #4 Teams' calendar shortcuts and F6 region navigation work in OST's calendar
 - [ ] #5 Harness or node tests cover the drag maths and the key bindings
+- [ ] #6 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: no agenda pane in Month view, and Alt+Shift+5 isn't bound (CalendarView.qml handles only Escape, :1128); Alt+1..7 isn't bound in Calendar (Main.qml:529 uses Alt+n for conversation tabs); Ctrl+Enter send and Esc discard aren't bound (only Ctrl+S, MeetingForm.qml:821); Alt+Shift+S isn't bound; the Ctrl+Alt+F shortcut (Forward is menu-only, CalendarView.qml:2908); the Ctrl+P shortcut (Print is menu-only, CalendarView.qml:2901, 3032)
 <!-- AC:END -->
