@@ -133,12 +133,13 @@ fn percent_decode(s: &str) -> String {
     let mut i = 0;
     while i < b.len() {
         let hex = |c: u8| (c as char).to_digit(16);
-        if b[i] == b'%' && i + 2 < b.len() {
-            if let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2])) {
-                out.push((h * 16 + l) as u8);
-                i += 3;
-                continue;
-            }
+        if b[i] == b'%'
+            && i + 2 < b.len()
+            && let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2]))
+        {
+            out.push((h * 16 + l) as u8);
+            i += 3;
+            continue;
         }
         out.push(b[i]);
         i += 1;
@@ -216,17 +217,15 @@ pub async fn create_document(f: &Folder, kind: &str, name: &str) -> Result<Creat
         .to_string();
     // The name SharePoint gave it (a channel's "Document.docx").
     let mut name = file_name.clone();
-    if let Some(id) = source_doc(&url) {
-        if let Ok(v) = super::sharing::get(&format!(
+    if let Some(id) = source_doc(&url)
+        && let Ok(v) = super::sharing::get(&format!(
             "{}/_api/web/lists(guid'{}')/GetItemByUniqueId('{id}')?$select=FileLeafRef",
             f.site, f.list
         ))
         .await
-        {
-            if let Some(n) = v.pointer("/d/FileLeafRef").and_then(Value::as_str) {
-                name = n.to_string();
-            }
-        }
+        && let Some(n) = v.pointer("/d/FileLeafRef").and_then(Value::as_str)
+    {
+        name = n.to_string();
     }
     if name.is_empty() {
         name = format!("Document{}", extension(kind));
