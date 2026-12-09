@@ -6,8 +6,8 @@
 # diffoscope's report of what differs is kept as the run's "diffoscope"
 # artifact.
 #
-# Every Monday, when the release workflow, this workflow or the package
-# scripts change, and by hand:
+# Every Monday, when the release workflow, this workflow, the package
+# scripts or how the binaries are compiled and linked change, and by hand:
 #   gh workflow run reproducible.yml -R RandyNorthrup/ost --ref main
 name: Reproducible build
 
@@ -26,6 +26,15 @@ on:
       - desktop/packaging/build-tarball.sh
       - desktop/packaging/bundled-libraries.sh
       - desktop/packaging/debian/**
+      # How the binaries are compiled and linked (profiles, build scripts,
+      # linker flags): a change there can break a packaging step, as packed
+      # relocations broke linuxdeploy's strip (TASK-0492).
+      - Cargo.toml
+      - desktop/Cargo.toml
+      - vfx/Cargo.toml
+      - build.rs
+      - desktop/build.rs
+      - .cargo/**
 
 permissions:
   contents: read
