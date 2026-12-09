@@ -345,7 +345,8 @@ where `{{otherTargets}}` = "# other" / "# others" and n = targets − 1.
   - There is **no singular form**: one reply reads "Open 1 replies from …".
   - The current user is named "you", unknown users "Unknown", and names are cut at 50 chars + "...".
   - The names and count come from the reply chain summary CSA sends with the posts (`includeReplySummary=true`, `rcLiteSummary`; enableRCLiteSync): `recentSendersWithMessageIds` sorted by newest message, the others counted from `sendersWithMessageCount`. A sender whose replies were all deleted drops out; deleted replies still count in N. Checked on every post in OST Test Team > General (TASK-0388, 2026-11-29): the summaries, Teams web and OST agree (eight "Open 5 replies from OST Test 3", one "Open 4 replies from you and OST Test 2"). Teams desktop on winpc still says "from you" for the last one: its own stored copy of that chain has no summary and missed OST Test 2's reply, which the server's summary has.
-  - Bold when there are unread replies (hidden text "New replies"). Mention, importance and attachment icons follow it.
+  - Bold when there are unread replies (hidden text "New replies").
+  - What the hidden replies hold (733522 `Qs`, after the button): a mention of you or the channel, or an important reply, draws the compact indicator bar (4 x 20, 4 in, centred in the 40 px row, radius 2; DarkOrangeForeground3 for a mention, RedForeground3 for importance) and the post's nubbin badge ("{displayName} mentioned you.", "Channel message", "Important badge"); a reply with files adds the Attach icon (20 px NeutralForeground3, 12 from the right, "Has attachments").
 - **Bottom of a classic post**: the current user's avatar plus a collapsed
   **"Reply"** compose. The threaded variant reads "Reply in thread". When
   replying is blocked it shows a disabled text instead, e.g. "You've been
