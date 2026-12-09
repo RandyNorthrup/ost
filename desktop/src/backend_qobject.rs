@@ -1924,6 +1924,10 @@ impl qobject::Backend {
             .unwrap_or_default()
     }
 
+    pub fn update_staged(&self) -> bool {
+        binary_replaced()
+    }
+
     pub fn restart_app(self: Pin<&mut Self>) {
         RESTART.store(true, std::sync::atomic::Ordering::SeqCst);
         tracing::info!("restarting (Refresh license and restart)");

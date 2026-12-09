@@ -647,6 +647,10 @@ pub mod qobject {
         /// again, which reads your licence and organisations afresh.
         #[qinvokable]
         fn restart_app(self: Pin<&mut Backend>);
+        /// A newer OST is installed over the running one (its package was
+        /// upgraded): Teams' "Update and restart" applies it.
+        #[qinvokable]
+        fn update_staged(self: &Backend) -> bool;
         /// Teams' Save and restart / Restart: keep the choices and start
         /// OST again.
         #[qinvokable]
@@ -6145,6 +6149,25 @@ fn my_presence_json(p: &teams_cli::api::presence::UserPresence) -> String {
         "lastActive": p.last_active,
     })
     .to_string()
+}
+
+/// The running binary was replaced on disk (a package upgrade): its
+/// `/proc/self/exe` link names a deleted file, or the file there now
+/// isn't the one that started (another inode).
+fn binary_replaced() -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(link) = std::fs::read_link("/proc/self/exe") else {
+        return false;
+    };
+    if link.to_string_lossy().ends_with(" (deleted)") {
+        return true;
+    }
+    // (`/proc/self/exe` itself is always the running file.)
+    let running = std::fs::metadata("/proc/self/exe")
+        .ok()
+        .map(|m| (m.dev(), m.ino()));
+    let on_disk = std::fs::metadata(&link).ok().map(|m| (m.dev(), m.ino()));
+    matches!((running, on_disk), (Some(a), Some(b)) if a != b)
 }
 
 /// Longest message text shown in a notification.
@@ -14397,6 +14420,12 @@ mod toast_tests {
             "BeRightBack",
             false
         ));
+    }
+
+    #[test]
+    fn a_running_binary_left_in_place_is_no_staged_update() {
+        // (The test binary hasn't been replaced while it runs.)
+        assert!(!binary_replaced());
     }
 }
 
