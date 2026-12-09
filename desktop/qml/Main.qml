@@ -2156,7 +2156,7 @@ Window {
         onGoForward: window.goForward()
         onToggleRail: rail.collapsed = !rail.collapsed
         railCollapsed: rail.collapsed
-        railBadge: rail.unreadChats + rail.unreadActivity
+        railBadge: rail.unreadChats + rail.unreadActivity + rail.unreadTeams
         onCustomizeRail: rail.customizeRequested()
         onOpenSettings: window.launchSettingsGeneral()
         onOpenShortcuts: needShortcutsDialog().open()
@@ -2787,6 +2787,7 @@ Window {
             ? mentionsView.mentions.filter(m => m.unread && !(m.thread_id || "").endsWith("@thread.tacv2")).length
             : chatList.mentionsUnread + chatList.followedUnread)
         unreadActivity: chatBackend.activityUnread
+        unreadTeams: window.splitView ? mentionsView.mentions.filter(m => m.unread && (m.thread_id || "").endsWith("@thread.tacv2")).length + chatList.followedUnread : 0
         // --view=<app> opens that rail app (for captures).
         Component.onCompleted: {
             const v = Qt.application.arguments.find(a => a.startsWith("--view="))

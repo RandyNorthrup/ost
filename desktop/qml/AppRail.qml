@@ -85,6 +85,9 @@ Rectangle {
     }
     property int unreadChats: 0
     property int unreadActivity: 0
+    /// The separate view's Teams app: channels' unread @mentions and
+    /// unread followed threads (Teams' 2026 badge model).
+    property int unreadTeams: 0
     color: theme.chrome
     width: collapsed ? 0 : theme.railWidth
     visible: !collapsed
@@ -461,7 +464,8 @@ Rectangle {
                 Rectangle {
                     id: hcFill3
                     readonly property int count: modelData.key === "chat" ? root.unreadChats
-                        : modelData.key === "activity" ? root.unreadActivity : 0
+                        : modelData.key === "activity" ? root.unreadActivity
+                        : modelData.key === "teams" && root.split ? root.unreadTeams : 0
                     visible: count > 0
                     x: parent.width / 2 + 4; y: 6
                     width: Math.max(16, badgeText.implicitWidth + 8); height: 16; radius: 8
