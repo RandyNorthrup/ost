@@ -688,7 +688,7 @@ Item {
         else if (op === "prefs" && !error) applyPrefs(r)
         else if (op === "patchEvent") { if (error) moved = ({}); emitRange() }
         else if (op === "workPlan" && !error) { if (r.start === rangeStartIso) workPlan = r.segments || [] }
-        else if (op === "setWorkLocation" && !error) loadWorkPlan()
+        else if ((op === "setWorkLocation" || op === "setTimeOff") && !error) loadWorkPlan()
         else if (op === "officeColleagues") planCard.colleagues = error ? [] : (r.people || [])
         else if (op === "weather" && !error) weather = r.weather || null
         else if (op === "calendars" && !error) {
@@ -3767,12 +3767,88 @@ Item {
         onPicked: i => {
             const seg = planCard.seg
             planCard.close()
-            if (i === 3) { backend.openExternal("https://outlook.office.com/mail/options/accounts-category/automaticReplies"); return }
+            if (i === 3) { oofDialog.openFor(planCard.day, planCard.seg); return }
             if (!seg) return
             // (Shown at once; the plan is read again once it's saved.)
             const type = i === 0 ? "Office" : "Remote"
             root.workPlan = root.workPlan.map(p => p.id === seg.id && p.start === seg.start ? Object.assign({}, p, { type: type }) : p)
             root.calendarAction("setWorkLocation", JSON.stringify({ segment: seg, type: type, start: root.rangeStartIso }))
+        }
+    }
+    // Set out of office (Teams on the web, 2026-12-09): 600 wide; a grey
+    // band with "Calendar - <you>" (11 #616161) and Close; the magenta
+    // out-of-office glyph (#B4009E) and "Out of office" (20/600 #616161);
+    // "Add a title" (526 x 32, radius 5, #BDBDBD with a #8A8A8A foot); the
+    // start and end dates (348 x 32) and All day (on); a #BDBDBD line, then
+    // Save (80 x 32, brand, radius 5). It saves a TimeOff work-plan day.
+    Popup {
+        id: oofDialog
+        property date from: new Date()
+        property date to: new Date()
+        property string zone: "UTC"
+        property string offset: "Z"
+        function openFor(d, seg) {
+            from = new Date(d.getFullYear(), d.getMonth(), d.getDate()); to = from
+            zone = (seg && seg.timeZone) || "UTC"
+            const st = (seg && seg.start) || ""
+            offset = st.length > 19 ? st.slice(19) : "Z"
+            oofTitle.text = ""
+            open(); oofTitle.forceActiveFocus()
+        }
+        function save() {
+            const day = d => theme.fmtDate(d, "yyyy-MM-dd")
+            const end = new Date(to.getFullYear(), to.getMonth(), to.getDate() + 1)
+            root.calendarAction("setTimeOff", JSON.stringify({ start: day(from) + "T00:00:00.000" + offset, end: day(end) + "T00:00:00.000" + offset, zone: zone, subject: oofTitle.text.trim(), rangeStart: root.rangeStartIso }))
+            close()
+        }
+        parent: Overlay.overlay
+        modal: true; dim: true; focus: true
+        x: Math.round((parent.width - width) / 2); y: Math.round((parent.height - height) / 2)
+        width: 600; height: 316; padding: 0
+        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+        background: FluentSurface { depth: 64; radius: 4; color: theme.surface }
+        contentItem: Item {
+            Rectangle {
+                width: parent.width; height: 52; color: theme.pick("#F5F5F5", "#292929", "#000000"); topLeftRadius: 4; topRightRadius: 4
+                Text { x: 20; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Calendar") + " - " + (root.me.mail || ""); font.family: theme.font; font.pixelSize: 11; color: theme.textSecondary }
+                NavButton { anchors.right: parent.right; anchors.rightMargin: 15; anchors.verticalCenter: parent.verticalCenter; width: 32; height: 32; iconSize: 20; icon: "dismiss-20"; tip: qsTr("Close"); onClicked: oofDialog.close() }
+            }
+            FluentIcon { x: 20; y: 80; name: "calendar-arrow-right-20"; size: 20; color: theme.pick("#B4009E", "#EF85C8", "#FFFFFF") }
+            Text { x: 52; y: 76; text: qsTr("Out of office"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.textSecondary; Accessible.role: Accessible.Heading; Accessible.name: text }
+            Rectangle {
+                x: 54; y: 123; width: 526; height: 32; radius: 5
+                color: theme.surface; border.width: 1; border.color: oofTitle.activeFocus ? theme.brand : theme.pick("#BDBDBD", "#5C5C5C", "#FFFFFF")
+                TextInput {
+                    id: oofTitle
+                    x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
+                    clip: true; selectByMouse: true
+                    font.family: theme.font; font.pixelSize: 14; color: theme.text
+                    Keys.onReturnPressed: oofDialog.save()
+                    Accessible.role: Accessible.EditableText; Accessible.name: qsTr("Add a title")
+                }
+                Text { visible: !oofTitle.text; x: 12; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Add a title"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+            }
+            DatePickerField { x: 66; y: 165; width: 348; height: 32; date: oofDialog.from; onPicked: d => { oofDialog.from = d; if (oofDialog.to < d) oofDialog.to = d } }
+            DatePickerField { x: 66; y: 202; width: 348; height: 32; date: oofDialog.to; minDate: oofDialog.from; onPicked: d => oofDialog.to = d }
+            Row {
+                x: 426; y: 171; spacing: 8
+                Rectangle { width: 40; height: 20; radius: 10; color: theme.brandFill; Rectangle { x: 24; y: 4; width: 12; height: 12; radius: 6; color: "white" } Accessible.role: Accessible.CheckBox; Accessible.name: qsTr("All day"); Accessible.checked: true }
+                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("All day"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+            }
+            Rectangle { y: 259; width: parent.width; height: 1; color: theme.pick("#BDBDBD", "#5C5C5C", "#FFFFFF") }
+            Rectangle {
+                id: oofSave
+                anchors.right: parent.right; anchors.rightMargin: 16; y: 272; width: 80; height: 32; radius: 5
+                color: oofSaveH.hovered ? theme.brandHover : theme.brandFill
+                Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(oofSave, theme.textOnBrand) }
+                HoverHandler { id: oofSaveH; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: oofDialog.save() }
+                activeFocusOnTab: true
+                Keys.onReturnPressed: oofDialog.save()
+                Accessible.role: Accessible.Button; Accessible.name: qsTr("Save")
+            }
+            Accessible.role: Accessible.Dialog
+            Accessible.name: qsTr("Out of office")
         }
     }
     // A day's weather (Teams on the web, 2026-12-09): 370 wide; the place
