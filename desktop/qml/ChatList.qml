@@ -1107,6 +1107,16 @@ Rectangle {
     /// Retry after a failed load: the whole start again if it failed
     /// before signing in finished, else the list.
     function retryLoad() { if (!backend.signedIn) backend.refresh(); else chatBackend.retryChats() }
+    // A section change the service refused at a limit (Teams 26304's
+    // MaxFolderThreshold / MaxItemsPerFolderThreshold messages).
+    Connections {
+        target: chatBackend
+        function onFolderLimitChanged() {
+            const code = (chatBackend.folderLimit || "").split("|")[1]
+            if (code === "MaxFolderThreshold") backend.showToast(qsTr("You've reached the 50-section limit. Remove a section to create a new one."), "error")
+            else if (code === "MaxItemsPerFolderThreshold") backend.showToast(qsTr("You've reached the 50-item limit in this section. Remove one and try again."), "error")
+        }
+    }
     function communityShown(c) {
         if (category && category !== "communities") return false
         if (unreadOn && !c.unread) return false

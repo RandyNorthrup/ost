@@ -254,14 +254,26 @@ async fn send(
 ) -> Result<()> {
     let url = format!("{}{path}?{QUERY}", base(client));
     let req = client.http().request(method, url);
-    authorized(client, req)
-        .await?
-        .json(&body)
-        .send()
-        .await?
-        .error_for_status()
-        .context("Conversation folders")?;
+    let resp = authorized(client, req).await?.json(&body).send().await?;
+    let status = resp.status();
+    if !status.is_success() {
+        // Keep the service's error code (MaxFolderThreshold, …): the list
+        // shows Teams' message for a limit.
+        let text = resp.text().await.unwrap_or_default();
+        anyhow::bail!("Conversation folders: {status} {}", error_code(&text));
+    }
     Ok(())
+}
+
+/// The error code of a conversation folders error reply (`errorCode`, or
+/// `error.code`), else its first 200 characters.
+pub fn error_code(text: &str) -> String {
+    let v: serde_json::Value = serde_json::from_str(text).unwrap_or_default();
+    v["errorCode"]
+        .as_str()
+        .or_else(|| v.pointer("/error/code").and_then(|c| c.as_str()))
+        .map(str::to_string)
+        .unwrap_or_else(|| text.chars().take(200).collect())
 }
 
 fn encode(id: &str) -> String {
@@ -504,6 +516,19 @@ impl Folder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refused_change_keeps_the_service_code() {
+        assert_eq!(
+            error_code(r#"{"errorCode":"MaxFolderThreshold","message":"x"}"#),
+            "MaxFolderThreshold"
+        );
+        assert_eq!(
+            error_code(r#"{"error":{"code":"MaxItemsPerFolderThreshold"}}"#),
+            "MaxItemsPerFolderThreshold"
+        );
+        assert_eq!(error_code("plain"), "plain");
+    }
 
     #[test]
     fn folders_read_in_server_order_without_hidden_sections() {

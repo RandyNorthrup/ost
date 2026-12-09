@@ -2203,6 +2203,34 @@ mod group_chat_tests {
     }
 
     #[test]
+    fn a_declined_meeting_chat_is_hidden_until_shown_again() {
+        let props = |info: &str, unhid: Option<&str>| {
+            let mut m = std::collections::HashMap::new();
+            m.insert(
+                "meetingInfo".to_string(),
+                serde_json::Value::String(info.into()),
+            );
+            if let Some(u) = unhid {
+                m.insert(
+                    "lastMeetingUnhideTime".to_string(),
+                    serde_json::Value::String(u.into()),
+                );
+            }
+            m
+        };
+        let declined = props(r#"{"rsvpStatus":"Declined"}"#, None);
+        assert!(declined_meeting_hidden(Some(&declined), Some(100)));
+        assert!(declined_meeting_hidden(Some(&declined), None));
+        // Shown again after its last activity: listed.
+        let unhid = props(r#"{"rsvpStatus":"Declined"}"#, Some("200"));
+        assert!(!declined_meeting_hidden(Some(&unhid), Some(100)));
+        assert!(declined_meeting_hidden(Some(&unhid), Some(300)));
+        let accepted = props(r#"{"rsvpStatus":"Accepted"}"#, None);
+        assert!(!declined_meeting_hidden(Some(&accepted), Some(100)));
+        assert!(!declined_meeting_hidden(None, Some(100)));
+    }
+
+    #[test]
     fn hidden_chats_stay_hidden_until_something_newer() {
         assert!(hidden_until_newer(Some(1794226106734), Some(1794177028993)));
         assert!(!hidden_until_newer(
@@ -2579,6 +2607,38 @@ pub fn listed_chats(chats: Vec<ChatInfo>, my_name: &str) -> Vec<ChatInfo> {
         }
     }
     notes.into_iter().chain(rest).collect()
+}
+
+/// Whether a meeting chat stays out of the list because you declined the
+/// meeting (Teams 26304's hidden rule, enableRSVPBasedMeetingChatNotifications
+/// on): its `meetingInfo` property's `rsvpStatus` is "Declined" and it
+/// wasn't shown again (`lastMeetingUnhideTime`) after its last activity.
+pub fn declined_meeting_hidden(
+    properties: Option<&std::collections::HashMap<String, serde_json::Value>>,
+    last_ms: Option<i64>,
+) -> bool {
+    let Some(p) = properties else {
+        return false;
+    };
+    let rsvp = p
+        .get("meetingInfo")
+        .and_then(|m| match m {
+            serde_json::Value::String(s) => serde_json::from_str::<serde_json::Value>(s).ok(),
+            v => Some(v.clone()),
+        })
+        .and_then(|m| m["rsvpStatus"].as_str().map(str::to_string));
+    if rsvp.as_deref() != Some("Declined") {
+        return false;
+    }
+    let unhid = p
+        .get("lastMeetingUnhideTime")
+        .and_then(|h| {
+            h.as_str()
+                .and_then(|s| s.parse().ok())
+                .or_else(|| h.as_i64())
+        })
+        .unwrap_or(0);
+    last_ms.unwrap_or(0) >= unhid
 }
 
 /// Whether a chat you hid stays hidden: hidden at `hidden_ms` and its last
@@ -3131,7 +3191,14 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 .is_some_and(|e| e.eq_ignore_ascii_case("true")),
             // Hidden (Hide) or its history removed (Remove chat history):
             // listed again once something newer is said.
-            hidden: hidden_until_newer(
+            hidden: declined_meeting_hidden(
+                conv.properties.as_ref(),
+                conv.last_message
+                    .as_ref()
+                    .and_then(|m| m.original_arrival_time.as_deref())
+                    .and_then(crate::clock::parse_instant)
+                    .map(crate::clock::millis),
+            ) || hidden_until_newer(
                 ["historyHiddenTime", "clearHistoryTime"]
                     .iter()
                     .filter_map(|k| {

@@ -847,8 +847,16 @@ client only filters and hoists:
   later; a chat converted to a channel is hidden.
   → TODO: the exact property names behind the hide time.
 - A hidden item that becomes selected (e.g. from search or a link) is
-  shown temporarily ("temp hoist", `hasTempHoist`); channels are hoisted
-  for `channelTempHoistThresholdInSeconds` (30 s).
+  shown temporarily ("temp hoist", `hasTempHoist`). Checked in Teams
+  26304's worker (2026-12-09): a hidden channel stays listed while it is
+  hoisted (`disableHiddenChannelHoisting` unset); `channelTempHoistThreshold
+  InSeconds` (30, live) is something else: a channel you created less than
+  30 s ago counts as newly created (`newChannelCreated`) when the recent
+  channels list is rebuilt.
+- Declined meeting chats (worker, `enableRSVPBasedMeetingChatNotifications`
+  live on): hidden while the `meetingInfo` property's `rsvpStatus` is
+  "Declined", unless `lastMeetingUnhideTime` is after the chat's last
+  activity. OST: `api::chat::declined_meeting_hidden`.
 - Meeting chats go to the **Meeting chats** section when it exists,
   else stay in Chats. The **Meeting chats** pill filters to them.
 - Sorting inside a section: the section's `sortType` (Chats: Most
