@@ -97,6 +97,72 @@ pub fn compose_entry(def: &Value) -> Option<Value> {
     }))
 }
 
+/// An app's message actions from its definition (Teams' More actions ▸,
+/// TASK-0645): the message extension's action commands whose `context`
+/// holds "message", as {id, name, icon, color, botId, commands: [{id,
+/// title, description, fetchTask, taskInfo}]}; None when it has none.
+pub fn message_entry(def: &Value) -> Option<Value> {
+    let ext = def
+        .get("inputExtensions")
+        .or_else(|| def.get("messageExtensions"))
+        .and_then(Value::as_array)
+        .and_then(|a| a.first())?;
+    let bot = ext.get("botId").and_then(Value::as_str).unwrap_or_default();
+    let commands: Vec<Value> = ext
+        .get("commands")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|c| c.get("type").and_then(Value::as_str) == Some("action"))
+        .filter(|c| {
+            c.get("context").and_then(Value::as_array).is_some_and(|a| {
+                a.iter().any(|x| {
+                    x.as_str()
+                        .is_some_and(|s| s.eq_ignore_ascii_case("message"))
+                })
+            })
+        })
+        .map(|c| {
+            json!({
+                "id": c.get("id"), "type": "action",
+                "title": c.get("title"), "description": c.get("description"),
+                "fetchTask": c.get("fetchTask").and_then(Value::as_bool).unwrap_or(false),
+                "taskInfo": c.get("taskInfo").cloned().unwrap_or(Value::Null),
+            })
+        })
+        .collect();
+    if bot.is_empty() || commands.is_empty() {
+        return None;
+    }
+    Some(json!({
+        "id": def.get("id"),
+        "name": def.get("shortName").or_else(|| def.get("name")),
+        "icon": super::tabs::https_only(def.get("smallImageUrl").or_else(|| def.get("largeImageUrl")).and_then(Value::as_str).unwrap_or_default()),
+        "color": def.get("color").and_then(Value::as_str).unwrap_or_default(),
+        "botId": bot,
+        "commands": commands,
+    }))
+}
+
+/// Your installed apps' message actions in this conversation (More
+/// actions ▸), the policy's blocked apps left out, most recently used
+/// first.
+pub async fn message_actions(client: &TeamsClient, conversation: &str) -> Result<Vec<Value>> {
+    let ids = usable_ids(client, conversation).await?;
+    let mut out = Vec::new();
+    for chunk in ids.chunks(40) {
+        let defs = super::app_details::definitions(client, chunk)
+            .await
+            .unwrap_or_default();
+        out.extend(defs.iter().filter_map(message_entry));
+    }
+    let policy = crate::policy::current();
+    out.retain(|a| policy.app_allowed(a["id"].as_str().unwrap_or_default(), false));
+    let mru = super::tab_add::apps_usage(client).await;
+    sort_recent(&mut out, &mru);
+    Ok(out)
+}
+
 /// Teams' order for the picker's recent section (shared worker
 /// `sortExtensibilityAppPickerCategory`, sort ["MRU", "Alphabetical"]):
 /// by place in your apps' most-recently-used list (the middle tier's apps
@@ -401,11 +467,17 @@ pub fn invoke_body(
 /// The value of each compose invoke, as Teams sends it.
 pub fn value_for(kind: &str, command: &str, args: &Value) -> Value {
     match kind {
+        // (A message action: commandContext "message" with the message as
+        // `messagePayload`.)
         "fetchTask" => {
-            json!({ "commandId": command, "commandContext": "compose", "context": { "theme": "default" } })
+            let mut v = json!({ "commandId": command, "commandContext": "compose", "context": { "theme": "default" } });
+            with_message(&mut v, args);
+            v
         }
         "submitAction" => {
-            json!({ "commandId": command, "commandContext": "compose", "context": { "theme": "default" }, "data": args.get("data").cloned().unwrap_or(Value::Null) })
+            let mut v = json!({ "commandId": command, "commandContext": "compose", "context": { "theme": "default" }, "data": args.get("data").cloned().unwrap_or(Value::Null) });
+            with_message(&mut v, args);
+            v
         }
         "query" => {
             let text = args.get("text").and_then(Value::as_str).unwrap_or_default();
@@ -430,6 +502,27 @@ pub fn value_for(kind: &str, command: &str, args: &Value) -> Value {
         }
         _ => json!({ "commandContext": "Compose" }),
     }
+}
+
+/// A message action's invoke: the message it was picked on, as Teams' bot
+/// framework sends it (`commandContext` "message", `messagePayload` {id,
+/// replyToId, createdDateTime, messageType, importance, from: {user: {id,
+/// displayName}}, body: {contentType: "html", content}}).
+fn with_message(v: &mut Value, args: &Value) {
+    let Some(m) = args.get("message").filter(|m| m.is_object()) else {
+        return;
+    };
+    let s = |k: &str| m.get(k).and_then(Value::as_str).unwrap_or_default();
+    v["commandContext"] = json!("message");
+    v["messagePayload"] = json!({
+        "id": s("id"),
+        "replyToId": if s("root_id").is_empty() { Value::Null } else { json!(s("root_id")) },
+        "createdDateTime": s("time"),
+        "messageType": "message",
+        "importance": if s("importance").is_empty() { "normal" } else { s("importance") },
+        "from": { "user": { "id": s("sender_mri"), "displayName": s("sender") } },
+        "body": { "contentType": "html", "content": s("html") },
+    });
 }
 
 /// The invoke's name for each kind: a bot's configuration is
@@ -518,6 +611,30 @@ mod tests {
         assert_eq!(
             compose_entry(&def).unwrap()["commands"][0]["id"],
             "findReport"
+        );
+    }
+
+    #[test]
+    fn message_actions_are_action_commands_for_messages() {
+        let def = json!({ "id": "a", "name": "Tasks", "inputExtensions": [{ "botId": "b-1", "commands": [
+            { "id": "addTask", "type": "action", "context": ["message"], "title": "Create task", "fetchTask": true },
+            { "id": "find", "type": "query", "context": ["compose", "message"], "title": "Find" },
+            { "id": "new", "type": "action", "context": ["compose"], "title": "New" }] }] });
+        let e = message_entry(&def).unwrap();
+        assert_eq!(e["commands"].as_array().unwrap().len(), 1);
+        assert_eq!(e["commands"][0]["id"], "addTask");
+        let none = json!({ "id": "c", "inputExtensions": [{ "botId": "b-2", "commands": [{ "id": "x", "type": "action" }] }] });
+        assert!(message_entry(&none).is_none());
+        // The message goes with the invoke.
+        let m = json!({ "id": "17", "time": "2026-12-09T10:00:00Z", "sender": "Ann", "sender_mri": "8:orgid:a", "html": "<p>hi</p>" });
+        let v = value_for("fetchTask", "addTask", &json!({ "message": m }));
+        assert_eq!(v["commandContext"], "message");
+        assert_eq!(v["messagePayload"]["id"], "17");
+        assert_eq!(v["messagePayload"]["body"]["content"], "<p>hi</p>");
+        assert_eq!(v["messagePayload"]["from"]["user"]["displayName"], "Ann");
+        assert_eq!(
+            value_for("fetchTask", "x", &json!({}))["commandContext"],
+            "compose"
         );
     }
 

@@ -71,6 +71,40 @@ Item {
     property bool discoverActions: false
     property string authorName: ""
     signal discoverHide(string kind)
+    /// An app's message action picked under More actions (Teams' message
+    /// extension action with commandContext "message"; TASK-0645).
+    signal messageActionRequested(var app, var command, var message)
+    // Your installed apps' message actions in this conversation (api::
+    // compose_apps::message_actions), asked for once per conversation.
+    property var messageApps: []
+    property string messageAppsFor: ""
+    readonly property string messageAppsReq: "msgapps:" + chatId
+    function loadMessageApps() {
+        if (!chatId || messageAppsFor === chatId) return
+        messageAppsFor = chatId
+        appHostBackend.composeAppRequest("messageApps", messageAppsReq, JSON.stringify({ conversation: chatId }))
+    }
+    onChatIdChanged: { messageApps = []; messageAppsFor = "" }
+    Connections {
+        target: appHostBackend
+        function onComposeAppReply(id, json) {
+            if (id !== root.messageAppsReq) return
+            let r = {}
+            try { r = JSON.parse(json) } catch (e) {}
+            root.messageApps = r.apps || []
+            // (An open menu takes them at once.)
+            const mm = root.messageMenuObj
+            if (mm && mm.opened && mm.message) mm.items = root.messageMenuItems(mm.message, mm.rightClick, mm.context)
+        }
+    }
+    /// More actions ▸'s app rows: each app's message actions (Teams lists
+    /// them after its own items, the app's icon and the command's title).
+    function appActionItems() {
+        const out = []
+        for (const a of root.messageApps) for (const c of (a.commands || []))
+            out.push({ key: "app:" + a.id + ":" + c.id, label: String(c.title || c.id), image: a.icon || "", app: a, command: c })
+        return out
+    }
     function react(id, key, on) { root.reactRequested(id, key, on) }
     signal openChatSettings()
     // The popups, made on first use (TASK-0505: a conversation view opens
@@ -229,6 +263,7 @@ Item {
     // The message ··· menu (Teams' registry order; the hover bar's own
     // actions are left out when it opens from there, kept on right-click).
     function messageMenuItems(m, rightClick, context) {
+        root.loadMessageApps()
         // A scheduled message (Teams: Delete, which cancels it, and
         // Translation; translating it before it's sent isn't built).
         if (m.scheduled_at) return [{ key: "delete-scheduled", label: qsTr("Delete"), icon: "delete-menu-20", keys: "Del" }]
@@ -308,7 +343,7 @@ Item {
             // when there is none, as Teams has it with an empty list.
             const more = secondary.slice(3)
             out.push({ separator: true })
-            out.push({ key: "more", label: qsTr("More actions"), chevron: true, enabled: more.length > 0, more: more })
+            out.push({ key: "more", label: qsTr("More actions"), chevron: true, enabled: more.length > 0 || root.messageApps.length > 0, more: more })
             return out
         }
         // Core items, in Teams' registry order. A personal account's
@@ -362,7 +397,7 @@ Item {
         // apps' actions aren't built), off when there is none.
         if (personal) return out
         out.push({ separator: true })
-        out.push({ key: "more", label: qsTr("More actions"), chevron: true, enabled: chatMore.length > 0, more: chatMore })
+        out.push({ key: "more", label: qsTr("More actions"), chevron: true, enabled: chatMore.length > 0 || root.messageApps.length > 0, more: chatMore })
         return out
     }
     // Teams' message action ids (its registry's) for the menu's keys: what
@@ -464,7 +499,8 @@ Item {
                 else if (it.key === "discover-channel") root.discoverHide("CHANNEL")
                 else if (it.key === "more") {
                     moreActionsMenuNow().message = m
-                    moreActionsMenuNow().items = it.more || [{ key: "immersive-reader", label: qsTr("Immersive Reader"), icon: "read-aloud-20" }]
+                    // (Then the apps' message actions, as Teams lists them.)
+                    moreActionsMenuNow().items = (it.more || [{ key: "immersive-reader", label: qsTr("Immersive Reader"), icon: "read-aloud-20" }]).concat(root.appActionItems())
                     moreActionsMenuNow().parent = messageMenu.parent; moreActionsMenuNow().x = messageMenu.x - moreActionsMenuNow().implicitWidth; moreActionsMenuNow().y = messageMenu.y + messageMenu.height - 40; moreActionsMenuNow().open()
                 }
                 else if (it.key === "read") { const rd = root.readersFor(m.id); if (!rd) return; readersMenuNow().items = (rd.readers || []).map(x => ({ key: x.mri, label: x.name })); readersMenuNow().parent = messageMenu.parent; readersMenuNow().x = messageMenu.x + messageMenu.width; readersMenuNow().y = messageMenu.y; readersMenuNow().open() }
@@ -562,6 +598,7 @@ Item {
             // (Whatever usage moved here is done as on the menu.)
             onPicked: i => {
                 const k = items[i].key, m = message
+                if (items[i].app) { root.messageActionRequested(items[i].app, items[i].command, m); return }
                 root.recordAction(k)
                 if (k === "immersive-reader") root.openImmersiveReader(m)
                 else if (k === "unread") root.markUnread(m)

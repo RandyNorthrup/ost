@@ -2240,6 +2240,8 @@ impl qobject::AppHostBackend {
                 let client = TeamsClient::new().await?;
                 match kind.as_str() {
                     "list" => Ok(json!({ "apps": api::compose_apps::installed(&client, &s("conversation")).await? })),
+                    // Apps' message actions (More actions ▸, TASK-0645).
+                    "messageApps" => Ok(json!({ "apps": api::compose_apps::message_actions(&client, &s("conversation")).await? })),
                     // Teams' "Add a new app" (Store apps with compose commands).
                     "suggested" => Ok(json!({ "apps": api::compose_apps::suggested(&client, &s("conversation")).await? })),
                     // An app picked: its use goes where Teams keeps it.

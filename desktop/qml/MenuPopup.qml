@@ -83,7 +83,7 @@ Popup {
     /// below; a fixed width (`fabricWidth`).
     property bool fabric: false
     property real fabricWidth: 216.67
-    readonly property bool hasIcons: items.some(i => !!i.icon || i.checked !== undefined)
+    readonly property bool hasIcons: items.some(i => !!i.icon || !!i.image || i.checked !== undefined)
     // Per-menu metrics (defaults: Teams' tab and status menus). The message
     // menu uses label 32, dividers 8.6, a 20 px chevron 5.6 from the right
     // and shortcut letters 8 from the right.
@@ -816,6 +816,14 @@ Popup {
                         // glyph brand (Fluent's MenuItem icon hover).
                         color: theme.onFill(hcFill1, row.modelData.iconColor ? row.modelData.iconColor
                                             : row.modelData.checked || (root.newStyle && mh.hovered && row.on) ? theme.brand : row.ink)
+                    }
+                    // An app's row: its icon (Teams' More actions ▸ app
+                    // actions), fetched and kept by the backend.
+                    Image {
+                        visible: !!row.modelData.image
+                        x: 6; y: (parent.height - 20) / 2; width: 20; height: 20
+                        sourceSize: Qt.size(40, 40)
+                        source: { backend.emoticonsVersion; return row.modelData.image ? backend.appPicture(row.modelData.image) : "" }
                     }
                     FluentIcon {
                         visible: !root.viewStyle && (!row.modelData.icon || root.checkColumn || root.radioColumn) && !row.modelData.toggle && row.modelData.checked === true
