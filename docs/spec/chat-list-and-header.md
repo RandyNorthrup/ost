@@ -1406,10 +1406,14 @@ checkboxes are 16 px in 32 boxes (8 down), labels 14/20 at 71 (6 down), rows
   threadId (the chat), iCalUId, reportedUsers, comment} with no callId;
   "Your report was sent". (Never submitted in tests.)
 
-- The chat header's More chat options (measured 2026-11-09): group and
-  1:1 chats: Open in new window (Ctrl+O) | Schedule meeting, Share screen
-  (Ctrl+Shift+E) | Mark as unread, Move to section ▸, Remove from section
-  (in a section), Mute, Copy link | Remove chat history. Meeting chats:
+- The chat header's More chat options (measured 2026-11-09; group chats
+  re-measured on Teams desktop 2026-12-09, TASK-0613): 1:1 chats: Open in
+  new window (Ctrl+O) | Schedule meeting, Share screen (Ctrl+Shift+E) |
+  Mark as unread, Move to section ▸, Remove from section (in a section),
+  Mute, Copy link | Remove chat history. Group chats: the same with
+  Manage notifications ▸ after Mark as unread in Mute's place, and (3 or
+  more members) Leave in Remove chat history's (OST perf chat 18, OST
+  group test). Meeting chats:
   Open in new window | Mark as unread, Move to section, Mute, Copy link |
   Report a concern. Your own chat: Open in new window | Mark as unread,
   Move to section, Remove from section, Copy link. Share screen calls the
@@ -2219,7 +2223,7 @@ the channel again, or **Go to channel**, returns to its posts).
   - Meet now (`audio-drop-in-button`, 101.8 × 32, video icon plus "Meet now" 14 semibold #424242) and its chevron (28 × 36);
   - the participant count (32.2 × 32, PeopleAdd plus a bold 12 px count, aria "View and add participants, 2 participants");
   - Find in chat, Open chat details, and More chat options (32 each).
-- More chat options (214 wide): Open in new window (Ctrl+O) | Schedule meeting, Share screen (Ctrl+Shift+E) | Mark as unread, Move to section ▸, Mute, Copy link | Remove chat history.
+- More chat options (214 wide): Open in new window (Ctrl+O) | Schedule meeting, Share screen (Ctrl+Shift+E) | Mark as unread, Manage notifications ▸, Move to section ▸, Copy link | Leave (Teams desktop, 2026-12-09; Mute and Remove chat history are a 1:1's).
 - Rename goes through `PUT /v1/threads/{id}/properties?name=topic` with `{"topic": …}`, verified from OST; the chat list picks up the new name.
 
 ### 7.9b A call going on in a group chat (winpc and Teams web, 2026-11-07)
