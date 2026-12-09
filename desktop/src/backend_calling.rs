@@ -9674,9 +9674,11 @@ pub(crate) fn parse_video_widths(
     match serde_json::from_str::<serde_json::Value>(json) {
         Ok(serde_json::Value::Array(pairs)) => {
             for p in pairs {
+                // (The first width for a tile wins.)
                 if let (Some(id), Some(w)) = (p[0].as_str(), p[1].as_f64())
-                    && widths.insert(id.to_string(), w).is_none()
+                    && !widths.contains_key(id)
                 {
+                    widths.insert(id.to_string(), w);
                     order.push(id.to_string());
                 }
             }
