@@ -1227,7 +1227,8 @@ Rectangle {
         parent: anchorButton
         x: anchorButton.width / 2 - width / 2
         y: anchorButton.height + 8
-        onVisibleChanged: if (!visible) feedbackMenu.visible = false
+        property bool updateStaged: false
+        onVisibleChanged: { if (!visible) feedbackMenu.visible = false; else updateStaged = backend.updateStaged() }
         contentItem: FluentSurface {
             id: moreSurface
             depth: 16; radius: 4; color: theme.menu
@@ -1287,6 +1288,11 @@ Rectangle {
                 spacing: 2
                 // Teams Premium: one row (Teams' "promo" item), then Teams
                 // Premium benefits for a Premium licence outside a trial.
+                // Teams' "Update and restart Teams" (more_options_menu_initiate_update,
+                // first while an update is waiting): a newer OST installed over
+                // this one, started by restarting.
+                MenuRow { id: updateRow; visible: moreMenu.updateStaged; icon: "arrow-sync-20"; label: qsTr("Update and restart OST"); onPicked: backend.restartApp() }
+                MenuDivider { visible: updateRow.visible }
                 MenuRow { visible: backend.personalAccount; icon: "premium-24"; label: qsTr("Upgrade"); onPicked: root.openUpgrade() }
                 MenuDivider { visible: backend.personalAccount }
                 MenuRow { visible: root.premiumMenu === "unlock" && !backend.personalAccount; icon: "premium-20"; label: qsTr("Unlock Teams Premium"); onPicked: root.openPremium("offer") }
