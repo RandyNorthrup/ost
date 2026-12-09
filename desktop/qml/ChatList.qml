@@ -1735,6 +1735,32 @@ Rectangle {
                     Item { width: 1; height: sec.folder.kind === "QuickViews" ? 4 : 0 }
                 }
             }
+            // The list couldn't load (Teams' simpleCollabLeftRailErrorLabel):
+            // "We ran into a problem getting your chats and channels." and
+            // Retry, which loads it again.
+            Column {
+                visible: chatBackend.chatsFailed && root.chats.length === 0
+                width: list.width
+                topPadding: 40
+                spacing: 8
+                Text {
+                    x: 32; width: list.width - 64
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                    text: root.pane === "chats" ? qsTr("We ran into a problem getting your chats.") : root.pane === "teams" ? qsTr("We ran into a problem getting your channels.") : qsTr("We ran into a problem getting your chats and channels.")
+                    font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                    color: theme.text
+                }
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: qsTr("Retry"); font.family: theme.font; font.pixelSize: 14; color: theme.brand
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: chatBackend.retryChats() }
+                    Accessible.role: Accessible.Button; Accessible.name: qsTr("Retry")
+                    Accessible.onPressAction: chatBackend.retryChats()
+                }
+            }
             // Teams' empty filter result: with Unread alone "You're all
             // caught up!"; with text (or another pill) its magnifier picture
             // and "We didn't find any matches." (Teams web 2026-12-09: the
@@ -2280,6 +2306,8 @@ Rectangle {
         if (d.toDateString() === n.toDateString()) return theme.time(d)
         return d.getFullYear() === n.getFullYear() ? theme.dateNoYear(d) : theme.dateShortYear(d)
     }
+    /// The chats someone is typing in (chatBackend.typingChatsJson).
+    readonly property var typingChats: { try { return JSON.parse(chatBackend.typingChatsJson || "[]") } catch (e) { return [] } }
     /// Group chats' member counts, by chat id (loaded as menus open).
     readonly property var memberCounts: chatBackend.chatMemberCountsJson ? JSON.parse(chatBackend.chatMemberCountsJson) : ({})
     function previewOf(c) {
@@ -2345,6 +2373,10 @@ Rectangle {
         readonly property bool selected: !root.draftsOpen && !root.mentionsOpen && !root.quickOpen && chat.id === root.currentId
         readonly property bool unread: chat.unread === true && !selected
         readonly property bool twoLine: root.previews
+        /// Someone is typing in it (Teams' enableSimpleCollabLeftRailTypingIndicator,
+        /// live on: not on the chosen chat, nor above the roster limit): the
+        /// typing dots in place of its last message.
+        readonly property bool typingHere: !row.selected && root.typingChats.indexOf(row.chat.id) >= 0
         width: list.width; height: twoLine ? 52 : 32
         Rectangle {
             id: hcFill2
@@ -2385,13 +2417,38 @@ Rectangle {
             font.weight: row.unread ? Font.DemiBold : Font.Normal
             color: theme.onFill(hcFill2, row.unread ? theme.text : theme.textSecondary)
         }
-        // The last message (Show message previews).
+        // The typing dots (Teams' typing indicator, as in the chat).
+        Row {
+            visible: row.twoLine && row.typingHere
+            x: 80; y: 31; spacing: 3
+            Repeater {
+                model: 3
+                Rectangle {
+                    required property int index
+                    width: 6; height: 6; radius: 3
+                    color: theme.hc("#C8C6C4", "#000000")
+                    SequentialAnimation on color {
+                        running: row.twoLine && row.typingHere
+                        loops: Animation.Infinite
+                        PauseAnimation { duration: index * 200 }
+                        ColorAnimation { to: theme.brand; duration: 200 }
+                        ColorAnimation { to: "#C8C6C4"; duration: 200 }
+                        PauseAnimation { duration: (2 - index) * 200 + 200 }
+                    }
+                }
+            }
+            Accessible.role: Accessible.StaticText
+            Accessible.name: qsTr("Typing")
+        }
+        // The last message (Show message previews), then "(External)" for
+        // a chat with someone outside your org (Teams' federation tag after
+        // the preview, chat-list-federation-tag).
         Text {
-            visible: row.twoLine
+            visible: row.twoLine && !row.typingHere
             x: 80; y: 26; width: parent.width - x - 28 - (liveIcon.visible || unreadDot.visible ? 22 : 0)
             // One line, as Teams (a message's line breaks read as spaces).
             textFormat: Text.PlainText
-            text: (root.previewOf(row.chat) || "").replace(/\s*\n\s*/g, " ")
+            text: (root.previewOf(row.chat) || "").replace(/\s*\n\s*/g, " ") + (row.chat.external ? " " + qsTr("(External)") : "")
             elide: Text.ElideRight; maximumLineCount: 1; wrapMode: Text.NoWrap
             font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
             font.italic: !!row.chat.previewSystem

@@ -120,6 +120,13 @@ pub mod qobject {
         #[qproperty(QString, typing_avatar)]
         /// That typer's user id (object id), for their photo.
         #[qproperty(QString, typing_avatar_id)]
+        /// The chats someone is typing in (a JSON array of chat ids), for
+        /// the chat list's rows (Teams' enableSimpleCollabLeftRailTypingIndicator).
+        #[qproperty(QString, typing_chats_json)]
+        /// The chat list's last reload failed with nothing to show (Teams:
+        /// "We ran into a problem getting your chats and channels." with
+        /// Retry).
+        #[qproperty(bool, chats_failed)]
         /// Unsent drafts, newest first: [{id, name, text, time, peerMri}].
         #[qproperty(QString, drafts_json)]
         /// Bumped when Teams pushes a change to your followed threads
@@ -894,6 +901,9 @@ pub mod qobject {
         /// object.
         #[qinvokable]
         fn folder_action(self: Pin<&mut ChatBackend>, action: &QString, args: &QString);
+        /// Load the chat list again (its error's Retry).
+        #[qinvokable]
+        fn retry_chats(self: Pin<&mut ChatBackend>);
         /// Put the teams in this order (a JSON array of team thread ids), as
         /// Teams' drag and drop and Start reordering save it.
         #[qinvokable]
@@ -1247,6 +1257,8 @@ pub struct ChatRust {
     report_result: QString,
     typing_avatar: QString,
     typing_avatar_id: QString,
+    typing_chats_json: QString,
+    chats_failed: bool,
     drafts_json: QString,
     quick_views_version: i32,
     chat_members_json: QString,
@@ -1264,6 +1276,11 @@ pub struct ChatRust {
     /// whom, and until when (Teams keeps a typer 22 s after their last
     /// typing event).
     pub(super) typers: Vec<Typer>,
+    /// Who is typing in any chat (chat id, typer key, until), for the
+    /// chat list.
+    pub(super) list_typers: Vec<(String, String, std::time::Instant)>,
+    /// Bumped on every change of list_typers (a stale expiry does nothing).
+    pub(super) list_typing_generation: u64,
     /// The message the next send quotes.
     pub(super) reply_quote: Option<api::messages::Quote>,
     pub(super) next_importance: String,
@@ -3960,6 +3977,31 @@ impl qobject::ChatBackend {
             .as_deref()
             .is_some_and(|me| me.eq_ignore_ascii_case(&t.sender_mri))
             || (t.sender_mri.is_empty() && t.sender_name == core_user_name());
+        // The chat list shows typing in any chat (not channels, not above
+        // the roster limit: Teams' maxRosterSizeInGroupChatChatServiceLimit).
+        if !mine
+            && !t.conversation_id.ends_with("@thread.tacv2")
+            && !api::messages::roster_size(&t.conversation_id)
+                .is_some_and(|n| n > api::messages::MAX_ROSTER)
+        {
+            let key = if t.sender_mri.is_empty() {
+                t.sender_name.clone()
+            } else {
+                t.sender_mri.to_ascii_lowercase()
+            };
+            let now = std::time::Instant::now();
+            let conv = t.conversation_id.clone();
+            let list = &mut self.as_mut().rust_mut().list_typers;
+            list.retain(|(c, k, until)| !(c == &conv && k == &key) && *until > now);
+            if !t.stopped {
+                list.push((
+                    conv,
+                    key,
+                    now + std::time::Duration::from_secs(TYPING_TTL_SECS),
+                ));
+            }
+            self.as_mut().refresh_list_typing();
+        }
         // Teams shows no typing indicator in channels, nor in chats above
         // its roster limit.
         if t.conversation_id != chat
@@ -4019,9 +4061,61 @@ impl qobject::ChatBackend {
         self.as_mut().refresh_typing();
     }
 
+    /// The chats someone types in, for the list; expired typers drop off
+    /// on their own (checked again when the next one would expire).
+    pub(super) fn refresh_list_typing(mut self: Pin<&mut Self>) {
+        let now = std::time::Instant::now();
+        self.as_mut()
+            .rust_mut()
+            .list_typers
+            .retain(|(_, _, until)| *until > now);
+        let mut chats: Vec<String> = self
+            .rust()
+            .list_typers
+            .iter()
+            .map(|(c, _, _)| c.clone())
+            .collect();
+        chats.sort();
+        chats.dedup();
+        let text = serde_json::to_string(&chats).unwrap_or_default();
+        if self.rust().typing_chats_json.to_string() != text {
+            self.as_mut()
+                .set_typing_chats_json(QString::from(text.as_str()));
+        }
+        let generation = self.rust().list_typing_generation + 1;
+        self.as_mut().rust_mut().list_typing_generation = generation;
+        let Some(next) = self.rust().list_typers.iter().map(|(_, _, u)| *u).min() else {
+            return;
+        };
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            tokio::time::sleep(
+                next.saturating_duration_since(std::time::Instant::now())
+                    + std::time::Duration::from_millis(50),
+            )
+            .await;
+            let _ = qt.queue(move |mut this| {
+                if this.rust().list_typing_generation == generation {
+                    this.as_mut().refresh_list_typing();
+                }
+            });
+        });
+    }
+
     /// A message from someone typing ends their typing (Teams: any other
     /// message from that user removes them); the others stay.
     pub(super) fn typer_posted(mut self: Pin<&mut Self>, m: &teams_cli::event_hub::PushedMessage) {
+        // (In the list too.)
+        let mri = m.sender_mri.to_ascii_lowercase();
+        let before = self.rust().list_typers.len();
+        let conv = m.conversation_id.clone();
+        self.as_mut()
+            .rust_mut()
+            .list_typers
+            .retain(|(c, k, _)| !(c == &conv && (k == &mri || k == &m.sender_name)));
+        if self.rust().list_typers.len() != before {
+            self.as_mut().refresh_list_typing();
+        }
         if m.conversation_id != self.rust().current_chat_id.to_string() {
             return;
         }
@@ -4920,6 +5014,9 @@ impl qobject::ChatBackend {
                     Ok((_, chats)) => {
                         let shown = std::time::Instant::now();
                         this.as_mut().rust_mut().chats = chats;
+                        if this.rust().chats_failed {
+                            this.as_mut().set_chats_failed(false);
+                        }
                         this.as_mut().publish_chats();
                         tracing::info!(
                             read_ms,
@@ -4927,13 +5024,22 @@ impl qobject::ChatBackend {
                             "chat list reloaded"
                         );
                     }
-                    Err(e) => tracing::warn!("chat list reload failed: {}", short_error(&e)),
+                    Err(e) => {
+                        tracing::warn!("chat list reload failed: {}", short_error(&e));
+                        if this.rust().chats.is_empty() {
+                            this.as_mut().set_chats_failed(true);
+                        }
+                    }
                 }
                 if AGAIN.swap(false, Ordering::SeqCst) {
                     this.as_mut().reload_chats();
                 }
             });
         });
+    }
+
+    pub fn retry_chats(self: Pin<&mut Self>) {
+        self.reload_chats();
     }
 
     pub fn select_chat(mut self: Pin<&mut Self>, chat_id: &QString, chat_name: &QString) {
