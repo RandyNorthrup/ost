@@ -11590,6 +11590,7 @@ icons/open-window-20.svg: 1.1.310 assets/Window New/SVG/ic_fluent_window_new_20_
 icons/options-20.svg: 1.1.347 assets/Options/SVG/ic_fluent_options_20_regular.svg
 icons/org-20.svg: 1.1.347 assets/Organization/SVG/ic_fluent_organization_20_regular.svg
 icons/outlook-share-20.svg: 1.1.347 assets/Mail/SVG/ic_fluent_mail_20_regular.svg
+icons/page-fit-20-filled.svg: 1.1.347 assets/Page Fit/SVG/ic_fluent_page_fit_20_filled.svg
 icons/page-fit-20.svg: 1.1.347 assets/Page Fit/SVG/ic_fluent_page_fit_20_regular.svg
 icons/paint-brush-20.svg: 1.1.347 assets/Paint Brush/SVG/ic_fluent_paint_brush_20_regular.svg
 icons/paint-bucket-16.svg: 1.1.347 assets/Paint Bucket/SVG/ic_fluent_paint_bucket_16_regular.svg
