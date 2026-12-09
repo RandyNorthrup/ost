@@ -1116,6 +1116,12 @@ pub mod qobject {
         /// Call a phone number typed in the Calls app (Teams' dial pad).
         #[qinvokable]
         fn call_phone_number(self: Pin<&mut CallBackend>, text: &QString);
+        /// Call several people at once (the Calls app's dial box with more
+        /// than one person; `oids_json` a JSON array of their object ids),
+        /// as Teams does: the group chat of exactly them and you (an
+        /// existing one, else a new one) rings them all.
+        #[qinvokable]
+        fn call_people(self: Pin<&mut CallBackend>, oids_json: &QString, title: &QString);
         /// Read your dial plan for the Calls app's dial pad.
         #[qinvokable]
         fn prepare_dial_pad(self: Pin<&mut CallBackend>);
@@ -3671,6 +3677,49 @@ impl qobject::CallBackend {
     /// digits, letters and `,;+*#` taken out, normalized by your dial plan
     /// into the number's `4:` id, and titled with the number as Teams
     /// shows it.
+    pub fn call_people(self: Pin<&mut Self>, oids_json: &QString, title: &QString) {
+        let oids: Vec<String> = serde_json::from_str(&oids_json.to_string()).unwrap_or_default();
+        if oids.len() < 2 || !calling::call_state().is_empty() {
+            return;
+        }
+        // Teams' dial box (calls-main-app `onStartCall`, Teams on the web
+        // 26304, 2026-12-09): the call goes to the chat of exactly those
+        // people (Teams reused ost-test3's chat with ost-test1 and
+        // ost-test2) as a group call ringing them (`participants.to`).
+        let group_chats = group_chat_ids(&chat::chats_json().to_string());
+        let title = title.to_string();
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let result = async {
+                let client = TeamsClient::new().await?;
+                let targets: Vec<serde_json::Value> = oids
+                    .iter()
+                    .map(|o| serde_json::json!({ "kind": "person", "oid": o }))
+                    .collect();
+                picked_conversation(&client, &targets, &group_chats).await
+            }
+            .await;
+            match result {
+                Ok(thread) => {
+                    tracing::info!(people = oids.len(), "calling several people");
+                    let _ = qt.queue(move |this| {
+                        this.start_group_call(
+                            thread,
+                            QString::from(title.as_str()),
+                            Some(teams_cli::calling::signaling::GroupCallKind::Ring),
+                        );
+                    });
+                }
+                Err(e) => {
+                    tracing::warn!("call people: {}", short_error(&e));
+                    let _ = qt.queue(|_| {
+                        core_status(QString::from(tr("Couldn't start the call").as_str()))
+                    });
+                }
+            }
+        });
+    }
+
     pub fn call_phone_number(self: Pin<&mut Self>, text: &QString) {
         let state = calling::call_state().to_string();
         if !state.is_empty() && state != "ended" {

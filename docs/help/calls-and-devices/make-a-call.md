@@ -8,6 +8,10 @@ description: Call someone from a chat or from Calls.
 - In a chat, select **Video call** or **Audio call** at the top. In a
   group chat, everyone in it is called.
 - In **Calls**, call back from your call history.
+- In **Calls**, type a name in the box at the top and pick the person. To
+  call several people at once, pick each of them (they show as chips;
+  Backspace or a chip's **×** takes one off), then select **Call**. They are
+  called together in your group chat with exactly them, or a new one.
 - In **Calls**, type a phone number on the dial pad and select **Call**.
   This needs Teams Phone with a phone number. Calls from the dial pad to
   phone numbers haven't been proven in OST yet: our test account's number

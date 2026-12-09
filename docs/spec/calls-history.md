@@ -42,6 +42,10 @@ The figures were measured in Teams 26304 with ost-test1, on 2026-11-29: the
 desktop app on winpc (at 1.5x), and the same build's web client read over
 CDP. Sizes are px at 1x.
 
+## Calling several people from the dial box (TASK-0630)
+
+Teams on the web 26304 (ost-test3, 2026-12-09): the dial box takes each person picked as a chip (124.2 × 26 for "OST Test 1": a 24 px picture 2 in, the name 14/16 #424242 8 after it, a 12 px dismiss 4 after the name, 6 to the edge; chips 8 apart, the box #F0F0F0) and the input after them; once the chips fill the line the box grows and the keypad moves down. Call with OST Test 1 and OST Test 2 picked sent one `POST epconv`: a `groupCall` (`isMultiParty`, hostless) on `groupChat.threadId` = ost-test3's existing chat with exactly those two (no chat was created), `participants.to` = both, so both rang (calls-main-app `onStartCall`: every chip's MRI a participant, digits typed as well a `4:` number). OST (`CallsDialPane`, `callBackend.callPeople`): one person calls them as before; several find the group chat of exactly them and you (`picked_conversation`: an existing chat, else a new one through the chat service, as New chat and Forward do) and start its call ringing them (`GroupCallKind::Ring`). A number typed next to chips isn't added (PSTN pending, TASK-0354).
+
 ## Header
 
 - The emblem: 28 x 28, radius 3, brand fill (#5B5FC7), with the 20 px filled
