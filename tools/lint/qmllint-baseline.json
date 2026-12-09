@@ -197,9 +197,6 @@
   "desktop/qml/ChannelAudiencePopover.qml": {
    "unqualified": 33
   },
-  "desktop/qml/ChannelCard.qml": {
-   "unqualified": 23
-  },
   "desktop/qml/ChannelEditDialog.qml": {
    "unqualified": 67
   },
@@ -232,9 +229,6 @@
   "desktop/qml/ChatNotesTab.qml": {
    "missing-property": 3,
    "unqualified": 19
-  },
-  "desktop/qml/ChatNotifyFlyout.qml": {
-   "unqualified": 38
   },
   "desktop/qml/ChatRequestView.qml": {
    "unqualified": 35
