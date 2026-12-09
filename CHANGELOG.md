@@ -9,6 +9,14 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ### Added
 
+- Calls: Transfer and Consult open Teams' Transfer the call and Consult then
+  transfer the call dialogs: suggestions, the person's chip, Transfer to an
+  audio call or to their work voicemail, a call topic for the recipient
+  (48 characters), Ring back when your organization allows it, and Start a
+  call / Open chat for a consult; while a transfer goes through the call
+  reads "Transferring to …" with the bar's controls disabled, and a
+  refused one comes back held with "Couldn't reach …" (TASK-0622).
+
 - Calls: an incoming call's notification says why it reached you, as Teams
   does: Forwarded by, Call for (a delegator or a call queue), Transferred
   by, On behalf of, with that person's picture; a private line's, a group's
