@@ -3,11 +3,11 @@ id: TASK-0648
 title: >-
   Copyright and SPDX licence header in every source file, checked in CI (OpenSSF
   gold copyright_per_file, license_per_file)
-status: In Progress
+status: Done
 assignee:
   - '@openssf-badge'
 created_date: '2026-12-09T03:07:00Z'
-updated_date: '2026-12-09T09:56:00Z'
+updated_date: '2026-12-09T12:48:00Z'
 labels: []
 dependencies: []
 priority: high
@@ -40,3 +40,14 @@ Gold requires a copyright statement and a licence statement in each source file.
 
 - agy review 2: the five comma-and-space citations in docs/spec/presence.md (three on one line, two wrapped) shifted too.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Every source file of OST's own (1,146 files: Rust, QML, JavaScript, C++, Python, shell, shaders, workflows, packaging scripts) starts with SPDX-FileCopyrightText: Copyright the OST contributors / SPDX-License-Identifier: MIT, after any shebang (OpenSSF gold copyright_per_file and license_per_file). vendor/ and desktop/vendor/ keep their own notices.
+
+- tools/ci/spdx_headers.py checks it in CI's Lint job (and tools/lint/lint.sh spdx, just lint), names the two lines to add, and --fix adds them; it sees untracked files and works without git.
+- Line citations of the shifted files in the threat model, data flows, hardening guide, presence spec and untranslated.txt moved with them; snapshot docs and pinned links unchanged.
+
+Checks: CI green on 92bc2892; agy clean after two rounds of fixes; cargo fmt, ruff and shellcheck clean.
+<!-- SECTION:FINAL_SUMMARY:END -->
