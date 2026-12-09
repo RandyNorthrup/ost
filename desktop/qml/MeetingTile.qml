@@ -220,7 +220,7 @@ Item {
                 id: handRow
                 anchors.centerIn: parent; spacing: 4
                 Text { anchors.verticalCenter: parent.verticalCenter; visible: RaisedHands.handNumber(mt.handAt) > 0; textFormat: Text.PlainText; text: RaisedHands.handNumber(mt.handAt); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.handBadgeText }
-                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: mt.call ? mt.call.handGlyph(mt.self ? backend.skinTone : (mt.person.hand_tone || 0)) : "\u270B"; font.pixelSize: 16 }
+                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: mt.call ? mt.call.handGlyph(mt.self ? mt.call.mySkinTone : (mt.person.hand_tone || 0)) : "\u270B"; font.pixelSize: 16 }
             }
             Accessible.role: Accessible.StaticText
             Accessible.name: qsTr("Hand raised")
@@ -235,18 +235,20 @@ Item {
             visible: !!mt.reaction
             anchors.fill: parent
             radius: 6
-            color: theme.quoteFill
+            color: mt.call ? mt.call.reactionWash : "transparent"
             opacity: 0.5
         }
-        Loader {
+        ReactionSprite {
             id: tileReaction
-            active: !!mt.reaction
-            readonly property real size: Stage.tileReactionSize(parent.width, parent.height, !!mt.call && mt.call.stageVisualRefresh)
-            readonly property int key: mt.reaction ? mt.reaction.key : 0
-            width: size; height: size
+            visible: !!mt.reaction
+            call: mt.call
+            name: mt.reaction ? mt.reaction.name : ""
+            tone: mt.reaction ? mt.reaction.tone : 0
+            key: mt.reaction ? mt.reaction.key : 0
+            size: Stage.tileReactionSize(parent.width, parent.height, !!mt.call && mt.call.stageVisualRefresh)
             x: (parent.width - width) / 2; y: parent.height / 2
             opacity: 0
-            onKeyChanged: if (key) fade.restart()
+            onKeyChanged: if (tileReaction.key) fade.restart()
             SequentialAnimation {
                 id: fade
                 readonly property real ms: Stage.REACTION_LIFETIME_MS
@@ -255,12 +257,6 @@ Item {
                 NumberAnimation { target: tileReaction; property: "opacity"; to: 1; duration: fade.ms * (0.3137 - 0.1568); easing.type: Easing.BezierSpline; easing.bezierCurve: [0.25, 0.1, 0.25, 1, 1, 1] }
                 PauseAnimation { duration: fade.ms * (0.8137 - 0.3137) }
                 NumberAnimation { target: tileReaction; property: "opacity"; to: 0; duration: fade.ms * (1 - 0.8137); easing.type: Easing.BezierSpline; easing.bezierCurve: [0.25, 0.1, 0.25, 1, 1, 1] }
-            }
-            sourceComponent: ReactionSprite {
-                name: mt.reaction ? mt.reaction.name : ""
-                tone: mt.reaction ? mt.reaction.tone : 0
-                key: mt.reaction ? mt.reaction.key : 0
-                size: parent ? parent.size : 84
             }
         }
         // Teams' name tag (participant-info-nametag): 24 tall, 50% black,

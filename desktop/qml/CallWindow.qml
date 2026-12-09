@@ -303,6 +303,15 @@ Window {
     /// one), and each one floats up over the stage.
     property var reactions: ({})
     property int reactionSerial: 0
+    /// For the tiles: your skin tone, the wash a reaction lays over its
+    /// tile (Teams' NeutralBackground2 at 50%), and a reaction's sprite
+    /// sheet as a local file (empty until downloaded).
+    readonly property int mySkinTone: backend.skinTone
+    readonly property color reactionWash: theme.quoteFill
+    function reactionSpriteUrl(name, tone, size) {
+        backend.emoticonsVersion
+        return name ? backend.cardImage(Stage.reactionSprite(name, tone, size)) : ""
+    }
     /// Teams' stage visual refresh (ECS Calling enableStageVisualRefresh):
     /// tile reactions sized by the tile's shorter side.
     readonly property bool stageVisualRefresh: backend.ecsSetting("calling", "enableStageVisualRefresh") === "true"
@@ -3052,6 +3061,7 @@ Window {
                 model: floating
                 ReactionSprite {
                     id: rise
+                    call: win
                     required name
                     required tone
                     required size
@@ -5414,7 +5424,7 @@ Window {
         active: !!reaction
         width: 84; height: 84
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
-        sourceComponent: ReactionSprite { name: parent && parent.reaction ? parent.reaction.name : ""; tone: parent && parent.reaction ? parent.reaction.tone : 0; size: 84 }
+        sourceComponent: ReactionSprite { call: win; name: parent && parent.reaction ? parent.reaction.name : ""; tone: parent && parent.reaction ? parent.reaction.tone : 0; size: 84 }
     }
 
     component Divider: Item {

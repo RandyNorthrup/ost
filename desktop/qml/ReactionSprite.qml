@@ -20,7 +20,9 @@ Item {
         const sheets = [42, 56, 64, 84, 112, 128, 140, 168, 224]
         return sheets.find(s => s >= want - 0.5) || 224
     }
-    readonly property string url: { backend.emoticonsVersion; return name ? backend.cardImage(Stage.reactionSprite(name, tone, sheet)) : "" }
+    /// The call window (it fetches the sheets).
+    property var call
+    readonly property string url: rs.call ? rs.call.reactionSpriteUrl(rs.name, rs.tone, rs.sheet) : ""
     AnimatedSprite {
         id: sprite
         anchors.fill: parent
