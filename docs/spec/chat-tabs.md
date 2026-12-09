@@ -173,6 +173,70 @@ chat: one Meet now call, no recording, no transcript):
 - With the Copilot pane open the header narrows (the tabs collapse to a
   "Recap ▾" dropdown under the title).
 
+## Shared (TASK-0639; measured on winpc's Teams 26304, OST group test, 2026-12-09)
+
+**Data.** Teams lists everything shared in the chat, not only the messages
+loaded, from Substrate's AllFiles service:
+`GET https://substrate.office.com/AllFiles/api/users('OID:{me}@{tenant}')/AllShared?ThreadId={chat}&ItemTypes=File&ItemTypes=Link&ItemTypes=Media&PageSize=100`
+(a Substrate token, `x-anchormailbox: Oid:{me}@{tenant}`, `x-client-localtime`,
+`client-request-id`). The reply is `{Items, Bookmark, HasMoreItems}`; the next
+page passes `Bookmark`. Each item is a File (`FileData`: FileName,
+FileExtension, ImmutableId, ListId, WebUrl (the sharing link), SiteUrl,
+FileUrl), a Link (`WeblinkData`: WebUrl, Title, Description, PreviewImage)
+or Media (`MediaData`: an AMS picture), with SharedByDisplayName / MRIId /
+Smtp, SharedDateTime and TeamsMessageId. Something just sent shows only
+after a while.
+
+**Toolbar** (68 tall, a 1 px line under it):
+- pills Recent, Files, Links, Media 8 in and 20 down, 8 apart: 32 tall,
+  radius 16, padding 6 16 7, 14/20, a 20 px glyph (history, document, globe,
+  image-multiple); #F5F5F5 with a 0.67 #D1D1D1 edge, the picked one #E8EBFA
+  edged #5B5FC7, 600 #242424 and its glyph filled;
+- at the right (20 in): "Filter by keyword" (180 x 32, #F5F5F5, 0.67
+  #D1D1D1, radius 4, text 12 in) and, 13 after it, Upload (white, 0.67
+  #D1D1D1, radius 4, padding 5 12, arrow-upload 20 and "Upload" 14/20 600).
+  Upload opens Teams' Attach popover (Attach cloud files / Upload from this
+  device); what is picked is **sent to the chat at once** as a message.
+  Media has no Upload.
+
+**Recent:** "Recent" (16/23 600, 12 under the line), the newest pictures in
+108 px tiles (radius 6, #F5F5F5, 0.67 #F0F0F0, 8 apart) and a See all tile
+(image glyph over "See all" 12/20 600 #424242) that opens Media; then the
+table: a card (0.67 #E0E0E0, radius 4), header 56 (Select all, the type
+glyph, Name, Date shared ↓, Shared by; 14 600 #424242), rows 56: the select
+box (on hover), the type (a file's 32 px icon, a link's picture), Name (14/16
+#242424; a link's address over its host 12/20 #616161), the hover buttons,
+Date shared (M/d/yyyy, 14 #424242, 12 in) and Shared by.
+- A file's row: More options, Go to chat, Favorite, Share; its menu Open in
+  Browser, Download, Share, Copy link, Favorite.
+- A link's row: More options (always); its menu Open in Browser, Copy link.
+- A picture's row: More options, Go to chat, Share; its menu Open, Share,
+  Copy image, Go to chat, Download.
+
+**Files:** the files in the table. **Links:** 760 x 80 cards 16 apart,
+centred (#FAFAFA, radius 4, Fluent shadow 2): the page's picture (102 x 80)
+in a 120 px column, its description (or title, or address; 14/20 600
+#424242) and "host · Shared by {name} · Monday, November 16, 2026" (12/20
+#242424) 10 under it, then Copy link, Go to chat and More options.
+**Media:** the pictures by month ("Last month"; 16/23 600).
+
+**None:** Teams' folder picture (183 px) over "No content shared in this
+chat" (16/23 700) and "Start sharing files or links in this chat, and they
+will appear here" (14/20, 8 under), centred.
+
+**A linked file the chat can't open** (the compose box): pasting a file's
+address makes it a file card, and Teams checks the chat's people. If one
+can't open it, the compose banner (#E6E6E6, 0.67 #E0E0E0, radius 4, 35.8
+tall, text 14/20 #424242 16 in) reads "The recipient can’t access this item"
+in a 1:1, or "One or more people in this chat and people who join the chat
+later will need your permission to access this file. Select the file to edit
+permissions." in a group, with Manage access (99 x 24, white, 0.67 #D1D1D1,
+radius 4, 14/16 #242424) at its end, which opens the card's Link settings
+(with "People currently in this chat"). The banner goes after a few seconds.
+OST checks with SharePoint's CheckPermissions for each other person in the
+chat (api::cloud_attach::chat_access). Teams also turns the pasted address
+into the file's name; OST keeps the address.
+
 ## Storyline (chattabs.storyline; Viva Engage, embedded)
 - A `hwc-iframe` (cacheable, `name=embedded-page-container`, title
   "Storyline", app `683f3525-d193-4a67-8d91-22093beab1ca`) filling the tab

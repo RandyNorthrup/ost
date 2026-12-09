@@ -1190,6 +1190,14 @@ impl qobject::FilesBackend {
                         let lib = top["webUrl"].as_str().unwrap_or_default();
                         json!({ "url": api::create_files::forms_url(lib) })
                     }
+                    // A chat's Shared tab: everything shared in it, from
+                    // Teams' service (TASK-0639, api::chat_shared), newest
+                    // first; up to 10 pages of 100.
+                    "chat_shared" => {
+                        let mut items = api::chat_shared::all(&client, &s("chat"), 10).await?;
+                        items.sort_by(|a, b| b.shared.cmp(&a.shared));
+                        json!(items)
+                    }
                     "libraries" => json!(api::drive::libraries(&client).await?),
                     // Quick access (pinned, then recent libraries) and its
                     // pin / unpin.
@@ -1587,8 +1595,20 @@ impl qobject::FilesBackend {
                             return Ok(json!({ "file": f, "thumbnail": "" }));
                         }
                         let pic = api::drive::DriveItem { id: f.item_id.clone(), drive_id: f.drive_id.clone(), ..Default::default() };
-                        let thumb = api::drive::thumbnail_sized(&client, &pic, "c960x540").await.ok().flatten();
-                        json!({ "file": f, "thumbnail": thumb.map(|p| format!("file://{}", p.display())).unwrap_or_default() })
+                        // A file linked in the message: whether the chat's
+                        // people can open it (Teams' banner, TASK-0639).
+                        let check = s("check_chat");
+                        let (thumb, access) = tokio::join!(
+                            api::drive::thumbnail_sized(&client, &pic, "c960x540"),
+                            async {
+                                if check.is_empty() {
+                                    return None;
+                                }
+                                api::cloud_attach::chat_access(&client, &check, &f).await.ok()
+                            }
+                        );
+                        let thumb = thumb.ok().flatten();
+                        json!({ "file": f, "thumbnail": thumb.map(|p| format!("file://{}", p.display())).unwrap_or_default(), "access": access })
                     }
                     "picker_search" => json!({ "query": s("query"), "all": args["all"].as_bool().unwrap_or(false), "dates": s("dates"),
                         "people": args["people"].clone(),

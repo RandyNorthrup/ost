@@ -96,6 +96,46 @@ pub async fn chat_people(client: &TeamsClient, chat_id: &str) -> Vec<(String, St
     out
 }
 
+/// Whether the chat's other people can open a file linked in the message
+/// (SharePoint's CheckPermissions for each, as Teams checks before it
+/// shows "The recipient can’t access this item").
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct ChatAccess {
+    /// Someone can't open it.
+    pub no_access: bool,
+    /// The chat has more than one other person.
+    pub group: bool,
+}
+
+/// [`ChatAccess`] for `f` in `chat_id`.
+pub async fn chat_access(client: &TeamsClient, chat_id: &str, f: &CloudFile) -> Result<ChatAccess> {
+    let me = client.object_id().unwrap_or_default().to_ascii_lowercase();
+    let people: Vec<String> = chat_people(client, chat_id)
+        .await
+        .into_iter()
+        .filter(|(_, _, oid)| oid.to_ascii_lowercase() != me)
+        .map(|(mail, _, _)| mail)
+        .collect();
+    if people.is_empty() || f.site_url.is_empty() || f.unique_id.is_empty() {
+        return Ok(ChatAccess::default());
+    }
+    let item = sharing::ItemRef {
+        site: f.site_url.clone(),
+        list: f.list_id.clone(),
+        item: f.unique_id.clone(),
+    };
+    let checked = sharing::check_access(&item, &people).await?;
+    Ok(access_of(&checked, people.len()))
+}
+
+/// The check's answer for `others` people.
+pub fn access_of(checked: &[(String, bool)], others: usize) -> ChatAccess {
+    ChatAccess {
+        no_access: checked.iter().any(|(_, ok)| !ok),
+        group: others > 1,
+    }
+}
+
 fn s(v: &Value) -> String {
     v.as_str().unwrap_or_default().to_string()
 }
@@ -652,6 +692,27 @@ pub fn context_message(id: &str, text: &str, sender: &str, time: &str, to: &[Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_linked_file_is_flagged_when_someone_cant_open_it() {
+        let a = access_of(&[("b@x.com".into(), true)], 1);
+        assert_eq!(
+            a,
+            ChatAccess {
+                no_access: false,
+                group: false
+            }
+        );
+        let a = access_of(&[("b@x.com".into(), true), ("c@x.com".into(), false)], 2);
+        assert_eq!(
+            a,
+            ChatAccess {
+                no_access: true,
+                group: true
+            }
+        );
+        assert!(access_of(&[("b@x.com".into(), false)], 1).no_access);
+    }
 
     #[test]
     fn home_lists_the_files_you_opened() {
