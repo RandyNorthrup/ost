@@ -1698,7 +1698,7 @@ impl qobject::FilesBackend {
                 "attach_suggest", "attach_recent", "attach_place", "personal_files",
                 "personal_photos", "personal_photos_new", "personal_thumb", "personal_full",
                 "personal_picker", "card_item", "attach_prepare", "picker_search", "picker_people",
-                "location_picture", "folders",
+                "location_picture", "folders", "chat_shared",
             ];
             if !READS.contains(&kind.as_str()) {
                 forget_kept_listings();
