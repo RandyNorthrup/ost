@@ -6,13 +6,13 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T01:06:00Z'
-updated_date: '2026-12-09T02:57:00Z'
+updated_date: '2026-12-09T03:38:00Z'
 labels:
   - parity
   - desktop
   - calendar
 dependencies: []
-priority: low
+priority: medium
 ---
 
 ## Description
@@ -22,7 +22,7 @@ Teams' calendar (docs/parity/calendar.md §2, §8, §14, §28-§30): the toolbar
 Gap items: docs/parity/gaps-shell-calendar-files.md §12.2 (1 item), §12.7 (1 item), §12.11 (3 items).
 Built so far: work location in the profile flyout (TASK-0078, TASK-0149); time zone, attachments, agenda and Response options in the form (MeetingForm.qml:2216-4853, TASK-0275); the channel Meetings pane and team-calendar page (TASK-0392, ChannelMeetingsPane.qml); reminder minutes saved on events (CalendarView.qml:4158).
 
-Priority from the gap list: P3. Created by the 2026-12-08 parity audit of docs/parity/gaps-shell-calendar-files.md.
+Priority from the gap list: P2 (raised in the 2026-12-08 recheck: it now covers P2 items reopened from Done). Created by the 2026-12-08 parity audit of docs/parity/gaps-shell-calendar-files.md.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria

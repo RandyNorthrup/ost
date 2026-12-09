@@ -6,12 +6,13 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T01:03:00Z'
+updated_date: '2026-12-09T03:38:00Z'
 labels:
   - parity
   - desktop
   - chat
 dependencies: []
-priority: medium
+priority: high
 ---
 
 ## Description
@@ -29,7 +30,7 @@ Gap items: docs/parity/gaps-chat-messages.md §B1 (2), §B2 (1), §B3 (1), §B5 
 
 Built so far: breakpoints, call controls, roster count, ··· menus (TASK-0046, TASK-0075, TASK-0081, TASK-0374); greyed call control with Teams' tooltip for external chats and over 20 members (Conversation.qml:1086-1089); the title is capped at 35 % (Conversation.qml:1609).
 
-Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/parity/gaps-chat-messages.md.
+Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers P1 items reopened from Done). Created by the 2026-12-08 parity audit of docs/parity/gaps-chat-messages.md.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
@@ -39,4 +40,5 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - [ ] #3 Header colours, border and tab max widths match Teams
 - [ ] #4 Recurring meeting chats show the recurring icon
 - [ ] #5 Channel title hover shows Teams' card; sensitivity label and Join channel show where Teams shows them
+- [ ] #6 The header's More chat options has Leave (group chats of 3+, replacing Remove chat history) and Manage notifications ▸ (group chats, replacing Mute), as the chat list's menu and Teams do
 <!-- AC:END -->

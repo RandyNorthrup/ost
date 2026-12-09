@@ -6,13 +6,13 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-09T02:57:00Z'
+updated_date: '2026-12-09T03:38:00Z'
 labels:
   - parity
   - desktop
   - calls
 dependencies: []
-priority: medium
+priority: high
 ---
 
 ## Description
@@ -24,7 +24,7 @@ Built so far: Personal tab only (desktop/qml/CallsView.qml:312), Manage delegate
 
 Also (docs/parity/calls.md §8, §14; spec §1.8 L330, §5 L565): up to 3 held calls on desktop with a held-call bar and Resume; Transfer during a delegate's consult (CallTransferDuringConsult); Lock Call / Unlock Call for shared line appearance. Built: call waiting holds one call while a second is answered (TASK-0502, desktop/src/call_waiting.rs).
 
-Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/parity/gaps-calls-meetings.md.
+Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers P1 items reopened from Done). Created by the 2026-12-08 parity audit of docs/parity/gaps-calls-meetings.md.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria

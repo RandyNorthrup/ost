@@ -12,7 +12,7 @@ Format: `- [ ] [Pn] behaviour — Teams: … — OST: … (ref: …; OST: file:l
 
 > **Audited 2026-12-08** against main @ ca1ca45c. Item verdicts: DONE (checked, with evidence), PARTIAL, OPEN; not-applicable items moved to "Dropped" at the end. Open/partial items name the backlog task that covers them.
 
-Counts: before the audit 35 P1, 126 P2, 62 P3 (223 unchecked). After: 6 P1, 50 P2, 35 P3 still open or partial (91); 131 done, 1 dropped.
+Counts: before the audit 35 P1, 126 P2, 62 P3 (223 unchecked). After: 7 P1, 51 P2, 36 P3 still open or partial (94); 128 done, 1 dropped.
 
 ---
 
@@ -105,7 +105,7 @@ Counts: before the audit 35 P1, 126 P2, 62 P3 (223 unchecked). After: 6 P1, 50 P
 - [ ] [P3] Block / Unblock (1:1), Block bot conversation, Manage apps, Set workflows, Report a concern (meeting) — OST: absent (ref: CLH §5.4, chat.md §5; OST: absent) — **PARTIAL:** built: Manage apps, Set workflows, Report a concern (TASK-0075, ChatList.qml:1797-1805); missing: Block / Unblock (1:1) and Block bot conversation → TASK-0611
 
 ### A10. Channel and team ··· menus
-- [x] [P2] Channel ··· menu — Teams: Open in new window, Channel notifications, Move to section, Hide/Show, Add members, Share channel, Edit channel, Manage channel, Manage tags, Copy link, Get email address, Workflows, Recommend, Go to team, Leave, Archive/Restore, Delete, each with its permission rule — OST: absent (ref: CLH §5.5, TC §12; OST: ChatList.qml:286-306) (done: TASK-0081 / desktop/qml/ChannelMenu.qml)
+- [ ] [P2] Channel ··· menu — Teams: Open in new window, Channel notifications, Move to section, Hide/Show, Add members, Share channel, Edit channel, Manage channel, Manage tags, Copy link, Get email address, Workflows, Recommend, Go to team, Leave, Archive/Restore, Delete, each with its permission rule — OST: absent (ref: CLH §5.5, TC §12; OST: ChatList.qml:286-306) — **PARTIAL:** built: TASK-0081 / desktop/qml/ChannelMenu.qml; missing: Share channel (shared-channel owners), Leave channel (private/shared), Manage tags, Go to team and Remove from section (ChannelMenu.qml:80-235) → TASK-0609
 - [x] [P2] Team ··· menu — Teams: Hide all channels (with confirmation), Add member, Add channel, Manage team, Manage tags, Copy link, Archive/Restore, Leave, Delete — OST: absent; tapping the row only toggles it (ref: CLH §5.6, TC §8; OST: ChatList.qml:280) (done: TASK-0081 / desktop/qml/TeamMenu.qml)
 - [ ] [P3] Community menu — OST: absent (ref: CLH §5.7; OST: absent) — **OPEN** (community rows open, but have no ··· / right-click menu: ChatList.qml:1438) → TASK-0609
 
@@ -161,7 +161,7 @@ Counts: before the audit 35 P1, 126 P2, 62 P3 (223 unchecked). After: 6 P1, 50 P
 - [ ] [P3] Channel card on title hover; sensitivity label; Join channel — OST: absent (ref: CLH §7.7; OST: Conversation.qml:187-205) — **OPEN** → TASK-0613
 
 ### B7. Header ··· menus
-- [x] [P1] "More chat options" ··· — Teams: View Copilot history, Open in new window, Schedule meeting, Share screen, Mark as read/unread, Move to ▸ / Remove from section, Mute, [Manage notifications ▸], Copy link (`{origin}/l/chat/{id}/conversations?…`), Leave, Delete / "Remove chat history" — OST: absent (ref: CLH §7.4-7.6, chat.md §8; OST: Conversation.qml:279-319) (done: TASK-0046, TASK-0075 / desktop/qml/Conversation.qml:2457-2500)
+- [ ] [P1] "More chat options" ··· — Teams: View Copilot history, Open in new window, Schedule meeting, Share screen, Mark as read/unread, Move to ▸ / Remove from section, Mute, [Manage notifications ▸], Copy link (`{origin}/l/chat/{id}/conversations?…`), Leave, Delete / "Remove chat history" — OST: absent (ref: CLH §7.4-7.6, chat.md §8; OST: Conversation.qml:279-319) — **PARTIAL:** built: TASK-0046, TASK-0075 / desktop/qml/Conversation.qml:2457-2500; missing: Leave (group chats of 3+, where Teams hides Remove chat history) and Manage notifications ▸ for group chats in place of Mute; the header menu always shows Remove chat history and Mute (Conversation.qml:2482-2515) → TASK-0613
 - [x] [P2] "More channel options" ··· — Teams: See new posts at top/bottom, Open in new window, notifications, Move to, Show/Hide, Edit/Manage channel, Copy link, Get email address, Leave/Archive/Delete — OST: absent (ref: CLH §7.7, TC §12/§15; OST: absent) (done: TASK-0081 / desktop/qml/ChannelMenu.qml:7, 97)
 
 ### B8. Context area and banners
@@ -267,7 +267,7 @@ Counts: before the audit 35 P1, 126 P2, 62 P3 (223 unchecked). After: 6 P1, 50 P
 - [x] [P2] **Read by N of M** ▸ reader list (own message in group chats) — OST: absent (ref: MC §13, chat.md §18; OST: absent) (done: desktop/qml/MessageHost.qml:307-312)
 - [x] [P2] Delete shows no confirmation (row becomes the tombstone); hidden for others' messages unless admin rules allow — OST: no confirmation (matches), but see C4 for soft delete and Undo (ref: MC §13; OST: Conversation.qml:701-704) (done: TASK-0043)
 - [x] [P3] Translation ▸ (Translate / See original, auto-translation, Never translate, Settings) — OST: absent (ref: MC §13, chat.md §19; OST: absent) (done: desktop/qml/MessageHost.qml:208-216, src/api/translation.rs)
-- [x] [P3] Share to Outlook, Immersive Reader, Report this message, More actions ▸ (app actions), Remind me (flag off), Follow thread (channel), Open conversation in new window — OST: absent (ref: MC §13, chat.md §19; OST: absent) (done: desktop/qml/MessageHost.qml:194-263 (Share to Outlook, Immersive Reader, Report, More actions, Remind me, Follow, Open conversation in new window))
+- [ ] [P3] Share to Outlook, Immersive Reader, Report this message, More actions ▸ (app actions), Remind me (flag off), Follow thread (channel), Open conversation in new window — OST: absent (ref: MC §13, chat.md §19; OST: absent) — **PARTIAL:** built: desktop/qml/MessageHost.qml:194-263 (Share to Outlook, Immersive Reader, Report, More actions, Remind me, Follow, Open conversation in new window); missing: apps' actions under More actions ▸ (it holds only the overflowed built-in items; MessageHost.qml:282, 336-337) → TASK-0645
 - [ ] [P3] Message keyboard shortcuts E, Del, P, S, U, F, T, R, Q, Ctrl+Alt+R, Shift+Up/Down multiselect — OST: absent (ref: MC §20, chat.md §23; OST: Main.qml:45-87) — **PARTIAL:** built: Ctrl+Alt+R; the menus show the keys (MessageHost.qml:188-261); missing: E, Del, P, S, U, F, T, R, Q on a focused message and Shift+Up/Down multiselect → TASK-0599
 
 ### D4. Reactions under a message

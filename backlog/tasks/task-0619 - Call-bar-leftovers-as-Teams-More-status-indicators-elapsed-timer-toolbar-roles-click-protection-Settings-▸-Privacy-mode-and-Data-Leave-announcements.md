@@ -6,13 +6,13 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T01:03:00Z'
-updated_date: '2026-12-09T02:57:00Z'
+updated_date: '2026-12-09T03:38:00Z'
 labels:
   - parity
   - desktop
   - meetings
 dependencies: []
-priority: medium
+priority: high
 ---
 
 ## Description
@@ -24,7 +24,7 @@ Built so far: indicators (Encryption status, Recording, AI, Interpreter, Live) a
 
 Also (spec §4 L533-550): Leave announces "Leaving..." then "You have left the call"; Leave reads "Unfollow" when following and "End monitoring" when monitoring. Built: "Leave room" label (desktop/qml/CallWindow.qml:2444).
 
-Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/parity/gaps-calls-meetings.md.
+Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers P1 items reopened from Done). Created by the 2026-12-08 parity audit of docs/parity/gaps-calls-meetings.md.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria

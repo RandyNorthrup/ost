@@ -6,13 +6,13 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-09T02:57:00Z'
+updated_date: '2026-12-09T03:38:00Z'
 labels:
   - parity
   - desktop
   - chat
 dependencies: []
-priority: medium
+priority: high
 ---
 
 ## Description
@@ -29,7 +29,7 @@ Gap items: docs/parity/gaps-chat-messages.md §A6 (3), §A7 (1), §A8 (1), §A10
 
 Built so far: server sections, custom sections, Rename/Remove (TASK-0045, ChatList.qml:1540-1553, SectionDialog.qml); drag reordering (ChatList.qml:150-260); team collapsed state read from the CSA list (src/api/teams.rs:379); Reminders' New badge (ChatList.qml:619); badges on quick views and See more.
 
-Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/parity/gaps-chat-messages.md.
+Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers P1 items reopened from Done). Created by the 2026-12-08 parity audit of docs/parity/gaps-chat-messages.md.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
@@ -43,4 +43,5 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - [ ] #7 Compared with Teams desktop on testpc1 (ost-test1) with a harness test
 - [ ] #8 Sections can be dragged to a new place, and chats can be dragged from one section into another, saved where Teams saves them; invalid drops are refused
 - [ ] #9 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: the section emoji icon (Add icon / Change / Remove) and the 50 sections × 50 items limits (SectionDialog.qml:82 limits only the name); the "See all channels" row per team
+- [ ] #10 The channel ··· menu has Share channel (shared-channel owners), Leave channel (private/shared), Manage tags, Go to team and Remove from section, with Teams' permission rules
 <!-- AC:END -->
