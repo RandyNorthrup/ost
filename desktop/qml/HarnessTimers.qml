@@ -19709,7 +19709,7 @@ QtObject {
                 const cmd = f[1], arg = f.slice(2).join(" ")
                 console.warn("TL run", n, cmd, arg)
                 const l = conversation.listForTest()
-                if (cmd === "open") { rail.current = "chat"; chatBackend.selectChat(arg, "") }
+                if (cmd === "open") { rail.current = "chat"; const c = chatList.chats.find(c => c.id === arg); chatBackend.selectChat(arg, c ? c.name : "") }
                 else if (cmd === "scroll") l.contentY = l.contentY + Number(arg)
                 else if (cmd === "oldest") l.positionViewAtEnd()
                 else if (cmd === "newest") conversation.jumpToNewest()
