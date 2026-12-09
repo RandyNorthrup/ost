@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T01:05:00Z'
+updated_date: '2026-12-09T05:06:00Z'
 labels:
   - parity
   - desktop
@@ -31,4 +32,5 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - [ ] #3 Categorized events draw in their category colour, and tiles show the private, webinar, town hall and channel-meeting marks as Teams draws them (light, dark, high contrast)
 - [ ] #4 A past meeting's peek card and a work account's cancelled invitation show the buttons Teams shows (Recap; Remove from calendar), and they work
 - [ ] #5 Measured against Teams desktop on winpc; node/cargo tests cover the week-start and work-day layout
+- [ ] #6 The new meeting form has Teams' working Category, Remind me and Private, and sends them with the new event
 <!-- AC:END -->

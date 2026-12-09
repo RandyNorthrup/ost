@@ -7,7 +7,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T02:54:00Z'
-updated_date: '2026-12-09T03:38:00Z'
+updated_date: '2026-12-09T05:06:00Z'
 labels:
   - parity
   - desktop
@@ -44,4 +44,5 @@ Priority from the gap list: P1. Created by the 2026-12-08 recheck of the parity 
 - [ ] #6 Messages in an archived team can't be reacted to
 - [ ] #7 Checked side by side with Teams desktop
 - [ ] #8 More actions ▸ lists the installed apps' message actions, as Teams
+- [ ] #9 Translation ▸ has Turn on auto-translation, Never translate {language} and Settings, each working as Teams
 <!-- AC:END -->

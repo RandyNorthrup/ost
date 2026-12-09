@@ -151,7 +151,7 @@ OST has the org name, Sign out, avatar, name, e-mail and the status row (TitleBa
 - [x] [P3] "Find in Settings" searches options — Teams: finds settings — OST: filters page names only (ref: SS §10; OST: SettingsView.qml:33-59) (done: TASK-0401, desktop/src/settings_search.rs)
 
 ### 11.1 General
-- [x] [P2] "Open application in background" — OST: absent; only Auto-start and On close keep running (ref: SS §10.1 System; OST: SettingsView.qml:266-279) (done: TASK-0088, desktop/qml/SettingsView.qml:792)
+- [ ] [P2] "Open application in background" — OST: absent; only Auto-start and On close keep running (ref: SS §10.1 System; OST: SettingsView.qml:266-279) — **PARTIAL:** built: TASK-0088, desktop/qml/SettingsView.qml:792; missing: the saved openInBackground value is never read: OST doesn't start hidden, and the autostart entry has no background flag (SettingsView.qml:793-794, desktop/src/backend.rs:13155) → TASK-0633
 - [x] [P2] Out of Office > **Schedule** — OST: absent (ref: SS §10.1, §3.6; OST: absent) (done: TASK-0078, desktop/qml/OofPage.qml)
 - [x] [P2] Spell check on/off — OST: absent (ref: SS §10.1; OST: absent) (done: TASK-0088 (Editor spellcheck), desktop/qml/SettingsView.qml:1299)
 - [x] [P2] Language and regional formats (Follow OS settings, App language, Date format, Time format, Save and restart) — OST: absent; dates are fixed US formats such as "h:mm AP" and "M/d" (ref: SS §10.1; OST: ActivityView.qml:116-120, CalendarView.qml:334) (done: TASK-0088, TASK-0142, desktop/qml/SettingsView.qml:905)
@@ -163,11 +163,11 @@ OST has the org name, Sign out, avatar, name, e-mail and the status row (TitleBa
 - [x] [P3] Per-org notification toggles; Manage your account; Accept invitations from other tenants — OST: absent (ref: SS §10.2; OST: absent) (done: TASK-0088, TASK-0291: Teams 26304 has no per-org notification toggle; Manage opens myaccount)
 
 ### 11.3 Privacy (page absent)
-- [x] [P2] DND **Manage priority access** — OST: absent (ref: SS §10.3; OST: absent) (done: TASK-0088, desktop/qml/SettingsView.qml:2225)
+- [ ] [P2] DND **Manage priority access** — OST: absent (ref: SS §10.3; OST: absent) — **PARTIAL:** built: TASK-0088, desktop/qml/SettingsView.qml:2225; missing: no notification code reads the priority list, so priority contacts don't get through Do not disturb (desktop/src/backend.rs:6051) → TASK-0607
 - [x] [P2] **Blocked contacts** > Edit blocked contacts; Block calls with no caller ID — OST: absent (ref: SS §10.3, §10.8; OST: absent) (done: TASK-0088, desktop/qml/SettingsView.qml:2766)
 - [x] [P2] "Set my status to DND when I'm sharing my screen" (default on) — OST: absent (ref: SS §10.3; OST: absent) (done: TASK-0041, desktop/qml/SettingsView.qml:2754)
 - [x] [P3] Read receipts sits under Chats and channels in OST (Teams may keep it under Privacy) — verify on winpc (ref: SS §10.3, §10.7; OST: SettingsView.qml:321-329) (done: TASK-0088 measured every page on winpc: Teams keeps it under Chats and channels too (SettingsView.qml:1555))
-- [x] [P3] Surveys; turn off camera and mic on screen lock; keyboard shortcut to unmute (Ctrl+Space); diagnostic data; optional connected experiences; manage work location; delete Copilot history — OST: absent (ref: SS §10.3; OST: absent) (done: TASK-0088, TASK-0147, TASK-0165, desktop/qml/SettingsView.qml:2796, 2961)
+- [ ] [P3] Surveys; turn off camera and mic on screen lock; keyboard shortcut to unmute (Ctrl+Space); diagnostic data; optional connected experiences; manage work location; delete Copilot history — OST: absent (ref: SS §10.3; OST: absent) — **PARTIAL:** built: TASK-0088, TASK-0147, TASK-0165, desktop/qml/SettingsView.qml:2796, 2961; missing: turning "Keyboard shortcut to unmute" off doesn't disable Ctrl+Space (CallWindow.qml:5198-5213 never reads enablePushToTalk) → TASK-0620
 
 ### 11.4 Notifications and activity
 - [ ] [P1] Per-type delivery dropdowns (chat messages, @mentions, tag / everyone mentions, replies, reactions, channel posts) with Banner and feed / Only show in feed / Off, and channel presets — OST: one on/off switch plus "Only mentions" (ref: SS §10.4 "Chats and channels"; OST: SettingsView.qml:332-350) — **PARTIAL:** built: TASK-0088, desktop/qml/SettingsView.qml:1597; missing: "Show in Activity and banner" isn't honoured for reactions, replies, tag/team mentions and app activity (no banners for feed-only activity) → TASK-0634
@@ -266,7 +266,7 @@ OST has the org name, Sign out, avatar, name, e-mail and the status row (TitleBa
 - [x] [P2] **All day** toggle — OST: absent (ref: CAL §8; OST: absent) (done: TASK-0050)
 - [ ] [P2] **Scheduler** (free/busy grid via `getSchedule`) and suggested times (`findMeetingTimes`, Alt+Shift+S) — OST: absent (ref: CAL §8, §10, §32; OST: absent) — **PARTIAL:** built: TASK-0050, TASK-0274; missing: Alt+Shift+S isn't bound → TASK-0637
 - [x] [P2] **Add channel** (channel meeting) — OST: absent (ref: CAL §8, §12; OST: absent) (done: TASK-0050)
-- [x] [P2] **Show as**, **Remind me**, **Category**, Private — OST: absent (ref: CAL §8, §14; OST: absent) (done: TASK-0271)
+- [ ] [P2] **Show as**, **Remind me**, **Category**, Private — OST: absent (ref: CAL §8, §14; OST: absent) — **PARTIAL:** built: TASK-0271; missing: on a new meeting only Show as works: Category is a stub ("0 selected", one None item, no handler) and Remind me and Private exist only on existing events (MeetingForm.qml:1330-1391, 1247-1297); the new-event payload has no categories, reminder or sensitivity (MeetingForm.qml:778-808, CalendarView.qml:4093-4118) → TASK-0636
 - [x] [P2] **Meeting options** from the form (lobby, presenters, chat, recording …) — OST: absent (ref: CAL §8, §15; OST: absent) (done: TASK-0271, TASK-0107)
 - [x] [P2] Schedule from a chat (pre-filled with the chat's members) — OST: absent (ref: CAL §8 "Schedule from chat"; OST: absent) (done: desktop/qml/Main.qml:2816, 4964)
 - [ ] [P3] Time zone per event; target calendar picker; attachments; Add an agenda (Loop notes); Response options (Request responses, Allow forwarding, Hide attendee list) — OST: absent (ref: CAL §8, §13; OST: absent) — **PARTIAL:** built: time zone, attachments, Add an agenda, Response options (MeetingForm.qml:2216, 2493, 2848, 4853; TASK-0275); missing: the target calendar picker → TASK-0643
@@ -428,9 +428,9 @@ Counts: before = as written on 2026-11-06 (all items; the unchecked ones in brac
 | Priority | Count (2026-11-06) | Audit 2026-12-08: done | partial | open | dropped | Still unchecked |
 |---|---|---|---|---|---|---|
 | P1 | 37 (32) | 26 | 6 | 0 | 0 | 6 |
-| P2 | 133 (121) | 81 | 25 | 15 | 0 | 40 |
-| P3 | 66 (61) | 33 | 14 | 14 | 0 | 28 |
-| **Total** | **236 (214)** | **140** | **45** | **29** | **0** | **74** |
+| P2 | 133 (121) | 78 | 28 | 15 | 0 | 43 |
+| P3 | 66 (61) | 32 | 15 | 14 | 0 | 29 |
+| **Total** | **236 (214)** | **136** | **49** | **29** | **0** | **78** |
 
 ## 24. Ordered build plan
 
