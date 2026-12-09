@@ -126,6 +126,29 @@ fn echo_thread_is_the_one_to_one_with_the_bot() {
 }
 
 #[test]
+fn a_meeting_codes_thread_is_its_conversations_group_chat() {
+    // Joined: the conversation's own chat, wherever other threads sit.
+    let joined = serde_json::json!({
+        "lobbyThreadId": "19:meeting_NGE4YTNlMWE@thread.v2",
+        "activeModalities": {"groupChat": {"threadId": "19:meeting_ZTJhZWUx@thread.v2", "messageId": "0"}}
+    });
+    assert_eq!(
+        meeting_thread_of(&joined).as_deref(),
+        Some("19:meeting_ZTJhZWUx@thread.v2")
+    );
+    // Held in the lobby: no groupChat yet, so no thread (the meeting is
+    // joined by its meetingData), not another thread from the answer.
+    let lobby = serde_json::json!({
+        "activeModalities": null,
+        "lobbyThreadId": "19:meeting_NGE4YTNlMWE@thread.v2"
+    });
+    assert_eq!(meeting_thread_of(&lobby), None);
+    let odd =
+        serde_json::json!({"activeModalities": {"groupChat": {"threadId": "19:a b@thread.v2"}}});
+    assert_eq!(meeting_thread_of(&odd), None);
+}
+
+#[test]
 fn meeting_threads_and_ids_are_found_in_an_answer() {
     assert_eq!(
         find_thread(r#"{"x":"19:meeting_YWJj@thread.v2","y":1}"#).as_deref(),

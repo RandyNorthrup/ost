@@ -1565,7 +1565,12 @@ pub async fn resolve_meeting_code(
         .map(|o| o.keys().collect())
         .unwrap_or_default();
     tracing::info!(?keys, "meeting code conversation");
-    let thread = find_thread(&text);
+    // The meeting's chat thread is the conversation's own groupChat
+    // (`activeModalities.groupChat.threadId`). Held in the lobby there is
+    // none yet, and the answer can name other threads (a lobby chat's):
+    // then the meeting is joined by its meetingData, not by a thread
+    // picked from elsewhere in the answer.
+    let thread = meeting_thread_of(&v);
     let organizer = find_uuid_after(&text, "\"organizerId\":\"");
     let tenant = find_uuid_after(&text, "\"tenantId\":\"");
     let subject = v
@@ -1589,6 +1594,19 @@ pub async fn resolve_meeting_code(
         }
     }
     Ok((thread, organizer, tenant, subject))
+}
+
+/// A conversation answer's meeting thread: its `activeModalities.
+/// groupChat.threadId` (or a top-level `groupChat.threadId`), when that is
+/// a meeting thread.
+pub fn meeting_thread_of(v: &serde_json::Value) -> Option<String> {
+    let t = [
+        "/activeModalities/groupChat/threadId",
+        "/groupChat/threadId",
+    ]
+    .iter()
+    .find_map(|p| v.pointer(p).and_then(|t| t.as_str()))?;
+    find_thread(&serde_json::json!(t).to_string()).filter(|f| f == t)
 }
 
 /// The first meeting thread (`19:…@thread.v2` or `@thread.tacv2`) in a

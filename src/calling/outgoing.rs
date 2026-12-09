@@ -4975,9 +4975,16 @@ impl MeetingLink {
         }
     }
 
-    /// The link names a meeting: by its thread, or by its ID and passcode.
+    /// The link names a meeting: by its thread, or by its ID (`meetingData`
+    /// with a meeting code).
     pub fn names_a_meeting(&self) -> bool {
-        !self.thread_id.is_empty() || self.meeting_data.is_some()
+        !self.thread_id.is_empty()
+            || self
+                .meeting_data
+                .as_ref()
+                .and_then(|d| d.get("meetingCode"))
+                .and_then(|c| c.as_str())
+                .is_some_and(|c| !c.is_empty())
     }
 
     /// A join link of either kind ([`Self::parse`], [`Self::parse_short`]).
@@ -5099,6 +5106,10 @@ pub async fn join_meeting_with(
     how: JoinHow<'_>,
     cancel: tokio::sync::oneshot::Receiver<()>,
 ) -> Result<OutgoingCall> {
+    // (Going back to a kept conversation names it by its URL.)
+    if how.kept.is_none() && !link.names_a_meeting() {
+        bail!("The link names no meeting");
+    }
     start_tagged(
         &link.thread_id,
         Target::Meeting(link, how),
@@ -6967,6 +6978,24 @@ mod tests {
             meeting_data: None,
         };
         assert!(!none.names_a_meeting());
+        // An ID that's empty names nothing either.
+        assert!(
+            !MeetingLink::by_code_at("https://teams.microsoft.com/meet/", "", "").names_a_meeting()
+        );
+        let mut null_data = none.clone();
+        null_data.meeting_data = Some(serde_json::Value::Null);
+        assert!(!null_data.names_a_meeting());
+        // Refused before anything is asked of the service.
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (_tx, rx) = tokio::sync::oneshot::channel();
+        let err = rt.block_on(preheat_meeting(&none, "t", rx)).err().unwrap();
+        assert!(err.to_string().contains("names no meeting"));
+        let (_tx, rx) = tokio::sync::oneshot::channel();
+        let err = rt.block_on(join_meeting(&none, "t", rx)).err().unwrap();
+        assert!(err.to_string().contains("names no meeting"));
     }
 
     #[test]

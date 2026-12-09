@@ -6122,7 +6122,9 @@ impl qobject::CallBackend {
         // (its preheat): the meeting's details then say whether it offers
         // Phone audio. In another call too (ECS enablePreheatWhileCallIsActive,
         // on for this tenant): the preheated call sends and plays nothing.
-        if let Some(link) = outgoing::MeetingLink::parse(&url) {
+        // A short link (…/meet/<ID>?p=…) is preheated by its meetingData,
+        // as Teams' MeetingData calling intent is.
+        if let Some(link) = outgoing::MeetingLink::parse_join(&url) {
             let qt = self.qt_thread();
             runtime().spawn(preheat_for_prejoin(qt, url, link));
             runtime().spawn(load_dial_plan());
@@ -6327,7 +6329,14 @@ impl qobject::CallBackend {
                 return;
             }
         };
-        let Some(link) = outgoing::MeetingLink::parse(&url) else {
+        let Some(link) = outgoing::MeetingLink::parse_join(&url) else {
+            // (Never left behind: a preheated call that can't be joined
+            // is left.)
+            runtime().spawn(async move {
+                if let Err(e) = call.leave().await {
+                    tracing::warn!("leaving the preheated call: {}", short_error(&e));
+                }
+            });
             return;
         };
         calling::set_call_breakout_json(QString::default());
