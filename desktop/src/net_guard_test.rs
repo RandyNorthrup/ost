@@ -7,6 +7,12 @@
 //! cache); an XMLHttpRequest asks the server too. The run passes when the
 //! server saw no connection, the guards refused the requests and files,
 //! the picture in OST's cache showed at its size and the others didn't.
+//!
+//! TASK-0651: rich text's refused http(s) pictures must be answered by the
+//! guard itself, never started as downloads (Qt's Text crashed when the
+//! first of a document's several downloads failed first). The run counts
+//! them apart from the network manager's refusals, and a stress of many
+//! Texts re-set with refused pictures runs alongside.
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -14,8 +20,16 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 unsafe extern "C" {
-    fn ost_net_guard_counts(requests: *mut u64, files: *mut u64);
+    fn ost_net_guard_counts(requests: *mut u64, pictures: *mut u64, files: *mut u64);
 }
+
+/// The stress: this many rich Texts, each given this many texts with
+/// three refused pictures.
+const STRESS_TEXTS: usize = 16;
+const STRESS_ROUNDS: usize = 60;
+/// Rich text's refused http(s) pictures outside the stress: the Texts'
+/// three `<img>`s, a background and a table's, and the TextEdit's.
+const PICTURES: u64 = 6;
 
 /// The test picture's size: shown, a Text is this wide.
 const W: u32 = 40;
@@ -84,21 +98,30 @@ pub fn start(args: &[String]) -> Option<Run> {
         .replace("%PORT%", &port.to_string())
         .replace("%IN%", &file_url(&in_png))
         .replace("%OUT%", &file_url(&out_png))
-        .replace("%LINK%", &file_url(&link));
+        .replace("%LINK%", &file_url(&link))
+        .replace("%ROUNDS%", &STRESS_ROUNDS.to_string())
+        .replace("%TEXTS%", &STRESS_TEXTS.to_string());
     Some(Run { qml, hits })
 }
 
 /// After the run: the checks, NETGUARD lines on stdout, and the exit
 /// status (the QML's own, else 0 only when every check passed).
 pub fn finish(run: Run, qml_status: i32) -> i32 {
-    let (mut requests, mut files) = (0u64, 0u64);
-    // SAFETY: two locals the call writes once each.
-    unsafe { ost_net_guard_counts(&mut requests, &mut files) };
+    let (mut requests, mut pictures, mut files) = (0u64, 0u64, 0u64);
+    // SAFETY: three locals the call writes once each.
+    unsafe { ost_net_guard_counts(&mut requests, &mut pictures, &mut files) };
     let hits = run.hits.load(Ordering::SeqCst);
     println!(
-        "NETGUARD qml-status={qml_status} server-connections={hits} refused-requests={requests} refused-files={files}"
+        "NETGUARD qml-status={qml_status} server-connections={hits} refused-requests={requests} refused-pictures={pictures} refused-files={files}"
     );
-    let ok = qml_status == 0 && hits == 0 && requests >= 6 && files >= 4;
+    // (The XMLHttpRequest is the network manager's to refuse; every picture
+    // is the rich-text guard's, the stress's three per text included.)
+    let stress = (STRESS_TEXTS * STRESS_ROUNDS * 3) as u64;
+    let ok = qml_status == 0
+        && hits == 0
+        && requests >= 1
+        && pictures >= PICTURES + stress
+        && files >= 4;
     println!("NETGUARD {}", if ok { "PASS" } else { "FAIL" });
     if ok { 0 } else { 1 }
 }
