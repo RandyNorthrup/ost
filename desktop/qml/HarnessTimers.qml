@@ -21156,8 +21156,8 @@ QtObject {
                 return sec + ":" + (f.Accessible.name || f.objectName || String(f).split("(")[0])
             }
             if (st === 0) { rail.current = "chat"; const c = chatList.chats.find(x => x.name === "OST group test") || chatList.chats[0]; chatBackend.selectChat(c.id, c.name); log("start", c.name, where()) }
-            else if (st >= 1 && st <= 5) { window.cycleSection(1); log("ctrl+f6", st, where()) }
-            else if (st >= 6 && st <= 7) { window.cycleSection(-1); log("ctrl+shift+f6", st - 5, where()) }
+            else if (st >= 1 && st <= 5) { const t = window.cycleSection(1); log("ctrl+f6", st, where(), "target", t ? String(t).split("(")[0] : "none", "took", !!t && t.activeFocus, "roots", window.sectionRoots().map(r => r ? String(r).split("(")[0] + (r.visible ? "" : "(hidden)") : "null")) }
+            else if (st >= 6 && st <= 7) { const t = window.cycleSection(-1); log("ctrl+shift+f6", st - 5, where(), "target", t ? String(t).split("(")[0] : "none", "took", !!t && t.activeFocus) }
             else if (st === 8) { const v = window.appView(rail.current); v.forceActiveFocus(Qt.ShortcutFocusReason); log("ctrl+l", where()) }
             else if (st === 9) { conversation.focusMessages(); log("ctrl+m", where()) }
             else if (st === 10) { chatList.focusDivider(); log("ctrl+alt+enter", where(), "width", chatList.width) }
@@ -21166,6 +21166,32 @@ QtObject {
             else if (st === 13) { rail.collapsed = !rail.collapsed; log("ctrl+backslash", "collapsed", rail.collapsed) }
             else if (st === 14) { needShortcutsDialog().open(); log("alt+/", "dialog", !!window.shortcutsDialog && window.shortcutsDialog.visible); shot("shortcuts") }
             else { if (window.shortcutsDialog) window.shortcutsDialog.close(); log("done"); Qt.quit() }
+        }
+    },
+    // --title-nav-test with --shots=<dir>: Teams' history places and menu,
+    // and the slash list: a group chat, a 1:1 chat, Calendar, Settings ▸
+    // Privacy, back once; Back's history menu (titlenav-history.png), then
+    // Ctrl+/'s commands (titlenav-slash.png). TITLENAV lines.
+    Timer {
+        running: Qt.application.arguments.indexOf("--title-nav-test") >= 0 && backend.signedIn && chatList.chats.length > 1
+        interval: 2000; repeat: true
+        property int step: 0
+        onTriggered: {
+            const st = step++
+            const dir = ((Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=/tmp/shell").slice(8)) + "/"
+            const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "titlenav-" + n + ".png"))
+            const log = (...a) => console.warn("TITLENAV", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
+            const pick = name => { const c = chatList.chats.find(x => x.name === name); if (c) chatBackend.selectChat(c.id, c.name); return !!c }
+            if (st === 0) { rail.current = "chat"; log("group", pick("OST group test")) }
+            else if (st === 1) log("one-on-one", pick("OST Test 3"))
+            else if (st === 2) rail.current = "calendar"
+            else if (st === 3) window.launchSettings("privacy")
+            else if (st === 4) { window.goBack(); }
+            else if (st === 5) { log("back", titleBar.historyItems(titleBar.backPlaces).map(i => i.label)); log("forward", titleBar.historyItems(titleBar.forwardPlaces).map(i => i.label)); titleBar.toggleBackHistory() }
+            else if (st === 6) shot("history")
+            else if (st === 7) { titleBar.toggleBackHistory(); titleBar.showCommands() }
+            else if (st === 8) { log("slash", titleBar.slashMatches.map(m => (m.title || m.name || "") + " | " + (m.desc || ""))); shot("slash") }
+            else { titleBar.leaveSlash(); log("done"); Qt.quit() }
         }
     }
     ]
