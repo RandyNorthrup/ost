@@ -1809,6 +1809,11 @@ Rectangle {
                 enabled: !root.isGroup && !root.isChannel && (root.chatPhotoId || "").indexOf("8:orgid:") === 0
                 onHoveredChanged: if (theme.hoverCard) { if (hovered) theme.hoverCard.hoverEnter(root.chatPhotoId, title, root.chatName, root.chatPresence); else theme.hoverCard.hoverLeave() }
             }
+            // A channel's title opens Teams' channel card (TASK-0613).
+            HoverHandler {
+                enabled: root.isChannel && !root.pane
+                onHoveredChanged: { const c = channelCard.get(); if (hovered) c.hoverEnter(title); else c.hoverLeave() }
+            }
         }
         // Someone on Teams free: Teams' External badge 5 after the title
         // (measured on testpc2, 2026-11-27).
@@ -5661,6 +5666,8 @@ Rectangle {
     signal channelMeetNow()
     /// See all in the people popover: Manage team ▸ Members.
     signal manageTeamMembers(string teamId)
+    /// The channel card's team name: the team's channels (Manage team).
+    signal manageTeamChannels(string teamId)
     // The channel's Meetings pane (Teams' View meetings: the meeting menu's
     // and ···'s), on the right where Find would be.
     property bool meetingsOpen: false
@@ -5676,6 +5683,25 @@ Rectangle {
     signal openChannelWindow(string channelId)
     signal manageChannel(string channelId)
     signal channelWorkflows(string channelId)
+    // Teams' channel card on the channel title (TASK-0613), made when
+    // first hovered.
+    LazyObject {
+        id: channelCard
+        parentItem: root
+        component: Component {
+            ChannelCard {
+                channel: root.channelInfo
+                team: { const t = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).find(t => t.id === root.teamId); return t || ({ id: root.teamId, name: root.teamName }) }
+                onOpenTeam: root.manageTeamChannels(root.teamId)
+                onManageChannel: root.manageChannel(root.chatId)
+                onManageNotifications: anchor => channelMenu.showNotifyAt(anchor)
+                onCopyLink: channelMenu.act("copy-link", root.channelInfo.name || root.chatName)
+                onGetEmail: channelMenu.needEmailDialog().start(root.channelInfo)
+                onShowMembers: root.manageTeamMembers(root.teamId)
+            }
+        }
+    }
+    function channelCardForTest() { const c = channelCard.get(); c.showFor(title); return c }
     ChannelMenu {
         id: channelMenu
         channel: root.channelInfo

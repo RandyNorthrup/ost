@@ -19547,6 +19547,9 @@ QtObject {
                 else if (cmd === "nav") console.warn("TL nav", JSON.stringify(conversation.navForTest()))
                 else if (cmd === "shot") window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + arg + ".png")))
                 else if (cmd === "quit") Qt.quit()
+                // TASK-0613: openchannel <team> / <channel>, card, header.
+                else if (cmd === "openchannel") { const [tn, cn] = arg.split(" / "); const t = JSON.parse(chatBackend.teamsJson || "[]").find(t => t.name === tn); const c = t && (t.channels || []).find(c => c.name === cn); console.warn("TL channel", c ? c.id : "none"); if (c) { rail.current = "chat"; chatBackend.selectChat(c.id, c.name) } }
+                else if (cmd === "card") { const c = conversation.channelCardForTest(); console.warn("TL card", JSON.stringify({ x: c.x, y: c.y, w: c.width, h: c.height, channel: c.channel, people: c.people, activity: c.activity, description: c.description })) }
                 // TASK-0616's message states: delete <id> (Delete failed on
                 // someone else's), react <id> <key> <0|1>, states <id>.
                 else if (cmd === "delete") chatBackend.deleteMessage(arg)

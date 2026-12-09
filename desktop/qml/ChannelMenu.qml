@@ -461,6 +461,9 @@ Item {
     }
 
     // Test hooks.
+    /// Manage notifications on its own, under `anchor` (the channel
+    /// card's bell, TASK-0613).
+    function showNotifyAt(anchor) { notifyFlyout.parent = anchor; notifyFlyout.x = 0; notifyFlyout.y = anchor.height + 4; notifyFlyout.open() }
     function openNotifyForTest() { menu.open(); notifyFlyout.parent = menu.contentItem; notifyFlyout.x = -notifyFlyout.width + 4; notifyFlyout.y = 60; notifyFlyout.open() }
     function customizeForTest() { root.needNotifyDialog().start(root.channel) }
     function editForTest() { root.needEditDialog().start(root.channel) }

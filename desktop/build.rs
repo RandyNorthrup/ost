@@ -326,6 +326,7 @@ fn main() {
         "qml/SeeMoreLink.qml",
         "qml/UndoDeleteButton.qml",
         "qml/JumpButton.qml",
+        "qml/ChannelCard.qml",
         "qml/ReasoningBlock.qml",
         "qml/OdslBlock.qml",
         "qml/CodeCard.qml",
