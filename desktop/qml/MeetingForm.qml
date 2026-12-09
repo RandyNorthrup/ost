@@ -541,6 +541,7 @@ Item {
         allDay = false; recurrence = null; location = ""; online = true
         channel = null; personalInvites = false; facilitator = false; personalMeeting = null; personalDraft++; personalOptionsPending = false
         showAs = "Busy"; tab = "Details"; dirty = false
+        reminder = 15; sensitivity = "normal"; eventCategories = []
         virtualAppointment = false; guests = [{ name: "", email: "" }]; noticeClosed = false
         titleInput.text = ""; editor.text = ""; peopleInput.text = ""; optionalInput.text = ""
         channelInput.text = ""; locationInput.text = ""; places = []
@@ -805,6 +806,10 @@ Item {
             editingId: editingId,
             sendPersonalInvites: personalInvites,
             calendarId: mode === "new" ? targetCalendar : "",
+            // (An existing event's are saved as they're picked.)
+            categories: mode === "new" && !channel ? eventCategories : [],
+            reminder: mode === "new" && !channel ? reminder : 15,
+            isPrivate: mode === "new" && !channel && sensitivity === "private",
             lobbyBypass: lobbyBypass,
             recordAutomatically: recordAuto === "On",
             templateId: virtualAppointment ? "firstparty_e514e598-fba6-4e1f-b8b3-138dd3bca748" : "",
@@ -1386,13 +1391,53 @@ Item {
                     onPicked: i => { root.showAs = ["Free", "WorkingElsewhere", "Tentative", "Busy", "Oof"][i]; root.markDirty() }
                 }
             }
+            // A new event's Reminder ▾, Categories ▾ and Private ▾ (Teams'
+            // New event, Outlook's form: the alarm, tag and lock icons with
+            // a chevron after Busy ▾, 2026-12-09); sent with the event.
+            BarButton2 {
+                id: newReminderBtn
+                visible: root.mode === "new" && !root.channel
+                icon: "clock-alarm-20"; label: ""; chevron: true
+                accessible: qsTr("Reminder, %1 selected").arg(root.reminderLabel(root.reminder))
+                onClicked: newReminderMenu.open()
+                MenuPopup {
+                    id: newReminderMenu
+                    y: newReminderBtn.height
+                    items: root.reminderChoices.map(m => ({ label: root.reminderLabel(m), checked: root.reminder === m }))
+                    onPicked: i => { root.reminder = root.reminderChoices[i]; root.markDirty() }
+                }
+            }
             BarButton2 {
                 id: categoryBtn
-                visible: !root.readOnly && !(root.existing && root.channel)
-                label: qsTr("Category: %n selected", "calendar:k2kxygcv5_mf", 0); chevron: true
-                enabledState: !root.channel
+                visible: root.mode === "new" && !root.channel
+                icon: "tag-20"; label: ""; chevron: true
+                accessible: qsTr("Categories") + (root.eventCategories.length ? ", " + root.eventCategories.join(", ") : "")
                 onClicked: categoryMenu.open()
-                MenuPopup { id: categoryMenu; y: categoryBtn.height; items: [{ label: qsTr("None"), checked: true }] }
+                MenuPopup {
+                    id: categoryMenu
+                    y: categoryBtn.height
+                    items: (root.categories || []).map(c => ({ label: c.name, tag: root.categoryTagOf ? root.categoryTagOf(c.color) : undefined, checked: root.eventCategories.indexOf(c.name) >= 0, persist: true }))
+                    onPicked: i => {
+                        const c = (root.categories || [])[i]
+                        if (!c) return
+                        const l = root.eventCategories.slice(), k = l.indexOf(c.name)
+                        if (k >= 0) l.splice(k, 1); else l.push(c.name)
+                        root.eventCategories = l; root.markDirty()
+                    }
+                }
+            }
+            BarButton2 {
+                id: newPrivateBtn
+                visible: root.mode === "new" && !root.channel
+                icon: root.sensitivity === "private" ? "lock-closed-20" : "lock-open-20"; label: ""; chevron: true
+                accessible: root.sensitivity === "private" ? qsTr("Private") : qsTr("Not private")
+                onClicked: newPrivateMenu.open()
+                MenuPopup {
+                    id: newPrivateMenu
+                    y: newPrivateBtn.height
+                    items: [{ label: qsTr("Private"), checked: root.sensitivity === "private" }, { label: qsTr("Not private"), checked: root.sensitivity !== "private" }]
+                    onPicked: i => { root.sensitivity = i === 0 ? "private" : "normal"; root.markDirty() }
+                }
             }
             BarButton2 { visible: !root.readOnly; icon: "more-horizontal-20"; label: ""; accessible: qsTr("Meeting options"); onClicked: { root.paneOpen = true } }
         }

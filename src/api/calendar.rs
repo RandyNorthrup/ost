@@ -3116,6 +3116,18 @@ pub fn graph_event_from_form(form: &MeetingForm) -> Result<serde_json::Value> {
     if !show.is_empty() {
         body["showAs"] = serde_json::json!(show);
     }
+    if !form.categories.is_empty() {
+        body["categories"] = serde_json::json!(form.categories);
+    }
+    if form.is_private {
+        body["sensitivity"] = serde_json::json!("private");
+    }
+    if let Some(m) = form.reminder {
+        body["isReminderOn"] = serde_json::json!(m >= 0);
+        if m >= 0 {
+            body["reminderMinutesBeforeStart"] = serde_json::json!(m);
+        }
+    }
     // A daily or weekly repeat (Teams' patternType 1 and 2) as Graph's.
     if let Some(r) = &form.recurrence {
         const DAYS: [&str; 7] = [
@@ -3186,6 +3198,11 @@ pub struct MeetingForm {
     /// Teams' {pattern, range} (patternType 1 daily … 5 yearly).
     pub recurrence: Option<serde_json::Value>,
     pub show_as: String,
+    /// A new event's categories, reminder (minutes before; -1 none) and
+    /// Private (the New event form's Categories ▾, Reminder ▾, Private ▾).
+    pub categories: Vec<String>,
+    pub reminder: Option<i64>,
+    pub is_private: bool,
     pub editing_id: String,
     pub send_personal_invites: bool,
     /// The middle tier's name for your time zone ("PacificSt").
@@ -3351,8 +3368,8 @@ fn mt_event(form: &MeetingForm, me: &Me, group_mail: Option<&str>) -> Result<ser
         "eventType": if form.recurrence.is_some() { "RecurringMaster" } else { "Single" },
         "isAllDayEvent": form.all_day,
         "isOrganizer": true,
-        "isPrivate": false,
-        "isReminderSet": true,
+        "isPrivate": form.is_private && form.channel.is_none(),
+        "isReminderSet": form.reminder.is_none_or(|m| m >= 0),
         "isResponseRequested": true,
         "joinMeetingLabel": "Join Microsoft Teams Online Meeting",
         "location": form.location,
@@ -3360,7 +3377,7 @@ fn mt_event(form: &MeetingForm, me: &Me, group_mail: Option<&str>) -> Result<ser
         "organizerAddress": me.mail,
         "organizerName": me.name,
         "primarySpokenLanguage": "en-us",
-        "reminderMinutesBeforeStart": 15,
+        "reminderMinutesBeforeStart": form.reminder.filter(|m| *m >= 0).unwrap_or(15),
         "sensitivityLabelId": "",
         "showAs": if form.show_as.is_empty() { "Busy" } else { &form.show_as },
         "startTime": in_zone(&form.start),
@@ -3381,6 +3398,9 @@ fn mt_event(form: &MeetingForm, me: &Me, group_mail: Option<&str>) -> Result<ser
         // A virtual appointment is a meeting with its guests, never an
         // appointment (Teams sends isAppointment false with no attendees).
         ev["isAppointment"] = serde_json::json!(!invited && form.guests.is_empty());
+        if !form.categories.is_empty() {
+            ev["categories"] = serde_json::json!(form.categories);
+        }
         ev["skypeTeamsData"] = serde_json::json!(
             serde_json::json!({"uid": me.mri, "type": 0, "private": true}).to_string()
         );
@@ -5020,6 +5040,18 @@ mod tests {
             b["recurrence"]["range"],
             serde_json::json!({"type": "noEnd", "startDate": "2026-12-10"})
         );
+        assert!(
+            b.get("categories").is_none()
+                && b.get("sensitivity").is_none()
+                && b.get("isReminderOn").is_none()
+        );
+        let form: super::MeetingForm = serde_json::from_value(serde_json::json!({"calendarId": "CAL2", "subject": "Plan",
+            "start": "2026-12-10T09:00:00-08:00", "end": "2026-12-10T09:30:00-08:00", "reminder": -1, "isPrivate": true, "categories": ["Red category"]})).unwrap();
+        let b = super::graph_event_from_form(&form).unwrap();
+        assert_eq!(b["categories"], serde_json::json!(["Red category"]));
+        assert_eq!(b["sensitivity"], "private");
+        assert_eq!(b["isReminderOn"], false);
+        assert!(b.get("reminderMinutesBeforeStart").is_none());
     }
 
     #[test]
@@ -5996,6 +6028,32 @@ mod tests {
         let p = super::mt_event(&plain, &me, None).unwrap();
         assert_eq!(p["meetingTemplateId"], "default");
         assert!(p.get("virtualAppointmentInfo").is_none());
+        // The form's defaults: a 15-minute reminder, not private, no
+        // categories.
+        assert_eq!(
+            (
+                p["isReminderSet"].as_bool(),
+                p["reminderMinutesBeforeStart"].as_i64()
+            ),
+            (Some(true), Some(15))
+        );
+        assert_eq!(p["isPrivate"], false);
+        assert!(p.get("categories").is_none());
+        // New event's Reminder ▾, Categories ▾ and Private ▾.
+        let set: super::MeetingForm = serde_json::from_value(serde_json::json!({"start": "2026-11-18T23:30:00-08:00", "end": "2026-11-19T00:00:00-08:00",
+            "reminder": 60, "isPrivate": true, "categories": ["Red category", "Blue category"]})).unwrap();
+        let p = super::mt_event(&set, &me, None).unwrap();
+        assert_eq!(p["reminderMinutesBeforeStart"], 60);
+        assert_eq!(p["isPrivate"], true);
+        assert_eq!(
+            p["categories"],
+            serde_json::json!(["Red category", "Blue category"])
+        );
+        let off: super::MeetingForm = serde_json::from_value(serde_json::json!({"start": "2026-11-18T23:30:00-08:00", "end": "2026-11-19T00:00:00-08:00", "reminder": -1})).unwrap();
+        assert_eq!(
+            super::mt_event(&off, &me, None).unwrap()["isReminderSet"],
+            false
+        );
     }
 
     #[test]
