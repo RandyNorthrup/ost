@@ -589,13 +589,18 @@ const QT_OPTIONS: &[(&str, bool)] = &[
 /// capture paths are refused, so nothing a launch passes can drive the app
 /// or run script, and a link that isn't Teams' is refused too.
 #[cfg_attr(feature = "test-harness", allow(dead_code))]
+/// The flag Auto-start OST's entry starts OST with: Teams' "Open
+/// application in background" then keeps the window in the tray.
+const AUTOSTART_FLAG: &str = "--autostart";
+
 fn release_argument_error(args: &[String]) -> Option<String> {
     let mut i = 0;
     let mut links = 0;
     while i < args.len() {
         let a = args[i].as_str();
         match a {
-            "-h" | "--help" | "-V" | "--version" | "--room" | "--print-policy" => {}
+            "-h" | "--help" | "-V" | "--version" | "--room" | "--print-policy" | AUTOSTART_FLAG => {
+            }
             _ if teams_link::parse(a).is_some() && links == 0 => links += 1,
             _ => match QT_OPTIONS.iter().find(|(o, _)| *o == a) {
                 Some((_, true)) if i + 1 < args.len() => i += 1,
@@ -695,6 +700,8 @@ fn single_instance(args: &[String]) -> bool {
         match QT_OPTIONS.iter().find(|(o, _)| *o == args[i]) {
             Some((_, true)) => i += 2,
             Some((_, false)) => i += 1,
+            // (An auto-started launch is a plain one.)
+            None if args[i] == AUTOSTART_FLAG => i += 1,
             None => {
                 rest.push(args[i].clone());
                 i += 1;
@@ -1218,6 +1225,7 @@ mod tests {
             &["--room"],
             &["--help"],
             &["--print-policy"],
+            &["--autostart"],
             &["-V"],
             &["-platform", "xcb"],
             &["-session", "1234_5678", "-reverse"],
@@ -1318,6 +1326,8 @@ mod tests {
             "msteams:/l/meetup-join/19%3ameeting_abc%40thread.v2/0"
         ])));
         assert!(!single_instance(&args(&["https://example.com/"])));
+        // Auto-start's launch is a plain one.
+        assert!(single_instance(&args(&["--autostart"])));
         assert!(!single_instance(&args(&[
             "--nav-test",
             "msteams:/l/chat/19:a@thread.v2/x"

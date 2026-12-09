@@ -366,7 +366,36 @@ Rectangle {
     }
     function focusFirst() { return focusApp(-1, 1) }
 
+    // The drag in progress (the dragged app's index, the pointer's y).
+    property int dragFrom: -1
+    property real dragY: 0
+    /// The pinned app under `y` (in the bar's column), or -1.
+    function appAt(y) {
+        for (let i = 0; i < railRepeater.count; i++) {
+            const it = railRepeater.itemAt(i)
+            if (it && it.visible && y >= it.y && y < it.y + it.height) return (it.modelData.app || barApp(it.modelData.key)) ? i : -1
+        }
+        return -1
+    }
+    function dropAt(from, y) {
+        dragFrom = -1
+        const to = appAt(y)
+        const a = railRepeater.itemAt(from), b = to >= 0 ? railRepeater.itemAt(to) : null
+        if (!a || !b || to === from) return
+        const appA = a.modelData.app || barApp(a.modelData.key), appB = b.modelData.app || barApp(b.modelData.key)
+        if (appA && appB) barChangeRequested(appA.id, "move", appB.order)
+    }
+    // Where it would land: a 2 px brand line over that app's edge.
+    Rectangle {
+        readonly property int over: root.dragFrom >= 0 ? root.appAt(root.dragY) : -1
+        readonly property Item at: over >= 0 && over !== root.dragFrom ? railRepeater.itemAt(over) : null
+        visible: !!at
+        z: 2; x: 8; width: root.width - 16; height: 2; radius: 1
+        y: at ? (over > root.dragFrom ? at.y + at.height - 1 : at.y - 1) : 0
+        color: theme.brand
+    }
     Column {
+        id: railColumn
         y: 0
         width: parent.width
         spacing: root.showNames ? 0 : 4
@@ -500,6 +529,20 @@ Rectangle {
                     anchors.centerIn: parent
                     width: 44; height: 44; radius: theme.radius
                     color: "transparent"; border.color: theme.text; border.width: 2
+                }
+                // Teams' drag to reorder (its app bar's sortable list): a
+                // pinned app dragged up or down takes the place of the app
+                // it's dropped on, as Move up / Move down do (reorderApp).
+                DragHandler {
+                    id: reorderDrag
+                    enabled: !modelData.divider && !!(modelData.app || root.barApp(modelData.key))
+                    target: null
+                    xAxis.enabled: false
+                    onActiveChanged: {
+                        if (active) { root.dragFrom = index; return }
+                        root.dropAt(index, railItem.mapToItem(railColumn, 0, centroid.position.y).y)
+                    }
+                    onCentroidChanged: if (active) root.dragY = railItem.mapToItem(railColumn, 0, centroid.position.y).y
                 }
                 Keys.onUpPressed: root.focusApp(index, -1)
                 Keys.onDownPressed: root.focusApp(index, 1)

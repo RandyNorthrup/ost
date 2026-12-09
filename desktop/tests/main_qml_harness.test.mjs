@@ -19,6 +19,7 @@ const inlineFlags = new Map([
     ["--media-gate-log", "the media gate script's own logging"],
     ["--theme=", "the theme a capture is made in"],
     ["--tray", "the tray icon in a run with arguments"],
+    ["--autostart", "Auto-start's launch: Open application in background keeps the window in the tray"],
     ["--assume-focused", "the backend's windowActive offscreen"],
     ["--call-window=", "the call window's size, as it's made"],
     ["--view=", "the rail's first app, as it's made"],
