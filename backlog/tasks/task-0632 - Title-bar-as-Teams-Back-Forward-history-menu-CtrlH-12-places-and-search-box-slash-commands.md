@@ -6,13 +6,13 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T01:05:00Z'
-updated_date: '2026-12-09T02:57:00Z'
+updated_date: '2026-12-09T03:38:00Z'
 labels:
   - parity
   - desktop
   - shell
 dependencies: []
-priority: medium
+priority: high
 ---
 
 ## Description
@@ -22,7 +22,7 @@ Teams desktop: hovering Back or Forward opens a list of up to 12 recently visite
 Gap items: docs/parity/gaps-shell-calendar-files.md §1 (2 items), §2 (1 item).
 Built so far: Back/Forward with Alt+Left / Alt+Right over a 50-entry stack of {view, chatId} (desktop/qml/Main.qml:786-812, TitleBar.qml:18-20); Ctrl+G go-to mode with Teams' /goto chip (TASK-0371, TitleBar.qml:209).
 
-Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/parity/gaps-shell-calendar-files.md.
+Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers P1 items reopened from Done). Created by the 2026-12-08 parity audit of docs/parity/gaps-shell-calendar-files.md.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria

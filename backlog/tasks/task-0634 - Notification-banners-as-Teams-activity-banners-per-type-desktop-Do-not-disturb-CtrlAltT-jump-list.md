@@ -6,13 +6,13 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T01:05:00Z'
-updated_date: '2026-12-09T02:57:00Z'
+updated_date: '2026-12-09T03:38:00Z'
 labels:
   - parity
   - desktop
   - shell
 dependencies: []
-priority: medium
+priority: high
 ---
 
 ## Description
@@ -22,7 +22,7 @@ Teams shows a banner for each activity type whose Settings ▸ Notifications and
 Gap items: docs/parity/gaps-shell-calendar-files.md §8 (4 items), §11.4 (1 item).
 Built so far: Teams-style banners (TASK-0145, NotificationBanners.qml) for chat messages and @mentions in chats (backend_chat.rs:3547), meeting start (3883), reminders (2438) and calls; per-type settings saved as Teams saves them (TASK-0088, SettingsView.qml:1597); test notification, position and size; nothing reads the desktop's Do not disturb; the .desktop file has no Actions.
 
-Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/parity/gaps-shell-calendar-files.md.
+Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers P1 items reopened from Done). Created by the 2026-12-08 parity audit of docs/parity/gaps-shell-calendar-files.md.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria

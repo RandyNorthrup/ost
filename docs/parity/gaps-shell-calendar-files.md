@@ -74,7 +74,7 @@ Teams' profile menu (WD "Profile menu"):
 
 OST has the org name, Sign out, avatar, name, e-mail and the status row (TitleBar.qml:324-426).
 - [x] [P1] **Set status message** dialog — Teams: message text, "Show when people message me", "Clear status message after" (Never / Today / This week …), Done, and a **Schedule out of office** link — OST: absent; no UI and no `setStatusMessage` call (ref: SS §2 "Set status message", §3.7; OST: TitleBar.qml:335-387, src/api/presence.rs) (done: TASK-0041)
-- [x] [P2] Status **Duration** — Teams: after picking a status, "Reset status after" presets or a Custom date and time, then Done — OST: a status is set with no expiry (ref: SS §2 "Duration", §3.7 `expirationDuration`; OST: TitleBar.qml:400-412, presence.rs:88-115) (done: TASK-0041)
+- [ ] [P2] Status **Duration** — Teams: after picking a status, "Reset status after" presets or a Custom date and time, then Done — OST: a status is set with no expiry (ref: SS §2 "Duration", §3.7 `expirationDuration`; OST: TitleBar.qml:400-412, presence.rs:88-115) — **PARTIAL:** built: TASK-0041; missing: the Custom date and time (Expiration date / time pickers); only the five presets are offered (TitleBar.qml:1671-1712) → TASK-0607
 - [x] [P2] **Pause notifications ›** — Teams: profile-menu row — OST: absent (ref: WD profile menu; OST: absent) (done: TASK-0078, desktop/qml/TitleBar.qml:1351)
 - [ ] [P2] **View account ↗** link (myaccount.microsoft.com), and changing your profile picture by clicking the avatar — Teams: in the header — OST: the avatar and name are static (ref: SS §2 header; WD profile menu; OST: TitleBar.qml:358-367) — **PARTIAL:** built: View account / My Microsoft account (TASK-0041, TitleBar.qml:1308); missing: changing your picture from the flyout avatar (ProfilePictureDialog.qml is wired only for personal accounts) → TASK-0607
 - [x] [P3] **Set work location ›** (In the office, with a building / Remote / Clear; syncs with Outlook) — Teams: profile-menu row — OST: absent (ref: SS §2 "Set work location", §3.7 work location API; OST: absent) (done: TASK-0078, TASK-0149, desktop/qml/TitleBar.qml:1426)
@@ -428,9 +428,9 @@ Counts: before = as written on 2026-11-06 (all items; the unchecked ones in brac
 | Priority | Count (2026-11-06) | Audit 2026-12-08: done | partial | open | dropped | Still unchecked |
 |---|---|---|---|---|---|---|
 | P1 | 37 (32) | 26 | 6 | 0 | 0 | 6 |
-| P2 | 133 (121) | 82 | 24 | 15 | 0 | 39 |
+| P2 | 133 (121) | 81 | 25 | 15 | 0 | 40 |
 | P3 | 66 (61) | 33 | 14 | 14 | 0 | 28 |
-| **Total** | **236 (214)** | **141** | **44** | **29** | **0** | **73** |
+| **Total** | **236 (214)** | **140** | **45** | **29** | **0** | **74** |
 
 ## 24. Ordered build plan
 
