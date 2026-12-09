@@ -244,9 +244,18 @@ has no configuration page and no content address: Teams draws both.
   calendar (`{mt}/v2.0/groups/smtp:<team mail>/calendars/default/calendarView`).
 - OST (ChannelCalendarTab.qml) draws the tab natively from the channel's
   meetings (api::channel_meetings, as the channel's Meetings pane), and
-  adds it through `add_app_tab` → `add_calendar_tab`. Not yet checked
-  against Teams: how an event tile looks there (the test channel had none)
-  and the view menu's entries (OST offers Day, Work week and Week).
+  adds it through `add_app_tab` → `add_calendar_tab`. 
+- **Events** (a channel meeting made from its Add new event, 2026-12-09):
+  2 in from the slot and 16 short of the column's edge; a 4 px brand bar,
+  then #DCDFFA (radius 0 4 4 0) with the subject (12/600) and "<place>
+  <organizer>" (12, #3D3E78) on 18 px lines from 10 in; while it can be
+  joined a Join button (24 tall, brand, 14/600) 8 from the right. A new
+  meeting showed only after Reload tab. Add new event opens Teams' New
+  meeting form with the channel filled in. The view menu: Day, Work week,
+  Week (a check by the current one).
+- **The tab's menu**: Expand tab, Reload tab, Copy link to tab | Rename,
+  About this tab, Move left, Move right | Remove (no new window, no
+  browser, no tab conversation).
 
 ## Dialogs (module platform-modal)
 Shared header (`dn`):
