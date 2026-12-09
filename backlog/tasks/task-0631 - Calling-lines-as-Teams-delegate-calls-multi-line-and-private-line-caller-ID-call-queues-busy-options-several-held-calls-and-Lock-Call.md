@@ -3,10 +3,11 @@ id: TASK-0631
 title: >-
   Calling lines as Teams: delegate calls, multi-line and private line, caller
   ID, call queues, busy options, several held calls and Lock Call
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-09T08:40:00Z'
+updated_date: '2026-12-09T14:10:00Z'
 labels:
   - parity
   - desktop
@@ -39,3 +40,22 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 - [ ] #8 Tests cover the policy and settings reads; live comparison with Teams desktop where licences allow
 - [ ] #9 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: the call queue (agent opt-in) setting and its notifications; the "Choose a call to merge" dialog: merging works only inside a consult (src/calling/ubar.rs:882), so a held call and an active one can't be merged; the More call options menu's delegate items and Audio call ‹mobile›/‹work› (Conversation.qml:2056)
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Measure Teams desktop with two calls (ost-test1 receiving over CDP): call waiting toast, held call window, Merge Calls and its dialog
+2. Merge Calls for a held call and the active one (not only inside a consult), with Teams' "Choose a call to merge"
+3. Up to three held calls
+4. PSTN-only parts (delegate lines, multi-line, private line, caller ID, queues, busy options, emergency): blocked on ost-test1's number (TASK-0354)
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Teams desktop 26304, measured 2026-12-09 14:05 UTC: ost-test1's Teams desktop on testpc1 (WebView2 CDP, under teams-testpc1.lock) answered ost-test2 (Teams web), then ost-test3 (Teams web) called.
+- Call waiting toast: the ordinary toast (364 x 240) with "OST Test 3 / is calling you" and only two buttons, Accept with audio and Decline call (159 x 32 each); no video accept.
+- Accepting holds the first call. Each call has its own window: the held one reads "On hold 00:12", its bar has Resume (106 x 32, left of Leave) and no Hold, Mic/Camera/Share/Copilot/Dial pad/Consult/Transfer disabled; the active one's bar gains Merge Calls (59 x 48, between Transfer and More).
+- Merge Calls opens "Choose a call to merge" (400 x 224, padding 24, radius 8, title 20/28 semibold): a selected row per held call (32 px group icon, "Call with" 14/20 over the person 12/16, brand fill), [Cancel] [Merge] 96 x 32. Merge turned the two into one group call window ("OST Test 2, OST Test 3"); the held window closed. Teams desktop's call requests come from its native stack, so the merge request itself wasn't visible over CDP.
+- OST on testpc1 WSL to Teams desktop on the same PC: DTLS got 0 datagrams from the Windows side (WSL/Windows path), so OST wasn't a caller here.
+<!-- SECTION:NOTES:END -->

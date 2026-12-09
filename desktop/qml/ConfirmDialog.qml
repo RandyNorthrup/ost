@@ -44,6 +44,10 @@ Popup {
     /// Only a title, no text (Teams' "Are you sure you want to call
     /// everyone in the group?": 600 x 126, the buttons 69 down).
     property bool bodyless: false
+    /// Where the buttons sit when the dialog holds its own content (Teams'
+    /// "Choose a call to merge": 167, under its call rows); -1 for the
+    /// usual place.
+    property real buttonsY: -1
     property bool stacked: false
     /// Teams' breakout rooms dialogs ("Delete Room 1?", "Remove rooms?")
     /// carry a 32 x 31.33 Close at the title's end.
@@ -143,7 +147,7 @@ Popup {
     Grid {
         id: buttons
         x: root.width - 24.67 - width
-        y: root.bodyless ? 69 : 58.67 + Math.max(32, bodyText.height + 4) + 6
+        y: root.buttonsY >= 0 ? root.buttonsY : root.bodyless ? 69 : 58.67 + Math.max(32, bodyText.height + 4) + 6
         columns: root.stacked ? 1 : 2
         spacing: 8
         component DialogButton: Rectangle {

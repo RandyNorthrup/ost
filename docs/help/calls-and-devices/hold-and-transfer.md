@@ -21,3 +21,6 @@ In a call, open **More (···)**:
   call**: pick the person, then **Start a call** to talk to them first, or
   **Open chat** to message them. Then choose **Transfer** or **Resume**.
 - **Dial pad** sends tones (for menus that ask you to press a number).
+- **Merge Calls**: when you took a second call and the first is on hold,
+  select **More (···)** > **Merge Calls**, pick the held call in **Choose a
+  call to merge** and select **Merge**. Everyone ends up in one group call.
