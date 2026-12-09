@@ -99,7 +99,13 @@ Rectangle {
         flush()
         return out
     }
-    function scrollToWork() { grid.contentY = Math.max(0, Math.min(grid.contentHeight - grid.height, workStartMin / 60 * hourHeight)) }
+    // Teams scrolls to an hour before now when today is shown (as far as
+    // the hours go), else to the working day's start.
+    function scrollToWork() {
+        const today = days.some(d => sameDay(d, now))
+        const min = today ? (now.getHours() * 60 + now.getMinutes()) - 60 : workStartMin
+        grid.contentY = Math.max(0, Math.min(grid.contentHeight - grid.height, min / 60 * hourHeight))
+    }
     Component.onCompleted: Qt.callLater(scrollToWork)
 
     readonly property color secondary: theme.pick("#616161", "#ADADAD", "#FFFFFF")
@@ -220,7 +226,7 @@ Rectangle {
                 required property int index
                 width: tab.gutter; y: index * tab.hourHeight + 8
                 horizontalAlignment: Text.AlignHCenter
-                textFormat: Text.PlainText; text: index === 0 ? "" : theme.time(new Date(2000, 0, 1, index))
+                textFormat: Text.PlainText; text: index === 0 ? "" : theme.fmtTime(new Date(2000, 0, 1, index), /ap/i.test(theme.regional.shortTime || "") ? "h AP" : "H:mm")
                 font.family: theme.font; font.pixelSize: 12; color: tab.secondary
             }
         }
