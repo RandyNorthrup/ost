@@ -1241,17 +1241,17 @@ Rectangle {
     readonly property bool callGoing: !!root.liveCall || root.messages.some(m => m.kind === "call" && m.call_state === "started" && m.call_active)
     readonly property bool inThisCall: callBackend.callState !== "" && callBackend.callThreadId === root.chatId
     readonly property bool callsDisabled: root.chatMembers.length > 20 || root.externalChat
-    // Teams leaves the call control out (944031 `jn`, TASK-0613) in a
-    // disabled or write-locked thread, a blocked chat, a one-on-one with a
-    // bot (none of OST's bots can be called) and a group chat with only you
-    // left in it.
     /// The title area's width (text and badges) when it shares `avail` with
     /// tabs `tabsW` wide, as CSS flex-shrink shares the shortfall.
     function titleShare(titleW, avail, tabsW) {
         if (titleW + tabsW <= avail) return titleW
-        const short = titleW + tabsW - avail
-        return Math.max(30, titleW - short * titleW / (titleW + tabsW))
+        const missing = titleW + tabsW - avail
+        return Math.max(30, titleW - missing * titleW / (titleW + tabsW))
     }
+    // Teams leaves the call control out (944031 `jn`, TASK-0613) in a
+    // disabled or write-locked thread, a blocked chat, a one-on-one with a
+    // bot (none of OST's bots can be called) and a group chat with only you
+    // left in it.
     readonly property bool callHidden: !!chatEntry && (!!chatEntry.disabled || !!chatEntry.readOnly || !!chatEntry.messagingDisabled
         || !!chatEntry.bot || (!!chatEntry.alone && !root.isMeetingChat))
     /// Teams' tooltip on a disabled call control.
