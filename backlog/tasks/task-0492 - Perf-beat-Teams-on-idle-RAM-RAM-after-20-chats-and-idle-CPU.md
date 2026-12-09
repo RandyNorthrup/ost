@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@idle-ram-agent'
 created_date: '2026-12-03T12:07:00Z'
-updated_date: '2026-12-08T11:10:00Z'
+updated_date: '2026-12-09T08:40:00Z'
 labels:
   - perf
 dependencies: []
@@ -112,6 +112,8 @@ Built so far (#301, the native side): the working set goes back to the system wh
 - AC #1 stays open: the scoreboard's idle_ram_mb compares OST's PSS with Teams' private working set, 231 against 216 MB today. Working set and committed memory are won; private is within 10 MB. What's left: the QML that idle OST shows or keeps ready (conversation pane, chat list, preloaded Calendar), Qt's type data for every QML file Main.qml references (36 MB; deferring it needs each lazy view's bindings moved to files of their own, with qmllint findings the baseline doesn't allow), the scene graph (~20 MB), the code pages idle timers touch (~40 MB after the trim).
 
 - (The calendar_week 115 ms above is one launch of that build, which was then stopped.)
+
+Built so far (#337, part 5a): FFmpeg is opened with dlopen the first time a clip renders or a video background plays, instead of being linked; MediaDevices is made with the ringers' and banners' players; the English catalogue keeps only its plural rows. With #338 and #339, idle PSS on 2026-12-09 was 209.6 MB against Teams desktop's 302.7 MB (docs/perf/benchmarks.md).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
