@@ -6724,6 +6724,7 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
                 // The org's retention horizon (ms, 0 for none): Teams'
                 // retention notice tops the chat (TASK-0614).
                 "retention": c.retention_ms,
+                "historyHidden": c.history_hidden_ms,
                 "meeting": c.id.starts_with("19:meeting_"),
                 "backroom": c.backroom,
                 "topic": c.topic,
