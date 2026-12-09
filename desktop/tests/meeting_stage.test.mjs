@@ -119,6 +119,10 @@ test("top bar: the shape that fits the most across", () => {
     assert.deepEqual(S.topBarGrid(1260, 90, 20), { ratio: [1, 1], pageSize: 14, tileW: 90, tileH: 90 });
     // Few people: a tie goes to 16:9.
     assert.deepEqual(S.topBarGrid(1260, 90, 3).ratio, [16, 9]);
+    // Narrower than one tile: one tile, shrunk to the width.
+    const narrow = S.topBarGrid(314, 350, 5);
+    assert.equal(narrow.pageSize, 1);
+    assert.ok(narrow.tileW <= 314);
 });
 
 test("pages", () => {

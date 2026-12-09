@@ -7812,6 +7812,11 @@ impl qobject::CallBackend {
         calling::set_call_attendant_test(false);
         calling::set_call_can_dtmf(false);
         calling::set_call_hand_raised(false);
+        // A raise or lower the ended call never confirmed, and its roster's
+        // hand and speakers, end with it.
+        self.as_mut().rust_mut().hand_pending = None;
+        self.as_mut().rust_mut().roster_hand = false;
+        calling::set_call_speakers_json(QString::default());
         if !calling::call_state().is_empty() {
             calling::set_call_state(QString::from("ended"));
         }
