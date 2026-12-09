@@ -724,11 +724,13 @@ Item {
     /// The selected time: its column and its minutes (Teams selects the
     /// slot after now as the calendar opens; a click selects a slot,
     /// dragging selects more of the day; the arrows move it).
-    property int selCol: -1
+    /// (By its day, so it stays on that day when the view changes.)
+    property date selDate: new Date(0)
+    readonly property int selCol: { const i = dayList.findIndex(x => sameDay(x, selDate)); return i }
     property int selStart: 0
     property int selEnd: 0
     function selectSlots(col, a, b) {
-        selCol = Math.max(0, Math.min(nCols - 1, col))
+        selDate = dayAt(dayOfCol(Math.max(0, Math.min(nCols - 1, col))))
         selStart = Math.min(a, b) * timeScale
         selEnd = (Math.max(a, b) + 1) * timeScale
     }
@@ -736,10 +738,10 @@ Item {
     /// the start of the working day.
     function defaultSelection() {
         const n = new Date(), t = todayIndex
-        if (t >= 0 && !monthView) { const m = Math.ceil((n.getHours() * 60 + n.getMinutes()) / timeScale) * timeScale; selCol = splitActive ? t : t; selStart = Math.min(1440 - timeScale, m); selEnd = selStart + timeScale }
-        else { selCol = 0; selStart = Math.floor(workStartMin / timeScale) * timeScale; selEnd = selStart + timeScale }
+        if (t >= 0 && !monthView) { const m = Math.ceil((n.getHours() * 60 + n.getMinutes()) / timeScale) * timeScale; selDate = dayAt(t); selStart = Math.min(1440 - timeScale, m); selEnd = selStart + timeScale }
+        else { selDate = dayAt(0); selStart = Math.floor(workStartMin / timeScale) * timeScale; selEnd = selStart + timeScale }
     }
-    onDayListChanged: if (selCol >= days || selCol < 0) defaultSelection()
+    onDayListChanged: if (selCol < 0) defaultSelection()
     /// Enter or a double click on the selected time: the new event's form
     /// with that time (Outlook's "New event" with the slot's times).
     function openFormAtSelection() {
@@ -2182,8 +2184,8 @@ Item {
                 let a = root.selStart / root.timeScale, b = root.selEnd / root.timeScale - 1
                 if (e.key === Qt.Key_Down) { if (shift) b = Math.min(slots - 1, b + 1); else { a = b = Math.min(slots - 1, b + 1) } }
                 else if (e.key === Qt.Key_Up) { if (shift) b = Math.max(a, b - 1); else { a = b = Math.max(0, a - 1) } }
-                else if (e.key === Qt.Key_Right && root.selCol < root.nCols - 1) { root.selCol++; b = a }
-                else if (e.key === Qt.Key_Left && root.selCol > 0) { root.selCol--; b = a }
+                else if (e.key === Qt.Key_Right && root.selCol < root.days - 1) { root.selDate = root.dayAt(root.selCol + 1); b = a }
+                else if (e.key === Qt.Key_Left && root.selCol > 0) { root.selDate = root.dayAt(root.selCol - 1); b = a }
                 else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { root.openFormAtSelection(); e.accepted = true; return }
                 else if (e.key === Qt.Key_Tab || e.key === Qt.Key_Backtab) { e.accepted = root.tabFrom("", root.selCol, root.selStart, e.key === Qt.Key_Backtab); return }
                 else return
