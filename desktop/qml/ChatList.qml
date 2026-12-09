@@ -3017,6 +3017,11 @@ Rectangle {
         Accessible.role: Accessible.TreeItem
         // Teams' channel item: name, type name (Channel) and Unread.
         Accessible.name: [chName.text, qsTr("Channel", "simpleCollab:k3vac73tj")].concat(chRow.unread ? [qsTr("Unread", "simpleCollab:k213k6al8")] : []).join(", ")
+        // Teams 26304's row shows no channel type icon; its describedby
+        // spans (channel-team-type-private, channel-type-shared,
+        // channel-list-context-menu) give "Private" / "Shared" and "Has
+        // context menu" to the screen reader.
+        Accessible.description: [(chRow.channel.channel_type || 0) === 1 ? qsTr("Private") : (chRow.channel.channel_type || 0) === 2 ? qsTr("Shared") : "", qsTr("Has context menu")].filter(x => x).join(" ")
     }
 
     // Start reordering's Move Up and Move Down (Teams' subtle 24 x 23.3
