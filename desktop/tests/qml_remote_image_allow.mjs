@@ -19,6 +19,9 @@ export const REMOTE_IMAGE_ALLOW = [
   { file: "CallQualitySurvey.qml", id: "473fac4096", why: "noUrl/yesUrl are backend.emoticonUrl cache files" }, // modelData.rating === 1 ? root.noUrl : root.yesUrl
   { file: "CallWindow.qml", id: "dcdffe824b", why: "reactionUrl() goes through backend.cardImage" }, // win.reactionUrl(parent.modelData.n, false)
   { file: "ChannelPosts.qml", id: "ac40f9444b", why: "image_local: " + CACHE + ", or the outbox's local copy" }, // postHead.ann.image_local
+  { file: "ChatSharedTab.qml", id: "4e6efeaa8e", why: "root.mainApi is backend (Conversation passes it, so the file names it qualified): backend.picture of the item's ams id" }, // root.mainApi.picture(tile.item.ams)
+  { file: "ChatSharedTab.qml", id: "6f071d430a", why: "root.mainApi is backend (Conversation passes it, so the file names it qualified): backend.cardImage of the link's preview" }, // root.mainApi.cardImage(card.it.preview)
+  { file: "ChatSharedTab.qml", id: "c222bb7881", why: "root.mainApi is backend (Conversation passes it, so the file names it qualified): backend.picture of a picture's ams id, else backend.cardImage of the link's preview" }, // row.it.kind === "media" ? root.mainApi.picture(row.it.ams) : ...cardImage
   { file: "CloudPicker.qml", id: "c8b8ef1e49", why: THUMB }, // tl.thumb
   { file: "CloudPicker.qml", id: "5f7a1a4537", why: THUMB }, // mt.thumb
   { file: "ComposeBox.qml", id: "17c1a7d509", why: "the cropped banner OST saved (grabToImage) from a picked file" }, // root.bannerImage

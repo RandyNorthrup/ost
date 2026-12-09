@@ -3,7 +3,6 @@ import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import "hover_bar.js" as HoverPlace
 import "request_ids.mjs" as RequestIds
-import "html_attr.mjs" as HtmlAttr
 import "html_text.mjs" as HtmlText
 import "bot_menu.mjs" as BotMenu
 
@@ -5377,6 +5376,7 @@ Rectangle {
         visible: wanted
         anchors { top: header.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
         sourceComponent: ChatSharedTab {
+            ui: theme; mainApi: backend; filesApi: filesBackend; chatApi: chatBackend
             chatId: root.chatId
             shown: sharedPane.wanted
             onGoToMessage: id => { root.tab = root.isMeetingChat || root.isGroup || !root.isChannel ? "Chat" : "Posts"; if (id) root.showFound(id, "", "") }
