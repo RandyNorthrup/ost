@@ -7810,16 +7810,36 @@ fn upload_tree<'a>(
     parent_id: &'a str,
     dir: &'a std::path::Path,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<usize>> + Send + 'a>> {
-    upload_tree_at(client, drive_id, parent_id, dir, 0)
+    Box::pin(async move {
+        let done = std::sync::atomic::AtomicU64::new(0);
+        upload_tree_at(client, drive_id, parent_id, dir, 0, &|_| {}, &done).await
+    })
 }
 
-/// [`upload_tree`] `depth` folders down.
+/// [`upload_tree`], telling `sent` the bytes of the tree sent so far.
+fn upload_tree_with<'a>(
+    client: &'a TeamsClient,
+    drive_id: &'a str,
+    parent_id: &'a str,
+    dir: &'a std::path::Path,
+    sent: &'a (dyn Fn(u64) + Send + Sync),
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<usize>> + Send + 'a>> {
+    Box::pin(async move {
+        let done = std::sync::atomic::AtomicU64::new(0);
+        upload_tree_at(client, drive_id, parent_id, dir, 0, sent, &done).await
+    })
+}
+
+/// [`upload_tree`] `depth` folders down; `done` counts the tree's bytes
+/// sent, which `sent` is told as each file goes.
 fn upload_tree_at<'a>(
     client: &'a TeamsClient,
     drive_id: &'a str,
     parent_id: &'a str,
     dir: &'a std::path::Path,
     depth: usize,
+    sent: &'a (dyn Fn(u64) + Send + Sync),
+    done: &'a std::sync::atomic::AtomicU64,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<usize>> + Send + 'a>> {
     Box::pin(async move {
         anyhow::ensure!(
@@ -7840,9 +7860,17 @@ fn upload_tree_at<'a>(
         let mut n = 0;
         for (p, is_dir) in upload_entries(dir)? {
             if is_dir {
-                n += upload_tree_at(client, &drive, &folder.id, &p, depth + 1).await?;
+                n += upload_tree_at(client, &drive, &folder.id, &p, depth + 1, sent, done).await?;
             } else {
-                api::drive::upload(client, &drive, &folder.id, &p).await?;
+                use std::sync::atomic::Ordering::Relaxed;
+                let base = done.load(Relaxed);
+                let file_sent = |b: u64| sent(base + b);
+                api::drive::upload_with(client, &drive, &folder.id, &p, &file_sent).await?;
+                done.store(
+                    base + std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0),
+                    Relaxed,
+                );
+                sent(done.load(Relaxed));
                 n += 1;
             }
         }

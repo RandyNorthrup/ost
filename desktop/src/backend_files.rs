@@ -97,7 +97,7 @@ pub mod qobject {
         /// Create or upload ▸ Files upload / Folder upload, or files
         /// dropped on a Files list (TASK-0638): upload local files and
         /// folders (newline-separated paths) to a folder; `tag` names the
-        /// view asking ("onedrive" also reloads the OneDrive view). Progress
+        /// view asking (one starting "onedrive" also reloads OneDrive). Progress
         /// comes back in drive_upload_progress.
         #[qinvokable]
         fn upload_to(
@@ -867,17 +867,17 @@ impl qobject::FilesBackend {
             return;
         }
         let qt = self.qt_thread();
-        // The bytes to send: files, and every file in the folders chosen.
-        let total: u64 = paths.iter().map(|p| files_logic::upload_bytes(p)).sum();
         let count = paths.len();
         let first = paths[0]
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or_default()
             .to_string();
-        let report = {
-            let (qt, tag, folder_id, first) =
-                (qt.clone(), tag.clone(), folder_id.clone(), first.clone());
+        let tag_done = tag.clone();
+        // (Sized off the GUI thread: a folder's files are walked.)
+        let report_folder = folder_id.clone();
+        let progress = move |qt: cxx_qt::CxxQtThread<qobject::FilesBackend>, total: u64| {
+            let (tag, folder_id, first) = (tag.clone(), report_folder.clone(), first.clone());
             move |state: &str, sent: u64, error: &str| {
                 let v = json!({ "tag": tag, "folder_id": folder_id, "state": state, "count": count,
                     "name": first, "sent": sent, "total": total, "error": error })
@@ -888,33 +888,37 @@ impl qobject::FilesBackend {
                 });
             }
         };
-        report("progress", 0, "");
         runtime().spawn(async move {
+            // The bytes to send: files, and every file in the folders chosen.
+            let sizes: Vec<u64> = {
+                let paths = paths.clone();
+                tokio::task::spawn_blocking(move || {
+                    paths.iter().map(|p| files_logic::upload_bytes(p)).collect()
+                })
+                .await
+                .unwrap_or_default()
+            };
+            let total: u64 = sizes.iter().sum();
+            let report = progress(qt.clone(), total);
+            report("progress", 0, "");
             let started = std::time::Instant::now();
             let done_before = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
             let result = async {
                 let client = TeamsClient::new().await?;
-                for p in &paths {
-                    if p.is_dir() {
-                        upload_tree(&client, &drive_id, &folder_id, p).await?;
-                        done_before.fetch_add(
-                            files_logic::upload_bytes(p),
-                            std::sync::atomic::Ordering::Relaxed,
-                        );
-                        report(
-                            "progress",
-                            done_before.load(std::sync::atomic::Ordering::Relaxed),
-                            "",
-                        );
-                        continue;
-                    }
+                for (p, size) in paths.iter().zip(sizes.iter().copied()) {
                     let base = done_before.load(std::sync::atomic::Ordering::Relaxed);
                     let r = report.clone();
                     let sent = move |n: u64| r("progress", base + n, "");
-                    api::drive::upload_with(&client, &drive_id, &folder_id, p, &sent).await?;
-                    done_before.fetch_add(
-                        files_logic::upload_bytes(p),
-                        std::sync::atomic::Ordering::Relaxed,
+                    if p.is_dir() {
+                        upload_tree_with(&client, &drive_id, &folder_id, p, &sent).await?;
+                    } else {
+                        api::drive::upload_with(&client, &drive_id, &folder_id, p, &sent).await?;
+                    }
+                    done_before.fetch_add(size, std::sync::atomic::Ordering::Relaxed);
+                    report(
+                        "progress",
+                        done_before.load(std::sync::atomic::Ordering::Relaxed),
+                        "",
                     );
                 }
                 api::drive_speed::timing("upload", started, paths.len());
@@ -930,7 +934,7 @@ impl qobject::FilesBackend {
                     &short_error(&e),
                 ),
             }
-            if tag == "onedrive" {
+            if tag_done.starts_with("onedrive") {
                 let _ = qt.queue(|mut this| this.as_mut().drive_reload());
             }
         });

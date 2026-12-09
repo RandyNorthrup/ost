@@ -100,6 +100,9 @@ Item {
     signal load(string view, string driveId, string itemId)
     signal download(string itemJson)
     signal upload(string driveId, string folderId, string paths)
+    /// This view's uploads (the host passes it to filesBackend.uploadTo),
+    /// so a pop-out's notices stay in the pop-out.
+    readonly property string uploadTag: "onedrive-" + Math.floor(Math.random() * 1e9)
     signal newFolder(string driveId, string parentId, string name)
     signal remove(string driveId, string itemId)
     signal favorite(string driveId, string itemId, bool on)
@@ -2608,7 +2611,7 @@ Item {
         function onDriveUploadProgress(json) {
             let p = null
             try { p = JSON.parse(json) } catch (e) { return }
-            if (p.tag !== "onedrive") return
+            if (p.tag !== root.uploadTag) return
             actions.uploadNotice(p, root.uploadPlace(p.folder_id))
         }
     }

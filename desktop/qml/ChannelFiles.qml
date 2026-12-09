@@ -251,15 +251,17 @@ Item {
     function uploadPaths(paths) {
         if (!root.here || !paths.length) return
         uploadFolderId = root.here.id
-        root.filesApi.uploadTo("channel", root.here.drive_id, root.here.id, paths.join("\n"))
+        root.filesApi.uploadTo(root.uploadTag, root.here.drive_id, root.here.id, paths.join("\n"))
     }
     property string uploadFolderId: ""
+    /// This view's uploads (a pop-out's notices stay in the pop-out).
+    readonly property string uploadTag: "channel-" + Math.floor(Math.random() * 1e9)
     Connections {
         target: root.filesApi
         function onDriveUploadProgress(json) {
             let p = null
             try { p = JSON.parse(json) } catch (e) { return }
-            if (p.tag !== "channel") return
+            if (p.tag !== root.uploadTag) return
             const t = root.trail.find(f => f.id === p.folder_id)
             actions.uploadNotice(p, t ? t.name : root.channelName)
             if (p.state !== "progress" && root.here && root.here.id === p.folder_id) root.load(root.teamId, root.channelId, root.here.drive_id, root.here.id)
