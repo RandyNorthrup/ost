@@ -5728,23 +5728,26 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
             l
         });
         let o = local.offer_sdp_meeting();
-        assert!(o.contains("a=group:BUNDLE 0 1 2 3 4 5 6 7 8 9 10 11 12\r\n"));
+        let slots: Vec<String> = super::super::meeting_media::slot_mids().collect();
+        let n = slots.len();
+        assert!(o.contains(&format!("a=group:BUNDLE 0 1 {} 11 12\r\n", slots.join(" "))));
         let sections: Vec<&str> = o.split("\r\nm=").skip(1).collect();
-        assert_eq!(sections.len(), 13);
-        // Our camera, nine receive slots, sharing, data.
+        assert_eq!(sections.len(), n + 4);
+        // Our camera, the receive slots, sharing, data.
         assert!(sections[1].contains("a=mid:1") && sections[1].contains("a=label:main-video"));
-        for (i, sec) in sections[2..11].iter().enumerate() {
-            assert!(sec.contains(&format!("a=mid:{}\r\n", i + 2)));
+        for (sec, mid) in sections[2..2 + n].iter().zip(&slots) {
+            assert!(sec.contains(&format!("a=mid:{mid}\r\n")));
             assert!(sec.contains("a=recvonly") && sec.contains("a=label:main-video"));
             assert!(sec.contains("a=x-ssrc-range:1-1"));
             assert!(sec.contains("a=x-signaling-fb:* x-message app send:src recv:src,vc"));
         }
-        assert!(sections[11].contains("a=label:applicationsharing-video"));
+        assert!(sections[n + 2].contains("a=label:applicationsharing-video"));
         assert!(
-            sections[12].starts_with("x-data ") && sections[12].contains("a=x-data-protocol:sctp")
+            sections[n + 3].starts_with("x-data ")
+                && sections[n + 3].contains("a=x-data-protocol:sctp")
         );
         // Every line carries the DTLS fingerprint the data channel uses.
-        assert_eq!(o.matches("a=fingerprint:").count(), 13);
+        assert_eq!(o.matches("a=fingerprint:").count(), n + 4);
     }
 }
 
