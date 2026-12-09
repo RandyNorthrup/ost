@@ -85,6 +85,7 @@ Item {
         workEndMin = w.workEnd > workStartMin ? w.workEnd : 1440
         weekNumbers = !!w.weekNumbers
         firstWeekOfYear = w.firstWeekOfYear || 0
+        if (JSON.stringify(w.weather || {}) !== JSON.stringify(weatherCfg)) { weatherCfg = w.weather || {}; loadWeather() }
         calendarLocal.weekPrefs = JSON.stringify(w)
         if (!same) start = startFor(view === "day" ? start : todayIndex >= 0 ? now : start)
     }
@@ -679,6 +680,9 @@ Item {
             if (op === "newCategory" && !error) loadPrefs()
         }
         else if (op === "prefs" && !error) applyPrefs(r)
+        else if (op === "workPlan" && !error) { if (r.start === rangeStartIso) workPlan = r.segments || [] }
+        else if (op === "setWorkLocation" && !error) loadWorkPlan()
+        else if (op === "weather" && !error) weather = r.weather || null
         else if (op === "calendars" && !error) {
             calendarList = r.calendars || []
             let sel = otherSelected.filter(id => calendarList.some(c => c.id === id))
@@ -830,6 +834,37 @@ Item {
         if (e.is_organizer && details.cancels) details.beginCancel(details.series ? "occurrence" : "single")
         else details.confirming = true
     }
+    // ── work plan and weather in the day headers (TASK-0643) ───────────
+    /// Your work plan's segments for the range (Outlook's flexible working
+    /// hours: {id, start, end, type, seriesId, seriesMasterId, timeZone}).
+    property var workPlan: []
+    /// Calendar settings ▸ Weather and its forecast.
+    property var weatherCfg: ({})
+    property var weather: null
+    function loadWorkPlan() { if (!backend.personalAccount && !monthView && rangeStartIso) calendarAction("workPlan", JSON.stringify({ start: rangeStartIso, end: rangeEndIso })) }
+    function loadWeather() { if (weatherCfg.enabled && (weatherCfg.locations || []).length) calendarAction("weather", JSON.stringify({ weather: weatherCfg })); else weather = null }
+    function planFor(d) {
+        const key = theme.fmtDate(d, "yyyy-MM-dd")
+        return workPlan.find(p => String(p.start || "").slice(0, 10) === key) || null
+    }
+    function planName(seg) { return !seg ? "" : seg.type === "Office" ? qsTr("Office") : seg.type === "Remote" ? qsTr("Remote") : qsTr("Add work location") }
+    function weatherFor(d) {
+        if (!weather || !weather.days) return null
+        const key = theme.fmtDate(d, "yyyy-MM-dd"), day = weather.days.find(x => x.date === key)
+        if (!day) return null
+        // Today: now's conditions; the other days their range.
+        return sameDay(d, now) && weather.now && weather.now.cap ? { cap: weather.now.cap, temp: weather.now.temp, hi: day.hi, lo: day.lo, precip: day.precip, today: true } : { cap: day.cap, hi: day.hi, lo: day.lo, precip: day.precip, today: false }
+    }
+    /// "Cloudy 50°" today, "Rain 40°/56°" another day (low/high).
+    function weatherLine(w) { return w.today ? qsTr("%1 %2°").arg(w.cap).arg(Math.round(w.temp)) : qsTr("%1 %2°/%3°").arg(w.cap).arg(Math.round(w.lo)).arg(Math.round(w.hi)) }
+    function weatherIcon(cap) {
+        const c = String(cap || "").toLowerCase()
+        return c.indexOf("thunder") >= 0 ? "weather-thunderstorm-20" : c.indexOf("snow") >= 0 || c.indexOf("sleet") >= 0 ? "weather-snow-20"
+            : c.indexOf("shower") >= 0 ? "weather-rain-showers-day-20" : c.indexOf("drizzle") >= 0 ? "weather-drizzle-20" : c.indexOf("rain") >= 0 ? "weather-rain-20"
+            : c.indexOf("fog") >= 0 || c.indexOf("haze") >= 0 || c.indexOf("mist") >= 0 ? "weather-fog-20"
+            : c.indexOf("partly") >= 0 || c.indexOf("mostly sunny") >= 0 || c.indexOf("intermittent") >= 0 ? "weather-partly-cloudy-day-20"
+            : c.indexOf("cloud") >= 0 || c.indexOf("overcast") >= 0 ? "weather-cloudy-20" : "weather-sunny-20"
+    }
     // ── moving and resizing events (Outlook's surface drag) ─────────────
     /// An event you may move: your own timed one (not someone's free/busy).
     function canMove(e) { return !!e && e.is_organizer !== false && !e.free_busy && !inStrip(e) && !e.is_cancelled && !backend.personalAccount }
@@ -928,6 +963,7 @@ Item {
         rangeStartIso = iso(start); rangeEndIso = iso(end)
         rangeChanged(iso(start), iso(end))
         loadExtraEvents()
+        loadWorkPlan()
     }
     onStartChanged: { emitRange(); scrollToWorkingHours() }
     // ── where the grid opens (Outlook's useScrollToWorkingHours, read from
@@ -2034,6 +2070,7 @@ Item {
             Repeater {
                 model: root.nCols
                 Rectangle {
+                    id: dayHead
                     required property int index
                     readonly property int dayIndex: root.dayOfCol(index)
                     readonly property date day: root.dayAt(dayIndex)
@@ -2043,6 +2080,30 @@ Item {
                     Rectangle { visible: parent.today; width: parent.width; height: 3; color: root.calPrimary }
                     Text { x: 13; y: 8; textFormat: Text.PlainText; text: parent.day.getDate(); font.family: theme.font; font.pixelSize: 20; color: root.calPrimary }
                     Text { x: 13; y: 33; textFormat: Text.PlainText; text: theme.fmtDate(parent.day, root.wideLayout ? "dddd" : "ddd"); font.family: theme.font; font.pixelSize: theme.small; color: parent.today ? root.calPrimary : theme.textSecondary }
+                    // The day's work plan and weather (20 px buttons, 2
+                    // apart, 5 from the right; Teams on the web 2026-12-09).
+                    Row {
+                        anchors.right: parent.right; anchors.rightMargin: 5; y: 27
+                        spacing: 2
+                        HeadButton {
+                            id: planBtn
+                            readonly property var seg: root.planFor(dayHead.day)
+                            visible: !!seg
+                            icon: !seg ? "" : seg.type === "Office" ? "building-20-filled" : seg.type === "Remote" ? "home-20-filled" : root.pastDay(dayHead.dayIndex) ? "location-off-20" : "location-off-20-filled"
+                            iconColor: root.pastDay(dayHead.dayIndex) ? theme.textSecondary : root.calPrimary
+                            onClicked: planCard.openFor(dayHead.day, seg, planBtn)
+                            Accessible.name: qsTr("%1, My work plan: %2").arg(theme.fmtDate(dayHead.day, "MMMM d")).arg(root.planName(seg))
+                        }
+                        HeadButton {
+                            id: weatherBtn
+                            readonly property var w: root.weatherFor(dayHead.day)
+                            visible: !!w
+                            icon: w ? root.weatherIcon(w.cap) : ""
+                            iconColor: theme.textSecondary
+                            onClicked: weatherCard.openFor(dayHead.day, w, weatherBtn)
+                            Accessible.name: w ? qsTr("%1, %2").arg(theme.fmtDate(dayHead.day, "MMMM d")).arg(root.weatherLine(w)) : ""
+                        }
+                    }
                     Rectangle { width: 1; height: parent.height; color: root.calLine }
                     Rectangle { y: 54; width: parent.width; height: 1; color: root.calLine }
                 }
@@ -3370,6 +3431,143 @@ Item {
                 }
             }
             QtObject { id: tcEdit; property Item target; function forceActiveFocus() { if (target) target.forceActiveFocus() } }
+        }
+    }
+    // A day header's 20 px button (work plan, weather).
+    component HeadButton: Rectangle {
+        id: hb
+        property string icon
+        property color iconColor: theme.textSecondary
+        signal clicked()
+        width: 20; height: 20; radius: 2
+        color: hbH.hovered ? theme.rowHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: hb.icon; size: 20; color: hb.iconColor }
+        HoverHandler { id: hbH; cursorShape: Qt.PointingHandCursor }
+        TapHandler { onTapped: hb.clicked() }
+        activeFocusOnTab: true
+        Keys.onReturnPressed: clicked()
+        Keys.onSpacePressed: clicked()
+        Rectangle { visible: hb.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: 3; color: "transparent"; border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF") }
+        Accessible.role: Accessible.Button
+    }
+    // A day's work plan (Teams on the web, 2026-12-09): your picture and the
+    // place (12 #616161) with the settings gear; the location ▾ (16/600
+    // with its glyph: Office, Remote, then Set out of office) over the
+    // hours (14 #616161); who's planned in the office; More in Places.
+    Popup {
+        id: planCard
+        property date day: new Date()
+        property var seg: null
+        function openFor(d, s, item) {
+            day = d; seg = s
+            const p = item.mapToItem(root, 0, 0)
+            x = Math.max(8, Math.min(root.width - width - 8, p.x + item.width + 8)); y = p.y - 8
+            open()
+        }
+        width: 336; padding: 0
+        background: FluentSurface { depth: 16; radius: 4; color: theme.menu }
+        contentItem: Column {
+            width: 336
+            Item {
+                width: 336; height: 44
+                Avatar { x: 16; y: 12; size: 20; name: root.me.name || ""; photoId: "me" }
+                Text { x: 44; y: 14; textFormat: Text.PlainText; text: root.planName(planCard.seg) === qsTr("Add work location") ? qsTr("No location") : root.planName(planCard.seg); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                NavButton { anchors.right: parent.right; anchors.rightMargin: 12; y: 8; width: 28; height: 28; iconSize: 20; icon: "settings-20"; tip: qsTr("Work hours and location settings"); onClicked: { planCard.close(); root.openOutlookCommand(["Calendar settings", "Work hours and location"]) } }
+            }
+            Item {
+                width: 336; height: 58
+                PeekButton {
+                    id: planPick
+                    x: 12; flat: true; chevron: true
+                    icon: !planCard.seg ? "" : planCard.seg.type === "Office" ? "building-20" : planCard.seg.type === "Remote" ? "home-20" : "location-off-20"
+                    label: root.planName(planCard.seg) === qsTr("Add work location") ? qsTr("No location") : root.planName(planCard.seg)
+                    onClicked: planMenu.openFor(planPick)
+                }
+                Text {
+                    x: 44; y: 34
+                    textFormat: Text.PlainText
+                    text: planCard.seg ? theme.time(new Date(planCard.seg.start)) + " - " + theme.time(new Date(planCard.seg.end)) : ""
+                    font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
+                }
+            }
+            // (Who's in the office that day, Places' collaborators and their
+            // plans, isn't read yet: TASK-0643's notes.)
+            Rectangle { width: 336; height: 1; color: root.cardLine }
+            Item {
+                width: 336; height: 44
+                Text {
+                    anchors.centerIn: parent
+                    text: qsTr("More in Places"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.brand
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: { planCard.close(); backend.openExternal("https://places.cloud.microsoft/") } }
+                    Accessible.role: Accessible.Link; Accessible.name: text
+                }
+            }
+        }
+    }
+    MenuPopup {
+        id: planMenu
+        function openFor(item) { parent = item; x = 0; y = item.height + 2; open() }
+        items: [{ label: qsTr("Office"), icon: "building-20" }, { label: qsTr("Remote"), icon: "home-20" }, { separator: true }, { label: qsTr("Set out of office"), icon: "location-off-20", iconColor: "#C239B3" }]
+        onPicked: i => {
+            const seg = planCard.seg
+            planCard.close()
+            if (i === 3) { backend.openExternal("https://outlook.office.com/mail/options/accounts-category/automaticReplies"); return }
+            if (!seg) return
+            // (Shown at once; the plan is read again once it's saved.)
+            const type = i === 0 ? "Office" : "Remote"
+            root.workPlan = root.workPlan.map(p => p.id === seg.id && p.start === seg.start ? Object.assign({}, p, { type: type }) : p)
+            root.calendarAction("setWorkLocation", JSON.stringify({ segment: seg, type: type, start: root.rangeStartIso }))
+        }
+    }
+    // A day's weather: its glyph and "56°/40° Rain" (20 #424242), the
+    // chance of rain (a drop, 12 #616161), then Edit locations and More
+    // details (Teams on the web, 2026-12-09).
+    Popup {
+        id: weatherCard
+        property var w: null
+        function openFor(d, wx, item) {
+            w = wx
+            const p = item.mapToItem(root, 0, 0)
+            x = Math.max(8, Math.min(root.width - width - 8, p.x + item.width + 8)); y = p.y - 8
+            open()
+        }
+        width: 370; padding: 0
+        background: FluentSurface { depth: 16; radius: 4; color: theme.menu }
+        contentItem: Column {
+            width: 370
+            Row {
+                x: 20; topPadding: 16; spacing: 16
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: weatherCard.w ? root.weatherIcon(weatherCard.w.cap) : ""; size: 32; color: theme.textSecondary }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
+                    text: !weatherCard.w ? "" : (weatherCard.w.today ? Math.round(weatherCard.w.temp) + "°" : Math.round(weatherCard.w.hi) + "°/" + Math.round(weatherCard.w.lo) + "°") + " " + weatherCard.w.cap
+                    font.family: theme.font; font.pixelSize: 20; color: theme.textStrong
+                }
+            }
+            Row {
+                x: 20; topPadding: 12; bottomPadding: 16; spacing: 6
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "drop-16"; size: 12; color: theme.pick("#0078D4", "#4FA0E8", "#FFFFFF") }
+                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: weatherCard.w ? Math.round(weatherCard.w.precip || 0) + "%" : ""; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+            }
+            Rectangle {
+                width: 370; height: 48; color: theme.pick("#F5F5F5", "#1F1F1F", "#000000")
+                Text {
+                    x: 20; anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("Edit locations"); font.family: theme.font; font.pixelSize: 14; font.underline: true; color: theme.brand
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: { weatherCard.close(); root.openOutlookCommand(["Calendar settings", "Weather"]) } }
+                    Accessible.role: Accessible.Link; Accessible.name: text
+                }
+                Text {
+                    anchors.right: parent.right; anchors.rightMargin: 20; anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("More details"); font.family: theme.font; font.pixelSize: 14; font.underline: true; color: theme.brand
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: { weatherCard.close(); backend.openExternal("https://www.msn.com/en-us/weather/forecast/in-" + encodeURIComponent((root.weather && root.weather.place) || "")) } }
+                    Accessible.role: Accessible.Link; Accessible.name: text
+                }
+            }
         }
     }
     // A series answer: this event or the whole series.
