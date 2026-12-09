@@ -16,7 +16,8 @@ Item {
     /// The keyboard shortcut (Teams' aria-keyshortcuts and tooltip).
     property string shortcut: ""
     signal clicked()
-    readonly property Theme th: theme
+    /// The window's theme (its creator passes it in).
+    property Theme th
     implicitWidth: 6 + 20 + 6 + label.implicitWidth + 8 + 1
     implicitHeight: 28
     width: implicitWidth; height: implicitHeight
