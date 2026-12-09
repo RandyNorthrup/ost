@@ -92,6 +92,7 @@ pub mod screencast;
 pub mod sdp;
 pub mod sdp_compress;
 pub mod send_bwe;
+pub mod share_gate;
 pub mod sign_detection;
 pub mod signaling;
 pub mod spatial;

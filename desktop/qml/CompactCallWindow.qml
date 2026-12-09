@@ -123,7 +123,10 @@ Window {
             model: cw.call ? [
                 { icon: cw.call.cameraOn ? "call-camera-filled" : "call-camera-off-filled", tip: cw.call.cameraOn ? qsTr("Turn camera off") : qsTr("Turn camera on"), strong: true, act: "camera" },
                 { icon: !cw.call.hasAudio ? "speaker-mute-20-filled" : cw.call.muted ? "call-mic-off-filled" : "call-mic-filled", tip: !cw.call.hasAudio ? qsTr("Turn audio on") : cw.call.muted ? qsTr("Unmute mic") : qsTr("Mute mic"), strong: true, act: "mic" },
-                { icon: cw.call.sharing ? "call-share-stop-filled" : "call-share-filled", tip: qsTr("Share"), strong: true, act: "share" },
+                // Teams' ShareButton, as on the bar (share_gate): disabled
+                // with its reason.
+                { icon: cw.call.sharing ? "call-share-stop-filled" : "call-share-filled", tip: cw.call.shareTip(cw.call.shareGate.tip), strong: true, act: "share",
+                  disabled: !cw.call.controlEnabled("ShareButton") },
                 { icon: "call-raise", tip: cw.call.handRaised ? qsTr("Lower your hand") : qsTr("Raise your hand"), act: "raise" },
                 { icon: "call-react", tip: qsTr("React"), act: "react" },
                 { icon: "call-people", tip: qsTr("People"), act: "people", count: cw.call.roster.filter(p => p.active !== false).length }
@@ -133,7 +136,8 @@ Window {
                 required property var modelData
                 required property int index
                 x: 106.67 + index * 46; y: 4; width: 32; height: 32; radius: 4
-                color: btHover.hovered ? theme.rowHover : "transparent"
+                color: btHover.hovered && !modelData.disabled ? theme.rowHover : "transparent"
+                opacity: modelData.disabled ? 0.45 : 1
                 FluentIcon {
                     x: parent.modelData.count !== undefined ? 2.23 : 6; y: 6; size: 20
                     name: parent.modelData.icon
@@ -147,7 +151,7 @@ Window {
                     font.family: theme.font; font.pixelSize: 14
                     color: theme.onFill(hcFill2, theme.textStrong)
                 }
-                HoverHandler { id: btHover; cursorShape: Qt.PointingHandCursor }
+                HoverHandler { id: btHover; cursorShape: parent.modelData.disabled ? Qt.ArrowCursor : Qt.PointingHandCursor }
                 TapHandler {
                     onTapped: {
                         const a = parent.modelData.act
@@ -156,7 +160,11 @@ Window {
                         // call window instead of turning audio on.
                         else if (a === "mic" && !cw.call.hasAudio) cw.restore()
                         else if (a === "mic") cw.call.toggleMute()
-                        else if (a === "share") cw.call.toggleShare()
+                        // Teams: Stop sharing stops it; Share shows the call
+                        // window with its share tray.
+                        else if (a === "share" && parent.modelData.disabled) return
+                        else if (a === "share" && cw.call.sharing) cw.call.runControl("ShareButton")
+                        else if (a === "share") { cw.restore(); cw.call.runControl("ShareButton") }
                         else if (a === "raise") cw.call.toggleHand()
                         else { cw.call.side = a === "people" ? "people" : cw.call.side; cw.restore() }
                     }

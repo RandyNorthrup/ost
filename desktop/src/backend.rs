@@ -879,6 +879,12 @@ pub mod qobject {
             divider: f64,
             available: f64,
         ) -> QString;
+        /// Teams' Share button: whether it's disabled and which tooltip it
+        /// shows, from `facts` (JSON, see
+        /// teams_cli::calling::share_gate::ShareFacts; Teams' calling
+        /// settings are added here). Returns JSON {disabled, tip}.
+        #[qinvokable]
+        fn share_gate(self: &Backend, facts: &QString) -> QString;
         /// A picker category's icon (Teams' 20 x 40 single-colour sprite):
         /// a file URL, or "" until it has downloaded.
         #[qinvokable]
@@ -11648,6 +11654,20 @@ async fn own_server_mute(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>
         }
         return;
     };
+    // Our sharing server-muted (Share's disabled rules, share_gate): only
+    // updates that list a shared-screen stream are read again.
+    if let Some(ep) = call.endpoint_id()
+        && json.contains("\"applicationsharing-video\"")
+        && json.contains(ep)
+        && let Ok(v) = serde_json::from_str::<serde_json::Value>(json)
+        && let Some(m) = teams_cli::calling::share_gate::own_sharing_server_muted(&v, ep)
+    {
+        let _ = qt.queue(move |_| {
+            if calling::call_sharing_server_muted() != m {
+                calling::set_call_sharing_server_muted(m);
+            }
+        });
+    }
     let Some(server_muted) = call
         .endpoint_id()
         .and_then(|id| teams_cli::calling::roster::own_server_muted(json, id))

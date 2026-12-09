@@ -118,6 +118,11 @@ pub mod qobject {
         /// Everyone can present in the meeting (Teams then shows the
         /// meeting timer).
         #[qproperty(bool, call_everyone_presents)]
+        /// What the meeting says about sharing (JSON
+        /// teams_cli::calling::share_gate::MeetingShare; "" until it says).
+        #[qproperty(QString, call_share_meeting)]
+        /// The meeting server-muted our sharing.
+        #[qproperty(bool, call_sharing_server_muted)]
         /// The meeting's transcript (or Copilot's) runs: AI is on.
         #[qproperty(bool, call_ai_on)]
         /// Teams' recording indicator: "Transcribing", "Recording",
@@ -1593,6 +1598,20 @@ pub(crate) fn call_everyone_presents() -> bool {
 pub(crate) fn set_call_everyone_presents(v: bool) {
     CALL.with(|o| o.set_call_everyone_presents(v));
 }
+pub(crate) fn call_share_meeting() -> QString {
+    CALL.with(|o| o.call_share_meeting().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_share_meeting(v: QString) {
+    CALL.with(|o| o.set_call_share_meeting(v));
+}
+pub(crate) fn call_sharing_server_muted() -> bool {
+    CALL.with(|o| *o.call_sharing_server_muted())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_sharing_server_muted(v: bool) {
+    CALL.with(|o| o.set_call_sharing_server_muted(v));
+}
 pub(crate) fn call_ai_on() -> bool {
     CALL.with(|o| *o.call_ai_on()).unwrap_or_default()
 }
@@ -1997,6 +2016,8 @@ pub struct CallRust {
     /// The meeting is a Meet now (Facilitator's agenda timer is off there).
     call_meet_now: bool,
     call_everyone_presents: bool,
+    call_share_meeting: QString,
+    call_sharing_server_muted: bool,
     call_ai_on: bool,
     call_recording_state: QString,
     call_recording_tip: QString,
@@ -5004,6 +5025,8 @@ impl qobject::CallBackend {
         calling::set_call_group(false);
         calling::set_call_meeting_locked(false);
         calling::set_call_attendee_restrictions(0);
+        calling::set_call_share_meeting(QString::default());
+        calling::set_call_sharing_server_muted(false);
         calling::set_call_speaking_while_muted(false);
         calling::set_call_timer_json(QString::default());
         calling::set_call_ai_indicator(false);
@@ -5100,6 +5123,15 @@ impl qobject::CallBackend {
         }
         if calling::call_everyone_presents() != cap.everyone_presents {
             calling::set_call_everyone_presents(cap.everyone_presents);
+        }
+        // (Share's disabled rules, share_gate.)
+        let share = QString::from(
+            serde_json::to_string(&cap.share)
+                .unwrap_or_default()
+                .as_str(),
+        );
+        if calling::call_share_meeting() != share {
+            calling::set_call_share_meeting(share);
         }
         if calling::call_ai_facilitator() != cap.facilitator {
             calling::set_call_ai_facilitator(cap.facilitator);
@@ -7880,6 +7912,8 @@ impl qobject::CallBackend {
         calling::set_call_can_video(false);
         calling::set_call_can_share(false);
         calling::set_call_sharing(false);
+        calling::set_call_share_meeting(QString::default());
+        calling::set_call_sharing_server_muted(false);
     }
 
     /// The call quality survey's opt-in (Settings ▸ Privacy: Surveys on,

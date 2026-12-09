@@ -2117,6 +2117,18 @@ impl qobject::Backend {
         )
     }
 
+    pub fn share_gate(&self, facts: &QString) -> QString {
+        use teams_cli::calling::share_gate;
+        let mut facts: share_gate::ShareFacts =
+            serde_json::from_str(&facts.to_string()).unwrap_or_default();
+        facts.flags = share_gate::ecs_flags();
+        QString::from(
+            serde_json::to_string(&share_gate::gate(&facts))
+                .unwrap_or_default()
+                .as_str(),
+        )
+    }
+
     pub fn pin_fun_image(&self, url: &QString, on: bool) {
         let url = url.to_string();
         if api::emoticons::fun_media_host(&url) {

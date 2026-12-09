@@ -58,6 +58,8 @@ pub struct MeetingCapability {
     /// Everyone can present (`presenterOption` "Everyone" or
     /// "EveryoneInCompany"): Teams shows the meeting timer then.
     pub everyone_presents: bool,
+    /// What it says about sharing (Share's disabled rules).
+    pub share: super::share_gate::MeetingShare,
 }
 
 /// The meeting capability in a conversation response or update, if it
@@ -108,6 +110,7 @@ pub fn meeting_capability(json: &Value) -> Option<MeetingCapability> {
             cap.get("presenterOption").and_then(Value::as_str),
             Some("Everyone" | "EveryoneInCompany")
         ),
+        share: super::share_gate::MeetingShare::from_capability(cap),
     })
 }
 

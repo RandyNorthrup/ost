@@ -1618,6 +1618,27 @@ Window {
                                                                ubarRoom - 10) || '{"bar":[],"end":[],"overflowed":[],"more":[],"onHold":[],"movable":[]}')
     /// Teams disables what isn't marked usable on hold.
     function holdOk(name) { return !held || ubar.onHold.indexOf(name) >= 0 }
+    /// Teams' Share button rules (src/calling/share_gate.rs): {disabled,
+    /// tip}, the tooltip that says why it's disabled first.
+    readonly property var shareGate: JSON.parse(backend.shareGate(JSON.stringify({
+        connected: live, sharing: sharing, oneToOne: !meeting && !groupCall,
+        attendee: myRole === "attendee" || streaming, forceDisabled: !holdOk("ShareButton"),
+        sharingServerMuted: callBackend.callSharingServerMuted, e2ee: e2ee,
+        meeting: callBackend.callShareMeeting ? JSON.parse(callBackend.callShareMeeting) : ({})
+    })))
+    /// Teams' Share tooltip for shareGate.tip.
+    function shareTip(tip) {
+        return ({
+            e2eeCall: qsTr("Sharing is not available for VDI E2EE calls."),
+            e2eeMeeting: qsTr("Sharing is not available for VDI E2EE meetings."),
+            serverMuted: qsTr("You don't have permission to share content in this meeting."),
+            attendeeNotAllowed: qsTr("Only meeting organizers and presenters can share"),
+            audioOnly: qsTr("Screensharing is unavailable for audio-only participants"),
+            externalTenant: qsTr("Content sharing isn't available in meetings hosted by another org"),
+            adminDisabled: qsTr("Your admin has disabled sharing."),
+            stopSharing: qsTr("Stop sharing")
+        })[tip] || qsTr("Share content")
+    }
     property var barItems: Object.create(null)
     function registerBarItem(name, item) { barItems[name] = item }
     /// The control on the bar, or More when it has overflowed.
@@ -1724,7 +1745,7 @@ Window {
         if (name === "VideoButton") return canVideo
         // (Without audio it stays usable: it turns audio on, as Teams'.)
         if (name === "MicrophoneButton") return true
-        if (name === "ShareButton") return canShare || sharing
+        if (name === "ShareButton") return (canShare || sharing) && !shareGate.disabled
         if (name === "DialpadButton") return live && canDtmf
         if (name === "HoldButton") return live && hasAudio
         if (name === "RealTimeTextButton") return !rttOn
@@ -5611,7 +5632,7 @@ Window {
                                                        // The new controls raise hands from React.
                                                        || win.newControls && win.ubar.bar.concat(win.ubar.overflowed).indexOf("ReactionButton") >= 0); onActivated: win.toggleMyHand() }
     Shortcut { sequence: "Ctrl+Shift+L"; enabled: win.live && win.meeting; onActivated: win.announceRaisedHands() }
-    Shortcut { sequence: "Ctrl+Shift+E"; enabled: win.live && (win.canShare || win.sharing); onActivated: win.runControl("ShareButton") }
+    Shortcut { sequence: "Ctrl+Shift+E"; enabled: win.controlEnabled("ShareButton"); onActivated: win.runControl("ShareButton") }
     // Teams' screen share zoom (the viewer's: 253961's zoom and pan):
     // five levels, 100 to 200 %, about a point that the arrows move 20 px
     // at a time; announced "Zoomed in to …%" and so on. A new share starts
@@ -6874,7 +6895,10 @@ Window {
             icon: win.newControls ? (win.sharing ? "nmc-share-stop" : "nmc-share") : win.sharing ? "call-share-stop-filled" : "call-share-filled"
             label: win.sharing ? qsTr("Stop sharing") : qsTr("Share"); strong: !win.newControls
             iconColor: win.sharing ? theme.hc("#B10E1C", "#FFFFFF") : win.newControls && !hovered ? theme.textStrong : theme.text
-            tip: win.sharing ? qsTr("Stop sharing") : qsTr("Share content"); shortcut: "Ctrl+Shift+E"
+            // Teams' tooltip says why it's disabled (share_gate), without
+            // the shortcut then.
+            readonly property bool reasoned: win.shareGate.tip !== "shareContent" && win.shareGate.tip !== "stopSharing"
+            tip: win.shareTip(win.shareGate.tip); shortcut: reasoned ? "" : "Ctrl+Shift+E"
             enabled: win.controlEnabled("ShareButton")
             onClicked: win.runControl("ShareButton")
         }
@@ -6970,8 +6994,11 @@ Window {
             visible: bb.tip.length > 0 && bbHover.hovered && !win.barCovered
             delay: 250
             topPadding: 4; bottomPadding: 6; leftPadding: 11; rightPadding: 11
-            readonly property bool flip: bb.mapToItem(null, 4 + implicitWidth, 0).x > (bb.Window.window ? bb.Window.window.width : 1e9)
-            x: flip ? bb.bx + bb.bw - implicitWidth : bb.bx
+            // Fluent's tooltip is at most 240 wide; longer text wraps
+            // (Share's "Only meeting organizers and presenters can share").
+            width: Math.min(implicitWidth, 240)
+            readonly property bool flip: bb.mapToItem(null, 4 + width, 0).x > (bb.Window.window ? bb.Window.window.width : 1e9)
+            x: flip ? bb.bx + bb.bw - width : bb.bx
             y: bb.by + (bb.compact ? 32 : 48) + 10
             contentItem: Text {
                 textFormat: Text.PlainText

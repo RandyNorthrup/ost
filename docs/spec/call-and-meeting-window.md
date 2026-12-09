@@ -1427,12 +1427,18 @@ The chosen layout is saved through `updateUserExperiencePreferences{stageSetting
 - The live tray is the **classic floating tray (325285)**. The modern tray (354183: tabs All / Screens / Interactive files / More options) is dormant: `modernShareTrayConfig.enabled` false, `enableModernShareTray` false, `isFloatingSharetray` true.
 - ShareButton ("Share") toggles `callingScreenStatus.isShareTrayVisible`. Shortcut `ToggleShareTray` (Ctrl+Shift+E).
   - While sharing, the button reads "Stop sharing" and calls `stopSharing(callId)`. From the compact view it also shows the call window.
-  - Disabled when:
+  - Disabled (ShareButton `dk.isScreenShareDisabled` and its container `mk`, unified-bar-container-manager, Teams 26304) when any of these holds:
+    - an E2EE call or meeting on a VDI client (`enableVdiE2eeVbssCheck`, VDI only)
+    - the bar's forced disable (on hold, lobby…)
+    - our sharing is server-muted (`isSharingMuted`), only with `disableShareButtonIfServerMuted` (false in production)
+    - "audio-only": the meeting is watermarked (`watermarkScreenShareEnabled` / `watermarkVideoEnabled`) or prevents screen capture (`preventScreenCapture`) and the client can't enforce it (`capabilities.isWatermarkAllowed` / `isPreventScreenCaptureAllowed`)
     - the call is not Connected
-    - you are an attendee ("Only meeting organizers and presenters can share")
-    - you are server-muted or audio-only
-    - VDI+E2EE, BYOD, or an external-tenant policy ("Content sharing isn't available in meetings hosted by another org")
-    - policy blocks every sharing type
+    - you are an attendee and not sharing (an attendee can still stop a share)
+    - a share from a chat while ScreenSharingMode is Disabled and PowerPoint or document collaboration is off too
+    - a BYOD room popped out (`disableShareButtonInBYOD`)
+    - the organizer's other organization blocks content sharing (`capabilities.isExternalTenantContentSharingDisabled`)
+    - policy blocks every sharing type: ScreenSharingMode Disabled, document collaboration, PowerPoint and Whiteboard off and no content-from-camera flag (`enableVideoCameraSharing` etc., on for desktop)
+  - Tooltip (`get tooltip`), first match wins: VDI E2EE ("Sharing is not available for VDI E2EE calls." / "…meetings."), server-muted ("You don't have permission to share content in this meeting."), attendee ("Only meeting organizers and presenters can share"), audio-only ("Screensharing is unavailable for audio-only participants"), external org ("Content sharing isn't available in meetings hosted by another org"), all blocked ("Your admin has disabled sharing."), else "Stop sharing" while sharing or "Share content". The other disabled cases keep the plain tooltip. OST: src/calling/share_gate.rs.
 - Tray layout, top to bottom:
   1. Header: "Share content". On the right, the toggle "Include sound" (`share_audio`, `data-tid=system-audio-checkbox`), hidden when `systemAudioSupport=="NotSupported"`; it calls `tryToggleIncludeSystemAudio`. In a drill-down the header shows the section name and a back button ("Back to share tray main content").
   2. **"Presenter mode"**: icon radio buttons "Content only", "Standout", "Side-by-side", "Reporter", plus "Add background".
