@@ -69,6 +69,7 @@ fn folder(id: &str, kind: &str, title: &str) -> Folder {
         sort: "MostRecent".into(),
         expanded: true,
         items: Vec::new(),
+        ..Default::default()
     }
 }
 
@@ -381,4 +382,105 @@ fn the_csa_goes_by_the_chat_services_region() {
     let client = TeamsClient::for_tests(c);
     assert!(base(&client).starts_with("https://teams.microsoft.com/api/csa/amer/"));
     assert_eq!(encode("a b+c"), "a%20b%2Bc");
+}
+
+#[tokio::test]
+async fn a_sections_view_sort_and_display_change_only_what_was_picked() {
+    let server = MockServer::start();
+    let client = work_client(&server);
+    server.json("PUT", AMER, 200, json!({}));
+    update_folder(
+        &client,
+        9,
+        &folder("f-fav", "Favorites", "Favorites"),
+        None,
+        Some("UnreadOnly"),
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        the_change(&server).json(),
+        json!({ "folderHierarchyVersion": 9, "folderName": "Favorites", "viewType": "UnreadOnly" })
+    );
+    let server = MockServer::start();
+    let client = work_client(&server);
+    server.json("PUT", AMER, 200, json!({}));
+    update_folder(
+        &client,
+        10,
+        &folder("f-tc", "TeamsAndChannels", "Teams and channels"),
+        None,
+        None,
+        Some(false),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        the_change(&server).json(),
+        json!({ "folderHierarchyVersion": 10, "folderName": "TeamsAndChannels", "isHierarchicalViewEnabled": false })
+    );
+    let server = MockServer::start();
+    let client = work_client(&server);
+    server.json("PUT", AMER, 200, json!({}));
+    update_folder(
+        &client,
+        11,
+        &folder("f-mine", "UserCreated", "Mine"),
+        Some("MostRecent"),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        the_change(&server).json(),
+        json!({ "folderHierarchyVersion": 11, "folderName": "Mine", "sortType": "MostRecent" })
+    );
+}
+
+#[tokio::test]
+async fn a_quick_views_slice_is_shown_or_hidden_by_its_gesture() {
+    let server = MockServer::start();
+    let client = work_client(&server);
+    server.json("POST", AMER, 200, json!({}));
+    set_slice_gesture(&client, 12, "f-qv", "slice-discover", "Hide", None)
+        .await
+        .unwrap();
+    assert_eq!(
+        the_change(&server).json(),
+        json!({ "folderHierarchyVersion": 12, "actions": [{ "action": "UpdateItem", "folderId": "f-qv", "itemId": "slice-discover", "selectedGesture": "Hide" }] })
+    );
+}
+
+#[test]
+fn a_sections_view_display_and_slices_are_read() {
+    let f = folders_from(&json!({
+        "folderHierarchyVersion": 3,
+        "conversationFolders": [
+            { "id": "f-qv", "folderType": "QuickViews", "name": "QuickViews",
+              "conversationFolderItems": [
+                { "conversationId": "slice-activities-replies", "itemType": "Slice", "selectedGesture": "ShowIfUnread", "firstSeenAt": 1765000000000i64 },
+                { "conversationId": "slice-discover", "itemType": "Slice", "selectedGesture": "Hide", "firstSeenAt": "2026-12-01T10:00:00Z" },
+                { "conversationId": "19:a@thread.v2" }] },
+            { "id": "f-fav", "folderType": "Favorites", "name": "Favorites", "viewType": "UnreadOnly" },
+            { "id": "f-tc", "folderType": "TeamsAndChannels", "name": "TeamsAndChannels", "isHierarchicalViewEnabled": false },
+        ],
+    }));
+    assert_eq!(f.folders[0].slices.len(), 2);
+    assert_eq!(
+        f.folders[0].slices[0],
+        SliceItem {
+            id: "slice-activities-replies".into(),
+            gesture: "ShowIfUnread".into(),
+            first_seen: 1765000000000,
+            first_nav: 0,
+        }
+    );
+    assert_eq!(f.folders[0].slices[1].gesture, "Hide");
+    assert_eq!(f.folders[0].slices[1].first_seen, 1796119200000);
+    assert_eq!(f.folders[0].view, "All");
+    assert!(f.folders[0].hierarchical);
+    assert_eq!(f.folders[1].view, "UnreadOnly");
+    assert!(!f.folders[2].hierarchical);
 }

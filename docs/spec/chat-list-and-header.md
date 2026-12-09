@@ -548,6 +548,40 @@ current sort/view.
 | 10 | Teams section: **Display ▸ Teams and channels / Channels only** (when `canShowRecentChannels`), [Sort ▸ when Channels only], divider, **Hide inactive channels** (disabled with tooltip **"You can only take this action once every 24 hours."**), **Your teams and channels** (not life) | Teams and channels section |
 | 11 | divider, **Copy Section ID** | developer mode |
 
+**Measured on Teams web, 2026-12-09 (OST Test 3; TASK-0609).** The groups
+are flat, not submenus: a heading (12/600 NeutralForeground3, 32 tall)
+then radio items (32 tall, a check before the checked one), as Fluent
+MenuGroups. Chats: View (All, Unread only). Favorites (and your sections):
+View, Sort (Custom, Most recent) | Rename section, Remove section.
+Teams and channels: View, Display (Teams and channels, Channels only) |
+Your teams and channels; with Channels only the section is titled
+**Channels**, lists each shown channel as a 32 px row with its team's
+picture (General named as the team), Sort (Most recent, A-Z) joins the
+menu, and the link reads "See all your teams and channels". Communities:
+Sort (Most recent, A-Z) | Join communities, Your communities. Quick views
+has no menu. Hide inactive channels didn't show for OST Test 3. Unread
+only hides a section's read items and puts a **See read** eye button (24
+px, before the ···; brand while open) on the header; it opens a 262 wide
+flyout under it listing the read items. Each choice is saved at once:
+`PUT …/conversationFolders/{id}` with only what changed (`viewType`
+All/UnreadOnly, `sortType`, `isHierarchicalViewEnabled`), as
+updateConversationFolder sends it.
+
+Quick view rows (··· "More quick view options", 128 wide): Followed
+threads (and Mentions): Show (Always, When unread); Reminders: Show
+(Always, When due); Discover, Drafts: Hide. Saved as the slice's
+`selectedGesture` (AlwaysShowWhenNonEmpty, ShowIfUnread, Hide) with
+`{action: "UpdateItem", folderId, itemId, selectedGesture, firstSeenAt?,
+firstNavAt?}`. The New badge (Pin, shared worker): not on
+quickViewsNewBadgeExemptSlices (Discover, Inbox, Activities_Replies,
+Activities_Mentions, Activities_Mentions_Tag, Saved), gone once opened
+(firstNavAt), else shown while firstSeenAt is unset or within
+quickViewsNewBadgeThresholdInDays (14).
+
+A team folded or unfolded is your `collapsed` conversation property on
+the team (read back as isCollapsed); failures toast "We couldn't collapse
+the team." / "We couldn't expand the team.".
+
 ### 3.0a Folder writes (Teams' worker ConversationFolderManager)
 
 Every write carries the last `folderHierarchyVersion`.

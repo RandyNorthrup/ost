@@ -127,7 +127,39 @@ Rectangle {
     // A team's open state: the server's (CSA isCollapsed), or what you set.
     property var teamOpenSet: ({})
     function teamOpen(t) { const o = root.teamOpenSet[t.id]; return o === undefined ? t.expanded !== false : o }
-    function setTeamOpen(t, open) { const m = Object.assign({}, root.teamOpenSet); m[t.id] = open; root.teamOpenSet = m }
+    // Folding or unfolding a team is saved on the server as Teams does
+    // (the team's `collapsed` property; read back as its isCollapsed), 500
+    // ms after the last change; a failure says "We couldn't collapse the
+    // team." / "We couldn't expand the team."
+    function setTeamOpen(t, open) {
+        const m = Object.assign({}, root.teamOpenSet); m[t.id] = open; root.teamOpenSet = m
+        const p = Object.assign({}, root.teamOpenPending); p[t.thread_id || t.id] = !open; root.teamOpenPending = p
+        teamSave.restart()
+    }
+    property var teamOpenPending: ({})
+    property var teamSaveSent: ({})
+    Timer {
+        id: teamSave; interval: 500
+        onTriggered: {
+            const p = root.teamOpenPending
+            root.teamOpenPending = ({})
+            const sent = Object.assign({}, root.teamSaveSent)
+            for (const thread in p) if (thread) { sent[thread] = p[thread]; chatBackend.channelAction("team-collapsed", "", thread, p[thread] ? "true" : "false") }
+            root.teamSaveSent = sent
+        }
+    }
+    Connections {
+        target: chatBackend
+        function onChannelActionResultChanged() {
+            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            if (r.op !== "team-collapsed" || r.ok) return
+            const collapsed = root.teamSaveSent[r.channel] === true
+            backend.showToast(collapsed ? qsTr("We couldn't collapse the team.") : qsTr("We couldn't expand the team."), "error")
+            // (Back as the server has it.)
+            const t = root.teams.find(x => x.thread_id === r.channel)
+            if (t) { const m = Object.assign({}, root.teamOpenSet); delete m[t.id]; root.teamOpenSet = m }
+        }
+    }
     function sectionKey(f) { return f.id || f.kind }
     /// The rows the keyboard goes through, in order: {id, kind, label,
     /// level, parent, open (branches), …}.
@@ -208,13 +240,69 @@ Rectangle {
         root.forceActiveFocus()
         if (id) root.revealRow(id)
     }
-    function openSliceKey(k) { if (k === "mentions") root.openMentions(); else if (k === "drafts") root.openDrafts(); else root.openQuick(k) }
+    function openSliceKey(k) {
+        root.sliceNavigated(k)
+        if (k === "mentions") root.openMentions(); else if (k === "drafts") root.openDrafts(); else root.openQuick(k)
+    }
+    // ---- Quick views' rows (Teams' slices, shared worker 26304) ----
+    // Each slice's id in the Quick views folder, its Show choices
+    // (selectedGesture: AlwaysShowWhenNonEmpty, ShowIfUnread, Hide) and
+    // Teams' New badge: on a slice not exempt (Discover, Followed threads,
+    // Mentions, Saved: quickViewsNewBadgeExemptSlices) until you first open
+    // it (firstNavAt), for 14 days after it was first seen
+    // (quickViewsNewBadgeThresholdInDays).
+    readonly property var sliceIds: ({ mentions: "slice-activities-mentions", followed: "slice-activities-replies", discover: "slice-discover",
+                                       drafts: "slice-drafts", reminders: "slice-reminders", saved: "slice-saved" })
+    readonly property var quickFolder: folders.find(f => f.kind === "QuickViews") || null
+    function sliceInfo(k) { const f = root.quickFolder; return f && f.slices ? f.slices.find(x => x.id === root.sliceIds[k]) || null : null }
+    function sliceGesture(k) { const i = root.sliceInfo(k); return i && i.gesture ? i.gesture : "AlwaysShowWhenNonEmpty" }
+    function sliceIsNew(k) {
+        if (["discover", "followed", "mentions", "saved"].indexOf(k) >= 0) return false
+        const i = root.sliceInfo(k)
+        if (!i) return k === "reminders" && !root.remindersSeen
+        if (i.first_nav > 0) return false
+        return !i.first_seen || i.first_seen > Date.now() - 14 * 864e5
+    }
+    function sliceNavigated(k) {
+        const i = root.sliceInfo(k), f = root.quickFolder
+        if (i && !(i.first_nav > 0) && f && f.id) chatBackend.folderAction("slice", JSON.stringify({ id: f.id, item: i.id, gesture: root.sliceGesture(k), firstNav: Date.now() }))
+    }
+    /// A slice's ··· menu (measured on Teams web 2026-12-09): Followed
+    /// threads and Mentions "Show": Always, When unread; Reminders "Show":
+    /// Always, When due; Discover, Drafts and Saved: Hide.
+    function sliceMenuItems(k) {
+        const g = root.sliceGesture(k)
+        if (k === "mentions" || k === "followed" || k === "reminders")
+            return [{ heading: qsTr("Show") },
+                    { key: "AlwaysShowWhenNonEmpty", label: qsTr("Always"), checked: g !== "ShowIfUnread" },
+                    { key: "ShowIfUnread", label: k === "reminders" ? qsTr("When due") : qsTr("When unread"), checked: g === "ShowIfUnread" }]
+        if (k === "discover" || k === "drafts" || k === "saved") return [{ key: "Hide", label: qsTr("Hide") }]
+        return []
+    }
+    function openSliceMenu(k, navId, anchor, px, py) {
+        sliceMenu.slice = k
+        sliceMenu.navId = navId
+        sliceMenu.items = root.sliceMenuItems(k)
+        if (anchor && px === 0 && py === 0 && anchor.width <= 32) sliceMenu.openFor(anchor)
+        else sliceMenu.openAt(anchor, px, py)
+    }
+    MenuPopup {
+        id: sliceMenu
+        property string slice: ""
+        property string navId: ""
+        onPicked: i => {
+            const g = items[i].key, f = root.quickFolder
+            if (!f || !f.id || g === root.sliceGesture(slice)) return
+            chatBackend.folderAction("slice", JSON.stringify({ id: f.id, item: root.sliceIds[slice], gesture: g }))
+        }
+    }
+    function sliceMenuForTest() { return sliceMenu }
     function toggleNav(it) {
         if (it.kind === "section") chatBackend.folderAction(it.folder.expanded ? "collapse" : "expand", JSON.stringify({ id: it.folder.id }))
         else if (it.kind === "team") root.setTeamOpen(it.team, !root.teamOpen(it.team))
     }
     /// The rows with a ··· (Right reaches it, Shift+F10 opens its menu).
-    function hasMore(it) { return !!it && (it.kind === "chat" || it.kind === "channel" || it.kind === "team" || (it.kind === "section" && root.sectionHasMenu(it.folder))) }
+    function hasMore(it) { return !!it && (it.kind === "chat" || it.kind === "channel" || it.kind === "team" || (it.kind === "section" && root.sectionHasMenu(it.folder)) || (it.kind === "slice" && root.sliceMenuItems(it.slice).length > 0)) }
     function openNavMenu(it) {
         if (!root.hasMore(it)) return
         const row = root.rowsForTest[it.kind === "channel" ? "ch:" + it.id : it.id]
@@ -813,7 +901,7 @@ Rectangle {
         case "QuickViews": return qsTr("Quick views")
         case "Favorites": return qsTr("Favorites")
         case "RecentChats": return qsTr("Chats")
-        case "TeamsAndChannels": return qsTr("Teams and channels")
+        case "TeamsAndChannels": return f.hierarchical === false ? qsTr("Channels") : qsTr("Teams and channels")
         case "EngageCommunities": return qsTr("Communities")
         default: return f.title
         }
@@ -852,8 +940,29 @@ Rectangle {
         const ch = root.channelById(id)
         return !!ch && root.channelShown(ch.team, ch.channel)
     }
+    /// A folded section's unread count (Teams' section badge): the unread,
+    /// unmuted chats in it; Quick views its views' counts; Communities the
+    /// unread ones.
+    function sectionBadge(f) {
+        if (!f) return 0
+        const n = c => c && c.unread && !c.muted && !c.hidden ? 1 : 0
+        if (f.kind === "RecentChats") return root.others.reduce((a, c) => a + n(c), 0)
+        if (f.kind === "Favorites" || root.isUsers(f)) return (f.id ? f.items.map(i => root.chatById(i)) : root.favorites).reduce((a, c) => a + n(c), 0)
+        if (f.kind === "QuickViews") return root.mentionsUnread + root.followedUnread
+        if (f.kind === "EngageCommunities") return root.communities.filter(c => c.unread).length
+        return 0
+    }
     /// Sections with a ··· menu (Right and Shift+F10 reach it).
-    function sectionHasMenu(f) { return root.isUsers(f) }
+    function sectionHasMenu(f) { return !!f && !!f.id && (f.kind === "Favorites" || root.isUsers(f) || f.kind === "RecentChats" || f.kind === "TeamsAndChannels" || f.kind === "EngageCommunities") }
+    /// A section showing only its unread items (Teams' View ▸ Unread only):
+    /// the chosen conversation stays while chosen (see keptId), the rest
+    /// behind its "See read" button.
+    function unreadOnly(f) { return !!f && f.view === "UnreadOnly" }
+    function itemUnread(id) { const c = root.chatById(id); if (c) return !!c.unread; const ch = root.channelById(id); return !!ch && !!ch.channel.unread }
+    function viewKeeps(f, id) { return !root.unreadOnly(f) || root.itemUnread(id) || id === root.keptId || id === root.currentId }
+    /// Teams' Sort ▸ Most recent in Favorites or your sections: by the
+    /// last activity, newest first (Custom: your order).
+    function activityOf(id) { const c = root.chatById(id); if (c) return Date.parse(c.time || "") || 0; const ch = root.channelById(id); return ch ? Date.parse(ch.channel.last_active || "") || 0 : 0 }
     function chatById(id) { return chats.find(c => c.id === id) }
     function channelById(id) {
         for (const t of teams) { const ch = (t.channels || []).find(c => c.id === id); if (ch) return { team: t, channel: ch } }
@@ -862,7 +971,30 @@ Rectangle {
     // The rows of a section that holds conversations (Favorites, yours).
     function heldRows(f) {
         const out = []
+        const ids = f.sort === "MostRecent" ? f.items.slice().sort((a, b) => root.activityOf(b) - root.activityOf(a)) : f.items
+        for (const id of ids) {
+            if (!root.viewKeeps(f, id)) continue
+            const c = chatById(id)
+            if (c) { if (chatShown(c)) out.push({ type: "chat", chat: c }); continue }
+            const ch = channelById(id)
+            if (ch && channelShown(ch.team, ch.channel)) out.push({ type: "channel", channel: ch.channel, team: ch.team })
+        }
+        return out
+    }
+    /// A section's read items its Unread only view leaves out (its See
+    /// read flyout).
+    function readRows(f) {
+        if (!f) return []
+        if (f.kind === "RecentChats") return root.others.filter(c => !c.unread && c.id !== root.keptId && c.id !== root.currentId).map(c => ({ type: "chat", chat: c }))
+        if (f.kind === "TeamsAndChannels") {
+            const out = []
+            for (const t of root.teams) for (const ch of (t.channels || [])) if (ch.shown !== false && !ch.unread && root.channelShown(t, ch)) out.push({ type: "channel", channel: ch, team: t })
+            return out
+        }
+        const out = []
         for (const id of f.items) {
+            if (root.viewKeeps(f, id) && root.unreadOnly(f) === false) continue
+            if (root.itemUnread(id) || id === root.keptId || id === root.currentId) continue
             const c = chatById(id)
             if (c) { if (chatShown(c)) out.push({ type: "chat", chat: c }); continue }
             const ch = channelById(id)
@@ -982,26 +1114,47 @@ Rectangle {
             // until you first open it.
             if (root.reminders.length > 0) {
                 const due = root.reminders.filter(r => r.is_due).length
-                all.push({ type: "slice", key: "reminders", label: qsTr("Reminders"), icon: "clock-alarm-20", unread: 0, badge: due, strong: due > 0, isNew: !root.remindersSeen })
+                all.push({ type: "slice", key: "reminders", label: qsTr("Reminders"), icon: "clock-alarm-20", unread: 0, badge: due, strong: due > 0 })
             }
             if (root.savedCount > 0) all.push({ type: "slice", key: "saved", label: qsTr("Saved"), icon: "bookmark-20", unread: 0, badge: 0 })
-            rows = all.filter(s => root.sliceShown(s))
+            // Each as its Show choice has it (Hide; ShowIfUnread: only
+            // while unread, Reminders while any is due), with Teams' New.
+            rows = all.filter(s => {
+                const g = root.sliceGesture(s.key)
+                return g !== "Hide" && (g !== "ShowIfUnread" || (s.key === "reminders" ? s.badge > 0 : s.unread > 0)) && root.sliceShown(s)
+            }).map(s => Object.assign(s, { isNew: root.sliceIsNew(s.key) }))
         } else if (f.kind === "Favorites") {
             rows = f.id ? heldRows(f) : root.favorites.map(c => ({ type: "chat", chat: c }))
         } else if (root.isUsers(f)) {
             rows = heldRows(f)
         } else if (f.kind === "RecentChats") {
-            const pg = root.page(f.kind, root.others)
+            const pg = root.page(f.kind, root.unreadOnly(f) ? root.others.filter(c => root.viewKeeps(f, c.id)) : root.others)
             rows = pg.shown.map(c => ({ type: "chat", chat: c }))
             if (pg.more > 0) rows.push({ type: "seeMore", kind: f.kind, count: pg.count })
             // Teams' new chat form: "New message" (compose icon) leads the
             // section, selected, while the form is open.
             if (root.composing && !filtered) rows.unshift({ type: "newMessage" })
+        } else if (f.kind === "TeamsAndChannels" && f.hierarchical === false) {
+            // Display ▸ Channels only (Teams web 2026-12-09): the section is
+            // "Channels", each shown channel a row of its own with its
+            // team's picture (General named as the team), Most recent first
+            // or A-Z, then "See all your teams and channels".
+            const flat = []
+            for (const t of root.shownTeams) for (const ch of t.channels) if (root.viewKeeps(f, ch.id)) flat.push({ type: "channel", channel: ch, team: t, flat: true })
+            const name = r => root.channelTitle(r.channel, r.team)
+            if (f.sort === "NameAlphabetical") flat.sort((a, b) => name(a).localeCompare(name(b)))
+            else flat.sort((a, b) => (Date.parse(b.channel.last_active || "") || 0) - (Date.parse(a.channel.last_active || "") || 0))
+            rows = flat
+            if (rows.length && !filtered) rows.push({ type: "seeAllTeams", flat: true })
         } else if (f.kind === "TeamsAndChannels") {
-            rows = root.shownTeams.map(t => ({ type: "team", team: t }))
+            rows = root.shownTeams.map(t => ({ type: "team", team: root.unreadOnly(f) ? Object.assign({}, t, { channels: t.channels.filter(ch => root.viewKeeps(f, ch.id)) }) : t }))
+                .filter(r => r.team.channels.length > 0)
             if (rows.length && !filtered) rows.push({ type: "seeAllTeams" })
         } else if (f.kind === "EngageCommunities") {
-            const pg = root.page(f.kind, root.communities.filter(c => root.communityShown(c)))
+            const shown = root.communities.filter(c => root.communityShown(c))
+            // Sort ▸ A-Z (Most recent: Teams' order).
+            if (f.sort === "NameAlphabetical") shown.sort((a, b) => (a.name || "").localeCompare(b.name || ""))
+            const pg = root.page(f.kind, shown)
             rows = pg.shown.map(c => ({ type: "community", community: c }))
             if (pg.more > 0) rows.push({ type: "seeMore", kind: f.kind, count: 0 })
             if (!((category && category !== "communities") || unreadOn || nameFilter)) rows.push({ type: "joinCommunities" })
@@ -1545,7 +1698,11 @@ Rectangle {
                         navId: "sec:" + root.sectionKey(sec.folder)
                         label: root.folderTitle(sec.folder)
                         open: sec.folder.expanded
-                        userSection: root.isUsers(sec.folder)
+                        hasMenu: root.sectionHasMenu(sec.folder)
+                        seeRead: root.unreadOnly(sec.folder)
+                        badge: sec.folder.expanded ? 0 : root.sectionBadge(sec.folder)
+                        strong: sec.folder.kind === "QuickViews" && root.mentionsUnread + root.followedUnread > 0
+                        onSeeReadRequested: anchor => root.openSeeRead(sec.folder, anchor)
                         onToggled: chatBackend.folderAction(sec.folder.expanded ? "collapse" : "expand", JSON.stringify({ id: sec.folder.id }))
                         onMenuRequested: (px, py) => root.openSectionMenu(sec.folder, this, px, py)
                     }
@@ -1702,7 +1859,7 @@ Rectangle {
     }
 
     Component { id: chatRowComp; ChatRow { chat: parent && parent.row ? parent.row.chat : ({}); section: parent ? parent.section : null } }
-    Component { id: channelRowComp; ChannelRow { channel: parent && parent.row ? parent.row.channel : ({}); team: parent && parent.row ? parent.row.team : ({}); section: parent ? parent.section : null; indent: 32 } }
+    Component { id: channelRowComp; ChannelRow { channel: parent && parent.row ? parent.row.channel : ({}); team: parent && parent.row ? parent.row.team : ({}); flat: !!parent && !!parent.row && parent.row.flat === true; section: parent && !(parent.row && parent.row.flat) ? parent.section : null; indent: 32 } }
     Component { id: teamComp; TeamRows { team: parent && parent.row ? parent.row.team : ({ name: "", channels: [] }) } }
     Component {
         id: sliceComp
@@ -1711,7 +1868,9 @@ Rectangle {
             unread: parent.row.unread > 0; badge: parent.row.badge || 0; marks: true
             strong: parent.row.strong === true; isNew: parent.row.isNew === true
             selected: parent.row.key === "mentions" ? root.mentionsOpen : parent.row.key === "drafts" ? root.draftsOpen : root.quickOpen === parent.row.key
-            onClicked: parent.row.key === "mentions" ? root.openMentions() : parent.row.key === "drafts" ? root.openDrafts() : root.openQuick(parent.row.key)
+            onClicked: root.openSliceKey(parent.row.key)
+            moreLabel: root.sliceMenuItems(parent.row.key).length ? qsTr("More quick view options") : ""
+            onMoreRequested: (anchor, px, py) => root.openSliceMenu(parent.row.key, "slice:" + parent.row.key, anchor, px, py)
         }
     }
     Component {
@@ -1733,10 +1892,11 @@ Rectangle {
                 border.color: root.ringColor; border.width: root.ringOn("seeAllTeams") ? 2 : 0
             }
             Text {
-                x: 31; y: 4; text: qsTr("See all your teams"); font.family: theme.font; font.pixelSize: theme.base; color: theme.brand
+                // (Channels only: "See all your teams and channels".)
+                x: 31; y: 4; text: parent.parent && parent.parent.row && parent.parent.row.flat ? qsTr("See all your teams and channels") : qsTr("See all your teams"); font.family: theme.font; font.pixelSize: theme.base; color: theme.brand
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.openYourTeams() }
-                Accessible.role: Accessible.Link; Accessible.name: qsTr("See all your teams")
+                Accessible.role: Accessible.Link; Accessible.name: text
             }
         }
     }
@@ -1931,6 +2091,16 @@ Rectangle {
             }
         }
     }
+    /// A channel's name in the list: under its team its own; shown alone
+    /// (in a section, or Channels only) a General channel reads as its team
+    /// (Teams' enableSimpleCollabTeamNameOverGeneralChannel, live on; Teams
+    /// web 2026-12-09: "OST Test Team" for its General), others as
+    /// "{channel} ({team})" in a section and by their name in Channels only.
+    function channelTitle(ch, team, alone, flat) {
+        if (!alone) return ch.name || ""
+        if (ch.general) return team ? team.name || "" : ch.name || ""
+        return flat || !team ? ch.name || "" : (ch.name || "") + " (" + (team.name || "") + ")"
+    }
     /// A channel's type as Teams' tooltip names it.
     function channelTypeLabel(ch) {
         return ch.channel_type === 2 ? qsTr("Shared", "simpleCollab:k1n9yvrnz")
@@ -1945,19 +2115,124 @@ Rectangle {
     }
 
     // ---- Section menu and dialogs ----
+    // Teams' section ··· / right-click menu by kind (measured on Teams web
+    // 2026-12-09; headings 12/600 NeutralForeground3, 32 tall; the radio
+    // items checked): Chats: View (All, Unread only); Favorites and your
+    // sections: View, Sort (Custom, Most recent) | Rename section, Remove
+    // section; Teams and channels: View, Display (Teams and channels,
+    // Channels only; Channels only adds Sort: Most recent, A-Z) | Your
+    // teams and channels; Communities: Sort (Most recent, A-Z) | Join
+    // communities, Your communities. Quick views has none. Each choice is
+    // saved on the server at once (Teams' updateConversationFolder).
     property var menuSection: null
+    function sectionMenuItems(f) {
+        const view = f.view === "UnreadOnly" ? "UnreadOnly" : "All"
+        const views = [{ heading: qsTr("View") },
+            { key: "view:All", label: qsTr("All"), checked: view === "All" },
+            { key: "view:UnreadOnly", label: qsTr("Unread only"), checked: view === "UnreadOnly" }]
+        const recentAz = sort => [{ heading: qsTr("Sort") },
+            { key: "sort:MostRecent", label: qsTr("Most recent"), checked: sort !== "NameAlphabetical" },
+            { key: "sort:NameAlphabetical", label: qsTr("A-Z"), checked: sort === "NameAlphabetical" }]
+        if (f.kind === "RecentChats") return views
+        if (f.kind === "Favorites" || root.isUsers(f)) {
+            const custom = (f.sort || "UserDefinedCustomOrder") === "UserDefinedCustomOrder"
+            return views.concat([{ heading: qsTr("Sort") },
+                { key: "sort:UserDefinedCustomOrder", label: qsTr("Custom"), checked: custom },
+                { key: "sort:MostRecent", label: qsTr("Most recent"), checked: !custom },
+                { separator: true },
+                { key: "rename", label: qsTr("Rename section"), icon: "rename-20" },
+                { key: "remove", label: qsTr("Remove section"), icon: "delete-20" }])
+        }
+        if (f.kind === "TeamsAndChannels") {
+            const tree = f.hierarchical !== false
+            return views.concat([{ heading: qsTr("Display") },
+                { key: "display:tree", label: qsTr("Teams and channels"), checked: tree },
+                { key: "display:flat", label: qsTr("Channels only"), checked: !tree }],
+                tree ? [] : recentAz(f.sort),
+                [{ separator: true }, { key: "yourTeams", label: qsTr("Your teams and channels") }])
+        }
+        if (f.kind === "EngageCommunities")
+            return recentAz(f.sort).concat([{ separator: true }, { key: "joinCommunities", label: qsTr("Join communities") }, { key: "yourCommunities", label: qsTr("Your communities") }])
+        return []
+    }
     function openSectionMenu(f, item, px, py) {
-        if (!root.isUsers(f)) return
+        if (!root.sectionHasMenu(f)) return
         menuSection = f
+        sectionMenu.items = root.sectionMenuItems(f)
         const p = item.mapToItem(root, px, py)
         sectionMenu.x = Math.min(p.x, root.width - sectionMenu.implicitWidth - 8)
         sectionMenu.y = p.y
         sectionMenu.open()
     }
+    function sectionPicked(f, key) {
+        if (key === "rename") sectionDialog.rename(f)
+        else if (key === "remove") sectionDialog.remove(f)
+        else if (key === "yourTeams") root.openYourTeams()
+        else if (key === "joinCommunities") root.openCommunities()
+        else if (key === "yourCommunities") root.openCommunities()
+        else if (key.indexOf("view:") === 0) {
+            const v = key.slice(5)
+            if (v === (f.view === "UnreadOnly" ? "UnreadOnly" : "All")) return
+            chatBackend.folderAction("update", JSON.stringify({ id: f.id, view: v }))
+            // Teams: back to All while the list is filtered, the filter
+            // still hides some of the section.
+            if (v === "All" && root.filtered) backend.showToast(qsTr("View switched to All. Clear filter to see all items in section."), "info")
+        }
+        else if (key.indexOf("sort:") === 0) { if (key.slice(5) !== f.sort) chatBackend.folderAction("update", JSON.stringify({ id: f.id, sort: key.slice(5) })) }
+        else if (key.indexOf("display:") === 0) {
+            const tree = key === "display:tree"
+            if (tree !== (f.hierarchical !== false)) chatBackend.folderAction("update", JSON.stringify({ id: f.id, hierarchical: tree }))
+        }
+    }
     MenuPopup {
         id: sectionMenu
-        items: [{ label: qsTr("Rename section"), icon: "rename-20" }, { label: qsTr("Remove section"), icon: "delete-20" }]
-        onPicked: i => { if (i === 0) sectionDialog.rename(root.menuSection); else sectionDialog.remove(root.menuSection) }
+        onPicked: i => root.sectionPicked(root.menuSection, items[i].key)
+    }
+    // A section's See read (Teams' eye button beside its ··· while it shows
+    // Unread only): a flyout under it (262 wide) listing the section's read
+    // items, which open from there.
+    property var seeReadSection: null
+    function openSeeRead(f, anchor) {
+        root.seeReadSection = f
+        const p = anchor.mapToItem(root, 0, anchor.height)
+        seeReadPopup.x = Math.min(p.x, root.width - seeReadPopup.width - 4)
+        seeReadPopup.y = p.y
+        seeReadPopup.open()
+    }
+    function seeReadForTest() { return seeReadPopup }
+    Popup {
+        id: seeReadPopup
+        width: 262
+        padding: 4
+        height: Math.min(Math.max(1, seeReadList.count) * 32 + 8 + 20, 400)
+        background: FluentSurface { depth: 16; radius: 4 }
+        readonly property var rows: opened ? root.readRows(root.seeReadSection) : []
+        contentItem: ListView {
+            id: seeReadList
+            clip: true
+            topMargin: 10; bottomMargin: 10
+            model: seeReadPopup.rows
+            delegate: Rectangle {
+                id: sr
+                required property var modelData
+                width: seeReadList.width; height: 32; radius: 4
+                color: srHover.hovered ? theme.rowHover : "transparent"
+                readonly property string itemId: modelData.type === "chat" ? modelData.chat.id : modelData.channel.id
+                readonly property string itemName: modelData.type === "chat" ? modelData.chat.name || "" : root.channelTitle(modelData.channel, modelData.team, true, false)
+                Avatar {
+                    x: 16; y: 6; size: 20
+                    name: sr.itemName
+                    square: sr.modelData.type !== "chat"
+                    photoId: sr.modelData.type === "chat" ? (sr.modelData.chat.peerMri || "") : "team:" + sr.modelData.team.id
+                    group: sr.modelData.type === "chat" && sr.modelData.chat.isGroup === true && !sr.modelData.chat.peerMri
+                }
+                Text { x: 48; anchors.verticalCenter: parent.verticalCenter; width: parent.width - x - 12; elide: Text.ElideRight; textFormat: Text.PlainText; text: sr.itemName; font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
+                HoverHandler { id: srHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: { seeReadPopup.close(); root.rowClicked(sr.itemId, sr.itemName) } }
+                Accessible.role: Accessible.TreeItem
+                Accessible.name: sr.itemName
+            }
+        }
     }
     SectionDialog { id: sectionDialog; existing: root.folders.map(f => f.title) }
 
@@ -2494,6 +2769,9 @@ Rectangle {
         property var team
         property var section: null
         property int indent: 64
+        /// Display ▸ Channels only: a row of its own, 32 tall, with its
+        /// team's picture (20, square) at 32 and the name at 64, as a chat's.
+        property bool flat: false
         readonly property bool selected: channel.id === root.currentId
         readonly property bool unread: channel.unread === true && !selected
         // (Also under "ch:" + id, the newest row: a team's rows are made
@@ -2505,18 +2783,26 @@ Rectangle {
         // the old ones go, so the newest wins.)
         Component.onCompleted: { if (navId) { root.rowsForTest["ch:" + navId] = chRow; if (navId !== channel.id) root.rowsForTest[navId] = chRow; if (!section || !root.rowsForTest[channel.id]) root.rowsForTest[channel.id] = chRow } reg() }
         Component.onDestruction: { for (const k of [channel ? channel.id : "", "ch:" + navId, navId]) if (k && root.rowsForTest[k] === chRow) delete root.rowsForTest[k]; if (regGroup) root.unregisterDrag(regGroup, regKey, chRow) }
-        width: list.width; height: 28
+        width: list.width; height: flat ? 32 : 28
         Rectangle {
-            x: 16; width: parent.width - 32; height: 28; radius: theme.radius
+            x: 16; width: parent.width - 32; height: chRow.height; radius: theme.radius
             color: chRow.selected ? theme.selected : (chHover.hovered ? theme.rowHover : "transparent")
             border.color: root.ringColor; border.width: root.ringOn(chRow.navId) ? 2 : 0
         }
+        Avatar {
+            visible: chRow.flat
+            x: 32; y: 6
+            size: 20; square: true
+            name: chRow.team ? chRow.team.name || "" : ""
+            initialsText: (chRow.team && chRow.team.name || "").split(/\s+/).filter(w => w).slice(0, 2).map(w => w[0]).join("").toUpperCase()
+            photoId: chRow.flat && chRow.team ? "team:" + chRow.team.id : ""
+        }
         Text {
             id: chName
-            x: chRow.indent; y: 4
+            x: chRow.flat ? 64 : chRow.indent; y: chRow.flat ? 6 : 4
             width: Math.min(implicitWidth, parent.width - x - 24 - (newBadge.visible ? newBadge.width + 8 : 0))
             textFormat: Text.PlainText
-            text: chRow.section ? chRow.channel.name + " (" + chRow.team.name + ")" : chRow.channel.name
+            text: root.channelTitle(chRow.channel, chRow.team, !!chRow.section || chRow.flat, chRow.flat)
             elide: Text.ElideRight
             font.family: theme.font; font.pixelSize: theme.base
             font.weight: chRow.unread ? Font.DemiBold : Font.Normal
@@ -2593,7 +2879,7 @@ Rectangle {
         }
         Accessible.role: Accessible.TreeItem
         // Teams' channel item: name, type name (Channel) and Unread.
-        Accessible.name: [chRow.channel.name, qsTr("Channel", "simpleCollab:k3vac73tj")].concat(chRow.unread ? [qsTr("Unread", "simpleCollab:k213k6al8")] : []).join(", ")
+        Accessible.name: [chName.text, qsTr("Channel", "simpleCollab:k3vac73tj")].concat(chRow.unread ? [qsTr("Unread", "simpleCollab:k213k6al8")] : []).join(", ")
     }
 
     // Start reordering's Move Up and Move Down (Teams' subtle 24 x 23.3
@@ -2762,6 +3048,12 @@ Rectangle {
         Component.onCompleted: if (navId) root.rowsForTest[navId] = lr
         Component.onDestruction: if (navId && root.rowsForTest[navId] === lr) delete root.rowsForTest[navId]
         signal clicked()
+        /// Its ··· (a quick view's "More quick view options").
+        property string moreLabel: ""
+        signal moreRequested(Item anchor, real px, real py)
+        readonly property bool menuOpen: sliceMenu.opened && sliceMenu.navId === lr.navId
+        readonly property bool showMore: lr.moreLabel !== "" && (lrHover.hovered || lr.menuOpen || (!!lr.navId && root.kbOn(lr.navId)))
+        function openKeyMenu() { lr.moreRequested(lrMore, 0, 0) }
         width: list.width; height: 32
         Rectangle {
             id: lrFill
@@ -2784,8 +3076,20 @@ Rectangle {
         }
         NewBadge { visible: lr.isNew; x: lrLabel.x + lrLabel.width + 4; anchors.verticalCenter: parent.verticalCenter }
         Rectangle {
+            id: lrMore
+            visible: lr.showMore
+            x: parent.width - 16 - 32; y: 4.3; width: 24; height: 23.3; radius: 4
+            color: lrMoreHover.hovered ? theme.hover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: lrMoreHover.hovered ? "more-horizontal-20-filled" : "more-horizontal-20"; size: 20; color: theme.onFill(lrMore, theme.textStrong) }
+            FocusRing { visible: !!lr.navId && root.moreRingOn(lr.navId) }
+            HoverHandler { id: lrMoreHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: lr.moreRequested(lrMore, 0, 0) }
+            Accessible.role: Accessible.Button
+            Accessible.name: lr.moreLabel
+        }
+        Rectangle {
             id: lrBadge
-            visible: lr.badge > 0
+            visible: lr.badge > 0 && !lr.showMore
             height: 16; radius: 8
             width: Math.max(16, lrBadgeText.implicitWidth + 8)
             x: parent.width - 16 - 12 - width; y: 8
@@ -2801,7 +3105,8 @@ Rectangle {
             }
         }
         HoverHandler { id: lrHover }
-        TapHandler { onTapped: { root.keyboardNav = false; if (lr.navId) root.focusId = lr.navId; lr.clicked() } }
+        TapHandler { onTapped: point => { if (lrMore.visible && root.onButton(lrMore, lr, point)) return; root.keyboardNav = false; if (lr.navId) root.focusId = lr.navId; lr.clicked() } }
+        TapHandler { acceptedButtons: Qt.RightButton; enabled: lr.moreLabel !== ""; onTapped: ev => lr.moreRequested(lr, ev.position.x, ev.position.y) }
         Accessible.role: Accessible.TreeItem
         Accessible.name: lr.badge > 0 ? lr.label + ", " + qsTr("%n unread", "", lr.badge) : lr.label
     }
@@ -2812,14 +3117,27 @@ Rectangle {
         id: sh
         property string label
         property bool open: true
-        property bool userSection: false
+        /// It has Teams' ··· "More section options" (and the right-click
+        /// menu).
+        property bool hasMenu: false
+        /// Its View is Unread only: Teams' "See read" eye button before
+        /// the ··· (24 px, shown with it), whose flyout lists the read ones.
+        property bool seeRead: false
+        /// Folded, its unread count in Teams' badge (enableBadgingVNext
+        /// BrandColors: 16 px, the brand, 12 in from the row's end).
+        property int badge: 0
+        /// Teams: the Quick views header is bold while a view is unread.
+        property bool strong: false
         property string navId: ""
         Component.onCompleted: if (navId) root.rowsForTest[navId] = sh
         Component.onDestruction: if (navId && root.rowsForTest[navId] === sh) delete root.rowsForTest[navId]
         onNavIdChanged: if (navId) root.rowsForTest[navId] = sh
         signal toggled()
         signal menuRequested(real px, real py)
+        signal seeReadRequested(Item anchor)
         function openKeyMenu() { sh.menuRequested(hcFill4.x, hcFill4.y + hcFill4.height) }
+        readonly property bool seeReadOpen: seeReadPopup.opened && !!root.seeReadSection && "sec:" + root.sectionKey(root.seeReadSection) === sh.navId
+        readonly property bool showButtons: shHover.hovered || root.kbOn(sh.navId) || seeReadOpen
         width: list.width; height: 28
         Rectangle {
             x: 16; width: parent.width - 32; height: 28; radius: theme.radius; color: "transparent"
@@ -2831,15 +3149,49 @@ Rectangle {
             color: theme.textSecondary
         }
         Text {
+            id: shLabel
             x: 32; y: 4
+            width: Math.min(implicitWidth, parent.width - x - 24 - (shBadge.visible ? shBadge.width + 12 : 0) - (hcFill4.visible ? 32 : 0) - (seeReadButton.visible ? 24 : 0))
+            elide: Text.ElideRight
             textFormat: Text.PlainText
             text: sh.label
             font.family: theme.font; font.pixelSize: theme.base
-            color: theme.textSecondary
+            font.weight: sh.strong ? Font.Bold : Font.Normal
+            color: sh.strong ? theme.text : theme.textSecondary
+        }
+        Rectangle {
+            id: shBadge
+            visible: sh.badge > 0 && !sh.open && !hcFill4.visible
+            height: 16; radius: 8
+            width: Math.max(16, shBadgeText.implicitWidth + 8)
+            x: parent.width - 16 - 12 - width; anchors.verticalCenter: parent.verticalCenter
+            color: theme.brandFill
+            Text {
+                id: shBadgeText
+                anchors.centerIn: parent
+                textFormat: Text.PlainText
+                text: sh.badge > 99 ? "99+" : String(sh.badge)
+                font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold
+                color: theme.onFill(shBadge, "white")
+            }
+        }
+        Rectangle {
+            id: seeReadButton
+            visible: sh.seeRead && sh.showButtons
+            x: hcFill4.x - 24; y: 2; width: 24; height: 24; radius: 4
+            color: srbHover.hovered ? theme.hover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "eye-20"; size: 20; color: theme.onFill(seeReadButton, sh.seeReadOpen ? theme.brand : theme.textStrong) }
+            HoverHandler { id: srbHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: sh.seeReadRequested(seeReadButton) }
+            ToolTip.visible: srbHover.hovered
+            ToolTip.delay: 600
+            ToolTip.text: qsTr("See read")
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("See read")
         }
         Rectangle {
             id: hcFill4
-            visible: sh.userSection && (shHover.hovered || root.kbOn(sh.navId))
+            visible: sh.hasMenu && sh.showButtons
             x: parent.width - 16 - 32; y: 2; width: 24; height: 23.3; radius: 4
             color: smHover.hovered ? theme.hover : "transparent"
             FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: theme.onFill(hcFill4, theme.textStrong) }
@@ -2850,10 +3202,10 @@ Rectangle {
             Accessible.name: qsTr("More section options")
         }
         HoverHandler { id: shHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: if (!smHover.hovered) { root.keyboardNav = false; if (sh.navId) root.focusId = sh.navId; sh.toggled() } }
-        TapHandler { acceptedButtons: Qt.RightButton; enabled: sh.userSection; onTapped: ev => sh.menuRequested(ev.position.x, ev.position.y) }
+        TapHandler { onTapped: if (!smHover.hovered && !srbHover.hovered) { root.keyboardNav = false; if (sh.navId) root.focusId = sh.navId; sh.toggled() } }
+        TapHandler { acceptedButtons: Qt.RightButton; enabled: sh.hasMenu; onTapped: ev => sh.menuRequested(ev.position.x, ev.position.y) }
         Accessible.role: Accessible.TreeItem
-        Accessible.name: sh.label + (sh.open ? qsTr(", expanded") : qsTr(", collapsed"))
+        Accessible.name: sh.label + (sh.badge > 0 && !sh.open ? ", " + qsTr("%n unread", "", sh.badge) : "") + (sh.open ? qsTr(", expanded") : qsTr(", collapsed"))
 
     }
 }
