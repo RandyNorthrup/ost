@@ -138,7 +138,7 @@ Item {
         else if (label === "Copy link") { root.copy(it.url); root.toast(qsTr("Link copied")) }
         else if (label === "Open") root.open(it)
         else if (label === "Go to chat") root.goToMessage(it.message_id)
-        else if (label === "Copy image") chatBackend.copyImage(backend.picture(it.ams))
+        else if (label === "Copy image") backend.copyPicture(backend.picture(it.ams))
         else if (label === "Download") { if (it.kind === "media") chatBackend.imageDownload(backend.picture(it.ams).replace(/^file:\/\//, ""), "Image"); else filesBackend.downloadFile(JSON.stringify(root.asCardFile(it))) }
         else if (label === "Share") { if (it.kind === "file") cardMenu.act(root.asCardFile(it), "Share"); else root.goToMessage(it.message_id) }
         else if (it.kind === "file") cardMenu.act(root.asCardFile(it), label)
