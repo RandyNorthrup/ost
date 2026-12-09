@@ -198,10 +198,46 @@ Rectangle {
         FluentIcon { id: glyph; anchors.centerIn: parent; size: 20; color: theme.onFill(btn, btn.usable ? theme.titleIcon : theme.titleIconDisabled) }
     }
 
+    // Collapse / Expand app bar (Ctrl+\; Teams 26304, measured on testpc2
+    // 2026-12-09): collapsed, the button carries the app bar's badges added
+    // up ("Expand app bar, 44 notifications"), and its right-click menu is
+    // the app bar's Customize app bar.
+    property bool railCollapsed: false
+    property int railBadge: 0
+    signal customizeRail()
     BarButton {
+        id: railButton
         icon: "panel-left-text-20-filled"; x: 18; anchors.verticalCenter: parent.verticalCenter
-        Accessible.name: qsTr("Collapse app bar")
+        readonly property string label: root.railCollapsed
+            ? (root.railBadge > 0 ? qsTr("Expand app bar, %1 notifications").arg(root.railBadge) : qsTr("Expand app bar"))
+            : qsTr("Collapse app bar")
+        Accessible.name: label
         onClicked: root.toggleRail()
+        HoverHandler { id: railHover }
+        ToolTip.visible: railHover.hovered && !railMenu.opened; ToolTip.delay: 500; ToolTip.text: label + " (Ctrl+\\)"
+        TapHandler { acceptedButtons: Qt.RightButton; onTapped: railMenu.open() }
+        Rectangle {
+            id: railBadgeFill
+            visible: root.railCollapsed && root.railBadge > 0
+            x: 15; y: 2
+            width: Math.max(16, railBadgeText.implicitWidth + 8); height: 16; radius: 8
+            color: theme.badge
+            border.color: theme.titleBar; border.width: 1
+            Text {
+                id: railBadgeText
+                anchors.centerIn: parent
+                textFormat: Text.PlainText
+                text: root.railBadge > 99 ? "99+" : root.railBadge
+                color: theme.onFill(railBadgeFill, "white")
+                font.family: theme.font; font.pixelSize: theme.caption; font.weight: Font.DemiBold
+            }
+        }
+        MenuPopup {
+            id: railMenu
+            x: 0; y: railButton.height + 2
+            items: [{ label: qsTr("Customize app bar"), icon: "settings-20" }]
+            onPicked: root.customizeRail()
+        }
     }
     // Back and Forward, each with Teams' history menu (title bar
     // nav-control, Teams 26304 enableNavControlHistoryMenu, measured on

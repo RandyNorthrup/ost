@@ -232,6 +232,20 @@ Window {
     // Teams desktop's shortcuts: Ctrl+E search, Ctrl+G go to a chat.
     Shortcut { sequence: "Ctrl+E"; onActivated: titleBar.focusSearch() }
     Shortcut { sequence: "Ctrl+G"; onActivated: titleBar.gotoMode() }
+    // Teams' Move focus to app list (Ctrl+L: the open app's list, Chat's
+    // open row), Move focus to message pane (Ctrl+M: the newest messages),
+    // Focus resizable divider (Ctrl+Alt+Enter; the arrows resize 20 px) and
+    // Reset slots to default size (Ctrl+Shift+Enter), measured on Teams
+    // desktop 2026-12-09.
+    Shortcut { sequence: "Ctrl+L"; onActivated: { const v = window.appView(rail.current); if (v && v.visible) v.forceActiveFocus(Qt.ShortcutFocusReason) } }
+    Shortcut { sequence: "Ctrl+M"; onActivated: if (rail.current === "chat" && conversation.visible) conversation.focusMessages() }
+    Shortcut { sequences: ["Ctrl+Alt+Return", "Ctrl+Alt+Enter"]; onActivated: if (rail.current === "chat") chatList.focusDivider() }
+    Shortcut { sequences: ["Ctrl+Shift+Return", "Ctrl+Shift+Enter"]; onActivated: if (rail.current === "chat") chatList.resetWidth() }
+    // Teams' Download log files (Debug): OST's support logs, as the tray's
+    // Collect Support Files.
+    Shortcut { sequence: "Ctrl+Alt+Shift+1"; onActivated: backend.collectSupportFiles() }
+    // Teams' Toggle app bar.
+    Shortcut { sequence: "Ctrl+\\"; onActivated: rail.collapsed = !rail.collapsed }
     Shortcut { sequence: "Alt+Left"; onActivated: window.goBack() }
     Shortcut { sequence: "Alt+Right"; onActivated: window.goForward() }
     // Teams' "Open history menu" (Ctrl+H): Back's places.
@@ -2141,6 +2155,9 @@ Window {
         onGoBack: window.goBack()
         onGoForward: window.goForward()
         onToggleRail: rail.collapsed = !rail.collapsed
+        railCollapsed: rail.collapsed
+        railBadge: rail.unreadChats + rail.unreadActivity
+        onCustomizeRail: rail.customizeRequested()
         onOpenSettings: window.launchSettingsGeneral()
         onOpenShortcuts: needShortcutsDialog().open()
         onOpenHelp: window.openHelp()
