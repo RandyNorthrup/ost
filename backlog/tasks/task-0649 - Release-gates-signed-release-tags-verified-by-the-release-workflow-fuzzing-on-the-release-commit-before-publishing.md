@@ -1,0 +1,36 @@
+---
+id: TASK-0649
+title: >-
+  Release gates: signed release tags verified by the release workflow, fuzzing
+  on the release commit before publishing
+status: In Progress
+assignee:
+  - '@openssf-badge'
+created_date: '2026-12-09T03:10:00Z'
+updated_date: '2026-12-09T03:10:00Z'
+labels: []
+dependencies: []
+priority: high
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+OpenSSF silver version_tags_signed (tags were annotated, not signed) and gold dynamic_analysis (fuzzing and sanitizers ran weekly, not on the release's own commit). Built so far: Sigstore attestations and an ML-DSA-87 signature on every release file; weekly fuzz.yml (18 libFuzzer targets) and sanitizers.yml.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [x] #1 Release tags are made signed: the repository's git config signs annotated tags with a dedicated SSH key whose public half is in .github/release-tag-signers
+- [ ] #2 release.yml refuses a tag that is lightweight, unsigned, or signed by a key not in .github/release-tag-signers as it is on main
+- [ ] #3 release.yml runs every fuzz target on the tagged commit without the build cache, and publishes nothing unless that run passes
+- [x] #4 release-signing.md, fuzzing.md and SECURITY.md describe both, including how anyone verifies a tag
+<!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Generated ~/.ssh/ost_release_tag_signing (Ed25519, SHA256:OLTGrX/p0vds944AUztHhIEPOM80JwLsPaE+rgib6U8) on the release laptop; /home/randy/coding/ost/.git/config: gpg.format=ssh, user.signingKey, tag.gpgSign=true.
+- Checked locally: a tag signed with the key passes `git verify-tag` against .github/release-tag-signers; an annotated unsigned tag fails ("no signature found").
+- v0.5.0 and older stay unsigned (the tag ruleset forbids moving tags).
+<!-- SECTION:NOTES:END -->

@@ -17,6 +17,19 @@ on:
         description: How long each target runs, in seconds
         required: false
         default: "300"
+  # The release workflow runs it on the tagged commit before publishing.
+  workflow_call:
+    inputs:
+      seconds:
+        description: How long each target runs, in seconds
+        type: string
+        required: false
+        default: "300"
+      no_cache:
+        description: Don't restore or save the build cache (releases)
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -73,6 +86,7 @@ jobs:
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           "$HOME/.cargo/bin/rustup" toolchain install "$NIGHTLY" --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: ${{ !inputs.no_cache }}
         with:
           workspaces: fuzz
           shared-key: fuzz
