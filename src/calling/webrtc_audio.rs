@@ -2625,6 +2625,13 @@ impl WebRtcAudioSession {
             let open = sections(&g.0).iter().any(|(m, t)| {
                 m.as_deref() == Some(mid.as_str()) && t.split_whitespace().nth(1) != Some("0")
             });
+            if !open {
+                let lines: Vec<String> = sections(&g.0)
+                    .iter()
+                    .map(|(m, t)| format!("{:?}={}", m, t.lines().next().unwrap_or_default()))
+                    .collect();
+                tracing::warn!(%mid, ?lines, "share: our SDP has no open line for the sharing mid");
+            }
             (!open).then_some("our answer turned the sharing line down")
         }
         #[cfg(not(feature = "screencast"))]
