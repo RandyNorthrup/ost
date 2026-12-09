@@ -1490,6 +1490,7 @@ Rectangle {
         onReactRequested: (id, key, on) => root.react(id, key, on)
         onDeleteRequested: id => root.deleteMessage(id)
         onOpenChatSettings: root.openChatSettings()
+        onMessageActionRequested: (app, cmd, m) => root.runMessageAction(app, cmd, m)
         canPopOut: root.isChannel && !root.pane
         stoBodyType: root.isChannel && !root.postsLayout ? "SingleMessage" : ""
         onThreadWindowRequested: m => root.openThreadWindow(m)
@@ -5462,6 +5463,18 @@ Rectangle {
         if (cmd.fetchTask) appHostBackend.composeAppRequest("invoke", root.nextAppReq(), JSON.stringify({ bot: app.botId, appId: app.id, kind: "fetchTask", command: cmd.id, args: {}, conversation: root.chatId }))
         else if (cmd.taskInfo && cmd.taskInfo.url) root.openAppTask(app, cmd, cmd.taskInfo)
     }
+    /// An app's message action (More actions ▸): Teams' message
+    /// extension action with the message as its payload (commandContext
+    /// "message"); its task module and answer as a compose action's
+    /// (TASK-0645).
+    function runMessageAction(app, cmd, m) {
+        root.appBox = compose
+        console.info("COMPOSEAPP message action", app.name, cmd.id)
+        const msg = { id: m.id, time: m.time, sender: m.sender || "", sender_mri: m.sender_mri || "", html: m.html || "", root_id: m.root_id || "", importance: m.importance || "" }
+        root.appTask = { app: app, cmd: cmd, chat: root.chatId, message: msg }
+        if (cmd.fetchTask) appHostBackend.composeAppRequest("invoke", root.nextAppReq(), JSON.stringify({ bot: app.botId, appId: app.id, kind: "fetchTask", command: cmd.id, args: { message: msg }, conversation: root.chatId }))
+        else if (cmd.taskInfo && cmd.taskInfo.url) root.openAppTask(app, cmd, cmd.taskInfo)
+    }
     function insertAppAttachment(app, a) {
         // (Its box went, a reply sent or closed meanwhile: dropped.)
         const box = root.appBox
@@ -5553,7 +5566,8 @@ Rectangle {
         d.finished.connect((callId, error, result) => {
             console.info("COMPOSEAPP task closed", error ? String(error) : "submitted")
             if (!error && result !== undefined && result !== null)
-                appHostBackend.composeAppRequest("invoke", root.nextAppReq(), JSON.stringify({ bot: app.botId, appId: app.id, kind: "submitAction", command: cmd.id, args: { data: result }, conversation: root.chatId }))
+                appHostBackend.composeAppRequest("invoke", root.nextAppReq(), JSON.stringify({ bot: app.botId, appId: app.id, kind: "submitAction", command: cmd.id,
+                    args: root.appTask && root.appTask.message ? { data: result, message: root.appTask.message } : { data: result }, conversation: root.chatId }))
             Qt.callLater(() => d.destroy())
         })
         root.appTaskDialog = d
