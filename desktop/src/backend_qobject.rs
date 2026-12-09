@@ -4423,8 +4423,12 @@ impl qobject::Backend {
             .as_ref()
             .map(|t| teams_cli::clock::iso_ms(t.timestamp()))
             .unwrap_or_default();
-        self.as_mut()
-            .set_my_status_ends(QString::from(until_iso.as_str()));
+        // (A pick held back keeps what shows, and its end; the service's
+        // answer, read back below, says what holds.)
+        if shows || forced.is_none() {
+            self.as_mut()
+                .set_my_status_ends(QString::from(until_iso.as_str()));
+        }
         let me = self.rust().my_mri.clone();
         runtime().spawn(async move {
             let http = teams_cli::auth::token_hosts::http_client();

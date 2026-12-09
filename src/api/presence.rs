@@ -547,10 +547,22 @@ async fn subscribe(http: &reqwest::Client, epid: &str, body: &serde_json::Value)
 /// A socket connected (`surl`, endpoint `epid`): ask the presence service
 /// to push the followed people's presence to it, replacing whatever an
 /// earlier socket had (Teams' onStartup: `shouldPurgePreviousSubscriptions`).
+/// One subscription request at a time: a change to the followed people
+/// (`follow`) waits for the socket's first, purging, subscription, so the
+/// service never purges what it just added.
+fn subscriptions_turn() -> &'static tokio::sync::Mutex<()> {
+    static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    &TURN
+}
+
+/// Tries of the first subscription, and the waits between them.
+const SUBSCRIBE_RETRIES: [u64; 2] = [5, 15];
+
 pub async fn subscribe_pushes(http: &reqwest::Client, surl: &str, epid: &str, me: Option<&str>) {
+    let _turn = subscriptions_turn().lock().await;
     let uri = push_uri(surl);
-    *push_target().lock().unwrap_or_else(|e| e.into_inner()) =
-        Some((uri.clone(), epid.to_string()));
+    let target = Some((uri.clone(), epid.to_string()));
+    *push_target().lock().unwrap_or_else(|e| e.into_inner()) = target.clone();
     let mut add: Vec<String> = me.map(str::to_ascii_lowercase).into_iter().collect();
     for m in followed().lock().unwrap_or_else(|e| e.into_inner()).iter() {
         if !add.contains(m) {
@@ -560,9 +572,22 @@ pub async fn subscribe_pushes(http: &reqwest::Client, surl: &str, epid: &str, me
     if add.is_empty() {
         return;
     }
-    match subscribe(http, epid, &subscription_body(&uri, true, &add, &[])).await {
-        Ok(()) => tracing::info!(people = add.len(), "presence pushes subscribed"),
-        Err(e) => tracing::warn!("presence subscription failed: {e:#}"),
+    let body = subscription_body(&uri, true, &add, &[]);
+    let mut waits = SUBSCRIBE_RETRIES.iter();
+    loop {
+        match subscribe(http, epid, &body).await {
+            Ok(()) => {
+                tracing::info!(people = add.len(), "presence pushes subscribed");
+                return;
+            }
+            Err(e) => tracing::warn!("presence subscription failed: {e:#}"),
+        }
+        let Some(wait) = waits.next() else { return };
+        tokio::time::sleep(std::time::Duration::from_secs(*wait)).await;
+        // (The socket closed or reconnected meanwhile: the new one subscribes.)
+        if *push_target().lock().unwrap_or_else(|e| e.into_inner()) != target {
+            return;
+        }
     }
 }
 
@@ -575,6 +600,7 @@ pub fn pushes_stopped() {
 /// you), adding and dropping subscriptions on the live socket as the list
 /// changes. Lowercase MRIs.
 pub async fn follow(http: &reqwest::Client, mris: Vec<String>) {
+    let _turn = subscriptions_turn().lock().await;
     let mris: Vec<String> = mris.into_iter().map(|m| m.to_ascii_lowercase()).collect();
     let (add, remove) = {
         let mut f = followed().lock().unwrap_or_else(|e| e.into_inner());

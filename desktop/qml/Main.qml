@@ -755,7 +755,12 @@ Window {
     // the presence badge; the account row, the status submenu (with Reset
     // Status), Help › Collect Support Files, and Quit, the only real quit.
     readonly property string myPresence: titleBar.presence
-    readonly property string trayKind: Presence.kind(myPresence)
+    // (Out of office over Away or Offline: the badge's purple arrow, as
+    // the title bar draws it.)
+    readonly property string trayKind: {
+        const k = Presence.kind(myPresence)
+        return titleBar.presenceInfo.outOfOffice && (k === "away" || k === "offline") ? "oof" : k
+    }
     // (The status as the tray's menu names it: Away and Offline as they
     // are, not the status menu's Appear away and Appear offline.)
     // (Teams' taskbar words your status as its me control does.)
