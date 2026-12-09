@@ -546,9 +546,9 @@ Item {
             root.previewUrl = url
             // A file in SharePoint or OneDrive: Teams' file card, not a
             // link preview (TASK-0639).
-            if (url && root.sharePointFile(url) && !root.editing) { root.urlPreview = null; root.fileLinkFound(url); return }
             root.urlPreview = null
             if (!(root.appCard && root.appCard.fromApp)) root.appCard = null
+            if (url && root.sharePointFile(url) && !root.editing) { root.fileLinkFound(url); return }
             if (url) chatBackend.fetchLinkPreview(url, root.chatId)
         }
     }
@@ -575,6 +575,8 @@ Item {
         if (!previewsAllowed || editing) return ""
         const link = firstLink()
         if (!link) return ""
+        // A SharePoint or OneDrive file goes as its card, with no preview.
+        if (sharePointFile(link)) return ""
         if (appCard && link === previewUrl) {
             // A removed app card goes as its preview turned off (Teams' X).
             if (appCard.removed) return appCard.preview ? JSON.stringify(Object.assign({}, appCard.preview, { enabled: false })) : ""

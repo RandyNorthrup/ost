@@ -12,6 +12,8 @@ Item {
     property var items: ({})
     property var file: null
     property var pending: null
+    /// The file last favorited or unfavorited (Undo puts it back).
+    property var favFile: null
     readonly property string tag: "post-card-" + Math.floor(Math.random() * 1e9) + ":"
 
     function toast(d) {
@@ -42,6 +44,7 @@ Item {
     function setFavorite(file, on) {
         const known = root.items[file.object_url]
         const site = file.site_url || (known && known.item ? known.item.sp_site : "")
+        root.favFile = file
         filesBackend.driveAction(root.tag + "card_favorite", "{}", JSON.stringify({ url: file.object_url, site: site, name: file.name, on: on }))
     }
     function act(file, label) {
@@ -50,7 +53,7 @@ Item {
         if (label === "Favorite" || label === "Unfavorite") { root.setFavorite(file, label === "Favorite"); return }
         // Share and Copy link need the file's SharePoint address.
         const known = root.items[file.object_url]
-        if (!known) { root.pending = { file: file, label: label }; root.lookUp(file); return }
+        if (!known || !known.item) { root.pending = { file: file, label: label }; root.lookUp(file); return }
         const it = known.item
         if (label === "Share") { share.active = true; share.item.openFor({ site: it.sp_site, list: it.sp_list, item: it.sp_item }, file.name, file.file_type, file.object_url) }
         else if (label === "Copy link") { actions.active = true; actions.item.copyLinkNow(it) }
@@ -74,8 +77,8 @@ Item {
             } else if (kind === "card_favorite") {
                 if (error || !v) { root.toast({ text: qsTr("Something went wrong. Try again."), intent: "error" }); return }
                 const m = Object.assign({}, root.items)
-                if (m[v.url]) { m[v.url] = Object.assign({}, m[v.url], { favorite: v.on }); root.items = m }
-                const f = root.file && root.file.object_url === v.url ? root.file : null
+                m[v.url] = Object.assign({ item: null }, m[v.url], { favorite: v.on }); root.items = m
+                const f = root.favFile && root.favFile.object_url === v.url ? root.favFile : root.file && root.file.object_url === v.url ? root.file : null
                 root.toast(v.on ? { text: qsTr("Added \"%1\" to OneDrive Favorites").arg(v.name), intent: "success" }
                     : { text: qsTr("Removed from OneDrive Favorites"), intent: "success", action: qsTr("Undo"),
                         onAction: () => { if (f) root.setFavorite(f, true) } })
