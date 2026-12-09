@@ -3981,8 +3981,8 @@ impl qobject::ChatBackend {
         // the roster limit: Teams' maxRosterSizeInGroupChatChatServiceLimit).
         if !mine
             && !t.conversation_id.ends_with("@thread.tacv2")
-            && !api::messages::roster_size(&t.conversation_id)
-                .is_some_and(|n| n > api::messages::MAX_ROSTER)
+            && api::messages::roster_size(&t.conversation_id)
+                .is_none_or(|n| n <= api::messages::MAX_ROSTER)
         {
             let key = if t.sender_mri.is_empty() {
                 t.sender_name.clone()
