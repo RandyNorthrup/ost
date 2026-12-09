@@ -122,7 +122,7 @@ Window {
         id: lightbox
         z: 50
         anchors.fill: parent
-        onShowMessage: id => { if (chat.tab === "Photos") chat.tab = ""; chat.showFound(id, []) }
+        onShowMessage: id => { if (chat.tab === "Photos" || chat.tab === "Shared" || chat.tab === "Files") chat.tab = ""; chat.showFound(id, []) }
     }
     Connections {
         target: chat

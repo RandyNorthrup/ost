@@ -70,7 +70,7 @@ Item {
         root.filesApi.driveAction(root.tag + "s" + req + ":chat_shared", "{}", JSON.stringify({ chat: chatId }))
     }
     onShownChanged: if (shown && loadedFor !== chatId) reload()
-    onChatIdChanged: { items = []; selected = ({}); filter = ""; loadedFor = ""; if (shown) reload() }
+    onChatIdChanged: { items = []; selected = ({}); filter = ""; filterInput.text = ""; loadedFor = ""; if (shown) reload() }
     Connections {
         target: root.filesApi
         function onDriveActionDone(op, result, error) {
@@ -167,6 +167,10 @@ Item {
     Rectangle { anchors.fill: parent; color: root.ui.surface }
     TextEdit { id: copier; visible: false }
     FileCardMenu { id: cardMenu }
+    Connections {
+        target: cardMenu
+        function onItemsChanged() { if (rowMenu.opened && root.menuItem && root.menuItem.kind === "file") rowMenu.items = root.menuFor(root.menuItem) }
+    }
     MenuPopup {
         id: rowMenu
         onPicked: i => { const m = rowMenu.items[i]; if (m && root.menuItem) root.act(root.menuItem, m.key) }
@@ -297,7 +301,7 @@ Item {
         if (attach.busy || !attach.hasFiles) return
         const lines = attach.lines()
         attach.clear()
-        root.chatApi.sendFiles(lines.join("\n"), "")
+        root.chatApi.sendChatWindowFiles(root.chatId, lines.join("\n"), "")
         again.restart()
     }
     FileDialog {
@@ -305,7 +309,7 @@ Item {
         title: qsTr("Upload from this device")
         fileMode: FileDialog.OpenFiles
         onAccepted: {
-            root.chatApi.sendFiles(selectedFiles.map(u => u.toString()).join("\n"), "")
+            root.chatApi.sendChatWindowFiles(root.chatId, selectedFiles.map(u => u.toString()).join("\n"), "")
             again.restart()
         }
     }
@@ -478,7 +482,7 @@ Item {
                                         tip: qsTr("Favorite"); shown: row.hot && row.it.kind === "file"
                                         onClicked: { const k = cardMenu.items[row.it.file_url]; cardMenu.setFavorite(root.asCardFile(row.it), !(k && k.favorite)) }
                                     }
-                                    RowButton { icon: "share-20"; tip: qsTr("Share"); shown: row.it.kind !== "link"; onClicked: root.act(row.it, "Share") }
+                                    RowButton { icon: "share-20"; tip: qsTr("Share"); shown: row.hot && row.it.kind !== "link"; onClicked: root.act(row.it, "Share") }
                                 }
                                 Item {
                                     width: 164; height: 56
@@ -672,7 +676,8 @@ Item {
         color: rbh.hovered ? root.ui.pick("#EBEBEB", "#3D3D3D", "#1AEBFF") : "transparent"
         FluentIcon { anchors.centerIn: parent; name: rb.icon; size: rb.iconSize; color: root.ui.onFill(rb, rbh.hovered ? root.ui.brand : root.ink2) }
         HoverHandler { id: rbh; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: rb.clicked() }
+        // (An exclusive grab: the row, card or tile under it doesn't open.)
+        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: rb.clicked() }
         ToolTip.visible: rbh.hovered && tip.length > 0
         ToolTip.text: tip
         ToolTip.delay: 600
@@ -688,7 +693,7 @@ Item {
         color: checked ? root.ui.brandFill : "transparent"
         border.width: checked ? 0 : 1; border.color: root.ink2
         FluentIcon { visible: cb.checked; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: root.ui.onFill(cb, "white") }
-        TapHandler { onTapped: cb.toggled(!cb.checked) }
+        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: cb.toggled(!cb.checked) }
         Accessible.role: Accessible.CheckBox
         Accessible.name: name
         Accessible.checked: checked
@@ -712,7 +717,7 @@ Item {
         Keys.onReturnPressed: root.openPicture(tile.item)
         Keys.onMenuPressed: root.popupMenu(tile.item, tileMore)
         Rectangle { anchors.fill: parent; color: "transparent"; border.width: tile.activeFocus ? 2 : 0; border.color: root.ui.text; radius: 6; z: 2 }
-        RowButton { visible: th.hovered; x: 53; y: 76; icon: "share-20"; tip: qsTr("Share"); onClicked: root.act(tile.item, "Share") }
+        RowButton { visible: th.hovered; x: 53; y: 76; width: 24; height: 23; icon: "share-20"; tip: qsTr("Share"); onClicked: root.act(tile.item, "Share") }
         RowButton { id: tileMore; visible: th.hovered; x: 79; y: 76; width: 24; height: 23; icon: "more-horizontal-20"; tip: qsTr("More options"); onClicked: root.popupMenu(tile.item, tileMore) }
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Image shared by %1 on %2").arg(tile.item ? tile.item.by_name : "").arg(tile.item ? root.longDate(tile.item.shared) : "")

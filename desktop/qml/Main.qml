@@ -5091,7 +5091,7 @@ Window {
         property var from: null
         onShowMessage: id => {
             if (from && from !== conversation) { from.jumpToMessage(id); return }
-            if (conversation.tab === "Photos") conversation.tab = ""
+            if (conversation.tab === "Photos" || conversation.tab === "Shared" || conversation.tab === "Files") conversation.tab = ""
             conversation.showFound(id, [])
         }
     }

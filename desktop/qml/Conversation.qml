@@ -5937,7 +5937,7 @@ Rectangle {
             ui: theme; mainApi: backend; filesApi: filesBackend; chatApi: chatBackend
             chatId: root.chatId
             shown: sharedPane.wanted
-            onGoToMessage: id => { root.tab = root.isMeetingChat || root.isGroup || !root.isChannel ? "Chat" : "Posts"; if (id) root.showFound(id, "", "") }
+            onGoToMessage: id => { root.tab = ""; if (id) root.showFound(id, "", "") }
             onOpenImages: (list, i, m) => root.openImageViewer(list, i, m)
         }
     }
@@ -6694,7 +6694,7 @@ Rectangle {
         // 2026-12-09): gone after a while, Manage access opens the card's
         // Link settings.
         onAccessChecked: (key, noAccess, group) => {
-            if (!noAccess) return
+            if (!noAccess || root.linkedFiles.indexOf(key) < 0) return
             root.accessKey = key
             compose.showBanner(group ? qsTr("One or more people in this chat and people who join the chat later will need your permission to access this file. Select the file to edit permissions.")
                                      : qsTr("The recipient can’t access this item"), false, 10000, false, qsTr("Manage access"))

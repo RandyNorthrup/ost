@@ -71,9 +71,11 @@ Item {
             const key = decodeURIComponent(rest.slice(0, cut))
             const kind = rest.slice(cut + 1)
             if (kind === "attach_prepare") {
+                // (The card was removed, or the box sent or cleared, meanwhile.)
+                const was = ca.pending.find(x => x.key === key)
+                if (!was) return
                 if (error) { ca.remove(key); ca.failed(qsTr("Couldn't attach the file. Please try again.")); return }
                 const v = JSON.parse(result)
-                const was = ca.pending.find(x => x.key === key) || {}
                 let file = v.file
                 if (was.linked && file) file = Object.assign({}, file, { share_url: file.object_url, share_id: "", scope: "existingAccess", link_description: ca.lineFor(3, false) })
                 ca.update(key, { loading: false, file: file, thumbnail: v.thumbnail, name: file && file.name ? file.name : was.name,
