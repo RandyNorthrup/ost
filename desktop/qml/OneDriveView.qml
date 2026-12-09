@@ -2593,6 +2593,7 @@ Item {
     // Create or upload's new files (TASK-0638).
     CreateFiles {
         id: createFiles
+        ui: theme; filesApi: filesBackend; mainApi: backend
         folder: ({ drive_id: root.here.drive_id, id: root.here.item_id })
         onNewFolder: folderDialog.open()
         onUploadFiles: uploadPicker.open()
