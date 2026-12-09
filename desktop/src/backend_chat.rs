@@ -3578,6 +3578,7 @@ impl qobject::ChatBackend {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let http = teams_cli::auth::token_hosts::http_client();
+            let mut polls: u64 = 0;
             loop {
                 let (tx, rx) = tokio::sync::oneshot::channel::<Vec<String>>();
                 let _ = qt.queue(move |this| {
@@ -3608,6 +3609,12 @@ impl qobject::ChatBackend {
                     Err(e) => tracing::warn!("presence lookup failed: {}", short_error(&e)),
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                // Priority access and Notify when available change on other
+                // devices too: read them again every quarter hour.
+                polls += 1;
+                if polls % 15 == 0 {
+                    let _ = qt.queue(|this| this.load_presence_lists());
+                }
             }
         });
     }
