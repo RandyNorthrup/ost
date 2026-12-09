@@ -10050,9 +10050,13 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         return;
     }
     if let Some(reactions) = teams_cli::calling::roster::meeting_reactions(json) {
-        for (mri, name) in reactions {
+        for (mri, name, tone) in reactions {
             let _ = qt.queue(move |this| {
-                this.meeting_reaction(QString::from(mri.as_str()), QString::from(name.as_str()))
+                this.meeting_reaction(
+                    QString::from(mri.as_str()),
+                    QString::from(name.as_str()),
+                    i32::from(tone),
+                )
             });
         }
         return;
@@ -10192,19 +10196,28 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     }
     // The media processor's dominant speaker: whose audio source it is.
     if let Some(ids) = call_event_source_ids(json, "ost/dominantSpeakers/") {
-        let first = ids.first().copied();
         let _ = qt.queue(move |this| {
-            let mri = first
-                .and_then(|id| {
-                    this.rust()
-                        .roster
-                        .iter()
-                        .find(|p| p.audio_source == Some(id))
-                })
-                .map(|p| p.id.clone())
-                .unwrap_or_default();
+            // The whole history, most recent first, as people (Teams'
+            // stage ranks speakers by it); the first is the speaker.
+            let mut mris: Vec<String> = Vec::new();
+            for id in &ids {
+                if let Some(p) = this
+                    .rust()
+                    .roster
+                    .iter()
+                    .find(|p| p.audio_source == Some(*id))
+                    && !mris.contains(&p.id)
+                {
+                    mris.push(p.id.clone());
+                }
+            }
+            let mri = mris.first().cloned().unwrap_or_default();
             if calling::call_speaker_mri().to_string() != mri {
                 calling::set_call_speaker_mri(QString::from(mri.as_str()));
+            }
+            let json = serde_json::to_string(&mris).unwrap_or_else(|_| "[]".into());
+            if calling::call_speakers_json().to_string() != json {
+                calling::set_call_speakers_json(QString::from(json.as_str()));
             }
         });
         return;
@@ -10834,7 +10847,12 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             let me = core_user_mri().to_ascii_lowercase();
             // Our own hand as the meeting sees it (also lowered by others).
             if let Some(p) = delta.iter().find(|p| p.id == me) {
-                let raised = p.hand.is_some();
+                // A raise or lower still waiting for the meeting shows as
+                // asked until the roster agrees (or 10 s pass).
+                let (raised, pending) =
+                    calling::hand_after_roster(p.hand.is_some(), this.rust().hand_pending);
+                this.as_mut().rust_mut().roster_hand = p.hand.is_some();
+                this.as_mut().rust_mut().hand_pending = pending;
                 if raised != calling::call_hand_raised() {
                     calling::set_call_hand_raised(raised);
                 }

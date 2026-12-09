@@ -96,6 +96,7 @@ fn main() {
         "qml/GuestAvatar.qml",
         "qml/LobbyToast.qml",
         "qml/MeetingTile.qml",
+        "qml/ReactionSprite.qml",
         "qml/BotAvatar.qml",
         "qml/CallQualitySurvey.qml",
         "qml/RetryScreen.qml",

@@ -71,6 +71,9 @@ pub struct Participant {
     /// That state's `typeRank`: the service's order of raised hands, which
     /// Teams numbers them by (lowest first; its raiseHandsRank).
     pub hand_rank: Option<i64>,
+    /// That state's skin tone (its `content.skinTone`, 0..=5): Teams draws
+    /// their hand in it.
+    pub hand_tone: u8,
     /// Their spotlight's state id (Teams' "spotlight" published state):
     /// spotlighted for everyone.
     pub spotlight: Option<String>,
@@ -383,6 +386,9 @@ fn delta_on(json: &str, prefix: &str) -> Option<Vec<Participant>> {
                             .to_string()
                     }),
                     hand_rank: hand_state(p).and_then(|s| s.get("typeRank")?.as_i64()),
+                    hand_tone: hand_state(p)
+                        .and_then(|s| s.pointer("/content/skinTone")?.as_u64())
+                        .map_or(0, |t| t.min(5) as u8),
                     spotlight: p
                         .get("publishedStates")
                         .and_then(|s| s.as_array())
@@ -502,7 +508,9 @@ fn log_sharer_attributes(mri: &str, p: &serde_json::Value) {
     }
 }
 
-pub fn meeting_reactions(json: &str) -> Option<Vec<(String, String)>> {
+/// Meeting reactions in a proxied message: (sender, reaction, skin tone
+/// 0..=5).
+pub fn meeting_reactions(json: &str) -> Option<Vec<(String, String, u8)>> {
     let v: serde_json::Value = serde_json::from_str(json).ok()?;
     if !v
         .get("callAgentPath")?
@@ -517,7 +525,7 @@ pub fn meeting_reactions(json: &str) -> Option<Vec<(String, String)>> {
             Some(list) => list.iter().collect(),
             None => vec![body],
         };
-    let out: Vec<(String, String)> = messages
+    let out: Vec<(String, String, u8)> = messages
         .into_iter()
         .filter(|m| m.get("type").and_then(|t| t.as_str()) == Some("Reaction"))
         .flat_map(|m| {
@@ -530,8 +538,17 @@ pub fn meeting_reactions(json: &str) -> Option<Vec<(String, String)>> {
                 .and_then(|v| v.as_array())
                 .into_iter()
                 .flatten()
-                .filter_map(|r| r.get("name")?.as_str().map(str::to_string))
-                .map(move |name| (from.clone(), name))
+                .filter_map(|r| {
+                    let name = r.get("name")?.as_str()?.to_string();
+                    let tone = r.pointer("/attributes/skinTone").map_or(0, |t| {
+                        t.as_u64()
+                            .or_else(|| t.as_str().and_then(|s| s.parse().ok()))
+                            .unwrap_or(0)
+                            .min(5) as u8
+                    });
+                    Some((name, tone))
+                })
+                .map(move |(name, tone)| (from.clone(), name, tone))
                 .collect::<Vec<_>>()
         })
         .collect();
@@ -1342,6 +1359,7 @@ mod tests {
         let a = delta.iter().find(|p| p.id == "8:orgid:a").unwrap();
         assert_eq!(a.hand.as_deref(), Some("e72e02b6"));
         assert_eq!(a.hand_rank, Some(88100));
+        assert_eq!(a.hand_tone, 0);
         let b = delta.iter().find(|p| p.id == "8:orgid:b").unwrap();
         assert_eq!((b.hand.as_deref(), b.hand_rank), (None, None));
     }
@@ -1405,10 +1423,15 @@ mod tests {
         let json = r#"{"callAgentPath":"conversation/receiveMessage/","body":{"messageContent":[
             {"operationId":"o1","type":"Reaction","payload":{"values":[{"id":"r1","name":"like","count":1,"attributes":{}}]},
              "from":{"id":"8:orgid:ABC","participantId":"p","endpointId":"e"}},
+            {"operationId":"o3","type":"Reaction","payload":{"values":[{"id":"r2","name":"applause","count":1,"attributes":{"skinTone":4}}]},
+             "from":{"id":"8:orgid:DEF"}},
             {"operationId":"o2","type":"LiveInking","payload":{}}]}}"#;
         assert_eq!(
             meeting_reactions(json).unwrap(),
-            vec![("8:orgid:abc".to_string(), "like".to_string())]
+            vec![
+                ("8:orgid:abc".to_string(), "like".to_string(), 0),
+                ("8:orgid:def".to_string(), "applause".to_string(), 4)
+            ]
         );
         assert!(
             meeting_reactions(r#"{"callAgentPath":"conversation/rosterUpdate/","body":{}}"#)

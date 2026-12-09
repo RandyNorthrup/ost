@@ -17,7 +17,6 @@ export const REMOTE_IMAGE_ALLOW = [
   { file: "CalendarView.qml", id: "63c0f08ed2", why: "dashTile() returns a data:image/svg+xml OST builds" }, // root.dashTile(root.calPrimary)
   { file: "CallQualitySurvey.qml", id: "473fac4096", why: "noUrl/yesUrl are backend.emoticonUrl cache files" }, // modelData.rating === 1 ? root.noUrl : root.yesUrl
   { file: "CallWindow.qml", id: "dcdffe824b", why: "reactionUrl() goes through backend.cardImage" }, // win.reactionUrl(parent.modelData.n, false)
-  { file: "CallWindow.qml", id: "33240de05b", why: "reactionUrl() goes through backend.cardImage" }, // reaction ? win.reactionUrl(reaction, true) : ""
   { file: "ChannelPosts.qml", id: "ac40f9444b", why: "image_local: " + CACHE + ", or the outbox's local copy" }, // postHead.ann.image_local
   { file: "CloudPicker.qml", id: "c8b8ef1e49", why: THUMB }, // tl.thumb
   { file: "CloudPicker.qml", id: "5f7a1a4537", why: THUMB }, // mt.thumb
@@ -41,7 +40,6 @@ export const REMOTE_IMAGE_ALLOW = [
   { file: "LoopCommandingSurface.qml", id: "c34e593422", why: "iconSource(): a data:image/svg+xml from the bundled glyph list" }, // pop.iconSource(...)
   { file: "MeetingRecapsView.qml", id: "15b604a266", why: "recordingThumb: " + CACHE }, // preview.thumb
   { file: "MeetingRecapsView.qml", id: "8638e74708", why: "recordingThumb: " + CACHE }, // root.thumbs[...]
-  { file: "MeetingTile.qml", id: "13f762e28d", why: "reactionUrl() goes through backend.cardImage" }, // mt.call.reactionUrl(...)
   { file: "OneDriveView.qml", id: "b255c97571", why: THUMB }, // fc.thumb
   { file: "OneDriveView.qml", id: "8a0fa23c77", why: THUMB }, // tile.thumb
   { file: "PersonalPhotosTab.qml", id: "b4c061570b", why: "personal_thumb: " + CACHE }, // root.thumbs[...]
