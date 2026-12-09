@@ -2648,7 +2648,9 @@ Rectangle {
                 onClosed: if (row.chatNotifyFlyout) row.chatNotifyFlyout.close()
                 onPicked: i => {
                     const k = items[i].key
-                    if (k === "read" || k === "unread") chatBackend.setChatUnread(row.chat.id, k === "unread")
+                    // (Teams' screen readers hear it: simpleCollab's
+                    // ChatMarkedAs(Un)readLabel; TASK-0645.)
+                    if (k === "read" || k === "unread") { chatBackend.setChatUnread(row.chat.id, k === "unread"); row.Accessible.announce(k === "unread" ? qsTr("Chat marked as unread", "chatList:k1kdnps48") : qsTr("Chat marked as read", "chatList:kc8j501o3")) }
                     else if (k === "mute" || k === "unmute") chatBackend.setChatMuted(row.chat.id, k === "mute")
                     else if (k === "link") chatBackend.copyLinkOfChat(row.chat.id, row.chat.name)
                     else if (k === "removeFrom") chatBackend.folderAction("remove", JSON.stringify({ item: row.chat.id, from: row.holder }))

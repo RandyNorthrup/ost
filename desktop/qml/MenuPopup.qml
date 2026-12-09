@@ -956,6 +956,13 @@ Popup {
                     Accessible.checkable: !!row.modelData.toggle
                     Accessible.checked: !!row.modelData.toggle && row.modelData.checked === true
                     Accessible.name: (row.modelData.label || "") + (row.modelData.pill ? " " + row.modelData.pill : "")
+                    // A row's `title` (Teams' title attribute: "Copy message
+                    // link", a disabled item's reason): the system tooltip
+                    // at the pointer and the screen reader's description.
+                    Accessible.description: row.modelData.title || ""
+                    ToolTip.visible: !!row.modelData.title && mh.hovered
+                    ToolTip.delay: 1000
+                    ToolTip.text: row.modelData.title || ""
                     enabled: row.on
                 }
             }

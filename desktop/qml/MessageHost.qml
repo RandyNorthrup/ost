@@ -17,6 +17,11 @@ Item {
     property bool isGroup: false
     property bool isChannel: false
     property string teamId: ""
+    // Teams' canReact is false in an archived team (TASK-0645): no quick
+    // reactions on the hover bar or the right-click menu, no More
+    // reactions, and the pills don't toggle.
+    readonly property bool teamArchived: isChannel && teamId !== "" && (JSON.parse(chatBackend.teamsJson || "[]").find(t => t.id === teamId) || {}).archived === true
+    readonly property bool canReact: !teamArchived
     property string teamName: ""
     property string chatName: ""
     /// An edit box here may record a video clip (its "+"); the recorder
@@ -90,6 +95,12 @@ Item {
     property string forceWhoOverflowId: ""
     property string editingId: ""
     // Teams edits in place; Urgent messages can't be edited.
+    // Mark as unread from a message, announced as Teams does ("Message
+    // marked as unread", messaging k2g4wb4oj; TASK-0645).
+    function markUnread(m) {
+        chatBackend.markMessageUnread(m.id, m.client_message_id || "")
+        root.Accessible.announce(qsTr("Message marked as unread", "messaging:k2g4wb4oj"))
+    }
     function startEdit(m) { if (m.importance !== "urgent") root.editingId = m.id }
     // The emoji picker inserts into whichever compose asked for it.
     property var emojiTarget: null
@@ -251,7 +262,7 @@ Item {
             if (context === "post") out.push(m.following
                 ? { key: "unfollow", label: qsTr("Unfollow thread"), icon: "chat-multiple-minus-20" }
                 : { key: "follow", label: qsTr("Follow thread"), icon: "chat-multiple-20" })
-            out.push({ key: "copy-link", label: qsTr("Copy link"), icon: "link-20" })
+            out.push({ key: "copy-link", label: qsTr("Copy link"), icon: "link-20", title: qsTr("Copy message link", "messaging:kdbk1901t") })
             out.push(save)
             const remindPost = root.reminderItem(m)
             if (remindPost) out.push(remindPost)
@@ -294,7 +305,7 @@ Item {
         if (rightClick || own) out.push({ key: "reply", label: personal ? qsTr("Reply") : qsTr("Reply with quote"), icon: personal ? "arrow-reply-20" : "quote-reply-20", keys: "Q" })
         if (rightClick && own) out.push({ key: "edit", label: qsTr("Edit"), icon: "edit-20", keys: "E" })
         out.push(root.forwardItem(m, "chat"))
-        out.push({ key: "copy-link", label: qsTr("Copy link"), icon: "link-20" })
+        out.push({ key: "copy-link", label: qsTr("Copy link"), icon: "link-20", title: qsTr("Copy message link", "messaging:kdbk1901t") })
         if (!personal) out.push(save)
         const remind = personal ? null : root.reminderItem(m)
         if (remind) out.push(remind)
@@ -402,7 +413,7 @@ Item {
             submenuMinWidth: 162
             onSubPicked: (i, j) => { root.recordAction(items[i].key); root.messageSubPicked(items[i], items[i].submenu[j], message) }
             margins: 8
-            header: rightClick ? reactionStrip : null
+            header: rightClick && root.canReact ? reactionStrip : null
             // The readers' list arrives after the menu opens.
             Connections {
                 target: chatBackend
@@ -423,7 +434,7 @@ Item {
                 else if (it.key === "copy-link") chatBackend.copyMessageLink(JSON.stringify({ id: m.id, sender: m.sender || "", text: m.text || "", root_id: m.root_id || "" }), JSON.stringify({ team_id: root.teamId, team_name: root.teamName, channel_name: root.isChannel ? root.chatName : "", conversation: root.discoverActions ? root.chatId : "" }))
                 else if (it.key === "save" || it.key === "unsave") root.saveMessage(m, it.key === "save")
                 else if (it.key === "pin" || it.key === "unpin") chatBackend.setMessagePinned(m.id, it.key === "pin")
-                else if (it.key === "unread") chatBackend.markMessageUnread(m.id, m.client_message_id || "")
+                else if (it.key === "unread") root.markUnread(m)
                 else if (it.key === "follow" || it.key === "unfollow") chatBackend.setThreadFollowing(m.id, it.key === "follow")
                 else if (it.key === "popout") root.threadWindowRequested(m)
                 else if (it.key === "translate" || it.key === "original") chatBackend.translateMessage(m.id, it.key === "translate")
@@ -541,7 +552,7 @@ Item {
                 const k = items[i].key, m = message
                 root.recordAction(k)
                 if (k === "immersive-reader") root.openImmersiveReader(m)
-                else if (k === "unread") chatBackend.markMessageUnread(m.id, m.client_message_id || "")
+                else if (k === "unread") root.markUnread(m)
                 else if (k === "share-outlook") shareToOutlookNow().start(m)
                 else if (k === "translate" || k === "original") chatBackend.translateMessage(m.id, k === "translate")
             }

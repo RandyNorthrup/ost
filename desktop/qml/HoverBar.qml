@@ -15,7 +15,7 @@ Item {
     // Contextual actions: [{key: "edit"|"reply", icon, tip}].
     property var acts: []
     /// A scheduled message has no reactions (Teams: Edit and More only).
-    readonly property bool reactionsShown: !(message && message.scheduled_at)
+    readonly property bool reactionsShown: !(message && message.scheduled_at) && host.canReact !== false
     /// "thread": Reply in thread (a Threads-layout channel).
     signal threadRequested(var message)
     // Which menu ··· opens: "chat", "post" or "reply" (Teams' ChatMessage,
