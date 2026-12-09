@@ -789,6 +789,12 @@ fn retention_horizon(v: &serde_json::Value) -> i64 {
         .map_or(0, |n| n as i64)
 }
 
+/// A thread or conversation flag as Teams reads it: `true` or "true".
+fn truthy_prop(v: &serde_json::Value) -> bool {
+    v.as_bool()
+        .unwrap_or_else(|| v.as_str().is_some_and(|s| s.eq_ignore_ascii_case("true")))
+}
+
 fn kept_names_path() -> Option<std::path::PathBuf> {
     // (Tests name a folder of their own, never the profile's.)
     #[cfg(test)]
@@ -2450,6 +2456,11 @@ pub struct ChatInfo {
     /// A bot's 1:1 chat you blocked (Teams' Block bot conversation sets
     /// the thread's `messagingdisabled` to "true").
     pub messaging_disabled: bool,
+    /// The thread is disabled (threadProperties.isDisabled) or write-locked
+    /// (the conversation's `isThreadReadOnly`): Teams shows no call control
+    /// then (944031 `jn`, TASK-0613).
+    pub disabled: bool,
+    pub read_only: bool,
     /// A one-on-one chat with a bot (`19:{you}_{bot}@unq.gbl.spaces`, the
     /// bot showing as `28:{its id}` as the last message's sender or as who
     /// added you): Teams' chat list keeps it, its quick-start dialog doesn't
@@ -3095,6 +3106,21 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 .and_then(|p| p.extra.get("messagingdisabled"))
                 .and_then(|v| v.as_str())
                 .is_some_and(|v| v.eq_ignore_ascii_case("true")),
+            disabled: conv
+                .thread_properties
+                .as_ref()
+                .and_then(|p| p.extra.get("isDisabled"))
+                .is_some_and(truthy_prop),
+            read_only: conv
+                .properties
+                .as_ref()
+                .and_then(|p| p.get("isThreadReadOnly"))
+                .or_else(|| {
+                    conv.thread_properties
+                        .as_ref()
+                        .and_then(|p| p.extra.get("isThreadReadOnly"))
+                })
+                .is_some_and(truthy_prop),
             bot,
             cfet,
             empty: conv
@@ -4707,5 +4733,19 @@ mod typing_tests {
             super::typing_body(),
             serde_json::json!({"content": "", "contenttype": "Application/Message", "messagetype": "Control/Typing"})
         );
+    }
+}
+
+#[cfg(test)]
+mod header_flag_tests {
+    use serde_json::json;
+
+    #[test]
+    fn flags_read_as_teams_reads_them() {
+        assert!(super::truthy_prop(&json!(true)));
+        assert!(super::truthy_prop(&json!("True")));
+        assert!(!super::truthy_prop(&json!("false")));
+        assert!(!super::truthy_prop(&json!(null)));
+        assert!(!super::truthy_prop(&json!(1)));
     }
 }

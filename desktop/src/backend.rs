@@ -6731,6 +6731,10 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
                 "liveCall": c.live_call,
                 "muted": c.muted,
                 "messagingDisabled": c.messaging_disabled,
+                // No call control in a disabled or write-locked thread
+                // (TASK-0613).
+                "disabled": c.disabled,
+                "readOnly": c.read_only,
                 "cfet": c.cfet,
                 "bot": c.bot,
                 "empty": c.empty,
