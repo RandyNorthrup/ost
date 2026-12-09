@@ -1399,10 +1399,7 @@ async fn the_call_history_service_pages_by_continuation_and_keeps_voicemails() {
     assert_eq!(sent.len(), 2);
     assert_eq!(sent[0].query("pageSize").as_deref(), Some("100"));
     assert_eq!(sent[0].header("x-ms-continuation"), None);
-    assert_eq!(
-        sent[1].header("x-ms-continuation").as_deref(),
-        Some("page-2")
-    );
+    assert_eq!(sent[1].header("x-ms-continuation"), Some("page-2"));
     // The limit stops the paging.
     assert_eq!(call_history_service(&client, 1).await.unwrap().len(), 1);
     assert_eq!(server.requests_to(url).len(), 3);
