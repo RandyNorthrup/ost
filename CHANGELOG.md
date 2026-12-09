@@ -35,6 +35,9 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   dial pad is always usable (TASK-0622).
 - Calls: Speed dial is kept in your account (your contacts' speed dial tag),
   so Teams and OST show the same list (TASK-0630).
+- Calls: the dial box takes several people, as chips; Call rings them all
+  in your group chat with exactly them (a new one when there's none), as
+  Teams does (TASK-0630).
 
 - Memory: OST holds far less while it sits idle. What isn't on screen is
   made the first time it's opened instead of at start: OneDrive, search
