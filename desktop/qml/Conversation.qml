@@ -2756,12 +2756,12 @@ Rectangle {
     /// Test hooks (TASK-0614): the navigation state, what the list shows,
     /// the buttons' places, and a button by name.
     function navForTest() {
-        const b = j => ({ visible: j.visible, x: j.x, y: j.y, width: j.width, height: j.height, text: j.text })
+        const b = (j, shown, text) => ({ visible: shown, x: j.x, y: j.y, width: j.width, height: j.height, text: j.item ? j.item.text : text })
         return { nav: root.nav, view: navView(), landOnLastRead: root.landOnLastRead, flashId: root.flashId,
-                 lastRead: b(jumpLastRead), newest: b(jumpNewest), newMessages: b(newMessagesButton),
+                 lastRead: b(jumpLastRead, jumpLastRead.shown, ""), newest: b(jumpBottom, jumpBottom.newest, "Jump to newest"), newMessages: b(jumpBottom, jumpBottom.fresh && !jumpBottom.newest, "New messages"),
                  list: { y: list.y, height: list.height, width: list.width, contentY: list.contentY }, composeY: compose.y }
     }
-    function jumpButtonForTest(name) { return name === "lastread" ? jumpLastRead : name === "newest" ? jumpNewest : newMessagesButton }
+    function jumpButtonForTest(name) { return name === "lastread" ? jumpLastRead.item : jumpBottom.item }
     readonly property bool navOn: list.visible && !root.threadPane && !root.isChannel && !root.readOnly && !root.chatRequest
     /// What the list shows now, for timeline_nav.mjs.
     function navView() {
@@ -4872,35 +4872,36 @@ Rectangle {
     readonly property real navRight: (root.compact ? 30 : list.width >= 720 ? 74 : list.width >= 360 ? 32 : 20)
         + (root.compact ? 0 : Math.max(0, (list.width - 1060) / 2))
     readonly property real navBottom: compose.visible ? compose.y - 31.8 : list.y + list.height
-    JumpButton {
+    // (Made only while one shows: TASK-0614 adds nothing to an idle
+    // conversation.)
+    Loader {
         id: jumpLastRead
-        visible: root.navOn && root.nav.lastReadShown
+        readonly property bool shown: root.navOn && root.nav.lastReadShown
+        active: shown
         z: 7
         x: list.width - root.navRight - width
         y: (pinBanner.visible ? pinBanner.y + pinBanner.height : externalBanner.visible ? externalBanner.y + externalBanner.height : header.y + header.height) + 16
-        up: true
-        text: qsTr("Jump to last read")
-        shortcut: "Ctrl+J"
-        onClicked: root.jumpToLastRead()
+        sourceComponent: JumpButton {
+            up: true
+            text: qsTr("Jump to last read")
+            shortcut: "Ctrl+J"
+            onClicked: root.jumpToLastRead()
+        }
     }
-    JumpButton {
-        id: jumpNewest
-        visible: root.navOn && root.nav.newestShown
+    // Jump to newest, or New messages (never both).
+    Loader {
+        id: jumpBottom
+        readonly property bool newest: root.navOn && root.nav.newestShown
+        readonly property bool fresh: root.navOn && TimelineNav.newMessagesShown(root.nav, { atNewest: list.atYEnd })
+        active: newest || fresh
         z: 7
         x: list.width - root.navRight - width
         y: root.navBottom - height
-        text: qsTr("Jump to newest")
-        shortcut: "Ctrl+J"
-        onClicked: root.jumpToNewest()
-    }
-    JumpButton {
-        id: newMessagesButton
-        visible: root.navOn && TimelineNav.newMessagesShown(root.nav, { atNewest: list.atYEnd })
-        z: 7
-        x: list.width - root.navRight - width
-        y: root.navBottom - height
-        text: qsTr("New messages")
-        onClicked: root.jumpToNewest()
+        sourceComponent: JumpButton {
+            text: jumpBottom.newest ? qsTr("Jump to newest") : qsTr("New messages")
+            shortcut: jumpBottom.newest ? "Ctrl+J" : ""
+            onClicked: root.jumpToNewest()
+        }
     }
 
     // Suggested replies (Teams' smart replies; api::smart_replies): the
