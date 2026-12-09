@@ -908,8 +908,9 @@ Window {
         if (at < 0 && step < 0) at = 0
         for (let k = 1; k <= n; k++) {
             const t = window.firstFocusIn(list[((at + step * k) % n + n) % n])
-            if (t) { t.forceActiveFocus(Qt.TabFocusReason); return }
+            if (t) { t.forceActiveFocus(Qt.TabFocusReason); return t }
         }
+        return null
     }
     function navRecord() {
         if (navApplying) return
