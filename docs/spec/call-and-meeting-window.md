@@ -1213,9 +1213,11 @@ A separate Raised hands pane, "Raised Hands (N)", sorts by rank. Empty state: "R
   5. PSTN
   6. audio off
   7. **raised hand: rank number + hand emoji in the user's skin tone** (aria "Hand raised position {{rank}}")
+     - Measured on Teams desktop 26304 (testpc2, 2026-12-09, OST Test 2's hand raised): the rank and emoji sit on a #E6E6E6 pill 38 x 26 (radius 4) ending 11 before the mic's 20 px box, and the person's picture gets a 2 px marigold ring (#EAA300) 2 out from it (40 across). OST, joining as the organizer, showed OST Test 2 (presenter, muted, hand 1) on its first roster frame.
   8. "Cannot share video"
   9. mic: "Cannot unmute" / "Muted" / "Unmuted"
 - "More options" (…) appears on hover; right-click opens the same menu. Ringing participants get an inline [Cancel] instead.
+- The meeting roster's search box says "Invite someone or dial a number" when you may call phone numbers (`isPSTNEnabled`; calling-roster `meeting_add_people_or_dial_placeholder`), else "Type a name" (`search_filterPlaceholderFromText`), in meetings as in calls; Teams for personal accounts (life) always says "Type a name".
 
 ### Participant menu, in order (`Cg`)
 1. **Mute participant**: not 1:1. Needs the right to manage the participant (`canMuteOthers` with self-capabilities); disabled when the participant is already server-muted.

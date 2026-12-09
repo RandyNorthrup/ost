@@ -402,13 +402,15 @@ Rectangle {
             Keys.onReturnPressed: if (picker.shown) picker.choose(picker.options[picker.highlighted])
             Keys.onEscapePressed: field.text = ""
             Accessible.role: Accessible.EditableText
-            Accessible.name: root.canInvite ? root.invitePlaceholder : qsTr("Type a name")
+            Accessible.name: root.canInvite || root.meeting ? root.invitePlaceholder : qsTr("Type a name")
         }
         Text {
             visible: field.text.length === 0
             x: field.x; anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
-            text: root.canInvite ? root.invitePlaceholder : qsTr("Type a name")
+            // (A meeting's too: Teams' roster search says "Invite someone or
+            // dial a number" with PSTN calling, its isPSTNEnabled.)
+            text: root.canInvite || root.meeting ? root.invitePlaceholder : qsTr("Type a name")
             font.family: theme.font; font.pixelSize: 14
             color: root.wideBox ? theme.textSecondary : theme.textTertiary
         }
@@ -778,6 +780,13 @@ Rectangle {
             Avatar { visible: !p.suspected; x: 21.7 + indent; y: 8; size: 32; name: p.name || ""; phone: (p.id || "").indexOf("4:") === 0
                      photoId: phone ? "" : (p.id || ""); presence: p.presence || "" }
             GuestAvatar { visible: !!p.suspected; x: 21.7 + indent; y: 8; personId: p.id || "" }
+            // A raised hand rings their picture: Teams' 2 px marigold
+            // (#EAA300) ring 2 out from it (measured on testpc2 2026-12-09).
+            Rectangle {
+                visible: !!p.hand && !p.chatOnly
+                x: 21.7 + parent.indent - 4; y: 4; width: 40; height: 40; radius: 20
+                color: "transparent"; border.width: 2; border.color: theme.pick("#EAA300", "#F2C661", "#FFFFFF")
+            }
             Column {
                 x: 65.7 + parent.indent; anchors.verticalCenter: parent.verticalCenter
                 width: parent.width - x - 46
@@ -834,10 +843,17 @@ Rectangle {
             // A raised hand: its place in the queue (14 px) and Teams'
             // raised-hand emoji (32 px, raisehandV3-3D), 5 before the mic.
             readonly property int handRank: p.hand ? RaisedHands.handNumber(root.handOrder.indexOf(p.you ? root.selfKey : p.id)) : 0
+            // The rank and the emoji sit on a grey pill (38 x 26, radius 4,
+            // #E6E6E6) ending 11 before the mic (testpc2 2026-12-09).
+            Rectangle {
+                visible: !!p.hand && !p.chatOnly
+                x: parent.width - 88 - parent.shift; y: 11; width: 38; height: 26; radius: 4
+                color: theme.pick("#E6E6E6", "#3D3D3D", "transparent")
+            }
             Text {
                 id: handRankText
                 visible: !!p.hand && handRank > 0
-                x: parent.width - 75 - parent.shift - width; y: 13; height: 20
+                x: parent.width - 77 - parent.shift - width; y: 14; height: 20
                 verticalAlignment: Text.AlignVCenter
                 textFormat: Text.PlainText
                 text: handRank
@@ -846,7 +862,7 @@ Rectangle {
             }
             Image {
                 visible: !!p.hand
-                x: parent.width - 77 - parent.shift; y: 8; width: 32; height: 32
+                x: parent.width - 80 - parent.shift; y: 8; width: 32; height: 32
                 source: { backend.emoticonsVersion; return visible ? backend.cardImage("https://statics.teams.cdn.office.net/evergreen-assets/skype/v2/raisehandV3-3D/64.png") : "" }
                 sourceSize: Qt.size(64, 64)
                 smooth: true
@@ -860,7 +876,7 @@ Rectangle {
             readonly property bool spotlighted: !p.chatOnly && !!p.spotlight
             FluentIcon {
                 visible: parent.pinned || parent.spotlighted
-                x: p.hand ? (handRankText.visible ? handRankText.x : parent.width - 77 - parent.shift) - 37 : parent.width - 68 - parent.shift
+                x: p.hand ? parent.width - 88 - parent.shift - 12 - 20 : parent.width - 68 - parent.shift
                 anchors.verticalCenter: parent.verticalCenter
                 name: parent.spotlighted ? "spotlight-20" : "pin-20"; size: 20; color: theme.textStrong
                 Accessible.role: Accessible.Graphic
