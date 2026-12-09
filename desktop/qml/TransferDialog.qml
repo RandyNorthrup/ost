@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 
@@ -33,9 +34,11 @@ Popup {
     height: buttons.y + 32 + 24
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 64; radius: 8; color: root.look.surface }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
 
+    /// The window's theme (its colours, fonts and icons).
+    required property Theme look
     /// "transfer" or "consult".
     property string mode: "transfer"
     /// The directory's matches for what's typed ({id, name, job_title, mail}).
@@ -106,10 +109,10 @@ Popup {
         x: 24; y: 24; width: root.width - 48; height: 32
         textFormat: Text.PlainText
         text: root.transferring ? qsTr("Transfer the call", "calling:k4846d9y") : qsTr("Consult then transfer the call", "calling:ka9ejqdhd")
-        font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
+        font.family: root.look.font; font.pixelSize: 20; font.weight: Font.DemiBold
         lineHeight: 28; lineHeightMode: Text.FixedHeight
         elide: Text.ElideRight
-        color: theme.text
+        color: root.look.text
         Accessible.role: Accessible.Heading; Accessible.name: text
     }
 
@@ -118,25 +121,25 @@ Popup {
         id: field
         x: 24; y: title.y + title.height + 9; width: root.width - 48; height: 32
         radius: 4
-        color: theme.inputFilledDark
+        color: root.look.inputFilledDark
         Rectangle {
             visible: !root.chosen
             anchors.bottom: parent.bottom; width: parent.width
             height: who.activeFocus ? 2 : 0.67
-            color: who.activeFocus ? theme.brand : theme.textSecondary
+            color: who.activeFocus ? root.look.brand : root.look.textSecondary
         }
         TextInput {
             id: who
             visible: !root.chosen
             x: 13; width: parent.width - 26; height: parent.height
             verticalAlignment: TextInput.AlignVCenter
-            font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true
+            font.family: root.look.font; font.pixelSize: 14; color: root.look.text; clip: true
             selectByMouse: true
             Text {
                 visible: !who.text
                 anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("Type a name or number", "calling:kbqwtxob6")
-                color: theme.textSecondary; font: who.font
+                color: root.look.textSecondary; font: who.font
             }
             onTextChanged: { if (text.trim().length >= 2) root.search(text.trim()); if (activeFocus && root.rows.length) list.open() }
             onActiveFocusChanged: if (activeFocus && root.rows.length) list.open()
@@ -153,20 +156,20 @@ Popup {
                 anchors.verticalCenter: parent.verticalCenter
                 size: 32
                 name: root.chosen ? root.chosen.name : ""
-                photoId: root.chosen ? Mri.work(root.chosen.id) : ""
+                photoId: root.chosen ? "8:orgid:" + root.chosen.id : ""
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
                 text: root.chosen ? root.chosen.name : ""
-                font.family: theme.font; font.pixelSize: 14; color: theme.textStrong
+                font.family: root.look.font; font.pixelSize: 14; color: root.look.textStrong
             }
             Rectangle {
                 id: removeBtn
                 anchors.verticalCenter: parent.verticalCenter
                 width: 24; height: 24; radius: 4
-                color: rmH.hovered ? theme.menuHover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(removeBtn, theme.textStrong) }
+                color: rmH.hovered ? root.look.menuHover : "transparent"
+                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.look.onFill(removeBtn, root.look.textStrong) }
                 HoverHandler { id: rmH; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { root.chosen = null; root.withTopic = false; Qt.callLater(() => who.forceActiveFocus()) } }
                 Accessible.role: Accessible.Button
@@ -185,7 +188,7 @@ Popup {
         height: Math.min(4 * 50 + 8, root.rows.length * 50 + 8)
         visible: false
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-        background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+        background: FluentSurface { depth: 16; radius: 4; color: root.look.surface }
         ListView {
             id: listView
             anchors.fill: parent
@@ -198,19 +201,19 @@ Popup {
                 required property var modelData
                 required property int index
                 width: ListView.view.width; height: 50; radius: 4
-                color: rH.hovered || (listView.activeFocus && listView.currentIndex === index) ? theme.rowHover : "transparent"
-                Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: modelData.name; photoId: Mri.work(modelData.id) }
+                color: rH.hovered || (listView.activeFocus && listView.currentIndex === rowFill.index) ? root.look.rowHover : "transparent"
+                Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: rowFill.modelData.name; photoId: "8:orgid:" + rowFill.modelData.id }
                 Column {
                     x: 60; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 68
-                    Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: modelData.name; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(rowFill, theme.textStrong) }
-                    Text { width: parent.width; elide: Text.ElideRight; visible: text.length > 0; textFormat: Text.PlainText; text: modelData.sub || ""; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(rowFill, theme.textSecondary) }
+                    Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: rowFill.modelData.name; font.family: root.look.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.look.onFill(rowFill, root.look.textStrong) }
+                    Text { width: parent.width; elide: Text.ElideRight; visible: text.length > 0; textFormat: Text.PlainText; text: rowFill.modelData.sub || ""; font.family: root.look.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.look.onFill(rowFill, root.look.textSecondary) }
                 }
                 HoverHandler { id: rH; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: root.pick(modelData) }
-                Keys.onReturnPressed: root.pick(modelData)
+                TapHandler { onTapped: root.pick(rowFill.modelData) }
+                Keys.onReturnPressed: root.pick(rowFill.modelData)
                 Accessible.role: Accessible.ListItem
-                Accessible.name: modelData.sub ? modelData.name + ", " + modelData.sub : modelData.name
-                Accessible.onPressAction: root.pick(modelData)
+                Accessible.name: rowFill.modelData.sub ? rowFill.modelData.name + ", " + rowFill.modelData.sub : rowFill.modelData.name
+                Accessible.onPressAction: root.pick(rowFill.modelData)
             }
             Keys.onReturnPressed: if (root.rows[currentIndex]) root.pick(root.rows[currentIndex])
             Keys.onUpPressed: { if (currentIndex === 0) who.forceActiveFocus(); else decrementCurrentIndex() }
@@ -252,11 +255,11 @@ Popup {
         Row {
             visible: root.topicOn
             height: 19; spacing: 0
-            Text { textFormat: Text.PlainText; text: qsTr("Topic of the call", "calling:k4dbh3cpf"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
-            Text { textFormat: Text.PlainText; text: " *"; font.family: theme.font; font.pixelSize: 14; color: theme.redForeground3 }
+            Text { textFormat: Text.PlainText; text: qsTr("Topic of the call", "calling:k4dbh3cpf"); font.family: root.look.font; font.pixelSize: 14; color: root.look.text }
+            Text { textFormat: Text.PlainText; text: " *"; font.family: root.look.font; font.pixelSize: 14; color: root.look.redForeground3 }
             Item {
                 width: 21; height: 19
-                FluentIcon { anchors.centerIn: parent; name: "info-12"; size: 12; color: theme.text }
+                FluentIcon { anchors.centerIn: parent; name: "info-12"; size: 12; color: root.look.text }
                 HoverHandler { id: infoH }
                 ToolTip.visible: infoH.hovered
                 ToolTip.text: qsTr("This information will appear in the recipient's call notification.", "calling:k9s2p3paf")
@@ -268,17 +271,17 @@ Popup {
         Rectangle {
             visible: root.topicOn
             x: 1; width: parent.width - 2; height: 30; radius: 4
-            color: theme.surface
-            border.color: theme.stroke; border.width: 0.67
-            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: topicBox.activeFocus ? 2 : 0.67; color: topicBox.activeFocus ? theme.brand : theme.textSecondary }
+            color: root.look.surface
+            border.color: root.look.stroke; border.width: 0.67
+            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: topicBox.activeFocus ? 2 : 0.67; color: topicBox.activeFocus ? root.look.brand : root.look.textSecondary }
             TextInput {
                 id: topicBox
                 x: 11; width: parent.width - 22; height: parent.height
                 verticalAlignment: TextInput.AlignVCenter
                 maximumLength: 48
-                font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true
+                font.family: root.look.font; font.pixelSize: 14; color: root.look.text; clip: true
                 selectByMouse: true
-                Text { visible: !topicBox.text; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Describe the topic of the call", "calling:k238zh7i2"); color: theme.textSecondary; font: topicBox.font }
+                Text { visible: !topicBox.text; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Describe the topic of the call", "calling:k238zh7i2"); color: root.look.textSecondary; font: topicBox.font }
                 Keys.onReturnPressed: root.done()
                 Accessible.role: Accessible.EditableText
                 Accessible.name: qsTr("Topic of the call. Describe the topic of the call")
@@ -289,8 +292,8 @@ Popup {
             visible: root.topicOn
             textFormat: Text.PlainText
             text: qsTr("%1/%2 characters").arg(topicBox.length).arg(48)
-            font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
-            color: theme.textSecondary
+            font.family: root.look.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+            color: root.look.textSecondary
         }
     }
 
@@ -304,17 +307,17 @@ Popup {
         Rectangle {
             id: box
             x: 8; y: 8; width: 16; height: 16; radius: 2
-            color: ck.checked ? theme.brandFill : "transparent"
-            border.color: !ck.usable ? theme.disabled : ck.checked ? theme.brandFill : theme.textSecondary; border.width: 0.67
-            FluentIcon { visible: ck.checked; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: theme.onFill(box, "white") }
+            color: ck.checked ? root.look.brandFill : "transparent"
+            border.color: !ck.usable ? root.look.disabled : ck.checked ? root.look.brandFill : root.look.textSecondary; border.width: 0.67
+            FluentIcon { visible: ck.checked; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: root.look.onFill(box, "white") }
         }
         Text {
             x: 36; anchors.verticalCenter: parent.verticalCenter
             width: parent.width - 36; elide: Text.ElideRight
             textFormat: Text.PlainText
             text: ck.text
-            font.family: theme.font; font.pixelSize: 14
-            color: !ck.usable ? theme.disabled : ck.checked ? theme.text : theme.textSecondary
+            font.family: root.look.font; font.pixelSize: 14
+            color: !ck.usable ? root.look.disabled : ck.checked ? root.look.text : root.look.textSecondary
         }
         HoverHandler { enabled: ck.usable; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: ck.usable; onTapped: ck.toggled() }
@@ -332,15 +335,15 @@ Popup {
         signal clicked()
         // (Teams' buttons: the label plus 26, as Cancel 72.3 and Transfer 84.2)
         width: Math.ceil(dbText.implicitWidth) + 26; height: 32; radius: 4
-        color: !usable ? theme.bgDisabled : primary ? (dbH.hovered ? theme.brandHover : theme.brandFill) : (dbH.hovered ? theme.menuHover : theme.surface)
-        border.color: primary || !usable ? "transparent" : theme.stroke; border.width: 0.67
+        color: !usable ? root.look.bgDisabled : primary ? (dbH.hovered ? root.look.brandHover : root.look.brandFill) : (dbH.hovered ? root.look.menuHover : root.look.surface)
+        border.color: primary || !usable ? "transparent" : root.look.stroke; border.width: 0.67
         Text {
             id: dbText
             anchors.centerIn: parent
             textFormat: Text.PlainText
             text: db.label
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-            color: !db.usable ? theme.disabled : theme.onFill(db, db.primary ? theme.textOnBrand : theme.text)
+            font.family: root.look.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            color: !db.usable ? root.look.disabled : root.look.onFill(db, db.primary ? root.look.textOnBrand : root.look.text)
         }
         HoverHandler { id: dbH; enabled: db.usable; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: db.usable; onTapped: db.clicked() }
