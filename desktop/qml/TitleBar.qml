@@ -211,7 +211,7 @@ Rectangle {
         id: railButton
         icon: "panel-left-text-20-filled"; x: 18; anchors.verticalCenter: parent.verticalCenter
         readonly property string label: root.railCollapsed
-            ? (root.railBadge > 0 ? qsTr("Expand app bar, %1 notifications").arg(root.railBadge) : qsTr("Expand app bar"))
+            ? (root.railBadge === 1 ? qsTr("Expand app bar, 1 notification") : root.railBadge > 1 ? qsTr("Expand app bar, %1 notifications").arg(root.railBadge) : qsTr("Expand app bar"))
             : qsTr("Collapse app bar")
         Accessible.name: label
         onClicked: root.toggleRail()

@@ -22,7 +22,14 @@ Window {
     // Teams desktop won't shrink below 800 px wide (measured on winpc).
     minimumWidth: Math.min(800, startSize[0])
     minimumHeight: Math.min(600, startSize[1])
-    visible: true
+    // Teams' "Open application in background": started with the session
+    // (Auto-start OST's entry passes --autostart), OST stays in the tray
+    // until you open it, once you're signed in.
+    readonly property bool autostarted: Qt.application.arguments.indexOf("--autostart") >= 0
+    property bool startHidden: autostarted && settingsBackend.setting("openInBackground") === "true"
+    visible: !startHidden
+    // (Not signed in yet: the sign-in shows after all.)
+    Timer { interval: 15000; running: window.startHidden; onTriggered: if (!backend.signedIn) { window.startHidden = false; window.showRaised() } }
     // As Teams titles its window (and so its taskbar button): the app,
     // what's open in it, then the product: "Chat | OST group test | OST",
     // "Chat | OST Test Team | General | OST", "Calendar | OST".
@@ -812,15 +819,17 @@ Window {
     function trayStatusLabel() { return titleBar.selfLabel }
     // The tray (desktop/src/tray.rs): kept current from here; it calls
     // back for Show and Quit.
-    readonly property bool trayShown: backend.signedIn && (Qt.application.arguments.length <= 1 || Qt.application.arguments.indexOf("--tray") >= 0)
+    readonly property bool trayShown: backend.signedIn && (Qt.application.arguments.length <= 1 || Qt.application.arguments.indexOf("--tray") >= 0 || (autostarted && Qt.application.arguments.length === 2))
     function refreshTray() {
         if (trayShown)
             backend.updateTray(trayKind, trayStatusLabel(), backend.userName + (backend.orgName ? " | " + backend.orgName : ""))
     }
     // Teams' taskbar badge (Windows' overlay on its taskbar button): the
     // app bar's badges added up (Activity, Chat), else your presence.
+    // (The app bar's own badges: Chat's, Activity's and, in the separate
+    // view, Teams' @mentions and followed threads.)
     readonly property int taskbarCount: !backend.signedIn ? 0
-        : chatList.chats.filter(c => c.unread && !c.muted).length + chatBackend.activityUnread
+        : rail.unreadChats + rail.unreadActivity + rail.unreadTeams
     function refreshTaskbarBadge() { backend.setTaskbarBadge(taskbarCount, backend.signedIn ? trayKind : "") }
     onTaskbarCountChanged: refreshTaskbarBadge()
     Component.onCompleted: {

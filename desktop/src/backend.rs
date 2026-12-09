@@ -13385,7 +13385,7 @@ fn set_autostart(on: bool) -> anyhow::Result<()> {
     let exec = desktop_exec_arg(&exe)?;
     std::fs::create_dir_all(&dir)?;
     let entry = format!(
-        "[Desktop Entry]\nType=Application\nName=OST\nComment=Teams client\nExec={exec}\nIcon=io.github.RandyNorthrup.ost\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
+        "[Desktop Entry]\nType=Application\nName=OST\nComment=Teams client\nExec={exec} --autostart\nIcon=io.github.RandyNorthrup.ost\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
     );
     std::fs::write(&file, entry)?;
     Ok(())
