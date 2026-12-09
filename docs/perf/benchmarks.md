@@ -60,6 +60,77 @@ Each metric starts at a **start** event and ends at a **stop** event. "Shown" me
 
 Lower is better for every metric.
 
+## Idle memory against Teams desktop: 2026-12-09 (TASK-0492, part 5)
+
+On 2026-12-07 OST won working set and committed memory but still lost private memory and PSS to Teams desktop's private working set, by 10 and 15 MB. Part 5 (#337, #338, #339) removes what idle OST held for nothing: libraries it hadn't used yet, closed popups' contents, and Qt WebEngine. It was measured again the same day against Teams.
+
+**Builds and clients:**
+- **OST main (base3):** main `ca1ca45c` with only the perf steps added (PerfTest's `popups` and `webapp` steps), a release + `test-harness` build.
+- **OST after (b10):** the same main with all three PRs, built the same way. (b9 is b10 before the hover building and the Calendar clock fix; its speed suite is reported below.)
+- Both ran on linuxlt as ost-test1 in profile `spatest`: cold launches, alternating builds, `tools/perf/ost_bench.py`, `OST_CAMERA_DEVICE=/dev/video99`. The runs were in a quiet window (04:30–07:30 UTC) with no other agent's process on linuxlt and no other `ost-desktop` running at any sample (`others_at_end` 0).
+- **Teams desktop:** 26334.1702.5446.5646 (WebView2 158.0.4370.61) on testpc1, signed in as ost-test1. It was restarted at 06:06 UTC, then `tools/perf/teams_desktop.sh idle` ran: its neutral chat, 10 min idle, then five 60 s samples, 06:19–06:23 UTC. testpc1's Teams lock and build lock were held for the whole run, nothing ran in its WSL, and Windows CPU was 2.7% with 9.5 GB free. (A run at 05:04 UTC, while Teams was still in another agent's test meeting and testpc1 had 1.3 GB free, gave 1.1–1.3 GB and was discarded.)
+
+### What changed
+
+- **#337, libraries:**
+  - FFmpeg is no longer linked. It is opened with `dlopen` the first time a clip renders or a video background plays (`desktop/src/ffmpeg_lazy.cpp`). With it and the ~140 libraries it pulls in, that was 6.4 MB of private relocated data and about 56 ms of loading at every start.
+  - The two `MediaDevices` made at start are now made with their players, on the first ring or sound. They had loaded Qt Multimedia's FFmpeg backend, VAAPI and Vulkan at start.
+  - The English string catalogue keeps only the rows with plural forms (about 1.4 MB less).
+  - The result: 281 libraries loaded at idle instead of 371.
+- **#338, popups:**
+  - At idle, 9,249 of 18,182 QML objects (51%) were inside 264 closed popups (19.6 MB of heap, by `memprobe`'s `MEMPROBE_KILLPOPUPS`).
+  - Each popup's content is now made when it first opens. The profile flyout, Settings and more, and Calendar's event card are made while the pointer is on their button or event, so their first open isn't slower.
+  - People is made when first opened. The title bar and Calendar no longer do timed work while hidden.
+- **#339, Qt WebEngine:**
+  - It is no longer linked, and nothing Main.qml loads at start imports it. Every web view lives in a file loaded by its address when first needed. That was 6.3 MB of relocated data and about 28 ms of loading.
+  - The pointer on a web app's tile or row loads Qt WebEngine in the background.
+
+### Result: idle after 10 minutes
+
+OST: 3 cold launches of each build, alternating, 05:16–06:26 UTC, linuxlt's load 0.00–1.38 before each run. MB = 2^20 bytes, median (min–max).
+
+| Idle, 10 min | OST main (base3) | OST after (b10) | Teams desktop today | OST after against Teams |
+|---|---|---|---|---|
+| Working set (OST: RSS) | 285.0 (255.0–285.1) | **230.0** (214.1–230.8) | 475.5 (357.7–496.1) | −246 MB (−52%): **OST** |
+| Private (OST: Private_Clean + Private_Dirty; Teams: private working set) | 252.5 (233.4–254.1) | **203.5** (197.0–204.1) | 302.7 (217.1–309.3) | −99 MB (−33%): **OST** |
+| PSS (the scoreboard's `idle_ram_mb`, against Teams' private working set) | 260.0 (238.0–261.1) | **209.6** (200.3–210.0) | 302.7 | −93 MB (−31%): **OST** |
+| Committed (Teams: private bytes) | 441.1 (436.7–444.4) | **350.3** (350.1–355.4) | 1065.3 (1051.8–1076.5) | −715 MB (−67%): **OST** |
+| Anonymous, touched (+ swap) | 214.0 (206.3–219.0) | 172.8 (166.6–173.9) | – | |
+| `idle_cpu_pct` | 0.05% (0.05–0.07) | 0.05% (0.02–0.05) | 1.77% (0.88–2.81) | **OST** |
+
+- **OST wins every measure**, against Teams' median and against its lowest sample (217.1 MB private working set, at 10 minutes, before Teams' work brought it back to 293–309 MB).
+- Against main the three PRs take off about 50 MB of private memory and PSS, 55 MB of working set and 91 MB of committed memory.
+- On 2026-12-07 Teams' private working set was 216 MB (143–230), on 2026-12-05 264 MB. OST after is under all three.
+
+### Speed
+
+**The scoreboard's suite** (`scroll,chats,older,teams,channel,thread,search,calendar,onedrive,call,join`): base3 against b9, alternating, 3 launches each, 04:40–04:51 UTC (6 launches each for the start-up rows, with the `webapp` runs). Medians:
+
+| Metric | main (base3) | after (b9) | Teams desktop (2026-12-05 scoreboard) |
+|---|---|---|---|
+| `qml_ready` | 1469 ms | 1100 ms | – |
+| `startup_cold_chatlist` | 2004 ms | **1591 ms** | 6.16 s |
+| `startup_cold_interactive` | 2069 ms | **1606 ms** | 6.63 s |
+| `chatlist_scroll_p50` / `p90` | 17 / 18 ms | 17 / 17 ms | 32 / 33 ms |
+| `chatlist_scroll_jank` | 0.7% | 0.0% | 73.9% |
+| `switch_teams` | 17 ms (n=15) | 17 ms (n=15) | 95 ms |
+| `search_people` | 39 ms | 38 ms | 477 ms |
+| `search_messages` | 666 ms | 547 ms | 732 ms |
+| `onedrive_root` | 177 ms | 165 ms | 445 ms |
+| `call_connect` | 2474 ms | 2136 ms | 2.68 s |
+| `join_meeting` | 507 ms | 493 ms | 1.24 s |
+
+- **Start-up is about 460 ms faster** to an interactive chat list: FFmpeg, Qt WebEngine and the closed popups' contents are no longer loaded or made at start.
+- **`calendar_week`** was 30 ms against 19 in that run (b9): Calendar's clock, set again as it showed, redid every binding that reads the time in its first frame. b10 sets it 50 ms after the first frame. Medians: 23 against 21 ms (alternating, n=5 each), and 46 against 48 ms in the runs below (n=3 each; there, Calendar opens after the chats). Teams: 255 ms.
+- **The opens with each build's own timeline cache** (the scoreboard's conditions; alternating launches make both builds miss the cache). These are blocks of launches in a row per build, 06:54–07:06 UTC, each block's first launch left out, b10 against base3: `open_chat_1to1` 78 against 87 ms, `open_chat_group` 107 against 113, `open_channel` 140 against 148 (n=7), `open_thread` 157 against 190. `scrollback_all` is network-bound, 966 (848–1193) against 899 (787–1320) ms. Teams: 582, 589, 422, 398 ms and 1.93 s.
+
+**First opens of popups.**
+- In a clean run (base3 against b9, alternating, 2 launches each, 04:31–04:37 UTC), the popups made on first open opened more slowly the first time: the profile flyout 30 and 47 ms against 22 and 29, Calendar's event card 47 and 61 against 25 and 25, Settings and more 17 and 18 against 14 and 15. Second opens were the same. Teams desktop's (CDP clicks on testpc1, 2026-12-08): the profile flyout 53–251 ms, Settings and more 55–331 ms, a chat's More 66–438 ms.
+- b10 therefore makes those three while the pointer is on their button or event. The runs measuring that with the pointer resting 150 ms before the click (06:26–06:54 UTC) **overlapped another agent's two headless Chromes on linuxlt (from 06:31), so they don't count.** They will be measured again in a quiet slot before any first-open timing is claimed.
+- Opened from the keyboard, with no hover, the same b10 runs gave the profile flyout 40–44 ms and the event card 49–53 ms.
+
+**The first web app** (`--suite webapp`: Whiteboard from View more apps, the first web page of the run). In the clean run, base3 against b9, n=3 each: the view made (`webapp_view`) 338 against 289 ms, and OST's host page loaded 727 against 688 ms. Qt WebEngine now loads at that first open. b10 loads it while the pointer is on the app's tile or row. Its hover runs are in the overlapped window above, so they will be measured again too.
+
 ## The Backend split (TASK-0589): 2026-12-08/09
 
 TASK-0589 split the desktop backend's one QObject into domain objects (docs/desktop-backend.md). This section checks the scoreboard rows the split touches against a build from before it, and records the link changes that keep it at or ahead of that build.
