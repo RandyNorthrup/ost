@@ -3717,7 +3717,8 @@ type KeyframeSlot = Arc<std::sync::Mutex<Option<Arc<AtomicBool>>>>;
 
 async fn recv_loop(ctx: RecvCtx) {
     let mut buf = vec![0u8; RECV_BUF];
-    let health = super::call_health::current();
+    // This call's own health counts (never another call's).
+    let health = ctx.health.clone();
     let started = std::time::Instant::now();
     let mut decoder = super::audio_codec::Decoder::new(ctx.opus_pt);
     let mut rr_logged = std::time::Instant::now() - Duration::from_secs(10);
@@ -3751,12 +3752,12 @@ async fn recv_loop(ctx: RecvCtx) {
     let mut losses_logged = std::time::Instant::now();
     // The reconnect watch hears this call's path is alive at most twice a
     // second (packets come by the hundred).
-    let health = ctx.health.clone();
+    let alive = health.clone();
     let mut alive_noted: Option<std::time::Instant> = None;
     let mut note_alive = |now: std::time::Instant| {
         if alive_noted.is_none_or(|t| now.duration_since(t) >= Duration::from_millis(500)) {
             alive_noted = Some(now);
-            health.path_alive();
+            alive.path_alive();
         }
     };
     let pt = ctx.much_pt.load(Ordering::Relaxed);
