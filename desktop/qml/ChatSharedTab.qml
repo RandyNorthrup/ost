@@ -30,6 +30,12 @@ import QtQuick.Dialogs
 // and Download.
 Item {
     id: root
+    /// The window's theme and backends (Main.qml's ids), given by the
+    /// conversation so this file names them qualified.
+    property var ui: null
+    property var mainApi: null
+    property var filesApi: null
+    property var chatApi: null
     /// The chat shown.
     property string chatId: ""
     /// Whether the tab shows (it loads when it first shows for a chat).
@@ -61,12 +67,12 @@ Item {
         req++
         loading = true; error = ""
         loadedFor = chatId
-        filesBackend.driveAction(root.tag + "s" + req + ":chat_shared", "{}", JSON.stringify({ chat: chatId }))
+        root.filesApi.driveAction(root.tag + "s" + req + ":chat_shared", "{}", JSON.stringify({ chat: chatId }))
     }
     onShownChanged: if (shown && loadedFor !== chatId) reload()
     onChatIdChanged: { items = []; selected = ({}); filter = ""; loadedFor = ""; if (shown) reload() }
     Connections {
-        target: filesBackend
+        target: root.filesApi
         function onDriveActionDone(op, result, error) {
             if (op !== root.tag + "s" + root.req + ":chat_shared") return
             root.loading = false
@@ -91,15 +97,15 @@ Item {
     readonly property bool empty: !loading && !error && items.length === 0
 
     // OneDrive / Fluent colours, as Teams' tab draws them.
-    readonly property color ink: theme.pick("#242424", "#FFFFFF", "#FFFFFF")
-    readonly property color ink2: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
-    readonly property color ink3: theme.pick("#616161", "#ADADAD", "#FFFFFF")
-    readonly property color edge: theme.pick("#D1D1D1", "#666666", "#FFFFFF")
-    readonly property color soft: theme.pick("#F5F5F5", "#292929", "#000000")
-    readonly property color cardEdge: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
+    readonly property color ink: root.ui.pick("#242424", "#FFFFFF", "#FFFFFF")
+    readonly property color ink2: root.ui.pick("#424242", "#D6D6D6", "#FFFFFF")
+    readonly property color ink3: root.ui.pick("#616161", "#ADADAD", "#FFFFFF")
+    readonly property color edge: root.ui.pick("#D1D1D1", "#666666", "#FFFFFF")
+    readonly property color soft: root.ui.pick("#F5F5F5", "#292929", "#000000")
+    readonly property color cardEdge: root.ui.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
 
-    function shortDate(t) { return t ? theme.date(t) : "" }
-    function longDate(t) { return t ? theme.fmtDate(t, "dddd, MMMM d, yyyy") : "" }
+    function shortDate(t) { return t ? root.ui.date(t) : "" }
+    function longDate(t) { return t ? root.ui.fmtDate(t, "dddd, MMMM d, yyyy") : "" }
     function fileIcon(ext) {
         const k = String(ext || "").toLowerCase()
         if (["doc", "docx"].indexOf(k) >= 0) return "ft-docx-32"
@@ -120,26 +126,23 @@ Item {
         return { name: it.name, object_url: it.file_url, share_url: it.url, site_url: it.site_url, file_type: it.ext }
     }
     function copy(text) { copier.text = text; copier.selectAll(); copier.copy() }
-    function toast(text) {
-        const w = root.Window.window
-        if (w && typeof w.showToast === "function") w.showToast({ text: text })
-    }
+    function toast(text) { root.mainApi.showToast(text, "") }
     function open(it) {
-        if (it.kind === "file") filesBackend.openFile(it.url, it.name, "")
-        else if (it.kind === "link") backend.openExternal(it.url)
+        if (it.kind === "file") root.filesApi.openFile(it.url, it.name, "")
+        else if (it.kind === "link") root.mainApi.openExternal(it.url)
         else root.openPicture(it)
     }
     function openPicture(it) {
-        const list = root.media.map(m => ({ local_path: backend.picture(m.ams), width: 0, height: 0 }))
+        const list = root.media.map(m => ({ local_path: root.mainApi.picture(m.ams), width: 0, height: 0 }))
         root.openImages(list, Math.max(0, root.media.indexOf(it)), { sender: it.by_name, time: it.shared, id: it.message_id })
     }
     function act(it, label) {
-        if (label === "Open in Browser") backend.openExternal(it.url)
+        if (label === "Open in Browser") root.mainApi.openExternal(it.url)
         else if (label === "Copy link") { root.copy(it.url); root.toast(qsTr("Link copied")) }
         else if (label === "Open") root.open(it)
         else if (label === "Go to chat") root.goToMessage(it.message_id)
-        else if (label === "Copy image") backend.copyPicture(backend.picture(it.ams))
-        else if (label === "Download") { if (it.kind === "media") chatBackend.imageDownload(backend.picture(it.ams).replace(/^file:\/\//, ""), "Image"); else filesBackend.downloadFile(JSON.stringify(root.asCardFile(it))) }
+        else if (label === "Copy image") root.mainApi.copyPicture(root.mainApi.picture(it.ams))
+        else if (label === "Download") { if (it.kind === "media") root.chatApi.imageDownload(root.mainApi.picture(it.ams).replace(/^file:\/\//, ""), "Image"); else root.filesApi.downloadFile(JSON.stringify(root.asCardFile(it))) }
         else if (label === "Share") { if (it.kind === "file") cardMenu.act(root.asCardFile(it), "Share"); else root.goToMessage(it.message_id) }
         else if (it.kind === "file") cardMenu.act(root.asCardFile(it), label)
     }
@@ -161,7 +164,7 @@ Item {
         if (it.kind === "file") cardMenu.lookUp(root.asCardFile(it))
     }
 
-    Rectangle { anchors.fill: parent; color: theme.surface }
+    Rectangle { anchors.fill: parent; color: root.ui.surface }
     TextEdit { id: copier; visible: false }
     FileCardMenu { id: cardMenu }
     MenuPopup {
@@ -178,13 +181,13 @@ Item {
             id: pillMenuButton
             visible: root.compact
             x: 9; y: 21; width: pmRow.implicitWidth + 24; height: 30; radius: 15
-            color: theme.pick("#E8EBFA", "#3D3E66", "#1AEBFF")
-            border.width: 0.67; border.color: theme.pick("#5B5FC7", "#7F85F5", "#1AEBFF")
+            color: root.ui.pick("#E8EBFA", "#3D3E66", "#1AEBFF")
+            border.width: 0.67; border.color: root.ui.pick("#5B5FC7", "#7F85F5", "#1AEBFF")
             Row {
                 id: pmRow
                 anchors.centerIn: parent; spacing: 4
-                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: (root.pills.find(p => p.key === root.pill) || root.pills[0]).label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(pillMenuButton, root.ink) }
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-16"; size: 16; color: theme.onFill(pillMenuButton, root.ink) }
+                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: (root.pills.find(p => p.key === root.pill) || root.pills[0]).label; font.family: root.ui.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.ui.onFill(pillMenuButton, root.ink) }
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-16"; size: 16; color: root.ui.onFill(pillMenuButton, root.ink) }
             }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: pillMenu.open() }
@@ -215,18 +218,18 @@ Item {
                     required property var modelData
                     readonly property bool on: root.pill === modelData.key
                     width: pillRow.implicitWidth + 32; height: 32; radius: 16
-                    color: on ? theme.pick("#E8EBFA", "#3D3E66", "#1AEBFF") : ph.hovered ? theme.pick("#EBEBEB", "#3D3D3D", "#000000") : root.soft
-                    border.width: 0.67; border.color: on ? theme.pick("#5B5FC7", "#7F85F5", "#1AEBFF") : root.edge
+                    color: on ? root.ui.pick("#E8EBFA", "#3D3E66", "#1AEBFF") : ph.hovered ? root.ui.pick("#EBEBEB", "#3D3D3D", "#000000") : root.soft
+                    border.width: 0.67; border.color: on ? root.ui.pick("#5B5FC7", "#7F85F5", "#1AEBFF") : root.edge
                     Row {
                         id: pillRow
                         anchors.centerIn: parent; spacing: 6
-                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: pillItem.modelData.icon + (pillItem.on ? "-filled" : ""); size: 20; color: theme.onFill(pillItem, pillItem.on ? root.ink : root.ink2) }
+                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: pillItem.modelData.icon + (pillItem.on ? "-filled" : ""); size: 20; color: root.ui.onFill(pillItem, pillItem.on ? root.ink : root.ink2) }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             textFormat: Text.PlainText
                             text: pillItem.modelData.label
-                            font.family: theme.font; font.pixelSize: 14; font.weight: pillItem.on ? Font.DemiBold : Font.Normal
-                            color: theme.onFill(pillItem, pillItem.on ? root.ink : root.ink2)
+                            font.family: root.ui.font; font.pixelSize: 14; font.weight: pillItem.on ? Font.DemiBold : Font.Normal
+                            color: root.ui.onFill(pillItem, pillItem.on ? root.ink : root.ink2)
                         }
                     }
                     HoverHandler { id: ph; cursorShape: Qt.PointingHandCursor }
@@ -247,11 +250,11 @@ Item {
                 width: 180; height: 32; radius: 4
                 color: root.soft
                 border.width: 0.67; border.color: root.edge
-                Rectangle { visible: filterInput.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: theme.brand }
+                Rectangle { visible: filterInput.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: root.ui.brand }
                 TextInput {
                     id: filterInput
                     x: 12; width: parent.width - 14; anchors.verticalCenter: parent.verticalCenter
-                    font.family: theme.font; font.pixelSize: 14; color: root.ink; clip: true
+                    font.family: root.ui.font; font.pixelSize: 14; color: root.ink; clip: true
                     selectByMouse: true
                     onTextChanged: root.filter = text
                     Text { visible: !filterInput.text; text: qsTr("Filter by keyword"); color: root.ink3; font: filterInput.font }
@@ -262,13 +265,13 @@ Item {
                 id: uploadButton
                 visible: root.pill !== "media"
                 width: root.compact ? 32 : upRow.implicitWidth + 24; height: 32; radius: 4
-                color: uh.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : theme.surface
+                color: uh.hovered ? root.ui.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : root.ui.surface
                 border.width: 0.67; border.color: root.edge
                 Row {
                     id: upRow
                     anchors.centerIn: parent; spacing: 6
-                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-upload-20"; size: 20; color: theme.onFill(uploadButton, root.ink) }
-                    Text { visible: !root.compact; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Upload"); textFormat: Text.PlainText; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(uploadButton, root.ink) }
+                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-upload-20"; size: 20; color: root.ui.onFill(uploadButton, root.ink) }
+                    Text { visible: !root.compact; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Upload"); textFormat: Text.PlainText; font.family: root.ui.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.ui.onFill(uploadButton, root.ink) }
                 }
                 HoverHandler { id: uh; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: attach.openMenu(uploadButton) }
@@ -279,7 +282,7 @@ Item {
                 Accessible.name: qsTr("Upload")
             }
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.dividerSoft }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: root.ui.dividerSoft }
     }
 
     // Upload: Teams' Attach popover; what's picked goes to the chat at once.
@@ -294,7 +297,7 @@ Item {
         if (attach.busy || !attach.hasFiles) return
         const lines = attach.lines()
         attach.clear()
-        chatBackend.sendFiles(lines.join("\n"), "")
+        root.chatApi.sendFiles(lines.join("\n"), "")
         again.restart()
     }
     FileDialog {
@@ -302,7 +305,7 @@ Item {
         title: qsTr("Upload from this device")
         fileMode: FileDialog.OpenFiles
         onAccepted: {
-            chatBackend.sendFiles(selectedFiles.map(u => u.toString()).join("\n"), "")
+            root.chatApi.sendFiles(selectedFiles.map(u => u.toString()).join("\n"), "")
             again.restart()
         }
     }
@@ -331,7 +334,7 @@ Item {
                 x: 2; height: 23 + 18
                 text: qsTr("Recent")
                 textFormat: Text.PlainText
-                font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold
+                font.family: root.ui.font; font.pixelSize: 16; font.weight: Font.DemiBold
                 color: root.ink
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
@@ -348,12 +351,12 @@ Item {
                 Rectangle {
                     id: seeAll
                     width: 108; height: 108; radius: 6
-                    color: sah.hovered ? theme.pick("#EBEBEB", "#3D3D3D", "#000000") : root.soft
-                    border.width: 0.67; border.color: theme.pick("#F0F0F0", "#3D3D3D", "#FFFFFF")
+                    color: sah.hovered ? root.ui.pick("#EBEBEB", "#3D3D3D", "#000000") : root.soft
+                    border.width: 0.67; border.color: root.ui.pick("#F0F0F0", "#3D3D3D", "#FFFFFF")
                     Column {
                         anchors.centerIn: parent; spacing: 4
-                        FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; name: "image-multiple-20"; size: 20; color: theme.onFill(seeAll, root.ink2) }
-                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("See all"); textFormat: Text.PlainText; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.onFill(seeAll, root.ink2) }
+                        FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; name: "image-multiple-20"; size: 20; color: root.ui.onFill(seeAll, root.ink2) }
+                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("See all"); textFormat: Text.PlainText; font.family: root.ui.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.ui.onFill(seeAll, root.ink2) }
                     }
                     HoverHandler { id: sah; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.pill = "media" }
@@ -366,7 +369,7 @@ Item {
                 id: grid
                 visible: (root.pill === "recent" || root.pill === "files") && root.tableRows.length > 0
                 width: parent.width; height: visible ? 56 + root.tableRows.length * 56 : 0
-                radius: 4; color: theme.surface
+                radius: 4; color: root.ui.surface
                 border.width: 0.67; border.color: root.cardEdge
                 readonly property real wName: Math.max(200, width - 40 - 50 - 131 - 164 - 200)
                 Accessible.role: Accessible.Table
@@ -400,9 +403,9 @@ Item {
                             readonly property bool picked: !!root.selected[it.url + it.ams]
                             readonly property bool hot: rh.hovered || root.menuItem === it && rowMenu.opened
                             width: grid.width; height: 56
-                            color: picked ? theme.pick("#EBEBEB", "#3D3D3D", "#1AEBFF") : hot ? theme.pick("#F5F5F5", "#333333", "#000000") : "transparent"
+                            color: picked ? root.ui.pick("#EBEBEB", "#3D3D3D", "#1AEBFF") : hot ? root.ui.pick("#F5F5F5", "#333333", "#000000") : "transparent"
                             radius: index === root.tableRows.length - 1 ? 4 : 0
-                            Rectangle { visible: row.index > 0; width: parent.width; height: 0.67; color: theme.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
+                            Rectangle { visible: row.index > 0; width: parent.width; height: 0.67; color: root.ui.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
                             HoverHandler { id: rh }
                             TapHandler { onTapped: root.open(row.it) }
                             // The keyboard: Tab reaches each row (Teams' grid
@@ -414,7 +417,7 @@ Item {
                             Keys.onSpacePressed: { const s = Object.assign({}, root.selected); if (row.picked) delete s[row.it.url + row.it.ams]; else s[row.it.url + row.it.ams] = true; root.selected = s }
                             Keys.onMenuPressed: root.popupMenu(row.it, rowMore)
                             Keys.onPressed: e => { if (e.key === Qt.Key_F10 && (e.modifiers & Qt.ShiftModifier)) { root.popupMenu(row.it, rowMore); e.accepted = true } }
-                            Rectangle { anchors.fill: parent; color: "transparent"; border.width: row.activeFocus ? 2 : 0; border.color: theme.text; radius: 2 }
+                            Rectangle { anchors.fill: parent; color: "transparent"; border.width: row.activeFocus ? 2 : 0; border.color: root.ui.text; radius: 2 }
                             Row {
                                 height: 56
                                 Item {
@@ -436,7 +439,7 @@ Item {
                                         width: row.it.kind === "media" ? 44 : 32; height: row.it.kind === "media" ? 44 : 32
                                         fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true
                                         sourceSize: Qt.size(88, 88)
-                                        source: { backend.emoticonsVersion; return row.it.kind === "media" ? backend.picture(row.it.ams) : row.it.preview ? backend.cardImage(row.it.preview) : "" }
+                                        source: { root.mainApi.emoticonsVersion; return row.it.kind === "media" ? root.mainApi.picture(row.it.ams) : row.it.preview ? root.mainApi.cardImage(row.it.preview) : "" }
                                     }
                                     FluentIcon { visible: row.it.kind === "link" && !row.it.preview; anchors.centerIn: parent; name: "link-20"; size: 20; color: root.ink2 }
                                 }
@@ -449,7 +452,7 @@ Item {
                                             width: parent.width
                                             textFormat: Text.PlainText; elide: Text.ElideRight
                                             text: row.it.name
-                                            font.family: theme.font; font.pixelSize: 14; lineHeight: 16; lineHeightMode: Text.FixedHeight
+                                            font.family: root.ui.font; font.pixelSize: 14; lineHeight: 16; lineHeightMode: Text.FixedHeight
                                             font.underline: nameHover.hovered
                                             color: root.ink
                                             HoverHandler { id: nameHover; cursorShape: Qt.PointingHandCursor }
@@ -459,7 +462,7 @@ Item {
                                             width: parent.width
                                             textFormat: Text.PlainText; elide: Text.ElideRight
                                             text: row.it.host
-                                            font.family: theme.font; font.pixelSize: 12; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                                            font.family: root.ui.font; font.pixelSize: 12; lineHeight: 20; lineHeightMode: Text.FixedHeight
                                             color: root.ink3
                                         }
                                     }
@@ -479,11 +482,11 @@ Item {
                                 }
                                 Item {
                                     width: 164; height: 56
-                                    Text { x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.shortDate(row.it.shared); font.family: theme.font; font.pixelSize: 14; color: root.ink2 }
+                                    Text { x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.shortDate(row.it.shared); font.family: root.ui.font; font.pixelSize: 14; color: root.ink2 }
                                 }
                                 Item {
                                     width: 200; height: 56
-                                    Text { anchors.verticalCenter: parent.verticalCenter; width: parent.width - 8; elide: Text.ElideRight; textFormat: Text.PlainText; text: row.it.by_name; font.family: theme.font; font.pixelSize: 14; color: root.ink2
+                                    Text { anchors.verticalCenter: parent.verticalCenter; width: parent.width - 8; elide: Text.ElideRight; textFormat: Text.PlainText; text: row.it.by_name; font.family: root.ui.font; font.pixelSize: 14; color: root.ink2
                                         Accessible.name: qsTr("sent by %1").arg(row.it.by_name) }
                                 }
                             }
@@ -507,8 +510,8 @@ Item {
                         required property var modelData
                         readonly property var it: modelData
                         width: parent.width; height: 80; radius: 4
-                        color: theme.pick("#FAFAFA", "#292929", "#000000")
-                        border.width: theme.highContrast ? 1 : 0; border.color: "#FFFFFF"
+                        color: root.ui.pick("#FAFAFA", "#292929", "#000000")
+                        border.width: root.ui.highContrast ? 1 : 0; border.color: "#FFFFFF"
                         FluentSurface { anchors.fill: parent; z: -1; depth: 2; radius: 4; color: parent.color }
                         Item {
                             width: 120; height: 80
@@ -518,7 +521,7 @@ Item {
                                 width: status === Image.Ready && card.it.preview ? 102 : 32; height: status === Image.Ready && card.it.preview ? 80 : 32
                                 fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true
                                 sourceSize: Qt.size(204, 160)
-                                source: { backend.emoticonsVersion; return card.it.preview ? backend.cardImage(card.it.preview) : "" }
+                                source: { root.mainApi.emoticonsVersion; return card.it.preview ? root.mainApi.cardImage(card.it.preview) : "" }
                             }
                             FluentIcon { visible: cardPic.status !== Image.Ready; anchors.centerIn: parent; name: "link-20"; size: 32; color: root.ink2 }
                         }
@@ -530,14 +533,14 @@ Item {
                                 width: parent.width
                                 textFormat: Text.PlainText; elide: Text.ElideRight
                                 text: card.it.description || card.it.title || card.it.url
-                                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                                font.family: root.ui.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight
                                 color: root.ink2
                             }
                             Text {
                                 width: parent.width
                                 textFormat: Text.PlainText; elide: Text.ElideRight
                                 text: [card.it.host, qsTr("Shared by %1").arg(card.it.by_name), root.longDate(card.it.shared)].filter(s => !!s).join(" · ")
-                                font.family: theme.font; font.pixelSize: 12; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                                font.family: root.ui.font; font.pixelSize: 12; lineHeight: 20; lineHeightMode: Text.FixedHeight
                                 color: root.ink
                             }
                         }
@@ -550,11 +553,11 @@ Item {
                             RowButton { id: cardMore; icon: "more-horizontal-20"; tip: qsTr("More options"); onClicked: root.popupMenu(card.it, cardMore) }
                         }
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: backend.openExternal(card.it.url) }
+                        TapHandler { onTapped: root.mainApi.openExternal(card.it.url) }
                         activeFocusOnTab: true
-                        Keys.onReturnPressed: backend.openExternal(card.it.url)
+                        Keys.onReturnPressed: root.mainApi.openExternal(card.it.url)
                         Keys.onMenuPressed: root.popupMenu(card.it, cardMore)
-                        Rectangle { anchors.fill: parent; color: "transparent"; border.width: card.activeFocus ? 2 : 0; border.color: theme.text; radius: 4 }
+                        Rectangle { anchors.fill: parent; color: "transparent"; border.width: card.activeFocus ? 2 : 0; border.color: root.ui.text; radius: 4 }
                         Accessible.role: Accessible.Button
                         Accessible.name: (card.it.description || card.it.url) + ", " + card.it.host
                     }
@@ -570,7 +573,7 @@ Item {
                         height: 23 + 18
                         text: modelData.title
                         textFormat: Text.PlainText
-                        font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold
+                        font.family: root.ui.font; font.pixelSize: 16; font.weight: Font.DemiBold
                         color: root.ink
                         Accessible.role: Accessible.Heading
                         Accessible.name: text
@@ -586,14 +589,14 @@ Item {
                 x: 2; topPadding: 24
                 text: qsTr("No results found")
                 textFormat: Text.PlainText
-                font.family: theme.font; font.pixelSize: 14; color: root.ink3
+                font.family: root.ui.font; font.pixelSize: 14; color: root.ink3
             }
             Text {
                 visible: !!root.error
                 x: 2; topPadding: 24
                 text: qsTr("We couldn't load what was shared in this chat.")
                 textFormat: Text.PlainText
-                font.family: theme.font; font.pixelSize: 14; color: root.ink3
+                font.family: root.ui.font; font.pixelSize: 14; color: root.ink3
             }
         }
     }
@@ -604,7 +607,7 @@ Item {
         for (const m of root.media) {
             const d = new Date(m.shared)
             const months = (now.getFullYear() - d.getFullYear()) * 12 + now.getMonth() - d.getMonth()
-            const title = months <= 0 ? qsTr("This month") : months === 1 ? qsTr("Last month") : theme.fmtDate(m.shared, "MMMM yyyy")
+            const title = months <= 0 ? qsTr("This month") : months === 1 ? qsTr("Last month") : root.ui.fmtDate(m.shared, "MMMM yyyy")
             const g = groups.find(x => x.title === title)
             if (g) g.items.push(m); else groups.push({ title: title, items: [m] })
         }
@@ -628,7 +631,7 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             text: qsTr("No content shared in this chat")
             textFormat: Text.PlainText
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 23; lineHeightMode: Text.FixedHeight
+            font.family: root.ui.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 23; lineHeightMode: Text.FixedHeight
             color: root.ink
         }
         Text {
@@ -636,7 +639,7 @@ Item {
             topPadding: 8
             text: qsTr("Start sharing files or links in this chat, and they will appear here")
             textFormat: Text.PlainText
-            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+            font.family: root.ui.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
             color: root.ink
         }
     }
@@ -649,7 +652,7 @@ Item {
         height: 56
         Row {
             x: parent.leftPad; anchors.verticalCenter: parent.verticalCenter; spacing: 4
-            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.ink2 }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.label; font.family: root.ui.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.ink2 }
             FluentIcon { visible: parent.parent.sortDown; anchors.verticalCenter: parent.verticalCenter; name: "arrow-down-16"; size: 16; color: root.ink2 }
         }
         Accessible.role: Accessible.ColumnHeader
@@ -666,8 +669,8 @@ Item {
         y: parent && parent.height > height ? (parent.height - height) / 2 : 0
         opacity: shown ? 1 : 0
         enabled: shown
-        color: rbh.hovered ? theme.pick("#EBEBEB", "#3D3D3D", "#1AEBFF") : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: rb.icon; size: rb.iconSize; color: theme.onFill(rb, rbh.hovered ? theme.brand : root.ink2) }
+        color: rbh.hovered ? root.ui.pick("#EBEBEB", "#3D3D3D", "#1AEBFF") : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: rb.icon; size: rb.iconSize; color: root.ui.onFill(rb, rbh.hovered ? root.ui.brand : root.ink2) }
         HoverHandler { id: rbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: rb.clicked() }
         ToolTip.visible: rbh.hovered && tip.length > 0
@@ -682,9 +685,9 @@ Item {
         property string name
         signal toggled(bool on)
         width: 16; height: 16; radius: 2
-        color: checked ? theme.brandFill : "transparent"
+        color: checked ? root.ui.brandFill : "transparent"
         border.width: checked ? 0 : 1; border.color: root.ink2
-        FluentIcon { visible: cb.checked; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: theme.onFill(cb, "white") }
+        FluentIcon { visible: cb.checked; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: root.ui.onFill(cb, "white") }
         TapHandler { onTapped: cb.toggled(!cb.checked) }
         Accessible.role: Accessible.CheckBox
         Accessible.name: name
@@ -695,20 +698,20 @@ Item {
         property var item
         width: 108; height: 108; radius: 6
         color: root.soft
-        border.width: 0.67; border.color: theme.pick("#F0F0F0", "#3D3D3D", "#FFFFFF")
+        border.width: 0.67; border.color: root.ui.pick("#F0F0F0", "#3D3D3D", "#FFFFFF")
         clip: true
         Image {
             anchors.fill: parent; anchors.margins: 0.67
             fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true
             sourceSize: Qt.size(216, 216)
-            source: { backend.emoticonsVersion; return tile.item ? backend.picture(tile.item.ams) : "" }
+            source: { root.mainApi.emoticonsVersion; return tile.item ? root.mainApi.picture(tile.item.ams) : "" }
         }
         HoverHandler { id: th; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.openPicture(tile.item) }
         activeFocusOnTab: true
         Keys.onReturnPressed: root.openPicture(tile.item)
         Keys.onMenuPressed: root.popupMenu(tile.item, tileMore)
-        Rectangle { anchors.fill: parent; color: "transparent"; border.width: tile.activeFocus ? 2 : 0; border.color: theme.text; radius: 6; z: 2 }
+        Rectangle { anchors.fill: parent; color: "transparent"; border.width: tile.activeFocus ? 2 : 0; border.color: root.ui.text; radius: 6; z: 2 }
         RowButton { visible: th.hovered; x: 53; y: 76; icon: "share-20"; tip: qsTr("Share"); onClicked: root.act(tile.item, "Share") }
         RowButton { id: tileMore; visible: th.hovered; x: 79; y: 76; width: 24; height: 23; icon: "more-horizontal-20"; tip: qsTr("More options"); onClicked: root.popupMenu(tile.item, tileMore) }
         Accessible.role: Accessible.Button
