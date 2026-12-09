@@ -1,0 +1,97 @@
+# VEX: which known vulnerabilities in the bundled libraries affect OST
+
+[`ost.openvex.json`](ost.openvex.json) is an [OpenVEX](https://openvex.dev/)
+0.2.0 document (OpenSSF OSPS-VM-04.02). For each known vulnerability in a
+library OST's packages bundle, it says whether OST is affected:
+
+- `affected`: OST reaches the vulnerable code, or we can't rule it out. The
+  `action_statement` says what Ubuntu offers (a fix in the public archive,
+  one only in Ubuntu Pro, or none) and which backlog task replaces the
+  library.
+- `not_affected`, with an OpenVEX justification and the evidence in
+  `impact_statement`: the code isn't in the build
+  (`vulnerable_code_not_present`), OST never runs it
+  (`vulnerable_code_not_in_execute_path`), or nobody but the user's own
+  system controls its input (`vulnerable_code_cannot_be_controlled_by_adversary`).
+- `fixed`: the bundled version already has the upstream fix (Ubuntu's
+  tracker still lists some long-fixed Qt CVEs).
+- `under_investigation`: reachability isn't settled; the note says what's
+  open.
+
+`not_affected` is used only with concrete evidence: what the bundled
+binaries load and import (`readelf -d` NEEDED entries and `nm -D` imports
+across the extracted AppImage), what Ubuntu's FFmpeg is built with (its
+configure line and the codecs, formats, protocols and filters the bundled
+libraries list through `av_codec_iterate`, `av_demuxer_iterate`,
+`av_muxer_iterate`, `av_filter_iterate` and `avio_enum_protocols`), the
+versions a fix landed in, and OST's own code (its media sources, encoders
+and filter graph).
+
+## What it covers
+
+| Package | Covered | Not covered, and why |
+|---|---|---|
+| AppImage, tarball, AUR `ost-bin` | The Ubuntu 26.04 packages they bundle, exactly as the release's `ost-<version>-bundled-libraries.cdx.json` lists them, and the Chromium in their QtWebEngine | The runtime's own components (no known vulnerabilities in OSV) |
+| Flatpak | The Chromium in the QtWebEngine it bundles (Flathub's `io.qt.qtwebengine.BaseApp`; `pkg:generic/qt/qtwebengine` purls) | The KDE runtime, which Flathub ships and updates apart from OST |
+| .deb, .rpm | Nothing: they use the distribution's libraries, which the distribution's own security tracker covers | |
+| The crates in `ost-desktop` and `teams-cli` | Nothing here: the Dependency audit (cargo deny and cargo audit against RustSec) blocks any known-vulnerable crate, and OSV.dev listed none of the 508 crates in 0.5.0's SBOMs on 2026-12-09 | |
+
+The statements name OST (`pkg:github/RandyNorthrup/ost@v<version>`) as the
+product and the bundled library by the exact Package URL the SBOM gives it,
+so a scanner can match them: `grype sbom:ost-<version>-bundled-libraries.cdx.json --vex ost-<version>.openvex.json`.
+
+Chromium vulnerabilities come from OSV.dev's Debian `chromium` records: every
+CVE Chrome fixed after the Chromium security level of the bundled QtWebEngine
+([wiki.qt.io/QtWebEngine/ChromiumVersions](https://wiki.qt.io/QtWebEngine/ChromiumVersions);
+6.10.2 in the AppImage: 144.0.7559.96, 6.11.3 in 0.5.0's Flatpak:
+155.0.8059.85). They're triaged by what their description names: another
+platform, a Chrome browser component QtWebEngine doesn't build, a malicious
+extension (OST loads none) or DevTools (OST never opens it) is
+`not_affected`; everything else is `affected`.
+
+## The state on 2026-12-09 (OST 0.5.0)
+
+- 430 OSV records for 40 of the 156 bundled Ubuntu source packages: 163
+  affected, 234 not affected, 20 fixed, 13 under investigation. Most of the
+  affected ones are FFmpeg's (135 of its 247): its demuxers and decoders
+  run on video clips other people send. TASK-0655 replaces it with a
+  patched build of only what OST uses.
+- 4,332 Chromium fixes QtWebEngine 6.10.2 lacks: 2,725 affect OST (142
+  critical); the Flatpak's 6.11.3 lacks 774 of them (40 critical).
+  TASK-0654 bundles a current Qt and QtWebEngine.
+
+## How it's made and kept current
+
+The document is generated; edit [`triage.json`](triage.json), not the
+output. `triage.json` holds the reasons (status, justification, evidence)
+and, per Ubuntu source package, which reason each vulnerability gets (or a
+package-wide default, used only where the reason holds for the whole
+library, such as "nothing loads it"); `chromium` holds QtWebEngine's
+Chromium security levels and the component lists.
+
+1. Download the release's bundled-libraries SBOM, and read the Flatpak's
+   QtWebEngine version from the release run's flatpak job log
+   (`Installing app/io.qt.qtwebengine.BaseApp`, then the `6.x.y` in its
+   include paths).
+2. Run the generator. It sends OSV.dev only package names and versions:
+
+   ```sh
+   node tools/vex/build-vex.mjs --sbom ost-<version>-bundled-libraries.cdx.json \
+     --flatpak-qtwebengine <6.x.y> [--cache /tmp/osv-cache]
+   ```
+
+3. It lists the vulnerabilities `triage.json` has no decision for (and
+   writes them as `under_investigation`, exiting 1), and those decided by a
+   package default. Triage the new ones: find whether the bundled binaries
+   contain and load the vulnerable code and whether OST's inputs reach it,
+   add the decision with its evidence, run it again. Add a QtWebEngine
+   version's Chromium security level to `chromium.levels` when it changes.
+4. Run `node --test desktop/tests/vex.test.mjs`, and commit `triage.json`
+   and `ost.openvex.json` together.
+
+Refresh it for each release, and when an `under_investigation` item is
+settled. Each release attaches `ost-<version>.openvex.json`
+(`desktop/packaging/vex-release.mjs`, in release.yml's sbom job): the
+statements on the library versions that release bundles, about that
+release's version. The job warns when some statements name versions the
+release no longer bundles, which means the document needs refreshing.

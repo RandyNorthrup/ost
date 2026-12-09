@@ -287,6 +287,19 @@ Feed the SBOMs to a scanner such as `grype sbom:ost-desktop-0.5.0.cdx.json`
 or `osv-scanner --sbom ost-desktop-0.5.0.cdx.json` to check a release you
 run against today's advisories.
 
+## Vulnerability exploitability (VEX)
+
+Releases after 0.5.0 also carry `ost-<version>.openvex.json`, an
+[OpenVEX](https://openvex.dev/) document that says, for each known
+vulnerability in a library the AppImage, the tarball or AUR `ost-bin`
+bundles (and in the Flatpak's QtWebEngine), whether it affects OST:
+`affected` with what we're doing about it, `not_affected` with the reason
+(for example, the code isn't built or OST never runs it), `fixed` or
+`under_investigation`. Scanners that read OpenVEX can use it to filter
+their findings, e.g. `grype sbom:ost-0.6.0-bundled-libraries.cdx.json
+--vex ost-0.6.0.openvex.json`. How it is made and kept current:
+[docs/security/vex](docs/security/vex/README.md).
+
 ## How the releases are built
 
 - Each package is built in a container of the distribution it is for, from

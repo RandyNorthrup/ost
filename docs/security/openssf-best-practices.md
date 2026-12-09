@@ -327,7 +327,7 @@ blocked. Only the repository owner can bypass them.
 | OSPS-QA-06.03 major changes add tests | Yes | [CONTRIBUTING.md, "Test"](../../CONTRIBUTING.md#test): "Tests come with the change" |
 | OSPS-QA-07.01 a non-author human approves every change | **No** | One maintainer, who is the author; automated reviews aren't people. Needs a second maintainer |
 | OSPS-SA-03.02 threat model and attack surface | Yes | [threat-model.md](threat-model.md): trust boundaries, entry points, threats and mitigations |
-| OSPS-VM-04.02 VEX for vulnerabilities that don't affect OST | **No** | No VEX document yet. No Rust advisory is accepted today, but the libraries the AppImage bundles from Ubuntu aren't triaged into one |
+| OSPS-VM-04.02 VEX for vulnerabilities that don't affect OST | Yes | [docs/security/vex](vex/README.md): an OpenVEX document triaging every known vulnerability in the bundled libraries (OSV.dev's Ubuntu records and the Chromium fixes QtWebEngine lacks), each `not_affected` with its evidence; releases after 0.5.0 attach it as `ost-<version>.openvex.json` ([SECURITY.md](../../SECURITY.md#vulnerability-exploitability-vex)). No Rust advisory is accepted (Dependency audit) |
 | OSPS-VM-05.01 SCA remediation thresholds | Yes | [SECURITY.md, "Remediation thresholds"](../../SECURITY.md#remediation-thresholds) |
 | OSPS-VM-05.02 SCA violations fixed before release | Yes | The same: the release runs the Dependency audit on the tagged commit and publishes nothing if it fails |
 | OSPS-VM-05.03 changes blocked on known-vulnerable or malicious dependencies | Yes | Dependency audit (cargo deny and cargo audit against RustSec, which also lists malicious crates; sources limited to crates.io) is a required check |
@@ -343,7 +343,7 @@ blocked. Only the repository owner can bypass them.
 | A second maintainer (`bus_factor`) | Silver (SHOULD), gold | The maintainer, per [GOVERNANCE.md](../../GOVERNANCE.md#becoming-a-maintainer) |
 | Review by a second person on half of the changes (`two_person_review`) | Gold | Needs a second human reviewer |
 | A non-author human approval of every change (OSPS-QA-07.01) | Baseline 3 | The same |
-| A VEX document (OSPS-VM-04.02) | Baseline 3 | A repository change: triage the bundled libraries' advisories into an OpenVEX file attached to each release |
+| A VEX document (OSPS-VM-04.02) | Baseline 3 | Done 2026-12-09 (TASK-0653): [docs/security/vex](vex/README.md), attached to each release |
 | A human security review (`security_review`) | Gold | A person reviews the security requirements and boundaries (the December 2026 review was done by an AI tool) |
 | Copyright and SPDX lines in every source file | Gold | A repository change (mechanical, best done when no other work is in flight) |
 | "Good first issue" labels (`small_tasks`) | Gold | Done 2026-12-08: #321, #322, #323 |

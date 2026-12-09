@@ -1,0 +1,829 @@
+{
+  "reasons": {
+    "ffmpeg-reachable": {
+      "status": "affected",
+      "status_notes": "OST plays media with Qt Multimedia's FFmpeg backend, including video clips other people send in chats (downloaded, then opened as local files), and FFmpeg picks the demuxer and decoder from the file's content.",
+      "action": "TASK-0655 replaces the bundled FFmpeg with a patched build of only what OST uses."
+    },
+    "ffmpeg-hwaccel": {
+      "status": "affected",
+      "status_notes": "OST plays media with Qt Multimedia's FFmpeg backend, including video clips other people send in chats (downloaded, then opened as local files), and FFmpeg picks the demuxer and decoder from the file's content. Qt Multimedia decodes with hardware acceleration (VAAPI, and NVDEC or Vulkan where the GPU offers them), so these hardware decoding paths run on such machines.",
+      "action": "TASK-0655 replaces the bundled FFmpeg with a patched build of only what OST uses."
+    },
+    "ffmpeg-newer": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact": "The vulnerable code came in an FFmpeg release after 8.0; the AppImage bundles FFmpeg 8.0.1."
+    },
+    "ffmpeg-not-built": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact": "Ubuntu's FFmpeg build leaves this code out: its configure line (avcodec_configuration() in the bundled libavcodec) doesn't enable the external library, and the bundled libraries don't list the codec, format, protocol or filter (av_codec_iterate, av_demuxer_iterate, av_muxer_iterate, av_filter_iterate, avio_enum_protocols). FFmpeg's TLS is GnuTLS here (--enable-gnutls), not mbedTLS."
+    },
+    "ffmpeg-other-platform": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact": "The vulnerable code is for another platform (macOS VideoToolbox, Android MediaCodec, Windows DXVA2, RISC-V or LoongArch) and isn't in the x86-64 Linux build."
+    },
+    "ffmpeg-cli-tool": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact": "The vulnerable code is in FFmpeg's command-line tools, which the AppImage doesn't bundle (only the libraries)."
+    },
+    "ffmpeg-filter-unused": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "OST never runs the vulnerable filter. Qt Multimedia doesn't link libavfilter (its FFmpeg plugin's NEEDED entries), and OST's only filter graph (src/api/video_clips.rs edit_graph, the clip editor, on OST's own recordings) uses movie, amovie, trim, atrim, setpts, asetpts, scale, pad, setsar, fps, format, aformat, null, anull, concat, volume and amix."
+    },
+    "ffmpeg-encoder-unused": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "OST never runs the vulnerable encoder, muxer or bitstream filter. It encodes only H.264 (libx264, or Qt Multimedia's hardware H.264 encoders) and AAC, into MP4 (desktop/src/clipedit.cpp, desktop/src/clipframes.cpp), from frames and sound it captures itself, and never remuxes."
+    },
+    "ffmpeg-protocol-unused": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "OST never opens this protocol. Its FFmpeg inputs are local files, its own resources and https URLs of Microsoft's media services (the MediaPlayer sources in desktop/qml, desktop/src/clipedit.cpp). For a local file FFmpeg limits nested opens to file, crypto and data, so a crafted file can't reach RTSP, RTP, RDT, RTMP, MMS, SFTP, RIST, SRT, ZeroMQ or the hls+ protocol, and Microsoft's endpoints serve MP4, WebM, MP3 and HLS, not SDP or RTSP."
+    },
+    "ffmpeg-dvdvideo": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "FFmpeg's dvdvideo demuxer (the only user of libdvdnav and libdvdread) runs only when a program asks for it by name: it has no probe and no file extensions (the bundled libavformat lists it with AVFMT_NOFILE and no extensions). Qt Multimedia and OST never force an input format."
+    },
+    "ffmpeg-v4l2m2m": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "FFmpeg's V4L2 memory-to-memory codec wrappers (*_v4l2m2m) run only when picked by name. Qt Multimedia decodes with FFmpeg's own decoders (hardware acceleration goes through device contexts), and OST encodes with libx264."
+    },
+    "x264-own-frames": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact": "libx264 only encodes pictures OST captures (camera, screen) or decodes from its own recordings in the clip editor; nothing another person sends reaches it."
+    },
+    "libass-filters": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "libass is loaded only by libavfilter, for FFmpeg's subtitles and ass filters. OST's filter graph (src/api/video_clips.rs) doesn't use them, and Qt Multimedia doesn't link libavfilter."
+    },
+    "libstdcxx-not-bundled": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact": "The vulnerable code is in libstdc++, which the AppImage doesn't bundle (desktop/packaging/build-appimage.sh EXCLUDES: it uses the system's). The bundled gcc-16 libraries are libatomic1 and libgomp1."
+    },
+    "util-linux-mount": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "The flaw is in mount(8)'s privileged handling of restricted bind mounts. The AppImage bundles only libmount and libblkid, which GIO loads to read the mount table; OST never mounts anything."
+    },
+    "libbluray-protocol": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "libbluray is loaded only by libavformat, for FFmpeg's bluray: protocol, and OST never opens bluray: URLs (its FFmpeg inputs are local files, its own resources and https URLs)."
+    },
+    "cairo-via-ffmpeg": {
+      "status": "affected",
+      "status_notes": "cairo is reached through FFmpeg's librsvg (SVG) decoder, so a crafted SVG sent as a video clip reaches it.",
+      "action": "TASK-0655's minimal FFmpeg build drops the librsvg decoder, the only way other people's content reaches cairo."
+    },
+    "cjson-utils-not-bundled": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact": "The vulnerable code is in cJSON_Utils (libcjson-utils), which the AppImage doesn't bundle; only libcjson is."
+    },
+    "only-32-bit": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact": "The flaw needs a 32-bit size_t; the AppImage is x86-64 only."
+    },
+    "cjson-via-rist": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "librist, the only user of libcjson in the AppImage, imports only cJSON_CreateObject, cJSON_Add*ToObject, cJSON_AddItemToArray, cJSON_PrintUnformatted and cJSON_Delete, and runs only for FFmpeg's rist:// protocol, which OST never opens."
+    },
+    "duktape-bytecode": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "Duktape is used only by libproxy's PAC runner (libpxbackend), which evaluates PAC scripts as source (duk_eval_raw, duk_pcall) and imports none of Duktape's bytecode functions."
+    },
+    "flac-via-sndfile": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "libFLAC is loaded only by libsndfile, which nothing in the AppImage loads (FFmpeg decodes FLAC itself)."
+    },
+    "libsndfile-not-loaded": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "libsndfile is in the AppImage (a dependency of the excluded PulseAudio client library) but nothing loads it: no bundled library or program lists it as NEEDED or names it for dlopen."
+    },
+    "gdk-pixbuf-open": {
+      "status": "under_investigation",
+      "status_notes": "gdk-pixbuf is loaded only by librsvg (FFmpeg's SVG decoder). The AppImage bundles no gdk-pixbuf loaders; whether librsvg 2.61 hands embedded ICO, ICNS or JPEG pictures to gdk-pixbuf's built-in loaders isn't settled yet. TASK-0655 drops the librsvg decoder."
+    },
+    "glib-open": {
+      "status": "under_investigation",
+      "status_notes": "Ubuntu's record has only part of the description. GLib runs Qt's event loop, and GIO is loaded by libproxy and gdk-pixbuf; reachability isn't settled yet."
+    },
+    "glib-file-replace": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "Only gdk-pixbuf's image saving reaches g_file_replace (through g_file_replace_contents) among the bundled libraries, and nothing in OST saves through gdk-pixbuf."
+    },
+    "libgme-probe": {
+      "status": "affected",
+      "status_notes": "OST plays media with Qt Multimedia's FFmpeg backend, including video clips other people send in chats (downloaded, then opened as local files), and FFmpeg picks the demuxer and decoder from the file's content. libgme's demuxer probes file content, so a crafted clip reaches it.",
+      "action": "TASK-0655's minimal FFmpeg build drops libgme."
+    },
+    "gnutls-client": {
+      "status": "affected",
+      "status_notes": "GnuTLS is the TLS client of FFmpeg's https input (Microsoft media URLs) and of libcurl in libproxy (PAC files).",
+      "action": "None from GnuTLS yet (its maintainers dispute some of these). TASK-0655's FFmpeg build is the place to revisit the TLS backend."
+    },
+    "gnutls-server-only": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "The flaw is in GnuTLS's server side (the RSA-PSK ClientKeyExchange handler); the bundled GnuTLS is only ever a client (FFmpeg's https input, libcurl's PAC fetches)."
+    },
+    "rejected": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact": "The CVE was rejected by its CNA: not a vulnerability."
+    },
+    "icu-open": {
+      "status": "under_investigation",
+      "status_notes": "ICU is used by Qt and QtWebEngine. Web content can't name the x11-compound-text converter (Chromium maps only WHATWG encoding labels); whether any Qt path in OST opens a converter by a name from content isn't settled yet."
+    },
+    "libjpeg-turbo-no-fdct16": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact": "jpeg_fdct_16x16 belongs to IJG libjpeg 9's scaled DCT. The bundled libjpeg-turbo has no such function (it exports jpeg_fdct_islow, jpeg_fdct_ifast and jpeg_fdct_float only)."
+    },
+    "libmng-qt": {
+      "status": "affected",
+      "status_notes": "Qt's MNG image plugin (libqmng) loads libmng, and Qt picks image plugins by content, so a crafted picture another person sends reaches it.",
+      "action": "No fixed Ubuntu package or libmng release yet. TASK-0654 revisits the bundled Qt image plugins."
+    },
+    "openjpeg-decode": {
+      "status": "affected",
+      "status_notes": "OpenJPEG decodes JPEG 2000 images inside PDFs (QtPdf and QtWebEngine's PDFium), and OST previews PDFs other people send.",
+      "action": "No fixed Ubuntu package yet. TASK-0654 bundles a newer QtPdf/QtWebEngine."
+    },
+    "openjpeg-encode": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "The flaw is in OpenJPEG's encoder. PDFium only decodes, and OST never uses FFmpeg's libopenjpeg encoder (it encodes only H.264 and AAC)."
+    },
+    "p11kit-rpc": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact": "The flaw is in p11-kit's RPC message parsing, which runs only against a p11-kit server module set up in the system's PKCS#11 configuration; the messages come from that server, not from anyone OST talks to."
+    },
+    "pixman-open": {
+      "status": "under_investigation",
+      "status_notes": "The report came from pixman's stress-test program; whether cairo's use of the float combiners in OST can hit it isn't settled yet."
+    },
+    "libproxy-open": {
+      "status": "under_investigation",
+      "status_notes": "Ubuntu's record has only part of the description. Qt Network loads libproxy for the system proxy configuration (PAC/WPAD); whether OST's Qt Network requests use it isn't settled yet."
+    },
+    "qt-wav-unused": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "Qt Multimedia's own WAV decoding (dr_wav, QWaveDecoder) serves SoundEffect/QSoundEffect, which OST never uses (no SoundEffect, QSoundEffect or QWaveDecoder in its QML, C++ or Rust); OST plays sounds with MediaPlayer, through FFmpeg."
+    },
+    "qtwebengine-build-tool": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact": "The vulnerable package (an npm module or NASM) is a build tool in QtWebEngine's source tree, not code in the shipped libraries."
+    },
+    "qtwebengine-no-tinyexr": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact": "tinyexr isn't compiled into the bundled QtWebEngine (no trace of it in libQt6WebEngineCore)."
+    },
+    "qtwebengine-libaom-version": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact": "Only libaom 3.0.0 to 3.5.0 (2022) is affected. QtWebEngine 6.10.2's Chromium 134 (2025) carries a newer libaom, and FFmpeg links Ubuntu's libaom 3.13.1."
+    },
+    "qt-fixed": {
+      "status": "fixed",
+      "status_notes": "Fixed upstream before Qt 6.10.2, the version bundled."
+    },
+    "qt-affected": {
+      "status": "affected",
+      "status_notes": "OST loads remote content through Qt Network and renders pictures and SVGs from other people with Qt.",
+      "action": "TASK-0654 bundles a Qt with current security fixes."
+    },
+    "qtxml-not-bundled": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact": "The vulnerable code is in Qt XML (QDom), whose library (libQt6Xml) the AppImage doesn't bundle."
+    },
+    "qt-sql-not-bundled": {
+      "status": "fixed",
+      "status_notes": "Fixed in Qt 6.4.3; the ODBC SQL plugin isn't bundled anyway."
+    },
+    "qt-wasm-only": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact": "Affects only Qt for WebAssembly builds."
+    },
+    "qt-vectorimage-not-bundled": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact": "Qt Quick's VectorImage module isn't bundled (no bundled library provides it), and OST doesn't use VectorImage."
+    },
+    "qt-pathsvg-own": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact": "OST parses SVG path strings only from its own drawing: PathSvg in the clip recorder draws the user's own ink strokes (desktop/qml/ClipCanvasItems.qml), and its Context2D code sets no SVG paths."
+    },
+    "qt-readelementtext-unused": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "No bundled library imports QXmlStreamReader::readElementText, and OST doesn't use QXmlStreamReader."
+    },
+    "rtmp-via-curl": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "librtmp is loaded only by libcurl (in libproxy, to fetch PAC files) and runs only for rtmp:// URLs; FFmpeg uses its own RTMP code, and OST never opens RTMP."
+    },
+    "srt-protocol": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "libsrt is loaded only by libavformat, for FFmpeg's srt:// protocol, which OST never opens."
+    },
+    "mbedtls-via-rist": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "libmbedcrypto is loaded only by librist, for FFmpeg's rist:// protocol, which OST never opens. FFmpeg's TLS is GnuTLS."
+    },
+    "libudev-only": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact": "The vulnerable code is in systemd services (journald, gpt-auto-generator); the AppImage bundles only libudev."
+    },
+    "libva-open": {
+      "status": "under_investigation",
+      "status_notes": "libva loads VA-API drivers from its built-in path or LIBVA_DRIVERS_PATH; whether the AppImage adds a writable search path isn't settled yet."
+    },
+    "vorbisfile-via-openmpt": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "libvorbisfile is used only by libopenmpt, which imports ov_open_callbacks, ov_read_float, ov_info, ov_streams and ov_clear: not ov_time_tell or the lapping functions that reach _ov_getlap. FFmpeg decodes Vorbis itself."
+    },
+    "libxtst-xserver": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact": "The malformed replies would have to come from the X server OST runs on, which is part of the user's own session."
+    },
+    "libxml2-xmlcatalog": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact": "The flaw is in the xmlcatalog command-line tool, which the AppImage doesn't bundle."
+    },
+    "libxml2-reader-reuse": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "The flaw needs an xmlTextReader reused or walked (xmlReaderNew*, xmlTextReaderSetup on a used reader, xmlTextReaderClose, xmlTextReaderCurrentDoc). No bundled library imports those functions (QtWebEngine uses xmlReaderForMemory once per reader), and OST doesn't use libxml2."
+    },
+    "libxml2-open": {
+      "status": "under_investigation",
+      "status_notes": "libxml2 parses web content in QtWebEngine and DASH/IMF manifests in FFmpeg; whether these parser-context paths are reachable isn't settled yet."
+    },
+    "libxslt-web": {
+      "status": "affected",
+      "status_notes": "QtWebEngine runs XSLT (XSLTProcessor, xml-stylesheet) with libxslt for web content in OST's web views.",
+      "action": "No fixed Ubuntu package yet. TASK-0654 bundles a newer QtWebEngine."
+    },
+    "zvbi-teletext": {
+      "status": "affected",
+      "status_notes": "OST plays media with Qt Multimedia's FFmpeg backend, including video clips other people send in chats (downloaded, then opened as local files), and FFmpeg picks the demuxer and decoder from the file's content. FFmpeg's teletext subtitle decoder uses libzvbi.",
+      "action": "TASK-0655's minimal FFmpeg build drops libzvbi."
+    },
+    "qt-imageformats-fixed": {
+      "status": "fixed",
+      "status_notes": "Fixed in Qt 6.9.1; the bundled qt6-imageformats is 6.10.2."
+    }
+  },
+  "packages": {
+    "ffmpeg": {
+      "default": "ffmpeg-reachable",
+      "ids": {
+        "CVE-2026-125180": "ffmpeg-newer",
+        "CVE-2026-125189": "ffmpeg-newer",
+        "CVE-2026-125237": "ffmpeg-newer",
+        "CVE-2026-125248": "ffmpeg-newer",
+        "CVE-2026-125263": "ffmpeg-newer",
+        "CVE-2026-135720": "ffmpeg-newer",
+        "CVE-2026-125172": "ffmpeg-not-built",
+        "CVE-2026-125173": "ffmpeg-not-built",
+        "CVE-2026-125238": "ffmpeg-not-built",
+        "CVE-2026-125196": "ffmpeg-not-built",
+        "CVE-2026-125210": "ffmpeg-not-built",
+        "CVE-2026-125211": "ffmpeg-not-built",
+        "CVE-2026-125262": "ffmpeg-not-built",
+        "CVE-2026-135706": "ffmpeg-not-built",
+        "CVE-2026-107660": "ffmpeg-not-built",
+        "CVE-2026-66041": "ffmpeg-not-built",
+        "CVE-2026-135708": "ffmpeg-not-built",
+        "CVE-2026-125240": "ffmpeg-not-built",
+        "CVE-2026-125212": "ffmpeg-other-platform",
+        "CVE-2026-125198": "ffmpeg-other-platform",
+        "CVE-2026-125239": "ffmpeg-other-platform",
+        "CVE-2026-125256": "ffmpeg-other-platform",
+        "CVE-2026-144455": "ffmpeg-other-platform",
+        "CVE-2026-30998": "ffmpeg-cli-tool",
+        "CVE-2026-135733": "ffmpeg-filter-unused",
+        "CVE-2026-135742": "ffmpeg-filter-unused",
+        "CVE-2026-135736": "ffmpeg-filter-unused",
+        "CVE-2026-135738": "ffmpeg-filter-unused",
+        "CVE-2026-135740": "ffmpeg-filter-unused",
+        "CVE-2026-135741": "ffmpeg-filter-unused",
+        "CVE-2026-135744": "ffmpeg-filter-unused",
+        "CVE-2026-135745": "ffmpeg-filter-unused",
+        "CVE-2026-137907": "ffmpeg-filter-unused",
+        "CVE-2026-90815": "ffmpeg-filter-unused",
+        "CVE-2026-135734": "ffmpeg-filter-unused",
+        "CVE-2026-135735": "ffmpeg-filter-unused",
+        "CVE-2026-135737": "ffmpeg-filter-unused",
+        "CVE-2026-135743": "ffmpeg-filter-unused",
+        "CVE-2026-66036": "ffmpeg-filter-unused",
+        "CVE-2026-65705": "ffmpeg-filter-unused",
+        "CVE-2026-65706": "ffmpeg-filter-unused",
+        "CVE-2026-125206": "ffmpeg-encoder-unused",
+        "CVE-2026-125259": "ffmpeg-encoder-unused",
+        "CVE-2026-125229": "ffmpeg-encoder-unused",
+        "CVE-2026-125204": "ffmpeg-encoder-unused",
+        "CVE-2026-125209": "ffmpeg-encoder-unused",
+        "CVE-2026-125187": "ffmpeg-encoder-unused",
+        "CVE-2026-125188": "ffmpeg-encoder-unused",
+        "CVE-2026-125194": "ffmpeg-encoder-unused",
+        "CVE-2026-125195": "ffmpeg-encoder-unused",
+        "CVE-2026-125215": "ffmpeg-encoder-unused",
+        "CVE-2026-125258": "ffmpeg-encoder-unused",
+        "CVE-2026-125216": "ffmpeg-encoder-unused",
+        "CVE-2026-125217": "ffmpeg-encoder-unused",
+        "CVE-2026-125218": "ffmpeg-encoder-unused",
+        "CVE-2026-125228": "ffmpeg-encoder-unused",
+        "CVE-2026-125233": "ffmpeg-encoder-unused",
+        "CVE-2026-125234": "ffmpeg-encoder-unused",
+        "CVE-2026-125235": "ffmpeg-encoder-unused",
+        "CVE-2026-125250": "ffmpeg-encoder-unused",
+        "CVE-2026-125257": "ffmpeg-encoder-unused",
+        "CVE-2026-125260": "ffmpeg-encoder-unused",
+        "CVE-2026-125261": "ffmpeg-encoder-unused",
+        "CVE-2026-137909": "ffmpeg-encoder-unused",
+        "CVE-2026-137910": "ffmpeg-encoder-unused",
+        "CVE-2026-137911": "ffmpeg-encoder-unused",
+        "CVE-2026-52296": "ffmpeg-encoder-unused",
+        "CVE-2026-125232": "ffmpeg-encoder-unused",
+        "CVE-2026-125227": "ffmpeg-encoder-unused",
+        "CVE-2026-125246": "ffmpeg-encoder-unused",
+        "CVE-2026-137908": "ffmpeg-encoder-unused",
+        "CVE-2026-125200": "ffmpeg-encoder-unused",
+        "CVE-2026-75142": "ffmpeg-encoder-unused",
+        "CVE-2026-135709": "ffmpeg-encoder-unused",
+        "CVE-2026-135711": "ffmpeg-encoder-unused",
+        "CVE-2026-135712": "ffmpeg-encoder-unused",
+        "CVE-2026-135715": "ffmpeg-encoder-unused",
+        "CVE-2026-135716": "ffmpeg-encoder-unused",
+        "CVE-2026-135722": "ffmpeg-encoder-unused",
+        "CVE-2026-135729": "ffmpeg-encoder-unused",
+        "CVE-2026-135732": "ffmpeg-encoder-unused",
+        "CVE-2026-52295": "ffmpeg-encoder-unused",
+        "CVE-2026-75141": "ffmpeg-encoder-unused",
+        "CVE-2026-64833": "ffmpeg-encoder-unused",
+        "CVE-2026-75144": "ffmpeg-encoder-unused",
+        "CVE-2026-75145": "ffmpeg-encoder-unused",
+        "CVE-2026-75147": "ffmpeg-encoder-unused",
+        "CVE-2026-135721": "ffmpeg-encoder-unused",
+        "CVE-2026-135731": "ffmpeg-encoder-unused",
+        "CVE-2026-125186": "ffmpeg-encoder-unused",
+        "CVE-2026-125230": "ffmpeg-encoder-unused",
+        "CVE-2026-125225": "ffmpeg-encoder-unused",
+        "CVE-2026-107675": "ffmpeg-protocol-unused",
+        "CVE-2026-107696": "ffmpeg-protocol-unused",
+        "CVE-2026-107698": "ffmpeg-protocol-unused",
+        "CVE-2026-135713": "ffmpeg-protocol-unused",
+        "CVE-2026-135714": "ffmpeg-protocol-unused",
+        "CVE-2026-135725": "ffmpeg-protocol-unused",
+        "CVE-2026-75143": "ffmpeg-protocol-unused",
+        "CVE-2026-135726": "ffmpeg-protocol-unused",
+        "CVE-2026-135703": "ffmpeg-protocol-unused",
+        "CVE-2026-64834": "ffmpeg-protocol-unused",
+        "CVE-2026-135705": "ffmpeg-protocol-unused",
+        "CVE-2026-135717": "ffmpeg-protocol-unused",
+        "CVE-2026-135727": "ffmpeg-protocol-unused",
+        "CVE-2026-90816": "ffmpeg-protocol-unused",
+        "CVE-2026-133519": "ffmpeg-dvdvideo",
+        "CVE-2026-135718": "ffmpeg-dvdvideo",
+        "CVE-2026-125191": "ffmpeg-v4l2m2m",
+        "CVE-2026-125208": "ffmpeg-v4l2m2m",
+        "CVE-2026-125270": "ffmpeg-v4l2m2m",
+        "CVE-2026-125265": "ffmpeg-hwaccel",
+        "CVE-2026-64832": "ffmpeg-hwaccel",
+        "CVE-2026-125202": "ffmpeg-hwaccel",
+        "CVE-2026-125219": "ffmpeg-hwaccel",
+        "CVE-2026-125242": "ffmpeg-hwaccel",
+        "CVE-2026-125252": "ffmpeg-hwaccel",
+        "CVE-2026-125201": "ffmpeg-hwaccel",
+        "CVE-2026-125249": "ffmpeg-hwaccel",
+        "CVE-2026-64831": "ffmpeg-hwaccel",
+        "CVE-2025-25467": "x264-own-frames"
+      }
+    },
+    "libass": {
+      "default": "libass-filters",
+      "ids": {}
+    },
+    "gcc-16": {
+      "default": "libstdcxx-not-bundled",
+      "ids": {}
+    },
+    "util-linux": {
+      "ids": {
+        "CVE-2026-78410": "util-linux-mount"
+      }
+    },
+    "libbluray": {
+      "default": "libbluray-protocol",
+      "ids": {}
+    },
+    "cairo": {
+      "ids": {
+        "CVE-2017-7475": "cairo-via-ffmpeg",
+        "CVE-2018-18064": "cairo-via-ffmpeg",
+        "CVE-2025-50422": "cairo-via-ffmpeg"
+      }
+    },
+    "cjson": {
+      "ids": {
+        "CVE-2026-16554": "only-32-bit",
+        "CVE-2026-29036": "cjson-utils-not-bundled",
+        "CVE-2026-67215": "cjson-utils-not-bundled",
+        "CVE-2026-67217": "cjson-utils-not-bundled",
+        "CVE-2026-87933": "cjson-utils-not-bundled",
+        "CVE-2026-67216": "cjson-via-rist"
+      }
+    },
+    "duktape": {
+      "ids": {
+        "CVE-2026-12216": "duktape-bytecode"
+      }
+    },
+    "libdvdnav": {
+      "default": "ffmpeg-dvdvideo",
+      "ids": {}
+    },
+    "flac": {
+      "default": "flac-via-sndfile",
+      "ids": {}
+    },
+    "gdk-pixbuf": {
+      "ids": {
+        "CVE-2026-16768": "gdk-pixbuf-open",
+        "CVE-2026-18090": "gdk-pixbuf-open",
+        "CVE-2026-81893": "gdk-pixbuf-open"
+      }
+    },
+    "glib2.0": {
+      "ids": {
+        "CVE-2026-139844": "glib-open",
+        "CVE-2026-140063": "glib-open",
+        "CVE-2026-140124": "glib-open",
+        "CVE-2026-86469": "glib-file-replace"
+      }
+    },
+    "game-music-emu": {
+      "ids": {
+        "CVE-2026-111152": "libgme-probe",
+        "CVE-2026-111153": "libgme-probe"
+      }
+    },
+    "gnutls28": {
+      "ids": {
+        "CVE-2026-127039": "gnutls-client",
+        "CVE-2026-67693": "gnutls-client",
+        "CVE-2026-88647": "gnutls-client",
+        "CVE-2026-88648": "gnutls-client",
+        "CVE-2026-95184": "gnutls-client",
+        "CVE-2026-95210": "gnutls-client",
+        "CVE-2026-127040": "gnutls-server-only",
+        "CVE-2026-95209": "rejected"
+      }
+    },
+    "icu": {
+      "ids": {
+        "CVE-2026-137326": "icu-open"
+      }
+    },
+    "libjpeg-turbo": {
+      "ids": {
+        "CVE-2018-10126": "libjpeg-turbo-no-fdct16"
+      }
+    },
+    "jpeg-xl": {
+      "ids": {
+        "CVE-2026-82522": "only-32-bit"
+      }
+    },
+    "libmng": {
+      "ids": {
+        "CVE-2026-112008": "libmng-qt"
+      }
+    },
+    "openjpeg2": {
+      "ids": {
+        "CVE-2019-6988": "openjpeg-decode",
+        "CVE-2023-39328": "openjpeg-decode",
+        "CVE-2023-39329": "openjpeg-decode",
+        "CVE-2026-107080": "openjpeg-encode",
+        "USN-9722-1": "openjpeg-encode"
+      }
+    },
+    "p11-kit": {
+      "ids": {
+        "CVE-2026-13757": "p11kit-rpc",
+        "CVE-2026-18938": "p11kit-rpc"
+      }
+    },
+    "pixman": {
+      "ids": {
+        "CVE-2023-37769": "pixman-open"
+      }
+    },
+    "libproxy": {
+      "ids": {
+        "CVE-2026-140039": "libproxy-open"
+      }
+    },
+    "qt6-multimedia": {
+      "ids": {
+        "CVE-2026-11316": "qt-wav-unused",
+        "CVE-2026-118968": "qt-wav-unused",
+        "CVE-2026-71261": "qt-wav-unused"
+      }
+    },
+    "qt6-webengine": {
+      "ids": {
+        "CVE-2017-20162": "qtwebengine-build-tool",
+        "CVE-2020-36632": "qtwebengine-build-tool",
+        "CVE-2022-25858": "qtwebengine-build-tool",
+        "CVE-2023-43646": "qtwebengine-build-tool",
+        "CVE-2022-46456": "qtwebengine-build-tool",
+        "CVE-2022-46457": "qtwebengine-build-tool",
+        "CVE-2022-34300": "qtwebengine-no-tinyexr",
+        "CVE-2023-39616": "qtwebengine-libaom-version"
+      }
+    },
+    "qt6-declarative": {
+      "ids": {
+        "CVE-2025-14576": {
+          "reason": "qt-fixed",
+          "notes": "Fixed in Qt 6.10.2 (Qt's advisory: 6.10.0 to 6.10.1 affected); Qt Quick's VectorImage module isn't bundled anyway."
+        },
+        "CVE-2026-123706": "qt-vectorimage-not-bundled",
+        "CVE-2026-79616": "qt-pathsvg-own"
+      }
+    },
+    "qt6-svg": {
+      "ids": {
+        "CVE-2021-28025": {
+          "reason": "qt-affected",
+          "notes": "NVD lists Qt 5.15.1, 6.0.0, 6.0.2 and 6.2 as affected and no fixed version; treated as affected until a fix is identified."
+        },
+        "CVE-2023-32573": {
+          "reason": "qt-fixed",
+          "notes": "Fixed in Qt 6.5.1."
+        },
+        "CVE-2023-45872": {
+          "reason": "qt-fixed",
+          "notes": "Fixed in Qt 6.6.1."
+        },
+        "CVE-2025-10728": {
+          "reason": "qt-fixed",
+          "notes": "Fixed in Qt 6.8.5 and 6.9.3 (Qt lists 6.7.0 to 6.9.2 as affected)."
+        },
+        "CVE-2025-10729": {
+          "reason": "qt-fixed",
+          "notes": "Fixed in Qt 6.8.5 and 6.9.3 (Qt lists 6.7.0 to 6.9.2 as affected)."
+        },
+        "CVE-2026-6210": {
+          "reason": "qt-affected",
+          "notes": "Fixed upstream in Qt 6.11.1. OST renders SVG pictures from other people with Qt SVG."
+        },
+        "CVE-2026-8168": {
+          "reason": "qt-affected",
+          "notes": "Fixed upstream in Qt 6.11.2. OST renders SVG pictures from other people with Qt SVG."
+        }
+      }
+    },
+    "qt6-imageformats": {
+      "ids": {
+        "CVE-2025-5683": "qt-imageformats-fixed"
+      }
+    },
+    "qt6-base": {
+      "ids": {
+        "CVE-2022-25255": {
+          "reason": "qt-fixed",
+          "notes": "Fixed in Qt 6.2.4."
+        },
+        "CVE-2022-33068": {
+          "reason": "qt-fixed",
+          "notes": "A HarfBuzz 4.3.0 flaw, fixed in HarfBuzz 4.4.0; Qt here uses Ubuntu's HarfBuzz 12.3.2 (libQt6Gui links libharfbuzz.so.0)."
+        },
+        "CVE-2023-24607": "qt-sql-not-bundled",
+        "CVE-2023-32762": {
+          "reason": "qt-fixed",
+          "notes": "Fixed in Qt 6.5.1."
+        },
+        "CVE-2023-32763": {
+          "reason": "qt-fixed",
+          "notes": "Fixed in Qt 6.5.1."
+        },
+        "CVE-2023-33285": {
+          "reason": "qt-fixed",
+          "notes": "Fixed in Qt 6.5.1."
+        },
+        "CVE-2023-34410": {
+          "reason": "qt-fixed",
+          "notes": "Fixed in Qt 6.5.2."
+        },
+        "CVE-2023-37369": {
+          "reason": "qt-fixed",
+          "notes": "Fixed in Qt 6.5.2."
+        },
+        "CVE-2023-38197": {
+          "reason": "qt-fixed",
+          "notes": "Fixed in Qt 6.5.3."
+        },
+        "CVE-2024-25580": {
+          "reason": "qt-fixed",
+          "notes": "Fixed in Qt 6.6.2."
+        },
+        "CVE-2024-30161": "qt-wasm-only",
+        "CVE-2025-14575": {
+          "reason": "qt-fixed",
+          "notes": "Fixed in Qt 6.9.2 (Qt lists up to 6.9.1 as affected)."
+        },
+        "CVE-2025-3512": {
+          "reason": "qt-fixed",
+          "notes": "Affected Qt 6.8.0 to 6.8.3 only; fixed in 6.8.4 and later."
+        },
+        "CVE-2025-5991": {
+          "reason": "qt-fixed",
+          "notes": "Affected Qt 6.9.0 only; fixed in 6.9.1."
+        },
+        "CVE-2025-5992": {
+          "reason": "qt-fixed",
+          "notes": "Fixed in Qt 6.9.2."
+        },
+        "CVE-2026-15037": "qtxml-not-bundled",
+        "CVE-2026-19248": "qtxml-not-bundled",
+        "CVE-2026-82292": "qtxml-not-bundled",
+        "CVE-2026-78253": "qt-readelementtext-unused",
+        "CVE-2026-105924": "qt-affected",
+        "CVE-2026-105946": "qt-affected",
+        "CVE-2026-116337": "qt-affected",
+        "CVE-2026-76151": "qt-affected",
+        "CVE-2026-95620": "qt-affected",
+        "CVE-2026-96432": "qt-affected",
+        "USN-9223-1": "qt-affected",
+        "USN-9721-1": "qt-affected"
+      }
+    },
+    "rtmpdump": {
+      "default": "rtmp-via-curl",
+      "ids": {}
+    },
+    "libsndfile": {
+      "default": "libsndfile-not-loaded",
+      "ids": {}
+    },
+    "srt": {
+      "default": "srt-protocol",
+      "ids": {}
+    },
+    "mbedtls": {
+      "default": "mbedtls-via-rist",
+      "ids": {}
+    },
+    "systemd": {
+      "ids": {
+        "CVE-2026-121876": "libudev-only",
+        "CVE-2026-40228": "libudev-only"
+      }
+    },
+    "libva": {
+      "ids": {
+        "CVE-2026-56438": "libva-open"
+      }
+    },
+    "libvorbis": {
+      "ids": {
+        "CVE-2026-137078": "vorbisfile-via-openmpt",
+        "CVE-2026-137079": "vorbisfile-via-openmpt"
+      }
+    },
+    "x264": {
+      "ids": {
+        "CVE-2025-25467": "x264-own-frames"
+      }
+    },
+    "libxml2": {
+      "ids": {
+        "CVE-2026-11979": "libxml2-xmlcatalog",
+        "CVE-2026-137068": "libxml2-reader-reuse",
+        "CVE-2026-137069": "libxml2-reader-reuse",
+        "CVE-2026-137072": "libxml2-reader-reuse",
+        "CVE-2026-137073": "libxml2-reader-reuse",
+        "CVE-2026-137074": "libxml2-reader-reuse",
+        "CVE-2026-137067": "libxml2-open",
+        "CVE-2026-137075": "libxml2-open",
+        "CVE-2026-137082": "libxml2-open"
+      }
+    },
+    "libxslt": {
+      "ids": {
+        "CVE-2025-7425": "libxslt-web"
+      }
+    },
+    "libxtst": {
+      "ids": {
+        "CVE-2026-109088": "libxtst-xserver"
+      }
+    },
+    "zvbi": {
+      "ids": {
+        "CVE-2026-110654": "zvbi-teletext"
+      }
+    }
+  },
+  "chromium": {
+    "notes": "Chromium vulnerabilities in QtWebEngine: every CVE Chrome fixed after the QtWebEngine build's Chromium security level (wiki.qt.io/QtWebEngine/ChromiumVersions), from OSV.dev's Debian chromium records, triaged by the component and platform their description names.",
+    "levels": {
+      "6.10.2": "144.0.7559.96",
+      "6.10.3": "146.0.7680.164",
+      "6.11.0": "146.0.7680.80",
+      "6.11.1": "148.0.7778.96",
+      "6.11.2": "151.0.7922.71",
+      "6.11.3": "155.0.8059.85"
+    },
+    "notBuilt": [
+      "Chromoting",
+      "Updater",
+      "Installer",
+      "Omnibox",
+      "TabStrip",
+      "Sync",
+      "Safe Browsing",
+      "Safebrowsing",
+      "Google Lens",
+      "Glic",
+      "Actor",
+      "Contextual Tasks",
+      "WebAppInstalls",
+      "Isolated Web Apps",
+      "Views",
+      "CustomTabs",
+      "Chrome for iOS",
+      "iOS",
+      "iOSWeb",
+      "Mobile",
+      "Chromecast"
+    ],
+    "pdf": [
+      "PDFium",
+      "PDF"
+    ],
+    "reasons": {
+      "chromium-affected": {
+        "status": "affected",
+        "status_notes": "QtWebEngine renders OST's sign-in pages, embedded apps and tabs, Loop and Whiteboard, and QtPdf (PDFium) its PDF previews.",
+        "action": "TASK-0654 bundles a QtWebEngine with current Chromium security fixes."
+      },
+      "chromium-other-platform": {
+        "status": "not_affected",
+        "justification": "vulnerable_code_not_present",
+        "impact": "The flaw is in Chrome for another platform (Android, iOS, ChromeOS, Windows, macOS or Fuchsia); OST's QtWebEngine is a Linux build."
+      },
+      "chromium-not-built": {
+        "status": "not_affected",
+        "justification": "vulnerable_code_not_present",
+        "impact": "The vulnerable component belongs to the Chrome browser application or a Google service (its UI, updater, sync, safe browsing, remote desktop and the like), which QtWebEngine doesn't build: it builds Chromium's content layer and selected components."
+      },
+      "chromium-extension": {
+        "status": "not_affected",
+        "justification": "vulnerable_code_not_in_execute_path",
+        "impact": "Exploiting it needs a malicious browser extension. OST loads no Chromium extensions (it never uses QtWebEngine's extension manager; only QtWebEngine's built-in PDF viewer component runs)."
+      },
+      "chromium-devtools": {
+        "status": "not_affected",
+        "justification": "vulnerable_code_not_in_execute_path",
+        "impact": "The flaw is in DevTools, which OST never opens: it has no DevTools view, and release builds ignore QTWEBENGINE_REMOTE_DEBUGGING (docs/security/hardening.md)."
+      }
+    }
+  }
+}
