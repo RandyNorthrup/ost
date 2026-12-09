@@ -41,6 +41,9 @@ Popup {
     /// A glyph before the title ("alert-warning-16-filled").
     property string titleIcon: ""
     property bool fixedButtons: false
+    /// Only a title, no text (Teams' "Are you sure you want to call
+    /// everyone in the group?": 600 x 126, the buttons 69 down).
+    property bool bodyless: false
     property bool stacked: false
     /// Teams' breakout rooms dialogs ("Delete Room 1?", "Remove rooms?")
     /// carry a 32 x 31.33 Close at the title's end.
@@ -100,6 +103,7 @@ Popup {
     }
     Text {
         id: bodyText
+        visible: !root.bodyless
         x: 24.67; y: 60.67; width: root.width - 49.33
         wrapMode: Text.Wrap
         lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -139,7 +143,7 @@ Popup {
     Grid {
         id: buttons
         x: root.width - 24.67 - width
-        y: 58.67 + Math.max(32, bodyText.height + 4) + 6
+        y: root.bodyless ? 69 : 58.67 + Math.max(32, bodyText.height + 4) + 6
         columns: root.stacked ? 1 : 2
         spacing: 8
         component DialogButton: Rectangle {

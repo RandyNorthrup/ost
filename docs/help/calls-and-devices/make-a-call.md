@@ -6,7 +6,9 @@ description: Call someone from a chat or from Calls.
 # Make a call
 
 - In a chat, select **Video call** or **Audio call** at the top. In a
-  group chat, everyone in it is called.
+  group chat, everyone in it is called: with more than two people, OST
+  first asks **Are you sure you want to call everyone in the group?**
+  (select **Confirm**).
 - In **Calls**, call back from your call history.
 - In **Calls**, type a name in the box at the top and pick the person. To
   call several people at once, pick each of them (they show as chips;
@@ -33,6 +35,10 @@ its own group chat. Without phone calling, the box says **Type a name** and
 lists people only.
 
 ## When a call comes in
+
+While you're already in a call, a second call beeps (every 5 seconds)
+instead of playing your ringtone.
+
 
 The call's notification says who is calling and, as Teams does, why it
 reached you: **Forwarded by** someone who forwarded it to you, **Call for**
