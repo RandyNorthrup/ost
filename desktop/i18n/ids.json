@@ -1959,6 +1959,7 @@
 ["Forward to delegates", "", "calling:ka9gunkvb", []],
 ["Forward to voicemail", "", "calling:k2lnnpjg2", []],
 ["Forwarded a message", "messaging:k9d6qptd8", "messaging:k9d6qptd8", []],
+["Forwarded messages have a combined image limit of %1. This message would exceed that limit.", "messaging:k68kw77ql", "messaging:k68kw77ql", ["maxForwardMessageImageCount"]],
 ["Fourth", "recurrence:kt5ryo2a", "recurrence:kt5ryo2a", []],
 ["Frame", "", "x.onecamera:common.frames", []],
 ["Frames", "", "calling:kb6ksxp31", []],
