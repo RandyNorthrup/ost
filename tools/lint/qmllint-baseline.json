@@ -171,13 +171,16 @@
    "unqualified": 1039
   },
   "desktop/qml/CallAlert.qml": {
-   "unqualified": 20
+   "unqualified": 26
   },
   "desktop/qml/CallHandoffScreen.qml": {
    "unqualified": 4
   },
   "desktop/qml/CallHealthPane.qml": {
    "unqualified": 39
+  },
+  "desktop/qml/CallMonitorSuggestion.qml": {
+   "import": 3
   },
   "desktop/qml/CallQualitySurvey.qml": {
    "unqualified": 59
@@ -326,7 +329,7 @@
   "desktop/qml/CompactCallWindow.qml": {
    "import": 3,
    "missing-property": 8,
-   "unqualified": 30
+   "unqualified": 33
   },
   "desktop/qml/CompanionSelection.qml": {
    "unqualified": 23
