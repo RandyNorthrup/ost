@@ -9091,6 +9091,7 @@ impl qobject::ChatBackend {
                     | "people-list-remove"
                     | "meeting-chat-report-info"
                     | "chat-apps"
+                    | "channel-apps"
                     | "chat-app-remove"
                     | "cross-team-analytics"
                     | "invitations"
@@ -9720,8 +9721,14 @@ impl qobject::ChatBackend {
                     }
                     // A chat's Manage apps: its installed apps with names,
                     // publishers and pictures from their definitions.
-                    "chat-apps" => {
-                        let ents = api::store_content::chat_apps(&client, &channel).await?;
+                    "chat-apps" | "channel-apps" => {
+                        // A private or shared channel's own apps (Manage
+                        // channel ▸ Apps, TASK-0640), else a chat's.
+                        let ents = if op == "channel-apps" {
+                            api::store_content::private_channel_apps(&client, &channel).await?
+                        } else {
+                            api::store_content::chat_apps(&client, &channel).await?
+                        };
                         // Teams lists the apps added to the chat (Installed),
                         // not the built-in permanent ones.
                         let installed = ["Installed"];
@@ -10076,7 +10083,7 @@ impl qobject::ChatBackend {
                     }
                     return;
                 }
-                if !matches!(op.as_str(), "notify-load" | "email" | "email-senders" | "email-remove" | "posts-at-top" | "posts-at-bottom" | "moderation-load" | "moderation" | "channel-settings-load" | "channel-settings" | "moderator-search" | "moderators" | "team-members-load" | "add-member-search" | "group-people" | "add-members" | "tags-load" | "tag-members" | "tag-member-search" | "tag-create" | "tag-update" | "tag-delete" | "tag-restore" | "tag-add-members" | "tag-remove-members" | "team-roster" | "team-membership" | "join-requests" | "join-answer" | "team-settings-load" | "team-settings" | "team-tag-settings" | "team-code" | "team-apps" | "team-app-remove" | "team-webhook" | "channel-add-members" | "analytics" | "cross-team-analytics" | "invitations" | "chat-apps" | "chat-app-remove" | "meeting-chat-report-info" | "notify-tagged" | "notify-on" | "notify-off" | "quick-saved" | "quick-followed" | "quick-mentions" | "quick-mention-read" | "quick-unsave" | "quick-unfollow" | "team-templates" | "team-template" | "my-groups" | "teams-suggested" | "teams-find" | "channel-meetings" | "channel-audience" | "channel-organizers") {
+                if !matches!(op.as_str(), "notify-load" | "email" | "email-senders" | "email-remove" | "posts-at-top" | "posts-at-bottom" | "moderation-load" | "moderation" | "channel-settings-load" | "channel-settings" | "moderator-search" | "moderators" | "team-members-load" | "add-member-search" | "group-people" | "add-members" | "tags-load" | "tag-members" | "tag-member-search" | "tag-create" | "tag-update" | "tag-delete" | "tag-restore" | "tag-add-members" | "tag-remove-members" | "team-roster" | "team-membership" | "join-requests" | "join-answer" | "team-settings-load" | "team-settings" | "team-tag-settings" | "team-code" | "team-apps" | "team-app-remove" | "team-webhook" | "channel-add-members" | "analytics" | "cross-team-analytics" | "invitations" | "chat-apps" | "channel-apps" | "chat-app-remove" | "meeting-chat-report-info" | "notify-tagged" | "notify-on" | "notify-off" | "quick-saved" | "quick-followed" | "quick-mentions" | "quick-mention-read" | "quick-unsave" | "quick-unfollow" | "team-templates" | "team-template" | "my-groups" | "teams-suggested" | "teams-find" | "channel-meetings" | "channel-audience" | "channel-organizers") {
                     this.as_mut().load_teams();
                 }
             });

@@ -1623,6 +1623,104 @@ pub async fn chat_apps(client: &TeamsClient, thread_id: &str) -> Result<Vec<(Str
     Ok(entitlements_from(&v))
 }
 
+/// A private or shared channel's own apps and their states (Teams' channel
+/// entitlements, its worker's `getChannelAppEntitlements`: `GET
+/// {mt}/beta/channels/{threadId}/apps/entitlements`; TASK-0640).
+pub async fn private_channel_apps(
+    client: &TeamsClient,
+    thread_id: &str,
+) -> Result<Vec<(String, String)>> {
+    let base = client
+        .middle_tier_url()
+        .context("No Teams middle-tier endpoint")?;
+    let token = super::directory::middle_tier_token().await?;
+    let v: serde_json::Value = client
+        .http()
+        .get(format!(
+            "{base}/beta/channels/{}/apps/entitlements",
+            super::path_segment(thread_id)
+        ))
+        .bearer_auth(token)
+        .send()
+        .await?
+        .error_for_status()
+        .context("Channel apps")?
+        .json()
+        .await?;
+    Ok(entitlements_from(&v))
+}
+
+/// Request a blocked app from your admins, as Teams' Request does (its
+/// worker's `createUserAppRequestRequest`: `POST
+/// {mt}/beta/users/apps/{appId}/appAccessRequests`, with
+/// `{"reasonForRequest": …}` when a reason is given; TASK-0640).
+pub async fn request_app(client: &TeamsClient, app_id: &str, reason: &str) -> Result<()> {
+    let base = client
+        .middle_tier_url()
+        .context("No Teams middle-tier endpoint")?;
+    let token = super::directory::middle_tier_token().await?;
+    let mut rq = client
+        .http()
+        .post(format!(
+            "{base}/beta/users/apps/{}/appAccessRequests",
+            super::path_segment(app_id)
+        ))
+        .bearer_auth(token);
+    let reason = reason.trim();
+    if !reason.is_empty() {
+        rq = rq.json(&serde_json::json!({ "reasonForRequest": reason }));
+    }
+    rq.send()
+        .await?
+        .error_for_status()
+        .context("Request the app")?;
+    Ok(())
+}
+
+/// Your request for an app, if you made one (`GET
+/// {mt}/beta/users/apps/{appId}/appAccessRequests`: Teams'
+/// GetUserAppRequestResponseSchema, {id, status, createdBy,
+/// createdDateTime, fulfillmentState}); None when there is none.
+pub async fn app_request(client: &TeamsClient, app_id: &str) -> Result<Option<serde_json::Value>> {
+    let base = client
+        .middle_tier_url()
+        .context("No Teams middle-tier endpoint")?;
+    let token = super::directory::middle_tier_token().await?;
+    let resp = client
+        .http()
+        .get(format!(
+            "{base}/beta/users/apps/{}/appAccessRequests",
+            super::path_segment(app_id)
+        ))
+        .bearer_auth(token)
+        .send()
+        .await?;
+    if resp.status() == reqwest::StatusCode::NOT_FOUND
+        || resp.status() == reqwest::StatusCode::NO_CONTENT
+    {
+        return Ok(None);
+    }
+    let v: serde_json::Value = resp
+        .error_for_status()
+        .context("App request")?
+        .json()
+        .await
+        .unwrap_or_default();
+    Ok(app_request_from(&v))
+}
+
+/// The request in a reply (a request object, or the first of a list).
+pub fn app_request_from(v: &serde_json::Value) -> Option<serde_json::Value> {
+    let r = v
+        .get("value")
+        .and_then(|x| x.as_array().and_then(|a| a.first()).or(Some(x)))
+        .unwrap_or(v);
+    r.get("status")
+        .and_then(|s| s.as_str())
+        .filter(|s| !s.is_empty())
+        .map(|_| r.clone())
+}
+
 /// A team's apps and states, for a channel (Teams' team app definitions:
 /// `GET {mt}/beta/teams/{teamThreadId}/apps/definitions`, each with its
 /// `state`; the General channel's thread is the team's).

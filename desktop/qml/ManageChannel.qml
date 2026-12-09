@@ -112,8 +112,10 @@ Rectangle {
                 // Teams' tabs (measured 2026-11-20): a private channel's
                 // Members, Settings, Analytics; a shared one's Members,
                 // Invites and requests, Settings.
-                model: page.channelType === 2 ? [["members", qsTr("Members")], ["invites", qsTr("Invites and requests")], ["settings", qsTr("Settings")]]
-                    : page.channelType === 1 ? [["members", qsTr("Members")], ["settings", qsTr("Settings")], ["analytics", qsTr("Analytics")]]
+                // Teams 26304 adds Apps and Tags to both (Teams web,
+                // 2026-12-09, a private channel's owner; TASK-0640).
+                model: page.channelType === 2 ? [["members", qsTr("Members")], ["invites", qsTr("Invites and requests")], ["settings", qsTr("Settings")], ["apps", qsTr("Apps")], ["tags", qsTr("Tags")]]
+                    : page.channelType === 1 ? [["members", qsTr("Members")], ["settings", qsTr("Settings")], ["analytics", qsTr("Analytics")], ["apps", qsTr("Apps")], ["tags", qsTr("Tags")]]
                     : [["settings", qsTr("Settings")], ["analytics", qsTr("Analytics")]]
                 Item {
                     id: tabItem
@@ -164,6 +166,33 @@ Rectangle {
         onOpenInNewWindow: page.openInNewWindow(page.channelId)
         onManageChannel: page.tab = "settings"
     }
+
+    // Apps (TASK-0640): the channel's own apps, as Teams lists them.
+    signal getMoreApps()
+    TeamAppsView {
+        id: channelApps
+        visible: page.tab === "apps"
+        z: 1
+        anchors { top: header.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
+        teamId: page.teamId
+        owner: !!page.team && !!page.team.owner
+        channelThread: page.tab === "apps" ? page.channelId : ""
+        onGetMoreApps: page.getMoreApps()
+    }
+    // Tags: the team's tags (Teams' Manage channel ▸ Tags).
+    signal chatWithPeople(var mris)
+    TagsView {
+        id: channelTags
+        visible: page.tab === "tags"
+        z: 1
+        anchors { top: header.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
+        teamId: page.teamId
+        teamThread: page.tab === "tags" && page.team ? (page.team.thread_id || "") : ""
+        owner: !!page.team && !!page.team.owner
+        myPresence: page.myPresence
+        onChatWithGroup: people => page.chatWithPeople(people)
+    }
+    function channelAppsForTest() { return channelApps }
 
     Flickable {
         id: flick
