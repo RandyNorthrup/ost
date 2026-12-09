@@ -72,7 +72,7 @@ Item {
         loadedFor = chatId
         root.filesApi.driveAction(root.tag + "s" + req + ":chat_shared", "{}", JSON.stringify({ chat: chatId }))
     }
-    onShownChanged: if (shown && loadedFor !== chatId) reload()
+    onShownChanged: { if (!shown) wantedPicture = null; else if (loadedFor !== chatId) reload() }
     onChatIdChanged: { attach.clear(); looked = ({}); wantedPicture = null; items = []; selected = ({}); filter = ""; filterInput.text = ""; loadedFor = ""; if (shown) reload() }
     Connections {
         target: root.filesApi
@@ -96,6 +96,8 @@ Item {
     readonly property var files: shownItems.filter(i => i.kind === "file")
     readonly property var links: shownItems.filter(i => i.kind === "link")
     readonly property var media: shownItems.filter(i => i.kind === "media")
+    /// What the pill shown lists (Recent: everything).
+    readonly property var pillItems: pill === "files" ? files : pill === "links" ? links : pill === "media" ? media : shownItems
     readonly property var tableRows: pill === "files" ? files : shownItems
     readonly property bool empty: !loading && !error && items.length === 0
 
@@ -129,7 +131,7 @@ Item {
     property var wantedPicture: null
     Connections {
         target: root.mainApi
-        function onEmoticonsVersionChanged() { if (root.wantedPicture && root.mainApi.picture(root.wantedPicture.ams)) root.openPicture(root.wantedPicture) }
+        function onEmoticonsVersionChanged() { if (root.shown && root.wantedPicture && root.mainApi.picture(root.wantedPicture.ams)) root.openPicture(root.wantedPicture) }
     }
     Timer { id: wantedGiveUp; interval: 20000; onTriggered: root.wantedPicture = null }
     /// A file's key in FileCardMenu: its file address, else its link.
@@ -624,7 +626,7 @@ Item {
                 }
             }
             Text {
-                visible: !root.loading && !root.error && root.items.length > 0 && root.shownItems.length === 0
+                visible: !root.loading && !root.error && root.items.length > 0 && root.pillItems.length === 0
                 x: 2; topPadding: 24
                 text: qsTr("No results found")
                 textFormat: Text.PlainText
