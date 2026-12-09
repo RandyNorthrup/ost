@@ -170,6 +170,19 @@ QtObject {
         default: return dateShortYear(d) + " " + tm
         }
     }
+    /// A message time's tooltip and screen reader text (Teams 221891 `r6`
+    /// with isAriaLabel, its <time> title; TASK-0614, checked on the web
+    /// 2026-12-09): "Today at 3:04 PM", "Yesterday at 3:04 PM", else the
+    /// long date with the weekday and the time ("Friday, December 4, 2026
+    /// 11:25 PM"). The aria-label adds a full stop.
+    function messageStampLong(t) {
+        const d = new Date(t), tm = time(d)
+        switch (MessageDate.dayKind(d, new Date())) {
+        case "today": return qsTr("Today at") + " " + tm
+        case "yesterday": return qsTr("Yesterday at") + " " + tm
+        default: return longDate(d) + " " + tm
+        }
+    }
     function dateMaybeYear(d) { const x = LocalDate.parse(d); return x.getFullYear() === new Date().getFullYear() ? dateNoYear(x) : date(x) }
     function longDate(d) { return fmtDate(d, regional.longDate) }
     function longDateNoYear(d) { return fmtDate(d, regional.longDateNoYear) }

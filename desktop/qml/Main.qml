@@ -424,7 +424,9 @@ Window {
         target: backend
         function onFeedbackRequested(kind, area, context) { window.openFeedback(kind, area, context) }
     }
-    Shortcut { sequence: "Ctrl+J"; onActivated: if (conversation.visible) conversation.jumpToNewest() }
+    // Teams' UnreadThreadNavigation: between the last read message and the
+    // newest (TASK-0614).
+    Shortcut { sequence: "Ctrl+J"; onActivated: if (conversation.visible) conversation.unreadNavigation() }
     // Teams' React to the last message: Ctrl+Alt+R, Ctrl+Shift+\ with
     // Slack's shortcuts.
     Shortcut { sequences: window.slackShortcuts ? ["Ctrl+Shift+\\", "Ctrl+|"] : ["Ctrl+Alt+R"]; onActivated: if (conversation.visible) conversation.reactToLatest() }
