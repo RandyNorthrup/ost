@@ -58,6 +58,7 @@ Griffel CSS (Teams sets `1rem = 10px`), not from measuring the live window.
 | any | `ThreadActivity/ShowChatHistory`; `AddCustomApp/DeleteCustomApp` when `enableAppControlMessages` is on |
 
 - **Always hidden**:
+  - `ThreadActivity/PinnedItemsUpdate`: 75579 has a renderer for it (JSON `{userId, eventtime, operation}`, "<0> pinned a message."), but the visible types leave it out; pinning a message shows only the pinned banner on Teams desktop (testpc1, 2026-12-09).
   - Messages that are only whitespace and have no files.
   - A deleted message, unless one of these is true: `deletionInfo.canBeUndeleted`, `isDeletedByAdmin`, it was hard-deleted for data spillage, `deletionInfo.showMessageAsDeleted`, it has replies, or it is the open reply-chain root.
   - A deleted targeted message.
@@ -285,7 +286,7 @@ where `{{otherTargets}}` = "# other" / "# others" and n = targets − 1.
 | PictureUpdate | `<0> changed the group profile picture.` |
 | MemberJoined | `<0> joined the conversation.` (meeting: `was invited to the meeting.`, `has temporarily joined the chat.`, lobby `is in the lobby.`); an AddMember self-join is `<0> joined the conversation.` everywhere |
 | MemberLeft | `<0> no longer has access to the chat.` (meeting: `left the chat.`) |
-| pin / unpin | `ThreadActivity/PinnedItemsUpdate`, content JSON `{userId, eventtime, operation: "pinned" \| "unpinned"}` (Teams `ay`/`aM`): `<0> pinned a message.` / `<0> unpinned a message.`; no row without an operation |
+| pin / unpin | `ThreadActivity/PinnedItemsUpdate`, content JSON `{userId, eventtime, operation: "pinned" \| "unpinned"}` (Teams `ay`/`aM`): `<0> pinned a message.` / `<0> unpinned a message.`; **not shown**: the type isn't a visible one (above), and Teams desktop draws no row when a message is pinned |
 | ConsentInvites | `<0> won't be added to the chat until the message is accepted.` |
 | MemberRenamed | `<0> changed their display name to <1>.` |
 | ThreadShared | `<0> invited <1> people to the group. Invited members will not see any history until they join Teams.` |

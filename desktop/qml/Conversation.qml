@@ -3265,7 +3265,7 @@ Rectangle {
                          MemberRenamed: "person-edit-20", AddCustomApp: "apps-20", AgentAdded: "apps-20", DeleteCustomApp: "apps-20",
                          RecordingStarted: "record-20", RecordingStopped: "record-stop-20", RecordingSaved: "cloud-arrow-up-20",
                          Transcript: "slide-text-20", NotesCreated: "document-edit-20", RetentionDeleted: "chat-20",
-                         MessagePinned: "pin-20", MessageUnpinned: "pin-off-20", ShowChatHistory: "history-20" })[msg.modelData.event ? msg.modelData.event.kind : ""] || "person-add-20"
+                         ShowChatHistory: "history-20" })[msg.modelData.event ? msg.modelData.event.kind : ""] || "person-add-20"
                 // Recording started is brand (Teams).
                 color: msg.recordingRow && msg.modelData.event.kind === "RecordingStarted" ? theme.brand : theme.textSecondary
             }
