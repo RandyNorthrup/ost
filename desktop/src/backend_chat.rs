@@ -644,6 +644,11 @@ pub mod qobject {
             key: &QString,
             on: bool,
         );
+        /// Everyone who reacted with `key` to a message whose pill counts
+        /// more than its message lists (Teams' Unlimited Reactions):
+        /// answered with `reaction_users_loaded`.
+        #[qinvokable]
+        fn load_reaction_users(self: Pin<&mut ChatBackend>, message_id: &QString, key: &QString);
         /// Replace the text of one of our messages in the open chat.
         #[qinvokable]
         fn edit_message(self: Pin<&mut ChatBackend>, message_id: &QString, text: &QString);
@@ -1033,6 +1038,15 @@ pub mod qobject {
         /// TASK-0616).
         #[qsignal]
         fn delete_failed(self: Pin<&mut ChatBackend>, message_id: QString);
+        /// Who reacted with `key` to a message (`load_reaction_users`): a
+        /// JSON list of {mri, name, key, me}, in the service's order.
+        #[qsignal]
+        fn reaction_users_loaded(
+            self: Pin<&mut ChatBackend>,
+            message_id: QString,
+            key: QString,
+            users_json: QString,
+        );
         /// A chat's draft changed from another device (Teams' roamed
         /// drafts): its compose box loads it again if untouched.
         #[qsignal]
@@ -5028,9 +5042,47 @@ impl qobject::ChatBackend {
         });
     }
 
+    pub fn load_reaction_users(self: Pin<&mut Self>, message_id: &QString, key: &QString) {
+        let (message_id, key) = (message_id.to_string(), key.to_string());
+        let chat_id = self.chat_of(&message_id);
+        if chat_id.is_empty() || message_id.is_empty() || key.is_empty() {
+            return;
+        }
+        let me = my_mri().unwrap_or_default();
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let result = async {
+                let client = TeamsClient::new().await?;
+                // (The service's key, as the reaction was written.)
+                let wire = api::emoticons::server_key(&key);
+                api::messages::reaction_users(&client, &chat_id, &message_id, wire, &me).await
+            }
+            .await;
+            let _ = qt.queue(move |mut this| match result {
+                Ok(mut users) => {
+                    // (Named by the pill's key, as the list shows it.)
+                    for u in &mut users {
+                        u.key = key.clone();
+                    }
+                    let text = serde_json::to_string(&users).unwrap_or_else(|_| "[]".into());
+                    this.as_mut().reaction_users_loaded(
+                        QString::from(message_id.as_str()),
+                        QString::from(key.as_str()),
+                        QString::from(text.as_str()),
+                    );
+                }
+                Err(e) => tracing::warn!("who reacted unavailable: {}", short_error(&e)),
+            });
+        });
+    }
+
     pub fn user_typing(mut self: Pin<&mut Self>) {
         let chat_id = self.rust().current_chat_id.to_string();
-        if chat_id.is_empty() {
+        // (The open chat's members, as load_chat_members fetched them.)
+        let members =
+            serde_json::from_str::<Vec<serde_json::Value>>(&self.chat_members_json().to_string())
+                .map_or(0, |m| m.len());
+        if !super::typing_goes_to(&chat_id, members) {
             return;
         }
         let now = std::time::Instant::now();

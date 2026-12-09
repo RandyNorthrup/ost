@@ -2771,6 +2771,22 @@ Rectangle {
     property var nav: TimelineNav.opened()
     /// "Edited"'s tooltip (Teams 436560 `V`: "Edited {{editTime}}", the
     /// time as the message time's tooltip; TASK-0616).
+    /// A call row's screen reader text: an ended call or meeting reads
+    /// "{msg} at {time} after {full duration}" (Teams'
+    /// calling_call_ended_aria_label; an ad hoc meeting's "Meeting ended at
+    /// {time} after {duration}"); a missed one or a start, what it shows.
+    function callRowAria(m, shown) {
+        const plain = String(shown || "").replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ")
+        const time = root.stamp(m.time)
+        if (m.call_state === "missed") return plain
+        if (m.call_state === "started" || root.meetingStartRow(m)) return time + " " + plain
+        const full = backend.durationText("full", m.call_seconds || 0)
+        if (m.call_huddle && !root.backroom && !root.isMeetingChat) return qsTr("Meeting ended at %1 after %2", "messaging:k706les27").arg(time).arg(full)
+        // (The row's text without its duration: "Meeting ended:" keeps its
+        // colon, as Teams reads it.)
+        const what = String(shown || "").split("&nbsp;<b>")[0].replace(/<[^>]*>/g, "")
+        return qsTr("%1 at %2 after %3", "messaging:k8wz1fjxn").arg(what).arg(time).arg(full)
+    }
     function editedTip(m) { return m && m.edit_time > 0 ? qsTr("Edited %1").arg(theme.messageStampLong(m.edit_time)) : qsTr("Edited") }
     /// Messages whose delete failed (Teams' "Delete failed", 436560 `Q`).
     property var deleteFailedIds: ({})
@@ -3235,8 +3251,14 @@ Rectangle {
             }
             Row {
                 id: callRow
+                objectName: "callRow"
                 x: root.gutContent; y: msg.topPad + 10
                 spacing: 12
+                // A call row's screen reader text (Teams 121919 `$a`):
+                // "Call ended at 3:04 PM after 2 minutes 6 seconds"; a
+                // missed call, its text alone (TASK-0616).
+                Accessible.role: Accessible.StaticText
+                Accessible.name: msg.isCall ? root.callRowAria(msg.modelData, rowLabel.text) : rowLabel.text.replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ")
                 Text {
                     visible: msg.isCall || msg.recordingRow
                     textFormat: Text.PlainText

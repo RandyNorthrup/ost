@@ -1934,6 +1934,20 @@ pub fn duration_text(kind: &str, seconds: i64) -> String {
                 ("sec", sec),
             ],
         ),
+        // A call row's screen reader text (Teams' framework
+        // duration_full_mf, whole days left out as on the row).
+        "full" => tr_id_counts(
+            "{day} days {hour} hours {min} minutes {sec} seconds",
+            "framework:k33no5ehu_mf",
+            &[
+                ("negative", 0),
+                ("day", 0),
+                ("hour", h % 24),
+                ("min", m),
+                ("sec", sec),
+                ("ms", 0),
+            ],
+        ),
         _ => tr_id_counts(
             "{hour}h {min}m {sec}s",
             "messaging:k5gsf29bb_mf",
@@ -3242,9 +3256,11 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
     };
     let (quote, content) = split_quote(&content);
     let (forward, content) = split_forward(&content, m.get("properties"));
+    // (A busy message's counts come in its annotationsSummary: the
+    // emotions property lists only some of who reacted.)
     let reactions = props
         .and_then(|p| p.get("emotions"))
-        .map(|e| reactions_of(e, me))
+        .map(|e| reactions_counted(e, m.pointer("/annotationsSummary/emotions"), me))
         .unwrap_or_default();
     let follow_explicit = props
         .and_then(|p| p.get("emotions"))
@@ -3530,6 +3546,12 @@ pub fn with_my_reaction(
         push(key, me, now_ms);
     }
     let mut out = reactions_of(&serde_json::Value::Array(raw), me);
+    // (Who the message's emotions didn't list still count.)
+    for p in out.iter_mut() {
+        if let Some(old) = pills.iter().find(|o| o.key == p.key) {
+            p.count += old.count.saturating_sub(old.users.len());
+        }
+    }
     for u in out.iter_mut().flat_map(|p| p.users.iter_mut()) {
         if let Some(known) = pills
             .iter()
@@ -3543,6 +3565,18 @@ pub fn with_my_reaction(
 }
 
 fn reactions_of(e: &serde_json::Value, me: &str) -> Vec<Reaction> {
+    reactions_counted(e, None, me)
+}
+
+/// The pills, counted as Teams counts them: by the message's
+/// `annotationsSummary.emotions` (`{key: count}`) where it has more than
+/// the emotions property lists (Teams' `emotionsSummary`; the rest are in
+/// [`reaction_users`]).
+fn reactions_counted(
+    e: &serde_json::Value,
+    summary: Option<&serde_json::Value>,
+    me: &str,
+) -> Vec<Reaction> {
     // Sent either as a JSON array or as a string holding one.
     let parsed;
     let list = match e {
@@ -3607,7 +3641,15 @@ fn reactions_of(e: &serde_json::Value, me: &str) -> Vec<Reaction> {
         pill.users.extend(users);
     }
     for p in &mut pills {
-        p.count = p.users.len();
+        let summed: usize = summary
+            .and_then(|s| s.as_object())
+            .into_iter()
+            .flatten()
+            .filter(|(k, _)| common_key(super::emoticons::client_key(k)) == p.key)
+            .filter_map(|(_, n)| n.as_u64().or_else(|| n.as_str()?.parse().ok()))
+            .map(|n| n as usize)
+            .sum();
+        p.count = p.users.len().max(summed);
         p.users.sort_by_key(|u| std::cmp::Reverse(u.time));
         p.kinds = p.variants.len();
         p.variants = shown_variants(&p.variants, &p.my_key);
@@ -5099,6 +5141,116 @@ fn linkify(text: &str, keep: bool) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// How many people one page of [`reaction_users_page`] asks for (Teams'
+/// pageSizeForFetchAnnotations default).
+const REACTION_USERS_PAGE: usize = 100;
+/// At most this many pages for one list (10,000 people).
+const REACTION_USERS_PAGES: usize = 100;
+
+/// One page of who reacted: their MRIs, and the cursor for the next page
+/// when there is one.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct ReactionUsersPage {
+    pub mris: Vec<String>,
+    pub has_next: bool,
+    pub cursor: String,
+}
+
+/// A page of the annotations answer: `{annotations: [{mri, …}], hasNext,
+/// cursor}` (Teams' messageAnnotations resolver).
+fn reaction_users_page_of(v: &serde_json::Value) -> ReactionUsersPage {
+    ReactionUsersPage {
+        mris: v["annotations"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|a| a["mri"].as_str())
+            .filter(|m| !m.is_empty())
+            .map(|m| m.rsplit("/contacts/").next().unwrap_or(m).to_string())
+            .collect(),
+        has_next: v["hasNext"].as_bool().unwrap_or(false),
+        cursor: v["cursor"].as_str().unwrap_or_default().to_string(),
+    }
+}
+
+/// One page of who reacted with `key` to a message (Teams' Unlimited
+/// Reactions: `GET v1/threads/{conv}/messages/{id}/annotations
+/// ?filter=Type&value={key}&pageSize=100`, the next page asked for with a
+/// `cursor` header).
+pub async fn reaction_users_page(
+    client: &TeamsClient,
+    chat_id: &str,
+    message_id: &str,
+    key: &str,
+    cursor: &str,
+) -> Result<ReactionUsersPage> {
+    let url = format!(
+        "{}/v1/threads/{}/messages/{}/annotations?filter=Type&value={}&pageSize={}",
+        client.chat_service_url(),
+        super::path_segment(chat_id),
+        super::path_segment(message_id),
+        super::path_segment(key),
+        REACTION_USERS_PAGE
+    );
+    let headers: Vec<(&str, &str)> = if cursor.is_empty() {
+        Vec::new()
+    } else {
+        vec![("cursor", cursor)]
+    };
+    let v: serde_json::Value = client.chat_get_with(&url, &headers).await?.json().await?;
+    Ok(reaction_users_page_of(&v))
+}
+
+/// Everyone who reacted with `key` (a pill's common key), page after page
+/// as Teams' list fetches them while it's open, named, in the service's
+/// order.
+pub async fn reaction_users(
+    client: &TeamsClient,
+    chat_id: &str,
+    message_id: &str,
+    key: &str,
+    me: &str,
+) -> Result<Vec<Reactor>> {
+    let mut mris: Vec<String> = Vec::new();
+    let mut cursor = String::new();
+    for _ in 0..REACTION_USERS_PAGES {
+        let page = reaction_users_page(client, chat_id, message_id, key, &cursor).await?;
+        for m in page.mris {
+            if !mris.contains(&m) {
+                mris.push(m);
+            }
+        }
+        if !page.has_next || page.cursor.is_empty() || page.cursor == cursor {
+            break;
+        }
+        cursor = page.cursor;
+    }
+    let wanted: Vec<String> = mris
+        .iter()
+        .filter(|m| cached_name(m).is_none())
+        .cloned()
+        .collect();
+    if !wanted.is_empty() {
+        let found = super::chat::people_names(client, &wanted).await;
+        for id in &wanted {
+            if let Some(n) = found.get(&id.to_ascii_lowercase()) {
+                remember_name(id, n);
+            }
+        }
+    }
+    Ok(mris
+        .into_iter()
+        .map(|mri| Reactor {
+            name: cached_name(&mri)
+                .unwrap_or_else(|| crate::i18n::tr_id("Unknown user", "messaging:kmddh5x4")),
+            me: mri == me,
+            key: key.to_string(),
+            time: 0,
+            mri,
+        })
+        .collect())
 }
 
 /// Add (`on`) or remove our reaction `key` on a message.
@@ -8625,6 +8777,23 @@ mod tests {
     }
 
     #[test]
+    fn a_busy_message_counts_its_reactions_from_the_annotations_summary() {
+        let e = serde_json::json!([
+            {"key": "heart", "users": [{"mri": "8:orgid:a", "time": 1}]},
+            {"key": "laugh", "users": [{"mri": "8:orgid:b", "time": 2}]}
+        ]);
+        let summary = serde_json::json!({"heart": 150, "laugh": 1});
+        let pills = reactions_counted(&e, Some(&summary), "me");
+        let count = |k: &str| pills.iter().find(|p| p.key == k).unwrap().count;
+        assert_eq!((count("heart"), count("laugh")), (150, 1));
+        // Toggling yours keeps the unlisted 149.
+        let after = with_my_reaction(&pills, "heart", true, "me", 3);
+        assert_eq!(after.iter().find(|p| p.key == "heart").unwrap().count, 151);
+        // No summary: the listed users.
+        assert_eq!(reactions_counted(&e, None, "me")[0].count, 1);
+    }
+
+    #[test]
     fn my_reaction_shows_at_once_and_comes_off_again() {
         use super::{reactions_of, with_my_reaction};
         let me = "8:orgid:me";
@@ -9401,6 +9570,10 @@ mod paging_and_event_tests {
         assert_eq!(duration_text("history", 65), "1m 5s");
         assert_eq!(duration_text("history", 3), "3s");
         assert_eq!(duration_text("attendance", 90061), "1d 1h 1m 1s");
+        // A call row's screen reader text.
+        assert_eq!(duration_text("full", 126), "2 minutes 6 seconds");
+        assert_eq!(duration_text("full", 3661), "1 hour 1 minute 1 second");
+        assert_eq!(duration_text("full", 25 * 3600 + 7200), "3 hours");
     }
 
     #[test]
