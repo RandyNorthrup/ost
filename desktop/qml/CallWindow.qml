@@ -5219,8 +5219,10 @@ Window {
         active: false
         sourceComponent: Window {
             id: nw
-            width: 480; height: 720
-            minimumWidth: 360; minimumHeight: 400
+            // (Teams opens it over the pane, the pane's size.)
+            width: Math.max(minimumWidth, meetingNotesPane.width > 0 ? meetingNotesPane.width : 324)
+            height: Math.max(minimumHeight, meetingNotesPane.height > 0 ? meetingNotesPane.height : win.height - 82)
+            minimumWidth: 320; minimumHeight: 400
             title: qsTr("Notes") + " | " + win.peer + " | OST"
             color: theme.pane
             MeetingNotesPane {
@@ -5232,6 +5234,8 @@ Window {
             Component.onCompleted: {
                 const u = meetingNotesPane.url || meetingNotesPane.sharedUrl
                 if (u) poppedNotes.adopt(u, meetingNotesPane.title); else poppedNotes.open()
+                const at = meetingNotesPane.visible ? meetingNotesPane.mapToGlobal(0, 0) : Qt.point(win.x + win.width - width, win.y + 82)
+                x = at.x; y = at.y
                 show(); raise(); requestActivate()
             }
             onClosing: notesWindow.active = false

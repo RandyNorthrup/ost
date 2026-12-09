@@ -497,7 +497,6 @@
 ["Add this room to a meeting with your personal device", "", "calling:k72fwkfj8", []],
 ["Add time slot for %1", "", "calling:k2gg36yy2", ["day"]],
 ["Add title", "", "calendar:k3upq861t", []],
-["Add to Loop Workspace", "", "files:k34v3ett9", []],
 ["Add to calendar", "", "calendar:k6vvoewl7", []],
 ["Add to cart", "", "extensibility:k44hmvnst", []],
 ["Add to favorites", "", "jana:kcv015p7s", []],

@@ -101,14 +101,16 @@ Rectangle {
         id: moreMenu
         parent: header
         x: header.width - 16 - 64 - implicitWidth + 32; y: 50
-        // (Teams adds "Open in new window" on the desktop, its
-        // popoutMenuExtraCommands; not in the window itself.)
-        items: (root.popped ? [] : [{ key: "popout", label: qsTr("Open in new window"), icon: "window-new-20" }]).concat([
-                { key: "locations", label: qsTr("Shared locations"), icon: "apps-20" },
+        // (Teams desktop ends it with "Open in new window", its
+        // popoutMenuExtraCommands, after a divider; not in the window
+        // itself. "Add to Loop workspace" is Loop's own lower-case text.)
+        items: [{ key: "locations", label: qsTr("Shared locations"), icon: "apps-20" },
                 { key: "copy", label: qsTr("Copy component"), icon: "select-object-20" },
                 { key: "access", label: qsTr("See who has access"), icon: "people-checkmark-20" },
                 { key: "loop", label: qsTr("Open in Loop"), icon: "open-20" },
-                { key: "workspace", label: qsTr("Add to Loop Workspace"), icon: "add-square-20" }])
+                { separator: true },
+                { key: "workspace", label: qsTr("Add to Loop workspace"), icon: "add-square-20" }]
+                .concat(root.popped ? [] : [{ separator: true }, { key: "popout", label: qsTr("Open in new window"), icon: "window-new-20" }])
         onPicked: i => {
             const k = items[i].key
             if (k === "popout") { root.popOut(); return }
@@ -154,7 +156,7 @@ Rectangle {
                 Text { textFormat: Text.PlainText; text: qsTr("Teams / Chat") + " · " + (root.meetingTitle || root.title || qsTr("Meeting chat")); font.family: theme.font; font.pixelSize: 14; color: theme.text } }
         }
     }
-    function menuForTest() { return moreMenu.items.map(i => i.label) }
+    function menuForTest() { return moreMenu.items.filter(i => !i.separator).map(i => i.label) }
     // The harness: See who has access as the menu does; Add to Loop
     // workspace's address logged instead of opened.
     function accessForTest() { backend.callNotesRequest("item", "nmitem" + rid + (++seq), JSON.stringify({ url: root.url || root.sharedUrl })) }
