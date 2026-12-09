@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-people-pane'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-09T12:20:00Z'
+updated_date: '2026-12-09T13:06:00Z'
 labels:
   - parity
   - desktop
@@ -28,7 +28,7 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Rows show Teams' secondary lines and state texts, including Cancel for someone being rung and Retry for a decline
+- [x] #1 Rows show Teams' secondary lines and state texts, including Cancel for someone being rung and Retry for a decline
 - [x] #2 Rows show Teams' trailing icons in Teams' order
 - [x] #3 The participant menu opens on hover ··· and right-click with Teams' items for your role, and each works against Teams desktop
 - [x] #4 Edit display name and per-person mic/camera restrictions call Teams' services
@@ -49,4 +49,6 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - AC7 (Ring / Ring all) moved to TASK-0652 (group chat audio drop-in's "Ring others to join" dialog): it isn't part of Teams' People pane.
 
 - Failed invites: the reason now follows Teams' own mapping (calling-pluginless _processError: NM(code, subCode) with its Og/_P/EP tables to a terminated reason, getParticipantReasonFromTerminatedReason to the participant's state reason; calling-roster ae/Hd shows Declined (3) "Declined", AddingFailed (1) "Adding failed", NotReachable (4) / TemporarilyUnavailable (40) "No response", each with Retry; anything else just leaves). Ported in phone_audio::invite_failure_reason with unit tests (603 Declined, 480 No response, 487/408 none).
+
+- Live (testpc1, 2026-12-09): inviting OST Test Room (unavailable) came back 580 / 5201 wrapping the call controller's 480 / 10076; Teams' getCallEndGivenParticipantFailure takes the controller's result (NotReachable), so the row shows "No response" with Retry, as captured in OST's People pane.
 <!-- SECTION:NOTES:END -->

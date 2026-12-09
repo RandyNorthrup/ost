@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-people-pane'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-09T12:16:00Z'
+updated_date: '2026-12-09T13:06:00Z'
 labels:
   - parity
   - desktop
@@ -43,4 +43,6 @@ Priority from the gap list: P1. Created by the 2026-12-08 parity audit of docs/p
 - Sections, order, counts, RSVP, 20-row cap with See more and the drill-in, hands/you/signer/PSTN sort, search focus: desktop/qml/roster_sections.mjs (node tests) and PeoplePane.qml; traced from calling-roster 26304.
 - Live (testpc1 WSL OST as OST Test 3, Teams desktop 26304 as OST Test 2 on testpc2, 2026-12-09): In this meeting / Others invited with RSVP lines and presence, drill-in and back, search focused, matched side by side; OST Test 2's role, mute and raised hand (rank 1) showed on OST's first roster frame; the raised-hand pill and ring match.
 - AC7 (recheck gaps): Stop all spotlights now asks first ("Stop spotlighting all videos?", 634992 action "stop"); Lock the meeting is hidden in a breakout room or while the meeting has rooms (calling-roster Ta: breakoutRoomsCount 0); the lobby toast's one-person "More info" link opens the People pane (523598, ECS enableShowParticipantsListLinkInLobby on). Built from Teams' code; not yet seen live (needs two spotlights / breakout rooms / a guest in the lobby).
+
+- Built so far: AC7's three items are built from Teams' code; checking them live needs a guest waiting in the lobby, breakout rooms and two spotlights (follow-up live session).
 <!-- SECTION:NOTES:END -->

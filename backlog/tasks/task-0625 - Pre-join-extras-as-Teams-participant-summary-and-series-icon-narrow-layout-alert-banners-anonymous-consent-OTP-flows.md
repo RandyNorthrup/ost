@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-people-pane'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-09T12:20:00Z'
+updated_date: '2026-12-09T13:06:00Z'
 labels:
   - parity
   - desktop
@@ -43,4 +43,6 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - AC4 (rare flows): open. Teams' pre-join dialog manager stops Join now while preMeetingConsent.isRequired (enforceConsentToJoinResult) or isCaptchaRequired; the drop survey is Microsoft's SSFC feedback. Evidence for reachability by signed-in desktop users still to be gathered.
 
 - AC4 code reading (2026-12-09): CAPTCHA and pre-meeting consent are decided by the service per participant, not by the client for anonymous users only: Teams reads them from our own roster entry (calling-pluginless: self participant enableCaptcha, enforceConsentToJoin, preMeetingConsentInfo, otpIdentity, set from the roster and by setEnableCaptcha / setEnforceConsentToJoin), and calling-app's pre-join stops Join now while preMeetingConsent.isRequired or isCaptchaRequired (useGetEnableCaptchaFromObservable: observableCall.enableCaptcha; useGetEnableCaptchaFromRetry: joinOptions.isCaptchaEnabledOnRetry after a CAPTCHA-verification denial). So a signed-in desktop user can be sent them; they are not built yet (the consent and CAPTCHA dialogs and their replies). The drop survey (enablePreJoinDropSurveyTriggers, SSFC) is Microsoft's own feedback form: not applicable to OST.
+
+- Built so far: AC1-3. AC4's CAPTCHA, pre-meeting consent and email code (otpIdentity) flows follow in their own PR.
 <!-- SECTION:NOTES:END -->
