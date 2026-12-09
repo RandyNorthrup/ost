@@ -11280,6 +11280,9 @@ icons/delete-20-filled.svg: 1.1.347 assets/Delete/SVG/ic_fluent_delete_20_filled
 icons/delete-20.svg: 1.1.347 assets/Delete/SVG/ic_fluent_delete_20_regular.svg
 icons/delete-menu-20.svg: 1.1.347 assets/Delete/SVG/ic_fluent_delete_20_regular.svg
 icons/desktop-20.svg: 1.1.347 assets/Desktop/SVG/ic_fluent_desktop_20_regular.svg
+icons/desktop-speaker-20-filled.svg: 1.1.347 assets/Desktop Speaker/SVG/ic_fluent_desktop_speaker_20_filled.svg
+icons/desktop-speaker-20.svg: 1.1.347 assets/Desktop Speaker/SVG/ic_fluent_desktop_speaker_20_regular.svg
+icons/desktop-speaker-off-20.svg: 1.1.347 assets/Desktop Speaker Off/SVG/ic_fluent_desktop_speaker_off_20_regular.svg
 icons/device-meeting-room-20.svg: 1.1.347 assets/Device Meeting Room/SVG/ic_fluent_device_meeting_room_20_regular.svg
 icons/device-meeting-room-remote-20.svg: 1.1.347 assets/Device Meeting Room Remote/SVG/ic_fluent_device_meeting_room_remote_20_regular.svg
 icons/dialpad-20.svg: 1.1.347 assets/Dialpad/SVG/ic_fluent_dialpad_20_regular.svg
