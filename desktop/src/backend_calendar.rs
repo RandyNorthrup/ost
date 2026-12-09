@@ -675,7 +675,14 @@ impl qobject::CalendarBackend {
                     "weather" => Ok(json!({ "weather": api::calendar::weather(&args["weather"]).await? })),
                     // Your other calendars (the pane's My calendars and
                     // Groups) and their events, for Split view.
-                    "calendars" => Ok(json!({ "calendars": api::calendar::calendars(&client).await? })),
+                    "calendars" => {
+                        let (calendars, groups) = api::calendar::calendars_and_groups(&client).await?;
+                        Ok(json!({ "calendars": calendars, "groups": groups }))
+                    }
+                    // A calendar group's More options (the pane).
+                    "createGroup" | "renameGroup" | "deleteGroup" | "moveGroup" | "arrangeGroup" => {
+                        api::calendar::calendar_group_action(op.as_str(), &args).await
+                    }
                     // The mini month's chevron: one or two months (roaming).
                     "setMiniMonths" => {
                         api::calendar::set_mini_month_count(args["count"].as_u64().unwrap_or(1).min(2) as u8).await?;
