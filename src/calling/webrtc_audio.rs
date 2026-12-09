@@ -288,15 +288,18 @@ pub struct MidMap {
 
 impl MidMap {
     /// Our mid for each line of a processor's meeting offer, by kind,
-    /// label and order; None when it isn't one (no data line, or no
-    /// main video line).
+    /// label and order; None when it isn't one (no data line, no main
+    /// video line, or no line naming its stream: a 1:1 call's own offer
+    /// from Teams on the web has audio, video, sharing and data lines too,
+    /// but no `a=x-source-streamid`, which a media processor gives each).
     pub fn for_meeting_offer(offer: &str) -> Option<Self> {
         use super::meeting_media as mm;
         let mut slots = mm::slot_mids();
         let mut camera_taken = false;
         let mut pairs = Vec::new();
-        let (mut has_data, mut has_video) = (false, false);
+        let (mut has_data, mut has_video, mut streams) = (false, false, false);
         for (mid, body) in sections(offer) {
+            streams |= body.lines().any(|l| l.starts_with("a=x-source-streamid:"));
             let Some(theirs) = mid else { continue };
             let kind = body
                 .split_whitespace()
@@ -327,7 +330,7 @@ impl MidMap {
             let ours = ours.unwrap_or_else(|| format!("x{theirs}"));
             pairs.push((theirs, ours));
         }
-        (has_data && has_video).then_some(Self { pairs })
+        (has_data && has_video && streams).then_some(Self { pairs })
     }
 
     fn map(&self, sdp: &str, to_ours: bool) -> String {
@@ -5669,6 +5672,15 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
         // An audio-only processor offer is no meeting move.
         let audio_only = &offer[..offer.find("m=video").unwrap()];
         assert!(MidMap::for_meeting_offer(audio_only).is_none());
+        // A 1:1 call from Teams on the web offers audio, video, sharing and
+        // data lines (live, 2026-12-09) but names no streams: a call, not a
+        // processor's meeting, whose sharing line stays ours to share on.
+        let web = "v=0\r\na=group:BUNDLE 0 1 2 3\r\n\
+            m=audio 57405 RTP/SAVP 111\r\na=mid:0\r\na=sendrecv\r\na=label:main-audio\r\n\
+            m=video 57405 RTP/SAVP 108\r\na=mid:1\r\na=sendrecv\r\na=label:main-video\r\n\
+            m=video 57405 RTP/SAVP 108\r\na=mid:2\r\na=inactive\r\na=label:applicationsharing-video\r\n\
+            m=x-data 57405 RTP/SAVP 127 126\r\na=mid:3\r\na=sendrecv\r\na=label:data\r\n";
+        assert!(MidMap::for_meeting_offer(web).is_none());
     }
 
     #[test]
