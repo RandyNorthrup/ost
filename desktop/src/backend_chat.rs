@@ -3612,7 +3612,7 @@ impl qobject::ChatBackend {
                 // Priority access and Notify when available change on other
                 // devices too: read them again every quarter hour.
                 polls += 1;
-                if polls % 15 == 0 {
+                if polls.is_multiple_of(15) {
                     let _ = qt.queue(|this| this.load_presence_lists());
                 }
             }
