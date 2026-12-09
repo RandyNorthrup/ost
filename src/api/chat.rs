@@ -779,6 +779,16 @@ const KEPT_PROFILES_MAX_AGE: std::time::Duration = std::time::Duration::from_sec
 static KEPT_PROFILE_READ: std::sync::Mutex<Option<std::collections::HashMap<String, u64>>> =
     std::sync::Mutex::new(None);
 
+/// Teams' retention horizon (`threadProperties.retentionHorizonV2`, a
+/// number or a numeric string, ms; async-entry `S`: anything else is 0).
+fn retention_horizon(v: &serde_json::Value) -> i64 {
+    let n = v
+        .as_f64()
+        .or_else(|| v.as_str().and_then(|s| s.trim().parse::<f64>().ok()));
+    n.filter(|n| n.is_finite() && *n > 0.0)
+        .map_or(0, |n| n as i64)
+}
+
 fn kept_names_path() -> Option<std::path::PathBuf> {
     // (Tests name a folder of their own, never the profile's.)
     #[cfg(test)]
@@ -2396,6 +2406,11 @@ pub struct ChatInfo {
     pub hidden: bool,
     /// You created it (meeting chats: the creator can't leave).
     pub is_creator: bool,
+    /// The org's retention policy has deleted messages before this time
+    /// (threadProperties.retentionHorizonV2, ms; 0 for none): Teams then
+    /// tops the fully loaded chat with "We've deleted older messages due to
+    /// your org's retention policy." (212529 `an`, TASK-0614).
+    pub retention_ms: i64,
     /// A meeting's group chat for its organizers and helpers (Teams'
     /// `meetingChatType` "Backroom"): "event" for a town hall's or a
     /// webinar's (Teams' "Event group"), "meeting" for a meeting's
@@ -3109,6 +3124,11 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 .and_then(|p| p.extra.get("isCreator"))
                 .and_then(|c| c.as_bool())
                 .unwrap_or(false),
+            retention_ms: conv
+                .thread_properties
+                .as_ref()
+                .and_then(|p| p.extra.get("retentionHorizonV2"))
+                .map_or(0, retention_horizon),
             unread,
             request: raw_convs.get(i).is_some_and(is_chat_request),
             inviter: raw_convs
@@ -4635,3 +4655,32 @@ mod list_preview_tests {
 #[cfg(test)]
 #[path = "chat_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+mod retention_tests {
+    use super::retention_horizon;
+    use serde_json::json;
+
+    #[test]
+    fn retention_horizon_reads_teams_forms() {
+        assert_eq!(
+            retention_horizon(&json!("1733700000000")),
+            1_733_700_000_000
+        );
+        assert_eq!(
+            retention_horizon(&json!(1_733_700_000_000_i64)),
+            1_733_700_000_000
+        );
+        // Teams' `S`: anything not a finite number above 0 is no horizon.
+        for v in [
+            json!("0"),
+            json!(0),
+            json!(""),
+            json!("x"),
+            json!(null),
+            json!(-5),
+        ] {
+            assert_eq!(retention_horizon(&v), 0, "{v}");
+        }
+    }
+}
