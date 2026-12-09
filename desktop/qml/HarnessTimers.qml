@@ -61,7 +61,8 @@ QtObject {
     // acceptwaiting [video] | declinewaiting |
     // hangup | hold | share screen|window | stopshare | request | release |
     // acceptcontrol | deny | give <source> | takeback | shot <name> |
-    // js <expression> | rxshots <name>. Logs
+    // js <expression> | rxshots <name> | hand | mic | tone <n> | layout <name>
+    // | videosfirst on|off | react <name>. Logs
     // "RC" lines, and the call's give / take control state as it changes.
     readonly property string rcCommands: (Qt.application.arguments.find(a => a.startsWith("--rc-commands=")) || "").slice(14)
     property int rcDone: 0
@@ -78,7 +79,8 @@ QtObject {
             harness.rcRxStep++
             const n = harness.rcRxName + "-" + harness.rcRxStep
             callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + n + ".png")))
-            if (harness.rcRxStep >= 4) stop()
+            console.warn("RC shot", n, callWindow.handRaised)
+            if (harness.rcRxStep >= (interval > 1000 ? 5 : 4)) stop()
         }
     }
     property string rcLastState: ""
@@ -101,6 +103,18 @@ QtObject {
         // rxshots <name>: capture the call window 0.7, 1.4 and 2.8 s after
         // the next meeting reaction arrives (TASK-0604 checks).
         else if (cmd === "rxshots") { rcRxName = arg || "rx" }
+        // Stage checks (TASK-0601/0604/0621/0624): raise or lower your hand
+        // as the bar does, open the mic, set your skin tone, choose a
+        // layout or Videos first, send a reaction.
+        else if (cmd === "hand") callWindow.toggleMyHand()
+        // handshots: raise your hand, then capture the window every 3 s for
+        // 15 s (the auto-lower prompt's timeline).
+        else if (cmd === "handshots") { rcRxName = "hand"; rcRxStep = 0; rcRxTimer.interval = 3000; callWindow.toggleMyHand(); rcRxTimer.restart() }
+        else if (cmd === "mic") callWindow.pressMic(true)
+        else if (cmd === "tone") backend.skinTone = parseInt(arg) || 0
+        else if (cmd === "layout") callWindow.layout = arg
+        else if (cmd === "videosfirst") callWindow.videosFirst = arg === "on"
+        else if (cmd === "react") callWindow.sendReaction(arg)
         // js <expression>: evaluate in the harness (callWindow, window,
         // callBackend in scope) and log the result as JSON (stage checks).
         else if (cmd === "js") {
