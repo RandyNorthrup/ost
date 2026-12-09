@@ -91,6 +91,60 @@ function categoryColor(preset) {
     return m && +m[1] < CATEGORY_COLORS.length ? CATEGORY_COLORS[+m[1]] : "";
 }
 
+/// Where a dragged event lands (Outlook's surface drag, Teams on the web
+/// 2026-12-09): moved by `dayDelta` days and `dyMinutes` (the drag's
+/// height in minutes), its start snapped to the time scale's slots
+/// (`slot` minutes) and its length kept. [start, end] as Dates.
+function dropTimes(start, end, dayDelta, dyMinutes, slot) {
+    var sm = start.getHours() * 60 + start.getMinutes();
+    var target = Math.round((sm + dyMinutes) / slot) * slot;
+    var len = end - start;
+    target = Math.max(0, Math.min(1440 - Math.max(slot, Math.min(1440, len / 60000)), target));
+    var s = new Date(start.getFullYear(), start.getMonth(), start.getDate() + dayDelta, 0, target);
+    return [s, new Date(s.getTime() + len)];
+}
+
+/// A resized event (its top or bottom handle dragged `dyMinutes`): that
+/// edge snapped to the slots, at least one slot long. [start, end].
+function resizeTimes(start, end, edge, dyMinutes, slot) {
+    function snap(d) {
+        var m = d.getHours() * 60 + d.getMinutes() + dyMinutes;
+        m = Math.round(m / slot) * slot;
+        return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, m);
+    }
+    if (edge === "top") {
+        var s = snap(start);
+        if (end - s < slot * 60000) s = new Date(end.getTime() - slot * 60000);
+        return [s, end];
+    }
+    var e = snap(end);
+    if (e - start < slot * 60000) e = new Date(start.getTime() + slot * 60000);
+    return [start, e];
+}
+
+/// Teams' calendar keys (Outlook's hosted calendar, tried in Teams on the
+/// web 2026-12-09) as {act, arg}, or null: Alt+Shift+1/2/3/4 Day, Work
+/// week, Week, Month ("view"); Alt+1…7 that many days ("days");
+/// Ctrl+Alt+Left/Right the previous / next period, Alt+Up/Down the
+/// previous / next week, Alt+PageUp/PageDown the previous / next month
+/// ("shift": {unit, by}); Home and Alt+Shift+Y today; Alt+F1 the side pane;
+/// F6, Shift+F6 and Ctrl+Shift+Tab the calendar's regions ("region").
+/// `key` is "1"…"9", "Up", "Down", "Left", "Right", "PageUp", "PageDown",
+/// "Home", "Y", "F1", "F6" or "Tab".
+function keyAction(key, alt, ctrl, shift) {
+    var views = { "1": "day", "2": "workweek", "3": "week", "4": "month" };
+    if (alt && shift && !ctrl && views[key]) return { act: "view", arg: views[key] };
+    if (alt && !shift && !ctrl && /^[1-7]$/.test(key)) return { act: "days", arg: +key };
+    if (ctrl && alt && !shift && (key === "Left" || key === "Right")) return { act: "shift", arg: { unit: "period", by: key === "Left" ? -1 : 1 } };
+    if (alt && !ctrl && !shift && (key === "Up" || key === "Down")) return { act: "shift", arg: { unit: "week", by: key === "Up" ? -1 : 1 } };
+    if (alt && !ctrl && !shift && (key === "PageUp" || key === "PageDown")) return { act: "shift", arg: { unit: "month", by: key === "PageUp" ? -1 : 1 } };
+    if ((key === "Home" && !alt && !ctrl && !shift) || (key === "Y" && alt && shift && !ctrl)) return { act: "today" };
+    if (key === "F1" && alt && !ctrl && !shift) return { act: "pane" };
+    if (key === "F6" && !alt && !ctrl) return { act: "region", arg: shift ? -1 : 1 };
+    if (key === "Tab" && ctrl && shift && !alt) return { act: "region", arg: -1 };
+    return null;
+}
+
 /// Pixels of text to lines (Outlook: under one line is none).
 function linesOf(px) { return px < LINE ? 0 : Math.ceil(px / LINE); }
 

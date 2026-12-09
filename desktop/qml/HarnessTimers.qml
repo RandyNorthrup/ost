@@ -4112,6 +4112,21 @@ QtObject {
                 rail.current = "calendar"
                 if (arg("cal-view")) needCalendar().view = arg("cal-view")
                 if (d) needCalendar().start = needCalendar().startFor(new Date(d + "T12:00:00"))
+            } else if (arg("cal-drag") && step >= 2 && step <= 6) {
+                // --cal-drag=<subject>|<columns>|<dy px>[|top|bottom]: drag
+                // the event (TASK-0637), then what the calendar has.
+                const p = arg("cal-drag").split("|")
+                if (step === 2) console.warn("CALTEST drag", needCalendar().dragForTest(p[0], parseInt(p[1] || "0"), parseFloat(p[2] || "0"), p[3] || ""))
+                else if (step === 3) cap("drag")
+                else if (step === 6) { const e = ev(p[0]); console.warn("CALTEST dragged", JSON.stringify(e ? [e.start_utc, e.end_utc] : null)); cap("dragged"); Qt.quit() }
+            } else if (arg("cal-keys") && step >= 2) {
+                // --cal-keys=<key>,<key>…: Teams' calendar keys ("Alt+Shift+1",
+                // "Ctrl+Alt+Left", "Home"…) one a step, each one's range.
+                const keys = arg("cal-keys").split(","), k = keys[step - 2]
+                if (!k) { Qt.quit(); return }
+                const parts = k.split("+"), name = parts[parts.length - 1]
+                needCalendar().keyForTest(name, parts.indexOf("Alt") >= 0, parts.indexOf("Ctrl") >= 0, parts.indexOf("Shift") >= 0)
+                Qt.callLater(() => { weekState(k); console.warn("CALTEST focus", needCalendar().focusForTest()) })
             } else if (args.indexOf("--cal-week") >= 0 && step >= 2 && step <= 9) {
                 const c = needCalendar()
                 if (step === 2) { weekState("workweek"); cap("week-workweek") }

@@ -4142,6 +4142,9 @@ Item {
     function typeTitleForTest(t) { titleInput.text = t; markDirty() }
     function addAttendeeForTest(mail, name) { addPerson({ address: mail, name: name || mail }, false) }
     function setTimesForTest(s, e) { startAt = new Date(s); endAt = new Date(e); markDirty() }
+    /// The calendar's selected time for a new event, or an event dragged to
+    /// a new time (`changed`: Send then sends the update).
+    function setTimes(s, e, changed) { startAt = new Date(s); endAt = new Date(e); if (changed) markDirty() }
     /// A suggested meeting's title and details (an agent's Edit).
     property alias meetingOptionsForTest: meetingOptions
     function prefill(subject, body) { titleInput.text = subject || ""; setBody(body || ""); markDirty() }

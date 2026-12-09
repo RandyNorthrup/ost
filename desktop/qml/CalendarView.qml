@@ -438,10 +438,9 @@ Item {
     /// the title to edit).
     signal startMeetNow(string joinUrl, string subject)
     signal createEvent(string subject, string startUtc, string endUtc, string attendees, bool teamsMeeting)
-    signal openMeetingChat(string joinUrl, string subject)
-    /// The card's Recap (an ended Teams meeting): the meeting chat on its
-    /// Recap tab.
-    signal openMeetingRecap(string joinUrl, string subject)
+    /// Chat: the meeting's chat; the card's Recap (`recap`, an ended Teams
+    /// meeting): the chat on its Recap tab.
+    signal openMeetingChat(string joinUrl, string subject, bool recap)
     signal deleteEvent(string id)
     signal updateEvent(string id, string subject, string startUtc, string endUtc)
     /// calendarBackend.calendarAction(op, argsJson).
@@ -712,6 +711,157 @@ Item {
         }
     }
 
+    // ── the grid's keyboard and mouse (Outlook's surface in Teams' calendar,
+    // tried in Teams on the web 2026-12-09) ──────────────────────────────
+    /// The selected time: its column and its minutes (Teams selects the
+    /// slot after now as the calendar opens; a click selects a slot,
+    /// dragging selects more of the day; the arrows move it).
+    property int selCol: -1
+    property int selStart: 0
+    property int selEnd: 0
+    function selectSlots(col, a, b) {
+        selCol = Math.max(0, Math.min(nCols - 1, col))
+        selStart = Math.min(a, b) * timeScale
+        selEnd = (Math.max(a, b) + 1) * timeScale
+    }
+    /// The slot after now in today's column, else the first column's at
+    /// the start of the working day.
+    function defaultSelection() {
+        const n = new Date(), t = todayIndex
+        if (t >= 0 && !monthView) { const m = Math.ceil((n.getHours() * 60 + n.getMinutes()) / timeScale) * timeScale; selCol = splitActive ? t : t; selStart = Math.min(1440 - timeScale, m); selEnd = selStart + timeScale }
+        else { selCol = 0; selStart = Math.floor(workStartMin / timeScale) * timeScale; selEnd = selStart + timeScale }
+    }
+    onDayListChanged: if (selCol >= days || selCol < 0) defaultSelection()
+    /// Enter or a double click on the selected time: the new event's form
+    /// with that time (Outlook's "New event" with the slot's times).
+    function openFormAtSelection() {
+        if (selCol < 0) return
+        const d = dayAt(dayOfCol(selCol)); d.setHours(0, selStart, 0, 0)
+        const e = new Date(d.getTime() + (selEnd - selStart) * 60000)
+        openForm(d, [], null)
+        Qt.callLater(() => { if (form && formLayer.visible) form.setTimes(d, e) })
+    }
+    /// The events in the grid in time order (Tab and Shift+Tab go through
+    /// them, from the selected time).
+    function tabOrder() {
+        const all = []
+        dayPieces.forEach((list, i) => list.forEach(p => all.push({ ev: p.ev, col: i, s: p.s })))
+        all.sort((a, b) => a.col - b.col || a.s - b.s)
+        const seen = {}
+        return all.filter(p => { if (seen[p.ev.id + p.col]) return false; seen[p.ev.id + p.col] = true; return true })
+    }
+    function tileFor(id, col) {
+        for (let i = 0; i < eventRepeater.count; i++) {
+            const t = eventRepeater.itemAt(i)
+            if (t && t.ev.id === id && (col === undefined || t.modelData.col === col)) return t
+        }
+        return null
+    }
+    /// Tab from the grid or a tile: the next (or previous) event; past the
+    /// last, the keyboard leaves the grid as usual.
+    function tabFrom(id, col, s, back) {
+        const order = tabOrder()
+        let i = order.findIndex(p => p.ev.id === id && p.col === col)
+        if (i < 0) {
+            // From the selected time: the first event at or after it.
+            i = order.findIndex(p => p.col > col || (p.col === col && p.s >= s))
+            if (back) i = (i < 0 ? order.length : i) - 1
+        } else i += back ? -1 : 1
+        if (i < 0 || i >= order.length) return false
+        const t = tileFor(order[i].ev.id, order[i].col)
+        if (t) { t.forceActiveFocus(); grid.contentY = Math.max(0, Math.min(grid.contentHeight - grid.height, t.y - grid.height / 3)) }
+        return !!t
+    }
+    /// A calendar key (calendar_layout.js keyAction): what it does here.
+    function runKey(a) {
+        if (!a) return false
+        if (a.act === "view") { view = a.arg; return true }
+        if (a.act === "days") { numDays = a.arg; view = "day"; return true }
+        if (a.act === "today") { start = startFor(new Date()); scrollToWorkingHours(); defaultSelection(); return true }
+        if (a.act === "pane") { togglePane(); return true }
+        if (a.act === "region") { focusRegion(a.arg); return true }
+        if (a.act === "shift") {
+            if (a.arg.unit === "period") shift(a.arg.by)
+            else if (a.arg.unit === "month") {
+                const d = monthView ? new Date(focusMonth.getFullYear(), focusMonth.getMonth() + a.arg.by, 1) : new Date(start.getFullYear(), start.getMonth() + a.arg.by, start.getDate())
+                start = startFor(d)
+            } else if (monthView) shift(a.arg.by)
+            else { const d = new Date(start); d.setDate(d.getDate() + 7 * a.arg.by); start = view === "workweek" ? startFor(d) : view === "week" ? weekOf(d) : d }
+            return true
+        }
+        return false
+    }
+    /// F6 / Shift+F6 / Ctrl+Shift+Tab: the side pane, the toolbar and the
+    /// grid in turn.
+    function focusRegion(by) {
+        const regions = [paneInline || paneOverlayOpen ? paneFlick : null, todayBtn, gridKeys].filter(x => !!x && x.visible)
+        let i = regions.findIndex(r => r.activeFocus || (r === gridKeys && root.tileFocused()))
+        i = ((i < 0 ? (by > 0 ? -1 : 0) : i) + by + regions.length) % regions.length
+        regions[i].forceActiveFocus()
+    }
+    /// Test hooks (--cal-drag, --cal-keys): drag `subject`'s tile `cols`
+    /// columns and `dy` px (or its `edge` handle); a calendar key.
+    function dragForTest(subject, cols, dy, edge) {
+        for (let i = 0; i < eventRepeater.count; i++) {
+            const t = eventRepeater.itemAt(i)
+            if (t && t.ev.subject === subject) { const c = Math.max(0, Math.min(nCols - 1, t.modelData.col + cols)); dragMove(t, edge ? 0 : colX(c) - colX(t.modelData.col), dy, 8, edge || ""); dragEnd(true); return true }
+        }
+        return false
+    }
+    function keyForTest(name, alt, ctrl, shift) { return runKey(CalLayout.keyAction(name, alt, ctrl, shift)) }
+    function focusForTest() { const f = Window.activeFocusItem; return f === gridKeys ? "grid " + gridKeys.Accessible.name : f && f.ev ? "tile " + f.ev.subject : f ? String(f) : "none" }
+    function tileFocused() { for (let i = 0; i < eventRepeater.count; i++) { const t = eventRepeater.itemAt(i); if (t && t.activeFocus) return true } return false }
+    /// A key event's name for keyAction.
+    function keyName(k) {
+        if (k >= Qt.Key_0 && k <= Qt.Key_9) return String(k - Qt.Key_0)
+        return ({ [Qt.Key_Up]: "Up", [Qt.Key_Down]: "Down", [Qt.Key_Left]: "Left", [Qt.Key_Right]: "Right", [Qt.Key_PageUp]: "PageUp", [Qt.Key_PageDown]: "PageDown",
+                  [Qt.Key_Home]: "Home", [Qt.Key_Y]: "Y", [Qt.Key_F1]: "F1", [Qt.Key_F6]: "F6", [Qt.Key_Tab]: "Tab", [Qt.Key_Backtab]: "Tab" })[k] || ""
+    }
+    function calendarKey(e) {
+        const a = CalLayout.keyAction(keyName(e.key), !!(e.modifiers & Qt.AltModifier), !!(e.modifiers & Qt.ControlModifier), !!(e.modifiers & Qt.ShiftModifier) || e.key === Qt.Key_Backtab)
+        if (runKey(a)) { e.accepted = true; return true }
+        return false
+    }
+    /// Delete on a focused event: your appointment asks "Delete event";
+    /// your meeting opens "Cancel meeting"; an invitation asks too.
+    function deleteKey(e) {
+        if (!e || !e.id || e.free_busy) return
+        details.ev = e; details.cancelScope = ""
+        if (e.is_organizer && details.cancels) details.beginCancel(details.series ? "occurrence" : "single")
+        else details.confirming = true
+    }
+    // ── moving and resizing events (Outlook's surface drag) ─────────────
+    /// An event you may move: your own timed one (not someone's free/busy).
+    function canMove(e) { return !!e && e.is_organizer !== false && !e.free_busy && !inStrip(e) && !e.is_cancelled && !backend.personalAccount }
+    /// Moved or resized to [s, en]: an appointment at once (shown there
+    /// meanwhile); a meeting with attendees asks first ("Event time has
+    /// changed": Edit opens it to send an update, Discard keeps it).
+    function moveEvent(e, s, en) {
+        if (+s === +evStart(e) && +en === +evEnd(e)) return
+        const people = (e.attendees || []).filter(a => (a.address || "").toLowerCase() !== (e.organizer_address || "").toLowerCase())
+        if (people.length || e.channel_id) { timeChanged.openFor(e, s, en); return }
+        root.events = root.events.map(x => x.id === e.id ? Object.assign({}, x, { start_utc: iso(s), end_utc: iso(en) }) : x)
+        root.updateEvent(e.id, e.subject || "", iso(s), iso(en))
+    }
+    /// The drag under way: the event, its tile, how far (px) and to which
+    /// column.
+    property var dragging: null
+    function dragMove(tile, dx, dy, px, edge) {
+        let col = 0
+        const gx = tile.x + px + dx
+        while (col < nCols - 1 && gx >= colX(col + 1)) col++
+        dragging = { ev: tile.ev, tile: tile, dx: dx, dy: dy, col: edge ? tile.modelData.col : col, edge: edge || "" }
+    }
+    function dragEnd(apply) {
+        const d = dragging
+        dragging = null
+        if (!d || !apply) return
+        const dyMin = d.dy / hourHeight * 60
+        const t = d.edge ? CalLayout.resizeTimes(evStart(d.ev), evEnd(d.ev), d.edge, dyMin, timeScale)
+                         : CalLayout.dropTimes(evStart(d.ev), evEnd(d.ev), LocalDate.dayIndex(dayAt(dayOfCol(d.tile.modelData.col)), dayAt(dayOfCol(d.col))), dyMin, timeScale)
+        moveEvent(d.ev, t[0], t[1])
+    }
+
     // ── dates ───────────────────────────────────────────────────────────
     /// The first day of the week holding `d` (your first day of the week).
     function weekOf(d) { return CalLayout.weekStartOf(d, weekStart) }
@@ -809,7 +959,9 @@ Item {
         grid.contentY = Math.max(0, Math.min(grid.contentHeight - grid.height, y))
         scrolledOnce = true
     }
-    onVisibleChanged: if (visible) Qt.callLater(scrollToWorkingHours)
+    // (Switching to the calendar puts the keyboard in its grid, on the slot
+    // after now.)
+    onVisibleChanged: if (visible) Qt.callLater(() => { scrollToWorkingHours(); if (selCol < 0) defaultSelection(); if (!monthView && !formLayer.visible) gridKeys.forceActiveFocus() })
     function gridScrollForTest() { return { contentY: grid.contentY, hourHeight: hourHeight, minutes: scrollMinutes(), height: grid.height } }
     // Leaving Month: the week of today when it's in the month shown, else
     // of the month's first day.
@@ -826,6 +978,23 @@ Item {
         Qt.callLater(scrollToWorkingHours)
     }
     onNumDaysChanged: Qt.callLater(scrollToWorkingHours)
+    // Teams' calendar keys wherever the keyboard is in the calendar (the
+    // grid and its tiles take them first): keyAction's.
+    Repeater {
+        model: ["Alt+Shift+1", "Alt+Shift+2", "Alt+Shift+3", "Alt+Shift+4", "Alt+1", "Alt+2", "Alt+3", "Alt+4", "Alt+5", "Alt+6", "Alt+7",
+                "Ctrl+Alt+Left", "Ctrl+Alt+Right", "Alt+Up", "Alt+Down", "Alt+PgUp", "Alt+PgDown", "Alt+Shift+Y", "Alt+F1", "F6", "Shift+F6", "Ctrl+Shift+Tab"]
+        Item {
+            required property string modelData
+            Shortcut {
+                sequence: parent.modelData
+                enabled: root.visible && !formLayer.visible && !cancelDialog.visible && !deleteDialog.visible && !timeChanged.visible
+                onActivated: {
+                    const k = parent.modelData.split("+"), key = k[k.length - 1]
+                    root.runKey(CalLayout.keyAction(({ PgUp: "PageUp", PgDown: "PageDown" })[key] || key, k.indexOf("Alt") >= 0, k.indexOf("Ctrl") >= 0, k.indexOf("Shift") >= 0))
+                }
+            }
+        }
+    }
     Component.onCompleted: {
         // The device's copy of your week first, so the first range is right.
         try { applyWeek(JSON.parse(calendarLocal.weekPrefs || "{}")) } catch (e) {}
@@ -1926,6 +2095,37 @@ Item {
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: root.calLine }
         }
 
+        // The grid's keyboard: the arrows move the selected time (Shift
+        // stretches it), Enter opens a new event there, Tab and Shift+Tab
+        // go to the events from it; Teams' calendar keys (keyAction).
+        Item {
+            id: gridKeys
+            anchors.fill: grid
+            activeFocusOnTab: true
+            Keys.onShortcutOverride: e => { if (CalLayout.keyAction(root.keyName(e.key), !!(e.modifiers & Qt.AltModifier), !!(e.modifiers & Qt.ControlModifier), !!(e.modifiers & Qt.ShiftModifier))) e.accepted = true }
+            Keys.onPressed: e => {
+                if (root.calendarKey(e)) return
+                const slots = Math.round(1440 / root.timeScale), shift = !!(e.modifiers & Qt.ShiftModifier), plain = !(e.modifiers & (Qt.AltModifier | Qt.ControlModifier))
+                if (!plain) return
+                if (root.selCol < 0) root.defaultSelection()
+                let a = root.selStart / root.timeScale, b = root.selEnd / root.timeScale - 1
+                if (e.key === Qt.Key_Down) { if (shift) b = Math.min(slots - 1, b + 1); else { a = b = Math.min(slots - 1, b + 1) } }
+                else if (e.key === Qt.Key_Up) { if (shift) b = Math.max(a, b - 1); else { a = b = Math.max(0, a - 1) } }
+                else if (e.key === Qt.Key_Right && root.selCol < root.nCols - 1) { root.selCol++; b = a }
+                else if (e.key === Qt.Key_Left && root.selCol > 0) { root.selCol--; b = a }
+                else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { root.openFormAtSelection(); e.accepted = true; return }
+                else if (e.key === Qt.Key_Tab || e.key === Qt.Key_Backtab) { e.accepted = root.tabFrom("", root.selCol, root.selStart, e.key === Qt.Key_Backtab); return }
+                else return
+                root.selectSlots(root.selCol, a, b)
+                // (Keep the selection in sight.)
+                const y = root.selStart / 60 * root.hourHeight
+                if (y < grid.contentY) grid.contentY = y
+                else if (root.selEnd / 60 * root.hourHeight > grid.contentY + grid.height) grid.contentY = Math.min(grid.contentHeight - grid.height, root.selEnd / 60 * root.hourHeight - grid.height)
+                e.accepted = true
+            }
+            Accessible.role: Accessible.Table
+            Accessible.name: root.selCol < 0 ? qsTr("calendar view") : qsTr("%1 to %2, %3").arg(theme.time(new Date(2000, 0, 1, 0, root.selStart))).arg(theme.time(new Date(2000, 0, 1, 0, root.selEnd))).arg(theme.fmtDate(root.dayAt(root.dayOfCol(root.selCol)), "dddd, MMMM d, yyyy"))
+        }
         Flickable {
             id: grid
             anchors { top: heads.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
@@ -1987,15 +2187,34 @@ Item {
                     }
                 }
             }
-            // Click an empty slot to schedule there.
+            // An empty slot: a click selects it (dragging selects more of
+            // the day), a double click opens the new event's form there
+            // (Outlook's surface, Teams on the web 2026-12-09: there's no
+            // quick-create card).
             MouseArea {
                 x: root.gutter; width: grid.contentWidth - root.gutter; height: grid.contentHeight
-                onClicked: m => {
-                    let col = 0
-                    while (col < root.nCols - 1 && root.gutter + m.x >= root.colX(col + 1)) col++
-                    const slot = Math.floor(m.y / root.slotHeight)
-                    const d = root.dayAt(root.dayOfCol(col)); d.setHours(0, slot * root.timeScale, 0, 0)
-                    root.openForm(d, [], null)
+                property int anchorSlot: 0
+                function colAt(mx) { let col = 0; while (col < root.nCols - 1 && root.gutter + mx >= root.colX(col + 1)) col++; return col }
+                onPressed: m => {
+                    gridKeys.forceActiveFocus()
+                    anchorSlot = Math.floor(m.y / root.slotHeight)
+                    root.selectSlots(colAt(m.x), anchorSlot, anchorSlot)
+                }
+                onPositionChanged: m => { if (pressed) root.selectSlots(root.selCol, anchorSlot, Math.max(0, Math.min(Math.round(1440 / root.timeScale) - 1, Math.floor(m.y / root.slotHeight)))) }
+                onDoubleClicked: root.openFormAtSelection()
+            }
+            // The selected time: the calendar colour over its slots with a
+            // dashed line in the day's colour at its foot (#5B5FC7, Teams).
+            Rectangle {
+                id: selRect
+                visible: root.selCol >= 0 && root.selCol < root.nCols
+                x: root.colX(root.selCol); width: root.colW(root.selCol)
+                y: root.selStart / 60 * root.hourHeight; height: (root.selEnd - root.selStart) / 60 * root.hourHeight
+                color: root.calPrimary
+                Image {
+                    anchors.bottom: parent.bottom; width: parent.width; height: 1
+                    fillMode: Image.TileHorizontally; horizontalAlignment: Image.AlignLeft; smooth: false
+                    source: root.dashTile(root.calDay)
                 }
             }
             Repeater {
@@ -2115,10 +2334,81 @@ Item {
                         Accessible.name: qsTr("Join Teams meeting")
                     }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: root.peek(evTile.ev, evTile) }
+                    TapHandler { onTapped: { evTile.forceActiveFocus(); root.peek(evTile.ev, evTile) } }
+                    // Dragged: the tile stays, lighter, while its copy
+                    // follows the pointer (as Outlook's drag image).
+                    opacity: root.dragging && root.dragging.tile === evTile && !root.dragging.edge ? 0.5 : 1
+                    DragHandler {
+                        target: null
+                        enabled: root.canMove(evTile.ev)
+                        dragThreshold: 6
+                        cursorShape: Qt.ClosedHandCursor
+                        onActiveChanged: { if (active) details.close(); else root.dragEnd(true) }
+                        onTranslationChanged: if (active) root.dragMove(evTile, translation.x, translation.y, centroid.pressPosition.x, "")
+                    }
+                    // The selected event's handles, top and bottom middle (8
+                    // px circles, white with a 2 px #424242 edge): drag to
+                    // change its start or end.
+                    Repeater {
+                        model: evTile.selectedTile && root.canMove(evTile.ev) ? ["top", "bottom"] : []
+                        Rectangle {
+                            id: handle
+                            required property string modelData
+                            x: (evTile.width - 8) / 2; y: modelData === "top" ? -2 : evTile.height - 6
+                            width: 8; height: 8; radius: 4; z: 3
+                            color: theme.pick("#FFFFFF", "#292929", "#000000"); border.width: 2; border.color: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
+                            DragHandler {
+                                target: null
+                                cursorShape: Qt.SizeVerCursor
+                                onActiveChanged: if (!active) root.dragEnd(true)
+                                onTranslationChanged: if (active) root.dragMove(evTile, 0, translation.y, 0, handle.modelData)
+                            }
+                            HoverHandler { cursorShape: Qt.SizeVerCursor }
+                        }
+                    }
+                    readonly property bool selectedTile: details.visible && details.ev.id === evTile.ev.id
+                    // The keyboard: Enter opens the event, Delete deletes
+                    // (your meeting: Cancel meeting), Ctrl+J joins, Tab and
+                    // Shift+Tab go to the next and previous events.
+                    Keys.onShortcutOverride: e => { if (e.key === Qt.Key_J && (e.modifiers & Qt.ControlModifier)) e.accepted = true }
+                    Keys.onPressed: e => {
+                        if (root.calendarKey(e)) return
+                        if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { details.close(); root.openPage(evTile.ev); e.accepted = true }
+                        else if (e.key === Qt.Key_Delete) { root.deleteKey(evTile.ev); e.accepted = true }
+                        else if (e.key === Qt.Key_J && (e.modifiers & Qt.ControlModifier)) { if (evTile.ev.join_url) root.joinMeeting(evTile.ev.join_url, evTile.ev.subject || qsTr("Meeting")); e.accepted = true }
+                        else if (e.key === Qt.Key_Tab || e.key === Qt.Key_Backtab) { e.accepted = root.tabFrom(evTile.ev.id, evTile.modelData.col, evTile.modelData.s, e.key === Qt.Key_Backtab) }
+                        else if (e.key === Qt.Key_Escape) { gridKeys.forceActiveFocus(); e.accepted = true }
+                    }
+                    // The keyboard's outline: 2 px neutralDark.
+                    Rectangle {
+                        visible: evTile.activeFocus && !evTile.selectedTile
+                        anchors.fill: parent; radius: 4; z: 2
+                        color: "transparent"; border.width: 2; border.color: theme.pick("#242424", "#D6D6D6", "#FFFFFF")
+                    }
                     TapHandler { acceptedButtons: Qt.RightButton; onTapped: ep => tileMenu.openFor(evTile.ev, evTile, ep.position.x, ep.position.y) }
                     Accessible.role: Accessible.Button
                     Accessible.name: root.tileName(ev)
+                }
+            }
+            // The dragged event's copy, following the pointer (a move), or
+            // its new length (a handle).
+            Rectangle {
+                id: dragGhost
+                readonly property var d: root.dragging
+                visible: !!d
+                x: d ? (d.edge ? d.tile.x : d.tile.x + d.dx) : 0
+                y: !d ? 0 : d.edge === "top" ? d.tile.y + d.dy : d.tile.y + (d.edge ? 0 : d.dy)
+                width: d ? d.tile.width : 0
+                height: !d ? 0 : d.edge === "top" ? d.tile.height - d.dy : d.edge === "bottom" ? Math.max(10, d.tile.height + d.dy) : d.tile.height
+                radius: 4; z: 4
+                opacity: d && !d.edge ? 0.7 : 1
+                color: d ? root.fillOf(d.ev) : "transparent"
+                border.width: d && d.edge ? 2 : 0; border.color: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
+                Text {
+                    x: 12; y: 4; width: parent.width - 16; clip: true
+                    textFormat: Text.PlainText
+                    text: dragGhost.d ? root.evTitle(dragGhost.d.ev) : ""
+                    font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: dragGhost.d ? root.textOf(dragGhost.d.ev) : "transparent"
                 }
             }
             // Scrolled sideways (Split view): the hours stay at the left.
@@ -2303,9 +2593,11 @@ Item {
                     font.family: theme.font; font.pixelSize: 14; font.weight: cell.today ? Font.DemiBold : Font.Normal
                     color: theme.onFill(todayDot, cell.today ? theme.pick("#FFFFFF", "#242424", "#000000") : theme.textSecondary)
                 }
+                // (A double click opens a new event on the day, as the
+                // week's slots.)
                 MouseArea {
                     anchors.fill: parent; z: -1
-                    onClicked: { const d = new Date(cell.day); d.setHours(8, 0, 0, 0); root.openForm(d, [], null) }
+                    onDoubleClicked: { const d = new Date(cell.day); d.setHours(8, 0, 0, 0); root.openForm(d, [], null) }
                 }
                 // "+N": the rest of the day (opens it).
                 Rectangle {
@@ -2723,7 +3015,7 @@ Item {
                 PeekButton {
                     visible: details.teamsMeeting
                     icon: "chat-20"; label: qsTr("Chat")
-                    onClicked: { root.openMeetingChat(details.ev.join_url, details.ev.subject || qsTr("Meeting")); details.close() }
+                    onClicked: { root.openMeetingChat(details.ev.join_url, details.ev.subject || qsTr("Meeting"), false); details.close() }
                     Accessible.name: qsTr("Chat with participants")
                 }
                 // An invitation once answered: the answer ▾ (Accept,
@@ -2738,7 +3030,7 @@ Item {
                 PeekButton {
                     visible: details.recap
                     primary: true; icon: "replay-20"; label: qsTr("Recap")
-                    onClicked: { const e = details.ev; details.close(); root.openMeetingRecap(e.join_url, e.subject || qsTr("Meeting")) }
+                    onClicked: { const e = details.ev; details.close(); root.openMeetingChat(e.join_url, e.subject || qsTr("Meeting"), true) }
                 }
                 // Your event: Edit and Delete (an appointment) or Cancel ▾
                 // (a meeting: Cancel, Cancel with a message; a series: the
@@ -2953,7 +3245,7 @@ Item {
                         border.width: 1; border.color: modelData.primary ? theme.brandFill : theme.pick("#8A8A8A", "#ADADAD", "#FFFFFF")
                         activeFocusOnTab: true
                         Component.onCompleted: if (index === 0) delYes.target = delBtn
-                        Text { id: delText; anchors.centerIn: parent; text: delBtn.modelData.t; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(delBtn, delBtn.modelData.primary ? "white" : theme.textSecondary) }
+                        Text { id: delText; anchors.centerIn: parent; textFormat: Text.PlainText; text: delBtn.modelData.t; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(delBtn, delBtn.modelData.primary ? "white" : theme.textSecondary) }
                         HoverHandler { id: delH; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: delBtn.act() }
                         Keys.onReturnPressed: act()
@@ -3023,6 +3315,62 @@ Item {
         Rectangle { visible: pk.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: 5; color: "transparent"; border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF") }
         Accessible.role: Accessible.Button
         Accessible.name: label
+    }
+    // "Event time has changed" (a meeting dragged or resized; Outlook's
+    // dialog, Teams on the web 2026-12-09): 320 wide, radius 2, the title
+    // 21/100 #616161 at 20,20; two 280 x 72 choices 20 apart from 68 down:
+    // Edit (brand, "Open the event and send an update.") and Discard
+    // ("Don't save changes to the event.", #A6A6A6 edge), each 14/600 over
+    // 12/400, 13 in.
+    Popup {
+        id: timeChanged
+        parent: Overlay.overlay
+        modal: true; dim: true; focus: true
+        x: Math.round((parent.width - width) / 2); y: Math.round((parent.height - height) / 2)
+        width: 320; height: 252; padding: 0
+        property var ev: ({})
+        property date newStart: new Date()
+        property date newEnd: new Date()
+        function openFor(e, s, en) { ev = e; newStart = s; newEnd = en; open() }
+        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+        background: FluentSurface { depth: 64; radius: 2; color: theme.menu }
+        onOpened: tcEdit.forceActiveFocus()
+        contentItem: Item {
+            Text { x: 20; y: 20; text: qsTr("Event time has changed"); font.family: theme.font; font.pixelSize: 21; font.weight: Font.Thin; color: theme.textSecondary }
+            Repeater {
+                model: [{ t: qsTr("Edit"), d: qsTr("Open the event and send an update."), primary: true }, { t: qsTr("Discard"), d: qsTr("Don't save changes to the event."), primary: false }]
+                Rectangle {
+                    id: tcBtn
+                    required property var modelData
+                    required property int index
+                    x: 20; y: 68 + index * 92; width: 280; height: 72; radius: 2
+                    color: modelData.primary ? (tcH.hovered ? theme.brandHover : theme.brandFill) : (tcH.hovered ? theme.rowHover : theme.menu)
+                    border.width: 1; border.color: modelData.primary ? theme.brandFill : theme.pick("#A6A6A6", "#ADADAD", "#FFFFFF")
+                    activeFocusOnTab: true
+                    Component.onCompleted: if (index === 0) tcEdit.target = tcBtn
+                    Column {
+                        x: 13; anchors.verticalCenter: parent.verticalCenter; spacing: 5
+                        Text { textFormat: Text.PlainText; text: tcBtn.modelData.t; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(tcBtn, tcBtn.modelData.primary ? "white" : theme.textSecondary) }
+                        Text { textFormat: Text.PlainText; text: tcBtn.modelData.d; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(tcBtn, tcBtn.modelData.primary ? "white" : theme.pick("#8A8A8A", "#ADADAD", "#FFFFFF")) }
+                    }
+                    HoverHandler { id: tcH; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: tcBtn.act() }
+                    Keys.onReturnPressed: act()
+                    Keys.onSpacePressed: act()
+                    function act() {
+                        const e = timeChanged.ev, s0 = timeChanged.newStart, e0 = timeChanged.newEnd
+                        timeChanged.close()
+                        if (!modelData.primary) return
+                        root.openPage(e)
+                        Qt.callLater(() => { if (form && formLayer.visible) form.setTimes(s0, e0, true) })
+                    }
+                    Rectangle { visible: tcBtn.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: 3; color: "transparent"; border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF") }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: modelData.t + ", " + modelData.d
+                }
+            }
+            QtObject { id: tcEdit; property Item target; function forceActiveFocus() { if (target) target.forceActiveFocus() } }
+        }
     }
     // A series answer: this event or the whole series.
     // Copilot's prompts under a meeting's card (a separate surface 4 below
@@ -3243,7 +3591,7 @@ Item {
         if (!a) return
         const id = e.id
         if (a === "join") root.joinMeeting(e.join_url, e.subject || qsTr("Meeting"))
-        else if (a === "chat") root.openMeetingChat(e.join_url, e.subject || qsTr("Meeting"))
+        else if (a === "chat") root.openMeetingChat(e.join_url, e.subject || qsTr("Meeting"), false)
         else if (a === "copy") backend.copyText(e.join_url)
         else if (a === "owa:Propose new time" && !objectId) proposeDialog.openFor(e, "Tentative")
         else if (a.startsWith("owa:")) openOwaItem(e, a.slice(4))
@@ -4112,7 +4460,7 @@ Item {
                 // goes back to the calendar at once.)
                 onRespond: response => { const e = personalPage.event; if (response === "Decline") personalLayer.visible = false; root.personalRespond(e, response) }
                 onRemoveFromCalendar: { root.personalRemove(personalPage.event); personalLayer.visible = false }
-                onOpenChat: root.openMeetingChat(personalPage.event.join_url, personalPage.event.subject || qsTr("Meeting"))
+                onOpenChat: root.openMeetingChat(personalPage.event.join_url, personalPage.event.subject || qsTr("Meeting"), false)
                 // Save goes back to the calendar, as Teams' does.
                 onSave: f => {
                     const e = personalPage.event
@@ -4323,7 +4671,7 @@ Item {
                     Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Open meeting chat"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.Light; color: theme.brandForeground1 }
                 }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: { const e = personalPeek.ev; personalPeek.close(); root.openMeetingChat(e.join_url, e.subject || qsTr("Meeting")) } }
+                TapHandler { onTapped: { const e = personalPeek.ev; personalPeek.close(); root.openMeetingChat(e.join_url, e.subject || qsTr("Meeting"), false) } }
                 Accessible.role: Accessible.Link; Accessible.name: qsTr("Open meeting chat")
             }
             Item { visible: !personalPeek.invitee; width: 1; height: 16 }
@@ -4426,7 +4774,7 @@ Item {
                         formLayer.visible = false
                     }
                     onJoin: root.joinMeeting(form.event.join_url, form.event.subject || qsTr("Meeting"))
-                    onOpenChat: root.openMeetingChat(form.event.join_url, form.event.subject || qsTr("Meeting"))
+                    onOpenChat: root.openMeetingChat(form.event.join_url, form.event.subject || qsTr("Meeting"), false)
                     onCopyLink: { textCopy.text = form.event.join_url || ""; textCopy.selectAll(); textCopy.copy() }
                     // Forward: a team calendar's event by its id there, your
                     // invitation by yours.

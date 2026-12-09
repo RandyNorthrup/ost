@@ -3127,9 +3127,8 @@ Window {
                 onDeleteEvent: id => backend.deleteEvent(id)
                 onUpdateEvent: (id, subject, s, e) => backend.updateEvent(id, subject, s, e)
                 // Chat: the meeting's chat thread (from its join link).
-                onOpenMeetingChat: (url, subject) => window.calendarMeetingChat(url, subject, calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : [])
-                // Recap: the meeting's chat on its Recap tab.
-                onOpenMeetingRecap: (url, subject) => window.calendarMeetingChat(url, subject, calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : [], true)
+                // (Recap: the chat on its Recap tab.)
+                onOpenMeetingChat: (url, subject, recap) => window.calendarMeetingChat(url, subject, calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : [], recap)
                 // Join: Teams' pre-join window first, then the meeting.
                 onJoinMeeting: (url, subject) => window.calendarJoin(url, subject, calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : [])
                 onStartMeetNow: (url, subject) => needPreJoin().openMeetNowLink(url, subject)
