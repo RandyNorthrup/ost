@@ -136,7 +136,7 @@ jobs:
 
   # Every commit a pull request adds is signed off under the Developer
   # Certificate of Origin (CONTRIBUTING.md; OSPS Baseline OSPS-LE-01.01).
-  # Commits from before the check reached main are exempt (see the script).
+  # Only the pull request's own commits are checked, never main's history.
   # It runs on documentation-only pushes too: every commit needs it.
   dco:
     name: DCO

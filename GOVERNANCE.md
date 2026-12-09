@@ -83,8 +83,11 @@ compiled into a release comes from it:
 
 - the engine and terminal client (`src/`), the desktop app (`desktop/`)
   and the video effects (`vfx/`);
-- two crates kept in the tree under `vendor/` (copies at fixed upstream
-  commits, ported to zbus 6; [SECURITY.md](SECURITY.md#how-the-releases-are-built));
+- three third-party crates kept in the tree under `vendor/`, copies at
+  fixed upstream versions with OST's changes: `ksni` and
+  `zbus-secret-service-keyring-store` (ported to zbus 6) and
+  `qt-build-utils` (its QML compile step changed); see `Cargo.toml`'s
+  `[patch.crates-io]`;
 - the packaging for every format (`desktop/packaging/`), the AUR's
   `PKGBUILD`s included.
 
