@@ -3479,10 +3479,13 @@ Item {
         Rectangle { visible: hb.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: 3; color: "transparent"; border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF") }
         Accessible.role: Accessible.Button
     }
-    // A day's work plan (Teams on the web, 2026-12-09): your picture and the
-    // place (12 #616161) with the settings gear; the location ▾ (16/600
-    // with its glyph: Office, Remote, then Set out of office) over the
-    // hours (14 #616161); who's planned in the office; More in Places.
+    // A day's work plan (Teams on the web, 2026-12-09): 336 wide; your 24
+    // px picture at 16,10 and the place (12 #616161) at 48,14, the Work
+    // hours and location gear (24 px) at 296,10; the place ▾ at 16,42 (32
+    // tall, radius 8, its glyph in brand, the name 16/600 #242424 at 46, a
+    // #707070 chevron); the hours 14 #616161 at 46,74; who's planned in the
+    // office under a #F0F0F0 line; More in Places (14/600 #4F52B2) under a
+    // #E0E0E0 line, 44 tall.
     Popup {
         id: planCard
         property date day: new Date()
@@ -3493,44 +3496,56 @@ Item {
             x = Math.max(8, Math.min(root.width - width - 8, p.x + item.width + 8)); y = p.y - 8
             open()
         }
+        readonly property string place: root.planName(seg) === qsTr("Add work location") ? qsTr("No location") : root.planName(seg)
         width: 336; padding: 0
         background: FluentSurface { depth: 16; radius: 4; color: theme.menu }
-        contentItem: Column {
-            width: 336
-            Item {
-                width: 336; height: 44
-                Avatar { x: 16; y: 12; size: 20; name: root.me.name || ""; photoId: "me" }
-                Text { x: 44; y: 14; textFormat: Text.PlainText; text: root.planName(planCard.seg) === qsTr("Add work location") ? qsTr("No location") : root.planName(planCard.seg); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
-                NavButton { anchors.right: parent.right; anchors.rightMargin: 12; y: 8; width: 28; height: 28; iconSize: 20; icon: "settings-20"; tip: qsTr("Work hours and location settings"); onClicked: { planCard.close(); root.openOutlookCommand(["Calendar settings", "Work hours and location"]) } }
+        contentItem: Item {
+            implicitHeight: footer.y + footer.height
+            Avatar { x: 16; y: 10; size: 24; name: root.me.name || ""; photoId: "me" }
+            Text { x: 48; y: 14; textFormat: Text.PlainText; text: planCard.place; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+            NavButton { x: 296; y: 10; width: 24; height: 24; iconSize: 20; icon: "settings-20"; tip: qsTr("Work hours and location settings"); onClicked: { planCard.close(); root.openOutlookCommand(["Calendar settings", "Work hours and location"]) } }
+            Rectangle {
+                id: planPick
+                x: 16; y: 42; height: 32; radius: 8
+                width: ppRow.implicitWidth + 8
+                color: ppH.hovered ? theme.rowHover : theme.menu
+                Row {
+                    id: ppRow
+                    anchors.verticalCenter: parent.verticalCenter; spacing: 10
+                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: !planCard.seg ? "" : planCard.seg.type === "Office" ? "building-20" : planCard.seg.type === "Remote" ? "home-20" : "location-off-20"; size: 20; color: theme.brand }
+                    Row {
+                        spacing: 4
+                        Text { textFormat: Text.PlainText; text: planCard.place; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
+                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: theme.pick("#707070", "#ADADAD", "#FFFFFF") }
+                    }
+                }
+                HoverHandler { id: ppH; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: planMenu.openFor(planPick) }
+                Accessible.role: Accessible.ComboBox
+                Accessible.name: theme.fmtDate(planCard.day, "ddd M/d/yyyy") + ", " + qsTr("work location %1").arg(planCard.place)
             }
-            Item {
-                width: 336; height: 58
-                PeekButton {
-                    id: planPick
-                    x: 12; flat: true; chevron: true
-                    icon: !planCard.seg ? "" : planCard.seg.type === "Office" ? "building-20" : planCard.seg.type === "Remote" ? "home-20" : "location-off-20"
-                    label: root.planName(planCard.seg) === qsTr("Add work location") ? qsTr("No location") : root.planName(planCard.seg)
-                    onClicked: planMenu.openFor(planPick)
-                }
-                Text {
-                    x: 44; y: 34
-                    textFormat: Text.PlainText
-                    text: planCard.seg ? theme.time(new Date(planCard.seg.start)) + " - " + theme.time(new Date(planCard.seg.end)) : ""
-                    font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
-                }
+            Text {
+                x: 46; y: 74
+                textFormat: Text.PlainText
+                text: planCard.seg ? theme.time(new Date(planCard.seg.start)) + " - " + theme.time(new Date(planCard.seg.end)) : ""
+                font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
             }
-            // (Who's in the office that day, Places' collaborators and their
-            // plans, isn't read yet: TASK-0643's notes.)
-            Rectangle { width: 336; height: 1; color: root.cardLine }
+            // (Who's planned in the office that day, Places' collaborators
+            // and their plans, isn't read yet: TASK-0643's notes.)
+            Rectangle { y: 108; width: 336; height: 1; color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
             Item {
-                width: 336; height: 44
-                Text {
-                    anchors.centerIn: parent
-                    text: qsTr("More in Places"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.brand
-                    HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { planCard.close(); backend.openExternal("https://places.cloud.microsoft/") } }
-                    Accessible.role: Accessible.Link; Accessible.name: text
+                id: footer
+                y: 109; width: 336; height: 44
+                Row {
+                    anchors.centerIn: parent; spacing: 4
+                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "building-20"; size: 16; color: theme.pick("#4F52B2", "#7F85F5", "#1AEBFF") }
+                    Text {
+                        text: qsTr("More in Places"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.pick("#4F52B2", "#7F85F5", "#1AEBFF")
+                    }
                 }
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: { planCard.close(); backend.openExternal("https://places.cloud.microsoft/") } }
+                Accessible.role: Accessible.Link; Accessible.name: qsTr("More in Places")
             }
         }
     }
@@ -3549,9 +3564,11 @@ Item {
             root.calendarAction("setWorkLocation", JSON.stringify({ segment: seg, type: type, start: root.rangeStartIso }))
         }
     }
-    // A day's weather: its glyph and "56°/40° Rain" (20 #424242), the
-    // chance of rain (a drop, 12 #616161), then Edit locations and More
-    // details (Teams on the web, 2026-12-09).
+    // A day's weather (Teams on the web, 2026-12-09): 370 wide; the place
+    // (14 #616161) at 16,10; the condition's picture and "56°/40° Rain"
+    // (21 #616161) from 47 down; the chance of rain (a 12 px #00BCF2 drop,
+    // 14 #616161) at 16,99; Edit locations (underlined) and More details
+    // (14 #444791) 150 down, 20 from the edges.
     Popup {
         id: weatherCard
         property var w: null
@@ -3561,41 +3578,35 @@ Item {
             x = Math.max(8, Math.min(root.width - width - 8, p.x + item.width + 8)); y = p.y - 8
             open()
         }
-        width: 370; padding: 0
+        width: 370; height: 184; padding: 0
         background: FluentSurface { depth: 16; radius: 4; color: theme.menu }
-        contentItem: Column {
-            width: 370
-            Row {
-                x: 20; topPadding: 16; spacing: 16
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: weatherCard.w ? root.weatherIcon(weatherCard.w.cap) : ""; size: 32; color: theme.textSecondary }
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    textFormat: Text.PlainText
-                    text: !weatherCard.w ? "" : (weatherCard.w.today ? Math.round(weatherCard.w.temp) + "°" : Math.round(weatherCard.w.hi) + "°/" + Math.round(weatherCard.w.lo) + "°") + " " + weatherCard.w.cap
-                    font.family: theme.font; font.pixelSize: 20; color: theme.textStrong
-                }
+        contentItem: Item {
+            Text { x: 16; y: 10; textFormat: Text.PlainText; text: (root.weather && root.weather.place) || ""; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+            FluentIcon { x: 20; y: 47; name: weatherCard.w ? root.weatherIcon(weatherCard.w.cap) : ""; size: 36; color: theme.textSecondary }
+            Text {
+                x: 66; y: 51.5
+                textFormat: Text.PlainText
+                text: !weatherCard.w ? "" : (weatherCard.w.today ? Math.round(weatherCard.w.temp) + "°" : Math.round(weatherCard.w.hi) + "°/" + Math.round(weatherCard.w.lo) + "°") + " " + weatherCard.w.cap
+                font.family: theme.font; font.pixelSize: 21; color: theme.textSecondary
             }
             Row {
-                x: 20; topPadding: 12; bottomPadding: 16; spacing: 6
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "drop-16"; size: 12; color: theme.pick("#0078D4", "#4FA0E8", "#FFFFFF") }
-                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: weatherCard.w ? Math.round(weatherCard.w.precip || 0) + "%" : ""; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                x: 16; y: 99; spacing: 4
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "drop-16"; size: 12; color: theme.pick("#00BCF2", "#00BCF2", "#FFFFFF") }
+                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: weatherCard.w ? Math.round(weatherCard.w.precip || 0) + "%" : ""; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
             }
-            Rectangle {
-                width: 370; height: 48; color: theme.pick("#F5F5F5", "#1F1F1F", "#000000")
-                Text {
-                    x: 20; anchors.verticalCenter: parent.verticalCenter
-                    text: qsTr("Edit locations"); font.family: theme.font; font.pixelSize: 14; font.underline: true; color: theme.brand
-                    HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { weatherCard.close(); root.openOutlookCommand(["Calendar settings", "Weather"]) } }
-                    Accessible.role: Accessible.Link; Accessible.name: text
-                }
-                Text {
-                    anchors.right: parent.right; anchors.rightMargin: 20; anchors.verticalCenter: parent.verticalCenter
-                    text: qsTr("More details"); font.family: theme.font; font.pixelSize: 14; font.underline: true; color: theme.brand
-                    HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { weatherCard.close(); backend.openExternal("https://www.msn.com/en-us/weather/forecast/in-" + encodeURIComponent((root.weather && root.weather.place) || "")) } }
-                    Accessible.role: Accessible.Link; Accessible.name: text
-                }
+            Text {
+                x: 20; y: 150
+                text: qsTr("Edit locations"); font.family: theme.font; font.pixelSize: 14; font.underline: true; color: root.paneLink
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: { weatherCard.close(); root.openOutlookCommand(["Calendar settings", "Weather"]) } }
+                Accessible.role: Accessible.Link; Accessible.name: text
+            }
+            Text {
+                anchors.right: parent.right; anchors.rightMargin: 20; y: 150
+                text: qsTr("More details"); font.family: theme.font; font.pixelSize: 14; color: root.paneLink
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: { weatherCard.close(); backend.openExternal("https://www.msn.com/en-us/weather/forecast/in-" + encodeURIComponent((root.weather && root.weather.place) || "")) } }
+                Accessible.role: Accessible.Link; Accessible.name: text
             }
         }
     }
