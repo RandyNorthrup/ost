@@ -644,5 +644,5 @@ Item {
     function openClipMenuForTest() { clipMenu.popup(optionsBtn, optionsBtn.width - clipMenu.width, optionsBtn.height + 4) }
 
     Accessible.role: Accessible.Grouping
-    Accessible.name: qsTr("Media root.player. Press enter, spacebar, or otherwise activate player controls to play or pause the video.")
+    Accessible.name: qsTr("Media player. Press enter, spacebar, or otherwise activate player controls to play or pause the video.")
 }
