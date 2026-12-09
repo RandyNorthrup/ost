@@ -2773,7 +2773,7 @@ Rectangle {
             const it = list.itemAtIndex(lr)
             if (it) {
                 // The line's band (the row's top, under a day divider).
-                const top = it.y + (it.modelData.dayDivider ? 30 : 0)
+                const top = it.y
                 seen = top + 28 > list.contentY && top < list.contentY + list.height
             }
         }
@@ -2813,7 +2813,7 @@ Rectangle {
         list.positionViewAtIndex(i, ListView.Center)
         const it = list.itemAtIndex(i)
         if (!it) return
-        const mid = part === "lastRead" ? it.y + (it.modelData.dayDivider ? 30 : 0) + 20 : it.y + it.bubbleY + it.bubbleHeight / 2
+        const mid = part === "lastRead" ? it.y + 20 : it.y + it.bubbleY + it.bubbleHeight / 2
         list.contentY = Math.round(Math.max(list.originY, Math.min(list.originY + list.contentHeight - list.height, mid - list.height / 2)))
     }
     // A message you were taken to (a quote, the pinned banner, Find in
@@ -3080,7 +3080,7 @@ Rectangle {
             readonly property bool sendFailed: modelData.send_state === "failed"
             // The name line shows for a failed message even within a group.
             readonly property bool showMeta: (!grouped || sendFailed) && !isRow && !scheduledMsg
-            // Day divider and "Last read" line sit above the message.
+            // The "Last read" line, then the day divider, sit above the message.
             readonly property int dividerH: (modelData.dayDivider ? 30 : 0) + (modelData.lastRead ? 28 : 0)
             // Control and call rows sit flush, as in Teams (28 / 36 px rows).
             readonly property int topPad: dividerH + (isRow ? 0 : grouped ? 2 : 12)
@@ -3123,7 +3123,9 @@ Rectangle {
             // previous message, 28 px above the next header's.
             Loader {
                 active: !!msg.modelData.dayDivider
-                y: 22 - height / 2
+                // (Under the "Last read" line when both are there: Teams puts
+                // the line above the date divider, testpc1 2026-12-09.)
+                y: (msg.modelData.lastRead ? 28 : 0) + 22 - height / 2
                 anchors.horizontalCenter: parent.horizontalCenter
                 sourceComponent: Text {
                 textFormat: Text.PlainText
@@ -3137,7 +3139,7 @@ Rectangle {
             // rows that show them: a row costs what it shows, TASK-0515.)
             Loader {
                 active: msg.modelData.lastRead === true
-                y: msg.modelData.dayDivider ? 30 : 0
+                y: 0
                 x: root.gutContent; width: parent.width - root.gutContent - root.gutR; height: 28
                 sourceComponent: Item {
                 // Teams' last-read-line (497560): a brand Fluent Divider,
