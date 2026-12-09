@@ -19726,7 +19726,7 @@ QtObject {
                 // chatmenu: the header's More chat options (opened, listed);
                 // notify: its Manage notifications flyout; closemenu.
                 else if (cmd === "chatmenu") { const m = conversation.chatMenuForTest(); m.open(); console.warn("TL chatmenu", JSON.stringify(m.items.map(i => i.separator ? "|" : i.label))) }
-                else if (cmd === "notify") { const m = conversation.chatMenuForTest(); const i = m.items.findIndex(i => i.key === "notify"); const f = conversation.chatNotifyForTest(); f.parent = m.contentItem; f.x = m.width - 8; f.y = 100; f.load(); f.open(); console.warn("TL notify", i, f.current) }
+                else if (cmd === "notify") { const m = conversation.chatMenuForTest(); m.open(); conversation.showChatNotify(m.contentItem); const f = conversation.chatNotifyForTest(); console.warn("TL notify", f.x, f.width, f.current) }
                 else if (cmd === "leaveask") { conversation.leaveAskForTest().open(); console.warn("TL leaveask") }
                 else if (cmd === "closemenu") { conversation.chatMenuForTest().close(); if (conversation.leaveAskForTest().opened) conversation.leaveAskForTest().close() }
                 else if (cmd === "card") { const c = conversation.channelCardForTest(); console.warn("TL card", JSON.stringify({ x: c.x, y: c.y, w: c.width, h: c.height, channel: c.channel, people: c.people, activity: c.activity, description: c.description })) }

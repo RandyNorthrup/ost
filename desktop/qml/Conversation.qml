@@ -1076,6 +1076,17 @@ Rectangle {
             }
         }
     }
+    // Beside its menu row: to the right, or to the left where the window
+    // ends (the header's menu sits at the window's right edge).
+    function showChatNotify(r) {
+        const f = chatNotify.get(), m = chatMenu
+        f.parent = m.contentItem
+        const right = m.contentItem.mapToItem(null, m.width - 8, 0).x + f.width <= root.Window.width - 8
+        f.x = right ? m.width - 8 : 8 - f.width
+        f.y = r.mapToItem(m.contentItem, 0, 0).y - 4
+        f.load()
+        f.open()
+    }
     function chatNotifyForTest() { return chatNotify.get() }
     function leaveAskForTest() { return leaveAsk.get() }
     // Teams' "Remove chat history?" (as the chat list's).
@@ -2744,7 +2755,8 @@ Rectangle {
                 ].filter(i => i !== null)
                 readonly property bool calls: !root.isSelf && !root.isMeetingChat
                 readonly property bool groupNotify: !!root.chatEntry && !!root.chatEntry.isGroup && !root.chatEntry.peerMri && !root.isSelf && !root.isMeetingChat
-                readonly property bool canLeave: groupNotify && root.chatMembers.length >= 3
+                // (The roster once loaded, else the chat list's count.)
+                readonly property bool canLeave: groupNotify && (root.chatMembers.length || Number((chatBackend.chatMemberCountsJson ? JSON.parse(chatBackend.chatMemberCountsJson) : {})[root.chatId] || 0)) >= 3
                 items: (moved.length ? moved.concat([{ separator: true }]) : []).concat([
                     root.copilotButton ? { key: "copilotHistory", label: qsTr("View Copilot history"), icon: "history-copilot-20" } : null,
                     root.copilotButton ? { separator: true } : null,
@@ -2783,16 +2795,7 @@ Rectangle {
                     else if (k === "removeHistory") removeHistoryAsk.open()
                     else if (k === "leave") leaveAsk.get().open()
                 }
-                onFlyoutRequested: (i, r) => {
-                    const f = chatNotify.get()
-                    if (i < 0 || !r) { f.close(); return }
-                    const p = r.mapToItem(chatMenu.contentItem, 0, 0)
-                    f.parent = chatMenu.contentItem
-                    f.x = chatMenu.width - 8
-                    f.y = p.y - 4
-                    f.load()
-                    f.open()
-                }
+                onFlyoutRequested: (i, r) => { if (i < 0 || !r) chatNotify.get().close(); else root.showChatNotify(r) }
                 onClosed: if (chatNotify.item) chatNotify.item.close()
                 onSubPicked: (i, j) => {
                     const t = items[i].submenu[j]
