@@ -70,7 +70,7 @@ Item {
         root.filesApi.driveAction(root.tag + "s" + req + ":chat_shared", "{}", JSON.stringify({ chat: chatId }))
     }
     onShownChanged: if (shown && loadedFor !== chatId) reload()
-    onChatIdChanged: { items = []; selected = ({}); filter = ""; filterInput.text = ""; loadedFor = ""; if (shown) reload() }
+    onChatIdChanged: { attach.clear(); looked = ({}); items = []; selected = ({}); filter = ""; filterInput.text = ""; loadedFor = ""; if (shown) reload() }
     Connections {
         target: root.filesApi
         function onDriveActionDone(op, result, error) {
@@ -121,9 +121,19 @@ Item {
         if (["mp4", "mov", "avi", "wmv", "webm", "mkv"].indexOf(k) >= 0) return "ft-video-32"
         return "ft-genericfile-32"
     }
+    /// A file's key in FileCardMenu: its file address, else its link.
+    function cardKey(it) { return it.file_url || it.url }
+    /// Files whose favorite state was asked for (once each, on hover).
+    property var looked: ({})
+    function lookUpOnce(it) {
+        const k = root.cardKey(it)
+        if (!k || root.looked[k] || cardMenu.items[k]) return
+        const l = Object.assign({}, root.looked); l[k] = true; root.looked = l
+        cardMenu.lookUp(root.asCardFile(it))
+    }
     /// A message file card's shape, for FileCardMenu and the downloads.
     function asCardFile(it) {
-        return { name: it.name, object_url: it.file_url, share_url: it.url, site_url: it.site_url, file_type: it.ext }
+        return { name: it.name, object_url: root.cardKey(it), share_url: it.url, site_url: it.site_url, file_type: it.ext }
     }
     function copy(text) { copier.text = text; copier.selectAll(); copier.copy() }
     function toast(text) { root.mainApi.showToast(text, "") }
@@ -132,9 +142,19 @@ Item {
         else if (it.kind === "link") root.mainApi.openExternal(it.url)
         else root.openPicture(it)
     }
+    /// The viewer steps through the picture's own message's pictures, as
+    /// from the message (so its sender, time and Show message fit each),
+    /// the ones already fetched and the one opened.
     function openPicture(it) {
-        const list = root.media.map(m => ({ local_path: root.mainApi.picture(m.ams), width: 0, height: 0 }))
-        root.openImages(list, Math.max(0, root.media.indexOf(it)), { sender: it.by_name, time: it.shared, id: it.message_id })
+        const list = []
+        let at = 0
+        for (const m of root.media) {
+            if (m.message_id !== it.message_id) continue
+            const p = root.mainApi.picture(m.ams)
+            if (m === it) at = list.length
+            if (p || m === it) list.push({ local_path: p, width: 0, height: 0 })
+        }
+        root.openImages(list, at, { sender: it.by_name, time: it.shared, id: it.message_id })
     }
     function act(it, label) {
         if (label === "Open in Browser") root.mainApi.openExternal(it.url)
@@ -406,6 +426,8 @@ Item {
                             readonly property var it: modelData
                             readonly property bool picked: !!root.selected[it.url + it.ams]
                             readonly property bool hot: rh.hovered || root.menuItem === it && rowMenu.opened
+                            // (Its star shows whether it's a favorite already.)
+                            onHotChanged: if (hot && it.kind === "file") root.lookUpOnce(it)
                             width: grid.width; height: 56
                             color: picked ? root.ui.pick("#EBEBEB", "#3D3D3D", "#1AEBFF") : hot ? root.ui.pick("#F5F5F5", "#333333", "#000000") : "transparent"
                             radius: index === root.tableRows.length - 1 ? 4 : 0
@@ -478,9 +500,9 @@ Item {
                                     RowButton { id: rowMore; icon: "more-horizontal-20"; tip: qsTr("More options"); shown: row.hot || row.it.kind === "link"; onClicked: root.popupMenu(row.it, rowMore) }
                                     RowButton { icon: "chat-20"; tip: qsTr("Go to chat"); shown: row.hot && row.it.kind !== "link"; onClicked: root.goToMessage(row.it.message_id) }
                                     RowButton {
-                                        icon: cardMenu.items[row.it.file_url] && cardMenu.items[row.it.file_url].favorite ? "star-20-filled" : "star-20"
+                                        icon: cardMenu.items[root.cardKey(row.it)] && cardMenu.items[root.cardKey(row.it)].favorite ? "star-20-filled" : "star-20"
                                         tip: qsTr("Favorite"); shown: row.hot && row.it.kind === "file"
-                                        onClicked: { const k = cardMenu.items[row.it.file_url]; cardMenu.setFavorite(root.asCardFile(row.it), !(k && k.favorite)) }
+                                        onClicked: { const k = cardMenu.items[root.cardKey(row.it)]; cardMenu.setFavorite(root.asCardFile(row.it), !(k && k.favorite)) }
                                     }
                                     RowButton { icon: "share-20"; tip: qsTr("Share"); shown: row.hot && row.it.kind !== "link"; onClicked: root.act(row.it, "Share") }
                                 }

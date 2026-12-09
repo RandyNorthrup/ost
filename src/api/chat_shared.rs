@@ -139,7 +139,13 @@ pub fn item(v: &Value) -> Option<SharedItem> {
             let m = v.get("MediaData")?;
             it.kind = "media".into();
             it.name = "Image".into();
+            // Only Teams' media store: the picture is fetched with our
+            // token, and anything else (a local path, data:, another host)
+            // is never loaded.
             it.ams = s(m, "AmsReference");
+            if !super::messages::is_ams_url(&it.ams) {
+                return None;
+            }
         }
         _ => return None,
     }
@@ -252,6 +258,20 @@ mod tests {
             ("media", "Image", "2")
         );
         assert!(m.ams.ends_with("/views/imgo"));
+    }
+
+    #[test]
+    fn a_picture_off_teams_media_store_is_dropped() {
+        for ams in [
+            "file:///etc/passwd",
+            "data:image/svg+xml,<svg/>",
+            "https://example.com/a.png",
+            "http://us-api.asm.skype.com/v1/objects/0-wus/views/imgo",
+            "",
+        ] {
+            let v = json!({"ItemType": "Media", "MediaData": {"AmsReference": ams}, "ParentMessageId": "2"});
+            assert!(item(&v).is_none(), "{ams}");
+        }
     }
 }
 

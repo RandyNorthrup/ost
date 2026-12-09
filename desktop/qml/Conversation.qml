@@ -1382,6 +1382,10 @@ Rectangle {
         root.deleteFailedIds = ({})
         const perfT = root.perfOn ? Date.now() : 0
         compose.storageFull = false
+        // A pasted file link's card and its access banner stay with the
+        // chat the link was pasted in.
+        if (linkedFiles.length) cloudAttach.pending = cloudAttach.pending.filter(c => !c.linked)
+        if (accessKey) compose.bannerText = ""
         linkedFiles = []; accessKey = ""
         requestPreview = false
         requestBusy = false
@@ -7346,11 +7350,16 @@ Rectangle {
         onGetMoreAppsRequested: root.getMoreApps()
         // A suggested app's Permissions: its details.
         onAppPermissionsRequested: id => root.openAppDetails(id)
-        onCloudRemoved: key => cloudAttach.remove(key)
+        onCloudRemoved: key => {
+            cloudAttach.remove(key)
+            root.linkedFiles = root.linkedFiles.filter(u => u !== key)
+            if (root.accessKey === key) { root.accessKey = ""; compose.bannerText = "" }
+        }
         onCloudLinkRequested: key => cloudAttach.openLink(key)
         // A linked SharePoint / OneDrive file becomes a card, and the chat's
         // access is checked (Teams' "Manage access" banner, TASK-0639).
-        onFileLinkFound: url => { if (root.linkedFiles.indexOf(url) < 0) { root.linkedFiles = root.linkedFiles.concat([url]); cloudAttach.attachLink(url, root.chatId) } }
+        // (Not in Teams free or where files are off: no card there.)
+        onFileLinkFound: url => { if (!root.personal && compose.filesAllowed && root.linkedFiles.indexOf(url) < 0) { root.linkedFiles = root.linkedFiles.concat([url]); cloudAttach.attachLink(url, root.chatId) } }
         onBannerActionClicked: { if (root.accessKey) cloudAttach.openLink(root.accessKey); compose.bannerText = "" }
         onAttachRequested: a => root.openAttach(a)
         // Teams free's Attach media: the pictures go as files (OneDrive and
