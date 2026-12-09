@@ -2976,6 +2976,15 @@ Item {
             id: peek
             width: 389
             spacing: 0
+            // With more than one calendar shown, the event's calendar over
+            // the title (12 #616161; Teams desktop, testpc2 2026-12-09).
+            Text {
+                visible: root.selectedCalendars > 1
+                x: 12; topPadding: 8; height: visible ? 24 : 0
+                textFormat: Text.PlainText
+                text: details.ev.calendar_id ? root.calendarById(details.ev.calendar_id).name : qsTr("Calendar")
+                font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.textSecondary
+            }
             Item {
                 width: 389; height: 36 + Math.max(0, titleText.lineCount - 1) * 28
                 Text {
@@ -2992,6 +3001,13 @@ Item {
                     icon: "arrow-maximize-20"; tip: qsTr("Open event")
                     onClicked: { const e = details.ev; details.close(); root.openPage(e) }
                 }
+            }
+            // "Now" (brand 12/600 with the clock) while it's on.
+            Row {
+                visible: details.live
+                x: 12; height: visible ? 20 : 0; spacing: 4
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "clock-20"; size: 12; color: theme.brand }
+                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Now"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.brand }
             }
             // The rows, 24 apart.
             Column {
