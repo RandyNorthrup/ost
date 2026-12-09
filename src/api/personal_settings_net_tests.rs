@@ -451,6 +451,13 @@ async fn a_work_accounts_picture_goes_to_its_middle_tier() {
     const WORK_MT: &str = "https://teams.microsoft.com/api/mt/amer";
     let server = MockServer::start();
     let client = server.sign_in();
+    // (The middle tier's token, minted for the test.)
+    server.json(
+        "POST",
+        "https://login.microsoftonline.com/",
+        200,
+        json!({"access_token": "test-minted", "token_type": "Bearer", "expires_in": 3600}),
+    );
     let path = format!("{WORK_MT}/beta/users/profilePicture");
     server.json("PATCH", &path, 200, json!({}));
     server.on("DELETE", &path, |_| Reply::status(204));
