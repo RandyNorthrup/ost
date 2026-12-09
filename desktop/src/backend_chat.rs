@@ -3396,7 +3396,13 @@ impl qobject::ChatBackend {
     /// same banner and presence rules as messages (not urgent).
     fn notify_follow_presence(self: Pin<&mut Self>, mri: &str, availability: &str) {
         let prefs = notify_prefs(&settings::settings_json(), &load_settings());
-        if prefs.mute_all {
+        // The message banners' rules (not urgent): Mute all, calls and
+        // meetings, your presence, and the sound while busy.
+        let in_call = ["connected", "connecting", "calling"]
+            .contains(&calling::call_state().to_string().as_str());
+        if prefs.mute_all
+            || (in_call && (calling::call_notifications_muted() || !prefs.during_calls))
+        {
             return;
         }
         let mine = my_mri()
@@ -3408,6 +3414,11 @@ impl qobject::ChatBackend {
         if toast_decision(&mine, presenting, false) != Toast::Show {
             return;
         }
+        let busy = matches!(
+            teams_cli::api::presence::Kind::of(&mine),
+            teams_cli::api::presence::Kind::Busy | teams_cli::api::presence::Kind::Dnd
+        ) || in_call;
+        let silent = !prefs.sound || (busy && !prefs.sound_when_busy);
         let low = mri.to_ascii_lowercase();
         let chat = self.rust().chats.iter().find(|c| {
             c["peerMri"]
@@ -3441,7 +3452,7 @@ impl qobject::ChatBackend {
                 "senderMri": mri, "senderName": name,
                 "quickReply": false,
                 "seconds": prefs.seconds,
-                "silent": !prefs.sound,
+                "silent": silent,
                 "sound": prefs.sound_file,
             });
             with_core(|b| b.banner_requested(QString::from(banner.to_string().as_str())));
@@ -3449,7 +3460,7 @@ impl qobject::ChatBackend {
         }
         let mut toast = crate::notify_bus::Toast::new(name.clone(), text);
         toast.category = Some("presence.online");
-        toast.suppress_sound = Some(!prefs.sound);
+        toast.suppress_sound = Some(silent);
         let qt = self.qt_thread();
         crate::notify_bus::spawn_show(
             toast.action("default", &tr("Open")),
@@ -3610,11 +3621,23 @@ impl qobject::ChatBackend {
         // notifications off during calls and meetings.
         let in_call = ["connected", "connecting", "calling"]
             .contains(&calling::call_state().to_string().as_str());
-        let banners_on = (!prefs.mute_all || (m.urgent && prefs.allow_urgent_when_muted))
-            && !(in_call && (calling::call_notifications_muted() || !prefs.during_calls));
         let mentioned = my_mri()
             .as_deref()
             .is_some_and(|me| m.mentions.iter().any(|x| x.eq_ignore_ascii_case(me)));
+        // Priority access (Settings ▸ Privacy): a 1:1 message or an
+        // @mention from one of them is urgent to the toast rule, so it
+        // breaks through Do not disturb (redacted while presenting), and
+        // through Mute all with "Always allow urgent and priority contact
+        // notifications".
+        let priority = from_priority_contact(
+            m.conversation_id.ends_with("@unq.gbl.spaces"),
+            mentioned,
+            &m.sender_mri,
+            &self.rust().priority_people,
+        );
+        let banners_on = (!prefs.mute_all
+            || ((m.urgent || priority) && prefs.allow_urgent_when_muted))
+            && !(in_call && (calling::call_notifications_muted() || !prefs.during_calls));
         let channel = m.conversation_id.ends_with("@thread.tacv2");
         let muted = chat_muted(&self.rust().chats, &m.conversation_id);
         // A personal @mention banners unless that's off; a chat message
@@ -3639,15 +3662,6 @@ impl qobject::ChatBackend {
             .unwrap_or_default();
         let presenting = teams_cli::api::presence::changes().borrow().call
             == teams_cli::api::presence::CallState::Presenting;
-        // Priority access (Settings ▸ Privacy): a 1:1 message or an
-        // @mention from one of them is urgent to the toast rule, so it
-        // breaks through Do not disturb (redacted while presenting).
-        let priority = from_priority_contact(
-            m.conversation_id.ends_with("@unq.gbl.spaces"),
-            mentioned,
-            &m.sender_mri,
-            &self.rust().priority_people,
-        );
         let decision = toast_decision(&availability, presenting, m.urgent || priority);
         if decision == Toast::Drop {
             return;
