@@ -608,6 +608,9 @@ Item {
         dirty = false
         // Outlook's form opens with the title focused (its brand line).
         if (outlookEdit) Qt.callLater(() => titleInput.forceActiveFocus())
+        // (Otherwise the form itself: Esc must reach it, not the grid
+        // under it.)
+        else Qt.callLater(() => root.forceActiveFocus())
         loading = false
         availabilityWanted(allMails())
         loadAddedTabs()

@@ -188,7 +188,18 @@ fn watch_calendar_pushes(qt: cxx_qt::CxxQtThread<qobject::CalendarBackend>) {
                     let until = tokio::time::Instant::now() + PUSH_SETTLE;
                     while let Ok(Ok(_)) = tokio::time::timeout_at(until, events.recv()).await {}
                     tracing::info!("calendar changed elsewhere: reloading the ranges shown");
-                    if qt.queue(|this| this.refresh_calendar()).is_err() {
+                    // (Also told to the calendars, as an action done: the
+                    // other calendars they show are read again too, which
+                    // refresh_calendar's own calendar may not change.)
+                    let queued = qt.queue(|mut this| {
+                        this.as_mut().refresh_calendar();
+                        this.as_mut().calendar_action_done(
+                            QString::from("pushed"),
+                            QString::from("{}"),
+                            QString::default(),
+                        );
+                    });
+                    if queued.is_err() {
                         return;
                     }
                 }
