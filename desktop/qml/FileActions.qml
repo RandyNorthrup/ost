@@ -374,7 +374,6 @@ Item {
         toast.boldPart = what
         toast.progress = done ? -1 : (p.total > 0 ? Math.min(1, p.sent / p.total) : 0)
     }
-    function escapeHtml(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
     Rectangle {
         id: toast
         property string state2: "done"
@@ -406,8 +405,8 @@ Item {
                 width: parent.width; wrapMode: Text.Wrap
                 textFormat: toast.boldPart ? Text.StyledText : Text.PlainText
                 text: toast.boldPart && toast.title.indexOf(toast.boldPart) >= 0
-                    ? root.escapeHtml(toast.title.slice(0, toast.title.indexOf(toast.boldPart))) + "<b>" + root.escapeHtml(toast.boldPart) + "</b>"
-                      + root.escapeHtml(toast.title.slice(toast.title.indexOf(toast.boldPart) + toast.boldPart.length))
+                    ? theme.esc(toast.title.slice(0, toast.title.indexOf(toast.boldPart))) + "<b>" + theme.esc(toast.boldPart) + "</b>"
+                      + theme.esc(toast.title.slice(toast.title.indexOf(toast.boldPart) + toast.boldPart.length))
                     : toast.title
                 font.family: theme.font; font.pixelSize: 13; lineHeight: 17; lineHeightMode: Text.FixedHeight; color: theme.hc("#F0F0F0", "#FFFFFF")
             }
