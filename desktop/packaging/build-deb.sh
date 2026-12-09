@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # Build OST's .deb packages (ost-desktop, teams-cli) on the Debian or Ubuntu
 # release they are for, against its own Qt, FFmpeg, PipeWire, OpenSSL and
 # webrtc-audio-processing:

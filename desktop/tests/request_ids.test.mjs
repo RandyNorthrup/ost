@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Per-instance request ids (desktop/qml/request_ids.mjs, review H7d).
 import { test } from "node:test";
 import assert from "node:assert/strict";

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The chat list's sections through the test server: the CSA address by
 //! account and region, the credentials, and each change's body.
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! What Teams' Add a tab picker is built from (debugging aid): your apps
 //! and their states, whether each has a tab for a chat, a meeting chat and
 //! a channel, your apps' most-recently-used order, and, with a thread id,

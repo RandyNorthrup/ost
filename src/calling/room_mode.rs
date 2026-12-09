@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! OST as a Teams Rooms device ("room mode"): what Teams Rooms (Teams'
 //! meeting-room host, "Rigel") does when a laptop nearby picks the room in
 //! Room audio and invites it to its meeting.

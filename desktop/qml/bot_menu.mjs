@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // A picked bot's command menu (Teams' bot input menu, 930187 `In`, Teams
 // 26304; TASK-0427, TASK-0436). Node tests: desktop/tests/bot_menu.test.mjs.
 

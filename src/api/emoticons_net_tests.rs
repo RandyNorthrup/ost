@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Emoticons against the local test servers: the roamed reaction
 //! settings, the catalogue's cache and the pictures kept on disk.
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The Activity feed against the local test server (src/test_support.rs).
 
 use super::*;

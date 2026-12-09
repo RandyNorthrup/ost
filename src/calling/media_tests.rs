@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The media sessions' send and receive loops between local UDP sockets
 //! (no audio devices: the loops get channels in place of the microphone
 //! and the speaker).

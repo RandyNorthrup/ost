@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Microsoft's stock content (Hubble) over AugLoop, as the video clip
 //! recorder in Teams (Microsoft Stream's OneCamera) asks for it: its
 //! Backdrops panel (stock images and videos tagged "background") and its

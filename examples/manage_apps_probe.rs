@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Where Manage your apps' rows come from (debugging aid, TASK-0237): your
 //! shared app entitlements and, for each of your teams, the middle tier's
 //! team entitlements under the given path patterns ({t} = the team thread),

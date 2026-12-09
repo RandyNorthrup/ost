@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! More of the translation rule: the tuner's edge cases and each script's
 //! shortest trusted text.
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A meeting's options, as Teams' Meeting options dialog reads and saves
 //! them (test aid):
 //! `cargo run --example meeting_options -- <join link> [Name=Value ...]`

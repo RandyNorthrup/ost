@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Trouter v4 WebSocket push notification client
 //!
 //! Connects to Microsoft Teams' Trouter service to receive real-time

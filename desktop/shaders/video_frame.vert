@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 #version 440
 // VideoFrame's quad (src/videonode.cpp): the item's own coordinates (its
 // second attribute: the scene graph may move the position into another

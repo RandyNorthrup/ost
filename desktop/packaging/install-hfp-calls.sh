@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # Bluetooth headset call buttons for OST on stock PipeWire/WirePlumber.
 # Optional: the headset's mute works without any of this.
 #

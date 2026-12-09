@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The Calling domain (docs/desktop-backend.md), first part: your devices
 //! and media (cameras and their controls, microphones and speakers, the
 //! audio test, ringer, noise suppression, music mode, spatial audio), video

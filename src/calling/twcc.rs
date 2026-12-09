@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Transport-wide congestion control feedback (draft-holmer-rmcat-
 //! transport-wide-cc-extensions-01), as Teams' clients send it: every
 //! packet the media processor sends carries a transport-wide sequence

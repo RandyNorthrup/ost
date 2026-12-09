@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The TeamsJS host's origin checks (desktop/src/app_host.js, TASK-0353),
 // with Node's own test runner and no packages: `node --test desktop/tests/`.
 //

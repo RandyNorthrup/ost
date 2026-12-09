@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 import "html_text.mjs" as HtmlText
 import QtQuick.Controls.Basic

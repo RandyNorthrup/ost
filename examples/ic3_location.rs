@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Workplace check-in's location service (TASK-0149): the tenant's office
 //! networks (SSID allow list) and, with `--report <bssid> [ssid]`, what the
 //! service makes of a network. Prints statuses and replies, never tokens.

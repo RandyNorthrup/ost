@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The cases of desktop/tests/local_date.test.mjs, run in one time zone (the
 // test starts this script once per zone, with TZ set). Every case must hold
 // in every zone. Exits non-zero, with the failure, on the first that doesn't.

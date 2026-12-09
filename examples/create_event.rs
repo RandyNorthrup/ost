@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Schedule a Teams meeting in your calendar (test aid; delete it again
 //! with `delete_event`): `cargo run --example create_event -- '<subject>'
 //! <start UTC YYYY-MM-DDTHH:MM:SSZ> <end> [attendee e-mail ...]`. Prints the

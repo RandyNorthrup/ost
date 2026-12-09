@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // OST's Loop page host (desktop/src/loop_host.js, TASK-0591): in the host
 // page's main world it talks to OST's bridge (loop_bridge.js) by window
 // messages from this same window only, takes only the first config, and

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Stream playlists for a video's "Add to playlist", as Teams' Files app
 //! does it (OneDrive's AddToPlaylistFilePicker; captured on winpc
 //! 2026-11-19, docs/spec/file-actions.md "Add to playlist").

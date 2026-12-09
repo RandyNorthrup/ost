@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Print a chat's newest raw messages (debugging aid):
 //! `cargo run --example raw_messages -- <chat id> [text filter]`.
 use teams_cli::api::client::TeamsClient;

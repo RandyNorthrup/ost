@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The filters app's frame socket end to end: the camera's frame goes to
 //! the page, and the page's processed frame comes back into the camera's.
 

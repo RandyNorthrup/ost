@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Version history through the test server: SharePoint's versions list,
 //! and RestoreByLabel / RecycleByLabel.
 

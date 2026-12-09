@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Post a plain message with a delivery option into a chat (debugging aid):
 //! `cargo run --example post_text -- <chat id> <text> [high|urgent]`.
 //! OST_POST_HEADERS="name: value;; name: value" adds request headers;

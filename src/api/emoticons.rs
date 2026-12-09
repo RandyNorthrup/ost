@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' emoticons (personal expressions): the catalogue Teams downloads
 //! from its CDN, and the images it draws reactions and emoji with.
 //!

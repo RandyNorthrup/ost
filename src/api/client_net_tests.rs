@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! [`TeamsClient`]'s requests against the local HTTPS test server: which
 //! token each service gets and how, what an error answer becomes, and the
 //! media store's two-step uploads.

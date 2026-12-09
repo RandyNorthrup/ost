@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' content-sharing sessions (docs/spec/content-sharing.md): what a
 //! Microsoft Whiteboard, PowerPoint Live, Excel Live or Annotate share is
 //! on the wire.

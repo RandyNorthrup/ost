@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Authentication module for Microsoft Teams
 //!
 //! Implements OAuth2 device code flow for Azure AD authentication,

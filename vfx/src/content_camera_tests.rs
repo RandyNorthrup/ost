@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! More Content from camera tests (TASK-0536): the geometry helpers, frame
 //! rotation, detection's refusals and the presenter overlay with the real
 //! segmentation model (in the repository).

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Find in chat, as Teams searches a conversation (captured on winpc
 //! 2026-11-10): Substrate's search service, `POST
 //! https://substrate.office.com/searchservice/api/v2/query`.

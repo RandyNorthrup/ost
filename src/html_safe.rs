@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The one sanitizer for HTML from outside OST that Qt's rich text shows
 //! (security review H-04, C-03): calendar and event bodies, event
 //! descriptions and email templates, a meeting's details, status notes,

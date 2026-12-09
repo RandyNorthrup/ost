@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The Move / Copy picker's folder search (debugging aid):
 //! `cargo run --example drive_search -- [--all] [--days=N] <query>`.
 use teams_cli::api::{client::TeamsClient, drive};

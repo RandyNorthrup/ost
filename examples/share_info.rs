@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A file's sharing as OneDrive's share dialog reads it (debugging aid):
 //! `cargo run --example share_info -- <site> <list id> <item id>`.
 use teams_cli::api::sharing;

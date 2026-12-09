@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Where the message hover bar goes (desktop/qml/hover_bar.js, TASK-0475),
 // with Node's own test runner: `node --test desktop/tests/`. The cases are
 // what Teams desktop showed on 2026-12-03 (ost-test1's chat with OST Test

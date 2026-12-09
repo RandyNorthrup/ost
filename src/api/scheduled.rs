@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Scheduled messages, as Teams' "Schedule message" sends them (measured on
 //! winpc 2026-11-10, "OST TEST 90"): the message goes to the chat service's
 //! drafts (`POST v1/users/ME/drafts`, a `ScheduledDraft` with its send

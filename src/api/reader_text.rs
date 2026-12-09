@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! What Immersive Reader reads for a message with cards, as Teams builds
 //! it (docs/spec/app-host.md "Immersive Reader"; Teams' module 299105 and
 //! its card-to-text module 498891, read 2026-11-16).

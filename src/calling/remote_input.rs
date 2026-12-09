@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Give control, the sharer's side: the controller's mouse and keys
 //! ([`super::screen_control`]'s data-id-2 events) played into this desktop
 //! through the desktop's RemoteDesktop portal, which asks the person once

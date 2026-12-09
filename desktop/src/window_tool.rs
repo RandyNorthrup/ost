@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! `WindowTool`: a QML item that tells and sets what QML can't about the
 //! window it is in.
 //!

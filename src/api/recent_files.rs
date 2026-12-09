@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Your recent files, as Teams' OneDrive app and its file pickers list
 //! them. Graph's `/me/drive/recent` is retired (it returns nothing after
 //! November 2026, with no Graph replacement); Teams never used it. Its

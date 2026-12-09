@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // SignIn.qml's navigation rule (desktop/qml/sign_in_nav.mjs, TASK-0464).
 // `node --test desktop/tests/`.
 import { test } from "node:test";

@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # Install ost-desktop for the current user: binary, desktop entry, icon,
 # AppStream metainfo. Into ~/.local by default; PREFIX picks another
 # location (e.g. PREFIX=/usr/local, as root), and DESTDIR stages the files

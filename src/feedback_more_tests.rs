@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Help's addresses, long titles, the details' context, the masked log copy
 //! and the operating system's name.
 

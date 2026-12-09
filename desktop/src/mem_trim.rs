@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Giving freed memory back to the system (TASK-0492).
 //!
 //! glibc's allocator keeps the pages of freed memory for reuse: after a

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Ask Copilot for a file's Suggested names as OneDrive's Rename does
 //! (debugging aid): `cargo run --example rename_suggest -- <drive id> <item id>`
 //! (or `me <path>` for a file in your OneDrive). Prints the names as they

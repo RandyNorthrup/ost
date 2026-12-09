@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // A call's People picker ("Invite someone or dial a number"): its number
 // row and its highlight, as Teams 26304's people picker (149526, 869978
 // pstnLookupHelper) and Fluent's TagPicker show them (TASK-0347,

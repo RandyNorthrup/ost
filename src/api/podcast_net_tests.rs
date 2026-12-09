@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Audio recaps' requests against the local test server
 //! ([`crate::test_support::MockServer`]): AugLoop's token, and AugLoop's
 //! WebSocket session played by a stand-in ([`MockServer::websocket`]).

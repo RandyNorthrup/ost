@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! `RichText`: the compose box's formatting, as Teams' formatting bar
 //! applies it. A QML item placed inside a TextEdit; it edits that
 //! TextEdit's QTextDocument (src/richtext.cpp) and writes it out as clean

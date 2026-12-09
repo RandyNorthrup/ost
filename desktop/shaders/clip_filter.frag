@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 #version 440
 // The clip recorder's Filter, as Stream's smart-filter graph applies it to
 // the whole picture (camera, backdrop, board, screen) in this order: LUT,

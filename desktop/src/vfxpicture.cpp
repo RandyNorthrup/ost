@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Adding your own video background, as Teams desktop's Add new does: the
 // picture must be an image at least 360 px on each side and no more than
 // four times as wide as it is tall. It is kept as a JPEG, with a 280 px

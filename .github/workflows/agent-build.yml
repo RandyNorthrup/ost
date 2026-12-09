@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+
 # On-demand builds for agents working on OST: a coordinator script
 # (ghbuild.sh) pushes a work-in-progress snapshot to a wip/ branch and
 # dispatches this workflow, which builds it in the same Ubuntu 26.04

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A SharePoint REST call as OneDrive's share dialog makes it (debugging
 //! aid): `cargo run --example sp_post -- <url> [json body]`
 //! (`SP_MERGE=1` sends it as an item update; `SP_HEADERS` adds headers;

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Outgoing 1:1 calls to Teams users, with WebRTC (DTLS-SRTP) audio.
 //!
 //! The call is created on the conversation service with our offer, the

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! What Teams' message ··· menu does (docs/spec/message-actions.md): copy
 //! link, save, pin, mark as unread and read receipts.
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The call's playout buffer: what the speaker plays of the audio that
 //! comes in over the network (issue #284).
 //!

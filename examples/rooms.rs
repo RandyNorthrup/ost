@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' Room audio rooms (debugging aid): Other Suggestions, or a search
 //! (`cargo run --example rooms -- [query]`), through `api::rooms`, with the
 //! findmeetinglocations reply's room addresses.

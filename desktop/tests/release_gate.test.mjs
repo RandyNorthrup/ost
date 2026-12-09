@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // tools/ci/release-gate.mjs: a release never replaces a published
 // release's files.
 import { test } from "node:test";

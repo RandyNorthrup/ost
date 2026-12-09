@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // QML's edits of sanitized HTML, made on its text or on whole tags, never
 // on the markup as one string (Q25 audit, release candidate 3 L-5): a
 // search term, a separator or a name is looked for only in the text, so it

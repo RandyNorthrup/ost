@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' Editor (api::editor) live: check a text, then fix a word and
 //! delete one, printing the critiques each time (debugging aid):
 //! `cargo run --example augloop_probe`.

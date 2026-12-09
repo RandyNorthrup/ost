@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # Fetch the complete corresponding source of every library the AppImage
 # bundles (and so the release tarball and AUR ost-bin) and pack it for the
 # release:

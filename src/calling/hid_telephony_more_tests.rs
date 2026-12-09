@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! More tests of the headset logic that runs without a device: report
 //! descriptors Teams' test rig doesn't use, the Flash and absolute mute
 //! buttons, ASP edge cases and the service's state before it starts.

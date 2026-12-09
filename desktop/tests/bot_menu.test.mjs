@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // A picked bot's command menu and its Settings item (desktop/qml/bot_menu.mjs,
 // TASK-0436), as Teams 26304's bot input menu builds it (930187 `In`,
 // 627711). `node --test desktop/tests/`.

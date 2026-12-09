@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! OneDrive and SharePoint requests made fast (TASK-0470): Graph `$batch`
 //! in place of one GET per item, at most a few batches or requests in
 //! flight at once, and debug-level timing lines.

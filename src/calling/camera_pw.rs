@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Cameras from PipeWire, as Chromium (and so Teams on the web) and other
 //! current Linux apps get them: PipeWire's Video/Source camera nodes cover
 //! UVC webcams (WirePlumber's V4L2 monitor) and cameras only libcamera can

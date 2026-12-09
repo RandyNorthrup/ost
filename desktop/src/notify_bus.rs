@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The desktop's notifications (org.freedesktop.Notifications) over one
 //! shared session-bus connection, where OST has no banner window of its own
 //! (GNOME Wayland, or OST_SYSTEM_NOTIFICATIONS=1).

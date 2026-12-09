@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Test-only stand-ins for Microsoft's services (docs/testing/coverage.md).
 //!
 //! [`MockServer`] is a local HTTPS server with its own certificate

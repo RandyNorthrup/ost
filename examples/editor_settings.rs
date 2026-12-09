@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Read, or set, your Editor spellcheck languages through AugLoop (debugging
 //! aid): `cargo run --example editor_settings [-- '["en-us"]']`.
 use teams_cli::api::editor::{Editor, Event};

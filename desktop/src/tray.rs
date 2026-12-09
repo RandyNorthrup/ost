@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! OST's tray icon and menu, as Teams' notification-area icon offers them:
 //! the logo with your presence badge, and a menu with your name and
 //! organisation, your status (and the statuses to set), Help › Collect

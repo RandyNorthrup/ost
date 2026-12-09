@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Which calendar a calendar action's answer belongs to
 // (desktop/qml/calendar_place.mjs, TASK-0414): the main window's calendar
 // and the Calendar window's (Open in new window) share one backend, whose

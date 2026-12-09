@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Incoming calls against the local HTTPS test server: what each call
 //! controller request sends, and what the answers leave in the call.
 

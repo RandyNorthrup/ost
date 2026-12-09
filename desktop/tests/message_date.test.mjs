@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Teams 26304's day rule for a message's date (desktop/qml/message_date.mjs,
 // TASK-0450, TASK-0451): whole days for the weekday, as date-fns'
 // differenceInDays in Teams' 866788. `node --test desktop/tests/`.

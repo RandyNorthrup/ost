@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! What OST's TeamsJS host needs to know about an embedded app (its Teams
 //! app definition), and Teams' rules for which frame origins belong to it
 //! (docs/spec/app-host.md).

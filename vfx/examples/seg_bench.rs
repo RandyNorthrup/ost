@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Background effects on a picture (debugging aid):
 //! `cargo run -p ost-vfx --example seg_bench -- in.ppm out-prefix`
 //! writes `out-prefix-mask.pgm`, `-blur.ppm` and `-picture.ppm` (the

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' broker (NAA) from OST's browser sign-in: mint a token for an
 //! embedded app and print what it is for (never the token).
 //! usage: OST_PROFILE=<signed-in profile> cargo run --example naa_token -- <app client id> <app origin> "<scopes>"

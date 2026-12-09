@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Audio recap (Teams' podcasts) of one meeting, as the recap window's
 //! "Audio recap" button makes it (Teams 26304: 991291's AudioRecapButton,
 //! services-podcast's generatePodcast, services-augloop's

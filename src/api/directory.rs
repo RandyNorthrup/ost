@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! People search and 1:1 chat ids.
 
 use anyhow::{Context, Result};

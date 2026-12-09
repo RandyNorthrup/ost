@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Video in meetings and group calls, as Teams does it: our offer carries
 //! receive slots (main-video lines) and a data line; the media processor's
 //! answer gives each slot a stream id and an SSRC range; and over the

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! More of Teams' HTML as terminal lines: entities, pictures, breaks,
 //! tables, code, nested lists and the flow's quotes.
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Global search overlay: Ctrl+K activated search across channels, chats, and messages.
 
 use ratatui::{

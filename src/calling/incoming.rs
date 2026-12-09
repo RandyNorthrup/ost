@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Incoming calls: inspect an invitation, then answer, decline or hang up.
 //!
 //! This is the call flow the CLI used to run inline when auto-answering,

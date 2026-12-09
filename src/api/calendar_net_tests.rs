@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The calendar's requests against the local test server
 //! ([`crate::test_support::MockServer`]): what Graph, Teams' middle tier,
 //! the chat service and Outlook on the web are sent, and how their answers

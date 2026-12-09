@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A chat's Notes tab (Teams' "FluidThread", docs/spec/chat-tabs.md).
 //!
 //! The notes are one Loop page per chat, `loop_loopThread.loop`, which the

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 """The release scoreboard's table (docs/perf/benchmarks.md): per metric, OST
 against Teams desktop, each cell with its median, p90 (nearest rank),
 spread (min–max), n and the machine load of its runs.

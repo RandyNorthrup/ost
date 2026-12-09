@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' avatars: Microsoft's Avatars video app draws your avatar into
 //! the frames Teams hands it, which go out as your camera (Teams selects
 //! the avatar as its camera device). Nothing is captured: the frames are

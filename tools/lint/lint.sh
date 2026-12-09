@@ -1,7 +1,9 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # OST's linters for everything but Rust (CONTRIBUTING.md "Code style"); CI
 # runs each part in ci.yml's "Lint" job, and `just lint` runs them all with
-# Clippy. Usage: tools/lint/lint.sh [qml|cpp|js|sh|py|all]...
+# Clippy. Usage: tools/lint/lint.sh [qml|cpp|js|sh|py|spdx|all]...
 #
 #   qml  qmllint over desktop/qml, against tools/lint/qmllint-baseline.json
 #   cpp  clang-format (Qt style, .clang-format) and clang-tidy
@@ -10,6 +12,8 @@
 #        `npm ci --prefix tools/lint` once
 #   sh   ShellCheck over every shell script
 #   py   Ruff (ruff.toml) over every Python tool
+#   spdx every source file starts with its copyright and licence lines
+#        (tools/ci/spdx_headers.py; --fix adds them)
 #
 # Every part fails on any finding. Tools are found on PATH, or set
 # QMLLINT, CLANG_FORMAT, CLANG_TIDY, SHELLCHECK or RUFF.
@@ -85,14 +89,18 @@ lint_py() {
   "${RUFF:-ruff}" check .
 }
 
+lint_spdx() {
+  python3 tools/ci/spdx_headers.py
+}
+
 [ $# -gt 0 ] || set -- all
 mkdir -p target
 status=0
 for part in "$@"; do
   case $part in
-    all) for p in qml cpp js sh py; do "lint_$p" || status=1; done ;;
-    qml|cpp|js|sh|py) "lint_$part" || status=1 ;;
-    *) echo "unknown part: $part (qml, cpp, js, sh, py or all)" >&2; exit 2 ;;
+    all) for p in qml cpp js sh py spdx; do "lint_$p" || status=1; done ;;
+    qml|cpp|js|sh|py|spdx) "lint_$part" || status=1 ;;
+    *) echo "unknown part: $part (qml, cpp, js, sh, py, spdx or all)" >&2; exit 2 ;;
   esac
 done
 exit $status

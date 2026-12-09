@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The media control plane session against a scripted media processor (or
 //! a 1:1 peer): what it asks for, and what it passes on from the channel.
 

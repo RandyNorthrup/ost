@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Timing of a conversation's open, from the click to its messages on
 //! screen (TASK-0457): debug-level lines under the `ost_perf` target,
 //! each with the milliseconds since the chat was picked. They name stages,

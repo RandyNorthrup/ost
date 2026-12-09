@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // A channel's Files tab (ChannelFiles.qml) shows filesBackend.channelFilesJson
 // only when it answers this tab (review H7c): a load names its channel; a
 // change (rename, delete, …) names the folder it reloaded, which must be

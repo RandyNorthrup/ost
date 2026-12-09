@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Log capture for TUI mode
 //!
 //! Provides a ring buffer that implements `MakeWriter` so tracing-subscriber

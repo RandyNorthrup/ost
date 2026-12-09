@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The columns Teams' OneDrive app reads from SharePoint rather than Graph
 //! (docs/spec/onedrive-rows.md): its friendly Modified text, the
 //! Activity column, the Sharing column's count and the "new" mark. Teams'

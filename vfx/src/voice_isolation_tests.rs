@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! More voice isolation tests (TASK-0536): the WAV reader, resampler, speech
 //! detection, fbank framing and the isolator's decisions and gain. The real
 //! CAM++ model isn't in the repository (OST downloads it); a tiny stand-in

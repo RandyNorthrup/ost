@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! `--video-item-test=<dir>` and `--video-item-bench=<tiles>` (test
 //! harness builds): synthetic frames for qml/VideoItemTest.qml's
 //! VideoFrame items, and after the run, the checks of what it grabbed (or

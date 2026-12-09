@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! TUI module for Teams CLI
 //!
 //! Terminal user interface using Ratatui.

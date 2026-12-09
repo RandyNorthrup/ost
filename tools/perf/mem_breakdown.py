@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 """OST's memory, process by process (TASK-0492).
 
 Usage: mem_breakdown.py <pid of ost-desktop> [--maps N] [--json]

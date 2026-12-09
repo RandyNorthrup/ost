@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A meeting's options (Teams' Meeting options dialog, captured from Teams
 //! desktop on 2026-11-10): `GET {mt}/beta/meetings/v1/options/{tenant}/
 //! {organizer}/{thread}/0/0?monarch=true` lists every option (`name`,

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The profile card's "is this card the open person's?" check
 // (desktop/qml/profile_card.mjs, review H7a): `node --test desktop/tests/`.
 import { test } from "node:test";

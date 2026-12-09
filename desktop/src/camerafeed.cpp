@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // CameraFeed's pictures (src/camera_feed.rs) for Qt: handed to a QML
 // video sink, and saved as a photo.
 #include <QtCore/QObject>

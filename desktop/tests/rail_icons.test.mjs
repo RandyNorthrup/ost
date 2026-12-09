@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // The app rail's glyphs (desktop/qml/AppRail.qml), with Node's own test
 // runner: `node --test desktop/tests/`. The rail draws an app's glyph
 // regular and, once the app is selected, its "-filled" twin (as Teams

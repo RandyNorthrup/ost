@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A person's profile card, as Teams' Live Persona Card fills it (measured
 //! on winpc 2026-11-10): who they are and how to reach them (Graph user),
 //! their manager and the people reporting to them, and when they're free

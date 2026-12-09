@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // How Teams desktop draws an app on the app bar and in View more apps
 // (TASK-0555), read from Teams 26334's own code and checked on testpc1:
 // - the apps platform gives every app two icons (worker modules 95354 and

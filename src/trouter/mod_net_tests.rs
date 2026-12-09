@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Trouter's frame handling and whole sessions: negotiate, the socket.io
 //! session, the socket (a local WebSocket server through
 //! [`MockServer::websocket_at`]), registration and the event loop, against

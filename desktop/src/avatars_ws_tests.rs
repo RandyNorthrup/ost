@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The Avatars app's frame socket end to end: the camera's request goes
 //! to the page, and the frame it draws comes back to the camera.
 

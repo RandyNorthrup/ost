@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Messages as the Teams clients show them: formatted text, reactions,
 //! edits and deletions, and call events in the timeline.
 

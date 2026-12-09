@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 """Make the tray's images: the OST logo with Teams' presence badge (as
 Teams' tray icon carries it), and coloured presence icons for the tray
 menu (the native menu can't tint), as SVG and the PNGs its DBus menu takes. Colours and glyphs as PresenceBadge.qml.

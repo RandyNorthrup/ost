@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # Verify an OST release's post-quantum signature (ML-DSA-87, FIPS 204) and
 # checksums (docs/security/release-signing.md):
 #   1. the public key is OST's release key (its SHA-256 fingerprint below,

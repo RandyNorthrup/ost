@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 """Run OST's benchmark suite (docs/perf/benchmarks.md) and append JSON lines.
 
 Runs a test-harness build of ost-desktop with --perf-test on this machine

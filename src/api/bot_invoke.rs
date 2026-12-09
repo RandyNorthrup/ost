@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Bot invokes as Teams sends them (services-bots-platform `executeBotInvoke`
 //! → chat service `postInvoke`, captured on winpc 2026-11-13 with the Polls
 //! app): `POST {chat service}/v1/agents/{bot MRI}/invoke` with

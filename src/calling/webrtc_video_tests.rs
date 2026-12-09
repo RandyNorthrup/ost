@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The video sender's loop fed synthetic frames (no camera), its RTP
 //! decoded back through the receiver's thread, and the receiver's
 //! keyframe and implicit-mask paths.

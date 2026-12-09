@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' language and regional formats (Settings ▸ General ▸ Language and
 //! regional formats): the date and time patterns every view formats with.
 //!

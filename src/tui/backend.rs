@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Async backend: bridges the sync TUI event loop with async API calls.
 //!
 //! Uses an mpsc channel pair. The TUI sends `BackendCommand` values, and a

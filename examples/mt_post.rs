@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! POST JSON to a Teams middle-tier path and print the reply (debugging
 //! aid): `cargo run --example mt_post -- '/beta/users/useraggregatesettings' '{"tags":["userLanguageAccountSettings"]}'`.
 use teams_cli::api::client::TeamsClient;

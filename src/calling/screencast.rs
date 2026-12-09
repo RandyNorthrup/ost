@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Your screen, for sharing it in a call: the desktop's ScreenCast portal
 //! (xdg-desktop-portal: Hyprland, GNOME, KDE and others) shows its own
 //! picker for a screen or window, and PipeWire delivers that source's

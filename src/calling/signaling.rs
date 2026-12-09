@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Call signaling HTTP operations — accept, send media answer, end call.
 //!
 //! Includes the two-phase conversation API for call placement via epconv.

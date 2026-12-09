@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The OneDrive knowledge agent's primitives, against the local test server.
 
 use super::*;

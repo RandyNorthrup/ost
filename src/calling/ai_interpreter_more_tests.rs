@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Interpreter's roster, group answers and names in their other shapes.
 
 use super::*;

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! More of Immersive Reader's card text: connector cards in full, sign-in
 //! cards and what has no text.
 

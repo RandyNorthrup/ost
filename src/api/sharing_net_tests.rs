@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Network tests for the share dialog's SharePoint calls, against the
 //! local test server (docs/testing/coverage.md).
 

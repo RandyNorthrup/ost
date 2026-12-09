@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! CLDR's plural categories in Teams' languages, lists, digits and the
 //! catalogue's edge cases.
 

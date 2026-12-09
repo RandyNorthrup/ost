@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A meeting's attendance reports, as Teams' Attendance view reads them
 //! (test aid): `cargo run --example attendance -- <thread> <organizer oid>
 //! [<post id>]` lists the reports and prints the newest in full.

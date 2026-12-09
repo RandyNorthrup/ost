@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The compose box's clean HTML (what the desktop's RichText exports, and
 //! `teams_html_with_media` sends) read back as its blocks, so a draft can be
 //! put back in the box with every format it had (Teams keeps a draft's

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Event highlights' requests against the local test server
 //! (`crate::test_support`). The AugLoop generation (`generate`) goes over
 //! a WebSocket the test server doesn't serve.

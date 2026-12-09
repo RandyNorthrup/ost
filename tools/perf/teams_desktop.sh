@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # teams_desktop.sh: Teams desktop (new Teams on Windows 11 testpc1, signed in as ost-test1) side of
 # the perf benchmark (docs/perf/benchmarks.md). Runs on the laptop; drives testpc1 over ssh with
 # teams_desktop.ps1 and the Teams WebView2 over a CDP tunnel with teams_cdp.mjs.

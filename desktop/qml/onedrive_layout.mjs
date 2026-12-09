@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // OneDrive's responsive layout in Teams (its file browser frame, measured on
 // winpc by resizing Teams' OneDrive window, 2026-11-30, TASK-0402). Shared by
 // OneDriveView.qml and desktop/tests/onedrive_layout.test.mjs.

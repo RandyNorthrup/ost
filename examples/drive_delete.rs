@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Move one of your OneDrive items to the recycle bin by id (cleanup aid
 //! for test leftovers such as a test meeting's recording or notes):
 //! `cargo run --example drive_delete -- '<item id>'`.

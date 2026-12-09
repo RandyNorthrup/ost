@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The People app's contacts requests (the middle tier's contacts v3,
 //! people search and user settings lists) against the local test server.
 

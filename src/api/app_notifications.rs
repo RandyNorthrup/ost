@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Settings ▸ Notifications and activity ▸ Apps (Teams 26304's
 //! activity-settings worker, `ml` / `sa` / `wl` / `Pi`): the apps whose
 //! notifications you've had (Graph activities in your feed, their

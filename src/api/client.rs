@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Authenticated HTTP client for Teams APIs
 //!
 //! Wraps reqwest::Client with automatic token injection and refresh.

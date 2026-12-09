@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Recording a video clip as Teams' recorder does: what the recorder's
 // picture shows (the camera, the screen, the microphone picture, and later
 // backdrops, effects and drawings) is what gets recorded. The helper item

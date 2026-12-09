@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Suggested names: the file's ids from Graph, and a whole AugLoop
 //! exchange against a local WebSocket server (docs/testing/coverage.md).
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The About dialog's requests against the local test server: the middle
 //! tier's definitions, entitlements and catalog, AppSuggestions' ratings,
 //! usage and reviews, and sharing an app.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // OneDrive's tiles and their pictures (TASK-0470): a picture that comes
 // in updates only the tiles showing that file, and tiles are laid out as
 // rows so only the rows on screen are built. `node --test desktop/tests/`.

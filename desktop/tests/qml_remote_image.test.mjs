@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // No QML Image, AnimatedImage or BorderImage loads a remote address itself:
 // every remote picture goes through the engine's checked fetch
 // (desktop/tests/qml_remote_image.mjs, TASK-0583). `node --test desktop/tests/`.

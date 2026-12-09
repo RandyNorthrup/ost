@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! What `for_qt` leaves alone, and its unterminated or odd input.
 
 use super::*;

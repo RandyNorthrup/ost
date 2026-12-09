@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The Store's requests against the local test server (test_support):
 //! what is asked of the CDN, the middle tier and the rank service, and how
 //! the answers become the Store's pages, its in-context Store and the

@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # CI's performance regression guard (docs/perf/benchmarks.md): start a
 # test-harness ost-desktop headless (offscreen QPA, a fresh home: no
 # account, so it needs no network sign-in) with --perf-test --perf-startup,

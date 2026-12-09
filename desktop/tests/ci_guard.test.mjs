@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // tools/perf/ci_guard.sh, CI's startup guard: a stand-in ost-desktop that
 // logs its timings and then exits with a given status. A crash or hang on
 // the way out fails the guard even though the timings were logged, and so

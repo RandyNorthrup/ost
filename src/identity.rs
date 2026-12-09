@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Who is signed in, and the user MRIs built from IDs.
 //!
 //! Teams names people by MRI: `8:orgid:{object id}` for a work (Entra)

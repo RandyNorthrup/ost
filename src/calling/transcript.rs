@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' live meeting transcript (the Transcript side pane).
 //!
 //! - **Live.** The media processor sends the meeting's speech recognition

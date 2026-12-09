@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Messages pane: displays channel messages with reactions, replies, and attachments.
 
 use jiff::civil::{Date as NaiveDate, Weekday};

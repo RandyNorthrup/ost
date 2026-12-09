@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A channel's tabs as Teams desktop has them (docs/spec/channel-tabs.md):
 //! the middle tier's pinned tabs (as Teams reads them, which includes the
 //! channel Page), each tab's kind, its menu (order, visibility and

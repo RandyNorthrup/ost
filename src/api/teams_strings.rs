@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! OST's text in Teams' app languages, built on the device from Teams'
 //! own string resources.
 //!

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! More avatar tests (TASK-0536): the frame exchange's edges and lip sync.
 //! The app's viseme model comes with the app (it isn't in the repository);
 //! a stand-in that outputs its window's first 22 samples shows what was run

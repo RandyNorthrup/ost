@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' spatial audio (Settings ▸ Devices ▸ Audio settings ▸ Spatial
 //! audio): each speaker's voice comes from where their tile is on your
 //! screen.

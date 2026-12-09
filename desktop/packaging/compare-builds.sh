@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 # Compare two builds of the same release file by file, by SHA-256
 # (docs/security/reproducible-builds.md):
 #

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! More tests of the camera effects (TASK-0536), and what the other modules'
 //! tests share: a lock for the process-wide state and tiny ONNX models.
 

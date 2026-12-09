@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 """Seed the fuzz corpus from OST's unit tests (docs/fuzzing.md).
 
 The text fixtures of the parsers' unit tests (SDP, call signalling and

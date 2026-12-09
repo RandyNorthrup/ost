@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Manage your apps against the local test server: the list from its
 //! sources, Remove and Submit an app.
 

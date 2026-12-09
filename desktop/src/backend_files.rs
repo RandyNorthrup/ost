@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The Files domain (docs/desktop-backend.md): OneDrive (its views,
 //! filters and actions), a channel's Files tab, downloads and where they
 //! go (Save as), and opening files. QML: `filesBackend` (Main.qml).

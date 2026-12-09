@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Copilot's "Suggested names" in OneDrive's Rename, as Teams' Files app
 //! shows them (OneDrive's RenameSuggestions, captured on winpc 2026-11-19;
 //! docs/spec/file-actions.md "Rename").

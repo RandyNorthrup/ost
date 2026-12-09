@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' recording notice and its explicit recording consent
 //! (ExplicitRecordingConsentMixin and the composed recording alerts of
 //! Teams' current web build, as served to Teams desktop 26304/26334;

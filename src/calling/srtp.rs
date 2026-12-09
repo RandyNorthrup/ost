@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! SRTP encryption/decryption (RFC 3711): AES-128-CM with HMAC-SHA1-80
 //! (`AES_CM_128_HMAC_SHA1_80` in SDES `a=crypto` lines, and the DTLS-SRTP
 //! profile `SRTP_AES128_CM_SHA1_80`), and AEAD_AES_256_GCM (RFC 7714, the

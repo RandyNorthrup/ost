@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // Teams 26304's @ query rule (desktop/qml/mention_query.mjs, TASK-0430,
 // TASK-0437), with the steps measured key by key in Teams on winpc.
 // `node --test desktop/tests/`.

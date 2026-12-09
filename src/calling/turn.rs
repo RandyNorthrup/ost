@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! TURN relay client — credential acquisition from FlightProxy and RFC 5766 TURN Allocate.
 //!
 //! This module provides:

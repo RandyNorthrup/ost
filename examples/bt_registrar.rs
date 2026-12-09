@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The user's registrar registrations, as Better Together's discover sees
 //! them (debugging aid for TASK-0162): `cargo run --example bt_registrar --
 //! [<registrar url>]`. Trouter paths are shown without their socket ids.

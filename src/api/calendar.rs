@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Calendar events from Microsoft Graph (`/me/calendarView`).
 
 use anyhow::{Context, Result, bail};

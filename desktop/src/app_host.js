@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 // OST's TeamsJS host: Teams' host side of the TeamsJS protocol, for the
 // app page in this host page's frame (docs/spec/app-host.md).
 //

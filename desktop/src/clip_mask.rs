@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! `ClipMask`: the person mask of the clip recorder's camera, for its
 //! Backdrop (an image or video behind you, or Blur), as Stream's recorder
 //! segments the camera. The camera's frames come from its QML video sink

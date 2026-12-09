@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! GET a Teams middle-tier path and print the reply (debugging aid):
 //! `cargo run --example mt_get -- '/beta/users/languageAccountSettings'`.
 use teams_cli::api::client::TeamsClient;

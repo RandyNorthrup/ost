@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The profile card's (Live Persona Card) strings file for each language
 //! (test aid, TASK-0233): Teams loads `livepersonacardstrings_<hash>.js`
 //! from res.cdn.office.net/midgard/versionless, named by Loki's card

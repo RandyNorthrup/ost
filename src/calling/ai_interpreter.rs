@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' Interpreter (AI interpretation in meetings), as Teams desktop
 //! drives it (bundles 527114 / calling-shell / unified-bar 26304; research
 //! in the session scratchpad c225/research.md):

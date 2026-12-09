@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! The Cameo socket end to end: a client on 127.0.0.1 with the secret
 //! path asks for a picture and gets it composed, as ppt_host.js does.
 

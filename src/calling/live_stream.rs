@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! A town hall's stream for its attendees (docs/spec/town-halls-and-webinars.md §5).
 //!
 //! Teams' calling stack (pluginless `handleRosterParticipant`, read

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' personal settings (the `userPersonalSettings` user property, a
 //! JSON string): what the client remembers for you across devices, such as
 //! the 1:1 chat header's last call choice.

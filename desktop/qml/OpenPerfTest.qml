@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 import QtQuick
 
 // --open-perf=<chat id>,<chat id>,… (TASK-0457): how long a conversation

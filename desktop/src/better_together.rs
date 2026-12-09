@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Teams' Better Together on the desktop (its TransportConnectionHandler
 //! and incoming command classes): the Teams phones paired with this PC,
 //! listed on Settings ▸ Devices ▸ Manage devices.

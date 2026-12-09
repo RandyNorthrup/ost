@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! An emulated Teams phone for Better Together (TASK-0162): it does what a
 //! Teams phone signed in as the same user does toward the user's desktops,
 //! over the same transport (`api::better_together`).

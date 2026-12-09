@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! RTP packet encoding/decoding and G.711 mu-law (PCMU) codec.
 //!
 //! RTP header format (RFC 3550):

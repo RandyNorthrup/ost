@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Writes the binary seeds (`fuzz/seeds/<target>/builder-*`) from the
 //! packet builders OST's own unit tests use as fixtures: STUN requests and
 //! responses, RTP with extensions, RTCP reports and TWCC feedback, H.264

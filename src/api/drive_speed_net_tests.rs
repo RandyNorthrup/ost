@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Graph `$batch` through the test server, the timing helpers, and the
 //! kept listings' edge cases.
 

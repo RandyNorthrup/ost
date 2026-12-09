@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
 """Write OST's third-party notices, with every licence text they need:
 
 - desktop/THIRD-PARTY-NOTICES.md: OST desktop (ost-desktop). Settings ▸
