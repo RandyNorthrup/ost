@@ -930,9 +930,11 @@ Window {
         navIndex = i
         rail.current = e.view
         if (e.view === "chat" && e.chatId && e.chatId !== chatBackend.currentChatId) chatBackend.selectChat(e.chatId, e.chatName)
-        // (Its tab once the chat is open: opening one shows its Chat.)
-        if (e.view === "chat") { const t = e.tab || ""; Qt.callLater(() => { window.navApplying = true; conversation.tab = t; window.navApplying = false }) }
         if (e.view === "settings" && e.page && settingsView) settingsView.page = e.page
+        // (Its tab once the chat is open, as opening one shows its Chat:
+        // still applying until then, so the records the switch queued
+        // before it don't count as a visit.)
+        if (e.view === "chat") { const t = e.tab || ""; Qt.callLater(() => { conversation.tab = t; window.navApplying = false }); return }
         navApplying = false
     }
     /// A place as the history menus show it: {label, icon (a glyph), photo
@@ -959,10 +961,14 @@ Window {
         }
         if (e.view === "settings") {
             const pg = settingsView ? (settingsView.pages || []).find(p => p.key === e.page) : null
-            return { label: !e.page || e.page === "general" || !pg ? qsTr("Settings") : qsTr("Settings") + " > " + pg.label, icon: "settings-20" }
+            const pageLabel = e.page === "about" ? qsTr("About OST") : pg ? pg.label : ""
+            return { label: !e.page || e.page === "general" || !pageLabel ? qsTr("Settings") : qsTr("Settings") + " > " + pageLabel, icon: "settings-20" }
         }
+        // (Store and Search aren't on the app bar's lists.)
+        if (e.view === "add") return { label: qsTr("Store"), icon: "add-app" }
+        if (e.view === "search") return { label: qsTr("Search"), icon: "search-20" }
         const app = rail.barEntries.concat(rail.flyoutEntries || []).find(a => a.key === e.view)
-        return { label: app ? app.label : e.view, icon: app ? (app.icon || "") : "", app: app || null }
+        return { label: app ? app.label : e.view, icon: app ? (app.icon || "") : "", image: app ? (app.image || "") : "", app: app || null }
     }
     /// The history menus' places, nearest first (Back's before the current
     /// place, Forward's after it).

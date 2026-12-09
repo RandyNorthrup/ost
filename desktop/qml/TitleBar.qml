@@ -307,8 +307,15 @@ Rectangle {
         // A status command's line: the status's badge and "Your status is
         // being set to …" (bold), in the box until it's left.
         Row {
+            id: slashDoneRow
             visible: !!root.slashDone
             x: 16; anchors.verticalCenter: parent.verticalCenter; spacing: 8
+            // (The keyboard stays in the box on this line, which goes once
+            // the focus leaves the box or with Esc.)
+            Keys.onEscapePressed: { root.leaveSlash(); root.searchOpen = false; focus = false }
+            onActiveFocusChanged: if (!activeFocus && root.slashDone && !root.keepSuggestionsOpen) root.leaveSlash()
+            Accessible.role: Accessible.StaticText
+            Accessible.name: root.slashDone
             PresenceBadge { anchors.verticalCenter: parent.verticalCenter; total: 16; presence: root.slashDoneStatus }
             Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.slashDone; font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(search, theme.text) }
         }
@@ -398,9 +405,7 @@ Rectangle {
             }
             onActiveFocusChanged: if (!activeFocus) {
                 if (root.gotoOn && !root.keepSuggestionsOpen) root.leaveGoto()
-                // (A status command's line goes with the focus; /chat keeps
-                // its person while the message box has it.)
-                if (root.slashDone && !root.keepSuggestionsOpen) root.leaveSlash()
+                // (/chat keeps its person while the message box has it.)
                 if (root.slashCmd && !slashMessage.activeFocus && !root.keepSuggestionsOpen) Qt.callLater(() => { if (!field.activeFocus && !slashMessage.activeFocus) root.leaveSlash() })
                 if (text.length === 0 && !root.slashCmd) root.searchOpen = false
             }
@@ -689,7 +694,8 @@ Rectangle {
     readonly property bool slashOn: !gotoOn && !slashCmd && !slashDone && field.text.charAt(0) === "/"
     readonly property var slashMatches: {
         if (!slashOn) return []
-        const apps = slashInstalled.filter(a => a.commandBox).map(a => ({ kind: "slash", name: a.name, app: a, desc: a.short || a.description || "" }))
+        // (Teams describes only the suggested apps, in italics.)
+        const apps = slashInstalled.filter(a => a.commandBox).map(a => ({ kind: "slash", name: a.name, app: a, desc: "" }))
             .concat(slashSuggested.map(a => ({ kind: "slash", name: a.name, app: a, suggested: true, desc: a.short || "" })))
         return TitleNav.slashMatches(field.text, slashBuiltins, apps).concat([{ kind: "moreapps", title: qsTr("More apps") }])
     }
@@ -724,7 +730,10 @@ Rectangle {
         if (c.name === "goto") { root.gotoMode(); return }
         if (c.status) {
             root.setStatusUntil(c.status, "Never")
-            root.slashDone = c.done; root.slashDoneStatus = c.status
+            // (The line takes the keyboard from the field it hides.)
+            root.slashDoneStatus = c.status
+            root.slashDone = c.done
+            slashDoneRow.forceActiveFocus()
             field.text = ""
             return
         }
@@ -1023,6 +1032,9 @@ Rectangle {
     // The results for the box (the footer's Press Enter, Enter with no row
     // picked), with its filters.
     function submitResults() {
+        // (A slash command picks from its list: Enter with nothing in it
+        // does nothing.)
+        if (root.slashCmd || root.slashOn) return
         if (root.gotoOn) { const t = field.text.trim(); if (t) { root.gotoOn = false; root.submit(t) } return }
         if (root.kqlMode) {
             const f = root.resultFilters()
