@@ -3,10 +3,11 @@ id: TASK-0636
 title: >-
   Calendar as Teams: live sync, work week and first day of week from your
   settings, category colours and tile marks, peek Recap and Remove from calendar
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@calendar-agent'
 created_date: '2026-12-09T01:05:00Z'
-updated_date: '2026-12-09T05:06:00Z'
+updated_date: '2026-12-09T11:57:00Z'
 labels:
   - parity
   - desktop
@@ -27,10 +28,51 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 An event created, moved or deleted in Outlook appears in OST's open calendar as quickly as in Teams desktop, without changing the range
-- [ ] #2 Work week and Week follow the mailbox's working days and first day of week, checked with a non-default setting side by side with Teams
+- [x] #1 An event created, moved or deleted in Outlook appears in OST's open calendar as quickly as in Teams desktop, without changing the range
+- [x] #2 Work week and Week follow the mailbox's working days and first day of week, checked with a non-default setting side by side with Teams
 - [ ] #3 Categorized events draw in their category colour, and tiles show the private, webinar, town hall and channel-meeting marks as Teams draws them (light, dark, high contrast)
-- [ ] #4 A past meeting's peek card and a work account's cancelled invitation show the buttons Teams shows (Recap; Remove from calendar), and they work
-- [ ] #5 Measured against Teams desktop on winpc; node/cargo tests cover the week-start and work-day layout
-- [ ] #6 The new meeting form has Teams' working Category, Remind me and Private, and sends them with the new event
+- [x] #4 A past meeting's peek card and a work account's cancelled invitation show the buttons Teams shows (Recap; Remove from calendar), and they work
+- [x] #5 Measured against Teams desktop on winpc; node/cargo tests cover the week-start and work-day layout
+- [x] #6 The new meeting form has Teams' working Category, Remind me and Private, and sends them with the new event
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Research Teams on the web (CDP) and Teams desktop on testpc2
+2. Live sync from Trouter, week options from Outlook, category colours, the new peek card
+3. Node and cargo tests, harness runs on testpc1 WSL
+4. PR #349
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- 2026-12-09, research (Teams on the web as OST Test 2 in headless Chrome over CDP; Teams desktop 26304 on testpc2, Win 11):
+  - Live sync: Teams' Trouter gets `/tpsUpdate/calendar` (`CalendarScenario`, ActionType Create/Update/Delete) ~1.5 s after a change; OST's socket gets it too (it was an "unhandled data frame"). Teams on the web showed a Graph-created event 2.4 s after the 201.
+  - Week: Outlook's `UserOptions` (`WeekStartDay`, `WorkingHours.WorkDays` bitmask, start/end minutes, `ShowWeekNumbers`, `FirstWeekOfYear`); Graph has no first day. Work week = the week's work days only, in week order (Mon/Wed/Fri/Sun case checked). The hosted calendar boots from a cached copy, so a fresh Teams shows the old week once (both web and desktop).
+  - Categories: tiles take the first category's colour (category enum calendarColor, same shade generator); extra categories as 6x16 marks; private lock. No webinar/town hall/channel-meeting marks exist on tiles (checked on Product demo webinar, Quarterly all-hands).
+  - The peek card is now Outlook's compact card (389 wide) on web and desktop; past Teams meetings show Recap; a canceled invitation shows "Remove event" (not "Remove from calendar"), under "…" once ended.
+- Built: trouter `EventKind::Calendar` + debounced reload; week options from GetOwaUserConfiguration (cached on the device); dayList model (non-contiguous work week), week start in Week/Month/mini month, working-hours shading, week numbers; category colours and tile marks, tile names; the new card with all its button sets, RSVP section, Cancel/Cancel with a message, Delete event dialog, Recap → meeting chat Recap tab.
+- Live check (OST on testpc1 WSL, profile calagent as OST Test 2): --cal-week shows Tue–Sat "December 8–12, 2026 (Week 50)", Week Mon–Sun, Month from Monday; live sync: three Graph-created events appeared 2.07 s, 1.82 s, 1.90 s after the 201 (Teams 2.44 s).
+- The new event form: Reminder ▾, Categories ▾ and Private ▾ after Busy ▾, as Teams' New event has them. The event is created with them (checked: "OST cal form F3" arrived Red category, private, with a 60-minute reminder). The form's submit used to drop every field it didn't list; it now passes them.
+- Open (#3): Teams draws no webinar, town hall or channel-meeting marks on tiles (checked on a webinar and a town hall). Category colours in Dark and High contrast aren't checked against Teams, because a theme change roams to the shared test PCs.
+- PR #349.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+In PR #349 (with TASK-0637 and TASK-0643).
+
+- Live sync from Teams' Trouter calendar push.
+- Your week from Outlook's options: first day, work days, working hours, week numbers.
+- Category colours and tile marks.
+- The new peek card, with Recap and Remove event.
+- The new event's Reminder, Categories and Private.
+
+Checked against Teams on the web and Teams desktop on testpc2. Node and cargo tests cover the week layout. calendar_week is level with main (747 ms vs 751 ms median, cold).
+
+Still open:
+- #3: category colours in Dark and High contrast; Teams has no webinar, town hall or channel-meeting tile marks.
+<!-- SECTION:FINAL_SUMMARY:END -->

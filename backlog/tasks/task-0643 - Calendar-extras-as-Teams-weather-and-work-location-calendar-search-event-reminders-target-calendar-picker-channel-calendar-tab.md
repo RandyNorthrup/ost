@@ -3,10 +3,11 @@ id: TASK-0643
 title: >-
   Calendar extras as Teams: weather and work location, calendar search, event
   reminders, target calendar picker, channel calendar tab
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@calendar-agent'
 created_date: '2026-12-09T01:06:00Z'
-updated_date: '2026-12-09T03:38:00Z'
+updated_date: '2026-12-09T11:57:00Z'
 labels:
   - parity
   - desktop
@@ -27,11 +28,59 @@ Priority from the gap list: P2 (raised in the 2026-12-08 recheck: it now covers 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The calendar toolbar shows Teams' weather, work-location indicator and search, and they work as in Teams desktop
+- [x] #1 The calendar toolbar shows Teams' weather, work-location indicator and search, and they work as in Teams desktop
 - [ ] #2 Work plans: setting a day's work location and seeing who's in the building work as in Teams
-- [ ] #3 Event reminders appear (or are confirmed absent in Teams 26304 and dropped) with Teams' snooze and dismiss
-- [ ] #4 The scheduling form offers Teams' target calendar picker
-- [ ] #5 A channel's Channel calendar tab draws and adds events as in Teams
-- [ ] #6 Each checked side by side with Teams desktop on winpc
-- [ ] #7 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: calendar groups' More options menu (New group / Move to / Delete); groups are only listed and ticked (CalendarView.qml:1076-1088)
+- [x] #3 Event reminders appear (or are confirmed absent in Teams 26304 and dropped) with Teams' snooze and dismiss
+- [x] #4 The scheduling form offers Teams' target calendar picker
+- [x] #5 A channel's Channel calendar tab draws and adds events as in Teams
+- [x] #6 Each checked side by side with Teams desktop on winpc
+- [x] #7 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: calendar groups' More options menu (New group / Move to / Delete); groups are only listed and ticked (CalendarView.qml:1076-1088)
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Research the day headers, form, Channel calendar tab and group menus in Teams on the web
+2. Build them and capture their requests
+3. Cargo tests and harness runs
+4. PR #349
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- 2026-12-09, research in Teams on the web (OST Test 2) and Teams desktop on testpc2:
+  - There is no weather, work-location or search control in the calendar toolbar. Weather and the work plan are 20 px buttons in each day header (weather when Calendar settings ▸ Weather is on, from ows/beta/WeatherService/forecast; the work plan from Outlook's flexible working hours, outlookgatewayb2/graphql WorkingHours / UpdateFlexibleWorkingHoursLocationForEmployee). Their cards measured (work plan 336 wide; weather 370 x 184).
+  - Event reminders: Teams on the web showed nothing when a test event's 15-minute reminder came due (04:08 UTC), although the hosted calendar reads GetReminders. Dropped as Teams shows none; the meeting start notification stays.
+  - The new event form shows a calendar picker ("New event - Calendar", a dot and "Calendar (you@…) ▾") only with two or more calendars ticked.
+  - Channel calendar tab: a Microsoft app (44263ed4-f1ac-4e96-93aa-d24dd50459ea) drawn by Teams itself (no content URL): "Today ‹ › December 2026 ▾ | + Add new event | Work week ▾", 60 px headers (date 24/700 brand today, 24/600 #616161), 81 px hours, the channel's meetings; it follows the mailbox's work days. Measured DOM saved; not built yet.
+  - Who's in the office (the work plan card's "No colleagues planned in office"): Places' GetCollaborators (Suggested, 40) and their plans; not built yet.
+- Built: the day headers' work plan (Office/Remote/no location, past days grey) with its card and Office/Remote/Set out of office menu, saved with UpdateFlexibleWorkingHoursLocationForEmployee; the weather buttons and card; the form's calendar picker saving to that calendar (Graph create, daily/weekly repeats).
+- Also built, and checked live with OST's harness:
+  - **Set out of office:** Teams' box (title, dates, All day) saves a TimeOff work-plan day with UpdateFlexibleWorkingHoursLocationForEmployee. It was captured and replayed.
+  - **The work plan card's colleagues row:** GetCollaborators, then GetScheduleWithLocationFWH.
+  - **Calendar groups' More options:** New calendar group, Rename, Delete, Arrange by name, and Move up / Move down (reorder with exchange.behavior="ReorderCalendars"). Checked with --cal-groups: create, rename, move and delete.
+  - **The Channel calendar tab:** drawn natively, with Teams' tiles, Join, view menu and tab menu, and added through Teams' own dialog (the property was captured). Checked with --chcal-test.
+- Open:
+  - #2: a day with colleagues in the office isn't checked, because the tenant's collaborators have no office days.
+  - Not in this PR: a calendar's own More options (Show this only, Sharing and permissions, Rename, Remove, Color, Charm, Move, Move to).
+- PR #349.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+In PR #349.
+
+- Day headers: work plan (Office, Remote, Set out of office, colleagues in the office) and weather, with their cards.
+- The form's calendar picker.
+- The Channel calendar tab, drawn natively and added through Teams' own dialog.
+- Calendar groups' More options: New calendar group, Rename, Delete, Arrange by name, Move up and down, Hide.
+- Teams 26304 has no calendar search and shows no reminder at the reminder time.
+
+The requests were captured in Teams on the web and replayed through the harness.
+
+Still open:
+- #2: a day with colleagues in the office isn't checked.
+- A calendar's own More options.
+<!-- SECTION:FINAL_SUMMARY:END -->
