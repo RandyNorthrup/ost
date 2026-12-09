@@ -668,6 +668,10 @@ pub mod qobject {
         /// again.
         #[qinvokable]
         fn rejoin_meeting(self: Pin<&mut CallBackend>);
+        /// Rejoin a call that dropped: a group chat's (by its thread) joins
+        /// that chat's call again; anything else rejoins the last meeting.
+        #[qinvokable]
+        fn rejoin_call(self: Pin<&mut CallBackend>, thread: &QString, title: &QString);
         /// End the current call.
         #[qinvokable]
         fn hang_up(self: Pin<&mut CallBackend>);
@@ -4678,6 +4682,25 @@ impl qobject::CallBackend {
         }
         let qt = self.qt_thread();
         runtime().spawn(async move { load_controls(qt, link, changes).await });
+    }
+
+    pub fn rejoin_call(self: Pin<&mut Self>, thread: &QString, title: &QString) {
+        let thread = thread.to_string();
+        if !outgoing::is_group_chat(&thread) {
+            self.rejoin_meeting();
+            return;
+        }
+        if calling::call_state().to_string() == "ended" {
+            calling::set_call_state(QString::default());
+        }
+        if !calling::call_state().is_empty() {
+            return;
+        }
+        self.start_group_call(
+            thread,
+            title.clone(),
+            Some(teams_cli::calling::signaling::GroupCallKind::Join),
+        );
     }
 
     pub fn rejoin_meeting(mut self: Pin<&mut Self>) {
@@ -10206,7 +10229,12 @@ impl qobject::CallBackend {
     }
 
     pub fn load_voicemail(self: Pin<&mut Self>, internet_message_id: &QString) {
+        // Only the voicemail asked for last is shown: an earlier one that
+        // finishes later neither writes the audio file nor replaces it.
+        static LATEST: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+        let latest = |k: &str| *LATEST.lock().unwrap_or_else(|e| e.into_inner()) == k;
         let key = internet_message_id.to_string();
+        key.clone_into(&mut LATEST.lock().unwrap_or_else(|e| e.into_inner()));
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -10222,21 +10250,28 @@ impl qobject::CallBackend {
                 } else {
                     "mp3"
                 };
+                if !latest(&key) {
+                    return Ok(None);
+                }
                 // One at a time, in OST's private runtime folder.
                 let path =
                     teams_cli::private_files::write_new(&format!("voicemail.{ext}"), &bytes)?;
-                anyhow::Ok(serde_json::json!({
+                anyhow::Ok(Some(serde_json::json!({
                     "key": key,
                     "transcript": vm.transcript,
                     "confidence": vm.confidence,
                     "durationS": vm.duration_s,
                     "isRead": vm.is_read,
                     "audio": path.to_string_lossy(),
-                }))
+                })))
             }
             .await;
+            if !latest(&key) {
+                return;
+            }
             let json = match result {
-                Ok(v) => v,
+                Ok(Some(v)) => v,
+                Ok(None) => return,
                 Err(e) => {
                     tracing::warn!("voicemail: {}", short_error(&e));
                     serde_json::json!({ "key": key, "error": true })

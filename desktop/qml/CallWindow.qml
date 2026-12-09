@@ -35,6 +35,7 @@ Window {
     // invite dialog goes with it.)
     onHandoffChanged: if (handoff) inviteDialog.close()
     signal rejoin()
+    signal rejoinCall(string thread, string title)
     property bool muted
     property bool hasAudio: true
     property real connectedAt: 0
@@ -7713,6 +7714,8 @@ Window {
     // Who to call back once it dropped (the call's peer goes with it).
     property string dropPeer: ""
     property string dropPeerId: ""
+    // A dropped group chat's call is joined again by its thread.
+    property string dropThread: ""
     signal callBack(string mri, string name)
     readonly property int reconnectAfterMs: 10000
     readonly property int reconnectLimitMs: 90000
@@ -7736,6 +7739,7 @@ Window {
                 win.reconnecting = false
                 win.dropPeer = win.peer
                 win.dropPeerId = callBackend.callPeerId
+                win.dropThread = callBackend.callThreadId
                 win.retryReason = win.meeting ? "networkReconnectMeeting" : "networkReconnect"
                 callBackend.hangUp()
             }
@@ -7788,6 +7792,8 @@ Window {
             const r = win.retryReason
             win.retryReason = ""
             if ((r === "networkReconnect" || r === "callDropped") && win.dropPeerId) win.callBack(win.dropPeerId, win.dropPeer)
+            // a dropped group chat's call: that chat's call again
+            else if (r === "networkReconnectMeeting" && win.dropThread) win.rejoinCall(win.dropThread, win.dropPeer)
             else win.rejoin()
         }
         onDismiss: win.retryReason = ""

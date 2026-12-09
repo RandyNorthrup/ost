@@ -4840,6 +4840,8 @@ fn consult_ended(
     if resume {
         slot.consult_tag = None;
         slot.consult = None;
+        // The reconnect watch read the consult call's media path.
+        teams_cli::calling::call_health::forget_path();
     }
     publish_consult(qt, slot);
     if !resume {

@@ -1809,6 +1809,7 @@ Window {
                 onHandoffDone: if (callBackend.callState === "ended") callBackend.callState = ""
                 visible: ["calling", "connecting", "connected", "ended", "parked"].indexOf(calls.callState) >= 0 && !prejoinConnecting || retryReason !== "" || handoff
                 onRejoin: window.rejoinMeeting()
+                onRejoinCall: (thread, title) => callBackend.rejoinCall(thread, title)
                 // A dropped call's Call back (TASK-0628): a new call to them.
                 onCallBack: (mri, name) => needProfileCard().startCall(mri, name, false)
                 controlsOptions: { const o = {}; (callBackend.callControlsJson ? JSON.parse(callBackend.callControlsJson).options : []).forEach(x => o[x.name] = x); return o }
@@ -3297,9 +3298,14 @@ Window {
                 contacts: peopleApp.all || []
                 Component.onCompleted: if (!backend.personalAccount && !chatBackend.contactsJson) chatBackend.contactsLoad()
                 onAddSpeedDial: p => {
-                    const c = (peopleApp.all || []).find(x => (x.mri || "").toLowerCase() === String(p.mri).toLowerCase())
+                    // A phone number (a "4:" MRI) is a contact's phone, not
+                    // a directory person: the phone contact form.
+                    const mri = String(p.mri || "").toLowerCase()
+                    const phone = mri.indexOf("4:") === 0 ? mri.slice(2) : ""
+                    const c = window.contactFor(phone ? "tel:" + window.phoneDigits(phone) : mri)
                     if (c) peopleApp.op("speedDial", c, { on: true })
-                    else { window.speedDialPending = String(p.mri).toLowerCase(); peopleApp.addContactFor(p) }
+                    else if (phone) { window.speedDialPending = "tel:" + window.phoneDigits(phone); peopleApp.addPhoneContact(phone) }
+                    else { window.speedDialPending = mri; peopleApp.addContactFor(p) }
                 }
                 onRemoveSpeedDial: c => peopleApp.op("speedDial", c, { on: false })
                 // A group call's chat by its thread; a person's 1:1 chat.
@@ -3345,11 +3351,21 @@ Window {
     // form first, then the tag once the contact is there (Teams' editor in
     // speed dial mode).
     property string speedDialPending: ""
+    function phoneDigits(n) { return String(n || "").replace(/[^0-9]/g, "") }
+    /// Your contact by MRI, or by phone number ("tel:<digits>").
+    function contactFor(key) {
+        const all = peopleApp.all || []
+        if (key.indexOf("tel:") === 0) {
+            const d = key.slice(4)
+            return d.length > 0 ? all.find(x => (x.phones || []).some(ph => window.phoneDigits(ph) === d)) : undefined
+        }
+        return all.find(x => (x.mri || "").toLowerCase() === key)
+    }
     Connections {
         target: chatBackend
         function onContactsJsonChanged() {
             if (!window.speedDialPending) return
-            const c = (peopleApp.all || []).find(x => (x.mri || "").toLowerCase() === window.speedDialPending)
+            const c = window.contactFor(window.speedDialPending)
             if (!c) return
             window.speedDialPending = ""
             if (!c.speed_dial) peopleApp.op("speedDial", c, { on: true })
