@@ -74,7 +74,7 @@ Item {
             Text {
                 id: firstName
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(implicitWidth, 294.7 - (badge.visible ? badge.width + 4 : 0) - (more.visible ? more.implicitWidth : 0))
+                width: Math.min(implicitWidth, 294.7 - (badge.visible ? badge.width + 4 : 0) - (more.visible ? more.implicitWidth : 0) - (moreInfo.visible ? moreInfo.implicitWidth + 4 : 0))
                 elide: Text.ElideRight
                 textFormat: Text.PlainText
                 text: root.first.name
@@ -91,6 +91,24 @@ Item {
                 text: " +" + (root.lobby.length - 1)
                 font.family: theme.font; font.pixelSize: 14
                 color: theme.textSecondary
+            }
+            // One person waiting: Teams' inline "More info" link after
+            // their name opens the People pane (523598, ECS
+            // enableShowParticipantsListLinkInLobby, on;
+            // calling_lobby_participant_list_more_info).
+            Item { visible: moreInfo.visible; width: 4; height: 1 }
+            Text {
+                id: moreInfo
+                visible: root.lobby.length === 1
+                anchors.verticalCenter: parent.verticalCenter
+                text: qsTr("More info")
+                font.family: theme.font; font.pixelSize: 14; font.underline: true
+                color: moreInfoHover.hovered ? theme.brandHover : theme.brandForeground1
+                HoverHandler { id: moreInfoHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: root.viewLobby() }
+                Accessible.role: Accessible.Link
+                Accessible.name: text
+                Accessible.onPressAction: root.viewLobby()
             }
         }
 

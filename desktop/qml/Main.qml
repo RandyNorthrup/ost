@@ -1360,6 +1360,7 @@ Window {
                 // A device flyout's More audio settings: Settings ▸ Devices.
                 // (The pre-join stays open.)
                 onMoreAudioSettings: { rail.current = "settings"; needSettings().pageForTest("devices"); window.raise(); window.requestActivate() }
+                onMoreVideoSettings: { rail.current = "settings"; needSettings().pageForTest("devices"); window.raise(); window.requestActivate() }
                 // Held in the lobby: Teams shows this screen again until we're let in.
                 lobby: callBackend.callState === "lobby"
                 presenterConnected: callBackend.callLobbyPresenter

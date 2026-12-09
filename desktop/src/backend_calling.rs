@@ -1401,6 +1401,10 @@ pub mod qobject {
 
 use super::*;
 
+/// How long a failed invite's row says why before it goes (Teams shows it
+/// while the participant leaves the roster; not measured).
+const INVITE_FAILED_SHOWN: std::time::Duration = std::time::Duration::from_secs(10);
+
 domain::domain_slot!(CALL, qobject::CallBackend);
 
 // Plain accessors for code outside the domain (Qt thread).
@@ -7775,6 +7779,8 @@ impl qobject::CallBackend {
         let mut invites: Vec<serde_json::Value> =
             serde_json::from_str(&calling::call_invites_json().to_string()).unwrap_or_default();
         let here = |m: &str| m.eq_ignore_ascii_case(&mri);
+        // Retry on a row that says why they weren't added: rung again.
+        invites.retain(|i| !(i["id"].as_str().is_some_and(here) && i.get("failed").is_some()));
         if invites.iter().any(|i| i["id"].as_str().is_some_and(here))
             || self.rust().roster.iter().any(|p| p.active && here(&p.id))
         {
@@ -7970,6 +7976,51 @@ impl qobject::CallBackend {
 
     /// Someone we invited joined, declined or wasn't reached: they stop
     /// showing as "Calling...".
+    /// Someone invited wasn't added: their row says why ("declined",
+    /// "noResponse", "addingFailed") with Retry for a while, then goes
+    /// (Teams' leaving participant).
+    pub(super) fn invite_failed(self: Pin<&mut Self>, mri: &str, reason: &str) {
+        let mut invites: Vec<serde_json::Value> =
+            serde_json::from_str(&calling::call_invites_json().to_string()).unwrap_or_default();
+        let mut found = false;
+        for i in invites.iter_mut() {
+            if i["id"]
+                .as_str()
+                .is_some_and(|m| m.eq_ignore_ascii_case(mri))
+            {
+                i["failed"] = serde_json::json!(reason);
+                found = true;
+            }
+        }
+        if !found {
+            return;
+        }
+        calling::set_call_invites_json(QString::from(
+            serde_json::Value::Array(invites).to_string().as_str(),
+        ));
+        let (qt, mri, generation) = (self.qt_thread(), mri.to_string(), call_generation());
+        runtime().spawn(async move {
+            tokio::time::sleep(INVITE_FAILED_SHOWN).await;
+            let _ = qt.queue(move |this| {
+                // (Unless they were rung again meanwhile.)
+                let still = serde_json::from_str::<Vec<serde_json::Value>>(
+                    &calling::call_invites_json().to_string(),
+                )
+                .unwrap_or_default()
+                .iter()
+                .any(|i| {
+                    i["id"]
+                        .as_str()
+                        .is_some_and(|m| m.eq_ignore_ascii_case(&mri))
+                        && i.get("failed").is_some()
+                });
+                if call_generation() == generation && still {
+                    this.invite_ended(&mri)
+                }
+            });
+        });
+    }
+
     pub(super) fn invite_ended(self: Pin<&mut Self>, mri: &str) {
         let mut invites: Vec<serde_json::Value> =
             serde_json::from_str(&calling::call_invites_json().to_string()).unwrap_or_default();

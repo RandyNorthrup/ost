@@ -453,6 +453,8 @@ Window {
     readonly property string speaker: { devicesRev; const v = settingsBackend.setting("speakerDevice"); return v && v !== "default" && (audioDevices.outputs || []).indexOf(v) >= 0 ? v : audioDevices.defaultOutput || qsTr("Default speaker") }
     /// More audio settings (the device flyouts): Settings ▸ Devices.
     signal moreAudioSettings()
+    /// The camera flyout's "More video settings": Settings ▸ Devices.
+    signal moreVideoSettings()
 
     Shortcut { sequence: "Escape"; onActivated: win.cancel() }
     /// Join now.
@@ -2133,13 +2135,15 @@ Window {
         onMoreAudioSettings: win.moreAudioSettings()
         onClosed: { win.devicesRev++; callBackend.audioTestMeter(false) }
     }
-    // The camera ⌄: "Camera" and your cameras (Teams' video flyout in its
-    // pre-join mode).
+    // The camera ⌄: "Camera", your cameras, a divider and "More video
+    // settings" (Teams' video flyout in its pre-join mode, measured on
+    // testpc2 2026-12-09: 360 wide, 17 in; the divider 9 under the list,
+    // the button 125 x 33 under it, 11 from the bottom).
     QC.Popup {
         id: cameraFlyout
         x: 0; y: parent ? parent.height + 4 : 0
         width: 359.3; padding: 0
-        height: camCol.implicitHeight + 27.4
+        height: camCol.implicitHeight + 13.7 + 11
         background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
         property var cameras: []
         property string current: ""
@@ -2194,6 +2198,25 @@ Window {
                     Accessible.name: camRow.modelData.name
                     Accessible.checked: camRow.chosen
                 }
+            }
+            Item { width: 326; height: 9 }
+            Rectangle { width: 326; height: 1; color: theme.dividerSoft }
+            Item { width: 326; height: 8 }
+            Rectangle {
+                id: moreVideo
+                width: 125; height: 33; radius: 4
+                color: moreVideoHover.hovered ? theme.menuHover : "transparent"
+                Text {
+                    x: 2; anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("More video settings")
+                    font.family: theme.font; font.pixelSize: 14
+                    color: theme.onFill(moreVideo, theme.textSecondary)
+                }
+                HoverHandler { id: moreVideoHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: { cameraFlyout.close(); win.moreVideoSettings() } }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("More video settings")
+                Accessible.onPressAction: { cameraFlyout.close(); win.moreVideoSettings() }
             }
         }
     }
