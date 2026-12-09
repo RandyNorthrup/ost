@@ -102,3 +102,28 @@ export function afterNames(text, names, escape, markup) {
     }
     return out + escape(s.slice(from))
 }
+
+/// A control row's plain `text` as HTML (`escape`) with each of `people`
+/// ({name}) a link `ost:person:{i}` in `style` where its name first appears
+/// (Teams' persona buttons: the initiator and the people added or removed),
+/// and `after(name)` (OST's own fixed markup, or "") after it. Overlapping
+/// names (one inside another) keep the first found; the longer name is
+/// looked for first.
+export function personLinks(text, people, escape, style, after) {
+    const s = String(text || "")
+    const order = (people || []).map((p, i) => ({ i, name: String((p && p.name) || "") }))
+        .filter(p => p.name).sort((a, b) => b.name.length - a.name.length)
+    const spans = []
+    for (const p of order) {
+        let at = s.indexOf(p.name)
+        while (at >= 0 && spans.some(r => at < r.end && at + p.name.length > r.start)) at = s.indexOf(p.name, at + 1)
+        if (at >= 0) spans.push({ start: at, end: at + p.name.length, i: p.i, name: p.name })
+    }
+    spans.sort((a, b) => a.start - b.start)
+    let out = "", from = 0
+    for (const r of spans) {
+        out += escape(s.slice(from, r.start)) + "<a href=\"ost:person:" + r.i + "\" style=\"" + style + "\">" + escape(r.name) + "</a>" + (after ? after(r.name) : "")
+        from = r.end
+    }
+    return out + escape(s.slice(from))
+}

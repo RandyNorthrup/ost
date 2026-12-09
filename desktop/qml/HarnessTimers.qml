@@ -19727,6 +19727,11 @@ QtObject {
                 else if (cmd === "states") { const m = (conversation.messages || []).find(m => m.id === arg) || {}; console.warn("TL states", JSON.stringify({ edited: m.edited, edit_time: m.edit_time, editedTip: conversation.editedTip(m), deleteFailed: conversation.deleteFailedIds[arg] === true, reactions: (m.reactions || []).map(r => ({ key: r.key, count: r.count, mine: r.mine })) })) }
                 // whoreacted <id> <key>: the service's full list (TASK-0616).
                 else if (cmd === "whoreacted") { const a = arg.split(" "); chatBackend.reactionUsersLoaded.connect((id, key, json) => console.warn("TL whoreacted", id, key, json)); chatBackend.loadReactionUsers(a[0], a[1]) }
+                // hide <id> / showhistory: a hidden chat's Show hidden chat
+                // history row, and its click (TASK-0616).
+                else if (cmd === "hide") chatBackend.setChatHidden(arg, true)
+                else if (cmd === "showhistory") { console.warn("TL showhistory", conversation.historyCut, conversation.chatHistoryHidden); conversation.showHiddenHistory() }
+                else if (cmd === "rows") console.warn("TL rows", JSON.stringify(conversation.listRows.slice(-6).map(r => [r.kind, r.event ? r.event.kind : "", (r.text || "").slice(0, 40), r.event && r.event.people ? r.event.people.length : 0])))
                 else if (cmd === "callaria") { const out = []; const walk = it => { if (it.objectName === "callRow" && it.visible) out.push(it.Accessible.name); for (const c of it.children) walk(c) }; walk(conversation); console.warn("TL callaria", JSON.stringify(out)) }
                 else if (cmd === "find") { const m = (conversation.messages || []).filter(m => (m.text || "").indexOf(arg) >= 0).pop(); console.warn("TL find", arg, m ? m.id : "none", m ? m.mine : "") }
                 else console.warn("TL unknown", cmd)

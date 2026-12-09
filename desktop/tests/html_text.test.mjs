@@ -76,3 +76,13 @@ test("escapeMarked marks matches of the plain text and escapes everything else",
     assert.equal(g.lastIndex, 0);
     assert.equal(escapeMarked("abcb", g, "<b>$1</b>"), "a<b>b</b>c<b>b</b>");
 });
+
+test("a control row's people are links, each once, the longer name first", async () => {
+    const { personLinks } = await import("../qml/html_text.mjs");
+    const esc = t => t.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+    const people = [{ name: "OST Test 1" }, { name: "OST Test 10" }, { name: "A<B" }];
+    assert.equal(
+        personLinks("OST Test 1 added OST Test 10 and A<B to the chat.", people, esc, "s", n => n === "A<B" ? "!" : ""),
+        "<a href=\"ost:person:0\" style=\"s\">OST Test 1</a> added <a href=\"ost:person:1\" style=\"s\">OST Test 10</a> and <a href=\"ost:person:2\" style=\"s\">A&lt;B</a>! to the chat.");
+    assert.equal(personLinks("Nobody here.", people, esc, "s"), "Nobody here.");
+});

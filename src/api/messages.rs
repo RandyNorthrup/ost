@@ -1274,6 +1274,50 @@ pub struct ChatEvent {
     /// (`8:teamsvisitor:`), which Teams follows with its Unverified badge.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unverified: Vec<String>,
+    /// The people the row names, as Teams draws them: each a persona button
+    /// that opens their profile card (the initiator and the people added or
+    /// removed; TASK-0616, Teams desktop's control rows).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub people: Vec<EventPerson>,
+}
+
+/// Someone a control row names.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct EventPerson {
+    pub mri: String,
+    pub name: String,
+}
+
+impl ChatEvent {
+    /// The people `text` names: the initiator, and the people added,
+    /// removed, joining or leaving (not a new group name or display name),
+    /// each once and only if the text holds their name.
+    pub fn people_in(&self, text: &str, name: &dyn Fn(&str) -> String) -> Vec<EventPerson> {
+        let persons = matches!(
+            self.kind.as_str(),
+            "AddMember"
+                | "SelfJoined"
+                | "DeleteMember"
+                | "MemberJoined"
+                | "MemberLeft"
+                | "LobbyJoined"
+        );
+        let mut out: Vec<EventPerson> = Vec::new();
+        let ids = std::iter::once(&self.actor).chain(self.targets.iter().filter(|_| persons));
+        for mri in ids {
+            if mri.is_empty() || out.iter().any(|p| &p.mri == mri) {
+                continue;
+            }
+            let n = name(mri);
+            if !n.is_empty() && text.contains(&n) {
+                out.push(EventPerson {
+                    mri: mri.clone(),
+                    name: n,
+                });
+            }
+        }
+        out
+    }
 }
 
 /// A meeting recording message (`RichText/Media_CallRecording`) as Teams'
@@ -1372,6 +1416,23 @@ fn tag_values(xml: &str, tag: &str) -> Vec<String> {
 /// needs, or none for types Teams doesn't show.
 pub fn chat_event(message_type: &str, content: &str) -> Option<ChatEvent> {
     let kind = message_type.strip_prefix("ThreadActivity/")?;
+    // A message pinned or unpinned: JSON {userId, eventtime, operation:
+    // "pinned" | "unpinned"} (Teams' PinnedItemsUpdate row, `ay`/`aM`:
+    // "{name} pinned a message.", nothing without an operation).
+    if kind == "PinnedItemsUpdate" {
+        let v: serde_json::Value = serde_json::from_str(content).ok()?;
+        let kind = match v["operation"].as_str()? {
+            "pinned" => "MessagePinned",
+            "unpinned" => "MessageUnpinned",
+            _ => return None,
+        };
+        let actor = v["userId"].as_str().filter(|a| !a.is_empty())?;
+        return Some(ChatEvent {
+            kind: kind.into(),
+            actor: actor.to_string(),
+            ..ChatEvent::default()
+        });
+    }
     // Meeting chats send members joining and leaving as JSON
     // ({"initiator", "members": [{"id", "friendlyname"}]}), seen in OST
     // calendar test for its guests.
@@ -1460,6 +1521,7 @@ pub fn chat_event(message_type: &str, content: &str) -> Option<ChatEvent> {
         link: String::new(),
         unverified: Vec::new(),
         actor_added: false,
+        people: Vec::new(),
     };
     match kind {
         "AddMember" => {
@@ -1776,6 +1838,14 @@ pub fn event_text(e: &ChatEvent, name: &dyn Fn(&str) -> String, meeting: bool) -
                 "%1 changed the group profile picture.",
                 "messaging:k73iwuyt6",
             ),
+            &[&actor],
+        ),
+        "MessagePinned" => fill(
+            &tr_id("%1 pinned a message.", "messaging:k32r3f0lt"),
+            &[&actor],
+        ),
+        "MessageUnpinned" => fill(
+            &tr_id("%1 unpinned a message.", "messaging:k49zvohhs"),
             &[&actor],
         ),
         "MemberJoined" if meeting => targets(
@@ -2337,6 +2407,7 @@ pub async fn name_events(client: &TeamsClient, chat_id: &str, out: &mut [Message
                 .as_ref()
                 .and_then(|(kind, title)| backroom_event_text(e, &name, kind, title))
                 .unwrap_or_else(|| event_text(e, &name, meeting));
+            e.people = e.people_in(&m.text, &name);
             e.unverified = e
                 .targets
                 .iter()
@@ -9841,6 +9912,51 @@ mod paging_and_event_tests {
             "Ann joined the conversation."
         );
         assert!(chat_event("ThreadActivity/PinnedItemsUpdate", "<x/>").is_none());
+        // A message pinned and unpinned (Teams' `ay`: JSON, the persona
+        // button for who did it).
+        let pin = chat_event(
+            "ThreadActivity/PinnedItemsUpdate",
+            r#"{"userId":"8:orgid:a","eventtime":1,"operation":"pinned"}"#,
+        )
+        .unwrap();
+        assert_eq!(event_text(&pin, &names, false), "Ann pinned a message.");
+        let pinned_text = event_text(&pin, &names, false);
+        assert_eq!(
+            pin.people_in(&pinned_text, &names),
+            [EventPerson {
+                mri: "8:orgid:a".into(),
+                name: "Ann".into()
+            }]
+        );
+        let unpin = chat_event(
+            "ThreadActivity/PinnedItemsUpdate",
+            r#"{"userId":"8:orgid:a","operation":"unpinned"}"#,
+        )
+        .unwrap();
+        assert_eq!(event_text(&unpin, &names, false), "Ann unpinned a message.");
+        assert!(
+            chat_event(
+                "ThreadActivity/PinnedItemsUpdate",
+                r#"{"userId":"8:orgid:a"}"#
+            )
+            .is_none()
+        );
+        // The people a row names are the initiator and the people added,
+        // not a new group name.
+        let added = chat_event(
+            "ThreadActivity/AddMember",
+            "<addmember><initiator>8:orgid:a</initiator><target>8:orgid:b</target></addmember>",
+        )
+        .unwrap();
+        let added_text = event_text(&added, &names, false);
+        assert_eq!(
+            added
+                .people_in(&added_text, &names)
+                .iter()
+                .map(|p| p.mri.as_str())
+                .collect::<Vec<_>>(),
+            ["8:orgid:a", "8:orgid:b"]
+        );
         // OST layout test's conversion to threads (Teams, 2026-11-11).
         let layout = "<modalityupdate><eventtime>1</eventtime><initiator>8:orgid:a</initiator><value>Conversational</value></modalityupdate>";
         let e = chat_event("ThreadActivity/ModalityUpdate", layout).unwrap();

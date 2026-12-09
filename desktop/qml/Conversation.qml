@@ -1072,6 +1072,18 @@ Rectangle {
     readonly property bool chatIsCreator: !!(chatEntry && chatEntry.isCreator)
     /// The org's retention horizon (ms; 0 for none), TASK-0614.
     readonly property real chatRetention: chatEntry && chatEntry.retention ? chatEntry.retention : 0
+    /// You hid this chat at this time (historyHiddenTime, ms): Teams keeps
+    /// what was said up to then out of the timeline, under its "Show hidden
+    /// chat history" row (the synthetic ThreadActivity/ShowChatHistory,
+    /// a transparent button that shows the chat again; TASK-0616).
+    readonly property real chatHistoryHidden: chatEntry && chatEntry.historyHidden ? chatEntry.historyHidden : 0
+    property var historyRevealed: ({})
+    readonly property bool historyCut: chatHistoryHidden > 0 && !historyRevealed[chatId] && !isChannel && !threadPane
+        && (messages || []).some(m => Date.parse(m.time) <= chatHistoryHidden)
+    function showHiddenHistory() {
+        const r = Object.assign({}, historyRevealed); r[chatId] = true; historyRevealed = r
+        chatBackend.setChatHidden(chatId, false)
+    }
     // Someone in the chat uses Teams free (an 8:live: member): Teams' work
     // client shows them as External, says so in a banner and over the
     // compose box, and turns off calls, screen sharing, tabs and files in
@@ -1519,11 +1531,18 @@ Rectangle {
         // A call's start shows for Meet now ("… started a meeting.") and,
         // until it ends, in a meeting's chat ("Meeting started"). An
         // event's or meeting's group chat shows it too ("{title} has started.").
-        const out = msgs.filter(m => !(m.kind === "call" && m.call_state === "started" && !m.call_huddle && !root.backroom && !root.meetingStartRow(m))).map(m => Object.assign({}, m))
+        const cut = root.historyCut ? root.chatHistoryHidden : 0
+        const out = msgs.filter(m => !(m.kind === "call" && m.call_state === "started" && !m.call_huddle && !root.backroom && !root.meetingStartRow(m)))
+            .filter(m => !(cut > 0 && Date.parse(m.time) <= cut)).map(m => Object.assign({}, m))
+        // What you hid stays under Teams' "Show hidden chat history" (its
+        // row at the hiding time, over everything after it).
+        if (cut > 0)
+            out.unshift({ id: "show_chat_history", kind: "event", event: { kind: "ShowChatHistory" }, text: "", sender: "", mine: false,
+                          time: new Date(cut).toISOString() })
         // Teams' retention notice (212529 `an`, TASK-0614): over the whole
         // chat once its oldest page is in (or when nothing is left), while
         // the org's retention policy has deleted older messages.
-        if (root.chatRetention > 0 && !root.isChannel && !root.threadPane && (!chatBackend.messagesHasOlder || out.length === 0))
+        if (root.chatRetention > 0 && !root.isChannel && !root.threadPane && !cut && (!chatBackend.messagesHasOlder || out.length === 0))
             out.unshift({ id: "retention_deleted", kind: "event", event: { kind: "RetentionDeleted" }, text: "", sender: "", mine: false,
                           time: out.length > 0 ? out[0].time : new Date().toISOString() })
         let unreadSeen = false, lastReadPlaced = false
@@ -3052,7 +3071,7 @@ Rectangle {
             root.navSoon()
             if (root.rowsDirty) return
             const i = topIndex()
-            if (i >= 0 && i >= count - 3 && chatBackend.messagesHasOlder && !chatBackend.messagesLoadingOlder && keepId === "") {
+            if (i >= 0 && i >= count - 3 && chatBackend.messagesHasOlder && !chatBackend.messagesLoadingOlder && keepId === "" && !root.historyCut) {
                 const m = root.listRows[i]
                 const item = itemAtIndex(i)
                 if (m && item) { keepId = m.id; keepOffset = item.y - contentY }
@@ -3245,7 +3264,8 @@ Rectangle {
                          MeetingPolicyUpdated: "error-circle-20",
                          MemberRenamed: "person-edit-20", AddCustomApp: "apps-20", AgentAdded: "apps-20", DeleteCustomApp: "apps-20",
                          RecordingStarted: "record-20", RecordingStopped: "record-stop-20", RecordingSaved: "cloud-arrow-up-20",
-                         Transcript: "slide-text-20", NotesCreated: "document-edit-20", RetentionDeleted: "chat-20" })[msg.modelData.event ? msg.modelData.event.kind : ""] || "person-add-20"
+                         Transcript: "slide-text-20", NotesCreated: "document-edit-20", RetentionDeleted: "chat-20",
+                         MessagePinned: "pin-20", MessageUnpinned: "pin-off-20", ShowChatHistory: "history-20" })[msg.modelData.event ? msg.modelData.event.kind : ""] || "person-add-20"
                 // Recording started is brand (Teams).
                 color: msg.recordingRow && msg.modelData.event.kind === "RecordingStarted" ? theme.brand : theme.textSecondary
             }
@@ -3272,6 +3292,10 @@ Rectangle {
                     wrapMode: Text.Wrap
                     // Unverified visitors' names carry Teams' 16 px badge.
                     readonly property var unverified: msg.isEvent && msg.modelData.event ? (msg.modelData.event.unverified || []) : []
+                    // The people it names are Teams' persona buttons: not
+                    // bold, the row's colour, opening their profile card
+                    // (Teams desktop, OST perf chat 18; TASK-0616).
+                    readonly property var people: msg.isEvent && msg.modelData.event ? (msg.modelData.event.people || []) : []
                     // The chat's Notes row: its "Notes" opens the Notes tab
                     // (Teams' FileAdd row, an inline link in the row's colour).
                     readonly property bool notesRow: msg.isEvent && !!msg.modelData.event && msg.modelData.event.kind === "NotesCreated"
@@ -3279,11 +3303,23 @@ Rectangle {
                     // (121919 `ra`; the "Federated" text in a chat with
                     // people outside the org).
                     readonly property bool retentionRow: msg.isEvent && !!msg.modelData.event && msg.modelData.event.kind === "RetentionDeleted"
-                    textFormat: msg.recordingRow || unverified.length > 0 || notesRow || retentionRow ? Text.RichText : msg.isCall || msg.appAdded ? Text.StyledText : Text.PlainText
+                    readonly property bool hiddenHistoryRow: msg.isEvent && !!msg.modelData.event && msg.modelData.event.kind === "ShowChatHistory"
+                    textFormat: msg.recordingRow || unverified.length > 0 || people.length > 0 || notesRow || retentionRow || hiddenHistoryRow ? Text.RichText : msg.isCall || msg.appAdded ? Text.StyledText : Text.PlainText
                     linkColor: theme.brandForeground1
                     // A saved recording's "Remove expiration" opens it (Teams
                     // opens its player's About panel, which is web content).
-                    onLinkActivated: link => { if (link === "ost:notes-tab") root.tab = "Notes"; else backend.openExternal(link) }
+                    onLinkActivated: link => {
+                        const who = link.startsWith("ost:person:") ? rowLabel.people[Number(link.slice(11))] : null
+                        if (who) { if (theme.hoverCard) theme.hoverCard.close(); backend.requestProfile(who.mri) }
+                        else if (link === "ost:notes-tab") root.tab = "Notes"
+                        else if (link === "ost:show-history") root.showHiddenHistory()
+                        else backend.openExternal(link)
+                    }
+                    onLinkHovered: link => {
+                        const who = link.startsWith("ost:person:") ? rowLabel.people[Number(link.slice(11))] : null
+                        if (!theme.hoverCard) return
+                        if (who) theme.hoverCard.hoverEnter(who.mri, rowLabel, who.name); else theme.hoverCard.hoverLeave()
+                    }
                     HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                     text: {
                         if (msg.recordingRow) {
@@ -3296,8 +3332,10 @@ Rectangle {
                             const t = msg.modelData.text, v = msg.modelData.event.value, i = t.lastIndexOf(v)
                             return root.escapeHtml(t.slice(0, i)) + "<b>" + root.escapeHtml(v) + "</b>" + root.escapeHtml(t.slice(i + v.length))
                         }
-                        if (msg.isEvent && unverified.length > 0) {
+                        if (msg.isEvent && (unverified.length > 0 || people.length > 0)) {
                             const badge = "&nbsp;<img src=\"../assets/icons/person-unverified-16-" + (theme.dark ? "dark" : "light") + ".svg\" width=\"16\" height=\"16\" style=\"vertical-align: middle\">"
+                            if (people.length > 0)
+                                return HtmlText.personLinks(msg.modelData.text, people, root.escapeHtml, "text-decoration: none; color: " + theme.textSecondary, n => unverified.indexOf(n) >= 0 ? badge : "")
                             // (Each name is found in the text before it is
                             // escaped: never inside a badge put in already.)
                             return HtmlText.afterNames(msg.modelData.text, unverified, root.escapeHtml, badge)
@@ -3306,6 +3344,7 @@ Rectangle {
                             const learn = "<a href=\"https://go.microsoft.com/fwlink/?linkid=2099839\" style=\"text-decoration: none; color: " + theme.brandForeground1 + "\">" + qsTr("Learn more") + "</a>"
                             return (root.externalChat ? qsTr("Older messages were deleted due to an org's retention policy. %1") : qsTr("We've deleted older messages due to your org's retention policy. %1")).arg(learn)
                         }
+                        if (hiddenHistoryRow) return "<a href=\"ost:show-history\" style=\"text-decoration: none; color: " + theme.brandForeground1 + "\">" + qsTr("Show hidden chat history", "messaging:k8496m4tq") + "</a>"
                         if (notesRow) return qsTr("%1 have been created in this chat.", "messaging:kctkghgyc").arg("<a href=\"ost:notes-tab\" style=\"text-decoration: none; color: " + theme.textSecondary + "\">" + qsTr("Notes", "messaging:k9lem59qr") + "</a>")
                         if (msg.isEvent) return msg.modelData.text
                         // Meet now (Teams: "You started a meeting." /
