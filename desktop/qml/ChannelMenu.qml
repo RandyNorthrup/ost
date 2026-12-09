@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -351,6 +352,7 @@ Item {
     // Manage notifications ▸
     Popup {
         id: notifyFlyout
+        onAboutToShow: notifyInside.active = true
         padding: 4
         width: 290 + 8
         background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
@@ -359,52 +361,59 @@ Item {
             { mode: "mentions", icon: "alert-20", label: qsTr("@mentions and replies"), hint: qsTr("All @mentions and replies to followed threads") },
             { mode: "mute", icon: "alert-off-20", label: qsTr("Mute"), hint: qsTr("You'll still be notified for personal mentions and replies to followed threads") }
         ]
-        contentItem: Column {
-            spacing: 2
-            Text {
-                width: 290; height: 32
-                leftPadding: 8; rightPadding: 8
-                verticalAlignment: Text.AlignVCenter
-                text: qsTr("Select what content notifies you")
-                font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
-                color: theme.textSecondary
-            }
-            Repeater {
-                model: notifyFlyout.choices
-                Rectangle {
-                    id: choice
-                    required property var modelData
-                    readonly property bool current: (root.channel.notify || "mentions") === modelData.mode
-                    width: 290; height: 64; radius: 4
-                    color: choiceHover.hovered ? theme.menuHover : "transparent"
-                    FluentIcon { visible: choice.current; x: 4; y: 8; size: 16; name: "checkmark-16"; color: theme.onFill(choice, theme.textStrong) }
-                    FluentIcon { x: 24; y: 6; size: 20; name: choice.modelData.icon; color: theme.onFill(choice, choiceHover.hovered ? theme.text : theme.textStrong) }
-                    Column {
-                        x: 50; y: 6; width: 232
-                        Text { textFormat: Text.PlainText; text: choice.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(choice, choiceHover.hovered ? theme.text : theme.textStrong) }
-                        Text { width: 232; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: choice.modelData.hint; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(choice, theme.textSecondary) }
+        // What it shows, made when it first opens (TASK-0492).
+        contentItem: Loader {
+            id: notifyInside
+            active: false
+            sourceComponent: Component {
+                Column {
+                    spacing: 2
+                    Text {
+                        width: 290; height: 32
+                        leftPadding: 8; rightPadding: 8
+                        verticalAlignment: Text.AlignVCenter
+                        text: qsTr("Select what content notifies you")
+                        font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
+                        color: theme.textSecondary
                     }
-                    HoverHandler { id: choiceHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { notifyFlyout.close(); menu.close(); if (!choice.current) root.act("notify", choice.modelData.mode) } }
-                    Accessible.role: Accessible.RadioButton
-                    Accessible.checked: choice.current
-                    Accessible.name: modelData.label
+                    Repeater {
+                        model: notifyFlyout.choices
+                        Rectangle {
+                            id: choice
+                            required property var modelData
+                            readonly property bool current: (root.channel.notify || "mentions") === modelData.mode
+                            width: 290; height: 64; radius: 4
+                            color: choiceHover.hovered ? theme.menuHover : "transparent"
+                            FluentIcon { visible: choice.current; x: 4; y: 8; size: 16; name: "checkmark-16"; color: theme.onFill(choice, theme.textStrong) }
+                            FluentIcon { x: 24; y: 6; size: 20; name: choice.modelData.icon; color: theme.onFill(choice, choiceHover.hovered ? theme.text : theme.textStrong) }
+                            Column {
+                                x: 50; y: 6; width: 232
+                                Text { textFormat: Text.PlainText; text: choice.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(choice, choiceHover.hovered ? theme.text : theme.textStrong) }
+                                Text { width: 232; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: choice.modelData.hint; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(choice, theme.textSecondary) }
+                            }
+                            HoverHandler { id: choiceHover; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: { notifyFlyout.close(); menu.close(); if (!choice.current) root.act("notify", choice.modelData.mode) } }
+                            Accessible.role: Accessible.RadioButton
+                            Accessible.checked: choice.current
+                            Accessible.name: modelData.label
+                        }
+                    }
+                    Item {
+                        width: 290; height: 5
+                        Rectangle { anchors.verticalCenter: parent.verticalCenter; x: -5; width: 300; height: 0.67; color: theme.divider }
+                    }
+                    Rectangle {
+                        id: hcFill1
+                        width: 290; height: 32; radius: 4
+                        color: customHover.hovered ? theme.menuHover : "transparent"
+                        FluentIcon { x: 24; anchors.verticalCenter: parent.verticalCenter; size: 20; name: "options-20"; color: theme.onFill(hcFill1, customHover.hovered ? theme.text : theme.textStrong) }
+                        Text { x: 48; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Customize"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill1, customHover.hovered ? theme.text : theme.textStrong) }
+                        HoverHandler { id: customHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: { notifyFlyout.close(); menu.close(); root.needNotifyDialog().start(root.channel) } }
+                        Accessible.role: Accessible.MenuItem
+                        Accessible.name: qsTr("Customize")
+                    }
                 }
-            }
-            Item {
-                width: 290; height: 5
-                Rectangle { anchors.verticalCenter: parent.verticalCenter; x: -5; width: 300; height: 0.67; color: theme.divider }
-            }
-            Rectangle {
-                id: hcFill1
-                width: 290; height: 32; radius: 4
-                color: customHover.hovered ? theme.menuHover : "transparent"
-                FluentIcon { x: 24; anchors.verticalCenter: parent.verticalCenter; size: 20; name: "options-20"; color: theme.onFill(hcFill1, customHover.hovered ? theme.text : theme.textStrong) }
-                Text { x: 48; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Customize"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill1, customHover.hovered ? theme.text : theme.textStrong) }
-                HoverHandler { id: customHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: { notifyFlyout.close(); menu.close(); root.needNotifyDialog().start(root.channel) } }
-                Accessible.role: Accessible.MenuItem
-                Accessible.name: qsTr("Customize")
             }
         }
     }
