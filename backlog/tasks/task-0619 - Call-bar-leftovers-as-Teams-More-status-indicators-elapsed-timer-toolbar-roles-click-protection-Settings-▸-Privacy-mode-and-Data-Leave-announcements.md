@@ -3,10 +3,11 @@ id: TASK-0619
 title: >-
   Call bar leftovers as Teams: More status indicators, elapsed timer, toolbar
   roles, click protection, Settings ▸ Privacy mode and Data, Leave announcements
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude-callbar'
 created_date: '2026-12-09T01:03:00Z'
-updated_date: '2026-12-09T03:38:00Z'
+updated_date: '2026-12-09T13:03:00Z'
 labels:
   - parity
   - desktop
@@ -31,10 +32,30 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 <!-- AC:BEGIN -->
 - [ ] #1 The timer shows the meeting's elapsed time from Teams' call start timestamp when joining a running meeting, formats HH:MM:SS with a zero-padded hour, and has the "Elapsed time" tooltip and aria label
 - [ ] #2 When indicators don't fit, a "More status indicators" button holds the overflowed ones as Teams does
-- [ ] #3 The bar exposes toolbar/group accessibility roles where a slot holds more than one control (checked with an accessibility inspector)
-- [ ] #4 A click on the bar within 2000 ms of a layout shift under the pointer is swallowed
-- [ ] #5 More ▸ Settings ▸ Privacy mode and Data appear where Teams shows them (verify live flags first), or the item is recorded as off in Teams
+- [x] #3 The bar exposes toolbar/group accessibility roles where a slot holds more than one control (checked with an accessibility inspector)
+- [x] #4 A click on the bar within 2000 ms of a layout shift under the pointer is swallowed
+- [x] #5 More ▸ Settings ▸ Privacy mode and Data appear where Teams shows them (verify live flags first), or the item is recorded as off in Teams
 - [ ] #6 Leaving announces "Leaving..." then "You have left the call" to screen readers, and Leave reads Unfollow / End monitoring in those modes, as Teams
 - [ ] #7 Live side-by-side with Teams desktop on a running meeting joined late, and QML tests for timer format and click suppression
 - [ ] #8 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: Restart event, moderators treated as organizers for End meeting, and Leave in the menu only for organizers/moderators (CallWindow.qml:455, 4443-4446; no RestartEvent rule in src/calling/ubar.rs); the ▾ in 1:1 calls with only Leave on all my devices (split is meeting-only, CallWindow.qml:2449); the open-panel bar is the button's full width (CallWindow.qml:6535), not 66 % and 5 px below
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Read Teams' timer start, toolbar roles, click protection, Leave menu rules.
+2. Build them; node tests for the clock and click protection.
+3. Live: Teams desktop timer and tooltip on testpc1; OST harness.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Timer from conversationStartTime (Teams' callStartTimestamp → whenCallStartDateRetrieved), HH:MM:SS padded, tooltip/aria "Elapsed time 03:34" (measured on testpc1).
+- Toolbar roles as Teams (UIA on testpc1): the indicators slot "Calling indicators" and the controls slot "Meeting controls" are toolbars when they hold more than one control, else groups.
+- Click protection (ubarLayoutShiftProtection 2000 ms, live ECS) and Leave announcements built; node tests desktop/tests/call_bar.test.mjs.
+- Off live: More status indicators (enableIndicatorOverflowInUbar false), Privacy mode (enablePrivacyModeForMeeting false), Data (enableMeetingDataDonation false). Unfollow / End monitoring: OST has no follow or agent-monitoring calls.
+- Leave ▾ as Teams: Leave and End meeting for the organizer only, Leave on all my devices with more than one device (a 1:1 call's ▾ then holds only that); the open-panel bar is 66 % of the button, 5 px under it. Restart event and moderators: not yet (Restart's rule to be read from Teams' bundles; OST has no moderator role).
+
+- AC8 (partial): Leave ▾ rules done (Leave/End meeting for the organizer only, Leave on all my devices alone in a 1:1 call, the open-panel bar). Not done: Restart event (Teams shows it with enableUbarRestartEventLeaveMenuButton, live on, in a town hall or staged meeting before it ends; restarting needs the event-restart protocol captured from a live town hall) and moderators (OST has no moderated-meeting role).
+<!-- SECTION:NOTES:END -->

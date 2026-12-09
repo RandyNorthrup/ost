@@ -3,10 +3,11 @@ id: TASK-0602
 title: >-
   Mic and Camera buttons as Teams: all disabled reasons, pending/error states,
   announcements, mic level in the icon, speaker toggle
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude-callbar'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-09T02:57:00Z'
+updated_date: '2026-12-09T13:03:00Z'
 labels:
   - parity
   - desktop
@@ -32,7 +33,28 @@ Priority from the gap list: P1. Created by the 2026-12-08 parity audit of docs/p
 - [ ] #3 Mic toggles announce Teams' strings, debounce 100 ms, and show "Mute mic (speaker is muted)" when the speaker is muted
 - [ ] #4 The mic icon shows a live level meter as Teams does
 - [ ] #5 Hard-muted attendees see Teams' hints
-- [ ] #6 Ctrl+Shift+U toggles the speaker
+- [x] #6 Ctrl+Shift+U toggles the speaker
 - [ ] #7 Checked side by side with Teams desktop on winpc
-- [ ] #8 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: the in-call speaker volume starts at 100, not Teams' 50, isn't saved as speakerVolume, and unmuting jumps back to 100 (src/calling/audio.rs:32, AudioFlyout.qml:108)
+- [x] #8 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: the in-call speaker volume starts at 100, not Teams' 50, isn't saved as speakerVolume, and unmuting jumps back to 100 (src/calling/audio.rs:32, AudioFlyout.qml:108)
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Read Teams' Mic/Camera reasons, icons, volume renderer, announcements from 26304.
+2. ubar MicReason/CameraReason (tested); QML icons, level glyph, pending camera, debounce, announcements, Ctrl+Shift+U.
+3. Live against Teams desktop on testpc1.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Teams' code (26304): Mic reasons `Fe` (467033), icons `getIconTitle` and the volume renderer (591091), tooltip `badgeText`, announcements `announceMicState`, minToggleMutePeriod 100; Camera reasons `$5`/`j5`, icons `B5`, disabled while toggling.
+- Built: ubar MicReason/CameraReason ladders (unit-tested); MicLevelIcon (the head filled to the level, Teams' colours); Mic Prohibited / Video Prohibited icons; "Turning on camera…" via call_camera_pending; announcements; 100 ms debounce; Ctrl+Shift+U; the Mic ▾ usable while any audio device exists.
+- Live (testpc1, Teams 26304): no-microphone PC shows "No Device Selected" (not "No audio devices available": that is only with no speaker either), Mic ▾ usable; Camera "No available camera found" with ▾ disabled. OST matches (--call-bar-test on testpc1 WSL).
+- Off in Teams: "Mute mic (speaker is muted)" (enableSpeakerMutedIndicationInUbar unset) — built behind the same flag; the hard-mute hints have no caller in 26304.
+- Not live-checked: the level glyph (no microphone on the Windows test PCs; WSL's capture drops) — rendered offscreen at 0/10/30/60 %; "Turning on camera…" (no camera on the test PCs).
+- Not built: Teams' camera error icon and "in use by another application" (OST's camera start doesn't report the device error kind yet).
+
+- AC8: the in-call speaker volume starts at 50 (Teams' default), 50 plays the call unchanged (src/calling/audio.rs playout_scale, tested), it is kept as the speakerVolume setting and applied when a call starts, and the speaker button (Mic ▾, Audio settings, Ctrl+Shift+U) mutes and puts back the volume that was there, as Teams' call speaker mute.
+<!-- SECTION:NOTES:END -->
