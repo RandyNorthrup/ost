@@ -618,6 +618,70 @@ fn main() {
     {
         println!("cargo::rustc-link-arg=-Wl,-z,pack-relative-relocs");
     }
+    // The functions OST runs once it's idle after the away trim, then those
+    // of its start-up, laid out first and together in .text
+    // (link-order.txt.gz, from an Intel PT trace by
+    // tools/perf/link_order_profile.sh and link_order.py; TASK-0589): idle
+    // brings back fewer of the binary's pages, and a cold start reads fewer.
+    // lld's --symbol-ordering-file: rustc links x86_64 Linux with lld (1.90
+    // and later). Names a build no longer has are skipped; new functions
+    // just don't get a place. OST_LINK_ORDER=0, or a link not with lld,
+    // leaves it out.
+    println!("cargo::rerun-if-changed=link-order.txt.gz");
+    println!("cargo::rerun-if-env-changed=OST_LINK_ORDER");
+    let flags = std::env::var("CARGO_ENCODED_RUSTFLAGS").unwrap_or_default();
+    if std::env::var("TARGET").as_deref() == Ok("x86_64-unknown-linux-gnu")
+        && std::env::var("PROFILE").as_deref() == Ok("release")
+        && std::env::var("OST_LINK_ORDER").as_deref() != Ok("0")
+        && !flags.contains("linker-features=-lld")
+        && !flags.contains("fuse-ld=bfd")
+        && !flags.contains("fuse-ld=gold")
+    {
+        let gz = concat!(env!("CARGO_MANIFEST_DIR"), "/link-order.txt.gz");
+        let order = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"))
+            .join("link-order.txt");
+        let unpacked = std::process::Command::new("gzip")
+            .args(["-dc", gz])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .is_some_and(|o| std::fs::write(&order, o.stdout).is_ok());
+        // Only when this rustc's link takes the option: a distribution's
+        // rustc may link with GNU ld (no --symbol-ordering-file), and the
+        // build then goes on without the order. A trivial program linked
+        // the same way answers.
+        let supported = unpacked && {
+            let out = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
+            let probe = out.join("link-order-probe.rs");
+            std::fs::write(&probe, "fn main() {}\n").is_ok()
+                && std::process::Command::new(
+                    std::env::var("RUSTC").unwrap_or_else(|_| "rustc".into()),
+                )
+                .args(flags.split('\x1f').filter(|f| !f.is_empty()))
+                .arg("-o")
+                .arg(out.join("link-order-probe"))
+                .arg(format!(
+                    "-Clink-arg=-Wl,--symbol-ordering-file={}",
+                    order.display()
+                ))
+                .arg("-Clink-arg=-Wl,--no-warn-symbol-ordering")
+                .arg(&probe)
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success())
+        };
+        if supported {
+            println!(
+                "cargo::rustc-link-arg=-Wl,--symbol-ordering-file={}",
+                order.display()
+            );
+            println!("cargo::rustc-link-arg=-Wl,--no-warn-symbol-ordering");
+        } else {
+            println!(
+                "cargo::warning=no link order (link-order.txt.gz not unpacked, or the linker isn't lld)"
+            );
+        }
+    }
     // The clip editor renders, and video backgrounds play, with FFmpeg's
     // libraries (as Qt Multimedia does).
     for lib in ["avfilter", "avformat", "avcodec", "avutil", "swscale"] {
