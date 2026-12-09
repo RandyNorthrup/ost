@@ -20960,6 +20960,43 @@ QtObject {
             console.warn("TYPING-WATCH", n, new Date().toISOString(), JSON.stringify(chatBackend.typingText))
             window.contentItem.grabToImage(r => r.saveToFile(harness.typingWatch + "/typing-" + n + ".png"))
         }
+    },
+    // --shell-keys-test with --shots=<dir>: Teams' shell keys in the main
+    // window as their handlers run them: Ctrl+F6 five times round the
+    // sections and Ctrl+Shift+F6 back, Ctrl+L, Ctrl+M, Ctrl+Alt+Enter (the
+    // divider; an arrow resizes) and Ctrl+Shift+Enter (back to the
+    // default width), Ctrl+\\ (app bar collapsed and back), Alt+/ (the
+    // shortcuts dialog). SHELLKEYS lines; shellkeys-*.png.
+    Timer {
+        running: Qt.application.arguments.indexOf("--shell-keys-test") >= 0 && backend.signedIn && chatList.chats.length > 0
+        interval: 1500; repeat: true
+        property int step: 0
+        onTriggered: {
+            const st = step++
+            const dir = ((Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=/tmp/shell").slice(8)) + "/"
+            const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "shellkeys-" + n + ".png"))
+            const log = (...a) => console.warn("SHELLKEYS", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
+            const where = () => {
+                const f = window.activeFocusItem
+                if (!f) return "none"
+                const roots = window.sectionRoots()
+                const names = ["search", "appbar", "list", "header", "compose"]
+                let sec = "-"
+                for (let i = roots.length - 1; i >= 0; i--) if (roots[i] && window.within(f, roots[i])) { sec = names[i] || ("section" + i); break }
+                return sec + ":" + (f.Accessible.name || f.objectName || String(f).split("(")[0])
+            }
+            if (st === 0) { rail.current = "chat"; const c = chatList.chats.find(x => x.name === "OST group test") || chatList.chats[0]; chatBackend.selectChat(c.id, c.name); log("start", c.name, where()) }
+            else if (st >= 1 && st <= 5) { window.cycleSection(1); log("ctrl+f6", st, where()) }
+            else if (st >= 6 && st <= 7) { window.cycleSection(-1); log("ctrl+shift+f6", st - 5, where()) }
+            else if (st === 8) { const v = window.appView(rail.current); v.forceActiveFocus(Qt.ShortcutFocusReason); log("ctrl+l", where()) }
+            else if (st === 9) { conversation.focusMessages(); log("ctrl+m", where()) }
+            else if (st === 10) { chatList.focusDivider(); log("ctrl+alt+enter", where(), "width", chatList.width) }
+            else if (st === 11) { chatList.resetWidth(); log("ctrl+shift+enter", "width", chatList.width) }
+            else if (st === 12) { rail.collapsed = !rail.collapsed; log("ctrl+backslash", "collapsed", rail.collapsed); shot("collapsed") }
+            else if (st === 13) { rail.collapsed = !rail.collapsed; log("ctrl+backslash", "collapsed", rail.collapsed) }
+            else if (st === 14) { needShortcutsDialog().open(); log("alt+/", "dialog", !!window.shortcutsDialog && window.shortcutsDialog.visible); shot("shortcuts") }
+            else { if (window.shortcutsDialog) window.shortcutsDialog.close(); log("done"); Qt.quit() }
+        }
     }
     ]
 }
