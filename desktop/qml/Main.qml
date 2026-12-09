@@ -1377,6 +1377,8 @@ Window {
                     // A tenant room (Teams' roomParticipantToAdd): added once in.
                     window.tenantRoomOnJoin = audio === "room" && !!room && !!room.mri ? room : null
                     window.phoneOnJoin = audio === "phone"
+                    // Teams' pre-join speaker switch off: the call plays nothing.
+                    window.speakerOffOnJoin = audio === "computer" && !speakerOn
                     window.transferOnJoin = transfer
                     // (A channel reply's Meet Now: in its post's thread.)
                     if (meetNow && !joinUrl && meetRoot) callBackend.channelMeetNowInThread(meetChannel, meetRoot, subject.trim() || "Meeting")
@@ -1399,10 +1401,15 @@ Window {
                 onMicOnChanged: if (lobby) window.muteOnJoin = !micOn
                 onCameraOnChanged: if (lobby) window.cameraOnJoin = cameraOn
                 onLeaveLobby: callBackend.hangUp()
+                // Cancel while connecting: Teams stops the call it's placing.
+                onStopJoining: callBackend.hangUp()
             }
         }
     }
     readonly property var preJoin: preJoinHolder.item
+    /// The pre-join shows Teams' Connecting state: the call window waits
+    /// until the call connects.
+    readonly property bool prejoinConnecting: !!preJoin && preJoin.connecting
     function needPreJoin() { return preJoinHolder.get() }
     // Joining with a connected room device (Teams' BYOD Room audio):
     // once connected, Teams opens the shared display on the room's screen
@@ -1437,12 +1444,25 @@ Window {
     // Joining with the camera on (pre-join switch): turn it on once
     // connected.
     property bool cameraOnJoin: false
+    // Joining with the speaker off (pre-join speaker switch): the call's
+    // speaker goes off once connected (its volume, as the audio pane's
+    // speaker button turns it off).
+    property bool speakerOffOnJoin: false
     Connections {
         target: callBackend
         function onCallStateChanged() {
+            // The pre-join showed Connecting until now (TASK-0605): it goes
+            // first, so its camera preview is closed before the call's
+            // camera starts.
+            if (window.preJoin && window.preJoin.connecting && ["connected", "ended", ""].indexOf(callBackend.callState) >= 0)
+                window.preJoin.finishConnecting()
             if (callBackend.callState === "connected" && window.muteOnJoin) {
                 window.muteOnJoin = false
                 if (!callBackend.callMuted) callBackend.toggleMute()
+            }
+            if (callBackend.callState === "connected" && window.speakerOffOnJoin) {
+                window.speakerOffOnJoin = false
+                callBackend.setSpeakerVolume(0)
             }
             if (callBackend.callState === "connected" && window.cameraOnJoin) {
                 window.cameraOnJoin = false
@@ -1463,6 +1483,7 @@ Window {
             }
             if (callBackend.callState === "ended" || callBackend.callState === "") {
                 window.tenantRoomOnJoin = null
+                window.speakerOffOnJoin = false
                 needCallWindow().roomDeviceJoined = false
                 needCallWindow().roomNoticeCounted = false
             }
@@ -1515,7 +1536,7 @@ Window {
     }
     LazyView {
         id: callWindowHolder
-        shown: ["calling", "connecting", "connected", "ended", "parked"].indexOf(callBackend.callState) >= 0
+        shown: ["calling", "connecting", "connected", "ended", "parked"].indexOf(callBackend.callState) >= 0 && !window.prejoinConnecting
         deferShow: true
         sourceComponent: Component {
             CallWindow {
@@ -1534,7 +1555,7 @@ Window {
                 onQualitySurveyDone: if (callBackend.callState === "ended") callBackend.callState = ""
                 // Teams' handoff screen closes the window once it's shown.
                 onHandoffDone: if (callBackend.callState === "ended") callBackend.callState = ""
-                visible: ["calling", "connecting", "connected", "ended", "parked"].indexOf(callBackend.callState) >= 0 || retryReason !== "" || handoff
+                visible: ["calling", "connecting", "connected", "ended", "parked"].indexOf(callBackend.callState) >= 0 && !window.prejoinConnecting || retryReason !== "" || handoff
                 onRejoin: window.rejoinMeeting()
                 controlsOptions: { const o = {}; (callBackend.callControlsJson ? JSON.parse(callBackend.callControlsJson).options : []).forEach(x => o[x.name] = x); return o }
                 controlsPeople: callBackend.callControlsJson ? JSON.parse(callBackend.callControlsJson) : ({})
@@ -1608,6 +1629,8 @@ Window {
                 onVideoWidthsChanged: callBackend.setVideoWidths(JSON.stringify(videoWidths))
                 onVideoFocusChanged: callBackend.setVideoFocus(JSON.stringify(videoFocus))
                 chatMembers: callBackend.callChatMembersJson ? JSON.parse(callBackend.callChatMembersJson) : []
+                rosterExtras: callBackend.callRosterExtrasJson ? JSON.parse(callBackend.callRosterExtrasJson) : ({})
+                inBreakoutRoom: !!window.breakoutMain
                 speakerId: callBackend.callSpeakerMri
                 speakerHistory: JSON.parse(callBackend.callSpeakersJson || "[]")
                 speakingIds: JSON.parse(callBackend.callSpeakingJson || "[]")

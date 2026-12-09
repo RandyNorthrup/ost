@@ -48,6 +48,12 @@ pub struct Participant {
     pub roster_named: bool,
     /// Teams' meeting role: "organizer", "presenter", "attendee"… (may be empty).
     pub role: String,
+    /// A language interpreter (`advancedMeetingRole` "interpreter", Teams'
+    /// interpretationDetails.isInterpreter): listed under Interpreters.
+    pub interpreter: bool,
+    /// Their display name override's sequence number, once they renamed
+    /// themselves (Teams sends its own back when it renames again).
+    pub rename_seq: Option<u64>,
     /// Still in the meeting.
     pub active: bool,
     /// Waiting in the meeting's lobby: every endpoint is in the lobby
@@ -77,6 +83,10 @@ pub struct Participant {
     /// Their spotlight's state id (Teams' "spotlight" published state):
     /// spotlighted for everyone.
     pub spotlight: Option<String>,
+    /// Their own mic and camera restrictions as an attendee: the published
+    /// states of [`RESTRICTION_STATES`] on them, type to state id (Teams'
+    /// restrictedParticipants / unrestrictedParticipants).
+    pub restrictions: std::collections::BTreeMap<String, String>,
     /// Their presenter mode while they present (Teams' "weatherPerson"
     /// published state): its content, the layout JSON (`{mode, x, y,
     /// width, height, zOrder, background?}`).
@@ -349,7 +359,16 @@ fn delta_on(json: &str, prefix: &str) -> Option<Vec<Participant>> {
                     roster_named: !s("/details/displayName").is_empty(),
                     // The test call's Echo bot is named in its profile
                     // ("Echo"), not always in the roster.
-                    name: phone_roster_name(mri, s("/details/displayName")).unwrap_or_else(|| {
+                    // The name they gave themselves for the meeting (Teams'
+                    // Edit display name: their propertyBag's
+                    // displayNameOverride), which Teams shows instead.
+                    name: Some(s(
+                        "/propertyBag/displayNameOverride/value/displayNameOverrideValue",
+                    ))
+                    .filter(|n| !n.trim().is_empty())
+                    .map(str::to_string)
+                    .or_else(|| phone_roster_name(mri, s("/details/displayName")))
+                    .unwrap_or_else(|| {
                         Some(s("/details/displayName"))
                             .filter(|n| !n.is_empty())
                             .or_else(|| {
@@ -364,6 +383,10 @@ fn delta_on(json: &str, prefix: &str) -> Option<Vec<Participant>> {
                         .find(|r| !r.is_empty())
                         .unwrap_or_default()
                         .to_string(),
+                    interpreter: s("/advancedMeetingRole").eq_ignore_ascii_case("interpreter"),
+                    rename_seq: p
+                        .pointer("/propertyBag/displayNameOverride/sequenceNumber")
+                        .and_then(|n| n.as_u64()),
                     // Someone waiting in the lobby (endpoints only in the
                     // lobby modality) isn't in the meeting yet.
                     active: s("/state") == "active" && !lobby_only(p),
@@ -401,6 +424,19 @@ fn delta_on(json: &str, prefix: &str) -> Option<Vec<Participant>> {
                                 .unwrap_or("spotlight")
                                 .to_string()
                         }),
+                    restrictions: p
+                        .get("publishedStates")
+                        .and_then(|s| s.as_array())
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|s| {
+                            let t = s.get("stateType")?.as_str()?;
+                            RESTRICTION_STATES.contains(&t).then(|| {
+                                let id = s.get("stateId").and_then(|i| i.as_str()).unwrap_or(t);
+                                (t.to_string(), id.to_string())
+                            })
+                        })
+                        .collect(),
                     weather_person: p
                         .get("publishedStates")
                         .and_then(|s| s.as_array())
@@ -836,6 +872,43 @@ pub fn list_additions(
         .collect()
 }
 
+/// Teams' per-attendee restriction states (its PublishStateType): mic off
+/// for them alone, or allowed in a meeting whose attendees can't unmute;
+/// camera likewise.
+pub const RESTRICTION_STATES: [&str; 4] = [
+    AUDIO_RESTRICTED,
+    MODALITIES_UNRESTRICTED,
+    VIDEO_RESTRICTED,
+    VIDEO_UNRESTRICTED,
+];
+pub const AUDIO_RESTRICTED: &str = "attendeeAudioRestricted";
+pub const MODALITIES_UNRESTRICTED: &str = "attendeeModalitiesUnrestricted";
+pub const VIDEO_RESTRICTED: &str = "attendeeVideoRestricted";
+pub const VIDEO_UNRESTRICTED: &str = "attendeeVideoUnrestricted";
+
+/// What Teams publishes or removes to restrict (or allow) one attendee's
+/// mic or camera (its restrictAttendeeAudio / unrestrictAttendeeAudio and
+/// the video pair): in a meeting that restricts every attendee's mic, the
+/// attendee's "unrestricted" state goes or comes; otherwise their
+/// "restricted" state comes or goes. `(publish, state type)`.
+pub fn restriction_change(
+    video: bool,
+    restrict: bool,
+    meeting_restricted: bool,
+) -> (bool, &'static str) {
+    let (restricted, unrestricted) = if video {
+        (VIDEO_RESTRICTED, VIDEO_UNRESTRICTED)
+    } else {
+        (AUDIO_RESTRICTED, MODALITIES_UNRESTRICTED)
+    };
+    match (restrict, meeting_restricted) {
+        (true, true) => (false, unrestricted),
+        (true, false) => (true, restricted),
+        (false, true) => (true, unrestricted),
+        (false, false) => (false, restricted),
+    }
+}
+
 /// Apply a delta to a roster kept in join order.
 pub fn apply(roster: &mut Vec<Participant>, delta: Vec<Participant>) {
     for mut p in delta {
@@ -866,6 +939,12 @@ pub fn apply(roster: &mut Vec<Participant>, delta: Vec<Participant>) {
                 // it (its participant merges what an update carries).
                 if p.role.is_empty() {
                     p.role = std::mem::take(&mut x.role);
+                    p.interpreter = x.interpreter;
+                    // (Nor their name for the meeting.)
+                    if p.rename_seq.is_none() && x.rename_seq.is_some() {
+                        p.name = std::mem::take(&mut x.name);
+                        p.rename_seq = x.rename_seq;
+                    }
                 }
                 *x = p
             }
@@ -923,6 +1002,88 @@ pub fn joined(create_response: &str) -> Vec<Participant> {
         "body": {"participants": participants},
     });
     roster_delta(&event.to_string()).unwrap_or_default()
+}
+
+/// The pre-join header's participant summary (Teams' numParticipantsNoBots
+/// and numOrganizers of the preheated call, and its "In this meeting"
+/// popover): who's in the call (not our own endpoint, no bots), how many
+/// of them organize it, and how many wait in the lobby.
+pub fn prejoin_people(roster: &[Participant], own_endpoint: Option<&str>) -> serde_json::Value {
+    let here: Vec<&Participant> = roster
+        .iter()
+        .filter(|p| p.active && !p.in_lobby && !p.id.starts_with("28:"))
+        .filter(|p| own_endpoint.is_none_or(|e| p.endpoint_id != e))
+        .collect();
+    serde_json::json!({
+        "present": here.len(),
+        "organizers": here.iter().filter(|p| p.role.eq_ignore_ascii_case("organizer")).count(),
+        "lobby": roster.iter().filter(|p| p.in_lobby).count(),
+        "people": here.iter().map(|p| serde_json::json!({ "id": p.id, "name": p.name, "role": p.role })).collect::<Vec<_>>(),
+    })
+}
+
+/// Teams mutes you before you join a meeting that already has this many
+/// people (ECS preJoinAutoMuteParticipantThreshold, 4 in prod;
+/// shouldParticipantBeMuted: count >= threshold).
+pub const AUTO_MUTE_THRESHOLD: usize = 4;
+
+/// A meeting's invitees as Teams' People pane takes them from the
+/// calendar event (useInvitedUsersFromCallingCalendar): the attendees in
+/// the event's order, the organizer among them answering "organizer"
+/// (added first when the event doesn't list them, as Graph's attendees
+/// leave the organizer out), each address once.
+pub fn invitee_list(
+    organizer: &str,
+    attendees: Vec<crate::api::calendar::Attendee>,
+) -> Vec<crate::api::calendar::Attendee> {
+    let mut out: Vec<crate::api::calendar::Attendee> = Vec::new();
+    if !organizer.is_empty()
+        && !attendees
+            .iter()
+            .any(|a| a.address.eq_ignore_ascii_case(organizer))
+    {
+        out.push(crate::api::calendar::Attendee {
+            address: organizer.to_string(),
+            response: "organizer".into(),
+            ..Default::default()
+        });
+    }
+    for mut a in attendees {
+        if a.address.is_empty()
+            || out
+                .iter()
+                .any(|o| o.address.eq_ignore_ascii_case(&a.address))
+        {
+            continue;
+        }
+        if a.address.eq_ignore_ascii_case(organizer) {
+            a.response = "organizer".into();
+        }
+        out.push(a);
+    }
+    out
+}
+
+/// The invitees Teams lists: those whose address is a Teams user's (by
+/// mail; the others are left out), named as their profile names them,
+/// with their answer: `[{id, email, name, rsvp}]`.
+pub fn invitees_json(
+    list: &[crate::api::calendar::Attendee],
+    users: &[crate::api::rooms::Room],
+) -> Vec<serde_json::Value> {
+    list.iter()
+        .filter_map(|a| {
+            let u = users
+                .iter()
+                .find(|u| u.email.eq_ignore_ascii_case(&a.address))?;
+            Some(serde_json::json!({
+                "id": u.mri.to_ascii_lowercase(),
+                "email": u.email.to_ascii_lowercase(),
+                "name": if u.name.is_empty() { a.name.clone() } else { u.name.clone() },
+                "rsvp": a.response,
+            }))
+        })
+        .collect()
 }
 
 /// Teams' static content CDN, where presenter mode backgrounds live.
@@ -1570,5 +1731,191 @@ mod tests {
         assert!(d[0].on_hold);
         let resumed = json.replacen(r#""direction":"inactive""#, r#""direction":"sendrecv""#, 1);
         assert!(!roster_delta(&resumed).unwrap()[0].on_hold);
+    }
+
+    #[test]
+    fn an_attendees_own_restrictions_are_read_from_their_states() {
+        let json = r#"{"callAgentPath":"conversation/rosterUpdate/","body":{"participants":{
+            "8:orgid:att":{"state":"active","meetingRole":"attendee","details":{"displayName":"Ann"},
+                "publishedStates":[{"stateType":"attendeeAudioRestricted","stateId":"s1","content":"{}"},
+                    {"stateType":"attendeeVideoUnrestricted","stateId":"s2"},
+                    {"stateType":"raiseHands","stateId":"s3"}]}}}}"#;
+        let d = roster_delta(json).unwrap();
+        let r: Vec<_> = d[0]
+            .restrictions
+            .iter()
+            .map(|(t, i)| (t.as_str(), i.as_str()))
+            .collect();
+        assert_eq!(
+            r,
+            [
+                ("attendeeAudioRestricted", "s1"),
+                ("attendeeVideoUnrestricted", "s2")
+            ]
+        );
+    }
+
+    #[test]
+    fn a_name_given_for_the_meeting_is_shown_and_kept() {
+        let json = r#"{"callAgentPath":"conversation/rosterUpdate/","body":{"participants":{
+            "8:orgid:ann":{"state":"active","meetingRole":"attendee","details":{"displayName":"Ann Lee"},
+                "propertyBag":{"displayNameOverride":{"sequenceNumber":3,"value":{"displayNameOverrideValue":"Ann (Facilities)"}}}}}}}"#;
+        let mut r = Vec::new();
+        apply(&mut r, roster_delta(json).unwrap());
+        assert_eq!(
+            (r[0].name.as_str(), r[0].rename_seq),
+            ("Ann (Facilities)", Some(3))
+        );
+        // A name-only update keeps it.
+        let named = r#"{"callAgentPath":"conversation/rosterUpdate/","body":{"participants":{
+            "8:orgid:ann":{"state":"active","details":{"displayName":"Ann Lee"}}}}}"#;
+        apply(&mut r, roster_delta(named).unwrap());
+        assert_eq!(r[0].name, "Ann (Facilities)");
+        // Blank: their own name.
+        let blank = json.replace("Ann (Facilities)", " ");
+        apply(&mut r, roster_delta(&blank).unwrap());
+        assert_eq!(r[0].name, "Ann Lee");
+    }
+
+    #[test]
+    fn restricting_one_attendee_follows_the_meetings_restriction() {
+        // Teams' restrictAttendeeAudio / unrestrictAttendeeAudio (and the
+        // video pair): in a meeting that restricts attendees, their
+        // "unrestricted" state is what changes.
+        assert_eq!(
+            restriction_change(false, true, false),
+            (true, "attendeeAudioRestricted")
+        );
+        assert_eq!(
+            restriction_change(false, false, false),
+            (false, "attendeeAudioRestricted")
+        );
+        assert_eq!(
+            restriction_change(false, true, true),
+            (false, "attendeeModalitiesUnrestricted")
+        );
+        assert_eq!(
+            restriction_change(false, false, true),
+            (true, "attendeeModalitiesUnrestricted")
+        );
+        assert_eq!(
+            restriction_change(true, true, false),
+            (true, "attendeeVideoRestricted")
+        );
+        assert_eq!(
+            restriction_change(true, false, true),
+            (true, "attendeeVideoUnrestricted")
+        );
+        assert_eq!(
+            restriction_change(true, true, true),
+            (false, "attendeeVideoUnrestricted")
+        );
+        assert_eq!(
+            restriction_change(true, false, false),
+            (false, "attendeeVideoRestricted")
+        );
+    }
+
+    #[test]
+    fn interpreters_are_marked_and_kept_through_name_only_updates() {
+        let json = r#"{"callAgentPath":"conversation/rosterUpdate/","body":{"participants":{
+            "8:orgid:int":{"state":"active","meetingRole":"attendee","advancedMeetingRole":"interpreter","details":{"displayName":"Ivy"}},
+            "8:orgid:pre":{"state":"active","meetingRole":"presenter","details":{"displayName":"Pat"}}}}}"#;
+        let mut r = Vec::new();
+        apply(&mut r, roster_delta(json).unwrap());
+        let ivy = r.iter().find(|p| p.id == "8:orgid:int").unwrap();
+        assert!(ivy.interpreter && ivy.role == "attendee");
+        assert!(
+            !r.iter()
+                .find(|p| p.id == "8:orgid:pre")
+                .unwrap()
+                .interpreter
+        );
+        // An update that only names them keeps the role and the flag.
+        let named = r#"{"callAgentPath":"conversation/rosterUpdate/","body":{"participants":{
+            "8:orgid:int":{"state":"active","details":{"displayName":"Ivy R"}}}}}"#;
+        apply(&mut r, roster_delta(named).unwrap());
+        let ivy = r.iter().find(|p| p.id == "8:orgid:int").unwrap();
+        assert!(ivy.interpreter && ivy.name == "Ivy R");
+    }
+
+    fn attendee(name: &str, address: &str, response: &str) -> crate::api::calendar::Attendee {
+        crate::api::calendar::Attendee {
+            name: name.into(),
+            address: address.into(),
+            response: response.into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn invitees_put_the_organizer_first_and_list_each_address_once() {
+        let list = invitee_list(
+            "Org@x.com",
+            vec![
+                attendee("Two", "two@x.com", "accepted"),
+                attendee("Two again", "TWO@x.com", "declined"),
+                attendee("", "", "none"),
+                attendee("Three", "three@x.com", "tentativelyAccepted"),
+            ],
+        );
+        let got: Vec<(&str, &str)> = list
+            .iter()
+            .map(|a| (a.address.as_str(), a.response.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("Org@x.com", "organizer"),
+                ("two@x.com", "accepted"),
+                ("three@x.com", "tentativelyAccepted")
+            ]
+        );
+        // An organizer the event lists answers "organizer" where it is.
+        let listed = invitee_list(
+            "org@x.com",
+            vec![
+                attendee("A", "a@x.com", "none"),
+                attendee("Org", "ORG@x.com", "none"),
+            ],
+        );
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed[1].response, "organizer");
+    }
+
+    #[test]
+    fn invitees_without_a_teams_account_are_left_out() {
+        let list = vec![
+            attendee("Two", "two@x.com", "accepted"),
+            attendee("Outside", "someone@else.com", "none"),
+        ];
+        let users = vec![crate::api::rooms::Room {
+            mri: "8:orgid:TWO".into(),
+            name: "OST Test 2".into(),
+            email: "Two@x.com".into(),
+        }];
+        let got = invitees_json(&list, &users);
+        assert_eq!(
+            got,
+            vec![
+                serde_json::json!({"id": "8:orgid:two", "email": "two@x.com", "name": "OST Test 2", "rsvp": "accepted"})
+            ]
+        );
+    }
+
+    #[test]
+    fn prejoin_people_count_organizers_and_the_lobby() {
+        let json = r#"{"callAgentPath":"conversation/rosterUpdate/","body":{"participants":{
+            "8:orgid:o":{"state":"active","meetingRole":"organizer","details":{"displayName":"Org"},"endpoints":{"e1":{"call":{}}}},
+            "8:orgid:b":{"state":"active","meetingRole":"presenter","details":{"displayName":"B"},"endpoints":{"e2":{"call":{}}}},
+            "8:orgid:w":{"state":"active","details":{"displayName":"W"},"endpoints":{"e3":{"lobby":{}}}},
+            "28:bot":{"state":"active","details":{"displayName":"Bot"},"endpoints":{"e4":{"call":{}}}}}}}"#;
+        let v = prejoin_people(&roster_delta(json).unwrap(), Some("e2"));
+        assert_eq!(v["present"], 1, "our own endpoint isn't counted");
+        let v = prejoin_people(&roster_delta(json).unwrap(), None);
+        assert_eq!(v["present"], 2);
+        assert_eq!(v["organizers"], 1);
+        assert_eq!(v["lobby"], 1);
+        assert_eq!(v["people"].as_array().unwrap().len(), 2);
     }
 }

@@ -736,7 +736,7 @@ Window title: "Meeting join | {{meetingTitle}}" (`calling_meeting_window_title`)
    - H1 = meeting title, or "Microsoft Teams meeting" when there is none. Ad hoc meetings get an editable title box.
    - The title is replaced by "Connecting", by "Encrypting your meeting. This may take a moment" (E2EE), or by the lobby/staging text.
    - "Choose your video and audio options for {{meetingTitle}}" is **screen-reader only**; it is never shown as visible text.
-   - Under the title, for Scheduled/Recurring/Broadcast meetings only, after `prejoinMeetingContextDetailsDelayInMs` 5000 ms:
+   - Under the title, for Scheduled/Recurring/Broadcast meetings only (`prejoinMeetingContextDetailsSupportedMeetingTypes`), after `prejoinMeetingContextDetailsDelayInMs` 5000 ms (seen on testpc2 2026-12-09: "Tuesday, Dec 8 • 7:32 PM – 9:02 PM PST" with nobody in the meeting, so no summary). The summary counts the preheated call's people (`numParticipantsNoBots`, `numOrganizers`; calling-app `hW`: the organizer apart, "Organizer +{{participantsString}}" when both):
      - date
      - "start – end TZ"
      - participant summary: "Organizer joined" / "Organizer +{{participantsString}}" / "1 other joined" / "{{numberJoined}} others joined" / "over 99 others joined"
@@ -746,6 +746,7 @@ Window title: "Meeting join | {{meetingTitle}}" (`calling_meeting_window_title`)
 4. **Content row**: video preview on the left, audio options on the right.
    - If only Computer audio is possible (phone, room and none options all false), the mic toggle moves into the video toolbar and the audio column disappears. The toolbar landmark is then called "Join options" instead of "Video options".
    - **Below 720 px width** only the selected audio option shows, with a "More audio options" chevron. It opens a popover listing every option (icon, title, short subtitle, "Suggested" badge).
+     - Measured on Teams desktop 26304 (testpc2, 2026-12-09, the window 700 wide; its minimum is 374): the logo and the title share one row (an info icon after the title), the camera panel and the audio card stack full width (28 in from each side), the video 16:9 over its 44 tall bar. The audio card's header (54 tall) names the chosen option (Computer audio as `currentCompositeDeviceName`: the device's name, or "Custom Setup" when the mic and speaker differ) with the chevron (32 x 23, 12 from the right); under Computer audio the mic (glyph, device, switch) and the speaker (button, device) share one row split at the middle by a divider, "Test mic and speaker" centred under them. The popover opens above the chevron, its right edge on the chevron's: 282 wide, options 48 tall (glyph 20, the title 14/400 and its subtitle 12 at 43, a brand check on the chosen one; Computer audio's glyph filled in brand when chosen). Cancel and Join now share the width; "Need help?" follows 28 under them, and the page scrolls when it doesn't fit.
 5. Action buttons **below** the row, right-aligned (centred in computer-audio-only mode).
 
 ### Video preview + toolbar (`dk`, `fk`; data-tid `prejoin-v2-video-actions`)
@@ -769,7 +770,7 @@ Window title: "Meeting join | {{meetingTitle}}" (`calling_meeting_window_title`)
 | 0 | "Computer audio" | "Use your default mic and speaker." | "Use this device." | mic row, speaker row, "Test mic and speaker" |
 | 1 | "Phone audio" | "Checking for dial-in info…", then "Dial in from any phone, or we'll call you." (disabled: "You don't have access to dial-in information for this meeting") | "Dial in or receive a call on my phone." | "We'll give you a number to call after you join, or we can call you." |
 | 2 | "Room audio" | "Use the meeting room's audio system." / "We've detected a room device." | "Connect to a Teams room system." | room picker (638130): "Search for a room", "Nearby", "Other Suggestions", "Unable to find any rooms", "Requires a room with an audio system." |
-| 3 | "Don't use audio" | "We'll mute your device when you join." / "You're in a room that already has meeting audio." | "We'll mute your mic and speaker." | "Join muted to avoid causing audio disruption." |
+| 3 | "Don't use audio" | "We'll mute your device when you join." / "You're in a room that already has meeting audio." | "We'll mute your mic and speaker." | "Join with your microphone and speakers off to avoid audio disruptions." (Teams 26304 on testpc2, 2026-12-09: the header fills the column, 89 tall, over this text on the content band, 18 in, 24 down, wrapping at 411) |
 | 4 | "Follow Meeting" | (follow mode; flags off) | "You will join in follow mode. You won't be able to see or hear others." | |
 
 - **Room audio's rooms** (TASK-0161, Teams' RoomService and room dropdown, captured on winpc 2026-11-17):
@@ -861,8 +862,9 @@ Window title: "Meeting join | {{meetingTitle}}" (`calling_meeting_window_title`)
      - Tooltip "Mute mic" / "Unmute mic" (+ shortcut). Unavailable: "Mic is not available".
      - Next to it, the device name as a button (aria "Selected microphone: {{deviceName}}, open microphone options"). It opens a flyout: "Microphone" list, 17-segment level meter, "More audio settings".
   2. Speaker row (833394): speaker on/off ("Turn speaker off/on ({{shortcut}})"), volume slider (`enablePrejoinComputerAudioVolumeSlider` true), speaker-name flyout.
+     - Measured on Teams desktop 26304 (testpc2, Windows 11, 2026-12-09): the speaker glyph itself is the on/off button (33 x 36, 17 in from the card's edge, 111 down; "Turn speaker off (Ctrl+Shift+U)", off: the muted speaker and "Turn speaker on (Ctrl+Shift+U)"), then the speaker's name as its flyout button. There is **no volume slider** there: the flag's prod value is limited to other platforms (`platform: [51, 49]`). Joining with it off joins with the speaker off (OST: the call's speaker volume 0 once connected, as the in-call audio pane's speaker button turns it off).
   3. "Test mic and speaker" (773962). Disabled in another call or in the lobby: "Testing isn't available while you're in another meeting." / "…waiting to join the meeting."
-  - Auto-mute notice: "There are already {{participantsCount}} people in the meeting. We have muted your mic." (threshold `preJoinAutoMuteParticipantThreshold` = 4 is likely the trigger; not traced).
+  - Auto-mute notice: "There are already {{participantsCount}} people in the meeting. We have muted your mic." Traced (calling-app `U8`/`V8`, 527114 `shouldParticipantBeMuted`): the preheated call's `subscribedCallChangedEvent{numParticipantsNoBots, newAutomuteValue}`; `newAutomuteValue` is true when you aren't muted already and the call isn't disconnected and its participant count is at least `preJoinAutoMuteParticipantThreshold` (4 in prod). The pre-join then switches the mic off once (`withAudio: false, wasAutomuteTriggered`) and shows the text as the mic switch's tooltip (`calling-pre-join-automute-tooltip-with-timer`). OST counts the preheated call's people the same way (`roster::prejoin_people`: connected, no bots, not our endpoint).
 - Toggles call `setCallPrejoinState(newState, callingIntentId)` and `updatePrejoinDevicesConfiguration(callingIntentId, cameraOn, microphoneOn, speakerOn)`.
 
 ### Buttons and Join (`HG`)
@@ -893,7 +895,7 @@ Window title: "Meeting join | {{meetingTitle}}" (`calling_meeting_window_title`)
 |---|---|---|
 | PreJoin, signed in | `BA` | **Camera default off**, mic default on, cached states applied, focus on Join now (`turnOnVideoByDefaultOnPrejoinScreen` off) |
 | PreJoin, anonymous | `TE` | camera default **on**, focus on the name box |
-| Connecting | `aN` | title "Connecting" + animated dots, everything disabled, focus on Cancel |
+| Connecting | `aN` | title "Connecting" + animated dots, everything disabled, focus on Cancel. Seen on testpc2 (2026-12-09): "Connecting" (20/600) and three 4 px brand dots on its baseline, the meeting's title under it (14/600) in the date line's place; the radios, switches, device names and effects button greyed (the chosen option's label stays), "Test mic and speaker" and Cancel as they were, Join now disabled; it lasted under a second before the meeting window took over. |
 | Staging (moderated) | `R0` | "A moderator is required due to org policy. The meeting will start when they join." |
 | InLobby, a presenter is present | `jF` | "Hi, {{userName}}. Someone will let you in shortly." |
 | InLobby, no presenter | `MM` | "Hi, {{userName}}. Someone will let you in when the meeting starts." |
@@ -1166,11 +1168,14 @@ Titles use the format "{{title}} ({{participantsCount}})". Empty sections are no
 3. **Attendees** ("External presenters" in a broadcast). Only when there are attendees.
 4. Interpreters.
 5. Following (follow mode).
-6. **Others invited**: Exchange invitees not in the call, with the status Accepted / Declined / No response / Tentative.
+6. **Others invited**: Exchange invitees not in the call, with the status Accepted / Declined / No response / Tentative. Source (calling-roster `Kt`, useInvitedUsersFromCallingCalendar): the calling calendar event's attendees, each address resolved to a Teams user by mail (`getUsers isMailAddress`; an address without one is left out), the organizer's marked "Organizer"; else `meetingInfoFromExchange.meetingAttendees`. People in the call (by id or address) are left out. With `forceAttendeeStreaming` the section lists the thread's members instead.
 7. **People added to the chat**: thread members.
-8. **Suggestions**. Not in breakout rooms.
+8. **Suggestions**. Not in breakout rooms. A channel meeting's are the channel's recent contributors (`channelByID.membersConnection(filter: "RECENT_CONTRIBUTORS")`, `first` 5) once `shouldUseChannelMembersInRoster` or `msgEnableChannelsV2`; otherwise the `suggestedUsers(threadId, messageId)` query. Invitees and people in the call are left out. Above 100 participants the not-in-call sections go (`hideOthersSection`, `hideSuggested`: more than 100), and stay gone for the call.
 9. "View Only Attendees" / "Attendees watching event".
-10. Agents: `enableAgentsAndBotsInCallingRoster` (true), at most `agentsAndBotsInCallingRosterMaxLimit` (5).
+10. Agents: `enableAgentsAndBotsInCallingRoster` (true), at most `agentsAndBotsInCallingRosterMaxLimit` (5). (Prod default false; this tenant's ECS turns it on.) They're the meeting chat's installed bot apps (`installedAppsV2`, bot capability, by `agentsandBotsInMeetingRosterByTemplateAppIds`).
+- "See more" is the last row of a section over 20 (`SeeMoreParticipants`, a plain 14 px text item) and opens the section's drill-in: the pane's header with Back ("Return to main Participants panel", title and aria) and the section's title and count; the drill-in lists everyone in it and goes back to the main list when the section empties. The 20-row cap is `enableXlMeetingsRoster` (prod true).
+- Interpreters are participants whose `advancedMeetingRole` is "interpreter".
+- Following is drawn only with `enableFollowModeRosterSection` (not in prod).
 
 Sections 6–8 are hidden when `maskIdentitiesForRole` is set.
 
@@ -1224,6 +1229,9 @@ A separate Raised hands pane, "Raised Hands (N)", sorts by rank. Empty state: "R
      - The rosterUpdate that says so can arrive a moment before the join completes.
      - OST keeps the rosterUpdates that arrive while it joins and applies its own server mute from them once the join shows. It then joins muted with the same notice.
 2. Allow mic / Disable mic, Allow camera / Disable camera (per attendee).
+   - Shown (879019 `useGetParticipantRestrictionOptions`; prod ECS `enableRestrictingAnAttendeeAudio`, `enableRestrictingAnAttendeeVideo`, `isRequestToSpeakEnabled`, `canUnrestrictWithoutRaisedHand` all true): you are the organizer or a presenter (not one whose capabilities are reduced), they are an attendee, not a live-event streaming attendee; the camera pair not for a phone (`4:`) participant. "Allow …" when they're restricted, else "Disable …" (v2 strings, as `enableRestrictingAnAttendeeVideo` is on). Placed after Mute participant (`getRestrictiveMenuItems`).
+   - Restricted (527114 `isAttendeeRestricted`): in a meeting that restricts every attendee's mic (camera), unless they carry an `attendeeModalitiesUnrestricted` (`attendeeVideoUnrestricted`) state; otherwise when they carry `attendeeAudioRestricted` (`attendeeVideoRestricted`). Their row then says "Cannot unmute" / "Cannot share video".
+   - On the wire (527114 `restrictAttendeeAudio` … `addModalityState` / `removeModalityState`): Disable mic publishes `{type: "attendeeAudioRestricted", level: "user", content: "{}", participantIds: [them]}` (publishState, scope specified) where attendees may unmute, else removes their `attendeeModalitiesUnrestricted` state (removeState with its stateId); Allow mic the reverse (publish `attendeeModalitiesUnrestricted` in a restricted meeting, else remove `attendeeAudioRestricted`). The camera uses `attendeeVideoRestricted` / `attendeeVideoUnrestricted` the same way. Not tried live: the test tenant's meetings have no attendees but the room.
 3. **Lower hand**: their hand is raised, it isn't you, and you are not an attendee or guest.
 4. **Pin for me** / Unpin (for yourself: "Pin for me" / "Unpin for me"). Disabled at the pin limit ("You reached the maximum number of pins"), when spotlighted ("Can't pin a participant that is spotlighted"), and in managed/presenter mode. Local only (`togglePinItem`).
 5. For yourself: Hide me / Include me in gallery / Remove me from gallery.
@@ -1233,7 +1241,10 @@ A separate Raised hands pane, "Raised Hands (N)", sorts by rank. Empty state: "R
 9. Lower my hand: `enableStageAndRosterLowerHandsEntrypoints` (false → hidden).
 10. Make an interpreter (organizer only).
 11. Control Room System (room devices).
-12. Edit display name: yourself only, `enableRosterRenameAction` (true), and the meeting allows renaming. Calls `renameParticipant`.
+12. Edit display name: yourself only, `enableRosterRenameAction` (true), and the meeting allows renaming (`meetingCapability.enableParticipantRenaming`). Calls `renameParticipant`.
+   - The dialog (846553 `roster-rename-myself-dialog`): "Edit display name" with a Close button; "Edit your display name for this meeting" and a Learn more link (aka.ms/edit-participant-name-documentation); "Display name" over a box (placeholder "New Name", 100 characters at most, holding your current name for the meeting); "Invalid character" (with an error glyph) for anything but letters, digits, Hebrew/Arabic marks, space, `_`, `(`, `)` and `-`; Cancel and Save (disabled while invalid; Enter saves).
+   - On the wire (calling-pluginless `updateParticipantsPropertiesAsync`, scope self, body `_G`): POST to the conversation's `updateParticipantProperties` link `{from: {id, endpointId, participantId}, to: [{id: you, propertyBag: {displayNameOverride: {sequenceNumber, value: {displayNameOverrideValue: name}}}}], links: {updateParticipantPropertiesStatus}, operationId}`. The sequence number is your current override's (1 before the first). A failure shows "Couldn't update display name.".
+   - Everyone's roster then carries the participant's `propertyBag.displayNameOverride.value.displayNameOverrideValue`, which Teams shows instead of their name. Not tried live: the test tenant's meetings don't enable renaming.
 13. Join/leave meeting space.
 14. **Make a presenter** (target is an attendee) / 15. **Make an attendee** (target is a presenter). Both open "Change role?" / "A participant's role determines whether they can share content, mute others, and more." [Change] [Cancel].
 16. divider, then **Remove from meeting**. Takes effect immediately, with no confirmation.

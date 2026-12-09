@@ -109,6 +109,13 @@ Window {
     property var roster: []
     /// The call's chat members (People added to the chat).
     property var chatMembers: []
+    /// The People pane's invitees and suggestions ({invited, suggestions};
+    /// callBackend.loadRosterExtras fills them as the pane opens).
+    property var rosterExtras: ({})
+    /// We're in a breakout room (Teams' People pane has no Suggestions there).
+    property bool inBreakoutRoom: false
+    // Teams' People pane reads its invitees and suggestions as it opens.
+    onSideChanged: if (side === "people" && meeting) callBackend.loadRosterExtras()
     // Teams' camera-off tile backgrounds: four soft radial gradients,
     // random per tile but kept for the call (its gradientKey).
     // Written in place: not an object literal (TASK-0518, qml_maps.test.mjs).
@@ -762,9 +769,9 @@ Window {
     readonly property var hands: RaisedHands.handOrder(roster)
     readonly property var people: meeting
         ? [{ name: selfName || qsTr("You"), id: "me", you: true, mutedNow: muted || !hasAudio, hand: handRaised,
-             role: (roster.find(p => p.id === selfId) || {}).role || "", meetingRoom: myRoom }]
-          .concat(others.map(p => ({ name: p.name, id: p.id, you: false, mutedNow: p.muted, role: p.role, hand: !!p.hand, guest: !!p.guest, suspected: !!p.suspected, spotlight: p.spotlight || "", signLine: signLine(p), signFirst: signMode && (iSign ? p.sign_role === "signLanguageInterpreter" : p.sign_role === "dhhSigner"),
-                                     room: !!p.room, meetingRoom: p.meeting_room || "", calling: !!p.calling })))
+             role: (roster.find(p => p.id === selfId) || {}).role || "", interpreter: !!(roster.find(p => p.id === selfId) || {}).interpreter, spotlight: (roster.find(p => p.id === selfId) || {}).spotlight || "", meetingRoom: myRoom }]
+          .concat(others.map(p => ({ name: p.name, id: p.id, you: false, mutedNow: p.muted, role: p.role, hand: !!p.hand, handState: p.hand || "", restrictions: p.restrictions || {}, guest: !!p.guest, suspected: !!p.suspected, spotlight: p.spotlight || "", signLine: signLine(p), signFirst: signMode && (iSign ? p.sign_role === "signLanguageInterpreter" : p.sign_role === "dhhSigner"),
+                                     room: !!p.room, meetingRoom: p.meeting_room || "", calling: !!p.calling, interpreter: !!p.interpreter })))
         : [{ name: selfName || qsTr("You"), id: "me", you: true, mutedNow: muted || !hasAudio },
            { name: peer, id: callBackend.callPeerId, you: false, mutedNow: false }]
           .concat(invites.map(i => ({ name: i.name, id: i.id, you: false, mutedNow: false, calling: true })))
@@ -4556,6 +4563,10 @@ Window {
             anchors.fill: parent
             people: win.people
             chatMembers: win.chatMembers
+            invited: win.rosterExtras.invited || []
+            suggestions: win.rosterExtras.suggestions || []
+            breakout: win.inBreakoutRoom
+            canRequestJoin: win.meeting && !win.inBreakoutRoom && win.myRole !== "attendee" && win.state === "connected"
             lobby: win.lobby
             lobbyChatAvailable: win.lobbyChatAvailable
             onChatLobby: win.openLobbyChat()
@@ -4577,10 +4588,21 @@ Window {
             onMuteAll: muteAllAsk.open()
             canManage: win.organizer
             canReport: win.scheduled || win.adhocMeeting
+            canLowerHands: win.meeting && win.myRole !== "attendee"
+            // (callPresenterLimited: the meeting policies' hook, once it lands.)
+            presenterLimited: win.myRole === "presenter" && callBackend.callPresenterLimited === true
+            canRename: win.meeting && callBackend.callParticipantRenaming
+            attendeeRestrictions: win.attendeeRestrictions
+            meHidden: win.hideMe
+            meInGallery: win.layout === "speaker" ? win.speakerMeInGallery : win.meInGallery
             pinnedIds: win.pinnedIds
             pinningFull: win.pinningFull
             roomRemote: win.roomRemoteOn
             onParticipantAction: (action, id, name, stateId) => {
+                // Edit display name: your name for this meeting.
+                if (id === "me" && action === "rename") { callBackend.participantAction(action, win.selfId, name, ""); return }
+                // Yourself: as your tile's menu does.
+                if (id === "me") { win.tileAction(action, Object.assign({}, win.selfEntry, { spotlight: stateId })); return }
                 if (action === "pin") win.pinPerson(id)
                 else if (action === "unpin") win.unpinPerson(id)
                 // Teams asks "Change role?" first.
@@ -5320,6 +5342,7 @@ Window {
     }
     function moreMenuForTest() { side = "people"; peoplePane.moreMenuForTest() }
     function peopleRowsForTest() { return peoplePane.rowsForTest() }
+    function peoplePaneForTest() { return peoplePane }
     function tipForTest(name) { const b = barItems[name]; if (b && b.tipForTest) b.tipForTest() }
     function askRoleForTest(action, id, name) { roleAsk.ask(action, id, name) }
     // Confirm whichever More actions dialog is open.
@@ -6767,12 +6790,20 @@ Window {
         BarButton {
             icon: win.newControls ? "nmc-people" : "call-people"; label: qsTr("People"); checked: win.side === "people"
             readonly property int count: win.roster.length
-            // The new controls' tooltip has no count.
-            tip: (count === 0 || win.newControls ? "" : (qsTr("%n participants.", "", count) + " ")) + (win.side === "people" ? qsTr("Hide participants") : qsTr("Show participants"))
-            // Teams: people waiting in the lobby, or raised hands, as a
-            // red count; else how many are here (meetings).
-            badge: !win.meeting ? 0 : win.lobby.length > 0 ? win.lobby.length : win.hands.length > 0 ? win.hands.length : win.roster.length > 1 ? win.roster.length : 0
-            badgeAlert: win.lobby.length > 0 || win.hands.length > 0
+            // Teams' people needing attention (calculateParticipantsNeedAttention):
+            // those waiting in the lobby plus the raised hands, for anyone
+            // but an attendee (TASK-0623).
+            readonly property int attention: !win.meeting || win.myRole === "attendee" ? 0 : win.lobby.length + win.hands.length
+            // "{n} people with new activity. Show participants" with that
+            // count; else the count tile's "{n} participants." (the new
+            // controls' tooltip has no count there).
+            tip: attention > 0
+                ? (win.side === "people" ? qsTr("%n people with new activity. Hide participants", "", attention) : qsTr("%n people with new activity. Show participants", "", attention))
+                : (count === 0 || win.newControls ? "" : (qsTr("%n participants.", "", count) + " ")) + (win.side === "people" ? qsTr("Hide participants") : qsTr("Show participants"))
+            // Teams: that count as a red badge; else how many are here
+            // (meetings, from 2).
+            badge: !win.meeting ? 0 : attention > 0 ? attention : win.roster.length > 1 ? win.roster.length : 0
+            badgeAlert: attention > 0
             enabled: win.controlEnabled("RosterButton")
             onClicked: win.runControl("RosterButton")
         }

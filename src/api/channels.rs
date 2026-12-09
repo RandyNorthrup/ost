@@ -1064,6 +1064,42 @@ pub fn recent_contributors(messages: &[super::messages::MessageView]) -> Vec<Str
     out
 }
 
+/// The channel's recent contributors as Teams' roster asks for them
+/// (membersConnection RECENT_CONTRIBUTORS with `first`: a channel
+/// meeting's People pane Suggestions take 5), then the channel thread's
+/// members until there are `first`, each with a display name.
+pub async fn channel_people_first(
+    client: &TeamsClient,
+    channel: &str,
+    first: usize,
+) -> Result<Vec<(String, String)>> {
+    let page = super::messages::read_timeline(client, channel, super::messages::PAGE_SIZE)
+        .await
+        .unwrap_or_default();
+    let mut mris = recent_contributors(&page);
+    mris.truncate(first);
+    if mris.len() < first
+        && let Ok(members) = thread_members_in_order(client, channel, 20).await
+    {
+        for m in members {
+            if mris.len() >= first {
+                break;
+            }
+            if is_person_mri(&m) && !mris.iter().any(|x| x.eq_ignore_ascii_case(&m)) {
+                mris.push(m);
+            }
+        }
+    }
+    let names = people_names(client, &mris).await;
+    Ok(mris
+        .into_iter()
+        .map(|m| {
+            let n = names.get(&m.to_lowercase()).cloned().unwrap_or_default();
+            (m, n)
+        })
+        .collect())
+}
+
 /// Fewer than six contributors: the thread's members after them, in the
 /// roster's order, until there are six (Teams' `w$n`).
 pub fn fill_contributors(out: &mut Vec<String>, members: &[String]) {

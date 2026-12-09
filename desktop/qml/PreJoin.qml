@@ -35,6 +35,50 @@ Window {
     property bool micOn: true
     /// Your camera (Teams' pre-join switch): a live preview while on.
     property bool cameraOn: false
+    /// You switched the mic here: Teams keeps the mic's state for the next
+    /// pre-join only then (cachePrejoinSettings' wasMuteToggledByUser).
+    property bool micToggled: false
+    /// Teams' pre-join speaker switch: joining with it off joins with the
+    /// speaker off (TASK-0605).
+    property bool speakerOn: true
+    readonly property string speakerTip: speakerOn ? qsTr("Turn speaker off (%1)").arg("Ctrl+Shift+U") : qsTr("Turn speaker on (%1)").arg("Ctrl+Shift+U")
+    Shortcut {
+        sequence: "Ctrl+Shift+U"
+        enabled: win.visible && win.audio === "computer" && !win.connecting
+        onActivated: win.speakerOn = !win.speakerOn
+    }
+    /// Teams' cached pre-join state (prejoinScreenVideoState, always
+    /// saved on Join now; prejoinScreenMicState, saved when you switched
+    /// the mic): applied as a pre-join opens (TASK-0605).
+    function applyCachedState() {
+        micToggled = false
+        speakerOn = true
+        autoMuted = false
+        connecting = false
+        micOn = settingsBackend.setting("prejoinMicState") !== "false"
+        cameraOn = settingsBackend.setting("prejoinVideoState") === "true"
+    }
+    /// Join now was pressed (Teams' Connecting state, preset aN): the
+    /// title reads "Connecting" with its animated dots, everything but
+    /// Cancel is disabled and Cancel has focus, until the call connects
+    /// (the window closes) or the lobby holds it.
+    property bool connecting: false
+    /// Cancel while connecting: Teams' tryStopCall.
+    signal stopJoining()
+    /// Teams' auto-mute (shouldParticipantBeMuted): the meeting already
+    /// has preJoinAutoMuteParticipantThreshold (4) people, so your mic goes
+    /// off once and the mic switch says why ("There are already {n}
+    /// people in the meeting. We have muted your mic.").
+    readonly property int autoMuteThreshold: 4
+    property bool autoMuted: false
+    property int presentCount: 0
+    /// Teams enables Join now only while you're online.
+    property bool online: true
+    Timer {
+        interval: 2000; repeat: true; triggeredOnStart: true
+        running: win.visible
+        onTriggered: win.online = callBackend.networkOnline()
+    }
     /// Teams' audio choices: "computer", "room" or "none" (Don't use audio).
     property string audio: "computer"
     /// The audio choices fill the preview's height (Teams, measured
@@ -147,10 +191,48 @@ Window {
         const i = JSON.parse(callBackend.prejoinInfoJson)
         if (win.titleFromDetails && i.title) win.subject = i.title
         if (!win.timesKnown) win.setTimes(i.start, i.end)
+        win.meetingType = i.meetingType || ""
+        win.alertType = i.alert || ""
+        win.prejoinPeople = { present: i.present || 0, organizers: i.organizers || 0, lobby: i.lobby || 0, people: i.people || [] }
+        // Teams mutes you once when the meeting already has its threshold
+        // of people (not in the lobby or while joining).
+        if (!win.autoMuted && !win.lobby && !win.connecting && (i.present || 0) >= win.autoMuteThreshold) {
+            win.autoMuted = true
+            win.presentCount = i.present
+            if (win.micOn) { win.micOn = false; autoMuteTip.show() }
+        }
     }
     Connections {
         target: callBackend
         function onPrejoinInfoJsonChanged() { win.takeDetails() }
+    }
+    /// The preheated meeting's type ("Scheduled", "Recurring", "MeetNow"…)
+    /// and who's in it ({present, organizers, lobby, people}).
+    property string meetingType: ""
+    /// Teams' pre-join alert for the meeting (calling-app fO;
+    /// meeting_options::prejoin_alert): "preventScreenCaptureAudioOnly",
+    /// "watermarkUnsupported", "watermarkAnonymous" or "".
+    property string alertType: ""
+    property var prejoinPeople: ({ present: 0, organizers: 0, lobby: 0, people: [] })
+    /// Teams' meeting context under the title (TASK-0625): the date line
+    /// and the participant summary, for Scheduled, Recurring and Broadcast
+    /// meetings only (prejoinMeetingContextDetailsSupportedMeetingTypes),
+    /// 5 s after the pre-join opens (prejoinMeetingContextDetailsDelayInMs).
+    property bool contextShown: false
+    Timer { id: contextDelay; interval: 5000; onTriggered: win.contextShown = true }
+    // (A meeting from the calendar whose type the preheat didn't tell: its
+    // times make it a scheduled one.)
+    readonly property bool contextType: meetingType === "" ? timesKnown : ["Scheduled", "Recurring", "Broadcast"].indexOf(meetingType) >= 0
+    /// Teams' participant summary (hW): the organizer counted apart;
+    /// "Organizer joined", "1 other joined", "{n} others joined", "over 99
+    /// others joined", "Organizer +…"; nothing when nobody's there.
+    readonly property string participantSummary: {
+        const org = Math.max(0, prejoinPeople.organizers || 0)
+        const others = Math.max(0, (prejoinPeople.present || 0) - (org > 0 ? 1 : 0))
+        if (others === 0 && org === 0) return ""
+        if (others === 0) return qsTr("Organizer joined")
+        const s = others === 1 ? qsTr("1 other joined") : others > 99 ? qsTr("over 99 others joined") : qsTr("%1 others joined").arg(others)
+        return org > 0 ? qsTr("Organizer +%1").arg(s) : s
     }
     /// Leave the lobby (Cancel, Escape).
     signal leaveLobby()
@@ -203,7 +285,8 @@ Window {
     // Teams opens the pane when the first message arrives.
     onLobbyMessagesChanged: if (lobbyMessages.length > 0 && !lobbySeen) { lobbySeen = true; lobbyPaneOpen = true }
     property bool lobbySeen: false
-    onLobbyChanged: if (!lobby) { lobbyPaneOpen = false; lobbySeen = false }
+    // (Held in the lobby: no longer connecting.)
+    onLobbyChanged: if (!lobby) { lobbyPaneOpen = false; lobbySeen = false } else connecting = false
     property string lobbyChatOpen: ""
     Connections {
         target: callBackend
@@ -218,7 +301,34 @@ Window {
     readonly property real fit: Math.min(1, (contentItem.width - sidePaneW - 48) / (508 + 16 + 449))
 
     width: 1280; height: 680
-    minimumWidth: 1000; minimumHeight: 640
+    // (Teams' pre-join reflows below 720, down to its 374 wide window: TASK-0625.)
+    minimumWidth: 374; minimumHeight: 640
+    /// Teams' reflow: below 720 the pre-join stacks (isMinWidthBreakpointAtLeast720).
+    readonly property bool narrow: contentItem.width < 720
+    /// The narrow layout's content width (28 in from each side).
+    readonly property real narrowW: contentItem.width - 56
+    // Narrow: the content scrolls when it's taller than the window (Teams'
+    // reflowed pre-join scrolls), by the wheel or the scroll bar.
+    property real narrowScroll: 0
+    readonly property real narrowScrollMax: narrow ? Math.max(0, helpLink.y + narrowScroll + helpLink.height + 16 - contentItem.height) : 0
+    onNarrowScrollMaxChanged: narrowScroll = Math.min(narrowScroll, narrowScrollMax)
+    onNarrowChanged: narrowScroll = 0
+    WheelHandler {
+        enabled: win.narrow && win.narrowScrollMax > 0
+        target: null
+        onWheel: e => win.narrowScroll = Math.max(0, Math.min(win.narrowScrollMax, win.narrowScroll - e.angleDelta.y / 2))
+    }
+    QC.ScrollBar {
+        visible: win.narrow && win.narrowScrollMax > 0
+        orientation: Qt.Vertical
+        anchors.right: parent.right
+        y: titleRow.height; height: parent.height - titleRow.height
+        size: (height) / (height + win.narrowScrollMax)
+        position: win.narrowScroll / (height + win.narrowScrollMax)
+        onPositionChanged: if (pressed) win.narrowScroll = position * (height + win.narrowScrollMax)
+        policy: QC.ScrollBar.AlwaysOn
+        z: 5
+    }
     color: theme.pane
     title: qsTr("Meeting join | %1").arg(subject)
 
@@ -226,7 +336,7 @@ Window {
         fromLink = false; accountsDialog.close()
         companion = false; transfer = false
         meetNow = true; meetChannel = channel; meetRoot = rootId || ""; joinUrl = ""; subject = subj; createdSubject = subj
-        micOn = true; audio = "computer"; cameraOn = false
+        applyCachedState(); audio = "computer"
         effectsOpen = false; effectsPaneOpen = false
         findRooms()
         // A meeting started now has no dial-in to look up yet.
@@ -244,7 +354,7 @@ Window {
         fromLink = false; accountsDialog.close()
         companion = false; transfer = false
         meetNow = true; meetChannel = ""; meetRoot = ""; joinUrl = url; subject = subj; createdSubject = subj
-        micOn = true; audio = "computer"; cameraOn = false
+        applyCachedState(); audio = "computer"
         effectsOpen = false; effectsPaneOpen = false
         retryReason = ""
         findRooms()
@@ -252,6 +362,8 @@ Window {
         show(); raise(); requestActivate()
         titleField.forceActiveFocus(); titleField.cursorPosition = titleField.text.length
     }
+    signal narrowAudioMenuForTestSignal(bool open)
+    function narrowAudioMenuForTest(open) { narrowAudioMenuForTestSignal(open) }
     function changeAccountForTest(on) { if (on) accountsDialog.open(); else accountsDialog.close() }
     /// Opened from a meeting link (Teams free's "Meeting join" window):
     /// the account card at the top, with Change (`accountCard`).
@@ -273,7 +385,7 @@ Window {
         startTime = start ? new Date(start) : new Date()
         endTime = end ? new Date(end) : new Date()
         timesKnown = !!start && !!end
-        micOn = true; audio = "computer"; cameraOn = false
+        applyCachedState(); audio = "computer"
         effectsOpen = false; effectsPaneOpen = false
         retryReason = ""
         transfer = false
@@ -309,7 +421,10 @@ Window {
     // Teams keeps your last audio choice (prejoinScreenSelectedAudio):
     // Phone audio comes back once the meeting is known to offer it.
     onPhoneAvailableChanged: if (phoneAvailable && audio === "computer" && settingsBackend.setting("prejoinAudio") === "phone") audio = "phone"
-    readonly property bool canJoin: !lobby && (audio !== "room" || !!room)
+    // Teams' Join now: the state allows joining (not held in the lobby,
+    // not already connecting), an audio choice is made (a room picked for
+    // Room audio), and you're online.
+    readonly property bool canJoin: !lobby && !connecting && online && (audio !== "room" || !!room)
     // Teams names the devices in use (the system's default by its own
     // name), as their pickers do.
     property int devicesRev: 0
@@ -323,8 +438,15 @@ Window {
     Shortcut { sequence: "Escape"; onActivated: win.cancel() }
     /// Join now.
     function joinNow() {
+        if (!win.canJoin) return
         if (win.audio === "computer" || win.audio === "phone") settingsBackend.setSetting("prejoinAudio", win.audio)
-        win.close()
+        // Teams caches the camera's state, and the mic's when you switched it.
+        settingsBackend.setSetting("prejoinVideoState", win.cameraOn ? "true" : "false")
+        if (win.micToggled) settingsBackend.setSetting("prejoinMicState", win.micOn ? "true" : "false")
+        autoMuteTip.hide()
+        win.effectsOpen = false
+        win.connecting = true
+        cancelButton.forceActiveFocus()
         // Teams joins with the computer's audio only for Computer audio or a
         // connected room device; a tenant room brings its own (added once in
         // the meeting).
@@ -335,9 +457,31 @@ Window {
         if (videoEffects.avatarCamera && !videoEffects.avatarId) videoEffects.setAvatarCamera(false)
         win.join(computer && win.micOn, computer, win.cameraOn || avatar)
     }
+    /// Preview as Attendee: Connecting too, until the call connects.
+    function previewAsAttendee() {
+        if (!win.canJoin) return
+        settingsBackend.setSetting("prejoinVideoState", win.cameraOn ? "true" : "false")
+        autoMuteTip.hide()
+        win.effectsOpen = false
+        win.connecting = true
+        cancelButton.forceActiveFocus()
+        win.joinAsAttendee()
+    }
     function cancel() {
+        // (Connecting: Teams stops the call it's placing.)
+        const joining = win.connecting
+        win.connecting = false
         win.close()
-        if (win.lobby) win.leaveLobby(); else win.cancelled()
+        if (win.lobby) win.leaveLobby(); else if (joining) win.stopJoining(); else win.cancelled()
+    }
+    /// The call connected (or failed): the pre-join goes, as Teams' turns
+    /// into the meeting.
+    // Closing the window while connecting is Cancel.
+    onClosing: if (connecting) { connecting = false; stopJoining() }
+    function finishConnecting() {
+        if (!connecting) return
+        connecting = false
+        close()
     }
     onCameraOnChanged: {
         // Your camera on: your camera again, not the avatar ("To enable
@@ -353,6 +497,8 @@ Window {
     onVisibleChanged: {
         // The device rows name what's in use now.
         if (visible) devicesRev++
+        // (The meeting context waits its 5 s again each time.)
+        if (visible) { contextShown = false; contextDelay.restart() } else contextDelay.stop()
         if (!visible && (cameraOn || avatarPreview)) callBackend.setCameraPreview(false)
         else if (visible && cameraOn && !callBackend.setCameraPreview(true)) cameraOn = false
         // Bluetooth room discovery stops with the pre-join screen.
@@ -367,8 +513,9 @@ Window {
     property bool pinned: false
     flags: Qt.Window | (pinned ? Qt.WindowStaysOnTopHint : 0)
     readonly property Item titleRowForTest: titleRow
-    /// The other-device banner under the title row pushes the page down.
-    readonly property real bannerHeight: titleRow.height - 32
+    /// The other-device banner under the title row, and the meeting's
+    /// alert under it, push the page down.
+    readonly property real bannerHeight: titleRow.height - 32 + alertBar.height
     readonly property Item titleBoxForTest: titleBox
     ChildWindowTitleBar {
         id: titleRow
@@ -377,6 +524,55 @@ Window {
         pinned: win.pinned
         onTogglePin: win.pinned = !win.pinned
     }
+    // Teams' pre-join alert (PreJoinAlertSlot, the page's first child, full
+    // width; a Fluent MessageBar, intent warning, its filled warning glyph)
+    // where the meeting protects its video in a way OST can't keep:
+    // Prevent screen capture, or a watermark (TASK-0625). Its look is
+    // Fluent's warning MessageBar; not seen live (the test tenant has no
+    // Teams Premium meetings).
+    Rectangle {
+        id: alertBar
+        visible: win.alertType !== "" && !win.lobby
+        y: titleRow.height
+        width: parent.width - win.sidePaneW
+        height: visible ? Math.max(36, alertText.implicitHeight + 16) : 0
+        color: theme.pick("#FDF6F3", "#4A1504", "#000000")
+        border.width: 1; border.color: theme.pick("#F4BFAB", "#8A3302", "#FFFFFF")
+        z: 2
+        FluentIcon {
+            x: 12; y: 8; size: 20
+            name: "warning-20-filled"
+            color: theme.pick("#DA3B01", "#E9835E", "#FFFFFF")
+        }
+        Text {
+            id: alertText
+            x: 40; y: 8; width: parent.width - 52
+            wrapMode: Text.Wrap
+            textFormat: Text.StyledText
+            linkColor: theme.brandForeground1
+            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+            color: theme.text
+            text: {
+                switch (win.alertType) {
+                // (With its Learn more link: ECS
+                // preventScreenCaptureLearnMoreLink.)
+                case "preventScreenCaptureAudioOnly":
+                    return qsTr("This Teams platform doesn't have protection against screenshots, so video will be turned off.")
+                        + " <a href=\"https://support.microsoft.com/en-us/office/prevent-screen-captures-in-microsoft-teams-meetings-e0ebf537-79df-4489-8aaa-1d5c6670b1a8\">" + qsTr("Learn more") + "</a>"
+                case "watermarkUnsupported":
+                    return qsTr("You won't see meeting video. A watermark will be applied, which isn't supported on the Teams platform you're using.")
+                case "watermarkAnonymous":
+                    return qsTr("You'll only have audio for this meeting. Video is protected by a watermark, which isn't supported for people who aren't signed in.")
+                }
+                return ""
+            }
+            onLinkActivated: link => backend.openExternal(link)
+            HoverHandler { cursorShape: alertText.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
+            Accessible.role: Accessible.AlertMessage
+            Accessible.name: alertText.text.replace(/<[^>]*>/g, "")
+        }
+    }
+    function alertBarForTest() { return alertBar }
 
     // Teams free's account card, when a meeting link opened the pre-join
     // (Teams 26304, a teams.live.com/meet link clicked in a chat, testpc2
@@ -390,8 +586,8 @@ Window {
         visible: win.fromLink && !win.lobby
         depth: 4; radius: 4
         color: theme.surface
-        // (Hanging from the title row.)
-        y: titleRow.height - 4
+        // (Hanging from the title row, or the alert under it.)
+        y: titleRow.height + alertBar.height - 4
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.horizontalCenterOffset: -win.sidePaneW / 2
         width: 13 + 40 + 12 + Math.max(cardName.implicitWidth, cardMail.implicitWidth) + 12 + changeLink.implicitWidth + 13
@@ -529,11 +725,45 @@ Window {
         }
     }
 
+    // Teams' narrow header (below 720): the logo and the title on one
+    // row, the meeting's details behind an info icon.
+    Row {
+        visible: win.narrow
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: 32 + win.bannerHeight + 18 - win.narrowScroll
+        spacing: 14
+        Image {
+            anchors.verticalCenter: parent.verticalCenter
+            source: "../assets/logo.png"; width: 40; height: 40
+            sourceSize: Qt.size(80, 80); fillMode: Image.PreserveAspectFit; smooth: true
+        }
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.min(implicitWidth, win.narrowW - 40 - 14 - 30)
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+            text: win.connecting ? qsTr("Connecting") : win.lobby ? (win.presenterConnected ? qsTr("Hi, %1. Someone will let you in shortly.").arg(win.firstName) : qsTr("Hi, %1. Someone will let you in when the meeting starts.").arg(win.firstName)) : win.meetNow ? qsTr("OST meeting") : win.subject
+            font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold
+            color: theme.text
+        }
+        FluentIcon {
+            visible: !win.meetNow && win.timesKnown
+            anchors.verticalCenter: parent.verticalCenter
+            name: "info-16"; size: 16; color: theme.textStrong
+            HoverHandler { id: narrowInfoHover }
+            QC.ToolTip.visible: narrowInfoHover.hovered
+            QC.ToolTip.text: theme.fmtDate(win.startTime, "dddd, MMM d") + "  •  " + theme.time(win.startTime) + " – " + theme.time(win.endTime) + " " + theme.fmtDateTime(win.endTime, "t")
+                             + (win.participantSummary.length > 0 ? "  •  " + win.participantSummary : "")
+            Accessible.role: Accessible.Graphic
+            Accessible.name: QC.ToolTip.text
+        }
+    }
     Column {
+        visible: !win.narrow
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.horizontalCenterOffset: -win.sidePaneW / 2
         // (Under the account card when it shows.)
-        y: accountCard.visible ? titleRow.height + accountCard.height - 4 + 24 : 73 + win.bannerHeight
+        y: accountCard.visible ? accountCard.y + accountCard.height + 24 : 73 + win.bannerHeight
         spacing: 6
         Image {
             anchors.horizontalCenter: parent.horizontalCenter
@@ -549,11 +779,38 @@ Window {
             height: win.meetNow ? 28 : implicitHeight
             verticalAlignment: Text.AlignVCenter
             textFormat: Text.PlainText
-            text: win.meetNow ? qsTr("OST meeting") : !win.lobby ? win.subject
+            text: win.connecting ? qsTr("Connecting")
+                : win.meetNow ? qsTr("OST meeting") : !win.lobby ? win.subject
                 : win.presenterConnected ? qsTr("Hi, %1. Someone will let you in shortly.").arg(win.firstName)
                 : qsTr("Hi, %1. Someone will let you in when the meeting starts.").arg(win.firstName)
             font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
             color: theme.text
+            // (Room for the dots, so "Connecting" and its dots centre together.)
+            rightPadding: win.connecting ? 22 : 0
+            Row {
+                visible: win.connecting
+                x: parent.contentWidth + 4
+                y: parent.baselineOffset - 4
+                spacing: 3
+                Repeater {
+                    model: 3
+                    Rectangle {
+                        required property int index
+                        width: 4; height: 4; radius: 2
+                        color: theme.brand
+                        opacity: connectingDots.lit === index ? 1 : 0.35
+                    }
+                }
+            }
+        }
+        // Connecting: the meeting's title under it, in the date line's place.
+        Text {
+            visible: win.connecting
+            anchors.horizontalCenter: parent.horizontalCenter
+            textFormat: Text.PlainText
+            text: win.subject
+            font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold
+            color: theme.textStrong
         }
         // Meet now: the meeting's title, to edit before joining. Teams'
         // Fluent Input (Teams 26304 on winpc, 2026-11-29): a white box
@@ -561,7 +818,7 @@ Window {
         // under the pointer) 176.76 down, its text (16/500, padded 3) 270
         // wide 15.67 in; a 2 px brand line along its bottom while focused.
         Item {
-            visible: win.meetNow
+            visible: win.meetNow && !win.connecting
             anchors.horizontalCenter: parent.horizontalCenter
             width: 301.33; height: visible ? 3 + 33.33 : 0
             Rectangle {
@@ -596,38 +853,135 @@ Window {
                 }
             }
         }
-        Text {
-            visible: !win.meetNow && win.timesKnown
+        // Teams' meeting context (testpc2, 2026-12-09): "Tuesday, Dec 8 •
+        // 7:32 PM – 9:02 PM PST", then " • " and the participant summary (a
+        // button opening "In this meeting"), and a series' icon.
+        Row {
+            visible: !win.meetNow && !win.connecting && win.contextShown && win.contextType && (win.timesKnown || win.participantSummary.length > 0)
             anchors.horizontalCenter: parent.horizontalCenter
-            // Teams: "Friday, Nov 6 • 3:00 PM – 3:30 PM PST".
-            textFormat: Text.PlainText
-            text: theme.fmtDate(win.startTime, "dddd, MMM d") + "  •  " + theme.time(win.startTime) + " – " + theme.time(win.endTime) + " " + theme.fmtDateTime(win.endTime, "t")
-            font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold
-            color: theme.textStrong
+            spacing: 0
+            FluentIcon {
+                visible: win.meetingType === "Recurring"
+                anchors.verticalCenter: parent.verticalCenter
+                name: "arrow-repeat-all-16"; size: 16; color: theme.textStrong
+                HoverHandler { id: seriesHover }
+                QC.ToolTip.visible: seriesHover.hovered
+                QC.ToolTip.text: qsTr("This is an occurrence of a series.")
+                Accessible.role: Accessible.Graphic
+                Accessible.name: qsTr("This is an occurrence of a series.")
+            }
+            Item { visible: win.meetingType === "Recurring"; width: 6; height: 1 }
+            Text {
+                visible: win.timesKnown
+                // Teams: "Friday, Nov 6 • 3:00 PM – 3:30 PM PST".
+                textFormat: Text.PlainText
+                text: theme.fmtDate(win.startTime, "dddd, MMM d") + "  •  " + theme.time(win.startTime) + " – " + theme.time(win.endTime) + " " + theme.fmtDateTime(win.endTime, "t")
+                font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold
+                color: theme.textStrong
+            }
+            Text {
+                visible: win.timesKnown && win.participantSummary.length > 0
+                textFormat: Text.PlainText
+                text: "  •  "
+                font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold
+                color: theme.textStrong
+            }
+            Text {
+                id: summaryText
+                visible: win.participantSummary.length > 0
+                textFormat: Text.PlainText
+                text: win.participantSummary
+                font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold
+                font.underline: summaryHover.hovered
+                color: theme.textStrong
+                HoverHandler { id: summaryHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: participantsPopover.opened ? participantsPopover.close() : participantsPopover.open() }
+                Accessible.role: Accessible.Button
+                Accessible.name: text
+                Accessible.onPressAction: participantsPopover.open()
+                // Teams' "In this meeting" popover (enablePrejoinParticipantsPopover).
+                QC.Popup {
+                    id: participantsPopover
+                    y: summaryText.height + 6
+                    x: (summaryText.width - width) / 2
+                    padding: 12
+                    width: 260
+                    background: FluentSurface { depth: 16; radius: 8; color: theme.surface }
+                    contentItem: Column {
+                        spacing: 8
+                        Text {
+                            textFormat: Text.PlainText
+                            text: qsTr("In this meeting")
+                            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                            color: theme.text
+                        }
+                        Repeater {
+                            model: win.prejoinPeople.people || []
+                            Row {
+                                required property var modelData
+                                spacing: 8
+                                Avatar { size: 24; name: modelData.name || ""; photoId: modelData.id || "" }
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 200; elide: Text.ElideRight
+                                    textFormat: Text.PlainText
+                                    text: modelData.name || ""
+                                    font.family: theme.font; font.pixelSize: 14
+                                    color: theme.text
+                                }
+                            }
+                        }
+                        Text {
+                            visible: (win.prejoinPeople.lobby || 0) > 0
+                            textFormat: Text.PlainText
+                            text: qsTr("+%1 waiting in lobby").arg(win.prejoinPeople.lobby || 0)
+                            font.family: theme.font; font.pixelSize: 12
+                            color: theme.textSecondary
+                        }
+                    }
+                }
+            }
         }
     }
 
-    Row {
+    // Teams' Connecting title (testpc2, 2026-12-09): "Connecting" and
+    // three 4 px brand dots 3 apart on its baseline, one darker in turn.
+    Timer {
+        id: connectingDots
+        property int lit: 0
+        interval: 300; repeat: true
+        running: win.connecting && win.visible
+        onTriggered: lit = (lit + 1) % 3
+    }
+    Grid {
         id: panels
+        // Below 720 the camera and the audio stack (Teams' reflow).
+        columns: win.narrow ? 1 : 2
+        rowSpacing: 9
+        // Connecting: everything but Cancel is disabled.
+        enabled: !win.connecting
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.horizontalCenterOffset: -win.sidePaneW / 2
-        scale: win.fit
+        scale: win.narrow ? 1 : win.fit
         transformOrigin: Item.Top
         // (Meet now's field pushes the panels down: Teams' 226.76.)
-        y: (win.meetNow ? 226.76 : 211) + win.bannerHeight
-        spacing: 16
+        y: win.narrow ? 32 + win.bannerHeight + 78 - win.narrowScroll : (win.meetNow ? 226.76 : 211) + win.bannerHeight
+        columnSpacing: 16
         // Camera: off, or your live preview (Teams' prejoin-v2-video-
         // preview: mirrored, filling the panel above its bar, inside the
         // 1 px edge).
         Rectangle {
             id: cameraPanel
-            width: 508; height: 329 + (win.effectsOpen ? picker.height : 0); radius: 4
+            // (Narrow: the content's width, the video 16:9 over its bar.)
+            width: win.narrow ? win.narrowW : 508
+            readonly property real barY: win.narrow ? Math.round(width * 9 / 16) : 329 - 44
+            height: barY + 44 + (win.effectsOpen ? picker.height : 0); radius: 4
             color: theme.surface; border.color: theme.dividerSoft
             VideoFrame {
                 id: preview
                 visible: (win.cameraOn || win.avatarPreview) && hasFrame
                 source: win.cameraOn || win.avatarPreview ? "self" : ""
-                x: 1; y: 1; width: parent.width - 2; height: 329 - 45
+                x: 1; y: 1; width: parent.width - 2; height: cameraPanel.barY - 1
                 radius: 3
                 transform: Scale { origin.x: preview.width / 2; xScale: videoEffects.mirror ? -1 : 1 }
             }
@@ -635,7 +989,7 @@ Window {
             Text {
                 visible: !preview.visible && !win.cameraOn && win.avatarsOffered && videoEffects.avatarCamera && !videoEffects.avatarId
                 anchors.horizontalCenter: parent.horizontalCenter
-                y: (329 - 44 - height) / 2
+                y: (cameraPanel.barY - height) / 2
                 text: qsTr("Select an avatar")
                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold
                 color: theme.textSecondary
@@ -644,19 +998,19 @@ Window {
                 visible: !preview.visible && win.avatarPreview
                 running: visible
                 anchors.horizontalCenter: parent.horizontalCenter
-                y: (329 - 44 - height) / 2
+                y: (cameraPanel.barY - height) / 2
             }
             Column {
                 visible: !preview.visible && !(!win.cameraOn && win.avatarsOffered && videoEffects.avatarCamera)
                 anchors.horizontalCenter: parent.horizontalCenter
-                y: (329 - 44 - height) / 2
+                y: (cameraPanel.barY - height) / 2
                 spacing: 8
                 FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; name: "video-off"; size: 20; color: theme.textStrong }
                 Text { text: win.cameraOn ? qsTr("Starting camera...") : qsTr("Your camera is turned off"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.textStrong }
             }
-            Rectangle { y: 329 - 44; width: parent.width; height: 1; color: theme.dividerSoft }
+            Rectangle { y: cameraPanel.barY; width: parent.width; height: 1; color: theme.dividerSoft }
             Row {
-                x: 16; y: 329 - 44; height: 44
+                x: 16; y: cameraPanel.barY; height: 44
                 spacing: 12
                 // The camera glyph and its ⌄ (Teams' camera picker).
                 Rectangle {
@@ -697,12 +1051,12 @@ Window {
                         id: fxRow
                         anchors.centerIn: parent
                         spacing: 8
-                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "video-background-effect-20"; size: 20; color: theme.onFill(hcFill1, win.effectsOpen ? theme.brand : theme.textStrong) }
+                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "video-background-effect-20"; size: 20; color: theme.onFill(hcFill1, win.connecting ? theme.disabled : win.effectsOpen ? theme.brand : theme.textStrong) }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             text: win.avatarsOffered ? qsTr("Effects and avatars") : qsTr("Video effects")
                             font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                            color: theme.onFill(hcFill1, win.effectsOpen ? theme.brand : theme.textStrong)
+                            color: theme.onFill(hcFill1, win.connecting ? theme.disabled : win.effectsOpen ? theme.brand : theme.textStrong)
                         }
                     }
                     HoverHandler { id: fxHover; cursorShape: Qt.PointingHandCursor }
@@ -727,7 +1081,7 @@ Window {
             Rectangle {
                 id: picker
                 visible: win.effectsOpen
-                x: 1; y: 329; width: parent.width - 2
+                x: 1; y: cameraPanel.barY + 44; width: parent.width - 2
                 readonly property real tabsH: win.avatarsOffered ? 46 : 0
                 height: tabsH + (win.pickerTab === "avatars" ? avatarsPart.height : win.cameraOn && videoEffects.quickFilters.length > 0 ? 194 : 114)
                 color: theme.inputFilledDark; border.color: theme.transparentStroke
@@ -908,8 +1262,12 @@ Window {
             }
         }
         // Audio
+        // Narrow (Teams, 700 wide, testpc2 2026-12-09): only the chosen
+        // option, its devices on one row, and "More audio options".
+        NarrowAudio { id: narrowAudio; visible: win.narrow }
         Column {
             id: audioColumn
+            visible: !win.narrow
             width: 449
             spacing: 6
             Rectangle {
@@ -933,20 +1291,44 @@ Window {
                 Rectangle { y: 55; width: parent.width; height: parent.height - 56; color: theme.pane }
                 Row {
                     x: 18; y: 74; spacing: 12
-                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: win.micOn ? "mic-24" : "mic-off-24"; size: 20; color: theme.textStrong }
+                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: win.micOn ? "mic-24" : "mic-off-24"; size: 20; color: win.connecting ? theme.disabled : theme.textStrong }
                     DeviceTrigger { id: micTrigger; anchors.verticalCenter: parent.verticalCenter; maxWidth: 300; label: win.mic; mic: true; onClicked: win.openDeviceFlyout(micTrigger, "mic") }
                 }
                 Toggle {
+                    id: micToggle
                     anchors.right: parent.right; anchors.rightMargin: 18; y: 76
                     on: win.micOn
-                    onToggled: v => win.micOn = v
+                    onToggled: v => { win.micOn = v; win.micToggled = true; autoMuteTip.hide() }
                     Accessible.name: qsTr("Microphone")
+                    // Teams' auto-mute note on the mic switch
+                    // (calling-pre-join-automute-tooltip).
+                    QC.ToolTip {
+                        id: autoMuteTip
+                        delay: 0
+                        timeout: 5000
+                        text: qsTr("There are already %1 people in the meeting. We have muted your mic.").arg(win.presentCount)
+                    }
                 }
-                Row {
-                    x: 18; y: 112; spacing: 12
-                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "speaker"; size: 20; color: theme.textStrong }
-                    DeviceTrigger { id: speakerTrigger; anchors.verticalCenter: parent.verticalCenter; maxWidth: 300; label: win.speaker; onClicked: win.openDeviceFlyout(speakerTrigger, "speaker") }
+                // Teams' speaker row (833394, testpc2 2026-12-09): the speaker
+                // glyph is its on/off button (33 x 36 at 17, "Turn speaker
+                // off (Ctrl+Shift+U)"; off: the muted speaker), then the
+                // speaker's flyout. (Teams desktop shows no volume slider
+                // here: enablePrejoinComputerAudioVolumeSlider is off for it.)
+                Rectangle {
+                    id: speakerButton
+                    x: 17; y: 111; width: 33; height: 36; radius: 4
+                    color: spkBtnHover.hovered ? theme.rowHover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; name: win.speakerOn ? "speaker" : "speaker-mute-20"; size: 20; color: theme.onFill(speakerButton, win.connecting ? theme.disabled : theme.textStrong) }
+                    HoverHandler { id: spkBtnHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: win.speakerOn = !win.speakerOn }
+                    QC.ToolTip.visible: spkBtnHover.hovered
+                    QC.ToolTip.delay: 500
+                    QC.ToolTip.text: win.speakerTip
+                    Accessible.role: Accessible.Button
+                    Accessible.name: win.speakerTip
+                    Accessible.onPressAction: win.speakerOn = !win.speakerOn
                 }
+                DeviceTrigger { id: speakerTrigger; x: 49; y: 112; maxWidth: 300; label: win.speaker; onClicked: win.openDeviceFlyout(speakerTrigger, "speaker") }
                 // Teams' "Test mic and speaker" (its audio test wizard; the
                 // link at the card's end, 17 in, 14 px brand).
                 Text {
@@ -1048,7 +1430,7 @@ Window {
                         width: parent.width - 48 - 20
                         Item {
                             width: parent.width; height: 20
-                            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Room audio"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.text }
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Room audio"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: win.connecting && !roomCard.selected ? theme.disabled : theme.text }
                             // Teams' "(suggested)" tag, at the title row's end.
                             Text {
                                 visible: win.roomSuggested
@@ -1100,28 +1482,91 @@ Window {
                 Accessible.name: qsTr("Room audio") + (win.roomSuggested ? " (suggested)" : "")
                 Accessible.checked: selected
             }
-            OptionCard { key: "none"; label: qsTr("Don't use audio"); usable: true }
+            // Teams' Don't use audio: selected, its header fills the column
+            // as Phone audio's does, over "Join muted to avoid causing audio
+            // disruption." (its content, 14/20 #616161 on #FAFAFA).
+            Rectangle {
+                id: noneCard
+                readonly property bool selected: win.audio === "none"
+                width: 449; radius: 4
+                height: selected ? noneHeader.height + 89.3 : win.otherCardHeight
+                color: theme.highContrast && selected ? theme.hcHighlight : theme.surface
+                border.color: theme.dividerSoft; border.width: 0.67
+                Item {
+                    id: noneHeader
+                    width: parent.width
+                    height: noneCard.selected ? Math.max(44.7, 330.2 - 3 * win.otherCardHeight - 3 * audioColumn.spacing - 89.3) : parent.height
+                    Radio {
+                        x: 16; anchors.verticalCenter: parent.verticalCenter
+                        on: noneCard.selected; label: qsTr("Don't use audio")
+                        highlighted: noneCard.selected; unusable: win.lobby
+                        opacity: !win.lobby || theme.highContrast ? 1 : 0.45
+                    }
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    TapHandler { enabled: !win.lobby; onTapped: win.audio = "none" }
+                }
+                Rectangle {
+                    visible: noneCard.selected
+                    x: 0.67; y: noneHeader.height; width: parent.width - 1.33; height: 0.67; color: theme.dividerSoft
+                }
+                Rectangle {
+                    visible: noneCard.selected
+                    x: 0.67; y: noneHeader.height + 0.67; width: parent.width - 1.33; height: 88.6
+                    bottomLeftRadius: 4; bottomRightRadius: 4
+                    color: theme.quoteFill
+                    Text {
+                        x: 18; width: parent.width - 36
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: qsTr("Join with your microphone and speakers off to avoid audio disruptions.")
+                        wrapMode: Text.Wrap
+                        font.family: theme.font; font.pixelSize: theme.base
+                        lineHeight: 20; lineHeightMode: Text.FixedHeight
+                        color: theme.textSecondary
+                    }
+                }
+                Accessible.role: Accessible.RadioButton
+                Accessible.name: qsTr("Don't use audio")
+                Accessible.description: qsTr("We'll mute your device when you join.")
+                Accessible.checked: selected
+            }
         }
     }
 
     Row {
-        x: panels.x + panels.width / 2 + panels.width * win.fit / 2 - width
+        id: buttonsRow
+        x: win.narrow ? panels.x : panels.x + panels.width / 2 + panels.width * win.fit / 2 - width
         // Under the audio choices (the effects picker may reach lower).
-        y: panels.y + Math.max(329, audioColumn.height) * win.fit + 24
+        y: win.narrow ? panels.y + panels.height + 16 : panels.y + Math.max(329, audioColumn.height) * win.fit + 24
         spacing: 8
         Rectangle {
             id: hcFill2
-            width: 96; height: 32; radius: theme.radius
+            width: win.narrow ? (win.narrowW - 8) / 2 : 96; height: 32; radius: theme.radius
             color: cxh.hovered ? theme.rowHover : theme.input; border.color: theme.stroke
             Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, theme.text) }
             HoverHandler { id: cxh; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: win.cancel() }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Cancel")
+            Accessible.onPressAction: win.cancel()
+            // (Connecting puts the focus here, as Teams does.)
+            Item {
+                id: cancelButton
+                anchors.fill: parent
+                activeFocusOnTab: true
+                // (The ring shows for the keyboard only, as Fluent's.)
+                Keys.onReturnPressed: win.cancel()
+                Keys.onSpacePressed: win.cancel()
+                // Fluent's focus ring: 2 px, inside the button's edge.
+                Rectangle {
+                    visible: cancelButton.activeFocus && (cancelButton.focusReason === Qt.TabFocusReason || cancelButton.focusReason === Qt.BacktabFocusReason)
+                    anchors.fill: parent; radius: theme.radius
+                    color: "transparent"; border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
+                }
+            }
         }
         Rectangle {
             id: hcFill3
-            width: 96; height: 32; radius: theme.radius
+            width: win.narrow ? (win.narrowW - 8) / 2 : 96; height: 32; radius: theme.radius
             // The split button's left half: square on its right.
             Rectangle { visible: !!win.eventJoin; anchors.right: parent.right; width: theme.radius; height: parent.height; color: parent.color }
             // Disabled in the lobby (Fluent's disabled primary button).
@@ -1178,7 +1623,7 @@ Window {
                                 Text { id: jmText; x: 6; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData
                                        font.family: theme.font; font.pixelSize: 14; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF") }
                                 HoverHandler { id: jmiHover; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: { joinMenu.visible = false; if (parent.index === 0) win.joinNow(); else win.joinAsAttendee() } }
+                                TapHandler { onTapped: { joinMenu.visible = false; if (parent.index === 0) win.joinNow(); else win.previewAsAttendee() } }
                                 Accessible.role: Accessible.MenuItem
                                 Accessible.name: modelData
                             }
@@ -1210,26 +1655,6 @@ Window {
         }
     }
 
-    // An audio choice without a body (Phone audio, Don't use audio).
-    component OptionCard: Rectangle {
-        id: oc
-        property string key
-        property string label
-        property bool usable: true
-        width: 449; height: win.otherCardHeight; radius: 4
-        color: theme.highContrast && win.audio === oc.key ? theme.hcHighlight : theme.surface; border.color: theme.dividerSoft; border.width: 0.67
-        Radio {
-            x: 16; anchors.verticalCenter: parent.verticalCenter
-            on: win.audio === oc.key; label: oc.label
-            highlighted: win.audio === oc.key; unusable: !oc.usable || win.lobby
-            opacity: oc.usable && !win.lobby || theme.highContrast ? 1 : 0.45
-        }
-        HoverHandler { cursorShape: oc.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
-        TapHandler { enabled: oc.usable && !win.lobby; onTapped: win.audio = oc.key }
-        Accessible.role: Accessible.RadioButton
-        Accessible.name: label
-        Accessible.checked: win.audio === key
-    }
 
     // Teams' room picker (room-search-dropdown, measured): an editable
     // 383.8 x 30.7 combobox, "Search for a room", its listbox (radius 4,
@@ -1378,6 +1803,153 @@ Window {
         }
     }
 
+    /// The audio choices as Teams' narrow pre-join's popover lists them
+    /// (its reflow subtitles; Room audio only where it's offered).
+    readonly property var audioChoices: [
+        { key: "computer", title: qsTr("Computer audio"), sub: qsTr("Use this device."), icon: "desktop-speaker-20", usable: true },
+        { key: "phone", title: qsTr("Phone audio"), sub: qsTr("Dial in or receive a call on my phone."), icon: "call-20", usable: win.phoneAvailable },
+        { key: "room", title: qsTr("Room audio"), sub: qsTr("Connect to a Teams room system."), icon: "device-meeting-room-20", usable: !backend.personalAccount },
+        { key: "none", title: qsTr("Don't use audio"), sub: qsTr("We'll mute your mic and speaker."), icon: "desktop-speaker-off-20", usable: true }
+    ].filter(c => c.key !== "room" || !backend.personalAccount)
+    /// Teams' narrow header for Computer audio (currentCompositeDeviceName):
+    /// the device's name when the mic and speaker are one device, else
+    /// "Custom Setup".
+    readonly property string compositeDevice: win.mic.length > 0 && win.mic === win.speaker ? win.mic : qsTr("Custom Setup")
+
+    // Teams' narrow audio card (testpc2, 2026-12-09, a 700 wide window):
+    // the chosen option's name 19 in (14/600) and "More audio options" (a
+    // 32 x 23 chevron, 12 from the right) in a 54 tall header; under
+    // Computer audio the mic (glyph at 22, its device at 54, its switch),
+    // a divider, the speaker's button and device on one row, and "Test mic
+    // and speaker" centred under them.
+    component NarrowAudio: Rectangle {
+        id: na
+        width: win.narrowW
+        height: 54 + (win.audio === "computer" ? 86 : win.audio === "room" ? 89.2 : 89.3)
+        radius: 4
+        color: theme.surface; border.color: theme.dividerSoft; border.width: 0.67
+        Text {
+            x: 19; y: 17; height: 20
+            width: parent.width - 19 - 56
+            elide: Text.ElideRight
+            verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
+            text: win.audio === "computer" ? win.compositeDevice : (win.audioChoices.find(c => c.key === win.audio) || {}).title || ""
+            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            color: theme.text
+        }
+        Rectangle {
+            id: moreAudio
+            x: parent.width - 12 - width; y: 15.5; width: 32; height: 23; radius: 4
+            color: moreAudioHover.hovered ? theme.rowHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "chevron-down-20"; size: 20; color: theme.onFill(moreAudio, win.connecting ? theme.disabled : theme.brand) }
+            HoverHandler { id: moreAudioHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { enabled: !win.lobby && !win.connecting; onTapped: audioMenu.opened ? audioMenu.close() : audioMenu.open() }
+            QC.ToolTip.visible: moreAudioHover.hovered
+            QC.ToolTip.delay: 500
+            QC.ToolTip.text: qsTr("More audio options")
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("More audio options")
+            Accessible.onPressAction: audioMenu.open()
+            // Teams' popover: above the chevron, its right edge on the
+            // chevron's; options 48 tall (glyph 20 at 12, the title 14 and
+            // its subtitle 12 at 43, a check for the chosen one).
+            Connections { target: win; function onNarrowAudioMenuForTestSignal(open) { if (open) audioMenu.open(); else audioMenu.close() } }
+            QC.Popup {
+                id: audioMenu
+                x: moreAudio.width - width
+                y: -height - 2
+                width: 282; padding: 4
+                background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+                contentItem: Column {
+                    Repeater {
+                        model: win.audioChoices
+                        Rectangle {
+                            id: ac
+                            required property var modelData
+                            readonly property bool chosen: win.audio === modelData.key
+                            width: 274; height: 48; radius: 4
+                            color: acHover.hovered && modelData.usable ? theme.rowHover : "transparent"
+                            opacity: modelData.usable ? 1 : 0.45
+                            FluentIcon {
+                                x: 9; anchors.verticalCenter: parent.verticalCenter
+                                name: ac.chosen && ac.modelData.key === "computer" ? "desktop-speaker-20-filled" : ac.modelData.icon; size: 20
+                                color: theme.onFill(ac, ac.chosen ? theme.brand : theme.textStrong)
+                            }
+                            Column {
+                                x: 39; anchors.verticalCenter: parent.verticalCenter
+                                Text { textFormat: Text.PlainText; text: ac.modelData.title; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(ac, theme.text) }
+                                Text { textFormat: Text.PlainText; text: ac.modelData.sub; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(ac, theme.textSecondary) }
+                            }
+                            FluentIcon {
+                                visible: ac.chosen
+                                anchors.right: parent.right; anchors.rightMargin: 12
+                                anchors.verticalCenter: parent.verticalCenter
+                                name: "checkmark-20"; size: 20; color: theme.onFill(ac, theme.brand)
+                            }
+                            HoverHandler { id: acHover; cursorShape: ac.modelData.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                            TapHandler { enabled: ac.modelData.usable; onTapped: { win.audio = ac.modelData.key; audioMenu.close() } }
+                            Accessible.role: Accessible.RadioButton
+                            Accessible.name: ac.modelData.title + " " + ac.modelData.sub
+                            Accessible.checked: ac.chosen
+                        }
+                    }
+                }
+            }
+        }
+        Rectangle { y: 54; width: parent.width; height: 0.67; color: theme.dividerSoft }
+        // Computer audio: the devices on one row.
+        Item {
+            visible: win.audio === "computer"
+            y: 54.67; width: parent.width; height: parent.height - y
+            FluentIcon { x: 22; y: 13; name: win.micOn ? "mic-24" : "mic-off-24"; size: 20; color: win.connecting ? theme.disabled : theme.textStrong }
+            DeviceTrigger { id: narrowMic; x: 54; y: 11; maxWidth: Math.max(40, na.width / 2 - 65 - 54 - 8); label: win.mic; mic: true; onClicked: win.openDeviceFlyout(narrowMic, "mic") }
+            // (The mic's half and the speaker's meet at the middle.)
+            Toggle {
+                x: na.width / 2 - 65; y: 13
+                on: win.micOn
+                onToggled: v => { win.micOn = v; win.micToggled = true; autoMuteTip.hide() }
+                Accessible.name: qsTr("Microphone")
+            }
+            Rectangle { x: na.width / 2; y: 9; width: 1; height: 28; color: theme.dividerSoft }
+            Rectangle {
+                id: narrowSpeaker
+                x: na.width / 2 + 25; y: 5; width: 33; height: 36; radius: 4
+                color: nsHover.hovered ? theme.rowHover : "transparent"
+                FluentIcon { anchors.centerIn: parent; name: win.speakerOn ? "speaker" : "speaker-mute-20"; size: 20; color: theme.onFill(narrowSpeaker, win.connecting ? theme.disabled : theme.textStrong) }
+                HoverHandler { id: nsHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: win.speakerOn = !win.speakerOn }
+                Accessible.role: Accessible.Button
+                Accessible.name: win.speakerTip
+                Accessible.onPressAction: win.speakerOn = !win.speakerOn
+            }
+            DeviceTrigger { id: narrowSpk; x: na.width / 2 + 57; y: 11; maxWidth: Math.max(40, na.width / 2 - 57 - 12); label: win.speaker; onClicked: win.openDeviceFlyout(narrowSpk, "speaker") }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter; y: 47
+                text: qsTr("Test mic and speaker")
+                font.family: theme.font; font.pixelSize: 14
+                color: win.lobby ? theme.disabled : theme.brandForeground1
+                TapHandler { enabled: !win.lobby; onTapped: audioTest.start() }
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                Accessible.role: Accessible.Button
+                Accessible.name: text
+            }
+        }
+        // Phone audio and Don't use audio: their text.
+        Text {
+            visible: win.audio === "phone" || win.audio === "none"
+            x: 18; y: 54.67 + (parent.height - 54.67 - height) / 2; width: parent.width - 36
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: win.audio === "phone" ? qsTr("We'll give you a number to call after you join, or we can call you.") : qsTr("Join with your microphone and speakers off to avoid audio disruptions.")
+            font.family: theme.font; font.pixelSize: theme.base
+            lineHeight: 20; lineHeightMode: Text.FixedHeight
+            color: theme.textSecondary
+        }
+        // Room audio: Teams' room picker.
+        RoomPicker { visible: win.audio === "room"; x: 18; y: 54.67 + 16 }
+    }
+
     // Fluent switch: a 40 x 20 pill.
     component Toggle: Rectangle {
         id: tg
@@ -1385,13 +1957,15 @@ Window {
         property bool usable: true
         signal toggled(bool on)
         width: 40; height: 20; radius: 10
-        color: on ? theme.checkedFill : "transparent"
-        border.color: on ? "transparent" : theme.textStrong
+        // (Disabled while connecting: Fluent's disabled switch.)
+        readonly property bool off: win.connecting
+        color: off ? (on ? theme.disabled : "transparent") : on ? theme.checkedFill : "transparent"
+        border.color: off ? (on ? "transparent" : theme.disabled) : on ? "transparent" : theme.textStrong
         Rectangle {
             width: 14; height: 14; radius: 7
             anchors.verticalCenter: parent.verticalCenter
             x: tg.on ? parent.width - width - 3 : 3
-            color: tg.on ? theme.hc("white", "#000000") : theme.textStrong
+            color: tg.off ? (tg.on ? theme.hc("white", "#000000") : theme.disabled) : tg.on ? theme.hc("white", "#000000") : theme.textStrong
         }
         TapHandler { enabled: tg.usable; onTapped: tg.toggled(!tg.on) }
         HoverHandler { cursorShape: tg.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
@@ -1407,15 +1981,18 @@ Window {
         /// and label), or unavailable (#3FF23F).
         property bool highlighted: false
         property bool unusable: false
-        readonly property string ink: !theme.highContrast ? "" : highlighted ? "#000000" : unusable ? "#3FF23F" : "#FFFFFF"
+        readonly property string ink: !theme.highContrast ? "" : highlighted ? "#000000" : unusable || win.connecting ? "#3FF23F" : "#FFFFFF"
+        // Connecting (Teams, testpc2 2026-12-09): the radios disabled, the
+        // chosen one's label as it was, the others' greyed.
+        readonly property bool off: win.connecting
         spacing: 12
         Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             width: 20; height: 20; radius: 10
-            color: "transparent"; border.color: radio.ink.length ? radio.ink : parent.on ? theme.brand : theme.textStrong; border.width: 1
-            Rectangle { visible: parent.parent.on; anchors.centerIn: parent; width: 12; height: 12; radius: 6; color: radio.ink.length ? radio.ink : theme.brand }
+            color: "transparent"; border.color: radio.ink.length ? radio.ink : radio.off ? theme.disabled : parent.on ? theme.brand : theme.textStrong; border.width: 1
+            Rectangle { visible: parent.parent.on; anchors.centerIn: parent; width: 12; height: 12; radius: 6; color: radio.ink.length ? radio.ink : radio.off ? theme.disabled : theme.brand }
         }
-        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.label; font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: radio.ink.length ? radio.ink : theme.text }
+        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.label; font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: radio.ink.length ? radio.ink : radio.off && !radio.on ? theme.disabled : theme.text }
         Accessible.role: Accessible.RadioButton
         Accessible.name: label
         Accessible.checked: on
@@ -1500,8 +2077,10 @@ Window {
     // Teams' pre-join footer: "Need help?" (12 px, underlined, its
     // needHelpLink), centred 16 from the bottom.
     Text {
+        id: helpLink
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: parent.bottom; anchors.bottomMargin: 8
+        // (Narrow: in the flow, 28 under the buttons, as Teams' reflow.)
+        y: win.narrow ? buttonsRow.y + 32 + 28 : parent.height - 8 - height
         visible: !win.lobby
         text: qsTr("Need help?")
         font.family: theme.font; font.pixelSize: 12; font.underline: true
@@ -1621,9 +2200,9 @@ Window {
             textFormat: Text.PlainText
             text: dt.label
             font.family: theme.font; font.pixelSize: theme.base
-            color: dtHover.hovered ? theme.brandForeground1 : theme.text
+            color: win.connecting ? theme.disabled : dtHover.hovered ? theme.brandForeground1 : theme.text
         }
-        FluentIcon { x: dtText.width + 6; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: dtHover.hovered ? theme.brandForeground1 : theme.textStrong }
+        FluentIcon { x: dtText.width + 6; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: win.connecting ? theme.disabled : dtHover.hovered ? theme.brandForeground1 : theme.textStrong }
         HoverHandler { id: dtHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: dt.clicked() }
         Accessible.role: Accessible.Button

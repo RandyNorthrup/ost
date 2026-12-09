@@ -293,6 +293,7 @@
 "Interpreter will simulate your voice when interpreting your speech. Your voice sample won't be stored."		AiInterpreterDialog.qml:249	
 "Inviting this room to a meeting"		RoomHome.qml:245	
 "Island"		CalendarView.qml:265	
+"Join with your microphone and speakers off to avoid audio disruptions."		PreJoin.qml:1392	
 "Join: %1"		EventsView.qml:121	
 "Large Gallery"	x.roomremote:app_remote_layout_option_large_gallery	RoomRemotePane.qml:59	unknown id
 "Layout"	x.roomremote:app_remote_layout	RoomRemotePane.qml:168	unknown id

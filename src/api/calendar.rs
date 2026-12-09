@@ -1905,6 +1905,37 @@ pub async fn event_by_ical_uid(
     }))
 }
 
+/// A meeting's invitees from your calendar's event, by its iCalUId: the
+/// organizer's address and the attendees with their answers (Teams'
+/// useInvitedUsersFromCallingCalendar, which the People pane's "Others
+/// invited" lists). None when the meeting isn't in your calendar.
+pub async fn meeting_invitees(
+    client: &TeamsClient,
+    ical_uid: &str,
+) -> Result<Option<(String, Vec<Attendee>)>> {
+    let path = format!(
+        "/me/events?$filter={}&$select=attendees,organizer&$top=1",
+        ical_uid_filter(ical_uid)?
+    );
+    let v: serde_json::Value = client
+        .graph_get(&path)
+        .await?
+        .json()
+        .await
+        .context("Failed to read the meeting's invitees")?;
+    Ok(v.pointer("/value/0").map(invitees_of))
+}
+
+/// An event's organizer address and attendees (Graph's event).
+pub fn invitees_of(e: &serde_json::Value) -> (String, Vec<Attendee>) {
+    let organizer = e
+        .pointer("/organizer/emailAddress/address")
+        .and_then(|a| a.as_str())
+        .unwrap_or_default()
+        .to_string();
+    (organizer, attendees_of(e))
+}
+
 /// Your calendar event's id for a meeting, by its iCalUId (Teams'
 /// meetingEventRedemption); "" when it isn't in your calendar.
 pub async fn event_id_by_ical_uid(client: &TeamsClient, ical_uid: &str) -> Result<String> {

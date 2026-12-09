@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import "people_picker.mjs" as PeoplePicker
 import "raised_hands.mjs" as RaisedHands
+import "roster_sections.mjs" as RosterSections
 
 // The meeting People pane (calling-right-side-panel "Participants"), laid
 // out as Teams desktop draws it on winpc: a 58 px header, the "Type a name"
@@ -39,6 +40,9 @@ Rectangle {
     property bool dialNumbers: false
     readonly property string invitePlaceholder: dialNumbers ? qsTr("Invite someone or dial a number") : qsTr("Type a name", "calling:k1lrv3fdh")
     signal invite(string mri, string name)
+    /// Those not in the call can be rung in from their row (Teams hides
+    /// Request to join for attendees and in breakout rooms).
+    property bool canRequestJoin: false
     /// The meeting's link to share; Teams' Share invite shows with it.
     property string inviteUrl: ""
     signal shareInvite()
@@ -61,6 +65,22 @@ Rectangle {
     /// Participants can be reported (a scheduled meeting, as Report a
     /// concern).
     property bool canReport: false
+    /// The meeting's attendee restrictions (bits: 1 mic, 2 camera): an
+    /// attendee's row says "Cannot unmute" / "Cannot share video".
+    property int attendeeRestrictions: 0
+    /// You may lower others' hands (not an attendee): an organizer or a
+    /// presenter, who may also restrict an attendee's mic and camera.
+    property bool canLowerHands: false
+    /// You're a presenter whose capabilities the organizer reduced (Teams'
+    /// meetingCapability.isPresenterCapabilitiesReduced).
+    property bool presenterLimited: false
+    /// You may give yourself another name for the meeting (Edit display
+    /// name).
+    property bool canRename: false
+    /// Your own view of yourself (Hide me; in the gallery), as the View
+    /// menu sets them.
+    property bool meHidden: false
+    property bool meInGallery: true
     signal muteAll()
     /// The header's More actions (roster-header-more-menu), in Teams'
     /// order; each shows only when Teams would show it:
@@ -96,30 +116,18 @@ Rectangle {
 
     /// Raised hands in the order they went up (ids): the rank Teams shows.
     property var handOrder: []
-    // Teams' sort (978369): raised hands by rank, then you, then by name.
-    function sorted(list) {
-        const rank = p => { var i = handOrder.indexOf(p.id === "me" ? root.selfKey : p.id); return p.hand ? (i < 0 ? 999 : i) : -1 }
-        return list.slice().sort((a, b) => {
-            var ra = rank(a), rb = rank(b)
-            if (ra >= 0 || rb >= 0) {
-                if (ra < 0) return 1
-                if (rb < 0) return -1
-                if (ra !== rb) return ra - rb
-            }
-            if (a.you !== b.you) return a.you ? -1 : 1
-            // Sign language mode: the people your role signs with first.
-            if (!!a.signFirst !== !!b.signFirst) return a.signFirst ? -1 : 1
-            return (a.name || "").localeCompare(b.name || "")
-        })
-    }
+    // Teams' sort (978369): raised hands by rank, then you, then phone
+    // numbers, then by name (roster_sections.mjs).
+    function sorted(list) { return RosterSections.sorted(list, handOrder, selfKey) }
     // Teams' roster sub-items: whoever joined in a Teams Room in the list
     // (mappedToMeetingRoom) nests under that room, the room drawn with a
-    // ring and a line down to them.
-    function nested(list) {
+    // ring and a line down to them. `limit`: how many top-level people
+    // (the main list's 20; a room keeps its sub-items).
+    function nested(list, limit) {
         const rooms = list.filter(p => !!p.room).map(p => p.id)
         const subOf = p => !p.room && !!p.meetingRoom && rooms.indexOf(p.meetingRoom) >= 0
         const out = []
-        sorted(list.filter(p => !subOf(p))).forEach(p => {
+        sorted(list.filter(p => !subOf(p))).slice(0, limit || list.length).forEach(p => {
             var subs = p.room ? sorted(list.filter(s => subOf(s) && s.meetingRoom === p.id)) : []
             out.push({ kind: "person", p: p, level: 1, parentWithSub: subs.length > 0 })
             subs.forEach((s, i) => out.push({ kind: "person", p: s, level: 1, sub: true, lastSub: i === subs.length - 1 }))
@@ -131,82 +139,209 @@ Rectangle {
     /// A 1:1 call's other person (their MRI), left out of the picker like
     /// those in the roster (Teams' excludedUserIds, TASK-0568).
     property string peerKey: ""
+    /// The meeting's invitees from its calendar event ([{id (MRI), email,
+    /// name, rsvp}]): those not here show under "Others invited (n)" with
+    /// their answer, as Teams lists them (TASK-0603).
+    property var invited: []
+    /// Teams' Suggestions: a channel meeting's channel's recent
+    /// contributors ([{id, email, name}]).
+    property var suggestions: []
+    /// A breakout room (no Suggestions) and a meeting that masks
+    /// identities (Teams' maskIdentitiesForRole: no not-in-call sections).
+    property bool breakout: false
+    property bool masked: false
+    /// The drill-in a "See more" opened (a section's key), or "" for the
+    /// main list (Teams' drill-in panel, "Return to main Participants
+    /// panel" going back).
+    property string drill: ""
+    /// A meeting of more than 100 (Teams' 100 for hideOthersSection and
+    /// hideSuggested): the not-in-call sections go, and stay gone for the
+    /// call.
+    property bool xl: false
+    onPeopleChanged: if (people.length > 100) xl = true
+
+    /// Teams' sections, in Teams' order (roster_sections.mjs).
+    readonly property var sectionList: RosterSections.sections({
+        people: root.people,
+        lobby: root.display ? [] : root.lobby,
+        invited: root.invited,
+        chatMembers: root.chatMembers.filter(m => !m.me).map(m => ({ id: m.mri, name: m.name, email: m.email || "", presence: m.presence || "" })),
+        suggestions: root.suggestions,
+        meeting: root.meeting,
+        groupCall: root.groupCall,
+        breakout: root.breakout,
+        masked: root.masked || root.display || root.xl,
+        handOrder: root.handOrder,
+        selfKey: root.selfKey,
+        match: n => root.matches(n)
+    })
+    /// A section's name (without its count).
+    function sectionName(sec) {
+        switch (sec.key) {
+        case "lobby": return qsTr("Waiting in lobby", "calling:kdr3yswgr")
+        case "here": return root.meeting && !root.groupCall ? qsTr("In this meeting", "calling:k7zs2oxna") : qsTr("Currently in this call")
+        case "presenters": return qsTr("Presenters", "calling:kafzjonlc")
+        case "attendees": return qsTr("Attendees", "calling:k9koxp3ms")
+        case "interpreters": return qsTr("Interpreters")
+        case "invited": return qsTr("Others invited")
+        case "chat": return qsTr("People added to the chat")
+        case "suggestions": return qsTr("Suggestions")
+        case "agents": return qsTr("Agents", "calling:kfx8r06p")
+        }
+        return ""
+    }
+    // Teams' section titles, "{{title}} ({{participantsCount}})", read
+    // out as "{{title}}, {{participantsCount}} total" (testpc2, 2026-12-09).
+    function sectionTitle(sec) {
+        if (sec.key === "lobby") return qsTr("Waiting in lobby (%1)").arg(sec.count)
+        if (sec.key === "presenters") return qsTr("Presenters (%1)").arg(sec.count)
+        if (sec.key === "attendees") return qsTr("Attendees (%1)").arg(sec.count)
+        return qsTr("%1 (%2)", "calling:k63z7tn13").arg(sectionName(sec)).arg(sec.count)
+    }
+    function sectionAria(sec) { return qsTr("%1, %2 total", "calling:k1vk8ycmk").arg(sectionName(sec)).arg(sec.count) }
+    /// An invitee's answer, as Teams words it under their name.
+    function rsvpText(k) {
+        switch (k) {
+        case "accepted": return qsTr("Accepted", "calling:kb1p24hge")
+        case "declined": return qsTr("Declined", "calling:kdpih0f84")
+        case "tentative": return qsTr("Tentative", "calling:kcj1o5jd4")
+        case "noResponse": return qsTr("No response", "calling:k2s2pwbo7")
+        case "organizer": return qsTr("Organizer", "calling:k1n7r1iyt")
+        }
+        return ""
+    }
+    // Rows of someone not in the call (invited, in the chat, suggested).
+    function awayRows(sec, list) {
+        return list.map(u => ({ kind: "person", level: 1, section: sec.key,
+                                p: { id: u.id, name: u.name, presence: u.presence || "", chatOnly: true,
+                                     line: sec.key === "invited" ? root.rsvpText(RosterSections.rsvp(u.rsvp)) : "" } }))
+    }
+    // A section's people as rows: all of them in its drill-in, else the
+    // first 20 (15 suspected threats) and "See more".
+    function sectionRows(sec, all) {
+        const limit = all ? 0 : RosterSections.ROOT_LIMIT
+        switch (sec.key) {
+        case "here": case "presenters": case "attendees": case "interpreters":
+            return nested(sec.people, limit)
+        case "invited": case "chat": case "suggestions": case "agents":
+            return awayRows(sec, limit ? sec.people.slice(0, limit) : sec.people)
+        }
+        return []
+    }
+    function seeMore(key, level) { return { kind: "seeMore", key: key, level: level || 1 } }
 
     // The rows, flattened: sections, subsections and people.
     readonly property var rows: {
         const out = []
-        const waiting = lobby.filter(p => !p.suspected && matches(p.name))
-        const threats = lobby.filter(p => p.suspected && matches(p.name))
-        const lobbyShown = waiting.length + threats.length
-        if (lobbyShown > 0 && !display) {
-            const split = threats.length > 0
-            out.push({ kind: "section", key: "lobby", title: qsTr("Waiting in lobby (%1)").arg(lobbyShown),
-                       action: !split && lobbyShown > 1 ? qsTr("Admit all") : root.lobbyChatAvailable && waiting.length === 1 && !split ? qsTr("Chat") : "",
-                       actionIcon: !split && lobbyShown === 1 && root.lobbyChatAvailable ? "chat-20" : "", level: 0 })
-            if (!collapsed.lobby) {
+        const muteAll = canMuteAll && !display ? qsTr("Mute all") : ""
+        if (drill !== "") {
+            // A drill-in lists one section's people, every one of them.
+            const sec = sectionList.find(s => s.key === drill || (drill === "waiting" || drill === "threats") && s.key === "lobby")
+            if (!sec) return out
+            if (sec.key === "lobby") {
+                const list = sec.people.filter(p => drill === "threats" ? p.suspected : drill === "waiting" ? !p.suspected : true)
+                list.forEach(p => out.push({ kind: "lobby", p: p, level: 1 }))
+            } else {
+                sectionRows(sec, true).forEach(r => out.push(r))
+            }
+            return out
+        }
+        for (const sec of sectionList) {
+            if (sec.key === "lobby") {
+                const waiting = sec.people.filter(p => !p.suspected)
+                const threats = sec.people.filter(p => p.suspected)
+                const split = threats.length > 0
+                out.push({ kind: "section", key: "lobby", title: sectionTitle(sec), aria: sectionAria(sec),
+                           action: !split && sec.count > 1 ? qsTr("Admit all") : root.lobbyChatAvailable && waiting.length === 1 && !split ? qsTr("Chat") : "",
+                           actionIcon: !split && sec.count === 1 && root.lobbyChatAvailable ? "chat-20" : "", level: 0 })
+                if (collapsed.lobby) continue
                 if (split) {
                     if (waiting.length > 0) {
                         out.push({ kind: "section", key: "waiting", title: qsTr("Waiting (%1)").arg(waiting.length),
                                    action: waiting.length > 1 ? qsTr("Admit (%1)").arg(waiting.length) : "", level: 1, list: waiting })
-                        if (!collapsed.waiting) waiting.forEach(p => out.push({ kind: "lobby", p: p, level: 2 }))
+                        if (!collapsed.waiting) {
+                            waiting.slice(0, RosterSections.ROOT_LIMIT).forEach(p => out.push({ kind: "lobby", p: p, level: 2 }))
+                            if (waiting.length > RosterSections.ROOT_LIMIT) out.push(seeMore("waiting", 2))
+                        }
                     }
                     out.push({ kind: "section", key: "threats", title: qsTr("Suspected threats (%1)").arg(threats.length),
                                action: threats.length > 1 ? qsTr("Deny (%1)").arg(threats.length) : "", level: 1, list: threats })
-                    if (!collapsed.threats) threats.forEach(p => out.push({ kind: "lobby", p: p, level: 2 }))
+                    if (!collapsed.threats) {
+                        threats.slice(0, RosterSections.THREAT_LIMIT).forEach(p => out.push({ kind: "lobby", p: p, level: 2 }))
+                        if (threats.length > RosterSections.THREAT_LIMIT) out.push(seeMore("threats", 2))
+                    }
                 } else {
-                    waiting.forEach(p => out.push({ kind: "lobby", p: p, level: 1 }))
+                    waiting.slice(0, RosterSections.ROOT_LIMIT).forEach(p => out.push({ kind: "lobby", p: p, level: 1 }))
+                    if (waiting.length > RosterSections.ROOT_LIMIT) out.push(seeMore("lobby"))
                 }
+                continue
             }
-        }
-        // Teams' sections (320296): "Presenters (n)" and "Attendees (n)"
-        // when the meeting has attendees, else "In this meeting (n)"
-        // ("In this call" outside meetings); empty ones aren't drawn.
-        const here = people.filter(p => matches(p.name))
-        const isAttendee = p => (p.role || "").toLowerCase() === "attendee"
-        const attendees = here.filter(isAttendee)
-        const presenters = here.filter(p => !isAttendee(p))
-        // (A group call keeps one list even with an attendee in it: a
-        // phone number rung in joins as one, and Teams still says
-        // "Currently in this call (3)", TASK-0347.)
-        const anyAttendees = meeting && !groupCall && people.some(isAttendee)
-        const muteAll = canMuteAll && !display ? qsTr("Mute all") : ""
-        if (anyAttendees) {
-            if (presenters.length > 0) {
-                out.push({ kind: "section", key: "here", title: qsTr("Presenters (%1)").arg(presenters.length), action: muteAll, level: 0 })
-                if (!collapsed.here) nested(presenters).forEach(r => out.push(r))
-            }
-            if (attendees.length > 0) {
-                out.push({ kind: "section", key: "attendees", title: qsTr("Attendees (%1)").arg(attendees.length), action: "", level: 0 })
-                if (!collapsed.attendees) nested(attendees).forEach(r => out.push(r))
-            }
-        } else {
-            out.push({ kind: "section", key: "here", title: qsTr("%1 (%2)", "calling:k63z7tn13").arg(meeting && !groupCall ? qsTr("In this meeting", "calling:k7zs2oxna") : qsTr("Currently in this call")).arg(here.length), action: muteAll, level: 0 })
-            if (!collapsed.here) nested(here).forEach(r => out.push(r))
-        }
-        const inCall = people.map(p => (p.id || "").toLowerCase())
-        const away = chatMembers.filter(m => !m.me && inCall.indexOf((m.mri || "").toLowerCase()) < 0 && matches(m.name))
-        if (meeting && away.length > 0) {
-            out.push({ kind: "section", key: "chat", title: qsTr("%1 (%2)", "calling:k63z7tn13").arg(qsTr("People added to the chat")).arg(away.length), action: "", level: 0 })
-            if (!collapsed.chat) away.forEach(m => out.push({ kind: "person", p: { id: m.mri, name: m.name, presence: m.presence || "", chatOnly: true }, level: 1 }))
+            const inCall = sec.key === "here" || sec.key === "presenters"
+            out.push({ kind: "section", key: sec.key, title: sectionTitle(sec), aria: sectionAria(sec), action: inCall ? muteAll : "", level: 0 })
+            if (collapsed[sec.key]) continue
+            sectionRows(sec, false).forEach(r => out.push(r))
+            if (sec.count > RosterSections.ROOT_LIMIT) out.push(seeMore(sec.key))
         }
         return out
     }
+    /// The drill-in's title: its section's, as Teams' drill-in header
+    /// ("Presenters (25)").
+    readonly property string drillTitle: {
+        if (drill === "") return ""
+        const sec = sectionList.find(s => s.key === drill || (drill === "waiting" || drill === "threats") && s.key === "lobby")
+        if (!sec) return ""
+        if (drill === "waiting") return qsTr("Waiting (%1)").arg(sec.people.filter(p => !p.suspected).length)
+        if (drill === "threats") return qsTr("Suspected threats (%1)").arg(sec.people.filter(p => p.suspected).length)
+        return sectionTitle(sec)
+    }
+    // Teams goes back to the main list when a drill-in's section empties.
+    onDrillTitleChanged: if (drill !== "" && drillTitle === "") drill = ""
+    // The search box has focus whenever the main list shows (Teams'
+    // root panel focuses roster-participants-search-input on open).
+    function focusSearch() { if (!root.display && root.drill === "" && root.visible) field.forceActiveFocus() }
+    onVisibleChanged: if (visible) { drill = ""; Qt.callLater(focusSearch) }
+    onDrillChanged: if (drill === "") Qt.callLater(focusSearch)
 
     // Header: "Participants" and close (rail-header, 58 tall, from y 3).
     Item {
         id: header
         y: 3; width: parent.width; height: 58
+        // A drill-in's back button (Teams' pane header, as Call health's:
+        // 32 x 30 at 15.67), "Return to main Participants panel".
+        Rectangle {
+            id: backButton
+            visible: root.drill !== ""
+            x: 15.67; y: 13.67; width: 32; height: 30; radius: 4
+            color: backHover.hovered ? theme.menuHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "arrow-left-20"; size: 20; color: theme.onFill(backButton, theme.textStrong) }
+            HoverHandler { id: backHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: root.drill = "" }
+            ToolTip.visible: backHover.hovered
+            ToolTip.delay: 250
+            ToolTip.text: qsTr("Return to main Participants panel")
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Return to main Participants panel")
+            Accessible.onPressAction: root.drill = ""
+            activeFocusOnTab: visible
+            Keys.onReturnPressed: root.drill = ""
+            Keys.onSpacePressed: root.drill = ""
+        }
         Text {
-            x: 20.7; y: 17.7; height: 22
+            x: root.drill !== "" ? 47.67 : 20.7; y: 17.7; height: 22
+            width: (headerMore.visible ? headerMore.x : hcFill1.x) - x - 8
+            elide: Text.ElideRight
             verticalAlignment: Text.AlignVCenter
-            text: qsTr("Participants")
+            textFormat: Text.PlainText
+            text: root.drill !== "" ? root.drillTitle : qsTr("Participants")
             font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
             color: theme.text
+            Accessible.role: Accessible.Heading
+            Accessible.name: text
         }
         // More actions (more-menu-trigger): 32 x 31.33 left of close.
         Rectangle {
             id: headerMore
-            visible: !root.display && root.moreItems.length > 0
+            visible: !root.display && root.drill === "" && root.moreItems.length > 0
             x: parent.width - 84; y: 13; width: 32; height: 31.33; radius: 4
             // Fluent's transparent button: no fill; the glyph turns filled
             // and brand-coloured on hover and while its menu is open.
@@ -243,7 +378,7 @@ Rectangle {
     readonly property bool wideBox: root.canInvite && !root.meeting
     Rectangle {
         id: search
-        visible: !root.display
+        visible: !root.display && root.drill === ""
         x: root.wideBox ? 0.67 : 20.7; y: root.wideBox ? 79 : 77
         width: root.wideBox ? parent.width - 0.67 : 319.3; height: root.wideBox ? 33 : 32
         radius: root.wideBox ? 0 : 4
@@ -288,7 +423,7 @@ Rectangle {
     // glyph before the label, both centred.
     Rectangle {
         id: shareInvite
-        visible: root.meeting && root.inviteUrl.length > 0 && !root.display
+        visible: root.meeting && root.inviteUrl.length > 0 && !root.display && root.drill === ""
         x: 20.7; y: 119; width: 319.3; height: 31.3; radius: 4
         color: shareHover.hovered ? theme.menuHover : theme.surface
         border.color: theme.stroke; border.width: 0.67
@@ -307,7 +442,7 @@ Rectangle {
         id: list
         // The roster starts 155.3 down below Share invite (measured).
         // (Right under the 1:1 people picker, measured.)
-        y: root.display ? 77 : shareInvite.visible ? 155.3 : root.wideBox ? search.y + search.height : search.y + search.height + 10
+        y: root.display ? 77 : root.drill !== "" ? 61 : shareInvite.visible ? 155.3 : root.wideBox ? search.y + search.height : search.y + search.height + 10
         width: parent.width; height: parent.height - y
         contentHeight: column.height
         clip: true
@@ -321,7 +456,7 @@ Rectangle {
                 Loader {
                     required property var modelData
                     width: column.width
-                    sourceComponent: modelData.kind === "section" ? sectionRow : modelData.kind === "lobby" ? lobbyRow : personRow
+                    sourceComponent: modelData.kind === "section" ? sectionRow : modelData.kind === "lobby" ? lobbyRow : modelData.kind === "seeMore" ? seeMoreRow : personRow
                     onLoaded: item.entry = modelData
                 }
             }
@@ -537,7 +672,7 @@ Rectangle {
             }
             TapHandler { onTapped: root.toggle(entry.key) }
             Accessible.role: Accessible.Button
-            Accessible.name: entry.title || ""
+            Accessible.name: entry.aria || entry.title || ""
             Rectangle {
                 id: hcFill2
                 visible: !!entry.action
@@ -563,7 +698,7 @@ Rectangle {
                 HoverHandler { id: actionHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler {
                     onTapped: {
-                        if (entry.key === "here") root.muteAll()
+                        if (entry.key === "here" || entry.key === "presenters") root.muteAll()
                         else if (entry.key === "lobby" && entry.action === qsTr("Chat")) root.chatLobby()
                         else if (entry.key === "lobby") root.admitAll()
                         else if (entry.key === "waiting") root.admitEach(entry.list.map(p => ({ id: p.id, name: p.name })))
@@ -663,6 +798,17 @@ Rectangle {
                 }
                 // Teams names only the organizer here, and in Sign language
                 // mode the interpreters ("{{rosterItemMessage}}, …").
+                // An invitee not here: their answer (Teams' "Accepted",
+                // "No response"…).
+                Text {
+                    visible: !!p.line
+                    height: 16; verticalAlignment: Text.AlignVCenter
+                    width: personRowColumn.width; elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                    text: p.line || ""
+                    font.family: theme.font; font.pixelSize: 12
+                    color: theme.textStrong
+                }
                 Text {
                     readonly property bool organizer: (p.role || "").toLowerCase() === "organizer"
                     visible: organizer || !!p.signLine
@@ -674,13 +820,24 @@ Rectangle {
                 }
                 id: personRowColumn
             }
+            // Teams' trailing icons, in its order (RenderRosterItemStatusIndicator):
+            // Pinned or Spotlighted, the raised hand (its place in the queue
+            // and the emoji), "Cannot share video", then the mic ("Cannot
+            // unmute", "Muted", "Unmuted"). An attendee's mic and camera
+            // follow the meeting's attendee restrictions and their own
+            // (TASK-0623).
+            readonly property bool attendee: (p.role || "").toLowerCase() === "attendee"
+            readonly property bool audioRestricted: attendee && RosterSections.restricted(false, root.attendeeRestrictions, p.restrictions)
+            readonly property bool videoRestricted: attendee && RosterSections.restricted(true, root.attendeeRestrictions, p.restrictions)
+            // (Cannot share video takes 24 before the mic.)
+            readonly property real shift: videoRestricted && !p.chatOnly && !p.calling ? 24 : 0
             // A raised hand: its place in the queue (14 px) and Teams'
             // raised-hand emoji (32 px, raisehandV3-3D), 5 before the mic.
             readonly property int handRank: p.hand ? RaisedHands.handNumber(root.handOrder.indexOf(p.you ? root.selfKey : p.id)) : 0
             Text {
                 id: handRankText
                 visible: !!p.hand && handRank > 0
-                x: parent.width - 75 - width; y: 13; height: 20
+                x: parent.width - 75 - parent.shift - width; y: 13; height: 20
                 verticalAlignment: Text.AlignVCenter
                 textFormat: Text.PlainText
                 text: handRank
@@ -689,41 +846,87 @@ Rectangle {
             }
             Image {
                 visible: !!p.hand
-                x: parent.width - 77; y: 8; width: 32; height: 32
+                x: parent.width - 77 - parent.shift; y: 8; width: 32; height: 32
                 source: { backend.emoticonsVersion; return visible ? backend.cardImage("https://statics.teams.cdn.office.net/evergreen-assets/skype/v2/raisehandV3-3D/64.png") : "" }
                 sourceSize: Qt.size(64, 64)
                 smooth: true
+                Accessible.role: Accessible.Graphic
+                Accessible.name: handRankText.visible ? qsTr("Hand raised position %1").arg(parent.handRank) : qsTr("Hand raised")
             }
             // Pinned (Pin for me): Teams' 20 px pin, 8 before the mic, or
-            // 12 before a raised hand's rank.
+            // 12 before a raised hand's rank; Spotlighted in its place
+            // (Teams shows one of the two).
+            readonly property bool pinned: !p.chatOnly && root.pinnedIds.indexOf(p.you ? root.selfKey : p.id) >= 0
+            readonly property bool spotlighted: !p.chatOnly && !!p.spotlight
             FluentIcon {
-                visible: !p.chatOnly && !p.you && root.pinnedIds.indexOf(p.id) >= 0
-                x: p.hand ? (handRankText.visible ? handRankText.x : parent.width - 77) - 37 : parent.width - 68
+                visible: parent.pinned || parent.spotlighted
+                x: p.hand ? (handRankText.visible ? handRankText.x : parent.width - 77 - parent.shift) - 37 : parent.width - 68 - parent.shift
                 anchors.verticalCenter: parent.verticalCenter
-                name: "pin-20"; size: 20; color: theme.textStrong
+                name: parent.spotlighted ? "spotlight-20" : "pin-20"; size: 20; color: theme.textStrong
+                Accessible.role: Accessible.Graphic
+                Accessible.name: parent.spotlighted ? qsTr("Spotlighted") : qsTr("Pinned")
+            }
+            FluentIcon {
+                visible: parent.shift > 0
+                x: parent.width - 64; anchors.verticalCenter: parent.verticalCenter
+                name: "video-prohibited-20"; size: 20; color: theme.textStrong
+                Accessible.role: Accessible.Graphic
+                Accessible.name: qsTr("Cannot share video")
             }
             HoverHandler { id: rowHover }
+            // Right-click opens the same menu (Teams' context menu on the row).
+            TapHandler {
+                acceptedButtons: Qt.RightButton
+                enabled: !p.chatOnly && !p.calling && root.meeting
+                onTapped: ev => participantMenu.openAt(parent, ev.position.x, ev.position.y, p)
+            }
             // Someone invited and still being rung: Teams' "Calling..."
-            // where the mic would be, and no menu.
+            // where the mic would be, no menu, and an inline Cancel
+            // (CancelNudge) while the row is hovered (TASK-0623).
             Text {
-                visible: !!p.calling
+                visible: !!p.calling && !cancelRing.visible
                 anchors.right: parent.right; anchors.rightMargin: 22
                 anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("Calling...")
                 font.family: theme.font; font.pixelSize: 12
                 color: theme.textSecondary
             }
+            Rectangle {
+                id: cancelRing
+                visible: !!p.calling && (rowHover.hovered || cancelRing.activeFocus)
+                anchors.right: parent.right; anchors.rightMargin: 22
+                anchors.verticalCenter: parent.verticalCenter
+                height: 24; radius: 4
+                width: cancelText.implicitWidth + 16
+                color: cancelHover.hovered ? theme.menuHover : theme.surface
+                border.color: theme.stroke; border.width: 0.67
+                Text {
+                    id: cancelText
+                    anchors.centerIn: parent
+                    textFormat: Text.PlainText
+                    text: qsTr("Cancel")
+                    font.family: theme.font; font.pixelSize: 12
+                    color: theme.onFill(cancelRing, theme.text)
+                }
+                HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: root.participantAction("cancelInvite", p.id || "", p.name || "", "") }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Cancel")
+                Accessible.onPressAction: root.participantAction("cancelInvite", p.id || "", p.name || "", "")
+            }
             FluentIcon {
                 visible: !p.chatOnly && !p.calling && !(moreButton.visible)
                 x: parent.width - 40; anchors.verticalCenter: parent.verticalCenter
-                name: p.mutedNow ? "mic-off-20" : "roster-mic-20"; size: 20
+                name: parent.audioRestricted && p.mutedNow ? "mic-prohibited-20" : p.mutedNow ? "mic-off-20" : "roster-mic-20"; size: 20
                 color: theme.text
+                Accessible.role: Accessible.Graphic
+                Accessible.name: parent.audioRestricted && p.mutedNow ? qsTr("Cannot unmute") : p.mutedNow ? qsTr("Muted", "calling:k2e8rkx1e") : qsTr("Unmuted", "calling:k8xcnn501")
             }
             // Hovering someone else: Teams' ··· (24 x 23.33) in the mic's
             // place opens their menu.
             Rectangle {
                 id: moreButton
-                visible: !p.chatOnly && !p.calling && !p.you && root.meeting && (rowHover.hovered || participantMenu.forId === (p.id || ""))
+                visible: !p.chatOnly && !p.calling && root.meeting && (rowHover.hovered || participantMenu.forId === (p.id || ""))
                 x: parent.width - 42; anchors.verticalCenter: parent.verticalCenter
                 width: 24; height: 23.33; radius: 4
                 color: moreHover.hovered ? theme.hover : "transparent"
@@ -733,8 +936,57 @@ Rectangle {
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("More options")
             }
+            // Someone not in the call (invited, in the chat, suggested):
+            // Teams' "Request to join" rings them in (its Nudge action;
+            // not for attendees or in a breakout room).
+            Rectangle {
+                id: requestJoin
+                visible: !!p.chatOnly && root.canRequestJoin && (rowHover.hovered || requestJoin.activeFocus)
+                anchors.right: parent.right; anchors.rightMargin: 22
+                anchors.verticalCenter: parent.verticalCenter
+                height: 24; radius: 4
+                width: requestText.implicitWidth + 16
+                color: requestHover.hovered ? theme.menuHover : theme.surface
+                border.color: theme.stroke; border.width: 0.67
+                Text {
+                    id: requestText
+                    anchors.centerIn: parent
+                    textFormat: Text.PlainText
+                    text: qsTr("Request to join", "calling:k5qpguido")
+                    font.family: theme.font; font.pixelSize: 12
+                    color: theme.onFill(requestJoin, theme.text)
+                }
+                HoverHandler { id: requestHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: root.invite(p.id || "", p.name || "") }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Request to join", "calling:k5qpguido")
+                Accessible.onPressAction: root.invite(p.id || "", p.name || "")
+            }
             Accessible.role: Accessible.ListItem
-            Accessible.name: (p.name || "") + (p.hand ? ", " + qsTr("hand raised") : "") + (p.mutedNow ? ", " + qsTr("muted") : "")
+            Accessible.name: (p.name || "") + (p.line ? ", " + p.line : "") + (p.hand ? ", " + qsTr("hand raised") : "") + (p.mutedNow ? ", " + qsTr("muted") : "")
+        }
+    }
+
+    // "See more" (Teams' SeeMoreParticipants, a plain 14 px text item at
+    // the end of a section of more than 20): opens the section's drill-in.
+    Component {
+        id: seeMoreRow
+        Rectangle {
+            property var entry: ({})
+            height: 36
+            color: seeHover.hovered ? theme.menuHover : "transparent"
+            Text {
+                x: 21.7 + 17 * ((entry.level || 1) - 1); anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: qsTr("See more", "calling:k3lp0tjps")
+                font.family: theme.font; font.pixelSize: 14
+                color: theme.text
+            }
+            HoverHandler { id: seeHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: root.drill = entry.key }
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("See more", "calling:k3lp0tjps")
+            Accessible.onPressAction: root.drill = entry.key
         }
     }
 
@@ -756,10 +1008,47 @@ Rectangle {
             x = pt.x; y = pt.y
             open()
         }
+        // Right-click (testpc2, 2026-12-09): the menu ends at the pointer,
+        // just under it.
+        function openAt(item, px, py, person) {
+            who = person; forId = person.id || ""
+            const pt = item.mapToItem(root, px, py)
+            x = pt.x - width; y = pt.y + 6
+            open()
+        }
         readonly property var items: {
             const w = who
             const out = []
+            // Yourself (Teams' Cg for myself): Pin for me, Hide me, your
+            // place in the gallery (TASK-0623).
+            if (w.you) {
+                const pinned = root.pinnedIds.indexOf(root.selfKey) >= 0
+                out.push(pinned ? { k: "unpin", t: qsTr("Unpin for me"), icon: "pin-off-20" }
+                         : { k: "pin", t: qsTr("Pin for me"), icon: "pin-20", off: root.pinningFull, tip: root.pinningFull ? qsTr("You reached the maximum number of pins") : "" })
+                if (!root.meHidden) out.push({ k: "hideMe", t: qsTr("Hide me"), icon: "eye-off-20" })
+                out.push({ k: "meInGallery", t: root.meInGallery ? qsTr("Remove me from gallery") : qsTr("Include me in gallery"), icon: "grid-20" })
+                // (Teams offers it to anyone but an attendee, yourself too.)
+                if (root.canLowerHands && !root.managed)
+                    out.push(w.spotlight ? { k: "unspotlight", t: qsTr("Exit spotlight"), icon: "spotlight-20" } : { k: "spotlight", t: qsTr("Spotlight for everyone"), icon: "spotlight-20" })
+                // Edit display name (Teams' RenameMyself: ECS
+                // enableRosterRenameAction, on, and the meeting's
+                // enableParticipantRenaming).
+                if (root.canRename) out.push({ k: "rename", t: qsTr("Edit display name", "calling:k7970m3w7"), icon: "rename-20" })
+                return out
+            }
             if (root.canManage) out.push({ k: "mute", t: qsTr("Mute participant"), icon: "mic-off-20", off: !!w.mutedNow })
+            // An attendee's own mic and camera (Teams' getRestrictiveMenuItems,
+            // after Mute participant).
+            for (const k of RosterSections.restrictionOptions(w, root.canLowerHands, root.attendeeRestrictions, root.presenterLimited))
+                out.push(({
+                    restrictAudio: { k: k, t: qsTr("Disable mic"), icon: "mic-prohibited-20" },
+                    unrestrictAudio: { k: k, t: qsTr("Allow mic"), icon: "mic-20" },
+                    restrictVideo: { k: k, t: qsTr("Disable camera"), icon: "video-prohibited-20" },
+                    unrestrictVideo: { k: k, t: qsTr("Allow camera"), icon: "video-20" },
+                })[k])
+            // Lower hand: someone else's raised hand, for anyone who isn't
+            // an attendee (Teams' DismissParticipantHand capability).
+            if (w.hand && w.handState && root.canLowerHands) out.push({ k: "lowerHand", t: qsTr("Lower hand", "calling:kc336cl5p"), icon: "hand-right-off-20" })
             out.push(root.pinnedIds.indexOf(w.id) >= 0 ? { k: "unpin", t: qsTr("Unpin for me"), icon: "pin-off-20" }
                      : { k: "pin", t: qsTr("Pin for me"), icon: "pin-20", off: root.pinningFull, tip: root.pinningFull ? qsTr("You reached the maximum number of pins") : "" })
             if (root.canManage) {
@@ -818,7 +1107,9 @@ Rectangle {
                             onTapped: {
                                 const w = participantMenu.who
                                 participantMenu.close()
-                                root.participantAction(mi.modelData.k, w.id || "", w.name || "", w.spotlight || "")
+                                const k = mi.modelData.k
+                                if (k === "rename") { renameDialog.show(w.name || ""); return }
+                                root.participantAction(k, w.you ? "me" : (w.id || ""), w.name || "", k === "lowerHand" ? (w.handState || "") : (w.spotlight || ""))
                             }
                         }
                         Accessible.role: Accessible.MenuItem
@@ -897,8 +1188,15 @@ Rectangle {
     }
 
     // Test hooks.
-    function closeMenusForTest() { participantMenu.close(); moreMenu.close() }
+    RenameMyselfDialog {
+        id: renameDialog
+        onConfirmed: name => root.participantAction("rename", "me", name, "")
+    }
+    function renameDialogForTest() { return renameDialog }
+    function closeMenusForTest() { participantMenu.close(); moreMenu.close(); renameDialog.close() }
     function moreMenuForTest() { moreMenu.openUnder(headerMore) }
     function participantMenuForTest(person) { participantMenu.who = person; participantMenu.forId = person.id; participantMenu.x = root.width - 4 - participantMenu.width; participantMenu.y = 220; participantMenu.open() }
     function rowsForTest() { return JSON.stringify(rows) }
+    function drillForTest(key) { drill = key }
+    function stateForTest() { return JSON.stringify({ drill: drill, drillTitle: drillTitle, searchFocused: field.activeFocus }) }
 }

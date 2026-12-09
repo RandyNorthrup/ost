@@ -60,6 +60,15 @@ pub struct MeetingCapability {
     pub everyone_presents: bool,
     /// What it says about sharing (Share's disabled rules).
     pub share: super::share_gate::MeetingShare,
+    /// People may change their display name for the meeting
+    /// (`enableParticipantRenaming`: Teams' Edit display name).
+    pub participant_renaming: bool,
+    /// A watermark covers its video or shared screens
+    /// (`waterMarkCapability.enabledForVideo` / `enabledForVbss`).
+    pub watermark: bool,
+    /// Prevent screen capture is on (`preventScreenCapture`, Teams
+    /// Premium).
+    pub prevent_screen_capture: bool,
 }
 
 /// The meeting capability in a conversation response or update, if it
@@ -111,7 +120,59 @@ pub fn meeting_capability(json: &Value) -> Option<MeetingCapability> {
             Some("Everyone" | "EveryoneInCompany")
         ),
         share: super::share_gate::MeetingShare::from_capability(cap),
+        participant_renaming: cap
+            .get("enableParticipantRenaming")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        watermark: ["enabledForVideo", "enabledForVbss"].iter().any(|k| {
+            cap.get("waterMarkCapability")
+                .and_then(|w| w.get(*k))
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+        }),
+        prevent_screen_capture: cap
+            .get("preventScreenCapture")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
     })
+}
+
+/// The pre-join alert Teams shows above the pre-join for this meeting
+/// (calling-app `fO`, ECS enableAlertForPreJoin on for the tenant), as on
+/// a platform like OST's that can neither prevent screen capture nor
+/// apply a watermark (Teams' isPreventScreenCaptureAllowed and
+/// isWatermarkAllowed false): Prevent screen capture first
+/// ("preventScreenCaptureAudioOnly"), then a watermark
+/// ("watermarkAnonymous" for a guest who isn't signed in, else
+/// "watermarkUnsupported"). Its streaming-join alerts (View-only,
+/// WatermarkStreamingJoinAudioOnly) need ECS
+/// enablePreJoinUxForStreamingAttendees off, and it's on.
+pub fn prejoin_alert(cap: &MeetingCapability, anonymous: bool) -> Option<&'static str> {
+    if cap.prevent_screen_capture {
+        Some("preventScreenCaptureAudioOnly")
+    } else if cap.watermark {
+        Some(if anonymous {
+            "watermarkAnonymous"
+        } else {
+            "watermarkUnsupported"
+        })
+    } else {
+        None
+    }
+}
+
+/// A join response's meeting type (`meetingDetails.meetingType`:
+/// "Scheduled", "Recurring", "MeetNow", "Broadcast"…), or "".
+pub fn meeting_type(json: &Value) -> &str {
+    [
+        "/meetingDetails/meetingType",
+        "/conversationResponse/meetingDetails/meetingType",
+        "/conversation/meetingDetails/meetingType",
+    ]
+    .iter()
+    .find_map(|p| json.pointer(p))
+    .and_then(Value::as_str)
+    .unwrap_or_default()
 }
 
 /// Whether a join response's meeting is a Meet now (`meetingDetails.
@@ -451,6 +512,29 @@ mod tests {
         assert!(!is_meet_now(
             &serde_json::json!({"meetingDetails": {"meetingType": "Scheduled"}})
         ));
+    }
+
+    #[test]
+    fn the_pre_join_alert_follows_screen_capture_then_the_watermark() {
+        let cap = |c: serde_json::Value| {
+            meeting_capability(&serde_json::json!({ "meetingDetails": { "meetingCapability": c } }))
+                .unwrap()
+        };
+        assert_eq!(prejoin_alert(&cap(serde_json::json!({})), false), None);
+        let wm = cap(
+            serde_json::json!({ "waterMarkCapability": { "enabledForVideo": false, "enabledForVbss": true } }),
+        );
+        assert!(wm.watermark);
+        assert_eq!(prejoin_alert(&wm, false), Some("watermarkUnsupported"));
+        assert_eq!(prejoin_alert(&wm, true), Some("watermarkAnonymous"));
+        let psc = cap(
+            serde_json::json!({ "preventScreenCapture": true, "waterMarkCapability": { "enabledForVideo": true } }),
+        );
+        assert_eq!(
+            prejoin_alert(&psc, false),
+            Some("preventScreenCaptureAudioOnly")
+        );
+        assert!(cap(serde_json::json!({ "enableParticipantRenaming": true })).participant_renaming);
     }
 
     #[test]
