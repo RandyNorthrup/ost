@@ -923,6 +923,18 @@ impl qobject::Backend {
                     }
                     continue;
                 }
+                if ev.kind == EventKind::Presence {
+                    // Pushed presence (yours, and the people you follow).
+                    let list =
+                        api::presence::parse_push(&ev.json, api::presence::signed_in_personal());
+                    if !list.is_empty() {
+                        let _ = qt.queue(move |mut this| this.as_mut().apply_presences(list, true));
+                    }
+                    continue;
+                }
+                if matches!(ev.kind, EventKind::BetterTogether | EventKind::RoomRemote) {
+                    continue;
+                }
                 // (parsed once for everything read from it below)
                 let push = teams_cli::event_hub::ChatPush::parse(&ev.json);
                 // A call started or ended in one of our chats: maybe on
@@ -4370,7 +4382,32 @@ impl qobject::Backend {
             });
         }
         let forced = (status != "Reset").then(|| status.clone());
-        if let (Some(f), Some(me)) = (forced.clone(), self.rust().my_mri.clone()) {
+        let mut mine: serde_json::Value =
+            serde_json::from_str(&self.rust().my_presence_json.to_string()).unwrap_or(json!({}));
+        // Teams' order: outside a call a more available status than the one
+        // worked out for you doesn't take over; the service's answer (pushed,
+        // and read back below) shows what holds.
+        let in_call = teams_cli::api::presence::changes().borrow().call
+            != teams_cli::api::presence::CallState::NotInCall;
+        let shows = forced.as_deref().is_some_and(|f| {
+            teams_cli::api::presence::pick_shows(
+                mine["availability"].as_str().unwrap_or_default(),
+                mine["activity"].as_str().unwrap_or_default(),
+                f,
+                in_call,
+            )
+        });
+        if let (Some(f), Some(me), true) = (forced.clone(), self.rust().my_mri.clone(), shows) {
+            // Shown at once, as the service will push it: the status you
+            // picked, its own activity (Appear offline is OffWork).
+            mine["availability"] = json!(f);
+            mine["activity"] = json!(if f == "Offline" {
+                "OffWork"
+            } else {
+                f.as_str()
+            });
+            self.as_mut()
+                .set_my_presence_json(QString::from(mine.to_string().as_str()));
             CHAT.with(|mut c| {
                 c.as_mut().rust_mut().presence.insert(me, f);
                 c.as_mut().publish_chats();
@@ -4389,7 +4426,6 @@ impl qobject::Backend {
         self.as_mut()
             .set_my_status_ends(QString::from(until_iso.as_str()));
         let me = self.rust().my_mri.clone();
-        let qt = self.qt_thread();
         runtime().spawn(async move {
             let http = teams_cli::auth::token_hosts::http_client();
             let sent =
@@ -4410,23 +4446,17 @@ impl qobject::Backend {
                     }
                 }
             }
-            // Reset: your status is what your activity says again; failed:
-            // it is what it was, not the one shown at once. Either way read
-            // it back now rather than at the next refresh.
-            if (sent.is_err() || forced.is_none())
-                && let Some(me) = me
+            // Your status as the service now works it out (Reset: what your
+            // activity says; failed: what it was; a more available pick
+            // outside a call: what still holds), read back now in case its
+            // push is late.
+            if let Some(me) = me
                 && let Ok(list) =
                     teams_cli::api::presence::get_presences(&http, std::slice::from_ref(&me)).await
                 && let Some(p) = list.into_iter().next()
             {
-                let _ = qt.queue(move |mut this| {
-                    this.as_mut()
-                        .set_my_status_ends(QString::from(p.forced_until.as_str()));
-                    CHAT.with(|mut c| {
-                        c.as_mut().rust_mut().presence.insert(p.mri, p.availability);
-                        c.as_mut().publish_chats();
-                    });
-                });
+                // (The chat domain applies it, your end and status included.)
+                let _ = CHAT.queue(move |mut c| c.as_mut().apply_presences(vec![p], false));
             }
         });
     }

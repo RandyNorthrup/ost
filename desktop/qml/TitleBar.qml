@@ -9,8 +9,14 @@ import "mention_query.mjs" as MentionQuery
 Rectangle {
     id: root
     property string userName
-    /// Your own availability (from the presence service).
-    property string presence: "Available"
+    /// Your own availability (from the presence service; "" until it
+    /// answers).
+    property string presence: ""
+    /// The rest of your presence as the service pushes it: {availability,
+    /// activity, outOfOffice, focus, lastActive} (Teams' me control words
+    /// your status from it: "In a call", "Focusing", "…, Out of office").
+    property var presenceInfo: ({})
+    readonly property string selfLabel: Presence.selfLabel(presenceInfo.availability ? presenceInfo : { availability: presence || "PresenceUnknown" })
     /// Suggestions while searching: chats from the list, people from the
     /// directory (set by Main).
     property var chats: []
@@ -78,13 +84,15 @@ Rectangle {
         else if (what === "edit") editMenu.open()
         else if (what === "custom") { menu.visible = false; pauseDialog.start() }
         else if (what === "calendar") pauseDialog.datePickerForTest().openForTest()
-        else if (what === "close") { pauseMenu.close(); editMenu.close(); pauseDialog.close(); menu.visible = false }
+        else if (what === "close") { pauseMenu.close(); editMenu.close(); pauseDialog.close(); pictureDialog.close(); menu.visible = false }
+        else if (what === "picture") { menu.visible = false; pictureDialog.open() }
         else if (what === "resume") root.setStatusUntil("Reset", "Never")
         else if (what === "work") workMenu.open()
         else if (what === "Office" || what === "Remote" || what === "clear") { menu.visible = false; root.setWorkLocation(what === "clear" ? "" : what) }
         else if (what === "dbg") return [pauseMenu.implicitWidth, pauseMenu.width, pauseMenu.rowLabelX(pauseItems[6]), pauseMenu.perItemIcons].join(",")
         else { const i = pauseItems.findIndex(x => x.label === what); if (i >= 0) pickPause(i) }
     }
+    function pictureDialogForTest() { return pictureDialog }
     function noteTypeForTest(t) { noteText.insert(noteText.cursorPosition, t); noteText.cursorPosition = noteText.length }
     /// The status note's @ list: its rows' names while open, else null.
     function notePickerForTest() { return notePicker.opened ? notePicker.people.map(p => p.name) : null }
@@ -1109,7 +1117,7 @@ Rectangle {
         color: profileHover.hovered ? theme.titleHover : "transparent"
         HoverHandler { id: profileHover }
         TapHandler { onTapped: menu.visible = !menu.visible }
-        Accessible.name: multi ? qsTr("Your profile, status %1 for %2 in %3").arg(root.statusLabel(root.presence)).arg(root.userMail).arg(root.orgName) : qsTr("Your profile")
+        Accessible.name: multi ? qsTr("Your profile, status %1 for %2 in %3").arg(root.selfLabel).arg(root.userMail).arg(root.orgName) : qsTr("Your profile")
         Text {
             visible: profile.multi
             x: 6.7; anchors.verticalCenter: parent.verticalCenter
@@ -1128,6 +1136,7 @@ Rectangle {
             photoId: "me"
             size: 28
             presence: root.presence
+            outOfOffice: !!root.presenceInfo.outOfOffice
         }
     }
 
@@ -1245,6 +1254,7 @@ Rectangle {
         root.pauseUntil(end.toISOString())
     }
     PauseNotificationsDialog { id: pauseDialog; onSaved: d => root.pauseUntil(d.toISOString()) }
+    ProfilePictureDialog { id: pictureDialog; work: !root.personal }
     // Your status message (Set status message), as last saved here.
     property string statusNote: ""
     /// The same with mentions marked (from the presence service).
@@ -1299,7 +1309,27 @@ Rectangle {
                 }
                 Item {
                     width: parent.width; height: 80
-                    Avatar { x: 18; anchors.verticalCenter: parent.verticalCenter; name: root.userName || "?"; size: 56; photoId: "me" }
+                    // Your picture changes your picture (Teams' "Change profile
+                    // photo" item: on hover the picture dims under a camera and
+                    // says "Change or add profile picture").
+                    Item {
+                        id: meAvatar
+                        x: 18; anchors.verticalCenter: parent.verticalCenter; width: 56; height: 56
+                        Avatar { anchors.fill: parent; name: root.userName || "?"; size: 56; photoId: "me" }
+                        Rectangle {
+                            anchors.fill: parent; radius: width / 2
+                            visible: meAvatarHover.hovered || meAvatar.activeFocus
+                            color: Qt.rgba(0, 0, 0, 0.45)
+                            FluentIcon { anchors.centerIn: parent; name: "camera-20-filled"; size: 20; color: "white" }
+                        }
+                        activeFocusOnTab: true
+                        HoverHandler { id: meAvatarHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: { menu.visible = false; pictureDialog.open() } }
+                        Keys.onPressed: e => { if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) { menu.visible = false; pictureDialog.open(); e.accepted = true } }
+                        ToolTip.visible: meAvatarHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Change or add profile picture")
+                        Accessible.role: Accessible.MenuItem
+                        Accessible.name: qsTr("Change profile photo")
+                    }
                     Column {
                         x: 88; anchors.verticalCenter: parent.verticalCenter
                         width: parent.width - 100
@@ -1326,6 +1356,7 @@ Rectangle {
                     property string label
                     property bool chevron: true
                     property bool active: false
+                    property string accessibleName: label
                     property color iconColor: theme.textStrong
                     default property alias lead: frLead.data
                     signal clicked()
@@ -1338,14 +1369,16 @@ Rectangle {
                     HoverHandler { id: frh; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: fr.clicked() }
                     Accessible.role: Accessible.Button
-                    Accessible.name: fr.label
+                    Accessible.name: fr.accessibleName
                 }
                 // Your status: the Fluent status menu beside it.
                 FlyoutRow {
                     id: statusRow
-                    label: root.statusLabel(root.presence)
+                    label: root.selfLabel
+                    // (Teams' aria-label: "{{availability}}, change status".)
+                    accessibleName: qsTr("%1, change status").arg(root.selfLabel)
                     active: statusMenu.opened
-                    PresenceBadge { anchors.centerIn: parent; total: 16; presence: root.presence || "Available" }
+                    PresenceBadge { anchors.centerIn: parent; total: 16; presence: root.presence || "PresenceUnknown"; outOfOffice: !!root.presenceInfo.outOfOffice }
                     onClicked: statusMenu.opened ? statusMenu.close() : statusMenu.open()
                 }
                 // Pause notifications ▸ 10 minutes, 30 minutes, 1 hour, Today,

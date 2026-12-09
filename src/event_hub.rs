@@ -31,6 +31,9 @@ pub enum EventKind {
     /// `CalendarScenario` (`{eventType, rawPayload: {ActionType,
     /// EventInfo}}`). Teams' calendar reloads on it.
     Calendar,
+    /// A presence push (`{"presence": [{mri, presence: {…}}]}`) for the
+    /// people the socket follows (`api::presence::parse_push`).
+    Presence,
 }
 
 /// One pushed event; `json` is the decoded event body.

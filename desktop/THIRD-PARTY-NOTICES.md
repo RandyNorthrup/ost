@@ -11680,6 +11680,9 @@ icons/premium-24.svg: 1.1.347 assets/Premium/SVG/ic_fluent_premium_24_regular.sv
 icons/presence-available-10.svg: 1.1.347 assets/Presence Available/SVG/ic_fluent_presence_available_10_filled.svg
 icons/presence-available-12.svg: 1.1.347 assets/Presence Available/SVG/ic_fluent_presence_available_12_filled.svg
 icons/presence-available-16.svg: 1.1.347 assets/Presence Available/SVG/ic_fluent_presence_available_16_filled.svg
+icons/presence-available-10-regular.svg: 1.1.347 assets/Presence Available/SVG/ic_fluent_presence_available_10_regular.svg
+icons/presence-available-12-regular.svg: 1.1.347 assets/Presence Available/SVG/ic_fluent_presence_available_12_regular.svg
+icons/presence-available-16-regular.svg: 1.1.347 assets/Presence Available/SVG/ic_fluent_presence_available_16_regular.svg
 icons/presence-available-20-regular.svg: 1.1.347 assets/Presence Available/SVG/ic_fluent_presence_available_20_regular.svg
 icons/presence-available-20.svg: 1.1.347 assets/Presence Available/SVG/ic_fluent_presence_available_20_filled.svg
 icons/presence-away-10.svg: 1.1.347 assets/Presence Away/SVG/ic_fluent_presence_away_10_filled.svg
@@ -11698,6 +11701,10 @@ icons/presence-dnd-10.svg: 1.1.347 assets/Presence DND/SVG/ic_fluent_presence_dn
 icons/presence-dnd-12.svg: 1.1.347 assets/Presence DND/SVG/ic_fluent_presence_dnd_12_filled.svg
 icons/presence-dnd-16.svg: 1.1.347 assets/Presence DND/SVG/ic_fluent_presence_dnd_16_filled.svg
 icons/presence-dnd-20.svg: 1.1.347 assets/Presence DND/SVG/ic_fluent_presence_dnd_20_filled.svg
+icons/presence-dnd-10-regular.svg: 1.1.347 assets/Presence DND/SVG/ic_fluent_presence_dnd_10_regular.svg
+icons/presence-dnd-12-regular.svg: 1.1.347 assets/Presence DND/SVG/ic_fluent_presence_dnd_12_regular.svg
+icons/presence-dnd-16-regular.svg: 1.1.347 assets/Presence DND/SVG/ic_fluent_presence_dnd_16_regular.svg
+icons/presence-dnd-20-regular.svg: 1.1.347 assets/Presence DND/SVG/ic_fluent_presence_dnd_20_regular.svg
 icons/presence-offline-10.svg: 1.1.347 assets/Presence Offline/SVG/ic_fluent_presence_offline_10_regular.svg
 icons/presence-offline-12.svg: 1.1.347 assets/Presence Offline/SVG/ic_fluent_presence_offline_12_regular.svg
 icons/presence-offline-16.svg: 1.1.347 assets/Presence Offline/SVG/ic_fluent_presence_offline_16_regular.svg

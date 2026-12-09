@@ -209,7 +209,8 @@ fn start_push(client: &TeamsClient, resp_tx: mpsc::UnboundedSender<BackendRespon
                 EventKind::Call
                 | EventKind::BetterTogether
                 | EventKind::RoomRemote
-                | EventKind::Calendar => continue,
+                | EventKind::Calendar
+                | EventKind::Presence => continue,
                 EventKind::Chat => {
                     let changed = event_hub::conversation_ids(&ev.json);
                     if changed.is_empty() {

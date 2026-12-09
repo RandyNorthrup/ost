@@ -15696,6 +15696,59 @@ QtObject {
         }
     },
 
+    // --presence-watch-test[=<seconds>] --shots=<dir> (TASK-0607): log your
+    // status as the title bar words it whenever it changes (pushed or
+    // polled), with the profile flyout captured (pw-<n>.png), and every
+    // banner OST raises (PW banner <json>, captured as pw-banner-<n>.png);
+    // quits after <seconds> (default 600). --presence-watch-picture opens
+    // the flyout's Change your profile picture dialog first (pw-picture.png).
+    Timer {
+        id: presenceWatch
+        running: Qt.application.arguments.some(a => a.startsWith("--presence-watch-test")) && backend.signedIn && backend.userMail.length > 0
+        interval: 1000; repeat: true
+        property int ticks: 0
+        property int n: 0
+        property string last: ""
+        property int flyoutAt: -1
+        readonly property string dir: (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=/tmp").slice(8) + "/"
+        function shot(name) { window.contentItem.grabToImage(r => r.saveToFile(dir + name + ".png")) }
+        onTriggered: {
+            ticks++
+            const limit = parseInt((Qt.application.arguments.find(a => a.startsWith("--presence-watch-test=")) || "").slice(22)) || 600
+            if (ticks >= limit) { console.warn("PW done"); Qt.quit(); return }
+            // --presence-watch-picture[=<file>]: the dialog (pw-picture), and
+            // with a file, that picture chosen and saved (pw-picture-saved).
+            const pic = Qt.application.arguments.find(a => a.startsWith("--presence-watch-picture"))
+            const file = pic ? pic.slice(25) : ""
+            if (pic && ticks === 3) { titleBar.pauseForTest("picture"); return }
+            if (pic && ticks === 5) { shot("pw-picture"); if (file) titleBar.pictureDialogForTest().choose("file://" + file); else titleBar.pauseForTest("close"); return }
+            if (pic && file && ticks === 8) { shot("pw-picture-chosen"); titleBar.pictureDialogForTest().save(); return }
+            if (pic && file && ticks === 14) { console.warn("PW picture", JSON.stringify(titleBar.pictureDialogForTest().stateForTest())); shot("pw-picture-saved"); titleBar.pauseForTest("close"); return }
+            if (pic && ticks < 15) return
+            const now = JSON.stringify({ label: titleBar.selfLabel, presence: titleBar.presence, info: titleBar.presenceInfo, tray: window.trayStatusLabel() })
+            if (flyoutAt === ticks) { shot("pw-" + n); titleBar.pauseForTest("close"); return }
+            if (now !== last) {
+                last = now; n++
+                console.warn("PW", n, new Date().toISOString(), now)
+                titleBar.pauseForTest("flyout"); flyoutAt = ticks + 1
+            }
+        }
+        property int bannerN: 0
+        property var bannerConn: Connections {
+            target: presenceWatch.running ? backend : null
+            function onBannerRequested(json) {
+                const k = ++presenceWatch.bannerN
+                console.warn("PW banner", k, new Date().toISOString(), json)
+                bannerShot.k = k; bannerShot.restart()
+            }
+        }
+        property var bannerShot: Timer {
+            property int k: 0
+            interval: 1200
+            onTriggered: banners.contentItem.grabToImage(r => r.saveToFile(presenceWatch.dir + "pw-banner-" + k + ".png"))
+        }
+    },
+
     // --pause-test --shots=<dir>: Pause notifications: the flyout and its
     // menu (pz-menu), 10 minutes (paused; pz-paused with the banner, and
     // the edit menu pz-edit), Custom's dialog (pz-custom) and its calendar

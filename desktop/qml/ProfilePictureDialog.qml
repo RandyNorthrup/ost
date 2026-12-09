@@ -23,6 +23,11 @@ Popup {
     background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
 
+    /// A work account's (the profile flyout's avatar, measured on Teams
+    /// desktop 2026-12-09): "Change your profile picture", "It’ll be updated
+    /// for all of your Microsoft 365 apps.", Upload 98 and Remove 104 wide
+    /// at 211, Close and Save at 358 and 472.
+    property bool work: false
     /// The chosen picture (file URL), or "" for none.
     property string chosen: ""
     /// Remove pressed: Save takes the picture away.
@@ -83,7 +88,7 @@ Popup {
     contentItem: Item {
         Text {
             x: 32; y: 27
-            text: qsTr("Profile picture")
+            text: root.work ? qsTr("Change your profile picture") : qsTr("Profile picture")
             font.family: theme.font; font.pixelSize: 18; font.bold: true; lineHeight: 26; lineHeightMode: Text.FixedHeight; color: theme.text
             Accessible.role: Accessible.Heading; Accessible.name: text
         }
@@ -129,9 +134,9 @@ Popup {
             Accessible.name: qsTr("Profile picture")
         }
         Row {
-            x: 207; y: 336; spacing: 14
-            SubtleButton { width: 102; icon: "arrow-upload-20"; label: qsTr("Upload"); enabled: !root.saving; onClicked: files.open() }
-            SubtleButton { width: 108; icon: "delete-20"; label: qsTr("Remove"); enabled: !root.saving && !root.removing && !root.chosen; onClicked: { root.removing = true; root.error = "" } }
+            x: root.work ? 211 : 207; y: 336; spacing: 14
+            SubtleButton { width: root.work ? 98 : 102; icon: "arrow-upload-20"; label: qsTr("Upload"); enabled: !root.saving; onClicked: files.open() }
+            SubtleButton { width: root.work ? 104 : 108; icon: "delete-20"; label: qsTr("Remove"); enabled: !root.saving && !root.removing && !root.chosen; onClicked: { root.removing = true; root.error = "" } }
         }
         Text {
             visible: root.errorText.length > 0
@@ -143,13 +148,13 @@ Popup {
             Accessible.role: Accessible.AlertMessage; Accessible.name: text
         }
         Text {
-            x: 32; y: 438; width: 330; elide: Text.ElideRight
-            text: qsTr("Changes will be reflected in your Microsoft account.")
+            x: 32; y: 438; width: root.work ? 307 : 330; elide: Text.ElideRight
+            text: root.work ? qsTr("It’ll be updated for all of your Microsoft 365 apps.") : qsTr("Changes will be reflected in your Microsoft account.")
             font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
         }
         Rectangle {
             id: closeBtn
-            x: 372; y: 432; width: 96; height: 32; radius: 4
+            x: root.work ? 358 : 372; y: 432; width: 96; height: 32; radius: 4
             color: closeHover.hovered ? theme.rowHover : theme.surface
             border.width: 1; border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF")
             Text { anchors.centerIn: parent; text: qsTr("Close"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(closeBtn, theme.text) }
@@ -160,7 +165,7 @@ Popup {
         Rectangle {
             id: saveBtn
             readonly property bool on: root.dirty && !root.saving
-            x: 486; y: 432; width: 96; height: 32; radius: 4
+            x: root.work ? 472 : 486; y: 432; width: 96; height: 32; radius: 4
             color: !on ? theme.pick("#F0F0F0", "#404040", "#000000") : saveHover.hovered ? theme.brandHover : theme.brandFill
             border.width: theme.highContrast ? 1 : 0; border.color: "#FFFFFF"
             Text {

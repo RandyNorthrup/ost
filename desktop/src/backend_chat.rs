@@ -1352,6 +1352,13 @@ pub struct ChatRust {
     /// The people views asked presence for (load_presences), by recency:
     /// the minute poll keeps the latest WATCHED_PRESENCES of them current.
     pub(super) presence_watch: crate::presence_watch::PresenceWatch,
+    /// Settings ▸ Privacy ▸ Manage priority access (lowercase MRIs): their
+    /// messages break through Do not disturb, as Teams' toasts do.
+    pub(super) priority_people: HashSet<String>,
+    /// The people tagged Notify when available (lowercase MRIs): their
+    /// presence is pushed, and Teams' "Now available" / "Now offline"
+    /// banner follows a change.
+    pub(super) followed_people: HashSet<String>,
     /// Channels' layouts from the chat service (the teams list leaves some
     /// out), by channel id.
     pub(super) channel_layouts: std::collections::HashMap<String, String>,
@@ -3344,13 +3351,230 @@ impl qobject::ChatBackend {
         });
     }
 
+    /// Presence answers, from the minute poll or pushed (Teams'
+    /// presenceUpdateEvent): badges, notes, your own status, and Teams'
+    /// banner when someone you follow becomes available or goes offline.
+    pub(super) fn apply_presences(
+        mut self: Pin<&mut Self>,
+        list: Vec<teams_cli::api::presence::UserPresence>,
+        pushed: bool,
+    ) {
+        let applied = std::time::Instant::now();
+        let answers = list.len();
+        let mut changed = false;
+        let me = my_mri().unwrap_or_default();
+        let people = self.rust().people_presence_json.to_string();
+        if let Some(text) = refreshed_presences(
+            &people,
+            list.iter()
+                .map(|p| (p.mri.as_str(), p.availability.as_str())),
+        ) {
+            self.as_mut()
+                .set_people_presence_json(QString::from(text.as_str()));
+        }
+        for p in list {
+            if p.mri.eq_ignore_ascii_case(&me) {
+                // Your own status, its end, your status message and your
+                // work location are the core's.
+                with_core(|mut b| {
+                    let mine = my_presence_json(&p);
+                    if b.rust().my_presence_json.to_string() != mine {
+                        tracing::info!(
+                            availability = %p.availability,
+                            activity = %p.activity,
+                            pushed,
+                            "your presence"
+                        );
+                        b.as_mut()
+                            .set_my_presence_json(QString::from(mine.as_str()));
+                    }
+                    let note = json!({ "text": p.note_text, "html": p.note_html, "pinned": p.note_pinned, "expiry": p.note_expiry }).to_string();
+                    if b.rust().my_note_json.to_string() != note {
+                        b.as_mut().set_my_note_json(QString::from(note.as_str()));
+                    }
+                    if b.rust().my_status_ends.to_string() != p.forced_until {
+                        b.as_mut()
+                            .set_my_status_ends(QString::from(p.forced_until.as_str()));
+                    }
+                    if b.rust().my_work_location.to_string() != p.work_location {
+                        b.as_mut()
+                            .set_my_work_location(QString::from(p.work_location.as_str()));
+                    }
+                    let detail = json!({ "building": p.work_location_building, "buildingId": p.work_location_building_id, "source": p.work_location_source }).to_string();
+                    if b.rust().my_work_location_detail.to_string() != detail {
+                        tracing::info!("work location {} {}", p.work_location, detail);
+                        b.as_mut()
+                            .set_my_work_location_detail(QString::from(detail.as_str()));
+                    }
+                });
+            } else if self
+                .rust()
+                .followed_people
+                .contains(&p.mri.to_ascii_lowercase())
+            {
+                let before = self.rust().presence.get(&p.mri).cloned();
+                if follow_presence_alert(before.as_deref(), &p.availability, p.out_of_office) {
+                    self.as_mut()
+                        .notify_follow_presence(&p.mri, &p.availability);
+                }
+            }
+            let note = json!({ "text": p.note_text, "html": p.note_html, "pinned": p.note_pinned, "ooo": p.out_of_office });
+            if self.rust().peer_notes.get(&p.mri) != Some(&note) {
+                self.as_mut()
+                    .rust_mut()
+                    .peer_notes
+                    .insert(p.mri.clone(), note);
+                changed = true;
+            }
+            if self.rust().presence.get(&p.mri) != Some(&p.availability) {
+                self.as_mut()
+                    .rust_mut()
+                    .presence
+                    .insert(p.mri, p.availability);
+                changed = true;
+            }
+        }
+        // (The chat list again only when someone's badge or note changed.)
+        if changed {
+            self.as_mut().publish_chats();
+        }
+        tracing::info!(
+            answers,
+            changed,
+            pushed,
+            ms = applied.elapsed().as_millis() as u64,
+            "presence applied"
+        );
+    }
+
+    /// Teams' follow-presence toast (pre-warm job
+    /// follow-presence-event-subscription-job): their name, "Now available"
+    /// or "Now offline", their picture; it opens your 1:1 chat. By the
+    /// same banner and presence rules as messages (not urgent).
+    fn notify_follow_presence(self: Pin<&mut Self>, mri: &str, availability: &str) {
+        let prefs = notify_prefs(&settings::settings_json(), &load_settings());
+        if prefs.mute_all {
+            return;
+        }
+        let mine = my_mri()
+            .as_deref()
+            .and_then(|me| self.rust().presence.get(me).cloned())
+            .unwrap_or_default();
+        let presenting = teams_cli::api::presence::changes().borrow().call
+            == teams_cli::api::presence::CallState::Presenting;
+        if toast_decision(&mine, presenting, false) != Toast::Show {
+            return;
+        }
+        let low = mri.to_ascii_lowercase();
+        let chat = self.rust().chats.iter().find(|c| {
+            c["peerMri"]
+                .as_str()
+                .is_some_and(|m| m.eq_ignore_ascii_case(&low))
+                && c["id"]
+                    .as_str()
+                    .is_some_and(|id| id.ends_with("@unq.gbl.spaces"))
+        });
+        // (Teams shows it only with your 1:1 chat to open.)
+        let Some(chat) = chat else {
+            return;
+        };
+        let chat_id = chat["id"].as_str().unwrap_or_default().to_string();
+        let name = chat["name"].as_str().unwrap_or_default().to_string();
+        let text = if availability.eq_ignore_ascii_case("Offline") {
+            tr("Now offline")
+        } else {
+            tr("Now available")
+        };
+        tracing::info!(
+            available = !availability.eq_ignore_ascii_case("Offline"),
+            "follow presence banner"
+        );
+        if banners_available() {
+            let banner = json!({
+                "id": format!("follow:{low}:{}", availability.to_ascii_lowercase()),
+                "kind": "standard",
+                "title": name, "subtitle": "", "text": text,
+                "chatId": chat_id, "chatName": name,
+                "senderMri": mri, "senderName": name,
+                "quickReply": false,
+                "seconds": prefs.seconds,
+                "silent": !prefs.sound,
+                "sound": prefs.sound_file,
+            });
+            with_core(|b| b.banner_requested(QString::from(banner.to_string().as_str())));
+            return;
+        }
+        let mut toast = crate::notify_bus::Toast::new(name.clone(), text);
+        toast.category = Some("presence.online");
+        toast.suppress_sound = Some(!prefs.sound);
+        let qt = self.qt_thread();
+        crate::notify_bus::spawn_show(
+            toast.action("default", &tr("Open")),
+            Some(Box::new(move |action| {
+                if action == "default" {
+                    let _ = qt.queue(move |mut this| {
+                        this.as_mut().select_chat(
+                            &QString::from(chat_id.as_str()),
+                            &QString::from(name.as_str()),
+                        );
+                        with_core(|b| b.activate_requested());
+                    });
+                }
+            })),
+        );
+    }
+
+    /// Read Settings ▸ Privacy ▸ Manage priority access and the people
+    /// tagged Notify when available, and follow the tagged people's
+    /// presence by push (with yours), as Teams' presence sync does at
+    /// start.
+    pub(super) fn load_presence_lists(self: Pin<&mut Self>) {
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let Ok(client) = TeamsClient::new().await else {
+                return;
+            };
+            let (priority, tagged) = tokio::join!(
+                api::contacts::people_list(&client, api::contacts::PeopleList::Priority),
+                api::contacts::tagged(&client)
+            );
+            let priority = priority
+                .map_err(|e| tracing::warn!("priority access list: {}", short_error(&e)))
+                .ok();
+            let tagged: Option<Vec<String>> = tagged
+                .map_err(|e| tracing::warn!("notify when available list: {}", short_error(&e)))
+                .ok()
+                .map(|t| {
+                    t.into_iter()
+                        .map(|(mri, _, _)| mri.to_ascii_lowercase())
+                        .collect()
+                });
+            if let Some(t) = &tagged {
+                teams_cli::api::presence::follow(
+                    &teams_cli::auth::token_hosts::http_client(),
+                    t.clone(),
+                )
+                .await;
+            }
+            let _ = qt.queue(move |mut this| {
+                if let Some(p) = priority {
+                    this.as_mut().rust_mut().priority_people = p.into_iter().collect();
+                }
+                if let Some(t) = tagged {
+                    this.as_mut().rust_mut().followed_people = t.into_iter().collect();
+                }
+            });
+        });
+    }
+
     /// Poll the presence of 1:1 chat partners every minute (Teams shows a
     /// badge on each avatar).
-    pub(super) fn start_presence(self: Pin<&mut Self>) {
+    pub(super) fn start_presence(mut self: Pin<&mut Self>) {
         static STARTED: AtomicBool = AtomicBool::new(false);
         if STARTED.swap(true, Ordering::SeqCst) {
             return;
         }
+        self.as_mut().load_presence_lists();
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let http = teams_cli::auth::token_hosts::http_client();
@@ -3378,62 +3602,8 @@ impl qobject::ChatBackend {
                 let mris = rx.await.unwrap_or_default();
                 match teams_cli::api::presence::get_presences(&http, &mris).await {
                     Ok(list) => {
-                        let _ = qt.queue(move |mut this| {
-                            let applied = std::time::Instant::now();
-                            let answers = list.len();
-                            let mut changed = false;
-                            let me = my_mri().unwrap_or_default();
-                            let people = this.rust().people_presence_json.to_string();
-                            if let Some(text) = refreshed_presences(&people, list.iter().map(|p| (p.mri.as_str(), p.availability.as_str()))) {
-                                this.as_mut().set_people_presence_json(QString::from(text.as_str()));
-                            }
-                            for p in list {
-                                if p.mri.eq_ignore_ascii_case(&me) {
-                                    // Your own status message, its end and
-                                    // your work location are the core's.
-                                    with_core(|mut b| {
-                                        let note = json!({ "text": p.note_text, "html": p.note_html, "pinned": p.note_pinned, "expiry": p.note_expiry }).to_string();
-                                        if b.rust().my_note_json.to_string() != note {
-                                            b.as_mut().set_my_note_json(QString::from(note.as_str()));
-                                        }
-                                        if b.rust().my_status_ends.to_string() != p.forced_until {
-                                            b.as_mut().set_my_status_ends(QString::from(p.forced_until.as_str()));
-                                        }
-                                        if b.rust().my_work_location.to_string() != p.work_location {
-                                            b.as_mut().set_my_work_location(QString::from(p.work_location.as_str()));
-                                        }
-                                        let detail = json!({ "building": p.work_location_building, "buildingId": p.work_location_building_id, "source": p.work_location_source }).to_string();
-                                        if b.rust().my_work_location_detail.to_string() != detail {
-                                            tracing::info!("work location {} {}", p.work_location, detail);
-                                            b.as_mut().set_my_work_location_detail(QString::from(detail.as_str()));
-                                        }
-                                    });
-                                }
-                                let note = json!({ "text": p.note_text, "html": p.note_html, "pinned": p.note_pinned, "ooo": p.out_of_office });
-                                if this.rust().peer_notes.get(&p.mri) != Some(&note) {
-                                    this.as_mut().rust_mut().peer_notes.insert(p.mri.clone(), note);
-                                    changed = true;
-                                }
-                                if this.rust().presence.get(&p.mri) != Some(&p.availability) {
-                                    this.as_mut()
-                                        .rust_mut()
-                                        .presence
-                                        .insert(p.mri, p.availability);
-                                    changed = true;
-                                }
-                            }
-                            // (The chat list again only when someone's badge
-                            // or note changed.)
-                            if changed {
-                                this.as_mut().publish_chats();
-                            }
-                            tracing::info!(
-                                answers,
-                                changed,
-                                ms = applied.elapsed().as_millis() as u64,
-                                "presence poll applied"
-                            );
-                        });
+                        let _ =
+                            qt.queue(move |mut this| this.as_mut().apply_presences(list, false));
                     }
                     Err(e) => tracing::warn!("presence lookup failed: {}", short_error(&e)),
                 }
@@ -3519,7 +3689,16 @@ impl qobject::ChatBackend {
             .unwrap_or_default();
         let presenting = teams_cli::api::presence::changes().borrow().call
             == teams_cli::api::presence::CallState::Presenting;
-        let decision = toast_decision(&availability, presenting, m.urgent);
+        // Priority access (Settings ▸ Privacy): a 1:1 message or an
+        // @mention from one of them is urgent to the toast rule, so it
+        // breaks through Do not disturb (redacted while presenting).
+        let priority = from_priority_contact(
+            m.conversation_id.ends_with("@unq.gbl.spaces"),
+            mentioned,
+            &m.sender_mri,
+            &self.rust().priority_people,
+        );
+        let decision = toast_decision(&availability, presenting, m.urgent || priority);
         if decision == Toast::Drop {
             return;
         }
@@ -3596,7 +3775,9 @@ impl qobject::ChatBackend {
             teams_cli::api::presence::Kind::of(&availability),
             teams_cli::api::presence::Kind::Busy | teams_cli::api::presence::Kind::Dnd
         ) || in_call;
-        let silent = !prefs.sound || (busy && !prefs.sound_when_busy);
+        // Urgent and priority toasts follow "urgent and priority" sounds.
+        let urgent_sound = (m.urgent || priority) && prefs.urgent_sounds;
+        let silent = !prefs.sound || (busy && !prefs.sound_when_busy && !urgent_sound);
         let timeout = prefs.seconds * 1000;
         if prefs.flash {
             with_core(|b| b.flash_requested());
@@ -3616,7 +3797,7 @@ impl qobject::ChatBackend {
                 "quickReply": quick_reply,
                 "seconds": prefs.seconds,
                 "silent": silent,
-                "sound": if m.urgent && prefs.urgent_sounds { &prefs.urgent_sound_file } else { &prefs.sound_file },
+                "sound": if urgent_sound { &prefs.urgent_sound_file } else { &prefs.sound_file },
             });
             // A group chat's banner names the sender as Teams does: "OST:
             // hello" (their short name, which needs their profile once).
@@ -9735,6 +9916,13 @@ impl qobject::ChatBackend {
                 }
                 if result.is_ok() && (op == "posts-at-top" || op == "posts-at-bottom") {
                     this.as_mut().set_channel_posts_at_top(op == "posts-at-top");
+                }
+                // Priority access or Notify when available changed: the
+                // toast rule and the followed presence follow.
+                if result.is_ok()
+                    && matches!(op.as_str(), "notify-on" | "notify-off" | "people-list-add" | "people-list-remove")
+                {
+                    this.as_mut().load_presence_lists();
                 }
                 if op.starts_with("chat-notify") {
                     if op != "chat-notify-load" {
