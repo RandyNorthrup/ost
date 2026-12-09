@@ -119,12 +119,24 @@ EXCLUDES="libstdc++.so* libgcc_s.so* libpipewire-0.3.so* libasound.so* libpulse*
 set --
 for e in $EXCLUDES; do set -- "$@" --exclude-library "$e"; done
 
+# FFmpeg's libraries: OST opens them on first use (desktop/src/ffmpeg_lazy.cpp)
+# rather than linking them, so linuxdeploy is told to bundle them, by the
+# sonames OST was built against (Qt's library folder has no spaces).
+FFMPEG_LIBS=""
+for l in avfilter avformat avcodec avutil swscale; do
+  so=$(objdump -p "$LIB/lib$l.so" | awk '$1 == "SONAME" { print $2 }')
+  [ -n "$so" ] || { echo "error: no SONAME for lib$l.so" >&2; exit 1; }
+  FFMPEG_LIBS="$FFMPEG_LIBS -l $LIB/$so"
+done
+
+# shellcheck disable=SC2086  # $FFMPEG_LIBS splits into its -l <path> pairs
 linuxdeploy-x86_64.AppImage --appdir AppDir "$@" \
   -e "$SRC/target/release/ost-desktop" \
   -e "$SRC/target/release/teams-cli" \
   -d "$SRC/desktop/packaging/io.github.RandyNorthrup.ost.desktop" \
   -i "$SRC/desktop/packaging/io.github.RandyNorthrup.ost.png" \
   -l "$LIB/libLayerShellQtInterface.so.6" \
+  $FFMPEG_LIBS \
   --plugin qt
 
 # EGL on Wayland, which the Qt plugin doesn't pick, and LayerShellQt's
