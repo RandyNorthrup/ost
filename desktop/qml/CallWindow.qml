@@ -3767,10 +3767,12 @@ Window {
                 visible: tiles.content
                 // Swapped (a video tile picked while content is shared):
                 // the content takes one slot of the bar.
-                x: tiles.flip ? (tiles.atTop ? (tiles.width - width) / 2 : tiles.width - tiles.sideW + 2) : tiles.mainX + 2
-                y: tiles.flip ? (tiles.atTop ? 2 : (tiles.height - height) / 2) : tiles.mainY + 2
-                width: tiles.flip ? (tiles.atTop ? tiles.sideH * 16 / 9 : tiles.sideW) - 4 : tiles.mainW - 4
-                height: tiles.flip ? (tiles.atTop ? tiles.sideH - 4 : (tiles.sideW - 4) * 9 / 16) : tiles.mainH - 4
+                // (A 16:9 slot that fits the bar both ways.)
+                readonly property real slotW: tiles.atTop ? Math.min(tiles.sideH * 16 / 9, tiles.width) : Math.min(tiles.sideW, tiles.height * 16 / 9)
+                x: tiles.flip ? (tiles.atTop ? (tiles.width - width) / 2 : tiles.width - tiles.sideW + (tiles.sideW - slotW) / 2 + 2) : tiles.mainX + 2
+                y: tiles.flip ? (tiles.atTop ? (tiles.sideH - height) / 2 : (tiles.height - height) / 2) : tiles.mainY + 2
+                width: tiles.flip ? slotW - 4 : tiles.mainW - 4
+                height: tiles.flip ? (slotW - 4) * 9 / 16 : tiles.mainH - 4
                 clip: true
                 // Picking the swapped content brings it back to the centre
                 // (over the shared web content too, which would take the click).
