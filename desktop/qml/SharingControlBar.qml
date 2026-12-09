@@ -308,8 +308,11 @@ Window {
         sequence: "Ctrl+Shift+Space"
         context: Qt.ApplicationShortcut
         enabled: bar.visible
-        onActivated: { bar.expanded = true; minimizeTimer.restart() }
+        onActivated: bar.goToToolbar()
     }
+    /// Teams' "Go to the sharing toolbar" (also the global key, from
+    /// another app): the bar opens out and comes forward.
+    function goToToolbar() { expanded = true; minimizeTimer.restart(); raise() }
 
     component Divider: Item {
         width: 1; height: 39.33

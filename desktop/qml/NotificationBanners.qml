@@ -103,6 +103,18 @@ Window {
             sound.play()
         }
     }
+    /// Teams' keys for the newest "meeting started" card (Ctrl+Shift+J
+    /// joins, Ctrl+Shift+R opens its chat): what its Join and Message do.
+    function meetingToastAction(kind) {
+        const ids = order.high.filter(id => toasts[id] && toasts[id].kind === "msn")
+        const t = ids.length ? toasts[ids[ids.length - 1]] : null
+        if (!t) return false
+        dismiss(t.id)
+        if (kind === "join" && t.joinUrl) joinMeetingUrl(t.joinUrl, t.chatName || "")
+        else if (kind === "join") joinMeeting(t.chatId, t.chatName || "")
+        else openChat(t.chatId, t.chatName || "")
+        return true
+    }
     /// Take a banner away (its action ran, it was closed, or it timed out).
     function dismiss(id) {
         forget(id)

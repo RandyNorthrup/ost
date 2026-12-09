@@ -1728,6 +1728,9 @@ The chosen layout is saved through `updateUserExperiencePreferences{stageSetting
 | Ctrl+Shift+G | Visual Assist | `enableVisualAssist` false |
 
 - Tooltips append the shortcut: `{{tooltip}} ({{keyboardShortcut}})`.
+- **Share zoom** (the viewer's, Teams 26304 module 253961): levels 100, 120, 145, 170, 200 %; Alt+Shift + / = zoom in, − / _ out, 0 resets ("Zoomed in to {n}%", "Zoomed out to {n}%", reset announced); the arrows pan 20 px of the shared screen, kept on it; a new share starts at 100 %.
+- **Global keys on Linux** (TASK-0620): OST binds Ctrl+Shift+Space, Ctrl+Shift+A/S/D and Ctrl+Shift+J/R with the desktop's GlobalShortcuts portal (xdg-desktop-portal; KDE Plasma, GNOME 48+, Hyprland's portal), registered as io.github.RandyNorthrup.ost; the desktop may ask once, and the user may change the keys there. Without the portal they stay application shortcuts.
+- Ctrl+Shift+P (ToggleBackgroundBlurCurrentCall) and Ctrl+Shift+U (ToggleSpeakerMuteCurrentCall) act on the current call.
 - Alternative profile "meetings_alt" (`enableShortcutProfiles`): Alt+A mute, Alt+V video, Alt+Y hand, Alt+Q leave, Alt+S share tray, Alt+H chat.
 
 ## 14. Services touched by the call window (summary)

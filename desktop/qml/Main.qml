@@ -371,7 +371,7 @@ Window {
     Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+V"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected" && callBackend.callCanVideo) callBackend.toggleCamera() }
     Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+Y"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected") needCallWindow().runControl("RaiseHandsButton") }
     Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+S"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected") needCallWindow().runControl("ShareButton") }
-    Shortcut { enabled: window.zoomShortcuts; sequences: ["Alt+Q", "Ctrl+Shift+E"]; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected") needCallWindow().leaveAsked() }
+    Shortcut { enabled: window.zoomShortcuts; sequences: ["Alt+Q", "Ctrl+Shift+E"]; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected") needCallWindow().leave() }
     Shortcut { enabled: window.zoomShortcuts; sequence: "Ctrl+Shift+V"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "ringing") callBackend.acceptCall(callBackend.callVideoOffered) }
     // Teams' "Open 1st app on app bar" …: Ctrl+1 … the bar's apps in their
     // order (Separate view's Teams included).
@@ -537,10 +537,41 @@ Window {
     // Call keys work from the call window and the toast too.
     // (Without audio, Teams' Mic shortcut asks "Turn audio on?" as its button.)
     Shortcut { sequence: "Ctrl+Shift+M"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected") needCallWindow().pressMic(false) }
-    Shortcut { sequence: "Ctrl+Shift+H"; context: Qt.ApplicationShortcut; onActivated: if (["calling", "connecting", "connected", "lobby"].indexOf(callBackend.callState) >= 0) { if (callBackend.callState === "connected") needCallWindow().leaveAsked(); else callBackend.hangUp() } }
-    Shortcut { sequence: "Ctrl+Shift+S"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "ringing") callBackend.acceptCall(false) }
-    Shortcut { sequence: "Ctrl+Shift+A"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "ringing") callBackend.acceptCall(callBackend.callVideoOffered) }
-    Shortcut { sequence: "Ctrl+Shift+D"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "ringing") callBackend.declineCall() }
+    Shortcut { sequence: "Ctrl+Shift+H"; context: Qt.ApplicationShortcut; onActivated: if (["calling", "connecting", "connected", "lobby"].indexOf(callBackend.callState) >= 0) { if (callBackend.callState === "connected") needCallWindow().leave(); else callBackend.hangUp() } }
+    Shortcut { sequence: "Ctrl+Shift+S"; context: Qt.ApplicationShortcut; onActivated: window.callKey("accept-audio") }
+    Shortcut { sequence: "Ctrl+Shift+A"; context: Qt.ApplicationShortcut; onActivated: window.callKey("accept-video") }
+    Shortcut { sequence: "Ctrl+Shift+D"; context: Qt.ApplicationShortcut; onActivated: window.callKey("decline") }
+    // Join a meeting from its "meeting started" notification, or open its
+    // chat (Teams' JoinMeetingFromToast and the toast's chat key).
+    Shortcut { sequence: "Ctrl+Shift+J"; context: Qt.ApplicationShortcut; onActivated: window.callKey("join-from-toast") }
+    Shortcut { sequence: "Ctrl+Shift+R"; context: Qt.ApplicationShortcut; onActivated: window.callKey("chat-from-toast") }
+    // Teams' global call keys (TASK-0620): the same keys bound with the
+    // desktop (GlobalShortcuts portal) so they work while another app has
+    // the keyboard. A key the desktop also hands to OST's own shortcut
+    // runs once (callKey drops a repeat within 400 ms).
+    property var callKeyAt: Object.create(null)
+    function callKey(id) {
+        const now = Date.now()
+        if (now - (callKeyAt[id] || 0) < 400) return
+        callKeyAt[id] = now
+        const ringing = callBackend.callState === "ringing"
+        if (id === "accept-audio") { if (ringing) callBackend.acceptCall(false) }
+        else if (id === "accept-video") { if (ringing) callBackend.acceptCall(callBackend.callVideoOffered) }
+        else if (id === "decline") { if (ringing) callBackend.declineCall() }
+        else if (id === "sharing-toolbar") { if (callBackend.callSharing) needCallWindow().goToSharingToolbar() }
+        // The in-app card, else one the system shows (GNOME, or without
+        // in-app banners).
+        else if (id === "join-from-toast") { if (!banners.meetingToastAction("join")) chatBackend.meetingToastAction("join") }
+        else if (id === "chat-from-toast") { if (!banners.meetingToastAction("chat")) chatBackend.meetingToastAction("chat") }
+    }
+    Connections {
+        target: callBackend
+        function onGlobalShortcut(id) { window.callKey(id) }
+    }
+    // Bound once signed in (a test build only with OST_GLOBAL_SHORTCUTS=1,
+    // so harness runs don't ask the desktop: start_global_shortcuts).
+    readonly property bool globalKeysWanted: backend.signedIn
+    onGlobalKeysWantedChanged: if (globalKeysWanted) callBackend.startGlobalShortcuts()
     Shortcut { sequence: "Ctrl+Shift+O"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected" && callBackend.callCanVideo) callBackend.toggleCamera() }
     LazyObject {
         id: shortcutsDialogHolder
@@ -739,6 +770,7 @@ Window {
     onTaskbarCountChanged: refreshTaskbarBadge()
     Component.onCompleted: {
         refreshTaskbarBadge(); backend.installLinkHandler(); Qt.callLater(applyZoom)
+        if (globalKeysWanted) callBackend.startGlobalShortcuts()
         // Your read receipts setting (Settings ▸ Privacy, which is made on
         // first use), as Teams reads it at start.
         settingsBackend.loadReadReceipts()

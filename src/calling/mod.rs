@@ -41,6 +41,8 @@ pub mod display;
 pub mod e2ee;
 pub mod echo_report;
 pub mod frames;
+/// Teams' OS-wide call keys (the GlobalShortcuts portal).
+pub mod global_shortcuts;
 /// Bluetooth (HFP) headset call controls (Teams' VoIP call coordinator).
 pub mod hfp;
 /// Headset call controls over HID telephony (Teams' Sync device buttons).
