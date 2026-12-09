@@ -355,6 +355,17 @@ Rectangle {
 
     Rectangle { width: 1; height: parent.height; anchors.right: parent.right; color: theme.edge }
 
+    /// Keyboard focus on the app `from + step` away (dividers skipped), or
+    /// the first app with `from` -1.
+    function focusApp(from, step) {
+        for (let i = from + step; i >= 0 && i < railRepeater.count; i += step) {
+            const it = railRepeater.itemAt(i)
+            if (it && it.enabled && it.visible) { it.forceActiveFocus(Qt.TabFocusReason); return true }
+        }
+        return false
+    }
+    function focusFirst() { return focusApp(-1, 1) }
+
     Column {
         y: 0
         width: parent.width
@@ -482,6 +493,20 @@ Rectangle {
                 }
                 HoverHandler { id: hover }
                 TapHandler { onTapped: modelData.key === "more" ? moreApps.open() : root.pick(modelData.key) }
+                // Keyboard (Teams' app bar: Ctrl+F6 lands on its first app;
+                // Up / Down move, Enter or Space opens, the 2 px ring).
+                Rectangle {
+                    visible: railItem.activeFocus
+                    anchors.centerIn: parent
+                    width: 44; height: 44; radius: theme.radius
+                    color: "transparent"; border.color: theme.text; border.width: 2
+                }
+                Keys.onUpPressed: root.focusApp(index, -1)
+                Keys.onDownPressed: root.focusApp(index, 1)
+                Keys.onReturnPressed: modelData.key === "more" ? moreApps.open() : root.pick(modelData.key)
+                Keys.onEnterPressed: modelData.key === "more" ? moreApps.open() : root.pick(modelData.key)
+                Keys.onSpacePressed: modelData.key === "more" ? moreApps.open() : root.pick(modelData.key)
+                required property int index
                 // Teams' app bar menu (TileContextMenu): beside the bar,
                 // centred on the tile ("after", align center), kept in the
                 // window.

@@ -889,28 +889,30 @@ Window {
         if (e.view === "settings" && settingsView) e.page = settingsView.page
         return e
     }
-    function sectionRoots() {
+    // Teams' sections in Ctrl+F6 order, each [its root, focus it]
+    // (measured on testpc2 2026-12-09: Search, the app bar's first app, the
+    // list header's ···, the conversation header, the compose box).
+    function sections() {
+        const list = [[titleBar.searchFieldItem, () => titleBar.focusSearch()], [rail, () => rail.focusFirst()]]
         if (rail.current === "chat" && conversation.visible)
-            return [titleBar.searchFieldItem, rail, chatList, conversation.headerItem, conversation.input]
+            return list.concat([[chatList, () => chatList.focusHeader()], [conversation.headerItem, () => conversation.focusHeader()],
+                                [conversation.composeBox, () => conversation.focusCompose()]])
         const v = window.appView(rail.current)
-        return [titleBar.searchFieldItem, rail].concat(v ? [v] : [])
+        return v ? list.concat([[v, () => v.forceActiveFocus(Qt.TabFocusReason)]]) : list
     }
-    function firstFocusIn(root) {
-        if (root.activeFocusOnTab) return root
-        const t = root.nextItemInFocusChain(true)
-        return t && t !== root && within(t, root) ? t : null
-    }
+    function sectionRoots() { return window.sections().map(x => x[0]) }
     function cycleSection(step) {
-        const list = window.sectionRoots().filter(r => r && r.visible)
+        const list = window.sections().filter(x => x[0] && x[0].visible)
         const n = list.length
-        if (!n) return
+        if (!n) return null
         const f = window.activeFocusItem
         let at = -1
-        for (let i = n - 1; i >= 0; i--) if (f && window.within(f, list[i])) { at = i; break }
+        for (let i = n - 1; i >= 0; i--) if (f && window.within(f, list[i][0])) { at = i; break }
         if (at < 0 && step < 0) at = 0
         for (let k = 1; k <= n; k++) {
-            const t = window.firstFocusIn(list[((at + step * k) % n + n) % n])
-            if (t) { t.forceActiveFocus(Qt.TabFocusReason); return t }
+            const s = list[((at + step * k) % n + n) % n]
+            s[1]()
+            if (window.activeFocusItem && window.within(window.activeFocusItem, s[0])) return window.activeFocusItem
         }
         return null
     }
