@@ -379,6 +379,15 @@ fn values_as_teams_sends_them() {
 fn entries_need_a_bot_and_compose_commands() {
     assert!(compose_entry(&json!({"id": "a"})).is_none());
     assert!(compose_entry(&def("a", "A", "", json!(["compose"]))).is_none());
+    // Only a command for the command box puts an app in the slash list.
+    assert_eq!(
+        compose_entry(&def("a", "A", "b", json!(["compose"]))).unwrap()["commandBox"],
+        false
+    );
+    assert_eq!(
+        compose_entry(&def("a", "A", "b", json!(["compose", "commandBox"]))).unwrap()["commandBox"],
+        true
+    );
     assert!(compose_entry(&def("a", "A", "b", json!(["commandBox", "message"]))).is_none());
     let e = compose_entry(&json!({"id": "m", "name": "Named", "smallImageUrl": "file:///i.png",
         "messageExtensions": [{"botId": "b", "commands": [{"id": "c", "type": "action", "fetchTask": true}]}]}))
