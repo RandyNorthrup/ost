@@ -614,6 +614,7 @@ fn main() {
             cc.file("src/camerafeed.cpp");
             cc.file("src/clipedit.cpp");
             cc.file("src/vfxplayer.cpp");
+            cc.file("src/ffmpeg_lazy.cpp");
             cc.file("src/vfxpicture.cpp");
             cc.file("src/videonode.cpp");
             // videonode.h, for video_item.rs's bridge.
@@ -630,6 +631,8 @@ fn main() {
     println!("cargo::rerun-if-changed=src/camerafeed.cpp");
     println!("cargo::rerun-if-changed=src/clipedit.cpp");
     println!("cargo::rerun-if-changed=src/vfxplayer.cpp");
+    println!("cargo::rerun-if-changed=src/ffmpeg_lazy.cpp");
+    println!("cargo::rerun-if-changed=src/ffmpeg_lazy.h");
     println!("cargo::rerun-if-changed=src/vfxpicture.cpp");
     println!("cargo::rerun-if-changed=src/videonode.cpp");
     println!("cargo::rerun-if-changed=src/videonode.h");
@@ -732,10 +735,9 @@ fn main() {
         }
     }
     // The clip editor renders, and video backgrounds play, with FFmpeg's
-    // libraries (as Qt Multimedia does).
-    for lib in ["avfilter", "avformat", "avcodec", "avutil", "swscale"] {
-        println!("cargo::rustc-link-lib={lib}");
-    }
+    // libraries (as Qt Multimedia does), opened when first used
+    // (src/ffmpeg_lazy.cpp), so OST doesn't link them: loaded at start,
+    // they and their own ~140 libraries held 6.4 MB at idle (TASK-0492).
     // FFmpeg's headers where a distribution keeps them outside the default
     // include path (openSUSE: /usr/include/ffmpeg), as its pkg-config says.
     let ffmpeg_includes: Vec<String> = std::process::Command::new("pkg-config")
