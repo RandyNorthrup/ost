@@ -36,6 +36,7 @@ Item {
         interval: 800; repeat: true; running: !!root.win && !!root.refs && root.refs.backendReady
         onTriggered: {
             const w = root.win, L = root.list, C = root.conv, s = root.step++
+            if (root.filters) { root.filterStep(s); return }
             switch (s) {
             case 0: {
                 root.refs.kRail.current = "chat"
@@ -303,6 +304,44 @@ Item {
             if (s > 200) { console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit() }
         }
     }
+    // --chat-filters-check (TASK-0608): the filters and header.
+    readonly property bool filters: Qt.application.arguments.indexOf("--chat-filters-check") >= 0
+    property var stickyBefore: null
+    function filterStep(s) {
+        const w = root.win, L = root.list
+        if (s === 0) { root.refs.kRail.current = "chat"; w.requestActivate(); root.stickyBefore = root.refs.kSettingsBackend.setting("simpleCollabStickyFilter"); L.clearFilters() }
+        else if (s === 2) { L.openFilter(); L.setFilterTextForTest("zzqq ost no match") }
+        else if (s === 4) {
+            root.check("a text with no match: \"We didn't find any matches.\"", L.nothingShown)
+            root.check("the list is named \"Filter active\"", L.listNameForTest() === "Filter active")
+            root.check("\"0 results\" announced", L.lastAnnounce === "0 results")
+            root.shot("nomatch")
+        }
+        else if (s === 5) {
+            L.clearFilters(); w.requestActivate(); L.focusCurrentRow(); root.log("active", w.active, String(w.activeFocusItem)); root.t.keyClick(Qt.Key_U, Qt.ControlModifier | Qt.AltModifier) }
+        else if (s === 6) {
+            const saved = JSON.parse(root.refs.kSettingsBackend.setting("simpleCollabStickyFilter") || "{}")
+            root.check("Unread chosen is kept on the device (simpleCollabStickyFilter)", L.unreadOn && JSON.stringify(saved[L.stickyView]) === JSON.stringify({ pills: ["UNREAD"] }))
+            // (As at the next start: nothing chosen, then the saved choice read.)
+            L.stickyReady = false; L.unreadOn = false; L.restoreSticky()
+            root.check("and restored", L.unreadOn)
+            root.shot("unread")
+            L.unreadOn = false
+            root.t.keyClick(Qt.Key_Q, Qt.ControlModifier | Qt.AltModifier)
+        }
+        else if (s === 7) {
+            root.check("Ctrl+Alt+Q toggles Unmuted", L.category === "unmuted" || L.pillOrder.indexOf("unmuted") < 0)
+            root.t.keyClick(Qt.Key_Q, Qt.ControlModifier | Qt.AltModifier)
+        }
+        else if (s === 8) {
+            root.check("Ctrl+Alt+Q again turns it off", L.category === "")
+            root.log("new items to try", L.newItemsToTry)
+            L.openListMenuForTest()
+        }
+        else if (s === 9) { root.shot("listmenu"); L.listMenuForTest().close(); L.clearFilters(); root.refs.kSettingsBackend.setSetting("simpleCollabStickyFilter", root.stickyBefore || "") }
+        else if (s === 10) { console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit() }
+    }
+    readonly property alias t: t
     property string typed: ""
     property string typedTarget: ""
     property bool mine: false

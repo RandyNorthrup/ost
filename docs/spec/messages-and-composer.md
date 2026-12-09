@@ -1437,6 +1437,7 @@ Teams' recorder is Microsoft Stream's `StreamCameraEmbed.aspx`. Its frame-ancest
 | 10 | scheduledMessageWithNearbyMentionEvaluator | a scheduled message with the Nearby @mention | "Scheduled messages can't include the Nearby @mention." |
 | 11 | enforceGroupNameForChatWithTflOffNetworkUsersEvaluator | a new chat with people invited by email or phone and no name | Teams for life only |
 | 12 | exceedsMaxChatRosterSizeEvaluator | a new chat past the roster limit | "There's a {n}-person limit in group chats. You'll need to remove some people before you send your message." (exactly at it: "You've hit the {n}-person limit…") |
+| — | (no 200-at-once check) | — | Microsoft's article says 200 people can be added at once; Teams 26304's client has no such check, string or setting (searched its bundles and live config 2026-12-09, TASK-0608: the add-people limits are maxRosterSizeInGroupChat 250 and, for the Add people staging area, maxAddToThreadStagingAreaPeopleCount 20), so OST adds none |
 | 13 | ContainsNonTextInTflChatRequestBanner, ContainsUnsupportedDataInTflInviteMessageBanner | Teams for life chat requests and invitations | Teams for life only |
 | 14 | FluidPermissionsEvaluator | a Loop component's permissions still loading or being granted | "Checking permissions... Please wait." / "Granting permissions... Please wait." |
 | 15 | VideoMessageEvaluator | a video clip still uploading; a clip older than 7 days | "Uploading... Please wait." / "The video clip might not exist or is no longer available." |

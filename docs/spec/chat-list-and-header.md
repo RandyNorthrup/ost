@@ -146,6 +146,13 @@ options. New items to try"** and it shows a small dot badge while
 `showDotAndBadge` is on (a first-run "new items to try" state, at most
 `simpleCollabFreMaxDaysToShowDotAndBadge` = 7 days). Menu: positioning
 `below-start`, closes on scroll.
+The rule (949113, read 2026-12-09): with `enableSimpleCollabFreTrialExperience`
+(live on), the dot shows unless more than 7 days have passed since
+`simpleCollabUserSettings.firstTimeOptedInAt` (read as a date string; "0"
+is long ago) or `hasUserVisitedSettings` is set (Customize view sets it).
+While it shows, the dot is a CounterBadge dot after the ··· icon (its top
+aligned), the menu is at least 24rem wide, and Customize view's row puts
+its "Try it" Badge at the row's end (space-between, line height 18).
 
 | # | label | shown when | action |
 |---|---|---|---|
@@ -263,6 +270,13 @@ through `conversationFolderManager.updateConversationFoldersExpandedState({folde
   button (`simpleCollabLeftRailEmptyResultLabel`,
   `simpleCollabLeftRailClearFiltersLabel`). Screen readers hear
   **"Filter active"**.
+  Measured on Teams web 2026-12-09: "Filter active" is the tree's own
+  name while filtered; the live region says "{N} results" ("0 results",
+  "18 results": the rows left, without section headers and Copilot). The
+  empty state is a 200 × 200 picture (a magnifier over pages) right under
+  the list's Copilot row (40 under the list's top), the text 14/20
+  NeutralForeground1 19 under it, and Clear filters (16/20 brand, a 112 ×
+  24 button) under that.
 
 ### 2.3 New message and New items ▾ (`Nb`)
 
@@ -610,7 +624,14 @@ Selection rules:
   (`{tags, text}`; the mode adds `COMBINED`+`SHOWN_AND_HOISTED`,
   `SPLIT_CHAT`, or `SHOWN_AND_HOISTED`+`SPLIT_CHANNEL`). The choice is
   saved (`updateSimpleCollabStickyFilter`) and restored next time
-  (`enableSimpleCollabFilterUserPreferences`, live on).
+  (`enableSimpleCollabFilterUserPreferences`, live on). Where: the
+  device's `clientPreferences` (Teams web: localStorage
+  `local-user-preferences`, key `simpleCollabStickyFilter`), per view
+  (`unifiedViewFilter`, `chatsViewFilter`, `channelsViewFilter`), as
+  `{pills: [SimpleCollabFilterTag]}` (UNREAD, TEAMS_AND_CHANNELS, CHATS,
+  MEETINGS, UNMUTED, ENGAGE_COMMUNITIES, …); the text isn't kept. It
+  doesn't roam: checked on Teams web 2026-12-09 (Unread on, reload, still
+  on), and Teams desktop on testpc2 had kept its own Chats pill.
 - With Unread on, items read while the filter is on drop out of the list
   (`enableSimpleCollabLeftRailReadItemsRemovalInFilteredView`, live on);
   empty result shows **"You're all caught up!"** with **Clear filters**.

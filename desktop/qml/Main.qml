@@ -523,6 +523,9 @@ Window {
     Shortcut { sequence: "Ctrl+Alt+A"; onActivated: { rail.current = "chat"; chatList.setChip(window.slackShortcuts ? "unread" : "channels") } }
     Shortcut { sequence: "Ctrl+Alt+U"; onActivated: { rail.current = "chat"; chatList.setChip(window.slackShortcuts ? "channels" : "unread") } }
     Shortcut { sequence: "Ctrl+Alt+B"; onActivated: { rail.current = "chat"; chatList.setChip("meetings") } }
+    // Teams' SimpleCollabToggleMutedFilter: the Unmuted pill, where the
+    // list has it.
+    Shortcut { sequence: "Ctrl+Alt+Q"; onActivated: { rail.current = "chat"; if (chatList.pillOrder.indexOf("unmuted") >= 0) chatList.setChip("unmuted") } }
     Shortcut { sequence: "Ctrl+Alt+Z"; onActivated: { rail.current = "chat"; chatList.clearFilters() } }
     Repeater {
         model: 5
