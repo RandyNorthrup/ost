@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -30,13 +31,15 @@ Popup {
     width: 342
     height: body.implicitHeight
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-    background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+    background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
 
     /// The channel (a teams_json channel: name, general, channel_type,
     /// description, last_active) and its team (name, id, people,
     /// description).
     property var channel: ({})
     property var team: ({})
+    /// The window's theme (its creator passes it in).
+    property Theme th
     signal openTeam()
     signal manageChannel()
     signal manageNotifications(Item anchor)
@@ -44,10 +47,10 @@ Popup {
     signal getEmail()
     signal showMembers()
 
-    readonly property color stroke3: theme.pick("#F0F0F0", "#3D3D3D", "#FFFFFF")
-    readonly property color ink2: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
-    readonly property color ink3: theme.pick("#616161", "#ADADAD", "#FFFFFF")
-    readonly property color link: theme.pick("#4F52B2", "#7F85F5", "#FFFF00")
+    readonly property color stroke3: root.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF")
+    readonly property color ink2: root.th.pick("#424242", "#D6D6D6", "#FFFFFF")
+    readonly property color ink3: root.th.pick("#616161", "#ADADAD", "#FFFFFF")
+    readonly property color link: root.th.pick("#4F52B2", "#7F85F5", "#FFFF00")
     readonly property string description: (channel.description || "") || (channel.general ? (team.description || "") : "")
     readonly property string typeText: channel.channel_type === 1 ? qsTr("Private") : channel.channel_type === 2 ? qsTr("Shared") : qsTr("Standard")
     readonly property int people: Number(team.people || 0)
@@ -60,7 +63,7 @@ Popup {
         if (now - t < 60 * 1000) return qsTr("Latest activity: a few seconds ago")
         const y = new Date(now); y.setDate(y.getDate() - 1)
         if (t.toDateString() === y.toDateString()) return qsTr("Latest activity: yesterday")
-        return qsTr("Latest activity: %1").arg(theme.date(t))
+        return qsTr("Latest activity: %1").arg(root.th.date(t))
     }
 
     property Item pendingItem: null
@@ -79,9 +82,9 @@ Popup {
     component Rule: Rectangle { height: 1; color: root.stroke3 }
     component Label12: Text {
         textFormat: Text.PlainText
-        font.family: theme.font; font.pixelSize: 12; font.weight: Font.Bold
+        font.family: root.th.font; font.pixelSize: 12; font.weight: Font.Bold
         lineHeight: 16; lineHeightMode: Text.FixedHeight
-        color: theme.text
+        color: root.th.text
     }
     component IconButton: Item {
         id: ib
@@ -89,7 +92,7 @@ Popup {
         property string tip
         signal clicked()
         width: 32; height: 32
-        Rectangle { anchors.fill: parent; radius: 4; color: ibHover.hovered ? theme.hover : "transparent" }
+        Rectangle { anchors.fill: parent; radius: 4; color: ibHover.hovered ? root.th.hover : "transparent" }
         FluentIcon { anchors.centerIn: parent; name: ib.icon; size: 20; color: root.ink2 }
         HoverHandler { id: ibHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ib.clicked() }
@@ -104,7 +107,7 @@ Popup {
         signal clicked()
         width: 39 + arText.implicitWidth + 2; height: 22
         FluentIcon { x: 1; y: 1; name: ar.icon; size: 20; color: root.ink2 }
-        Text { id: arText; x: 39; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ar.text; font.family: theme.font; font.pixelSize: 14; font.underline: arHover.hovered; color: root.ink2 }
+        Text { id: arText; x: 39; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ar.text; font.family: root.th.font; font.pixelSize: 14; font.underline: arHover.hovered; color: root.ink2 }
         HoverHandler { id: arHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ar.clicked() }
         Accessible.role: Accessible.Button; Accessible.name: ar.text
@@ -127,8 +130,8 @@ Popup {
                 Text {
                     width: parent.width; elide: Text.ElideRight
                     textFormat: Text.PlainText; text: root.channel.name || ""
-                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold
-                    lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+                    font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold
+                    lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
                     Accessible.role: Accessible.Heading; Accessible.name: text
                 }
                 Text {
@@ -136,7 +139,7 @@ Popup {
                     // (A button: 18 tall around its 16 px line.)
                     height: 18; verticalAlignment: Text.AlignVCenter
                     textFormat: Text.PlainText; text: root.team.name || ""
-                    font.family: theme.font; font.pixelSize: 12; font.underline: teamHover.hovered
+                    font.family: root.th.font; font.pixelSize: 12; font.underline: teamHover.hovered
                     lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.link
                     HoverHandler { id: teamHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { root.close(); root.openTeam() } }
@@ -146,7 +149,7 @@ Popup {
                 }
                 Text {
                     textFormat: Text.PlainText; text: root.typeText
-                    font.family: theme.font; font.pixelSize: 12
+                    font.family: root.th.font; font.pixelSize: 12
                     lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.ink3
                 }
             }
@@ -166,8 +169,8 @@ Popup {
                         y: 40; width: parent.width
                         textFormat: Text.PlainText; text: root.description
                         wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
-                        font.family: theme.font; font.pixelSize: 14
-                        lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+                        font.family: root.th.font; font.pixelSize: 14
+                        lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
                     }
                     Rule { anchors.bottom: parent.bottom; width: parent.width }
                 }
@@ -177,8 +180,8 @@ Popup {
                     width: parent.width; height: visible ? 16 + 20 + 17 : 0
                     Text {
                         y: 16; textFormat: Text.PlainText; text: root.activity
-                        font.family: theme.font; font.pixelSize: 12; font.weight: Font.Bold
-                        lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+                        font.family: root.th.font; font.pixelSize: 12; font.weight: Font.Bold
+                        lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
                     }
                     Rule { anchors.bottom: parent.bottom; width: parent.width }
                 }
@@ -191,7 +194,7 @@ Popup {
                         y: 40
                         textFormat: Text.PlainText
                         text: root.people === 1 ? qsTr("%1 team member can see this channel").arg(root.people) : qsTr("%1 team members can see this channel").arg(root.people)
-                        font.family: theme.font; font.pixelSize: 14; font.underline: membersHover.hovered
+                        font.family: root.th.font; font.pixelSize: 14; font.underline: membersHover.hovered
                         lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.link
                         HoverHandler { id: membersHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: { root.close(); root.showMembers() } }

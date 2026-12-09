@@ -1055,6 +1055,8 @@ Rectangle {
         parentItem: root
         component: Component {
             ChatNotifyFlyout {
+                th: theme
+                backend: chatBackend
                 chatId: root.chatId
                 muted: root.chatMuted
                 onDone: chatMenu.close()
@@ -5764,6 +5766,7 @@ Rectangle {
         parentItem: root
         component: Component {
             ChannelCard {
+                th: theme
                 channel: root.channelInfo
                 team: { const t = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).find(t => t.id === root.teamId); return t || ({ id: root.teamId, name: root.teamName }) }
                 onOpenTeam: root.manageTeamChannels(root.teamId)
