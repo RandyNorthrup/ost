@@ -625,6 +625,37 @@ Item {
         })
     }
 
+    // settings: Settings' first open (settings_open: made then, to its
+    // first frame), then its Devices page (devices_open), then that page's
+    // camera preview to its first frame (camera_preview; it needs a camera:
+    // OST_CAMERA_DEVICE). Nothing is captured or saved (TASK-0492).
+    function step_settings(done) {
+        const findFrame = it => {
+            if (!it) return null
+            if (it.hasFrame !== undefined && it.source === "self") return it
+            for (const c of it.children || []) { const r = findFrame(c); if (r) return r }
+            return null
+        }
+        const start = Date.now()
+        refs.kRail.pickNow("settings")
+        timed(start, () => !!win.settingsView && win.settingsView.visible, 30000, (ms, ok) => {
+            log("settings_open", ok ? ms : "timeout")
+            later(1500, () => {
+                const s2 = Date.now()
+                win.settingsView.page = "devices"
+                timed(s2, () => true, 5000, (ms2, ok2) => {
+                    log("devices_open", ok2 ? ms2 : "timeout")
+                    timed(s2, () => { const v = findFrame(win.settingsView); return !!v && v.hasFrame }, 15000, (ms3, ok3) => {
+                        log("camera_preview", ok3 ? ms3 : "timeout")
+                        win.settingsView.page = "general"
+                        refs.kRail.pickNow("chat")
+                        later(1000, done)
+                    })
+                })
+            })
+        })
+    }
+
     function driveItems() { return ((refs.kOneDrive || {}).driveData || {}).items || [] }
     function step_onedrive(done) {
         const start = Date.now()
