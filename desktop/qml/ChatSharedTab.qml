@@ -405,6 +405,16 @@ Item {
                             Rectangle { visible: row.index > 0; width: parent.width; height: 0.67; color: theme.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
                             HoverHandler { id: rh }
                             TapHandler { onTapped: root.open(row.it) }
+                            // The keyboard: Tab reaches each row (Teams' grid
+                            // rows), Enter opens, Space selects, the menu key
+                            // or Shift+F10 its menu; a 2 px outline.
+                            activeFocusOnTab: true
+                            Keys.onReturnPressed: root.open(row.it)
+                            Keys.onEnterPressed: root.open(row.it)
+                            Keys.onSpacePressed: { const s = Object.assign({}, root.selected); if (row.picked) delete s[row.it.url + row.it.ams]; else s[row.it.url + row.it.ams] = true; root.selected = s }
+                            Keys.onMenuPressed: root.popupMenu(row.it, rowMore)
+                            Keys.onPressed: e => { if (e.key === Qt.Key_F10 && (e.modifiers & Qt.ShiftModifier)) { root.popupMenu(row.it, rowMore); e.accepted = true } }
+                            Rectangle { anchors.fill: parent; color: "transparent"; border.width: row.activeFocus ? 2 : 0; border.color: theme.text; radius: 2 }
                             Row {
                                 height: 56
                                 Item {
@@ -541,6 +551,10 @@ Item {
                         }
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: backend.openExternal(card.it.url) }
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: backend.openExternal(card.it.url)
+                        Keys.onMenuPressed: root.popupMenu(card.it, cardMore)
+                        Rectangle { anchors.fill: parent; color: "transparent"; border.width: card.activeFocus ? 2 : 0; border.color: theme.text; radius: 4 }
                         Accessible.role: Accessible.Button
                         Accessible.name: (card.it.description || card.it.url) + ", " + card.it.host
                     }
@@ -691,6 +705,10 @@ Item {
         }
         HoverHandler { id: th; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.openPicture(tile.item) }
+        activeFocusOnTab: true
+        Keys.onReturnPressed: root.openPicture(tile.item)
+        Keys.onMenuPressed: root.popupMenu(tile.item, tileMore)
+        Rectangle { anchors.fill: parent; color: "transparent"; border.width: tile.activeFocus ? 2 : 0; border.color: theme.text; radius: 6; z: 2 }
         RowButton { visible: th.hovered; x: 53; y: 76; icon: "share-20"; tip: qsTr("Share"); onClicked: root.act(tile.item, "Share") }
         RowButton { id: tileMore; visible: th.hovered; x: 79; y: 76; width: 24; height: 23; icon: "more-horizontal-20"; tip: qsTr("More options"); onClicked: root.popupMenu(tile.item, tileMore) }
         Accessible.role: Accessible.Button
