@@ -1589,7 +1589,7 @@ Teams' recorder is Microsoft Stream's `StreamCameraEmbed.aspx`. Its frame-ancest
 | Q | Reply with quote | Ctrl+Alt+4 | quote |
 | Alt+Shift+R | Reply to message | Ctrl+Alt+1/2/3, Ctrl+Alt+P | Heading 1/2/3, Paragraph |
 | Ctrl+Alt+R | React to last message | Ctrl+Shift+I | mark Important |
-| Shift+Up/Down | multiselect previous/next | Ctrl+Up | edit last message (`enableEditLastMessageShortcut`, unset) |
+| Shift+Up/Down | multiselect previous/next in the keymap; did nothing on Teams 26304 (measured below) | Ctrl+Up | edit last message (`enableEditLastMessageShortcut`, unset) |
 | Alt+T | thread list pane | Ctrl+Shift+7/8 | numbered/bulleted list (`enableComposeListShortcuts`, unset) |
 | Ctrl+J | next unread thread | Alt+A | Copilot in compose |
 | Shift+Esc | mark all as read | Alt+Shift+E | audio/video recorder |
