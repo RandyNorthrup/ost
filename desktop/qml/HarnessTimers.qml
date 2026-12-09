@@ -4129,6 +4129,21 @@ QtObject {
                 if ((step - 2) % hold === 0) console.warn("CALTEST card", sub, needCalendar().cardForTest(sub), Date.now())
                 else if ((step - 2) % hold === 1) { console.warn("CALTEST card layout", sub, JSON.stringify(needCalendar().cardLayoutForTest())); cap("card-" + k) }
                 else if ((step - 2) % hold === hold - 1) needCalendar().detailsForTest.close()
+            } else if (arg("cal-groups") && step >= 2) {
+                // --cal-groups=<plan>: the pane's group menus, one step at a
+                // time ("name:act" or "name:act:new name", "|" apart; acts
+                // as groupMenuAct's), logging the groups after each.
+                const c = needCalendar(), plan = arg("cal-groups").split("|"), k = Math.floor((step - 2) / 3), it = plan[k]
+                const log = n => console.warn("CALTEST groups", n, JSON.stringify(c.calendarGroups.map(g => [g.name, g.kind, g.order])), JSON.stringify(c.paneGroups.map(g => [g.key, g.calendars.map(x => x.name + "@" + x.order)])))
+                if (!it) { log("end"); Qt.quit(); return }
+                if ((step - 2) % 3 === 0) {
+                    const [name, act, text] = it.split(":").map(x => x.replace(/~/g, " "))
+                    if (act === "list") { log("list"); return }
+                    const g = c.paneGroups.find(x => (x.outlook && x.outlook.name === name) || (name === "mine" && x.kind === "mine"))
+                    console.warn("CALTEST group act", name, act, !!g, g ? JSON.stringify(c.groupMenuItems(g).map(i => i.label + (i.enabled === false ? "(off)" : ""))) : "")
+                    if (g) c.groupMenuAct(g, act)
+                    if (text !== undefined) c.finishGroupEdit(text)
+                } else if ((step - 2) % 3 === 2) log(it)
             } else if (arg("cal-keys") && step >= 2) {
                 // --cal-keys=<key>,<key>…: Teams' calendar keys ("Alt+Shift+1",
                 // "Ctrl+Alt+Left", "Home"…) one a step, each one's range.
