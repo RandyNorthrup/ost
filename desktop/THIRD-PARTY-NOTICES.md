@@ -11954,6 +11954,17 @@ icons/window-new-24.svg: 1.1.310 assets/Window New/SVG/ic_fluent_window_new_24_r
 icons/wrench-20.svg: 1.1.347 assets/Wrench/SVG/ic_fluent_wrench_20_regular.svg
 icons/zoom-in-20.svg: 1.1.347 assets/Zoom In/SVG/ic_fluent_zoom_in_20_regular.svg
 icons/zoom-out-20.svg: 1.1.272 assets/Zoom Out/SVG/ic_fluent_zoom_out_20_regular.svg
+icons/location-off-20.svg: 1.1.347 assets/Location Off/SVG/ic_fluent_location_off_20_regular.svg
+icons/location-off-20-filled.svg: 1.1.347 assets/Location Off/SVG/ic_fluent_location_off_20_filled.svg
+icons/weather-cloudy-20.svg: 1.1.347 assets/Weather Cloudy/SVG/ic_fluent_weather_cloudy_20_regular.svg
+icons/weather-rain-20.svg: 1.1.347 assets/Weather Rain/SVG/ic_fluent_weather_rain_20_regular.svg
+icons/weather-rain-showers-day-20.svg: 1.1.347 assets/Weather Rain Showers Day/SVG/ic_fluent_weather_rain_showers_day_20_regular.svg
+icons/weather-partly-cloudy-day-20.svg: 1.1.347 assets/Weather Partly Cloudy Day/SVG/ic_fluent_weather_partly_cloudy_day_20_regular.svg
+icons/weather-snow-20.svg: 1.1.347 assets/Weather Snow/SVG/ic_fluent_weather_snow_20_regular.svg
+icons/weather-fog-20.svg: 1.1.347 assets/Weather Fog/SVG/ic_fluent_weather_fog_20_regular.svg
+icons/weather-thunderstorm-20.svg: 1.1.347 assets/Weather Thunderstorm/SVG/ic_fluent_weather_thunderstorm_20_regular.svg
+icons/weather-drizzle-20.svg: 1.1.347 assets/Weather Drizzle/SVG/ic_fluent_weather_drizzle_20_regular.svg
+icons/drop-16.svg: 1.1.347 assets/Drop/SVG/ic_fluent_drop_16_regular.svg
 ````
 
 ### Fluent UI System Icons (icons/LICENSE)
