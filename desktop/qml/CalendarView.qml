@@ -680,6 +680,7 @@ Item {
             if (op === "newCategory" && !error) loadPrefs()
         }
         else if (op === "prefs" && !error) applyPrefs(r)
+        else if (op === "patchEvent") { if (error) moved = ({}); emitRange() }
         else if (op === "workPlan" && !error) { if (r.start === rangeStartIso) workPlan = r.segments || [] }
         else if (op === "setWorkLocation" && !error) loadWorkPlan()
         else if (op === "weather" && !error) weather = r.weather || null
@@ -876,7 +877,9 @@ Item {
         const people = (e.attendees || []).filter(a => (a.address || "").toLowerCase() !== (e.organizer_address || "").toLowerCase())
         if (people.length || e.channel_id) { timeChanged.openFor(e, s, en); return }
         const m = Object.assign({}, moved); m[e.id] = { start_utc: iso(s), end_utc: iso(en) }; moved = m
-        root.updateEvent(e.id, e.subject || "", iso(s), iso(en))
+        // (Only its times: Outlook's UpdateCalendarEvent sends Start and End.)
+        const t = d => ({ dateTime: iso(d).replace(/Z$/, ""), timeZone: "UTC" })
+        calendarAction("patchEvent", JSON.stringify({ id: e.id, patch: { start: t(s), end: t(en) } }))
     }
     /// The drag under way: the event, its tile, how far (px) and to which
     /// column.
