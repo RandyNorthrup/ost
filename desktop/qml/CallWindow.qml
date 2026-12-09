@@ -775,7 +775,7 @@ Window {
     /// display name (the roster's displayNameOverride), else your own.
     readonly property string selfMeetingName: {
         const r = roster.find(p => p.id === selfId)
-        return r && r.rename_seq ? r.name : (selfName || qsTr("You"))
+        return r && r.rename_seq && r.name ? r.name : (selfName || qsTr("You"))
     }
     readonly property var people: meeting
         ? [{ name: selfMeetingName, id: "me", you: true, mutedNow: muted || !hasAudio, hand: handRaised,
@@ -849,7 +849,7 @@ Window {
     /// Optimize for room: the gallery shows in a shared display window.
     property bool roomMode: false
     /// Your tile entry, as the layouts use it.
-    readonly property var selfEntry: ({ id: selfId, name: selfName || qsTr("You"), self: true })
+    readonly property var selfEntry: ({ id: selfId, name: selfMeetingName, self: true })
     /// How wide each person's tile is drawn ([[mri, px]] in the stage's
     /// order): the size of video to ask for (Teams asks to fit its tiles)
     /// and who takes the receive slots first.

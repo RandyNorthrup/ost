@@ -3098,14 +3098,34 @@ impl JoinedView {
 
 /// The next meeting join asks for the attendee role (Preview as Attendee).
 static JOIN_AS_ATTENDEE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// The pre-join's Cancel while Connecting (TASK-0605): Join now is
-/// stopped wherever it is (waiting for the preheat, promoting it, or once
-/// it's joined). Cleared by the next Join now.
-pub(crate) static PREJOIN_STOPPED: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
+/// The pre-join's joins, numbered (Join now, Preview as Attendee): the
+/// pre-join's Cancel while Connecting (TASK-0605) stops every one up to the
+/// latest, wherever it is (waiting for the preheat, promoting it, a fresh
+/// join, or once joined); a later join is unaffected.
+static PREJOIN_JOINS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static PREJOIN_STOPPED_UP_TO: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// The pre-join join a fresh join (start_meeting_join) belongs to; 0 when
+/// it isn't one.
+pub(crate) static PREJOIN_FRESH_JOIN: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
 
-pub(crate) fn prejoin_stopped() -> bool {
-    PREJOIN_STOPPED.load(std::sync::atomic::Ordering::SeqCst)
+/// Number a new pre-join join.
+pub(crate) fn new_prejoin_join() -> u64 {
+    PREJOIN_JOINS.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1
+}
+
+/// Cancel while Connecting: every pre-join join so far is stopped.
+pub(crate) fn stop_prejoin_joins() {
+    PREJOIN_STOPPED_UP_TO.store(
+        PREJOIN_JOINS.load(std::sync::atomic::Ordering::SeqCst),
+        std::sync::atomic::Ordering::SeqCst,
+    );
+}
+
+/// Whether pre-join join `join` was stopped (never for 0, not a pre-join
+/// join).
+pub(crate) fn prejoin_stopped(join: u64) -> bool {
+    join != 0 && PREJOIN_STOPPED_UP_TO.load(std::sync::atomic::Ordering::SeqCst) >= join
 }
 
 /// The Edit display name waiting for its result (its operation id): Teams
