@@ -415,8 +415,8 @@ Window {
     Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+V"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected" && callBackend.callCanVideo) window.needCallWindow().pressCamera() }
     Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+Y"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected") needCallWindow().runControl("RaiseHandsButton") }
     Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+S"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected") needCallWindow().runControl("ShareButton") }
-    Shortcut { enabled: window.zoomShortcuts; sequences: ["Alt+Q", "Ctrl+Shift+E"]; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected") needCallWindow().leave() }
-    Shortcut { enabled: window.zoomShortcuts; sequence: "Ctrl+Shift+V"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "ringing") callBackend.acceptCall(callBackend.callVideoOffered) }
+    Shortcut { enabled: window.zoomShortcuts; sequences: ["Alt+Q", "Ctrl+Shift+E"]; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected") needCallWindow().leaveAsked() }
+    Shortcut { enabled: window.zoomShortcuts; sequence: "Ctrl+Shift+V"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "ringing") callBackend.acceptCall(callBackend.callVideoOffered && (!window.ringingToast || window.ringingToast.videoAllowed !== false)) }
     // Teams' "Open 1st app on app bar" …: Ctrl+1 … the bar's apps in their
     // order (Separate view's Teams included).
     Repeater {
@@ -610,7 +610,7 @@ Window {
     // Call keys work from the call window and the toast too.
     // (Without audio, Teams' Mic shortcut asks "Turn audio on?" as its button.)
     Shortcut { sequence: "Ctrl+Shift+M"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected") needCallWindow().pressMic(false) }
-    Shortcut { sequence: "Ctrl+Shift+H"; context: Qt.ApplicationShortcut; onActivated: if (["calling", "connecting", "connected", "lobby"].indexOf(callBackend.callState) >= 0) { if (callBackend.callState === "connected") needCallWindow().leave(); else callBackend.hangUp() } }
+    Shortcut { sequence: "Ctrl+Shift+H"; context: Qt.ApplicationShortcut; onActivated: if (["calling", "connecting", "connected", "lobby"].indexOf(callBackend.callState) >= 0) { if (callBackend.callState === "connected") needCallWindow().leaveAsked(); else callBackend.hangUp() } }
     Shortcut { sequence: "Ctrl+Shift+S"; context: Qt.ApplicationShortcut; onActivated: window.callKey("accept-audio") }
     Shortcut { sequence: "Ctrl+Shift+A"; context: Qt.ApplicationShortcut; onActivated: window.callKey("accept-video") }
     Shortcut { sequence: "Ctrl+Shift+D"; context: Qt.ApplicationShortcut; onActivated: window.callKey("decline") }
@@ -629,7 +629,8 @@ Window {
         callKeyAt[id] = now
         const ringing = callBackend.callState === "ringing"
         if (id === "accept-audio") { if (ringing) callBackend.acceptCall(false) }
-        else if (id === "accept-video") { if (ringing) callBackend.acceptCall(callBackend.callVideoOffered) }
+        // (with video only where the call's toast allows it)
+        else if (id === "accept-video") { if (ringing) callBackend.acceptCall(callBackend.callVideoOffered && (!window.ringingToast || window.ringingToast.videoAllowed !== false)) }
         else if (id === "decline") { if (ringing) callBackend.declineCall() }
         else if (id === "sharing-toolbar") { if (callBackend.callSharing) needCallWindow().goToSharingToolbar() }
         // The in-app card, else one the system shows (GNOME, or without
@@ -1411,7 +1412,10 @@ Window {
         let s = {}
         try { s = JSON.parse(settingsBackend.settingsJson || "{}") } catch (e) {}
         const list = (((s.mt || {}).voice || {}).ringtoneSettings || {}).assignments
-        const own = list && list.ringToneAssignments ? list.ringToneAssignments.find(a => a.type === "Regular") : null
+        // A forwarded or delegated call rings with its own choice (Teams'
+        // getRingtoneCallType: CallGroup, Delegate; "Ring" unless chosen).
+        const kind = window.ringingToast && window.ringingToast.ringtone ? window.ringingToast.ringtone : "Regular"
+        const own = list && list.ringToneAssignments ? list.ringToneAssignments.find(a => a.type === kind) : null
         return own && own.value ? own.value : "Ring"
     }
     MediaDevices { id: ringDevices }
@@ -1456,10 +1460,53 @@ Window {
     }
     // The incoming call is a banner while it rings.
     readonly property bool ringing: callBackend.callState === "ringing"
-    onRingingChanged: {
+    // Teams' toast for a ringing call (TASK-0606): its lines under the
+    // picture, and the header naming who forwarded or transferred it, the
+    // delegator or the queue (the push may give only their id: the name is
+    // looked up, and the toast grows by the header once it's known).
+    function callToast(base, ctx) {
+        const c = ctx || {}
+        let name = c.headerName || ""
+        if (!name && c.headerMri) {
+            let names = {}
+            try { names = JSON.parse(backend.peopleNamesJson || "{}") } catch (e) {}
+            const key = Object.keys(names).find(k => k.toLowerCase() === c.headerMri.toLowerCase())
+            name = key ? names[key] : ""
+            if (!name) backend.resolveNames(JSON.stringify([c.headerMri]))
+        }
+        base.header = c.headerTitle && name ? { title: c.headerTitle, name: name, mri: c.headerMri || "" } : null
+        base.subtitle = c.subtitle || ""
+        if (c.title) base.title = c.title
+        if (c.callerMri) base.senderMri = c.callerMri
+        base.videoAllowed = c.videoAllowed !== false
+        return base
+    }
+    readonly property var ringingToast: callBackend.callToastJson ? JSON.parse(callBackend.callToastJson) : null
+    function showRingingCall() {
         // (A Teams Rooms device rings on its home screen instead.)
-        if (ringing && !backend.roomMode) banners.add({ id: "call", kind: "call", title: callBackend.callPeer, senderMri: callBackend.callPeerId, video: callBackend.callVideoOffered, silent: true })
-        else banners.dismiss("call")
+        if (ringing && !backend.roomMode) banners.add(callToast({ id: "call", kind: "call", title: callBackend.callPeer, senderMri: callBackend.callPeerId, video: callBackend.callVideoOffered, silent: true }, ringingToast))
+    }
+    onRingingChanged: {
+        if (ringing) { showRingingCall(); return }
+        // A queue's call someone else took: its toast says who for 4 s
+        // (TASK-0628), with no buttons.
+        if (ringingToast && ringingToast.answered && !backend.roomMode) {
+            const t = callToast({ id: "call", kind: "call", title: callBackend.callPeer, senderMri: callBackend.callPeerId, silent: true }, ringingToast)
+            t.answered = ringingToast.answered
+            banners.add(t)
+            answeredToast.restart()
+        } else banners.dismiss("call")
+    }
+    Timer { id: answeredToast; interval: 4000; onTriggered: if (!window.ringing) banners.dismiss("call") }
+    onRingingToastChanged: if (ringing) showRingingCall()
+    Connections {
+        target: backend
+        // A header's name looked up while it rings.
+        function onPeopleNamesJsonChanged() {
+            if (window.ringing && window.ringingToast && window.ringingToast.headerMri && !window.ringingToast.headerName) window.showRingingCall()
+            const w = window.waitingCall
+            if (w && w.toast && w.toast.headerMri && !w.toast.headerName) window.showWaitingCall()
+        }
     }
     // Call waiting (TASK-0502): a second call rings over the call with the
     // same toast; Accept holds the call, Decline ends only the second.
@@ -1471,8 +1518,11 @@ Window {
         callWindow.closeAllPrivateTabs()
         callBackend.acceptWaitingCall(video)
     }
+    function showWaitingCall() {
+        if (waitingCall) banners.add(callToast({ id: "waiting", kind: "call", waiting: true, title: waitingCall.name, senderMri: waitingCall.id, video: waitingCall.video, silent: true }, waitingCall.toast))
+    }
     onWaitingCallChanged: {
-        if (waitingCall) banners.add({ id: "waiting", kind: "call", waiting: true, title: waitingCall.name, senderMri: waitingCall.id, video: waitingCall.video, silent: true })
+        if (waitingCall) showWaitingCall()
         else banners.dismiss("waiting")
         // It rings as Teams' second call does (the ringtone), until it's
         // answered, declined, ignored or gone.
@@ -1482,7 +1532,7 @@ Window {
     Connections {
         target: callBackend
         function onCallVideoOfferedChanged() {
-            if (window.ringing && !backend.roomMode) banners.add({ id: "call", kind: "call", title: callBackend.callPeer, senderMri: callBackend.callPeerId, video: callBackend.callVideoOffered, silent: true })
+            if (window.ringing) window.showRingingCall()
         }
     }
     // Teams' Rejoin: back into the meeting last joined.
@@ -1759,6 +1809,8 @@ Window {
                 onHandoffDone: if (callBackend.callState === "ended") callBackend.callState = ""
                 visible: ["calling", "connecting", "connected", "ended", "parked"].indexOf(calls.callState) >= 0 && !prejoinConnecting || retryReason !== "" || handoff
                 onRejoin: window.rejoinMeeting()
+                // A dropped call's Call back (TASK-0628): a new call to them.
+                onCallBack: (mri, name) => needProfileCard().startCall(mri, name, false)
                 controlsOptions: { const o = {}; (callBackend.callControlsJson ? JSON.parse(callBackend.callControlsJson).options : []).forEach(x => o[x.name] = x); return o }
                 controlsPeople: callBackend.callControlsJson ? JSON.parse(callBackend.callControlsJson) : ({})
                 onLoadControls: callBackend.loadMeetingControls()
@@ -1927,12 +1979,16 @@ Window {
         function onCallStateChanged() { callBackend.setRinger(callBackend.callState === "ringing") }
     }
 
-    // "Call ended" shows briefly, then the call window closes.
+    // A call that ends as calls do closes its window at once (Teams
+    // desktop: docs/spec/call-and-meeting-window.md §12, TASK-0628); the
+    // window stays only for what it then shows: the retry screen (a call
+    // ended for a reason), the handoff, the survey, the test call's
+    // results. (Next turn of the event loop, once those have been set.)
     Timer {
         // The test call's results stay until Close (Teams' Post EchoBot
         // Calling Screen).
         running: callBackend.callState === "ended" && !callBackend.callTest && !(callWindow && callWindow.qualitySurvey)
-        interval: 2000
+        interval: 1
         onTriggered: callBackend.callState = ""
     }
 
@@ -3237,6 +3293,15 @@ Window {
                 onToastError: text => window.showToast({ text: text, intent: "error" })
                 onShowOrg: mri => { needProfileCard().show(mri); needProfileCard().tab = "organization" }
                 onAddContact: p => peopleApp.addContactFor(p)
+                // Speed dial is your contacts' speed dial tag (TASK-0630).
+                contacts: peopleApp.all || []
+                Component.onCompleted: if (!backend.personalAccount && !chatBackend.contactsJson) chatBackend.contactsLoad()
+                onAddSpeedDial: p => {
+                    const c = (peopleApp.all || []).find(x => (x.mri || "").toLowerCase() === String(p.mri).toLowerCase())
+                    if (c) peopleApp.op("speedDial", c, { on: true })
+                    else { window.speedDialPending = String(p.mri).toLowerCase(); peopleApp.addContactFor(p) }
+                }
+                onRemoveSpeedDial: c => peopleApp.op("speedDial", c, { on: false })
                 // A group call's chat by its thread; a person's 1:1 chat.
                 onOpenChat: (mri, name, thread, people) => {
                     if (thread) { rail.current = "chat"; window.composing = false; chatBackend.selectChat(thread, name) }
@@ -3276,6 +3341,20 @@ Window {
         }
     }
     readonly property var callsView: callsHolder.item
+    // Add to speed dial for someone not yet a contact: their Add contact
+    // form first, then the tag once the contact is there (Teams' editor in
+    // speed dial mode).
+    property string speedDialPending: ""
+    Connections {
+        target: chatBackend
+        function onContactsJsonChanged() {
+            if (!window.speedDialPending) return
+            const c = (peopleApp.all || []).find(x => (x.mri || "").toLowerCase() === window.speedDialPending)
+            if (!c) return
+            window.speedDialPending = ""
+            if (!c.speed_dial) peopleApp.op("speedDial", c, { on: true })
+        }
+    }
     function needCalls() { return callsHolder.get() }
 
     Connections {

@@ -3903,6 +3903,59 @@ pub struct CallRecord {
     /// app), and that activity's id.
     pub unread: bool,
     pub activity_id: String,
+    /// The voicemail the caller left (Teams' voicemailMetadata: the call
+    /// history service puts it on the missed call's log, one entry for
+    /// both, MC1485056).
+    pub voicemail: Option<CallVoicemail>,
+}
+
+/// A call log's voicemail (`properties.voicemail` in the call history
+/// service's reply).
+#[derive(Debug, Clone, Default, serde::Serialize, PartialEq, Eq)]
+pub struct CallVoicemail {
+    /// The voicemail's message id (Teams' voicemail fetch and read state).
+    pub message_id: String,
+    pub call_id: String,
+    /// Its mail item's Internet message id (how Teams finds its audio and
+    /// transcript).
+    pub internet_message_id: String,
+    pub start_time: String,
+    pub end_time: String,
+    /// How long it is, in whole milliseconds.
+    pub duration_ms: i64,
+    /// "M365", "DL"… (Teams' voicemailGroupType).
+    pub group_type: String,
+}
+
+/// A message's voicemail, unless deleted (Teams' voicemailMetadata
+/// resolver leaves a deleted one out).
+fn voicemail_of(m: &serde_json::Value) -> Option<CallVoicemail> {
+    let v = m
+        .pointer("/properties/voicemail")
+        .filter(|v| v.is_object())?;
+    if v.get("isDeleted").and_then(|d| d.as_bool()) == Some(true) {
+        return None;
+    }
+    let s = |k: &str| {
+        v.get(k)
+            .and_then(|x| x.as_str())
+            .unwrap_or_default()
+            .to_string()
+    };
+    let (start_time, end_time) = (s("startTime"), s("endTime"));
+    let duration_ms = match (call_time_ms(&start_time), call_time_ms(&end_time)) {
+        (Some(a), Some(b)) if b > a => b - a,
+        _ => 0,
+    };
+    Some(CallVoicemail {
+        message_id: s("messageId"),
+        call_id: s("voicemailCallId"),
+        internet_message_id: s("voicemailInternetMessageId"),
+        start_time,
+        end_time,
+        duration_ms,
+        group_type: s("voicemailGroupType"),
+    })
 }
 
 /// Recent calls, newest first, as Teams lists them: `limit` log messages
@@ -3943,6 +3996,80 @@ pub async fn call_history(client: &TeamsClient, limit: usize) -> Result<Vec<Call
         &serde_json::json!({ "messages": messages }),
         &me,
     ))
+}
+
+/// Teams' call history page size (callHistorySyncSettings
+/// historicalSyncFetchSize).
+pub const CALL_HISTORY_PAGE: usize = 100;
+
+/// The Calls history as Teams 26304 reads it: the calling service behind
+/// the chat service aggregator (`calling/users/me/callhistory`, a page of
+/// [`CALL_HISTORY_PAGE`], older pages by the reply's
+/// `backwardSyncContinuationToken` in `x-ms-continuation`), each call's log
+/// with the voicemail left on it; at most `limit` logs (Teams'
+/// callHistoryItemLimits.personal).
+pub async fn call_history_service(client: &TeamsClient, limit: usize) -> Result<Vec<CallRecord>> {
+    let region = client
+        .chat_service_url()
+        .split("//")
+        .nth(1)
+        .and_then(|h| h.split('.').next())
+        .unwrap_or("amer")
+        .to_string();
+    let url = call_history_url(&region);
+    let token =
+        crate::auth::oauth::access_token_for("https://chatsvcagg.teams.microsoft.com/.default")
+            .await?;
+    let mut messages: Vec<serde_json::Value> = Vec::new();
+    let mut continuation: Option<String> = None;
+    loop {
+        let mut rq = client
+            .http()
+            .get(&url)
+            .bearer_auth(&token)
+            .header("Accept", "application/json")
+            .header("x-ms-client-type", "windows")
+            .header("x-ms-client-version", "1415/26092208401");
+        if let Some(c) = &continuation {
+            rq = rq.header("x-ms-continuation", c);
+        }
+        let v: serde_json::Value = rq
+            .send()
+            .await?
+            .error_for_status()
+            .context("Call history")?
+            .json()
+            .await
+            .context("Call history reply")?;
+        let page = v
+            .get("messages")
+            .and_then(|m| m.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let empty = page.is_empty();
+        messages.extend(page);
+        continuation = v
+            .pointer("/_metadata/backwardSyncContinuationToken")
+            .and_then(|t| t.as_str())
+            .filter(|t| !t.is_empty() && !t.contains(['\r', '\n']))
+            .map(str::to_string);
+        if empty || continuation.is_none() || messages.len() >= limit {
+            break;
+        }
+    }
+    messages.truncate(limit);
+    let me = client.self_mri().unwrap_or_default();
+    Ok(call_records(
+        &serde_json::json!({ "messages": messages }),
+        &me,
+    ))
+}
+
+/// The call history service's URL for a region (Teams' `Rpr`).
+pub fn call_history_url(region: &str) -> String {
+    format!(
+        "https://teams.microsoft.com/api/csa/{region}/api/v1/calling/users/me/callhistory?pageSize={CALL_HISTORY_PAGE}"
+    )
 }
 
 /// Remove a call from your history (Teams' Remove from view): its log
@@ -4026,7 +4153,7 @@ pub fn call_time_ms(iso: &str) -> Option<i64> {
 /// pickups, and no outgoing call that reached nobody (a Meet now you were
 /// alone in); one row per call and leg.
 pub fn call_records(reply: &serde_json::Value, me: &str) -> Vec<CallRecord> {
-    let logs: Vec<(String, serde_json::Value)> = reply
+    let logs: Vec<(String, serde_json::Value, Option<CallVoicemail>)> = reply
         .get("messages")
         .and_then(|m| m.as_array())
         .into_iter()
@@ -4034,8 +4161,12 @@ pub fn call_records(reply: &serde_json::Value, me: &str) -> Vec<CallRecord> {
         .filter(|m| {
             // Text (and HTML) messages are the calls; the rest are a
             // call's transcript, recording or attendant log.
+            // (the chat service says `messagetype`, the call history
+            // service `messageType`)
             matches!(
-                m.get("messagetype").and_then(|t| t.as_str()),
+                m.get("messagetype")
+                    .and_then(|t| t.as_str())
+                    .or_else(|| m.get("messageType").and_then(|t| t.as_str())),
                 Some("Text" | "RichText/Html" | "RichText")
             )
         })
@@ -4046,17 +4177,21 @@ pub fn call_records(reply: &serde_json::Value, me: &str) -> Vec<CallRecord> {
                 v => v.clone(),
             };
             let id = m.get("id").and_then(|i| i.as_str()).unwrap_or_default();
-            Some((id.to_string(), log))
+            Some((id.to_string(), log, voicemail_of(m)))
         })
         .collect();
     let deleted: std::collections::HashSet<String> = logs
         .iter()
-        .filter(|(_, l)| l.get("isDeleted").and_then(|d| d.as_bool()) == Some(true))
-        .filter_map(|(_, l)| l.get("callId").and_then(|c| c.as_str()).map(String::from))
+        .filter(|(_, l, _)| l.get("isDeleted").and_then(|d| d.as_bool()) == Some(true))
+        .filter_map(|(_, l, _)| l.get("callId").and_then(|c| c.as_str()).map(String::from))
         .collect();
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     logs.iter()
-        .filter_map(|(id, l)| parse_call_log(id, l, me))
+        .filter_map(|(id, l, vm)| {
+            let mut r = parse_call_log(id, l, me)?;
+            r.record.voicemail = vm.clone();
+            Some(r)
+        })
         .filter(|r| !deleted.contains(&r.record.call_id))
         .filter(|r| seen.insert(format!("{}-{}", r.record.call_id, r.leg)))
         .map(|r| r.record)
