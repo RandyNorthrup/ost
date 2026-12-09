@@ -2129,7 +2129,7 @@ Live: header 892 px wide (bucket 834) in a 1280 px window.
 
 ### 7.6 Meeting chat
 
-- Title: meeting subject; recurring icon when recurring. **No pencil.**
+- Title: meeting subject; recurring icon when recurring (chat-app `cph-recurring-icon`: Fluent ArrowRepeatAll 20 px, NeutralForeground3, 4 px before and 3 after; NeutralForegroundStaticInverted while the meeting is live). **No pencil.**
 - Action area: recording indicator → duration → live roster (≥ 834) →
   **Join** (primary, `chat-join-button`; hidden when cancelled; disabled
   while in that call) → roster count → **Meeting details** (tooltip
