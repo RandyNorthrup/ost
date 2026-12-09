@@ -291,10 +291,20 @@ Window {
     }
     /// The speaker chosen in Settings ▸ Devices (Teams plays notification
     /// sounds there), else the default.
-    MediaDevices { id: outputs }
+    // (Read just after the window's first frame: reading the devices loads
+    // Qt Multimedia's backend, about 90 ms, which the first frame needn't
+    // wait for; TASK-0492.)
+    property MediaDevices outputs: null
+    Component { id: outputsMaker; MediaDevices {} }
+    Connections {
+        target: root.Window.window
+        enabled: !root.outputs
+        function onFrameSwapped() { root.outputs = outputsMaker.createObject(root) }
+    }
     readonly property var speaker: {
+        if (!root.outputs) return null
         const want = settingsBackend.setting("speakerDevice")
-        return outputs.audioOutputs.find(d => d.description === want || d.id == want) || outputs.defaultAudioOutput
+        return root.outputs.audioOutputs.find(d => d.description === want || d.id == want) || root.outputs.defaultAudioOutput
     }
 
     Column {
