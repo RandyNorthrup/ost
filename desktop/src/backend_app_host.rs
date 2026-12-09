@@ -52,6 +52,10 @@ pub mod qobject {
         /// The last Add: {app, conversation, busy | ok, name, bot,
         /// notificationOnly | error}.
         #[qproperty(QString, app_added_json)]
+        /// A blocked app's request to your admins (TASK-0640): {app,
+        /// busy | request: {id, status, createdDateTime, …} | null, sent,
+        /// error}.
+        #[qproperty(QString, app_request_json)]
         /// Apps' privacy and terms links for shared app cards:
         /// {appId: {privacy, terms, name}}.
         #[qproperty(QString, app_links_json)]
@@ -222,6 +226,14 @@ pub mod qobject {
             conversation_id: &QString,
             channel: bool,
         );
+        /// Ask your admins for a blocked app, as Teams' Request does
+        /// (`reason` may be empty); the answer lands in app_request_json.
+        #[qinvokable]
+        fn request_app(self: Pin<&mut AppHostBackend>, app_id: &QString, reason: &QString);
+        /// Read your request for a blocked app, if any, into
+        /// app_request_json.
+        #[qinvokable]
+        fn load_app_request(self: Pin<&mut AppHostBackend>, app_id: &QString);
         /// Report a review of an app (Teams' Report review).
         #[qinvokable]
         fn report_app_review(
@@ -406,6 +418,7 @@ pub struct AppHostRust {
     store_search_json: QString,
     agent_search_json: QString,
     app_added_json: QString,
+    app_request_json: QString,
     app_links_json: QString,
     /// Apps whose links were asked for already.
     app_links_asked: std::collections::HashSet<String>,
@@ -1598,6 +1611,46 @@ impl qobject::AppHostBackend {
                     }
                 };
                 this.as_mut().set_app_added_json(QString::from(v.to_string().as_str()));
+            });
+        });
+    }
+
+    pub fn request_app(mut self: Pin<&mut Self>, app_id: &QString, reason: &QString) {
+        self.as_mut().app_request(app_id.to_string(), Some(reason.to_string()));
+    }
+
+    pub fn load_app_request(mut self: Pin<&mut Self>, app_id: &QString) {
+        self.as_mut().app_request(app_id.to_string(), None);
+    }
+
+    /// Send (`reason` given) or read a blocked app's request, then publish
+    /// {app, request, sent} or {app, error} in app_request_json.
+    fn app_request(mut self: Pin<&mut Self>, app: String, reason: Option<String>) {
+        let sending = reason.is_some();
+        self.as_mut().set_app_request_json(QString::from(
+            json!({ "app": app, "busy": true, "sending": sending })
+                .to_string()
+                .as_str(),
+        ));
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let result = async {
+                let client = TeamsClient::new().await?;
+                if let Some(r) = &reason {
+                    api::store_content::request_app(&client, &app, r).await?;
+                }
+                api::store_content::app_request(&client, &app).await
+            }
+            .await;
+            let _ = qt.queue(move |mut this| {
+                let v = match result {
+                    Ok(r) => json!({ "app": app, "request": r, "sent": sending }),
+                    Err(e) => {
+                        tracing::warn!("app request: {}", short_error(&e));
+                        json!({ "app": app, "error": short_error(&e), "sent": false })
+                    }
+                };
+                this.as_mut().set_app_request_json(QString::from(v.to_string().as_str()));
             });
         });
     }
