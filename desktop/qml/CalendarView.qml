@@ -1452,6 +1452,13 @@ Item {
         if (act === "up" && i > 0) calendarAction("moveGroup", JSON.stringify({ id: o.item_id, prev: i > 1 ? order[i - 2].order : "", next: order[i - 1].order }))
         if (act === "down" && i >= 0 && i < order.length - 1) calendarAction("moveGroup", JSON.stringify({ id: o.item_id, prev: order[i + 1].order, next: i + 2 < order.length ? order[i + 2].order : "" }))
     }
+    /// Test hook (--cal-oof): Set out of office for day `d` (a Date) titled
+    /// `title`, saved as its box saves it.
+    function outOfOfficeForTest(d, title) {
+        const seg = workPlan.find(p => p.start && p.start.slice(0, 10) === theme.fmtDate(d, "yyyy-MM-dd")) || null
+        oofDialog.openFor(d, seg); oofTitle.text = title; oofDialog.save()
+        return !!seg
+    }
     /// Test hook (--cal-groups): Delete calendar group's Delete.
     function confirmGroupDeleteForTest() { const t = groupDelete.target; groupDelete.close(); if (t) calendarAction("deleteGroup", JSON.stringify({ id: t.item_id })); return !!t }
     /// The group being named (New calendar group's or Rename's inline box):
