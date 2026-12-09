@@ -3,8 +3,13 @@
 # webrtc-audio-processing by desktop/packaging/build-rpm.sh.
 
 %global appid io.github.RandyNorthrup.ost
-# Release builds carry no debug info.
+# Release builds carry no debug info. `rpmbuild --with debuginfo` builds
+# the binaries with it and rpmbuild splits it into the usual -debuginfo and
+# -debugsource packages instead of stripping it.
+%bcond_with debuginfo
+%if %{without debuginfo}
 %global debug_package %{nil}
+%endif
 # No GCC LTO: cxx-qt's C++ is linked by rustc (with lld), which can't read
 # GCC's LTO objects.
 %global _lto_cflags %{nil}
@@ -113,6 +118,9 @@ export QMAKE=$(command -v qmake6 || echo %{_libdir}/qt6/bin/qmake)
 # The same bytes wherever it's built (docs/security/reproducible-builds.md):
 # no build path in the binaries.
 . desktop/packaging/reproducible.sh
+%if %{with debuginfo}
+export CARGO_PROFILE_RELEASE_DEBUG=true CARGO_PROFILE_RELEASE_STRIP=none
+%endif
 reproducible_env "$PWD" "${CARGO_TARGET_DIR:-$PWD/target}"
 cargo build --release --locked %{?_smp_mflags} -p ost-desktop
 cargo build --release --locked %{?_smp_mflags} --bin teams-cli --features audio
