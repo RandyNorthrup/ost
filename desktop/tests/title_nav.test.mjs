@@ -1,0 +1,53 @@
+// The title bar's history and slash commands (TASK-0632).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { HISTORY_MAX, samePlace, visit, backPlaces, forwardPlaces, SLASH_COMMANDS, slashMatches } from "../qml/title_nav.mjs";
+
+const chat = id => ({ view: "chat", chatId: id, page: "" });
+const settings = page => ({ view: "settings", chatId: "", page: page });
+
+test("places: apps, chats and Settings pages", () => {
+    assert.ok(samePlace(chat("a"), chat("a")));
+    assert.ok(!samePlace(chat("a"), chat("b")));
+    // A chat's or channel's tab is a place of its own ("Chat > Shared").
+    assert.ok(!samePlace(chat("a"), Object.assign(chat("a"), { tab: "Shared" })));
+    assert.ok(samePlace(Object.assign(chat("a"), { tab: "" }), chat("a")));
+    assert.ok(samePlace({ view: "calendar" }, { view: "calendar" }));
+    assert.ok(!samePlace(settings("general"), settings("privacy")));
+    assert.ok(!samePlace(null, chat("a")));
+});
+
+test("history keeps Teams' 10 places and drops what's ahead on a new visit", () => {
+    let h = { stack: [], index: -1 };
+    for (let i = 0; i < 14; i++) h = visit(h.stack, h.index, chat("c" + i));
+    assert.equal(HISTORY_MAX, 10);
+    assert.equal(h.stack.length, 10);
+    assert.equal(h.stack[0].chatId, "c4");
+    assert.equal(h.index, 9);
+    // The same place again changes nothing.
+    assert.deepEqual(visit(h.stack, h.index, chat("c13")), h);
+    // Back three, then somewhere new: the three ahead go.
+    h = visit(h.stack, 6, settings("privacy"));
+    assert.equal(h.stack.length, 8);
+    assert.deepEqual(h.stack[7], settings("privacy"));
+});
+
+test("the menus list the places nearest first with their indexes", () => {
+    const stack = [chat("a"), { view: "onedrive" }, settings("general"), settings("privacy"), chat("b")];
+    assert.deepEqual(backPlaces(stack, 3).map(p => p.index), [2, 1, 0]);
+    assert.deepEqual(forwardPlaces(stack, 3).map(p => p.index), [4]);
+    assert.deepEqual(backPlaces(stack, 0), []);
+    assert.deepEqual(forwardPlaces(stack, 4), []);
+});
+
+test("slash commands in Teams' order, narrowed by what's typed", () => {
+    assert.deepEqual(SLASH_COMMANDS.map(c => c.name), ["goto", "available", "chat", "call", "away", "busy", "dnd", "brb", "offline"]);
+    const apps = [{ name: "Praise" }, { name: "Power BI" }, { name: "Weather" }];
+    assert.deepEqual(slashMatches("/", SLASH_COMMANDS, apps).map(c => c.name).length, 12);
+    assert.deepEqual(slashMatches("/go", SLASH_COMMANDS, apps).map(c => c.name), ["goto"]);
+    assert.deepEqual(slashMatches("/B", SLASH_COMMANDS, apps).map(c => c.name), ["busy", "brb"]);
+    assert.deepEqual(slashMatches("/p", SLASH_COMMANDS, apps).map(c => c.name), ["Praise", "Power BI"]);
+    assert.deepEqual(slashMatches("/zz", SLASH_COMMANDS, apps), []);
+    const status = Object.fromEntries(SLASH_COMMANDS.filter(c => c.status).map(c => [c.name, c.status]));
+    assert.deepEqual(status, { available: "Available", away: "Away", busy: "Busy", dnd: "DoNotDisturb", brb: "BeRightBack", offline: "Offline" });
+});
