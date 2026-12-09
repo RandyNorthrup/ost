@@ -1,10 +1,13 @@
 #!/bin/sh
 # The dependency policy check (SECURITY.md, "Dependency policy"): every crate
-# in Cargo.lock, for every workspace member, against
+# in Cargo.lock, for every workspace member, and the npm packages of the Loop
+# host's bundle, against
 #   - cargo deny: RustSec advisories (vulnerable, unmaintained, unsound or
 #     yanked crates), licences (deny.toml's allow list), sources (crates.io
 #     only) and bans;
 #   - cargo audit: RustSec vulnerabilities;
+#   - npm audit: the GitHub Advisory Database, for the Loop host's bundle
+#     (desktop/vendor/fluid-loader);
 #   - the review dates of the advisories deny.toml and .cargo/audit.toml
 #     accept: an exception past its "Review by" date fails until someone
 #     looks at it again.
@@ -66,6 +69,20 @@ done
 echo "== cargo audit"
 if ! cargo audit; then
   fail "cargo audit" "a crate in Cargo.lock has a RustSec vulnerability (the report above names the advisory and the fixed versions). Update it; only when no fix exists yet, add it to .cargo/audit.toml AND deny.toml with the reason and a 'Review by' date ($POLICY)."
+fi
+
+# The npm packages OST ships: the Loop host's bundle (desktop/vendor/fluid-
+# loader, built into ost-desktop). The linters' npm and pip packages and the
+# Actions never ship; Dependabot alerts cover those.
+echo "== npm audit (desktop/vendor/fluid-loader)"
+if ! command -v npm >/dev/null 2>&1; then
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then
+    fail "npm audit" "npm isn't installed, so the Loop host's npm packages weren't checked."
+  else
+    echo "warning: npm isn't installed; the Loop host's npm packages weren't checked" >&2
+  fi
+elif ! (cd desktop/vendor/fluid-loader && npm audit --package-lock-only --omit=dev); then
+  fail "npm audit" "an npm package in the Loop host's bundle (desktop/vendor/fluid-loader/package-lock.json) has a known vulnerability (the report above names it). Update it in package.json/package-lock.json (an 'overrides' entry for a nested package), rebuild the bundle as desktop/vendor/fluid-loader/PROVENANCE.md describes, and regenerate the notices ($POLICY)."
 fi
 
 echo "== review dates of the accepted advisories"
