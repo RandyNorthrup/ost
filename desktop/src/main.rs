@@ -583,16 +583,16 @@ const QT_OPTIONS: &[(&str, bool)] = &[
     ("-reverse", false),
 ];
 
+/// The flag Auto-start OST's entry starts OST with: Teams' "Open
+/// application in background" then keeps the window in the tray.
+const AUTOSTART_FLAG: &str = "--autostart";
+
 /// Why a build without the test harness won't start with these arguments
 /// (None: it will). Only OST's own options (--help, --version, --room),
 /// Qt's and one Teams link are taken; the harness's flags and positional
 /// capture paths are refused, so nothing a launch passes can drive the app
 /// or run script, and a link that isn't Teams' is refused too.
 #[cfg_attr(feature = "test-harness", allow(dead_code))]
-/// The flag Auto-start OST's entry starts OST with: Teams' "Open
-/// application in background" then keeps the window in the tray.
-const AUTOSTART_FLAG: &str = "--autostart";
-
 fn release_argument_error(args: &[String]) -> Option<String> {
     let mut i = 0;
     let mut links = 0;
