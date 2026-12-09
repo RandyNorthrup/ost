@@ -136,7 +136,8 @@ Item {
         id: viewLoader
         anchors.fill: parent
         active: host.hostAdded
-        onActiveChanged: if (active && !item) setSource("VideoFilterWeb.qml", { host: host, appHost: appHostBackend, call: callBackend })
+        // (Unset when it goes: a Loader's initial properties serve one load.)
+        onActiveChanged: if (active && !item) setSource("VideoFilterWeb.qml", { host: host, appHost: appHostBackend, call: callBackend }); else if (!active) source = ""
         onLoaded: host.web.addHost()
     }
     // Once the app has asked for frames: choose the filter and open the

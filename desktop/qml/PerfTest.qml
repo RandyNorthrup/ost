@@ -734,7 +734,9 @@ Item {
     function driveItems() { return ((refs.kOneDrive || {}).driveData || {}).items || [] }
     // webapp: the first web app opened (Whiteboard, as View more apps
     // opens it): its view made, with a frame (webapp_view: Qt WebEngine
-    // loaded and the view created), then its page loaded (webapp_load).
+    // loaded and the view created), OST's host page loaded (webapp_host),
+    // then the app loaded in it (webapp_load: its TeamsJS appLoaded or
+    // success).
     function step_webapp(done) {
         const view = () => { const v = win.hostedAppView("whiteboard"); return v ? v.view : null }
         const click = () => {
@@ -742,10 +744,16 @@ Item {
             refs.kRail.openAppNow("whiteboard")
             timed(start, () => !!view(), 30000, (ms, ok) => {
                 log("webapp_view", ok ? ms : "timeout")
+                // OST's host page (a local page), then the app in its frame
+                // telling TeamsJS it has loaded.
                 timed(start, () => !!view() && view().loadProgress === 100, 60000, (ms2, ok2) => {
-                    log("webapp_load", ok2 ? ms2 : "timeout")
-                    refs.kRail.pickNow("chat")
-                    done()
+                    log("webapp_host", ok2 ? ms2 : "timeout")
+                    const events = () => (win.hostedAppView("whiteboard") || {}).hostEvents || []
+                    timed(start, () => events().some(e => e === "appLoaded" || e === "success"), 60000, (ms3, ok3) => {
+                        log("webapp_load", ok3 ? ms3 : "timeout", "events", JSON.stringify(events()))
+                        refs.kRail.pickNow("chat")
+                        done()
+                    })
                 })
             })
         }
