@@ -63,8 +63,8 @@ Griffel CSS (Teams sets `1rem = 10px`), not from measuring the live window.
   - A deleted message, unless one of these is true: `deletionInfo.canBeUndeleted`, `isDeletedByAdmin`, it was hard-deleted for data spillage, `deletionInfo.showMessageAsDeleted`, it has replies, or it is the open reply-chain root.
   - A deleted targeted message.
 - **Synthetic rows**:
-  - `retention_deleted` → "We've deleted older messages due to your org's retention policy. Learn more".
-  - `partial_history` → "You won't see messages that were sent before you joined the chat."
+  - `retention_deleted` → "We've deleted older messages due to your org's retention policy. Learn more" (Learn more: https://go.microsoft.com/fwlink/?linkid=2099839; "Older messages were deleted due to an org's retention policy." in a federated chat), the Chat icon: at the top once the oldest page is in (or with no messages) while the thread's `retentionHorizonV2` is above 0 (212529 `an`, TASK-0614).
+  - `partial_history` → "You won't see messages that were sent before you joined the chat." (Info icon): only in a chat's **reply chain** (threading in chats) when the chat's history was partly shared and the chain's root is older than your `shareHistoryTime` (212529 `rn`); the main chat says it in the AddMember control message instead.
   - Smart card at the "Last read" position.
   - Meeting orientation card.
   - Followed-topics card.
@@ -157,7 +157,7 @@ Griffel CSS (Teams sets `1rem = 10px`), not from measuring the live window.
 | where | format |
 |---|---|
 | message header (comfy, persistent-timestamp flag on, live) | `r6`: "10:32 AM", "Yesterday 10:32 AM", "Monday 10:32 AM", "11/6 10:32 AM", "11/6/25 10:32 AM". Compact, or flag off: time only |
-| header tooltip / aria | "Today at 10:32 AM", "Yesterday at 10:32 AM", "November 6, 2025 10:32 AM" |
+| header tooltip (`<time title>`) / aria-label | `r6` with `isAriaLabel`: "Today at 10:32 AM", "Yesterday at 10:32 AM", else the long date with the weekday, "Friday, December 4, 2026 11:25 PM" (`zc`); the aria-label adds a full stop. A grouped message's time is screen-reader only, with the same aria-label (measured on the web 2026-12-09, TASK-0614; OST `Theme.messageStampLong`) |
 | control-message time | `r6` |
 
 - **A post's thread** (the post view and thread windows, Teams 26304 on winpc, 2026-12-02, TASK-0450): the post's and each reply's header and each call row use `r6` alike, so yesterday's call rows read "Yesterday 9:23 AM   Meeting started" and "Yesterday 2:20 PM   Meeting ended: 31s" (aria "Meeting started at Yesterday 9:23 AM"). OST: `MessageHost.conversationStamp` for all three in PostThread, ChannelPosts and DiscoverView.
@@ -181,13 +181,16 @@ Griffel CSS (Teams sets `1rem = 10px`), not from measuring the live window.
 - **"Last read"** (`ch_divider_<key>`, 434910 `pn`/`sn`; renderer 497560):
   - Placement: above the oldest message newer than the user's consumption horizon that is not a control message and not the user's own (unless the horizon is bookmarked). None when the horizon time is 0.
   - Rendering: Fluent Divider `appearance:"brand"`, `role=heading aria-level=3`, `data-tid="last-read-line"`, text **"Last read"**, bold, margin-top 12px.
+  - Measured (web and testpc1, 2026-12-09, TASK-0614): the item is 28 tall right under the message above (12 margin, 12/16 bold BrandForeground1 text), its 1 px BrandStroke1 rules 20 under that message's bubble and 20.5 short of the text; the next message's bubble is 58 under the bubble above. It sits **above** a date divider that falls at the same place (434910 pushes the date divider, then the horizon divider, newest first). High contrast: text and rules #FFFFFF.
+  - An open that lands on it (Settings ▸ Chats ▸ "When I open a chat, take me to: Last read message", the default) puts the line in the **middle** of the view (scroll target alignment "center").
 - **Reply-summary divider** (threaded channel side pane): "{{replyCount}} reply" / "{{replyCount}} replies".
-- **Floating buttons** (210311):
-  - "Jump to last read" (`jump-to-last-read-button`, primary): shown while the "Last read" divider is off-screen.
-  - "Jump to newest".
-  - "New messages" pill, with the count of unread incoming messages.
-  - "Recent".
-  - A deep-linked message is highlighted for `deeplinkMessageHighlightDuration` (live 4 s).
+- **Floating buttons** (210311; Teams 26304's message pane 74041 `Ya`; checked live on the web as OST Test 3 and on testpc1, 2026-12-09, TASK-0614). All are small primary Fluent buttons: 28 tall, radius 4, a 1 px NeutralStrokeAlpha2 edge (rgba(255,255,255,0.2); High contrast #000000), padding 0 8 1 5, the 20 px ArrowDown / ArrowUp (regular) 6 before 14 px semibold text; BrandBackground (#5B5FC7; dark #4F52B2; High contrast #FFFFFF with black text), hover BrandBackgroundHover (#4F52B2; dark #5B5FC7; High contrast #1AEBFF), pressed #383966. Right-aligned 74 in from 720 px (32 from 360, 20 under; 30 in compact density) inside the message column (at most 1060 wide, centred). Tooltip: the label and the shortcut, "Jump to newest (Ctrl+J)" (Alt+J on the web); `aria-keyshortcuts` the same.
+  - **"Jump to newest"** (`jump-to-newest-button`, at the bottom of the message list, 32 over the compose box): after an open lands on the last read message, until the newest message comes into view (the newest or the one above it is the lowest on show), then not again that visit. `enableJumpToNewestMessageButton` (show it whenever the newest is off screen) is off live: scrolling up in a read chat shows nothing.
+  - **"Jump to last read"** (`jump-to-last-read-button`, ArrowUp, 16 under the top of the message list or the pinned banner): with "take me to: Newest message", in a chat that opened unread, while the "Last read" line is off screen; once the line has been on screen, not again that visit. Clicking it deep-links to the last read message (the one under the line): centred and highlighted.
+  - **"New messages"** (`new-messages-button`, at the bottom like Jump to newest, never with it): others' messages that arrive while the view isn't at the newest; it goes once the lowest message on show is as new as they are, or on a click (to the newest). It shows no count (the count is telemetry only).
+  - **"Recent"** (`messages_jumpToLatestButton`): only in a channel post's reply chain (`enableJumpToLatestInL2`).
+  - **Ctrl+J** (`UnreadThreadNavigation`, Windows `ctrl+j`, web `alt+j`): with no "Last read" line, the newest; when the newest is on show, the last read message; when everything on show is older than the line, the newest; otherwise the last read message with "take me to: Newest message", else the newest.
+  - A deep-linked message (a quote, the pinned banner, Find, a forward's original, Jump to last read) is centred and highlighted for `deeplinkMessageHighlightDuration` (live 4 s): an animation from `box-shadow: inset 0 0 0 0.1rem colorPaletteDarkOrangeBorderActive` (#DA3B01; dark #E9835E; High contrast #1AEBFF) to transparent, CSS ease.
 
 ## 6. Message states
 | state | en-us text | condition / module |
