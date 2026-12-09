@@ -1,0 +1,5 @@
+# SSH keys allowed to sign OST release tags (git verify-tag, allowed signers
+# format: principal, namespace, key). release.yml checks every v* tag
+# against this file as it is on main, so a key is added or removed only
+# through a reviewed pull request (docs/security/release-signing.md).
+randy.northrup@gmail.com namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOmNSVr7q9kPZGBGDGSLh8zSgFaWNJlSf5b4woQsfqcT

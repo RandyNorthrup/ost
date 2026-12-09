@@ -123,3 +123,9 @@ findings are uploaded as the run's artifacts (`fuzz-findings-shard-N`,
 with each target's log), and the run fails when there are any. Start it
 by hand (Actions, Fuzz, Run workflow) for a longer run: `seconds` is how
 long each target runs.
+
+**Before every release.** The release workflow calls the same workflow on
+the tagged commit (every target for 2 minutes, without the build cache),
+and its `release` job needs it: a crash, hang or out-of-memory stops the
+release before anything is attached or published. So every release has
+had a fuzzing run with new inputs on exactly its code.

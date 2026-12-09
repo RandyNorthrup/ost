@@ -1,6 +1,8 @@
-# OST's releases: a pushed vX.Y.Z tag (or vX.Y.Z-something, a pre-release)
-# builds every package in a container of the distribution it is for and
-# attaches them, with SHA256SUMS, to the tag's GitHub release:
+# OST's releases: a pushed vX.Y.Z tag (or vX.Y.Z-something, a pre-release),
+# signed by a key in .github/release-tag-signers on main (the version job
+# refuses any other), builds every package in a container of the
+# distribution it is for and, once CI and a fuzzing run on the tagged commit
+# have passed, attaches them, with SHA256SUMS, to the tag's GitHub release:
 #   - the AppImage and the tarball (Ubuntu 26.04: glibc 2.43 is the oldest
 #     they run on),
 #   - .deb for Ubuntu 26.04, Ubuntu 26.10 and Debian testing (each release's
@@ -145,12 +147,39 @@ jobs:
             case "$v" in *-*) echo "prerelease=true" ;; *) echo "prerelease=false" ;; esac
           } >> "$GITHUB_OUTPUT"
           echo "OST $v, dry run: $dry, attested: $attest" >> "$GITHUB_STEP_SUMMARY"
+      # Release tags are signed (git tag -s, an SSH key) by a key listed in
+      # .github/release-tag-signers as it is on main, where changing it
+      # takes a reviewed pull request; the tagged commit's own copy isn't
+      # trusted (docs/security/release-signing.md, "Signed tags").
+      - name: The tag is signed by a release signer
+        if: github.ref_type == 'tag'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          git fetch -q --no-tags --depth=1 origin "+refs/tags/$TAG:refs/tags/$TAG" "+refs/heads/main:refs/remotes/origin/main"
+          [ "$(git cat-file -t "refs/tags/$TAG")" = tag ] || { echo "::error::$TAG is a lightweight tag: release tags are signed annotated tags (git tag -s)"; exit 1; }
+          git show origin/main:.github/release-tag-signers > "$RUNNER_TEMP/release-tag-signers"
+          git -c gpg.ssh.allowedSignersFile="$RUNNER_TEMP/release-tag-signers" verify-tag "$TAG" 2>&1 ||
+            { echo "::error::$TAG isn't signed by a key in .github/release-tag-signers on main"; exit 1; }
 
   # CI (audit, format, clippy, every test, the release-build and 26.10
   # package checks) on exactly the commit being released, alongside the
   # package builds: the release job needs it, so a commit that fails any
   # of it attaches and publishes nothing. (Not a lookup of main's earlier
   # CI run: that may be another commit's, or pruned by prune-runs.yml.)
+  # Fuzzing with new inputs (OpenSSF dynamic_analysis) on exactly the commit
+  # being released: every libFuzzer target for two minutes, starting from
+  # its seeds and the inputs of fixed findings. Any crash, hang or
+  # out-of-memory stops the release. The cache is off, as for the packages.
+  fuzz:
+    needs: version
+    uses: ./.github/workflows/fuzz.yml
+    with:
+      seconds: "120"
+      no_cache: true
+    permissions:
+      contents: read
+
   ci:
     needs: version
     uses: ./.github/workflows/ci.yml
@@ -578,7 +607,7 @@ jobs:
           retention-days: 7
 
   release:
-    needs: [version, ci, ubuntu, bundled-sources, sbom, deb, rpm, flatpak]
+    needs: [version, ci, fuzz, ubuntu, bundled-sources, sbom, deb, rpm, flatpak]
     runs-on: ubuntu-latest
     # The signing key lives in the "release" environment, which only v*
     # tags may use. A run on a branch (always a dry run, which never gets

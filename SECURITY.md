@@ -320,7 +320,12 @@ run against today's advisories.
   (`.github/workflows/scorecard.yml`); its findings are in the repository's
   code scanning alerts. CodeQL scans the Rust, C++, JavaScript, Python and
   workflow code, and the parsers of network input are fuzzed every week
+  and on every release's commit before it's published
   ([docs/fuzzing.md](docs/fuzzing.md)).
+- Release tags are signed with the maintainer's SSH key, and the release
+  workflow refuses a tag that isn't signed by a key in
+  `.github/release-tag-signers` on `main`
+  ([release signing](docs/security/release-signing.md#signed-tags)).
 - [docs/security/openssf-best-practices.md](docs/security/openssf-best-practices.md)
   maps the OpenSSF Best Practices criteria to where the project meets them.
 

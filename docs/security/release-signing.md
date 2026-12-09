@@ -100,6 +100,48 @@ openssl pkeyutl -verify -rawin -pubin -inkey ost-release-mldsa87.pub.pem \
 sha512sum -c --ignore-missing SHA512SUMS
 ```
 
+## Signed tags
+
+Release tags (`v*`) from 0.5.1 on are signed with an SSH key, so anyone can
+check that a tag was made by the maintainer and not just pushed by someone
+with access to the repository. Tags up to v0.5.0 were annotated but not
+signed, and stay that way (release tags can't be moved or replaced).
+
+- **The keys** allowed to sign a release tag are in
+  [`.github/release-tag-signers`](../../.github/release-tag-signers)
+  (git's allowed-signers format). Today that is one Ed25519 key:
+
+  ```
+  SHA256:OLTGrX/p0vds944AUztHhIEPOM80JwLsPaE+rgib6U8
+  ```
+
+  Its private half is on the maintainer's release machine only
+  (`~/.ssh/ost_release_tag_signing`, readable by its owner alone), not in
+  the repository or in CI.
+- **Making a release tag:** the repository is set up with
+  `gpg.format=ssh`, `user.signingKey` pointing at the key and
+  `tag.gpgSign=true`, so `git tag -a vX.Y.Z -m "OST X.Y.Z"` (or
+  `git tag -s`) signs it.
+- **Enforced:** release.yml's first job checks the pushed tag with
+  `git verify-tag` against `.github/release-tag-signers` as it is on
+  `main` (not the tagged commit's copy). An unsigned tag, a lightweight
+  tag, or one signed by any other key stops the release before anything is
+  built.
+- **Verify a tag yourself:**
+
+  ```sh
+  git clone https://github.com/RandyNorthrup/ost && cd ost
+  git -c gpg.ssh.allowedSignersFile=.github/release-tag-signers verify-tag v0.5.1
+  ```
+
+  It prints `Good "git" signature for randy.northrup@gmail.com with
+  ED25519 key SHA256:OLTGrX/…`.
+- **Adding or replacing a signer** (a new maintainer, a new machine, a
+  lost key) is a pull request that changes `.github/release-tag-signers`;
+  remove a lost or leaked key the same way, and say so in CHANGELOG.md.
+  Tags signed by a removed key still verify against the file from their
+  release's time in the repository's history.
+
 ## Rotating or revoking the key
 
 - **To rotate:**
