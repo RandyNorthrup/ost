@@ -660,6 +660,17 @@ pub fn invite_failure_reason(event: &Value, mri: &str) -> Option<&'static str> {
             .and_then(Value::as_object)
             .and_then(|m| m.iter().find(|(k, _)| same(k)).map(|(_, v)| v))
     }?;
+    // Teams' getCallEndGivenParticipantFailure: a modality, auto-attendant
+    // or voice-app controller failure (580 / 581 / 582) stands for its
+    // controller's own result.
+    let end = match end.get("code").and_then(Value::as_i64) {
+        Some(580) => end.get("callControllerTransactionEnd"),
+        Some(581) => end.get("atcControllerTransactionEnd"),
+        Some(582) => end.get("cvaControllerTransactionEnd"),
+        _ => None,
+    }
+    .filter(|e| e.is_object())
+    .unwrap_or(end);
     let code = end.get("code").and_then(Value::as_i64).unwrap_or(0);
     let sub = end.get("subCode").and_then(Value::as_i64);
     match participant_state_reason(terminated_reason(code, sub)) {
@@ -931,6 +942,16 @@ mod tests {
         assert_eq!(
             invite_failure_reason(&failure(603, None), "8:orgid:bob"),
             None
+        );
+        // Seen live (OST Test Room unavailable, 2026-12-09): 580 with the
+        // call controller's 480 / 10076 inside: No response.
+        let seen = serde_json::json!({ "callAgentPath": "conversation/addParticipantFailure/", "body": {
+            "participantInfos": [{ "participant": { "id": "8:orgid:room" }, "transactionEnd": {
+                "code": 580, "subCode": 5201,
+                "callControllerTransactionEnd": { "code": 480, "subCode": 10076 } } }] } });
+        assert_eq!(
+            invite_failure_reason(&seen, "8:orgid:room"),
+            Some("noResponse")
         );
         // The older shape: participants keyed by MRI.
         let old =
