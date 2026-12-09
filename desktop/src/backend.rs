@@ -526,6 +526,11 @@ pub mod qobject {
         #[qinvokable]
         fn renew_sign_in_if_due(self: Pin<&mut Backend>);
 
+        /// Qt WebEngine's libraries opened off the UI thread now, as ahead
+        /// of a renewal (PerfTest's renew step; TASK-0492).
+        #[qinvokable]
+        fn preload_web_engine(self: Pin<&mut Backend>);
+
         /// Feedback (Report a problem / Give a compliment): the repo's new
         /// issue form filled in from `report_json` ({kind, text, area,
         /// context, share_logs, contact, files, dir, blank}) with only the

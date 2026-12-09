@@ -7,6 +7,10 @@
 
 use super::*;
 
+/// Qt WebEngine's libraries were opened ahead of a web page (TASK-0492).
+static WEBENGINE_PRELOADED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 impl qobject::Backend {
     pub fn start(mut self: Pin<&mut Self>) {
         let _ = QT_THREAD.set(self.qt_thread());
@@ -146,7 +150,9 @@ impl qobject::Backend {
             // tokens stored: the chat list doesn't wait for the web view
             // (half a minute on a slow machine). Should they have ended,
             // the load is done again once the renewal is in.
-            self.as_mut().renew_sign_in_if_due();
+            // (Held back 3 s: the start's first frame and reads come first.)
+            self.as_mut()
+                .renew_sign_in_if_due_after(std::time::Duration::from_secs(3));
             self.refresh();
         } else if stored {
             self.refresh();
@@ -422,9 +428,38 @@ impl qobject::Backend {
     }
 
     pub fn renew_sign_in_if_due(self: Pin<&mut Self>) {
+        self.renew_sign_in_if_due_after(std::time::Duration::ZERO);
+    }
+
+    /// The renewal's page imports Qt WebEngine on the UI thread, which
+    /// read and relocated its libraries there (30-50 ms) unless they were
+    /// already open: they're opened first on a thread of their own, ahead
+    /// of the renewal when it's near (this is checked every 10 minutes) and
+    /// before it when it's already due (TASK-0492). `delay` holds that back
+    /// at start-up, so it doesn't compete with the first frame.
+    pub fn renew_sign_in_if_due_after(self: Pin<&mut Self>, delay: std::time::Duration) {
+        use std::sync::atomic::Ordering::SeqCst;
         if teams_cli::auth::browser_renewal_due() {
             tracing::info!("the browser sign-in's refresh token ends soon: renewing it");
-            self.renew_sign_in();
+            if WEBENGINE_PRELOADED.load(SeqCst) {
+                self.renew_sign_in();
+                return;
+            }
+            let qt = self.qt_thread();
+            crate::preload_webengine(delay, move || {
+                WEBENGINE_PRELOADED.store(true, SeqCst);
+                let _ = qt.queue(|b| b.renew_sign_in());
+            });
+        } else if teams_cli::auth::browser_renewal_due_within(15 * 60)
+            && !WEBENGINE_PRELOADED.swap(true, SeqCst)
+        {
+            crate::preload_webengine(delay, || {});
+        }
+    }
+
+    pub fn preload_web_engine(self: Pin<&mut Self>) {
+        if !WEBENGINE_PRELOADED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            crate::preload_webengine(std::time::Duration::ZERO, || {});
         }
     }
 

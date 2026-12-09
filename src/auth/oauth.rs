@@ -266,6 +266,20 @@ pub fn browser_renewal_due() -> bool {
         && renewal_due(config.refresh_token_ends, now_secs())
 }
 
+/// Whether the browser sign-in's renewal comes within `lead_secs` (it is
+/// due, or will be by then): Qt WebEngine is loaded ahead of it, off the UI
+/// thread (TASK-0492).
+pub fn browser_renewal_due_within(lead_secs: u64) -> bool {
+    let Ok(config) = Config::load() else {
+        return false;
+    };
+    super::is_browser_flow(config.auth_flow.as_deref())
+        && renewal_due(
+            config.refresh_token_ends,
+            now_secs().saturating_add(lead_secs),
+        )
+}
+
 fn renewal_due(ends: Option<u64>, now: u64) -> bool {
     ends.is_none_or(|end| end <= now.saturating_add(RENEW_AHEAD_SECS))
 }
