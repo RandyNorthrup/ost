@@ -1484,17 +1484,21 @@ async fn a_private_channels_apps_are_its_own_entitlements() {
     let client = sign_in(&server);
     let url = format!("{MT}/beta/channels/19%3Apriv%40thread.tacv2/apps/entitlements");
     server.json("GET", &url, 200, json!({"value": [{"id": "polls", "state": "Installed"}, {"id": "x", "state": "NotInstalled"}]}));
+    let st = format!("{MT}/beta/channels/19%3Apriv%40thread.tacv2/apps/statuses");
+    // None allowed yet: Teams' "Apps are not available yet".
+    server.json("GET", &st, 200, json!({"value": []}));
+    assert!(
+        private_channel_apps(&client, "19:priv@thread.tacv2")
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    server.json("GET", &st, 200, json!({"value": [{"appId": "POLLS", "status": "Enabled"}, {"appId": "x", "status": "Disabled"}]}));
     let apps = private_channel_apps(&client, "19:priv@thread.tacv2")
         .await
         .unwrap();
-    assert_eq!(
-        apps,
-        vec![
-            ("polls".to_string(), "Installed".to_string()),
-            ("x".to_string(), "NotInstalled".to_string())
-        ]
-    );
-    assert_eq!(server.requests_to(&url).len(), 1);
+    assert_eq!(apps, vec![("polls".to_string(), "Installed".to_string())]);
+    assert_eq!(server.requests_to(&url).len(), 2);
 }
 
 #[test]

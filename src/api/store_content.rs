@@ -1647,7 +1647,65 @@ pub async fn private_channel_apps(
         .context("Channel apps")?
         .json()
         .await?;
-    Ok(entitlements_from(&v))
+    let ents = entitlements_from(&v);
+    // A private or shared channel shows only the apps it allows (Teams'
+    // `getChannelAppStatuses`: `GET {mt}/beta/channels/{id}/apps/statuses`;
+    // `apps/enable` and `apps/disable` change them).
+    let st: serde_json::Value = client
+        .http()
+        .get(format!(
+            "{base}/beta/channels/{}/apps/statuses",
+            super::path_segment(thread_id)
+        ))
+        .bearer_auth(super::directory::middle_tier_token().await?)
+        .send()
+        .await?
+        .error_for_status()
+        .context("Channel app statuses")?
+        .json()
+        .await
+        .unwrap_or_default();
+    tracing::debug!(statuses = %st, "channel app statuses");
+    Ok(allowed_in_channel(&ents, &st))
+}
+
+/// The entitlements a channel's app statuses allow: an app listed as
+/// enabled / allowed / available; none when the channel lists none.
+pub fn allowed_in_channel(
+    ents: &[(String, String)],
+    statuses: &serde_json::Value,
+) -> Vec<(String, String)> {
+    let list = statuses
+        .get("value")
+        .or_else(|| statuses.get("appStatuses"))
+        .or(Some(statuses))
+        .and_then(|l| l.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let allowed: Vec<String> = list
+        .iter()
+        .filter(|s| {
+            let st = ["status", "state", "appStatus"]
+                .iter()
+                .find_map(|k| s.get(*k).and_then(|v| v.as_str()))
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            matches!(
+                st.as_str(),
+                "enabled" | "allowed" | "available" | "installed"
+            )
+        })
+        .filter_map(|s| {
+            ["appId", "id"]
+                .iter()
+                .find_map(|k| s.get(*k).and_then(|v| v.as_str()))
+                .map(|x| x.to_ascii_lowercase())
+        })
+        .collect();
+    ents.iter()
+        .filter(|(id, _)| allowed.contains(&id.to_ascii_lowercase()))
+        .cloned()
+        .collect()
 }
 
 /// Request a blocked app from your admins, as Teams' Request does (its
