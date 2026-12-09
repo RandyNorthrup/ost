@@ -189,6 +189,7 @@ Popup {
                 if (i.endCheck !== undefined) row += 16 + 6
                 if (i.endIcon) row += 4 + 20 + 8 - 6
                 if (i.secondary) row += 6 + keyMetrics.advanceWidth(i.secondary) + 2
+                if (i.pill) row += 8 + pillMetrics.advanceWidth(i.pill) + 12
                 w = Math.max(w, row)
             }
             return Math.ceil(w)
@@ -196,6 +197,7 @@ Popup {
     }
     FontMetrics { id: metrics; font.family: theme.font; font.pixelSize: theme.base }
     FontMetrics { id: keyMetrics; font.family: theme.font; font.pixelSize: theme.small }
+    FontMetrics { id: pillMetrics; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold }
     // The open submenu: beside the list (overlapping our padding), its
     // list's top level with the row's top, as Teams' View menu opens them.
     property int subIndex: -1
@@ -697,7 +699,7 @@ Popup {
                 function zoomPart(part) { return !row.modelData.zoom ? null : part === "out" ? zoomOutButton : part === "in" ? zoomInButton : part === "reset" ? zoomResetButton : null }
                 readonly property Item focusItem: row.on ? hcFill1 : row
                 Accessible.role: Accessible.MenuItem
-                Accessible.name: row.modelData.label || ""
+                Accessible.name: (row.modelData.label || "") + (row.modelData.pill ? " " + row.modelData.pill : "")
                 Accessible.ignored: row.on || !root.isStop(row.modelData)
                 readonly property bool on: modelData.enabled !== false && !modelData.heading && !modelData.group
                 readonly property color ink: !on ? theme.disabled : modelData.danger ? theme.redForeground1 : root.darkCallout ? theme.hc("#F3F2F1", "#FFFFFF") : mh.hovered ? theme.text : theme.textStrong
@@ -886,6 +888,18 @@ Popup {
                         anchors.right: parent.right; anchors.rightMargin: root.chevronMargin; anchors.verticalCenter: parent.verticalCenter
                         name: root.viewStyle ? "view-chevron-16" : "chevron-right-" + root.chevronSize; size: root.chevronSize; color: theme.onFill(hcFill1, row.ink)
                     }
+                    // An item's badge at the row's end (`pill`: Teams' "Try it"
+                    // on Customize view, a Fluent medium Badge: 20 tall,
+                    // round, 12/16 semibold white on the brand, 6 in).
+                    Rectangle {
+                        id: pillBadge
+                        visible: !!row.modelData.pill
+                        anchors.right: parent.right; anchors.rightMargin: root.keysMargin
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: pillText.implicitWidth + 12; height: 20; radius: 10
+                        color: theme.brandFill
+                        Text { id: pillText; anchors.centerIn: parent; textFormat: Text.PlainText; text: row.modelData.pill || ""; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.onFill(pillBadge, "white") }
+                    }
                     Text {
                         id: keysText
                         // Before a check row's 16 px check (6 either side).
@@ -938,7 +952,7 @@ Popup {
                     Accessible.role: row.modelData.toggle ? Accessible.CheckBox : row.modelData.zoom ? Accessible.StaticText : Accessible.MenuItem
                     Accessible.checkable: !!row.modelData.toggle
                     Accessible.checked: !!row.modelData.toggle && row.modelData.checked === true
-                    Accessible.name: row.modelData.label || ""
+                    Accessible.name: (row.modelData.label || "") + (row.modelData.pill ? " " + row.modelData.pill : "")
                     enabled: row.on
                 }
             }

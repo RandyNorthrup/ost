@@ -640,7 +640,7 @@ Rectangle {
     property var notifyTagged: ({})
     readonly property bool signedIn: backend.signedIn
     onSignedInChanged: if (signedIn) { chatBackend.channelAction("notify-tagged", "", "", ""); loadQuickCounts(); chatBackend.loadReminders(); chatBackend.loadMessageActionUsage() }
-    Component.onCompleted: { syncSections(); if (signedIn) { chatBackend.channelAction("notify-tagged", "", "", ""); loadQuickCounts() } if (backend.signedIn) { settingsBackend.loadSettings(); chatBackend.loadReminders(); chatBackend.loadMessageActionUsage() } }
+    Component.onCompleted: { restoreSticky(); syncSections(); if (signedIn) { chatBackend.channelAction("notify-tagged", "", "", ""); loadQuickCounts() } if (backend.signedIn) { settingsBackend.loadSettings(); chatBackend.loadReminders(); chatBackend.loadMessageActionUsage() } }
     Connections {
         target: chatBackend
         function onChannelActionResultChanged() {
@@ -733,8 +733,44 @@ Rectangle {
         else category = category === c ? "" : c
     }
     function clearFilters() { unreadOn = false; category = ""; nameFilter = ""; filterField.text = ""; filtering = false; chipFilter = "" }
+    // ---- The chosen pills kept (Teams' sticky filter: clientPreferences
+    // simpleCollabStickyFilter, on the device, per view: unifiedViewFilter,
+    // chatsViewFilter, channelsViewFilter {pills}; the text isn't kept).
+    // Checked on Teams web 2026-12-09: Unread chosen, the page reloaded,
+    // Unread still on; Teams desktop on testpc2 had kept its Chats pill.
+    readonly property var stickyNames: ({ unread: "UNREAD", channels: "TEAMS_AND_CHANNELS", chats: "CHATS", meetings: "MEETINGS", unmuted: "UNMUTED", communities: "ENGAGE_COMMUNITIES" })
+    readonly property string stickyView: pane === "chats" ? "chatsViewFilter" : pane === "teams" ? "channelsViewFilter" : "unifiedViewFilter"
+    property bool stickyReady: false
+    function stickyAll() { try { return JSON.parse(settingsBackend.setting("simpleCollabStickyFilter") || "{}") || {} } catch (e) { return {} } }
+    function saveSticky() {
+        if (!root.stickyReady) return
+        const all = root.stickyAll()
+        const pills = []
+        if (root.unreadOn) pills.push("UNREAD")
+        if (root.category && root.stickyNames[root.category]) pills.push(root.stickyNames[root.category])
+        all[root.stickyView] = { pills: pills }
+        settingsBackend.setSetting("simpleCollabStickyFilter", JSON.stringify(all))
+    }
+    function restoreSticky() {
+        root.stickyReady = false
+        const v = root.stickyAll()[root.stickyView]
+        const pills = v && Array.isArray(v.pills) ? v.pills : []
+        root.unreadOn = pills.indexOf("UNREAD") >= 0
+        const cat = Object.keys(root.stickyNames).find(k => k !== "unread" && pills.indexOf(root.stickyNames[k]) >= 0 && root.pillOrder.indexOf(k) >= 0)
+        root.category = cat || ""
+        root.stickyReady = true
+    }
+    // "N results" for the filter's text (Teams' live region, Teams web
+    // 2026-12-09: "18 results", "0 results"): the rows it leaves, without
+    // the section headers and Copilot.
+    function announceResults() {
+        if (!root.nameFilter) return
+        const n = root.navItems.filter(x => x.kind !== "section" && x.kind !== "copilot").length
+        root.announce(qsTr("%1 results").arg(n))
+    }
     function filterBoxForTest() { return filterBox }
     function setFilterTextForTest(t) { filterField.text = t }
+    function listNameForTest() { return listCol.Accessible.name }
     function nameMatches(n) { return !nameFilter || (n || "").toLowerCase().indexOf(nameFilter) >= 0 }
     /// A slice the server's Quick views folder lists (all of them until
     /// the folders have loaded).
@@ -874,9 +910,9 @@ Rectangle {
         if (Object.keys(root.pageShown).length > 0) root.pageShown = ({})
         if (root.openedBelow.length > 0) root.openedBelow = []
     }
-    onCategoryChanged: { resetPages(); keptId = "" }
-    onUnreadOnChanged: { resetPages(); keptId = "" }
-    onNameFilterChanged: { resetPages(); keptId = "" }
+    onCategoryChanged: { resetPages(); keptId = ""; saveSticky() }
+    onUnreadOnChanged: { resetPages(); keptId = ""; saveSticky() }
+    onNameFilterChanged: { resetPages(); keptId = ""; Qt.callLater(announceResults) }
     /// One page of a section's items: the first `shownOf(kind)`, then the
     /// chats opened from further down and the open one (Teams'
     /// selectedIdHint loads them into the list, where they stay; see
@@ -1037,7 +1073,7 @@ Rectangle {
         const out = [mark,
             { key: "collapseAll", label: qsTr("Collapse all sections"), icon: "arrow-collapse-all-20", keys: "Alt+Q" },
             { separator: true },
-            { key: "customize", label: qsTr("Customize view"), icon: "settings-20" }]
+            Object.assign({ key: "customize", label: qsTr("Customize view"), icon: "settings-20" }, root.newItemsToTry ? { pill: qsTr("Try it") } : {})]
         if (appMode !== "chat") {
             out.push({ separator: true }, { key: "yourTeams", label: qsTr("Your teams and channels"), icon: "people-team-20" })
             if (hasCommunities) out.push({ key: "yourCommunities", label: qsTr("Your communities"), icon: "people-community-20" })
@@ -1050,7 +1086,12 @@ Rectangle {
     function listMenuPicked(key) {
         if (key === "markAll") root.markAllRead(root.markAllAppType)
         else if (key === "collapseAll") root.collapseAll()
-        else if (key === "customize") root.customizeView()
+        else if (key === "customize") {
+            // Visiting the settings ends the new-items dot (Teams'
+            // hasUserVisitedSettings).
+            if (root.newItemsToTry) settingsBackend.changeSetting("prop", "simpleCollabUserSettings", JSON.stringify({ hasUserVisitedSettings: true }))
+            root.customizeView()
+        }
         else if (key === "yourTeams") root.openYourTeams()
         else if (key === "yourCommunities") root.openCommunities()
     }
@@ -1190,8 +1231,17 @@ Rectangle {
         }
         HeaderButton {
             id: moreList
-            x: root.width - 126; y: 15; icon: "more-20"; Accessible.name: qsTr("More list options")
+            x: root.width - 126; y: 15; icon: "more-20"
+            tip: qsTr("More list options")
+            Accessible.name: root.newItemsToTry ? qsTr("More list options. New items to try") : qsTr("More list options")
             onClicked: listMenu.open()
+            // Teams' new-items dot (a CounterBadge dot, 6 px, the brand)
+            // after the icon's top end while there are new items to try.
+            Rectangle {
+                visible: root.newItemsToTry
+                x: 26; y: 6; width: 6; height: 6; radius: 3
+                color: theme.brandFill
+            }
             // Teams' ··· More list options ($L, measured on Teams web
             // 2026-11-16): below-start, 248 wide; Mark all as read (a split
             // item in the unified list: All / All chats / All channels /
@@ -1202,8 +1252,9 @@ Rectangle {
                 id: listMenu
                 y: parent.height + 4
                 submenuMinWidth: 0
-                // Teams' menu measures 248 (its Segoe text is a little wider).
-                minRowWidth: 240
+                // Teams' menu measures 248 (its Segoe text is a little wider);
+                // 24rem while there are new items to try.
+                minRowWidth: root.newItemsToTry ? 376 : 240
                 items: root.listMenuItems
                 onPicked: i => root.listMenuPicked(root.listMenuItems[i].key)
                 onSubPicked: (i, j) => root.markAllRead(root.listMenuItems[i].submenu[j].appType)
@@ -1267,7 +1318,7 @@ Rectangle {
         : pane === "teams" ? ["unread", "channels", "communities"]
         : ["unread", "channels", "chats", "meetings", "unmuted", "communities"]
     readonly property var pillDefs: pillOrder.filter(k => k !== "communities" || hasCommunities).map(k => pillAll[k])
-    onPaneChanged: { category = ""; unreadOn = false; updateJump() }
+    onPaneChanged: { restoreSticky(); updateJump() }
     function pillOn(k) { return k === "unread" ? unreadOn : category === k }
     FontMetrics { id: pillMetrics; font.family: theme.font; font.pixelSize: 12 }
     function pillWidth(label) { return Math.ceil(pillMetrics.advanceWidth(label)) + 18 }
@@ -1527,20 +1578,31 @@ Rectangle {
                     Item { width: 1; height: sec.folder.kind === "QuickViews" ? 4 : 0 }
                 }
             }
-            // Teams' empty filter result.
+            // Teams' empty filter result: with Unread alone "You're all
+            // caught up!"; with text (or another pill) its magnifier picture
+            // and "We didn't find any matches." (Teams web 2026-12-09: the
+            // 200 px picture 40 under the list's top, the text 19 under it,
+            // Clear filters, 16/20 brand, under that). The list itself is
+            // then named "Filter active" (listCol).
             Column {
+                readonly property bool noMatch: root.nameFilter.length > 0 || !root.unreadOn
                 visible: root.nothingShown
                 width: list.width
-                topPadding: 40
+                // (40 from the list's top, the Copilot row included.)
+                topPadding: root.showCopilot && root.pane !== "teams" ? 4 : 40
                 spacing: 0
                 Image {
                     asynchronous: true
-                    x: (list.width - width) / 2; width: 200; height: 204
-                    source: visible ? "../assets/illustrations/all-caught-up.svg" : ""
-                    sourceSize: Qt.size(400, 408)
+                    x: (list.width - width) / 2; width: 200; height: parent.noMatch ? 200 : 204
+                    source: !parent.visible ? "" : parent.noMatch ? "../assets/illustrations/filter-no-match.svg" : "../assets/illustrations/all-caught-up.svg"
+                    sourceSize: Qt.size(400, parent.noMatch ? 400 : 408)
                 }
                 Item { width: 1; height: 19 }
-                Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("You're all caught up!"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: parent.noMatch ? qsTr("We didn't find any matches.", "simpleCollab:k1pyd0kkx") : qsTr("You're all caught up!")
+                    font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+                }
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: qsTr("Clear filters"); font.family: theme.font; font.pixelSize: 16; color: theme.brand
@@ -1922,6 +1984,19 @@ Rectangle {
     readonly property bool previews: split ? collab.hasUserEnabledMessagePreviewsForSplitApp !== false : collab.hasUserEnabledMessagePreviews === true
     readonly property bool timestamps: split || collab.hasUserEnabledShowTimeStamps === true
     readonly property bool filtersShown: collab.hasUserDisabledShowingFilterAtTop !== true
+    /// Teams' new items to try (useSimpleCollabFreSettings, 949113, with
+    /// enableSimpleCollabFreTrialExperience and
+    /// simpleCollabFreMaxDaysToShowDotAndBadge 7 live): for 7 days after you
+    /// first opted in to the new chat and channels list, until you open
+    /// Customize view. Then ··· has a dot ("More list options. New items to
+    /// try") and Customize view a "Try it" badge.
+    readonly property bool newItemsToTry: {
+        // (As Teams: the value read as a date string; "0", never opted in,
+        // is long ago; one it can't read doesn't end the 7 days.)
+        const at = String(collab.firstTimeOptedInAt === undefined || collab.firstTimeOptedInAt === null ? "0" : collab.firstTimeOptedInAt)
+        if (at === "0" || Date.now() - new Date(at).getTime() > 7 * 864e5) return false
+        return collab.hasUserVisitedSettings !== true
+    }
     Connections { target: backend; function onSignedInChanged() { if (backend.signedIn) settingsBackend.loadSettings() } }
     function stamp(t) {
         if (!t) return ""
