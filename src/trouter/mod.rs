@@ -562,8 +562,14 @@ where
     let me = crate::config::Config::load()
         .ok()
         .and_then(|c| c.self_mri());
-    crate::api::presence::subscribe_pushes(&http, &session.surl, &epid, me.as_deref()).await;
-    let _pushes = PresencePushes;
+    // (Beside the session: its retries never hold up the socket's own
+    // start.)
+    let _pushes = {
+        let (http, surl, epid) = (http.clone(), session.surl.clone(), epid.clone());
+        PresencePushes(tokio::spawn(async move {
+            crate::api::presence::subscribe_pushes(&http, &surl, &epid, me.as_deref()).await;
+        }))
+    };
     // Report the user's activity as Teams does (docs/spec/presence.md):
     // `active` unless the machine is locked, sent twice on connect (the
     // second 10 s later), then on each lock change; chat pushes only flow
@@ -969,10 +975,13 @@ async fn handle_frame(
 
 /// While alive, the presence service pushes to this session's socket;
 /// dropped with the session, so a follow change waits for the next one.
-struct PresencePushes;
+/// The socket's presence subscription (running beside it): stopped, and
+/// nothing more pushed here, when the socket goes.
+struct PresencePushes(tokio::task::JoinHandle<()>);
 
 impl Drop for PresencePushes {
     fn drop(&mut self) {
+        self.0.abort();
         crate::api::presence::pushes_stopped();
     }
 }
