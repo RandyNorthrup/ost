@@ -4882,6 +4882,7 @@ Rectangle {
         x: list.width - root.navRight - width
         y: (pinBanner.visible ? pinBanner.y + pinBanner.height : externalBanner.visible ? externalBanner.y + externalBanner.height : header.y + header.height) + 16
         sourceComponent: JumpButton {
+            th: theme
             up: true
             text: qsTr("Jump to last read")
             shortcut: "Ctrl+J"
@@ -4898,6 +4899,7 @@ Rectangle {
         x: list.width - root.navRight - width
         y: root.navBottom - height
         sourceComponent: JumpButton {
+            th: theme
             text: jumpBottom.newest ? qsTr("Jump to newest") : qsTr("New messages")
             shortcut: jumpBottom.newest ? "Ctrl+J" : ""
             onClicked: root.jumpToNewest()
