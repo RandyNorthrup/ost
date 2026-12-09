@@ -3218,6 +3218,9 @@ impl qobject::CallBackend {
         // A new call (a transfer's replacement too, in the same window)
         // starts peer to peer: its camera is the "remote" frame.
         calling::set_call_remote_frame(QString::default());
+        // Nor does it carry an earlier meeting's sharing rules.
+        calling::set_call_share_meeting(QString::default());
+        calling::set_call_sharing_server_muted(false);
         // A group chat's call (Teams' Audio call rings everyone in the
         // chat): join its conversation as a group call, as Teams' call
         // window shows it (the chat's roster, meeting controls), instead
@@ -3860,6 +3863,8 @@ impl qobject::CallBackend {
     ) {
         calling::set_call_test(test);
         calling::set_call_test_report(QString::default());
+        calling::set_call_share_meeting(QString::default());
+        calling::set_call_sharing_server_muted(false);
         if test {
             teams_cli::calling::device_health::reset();
         }

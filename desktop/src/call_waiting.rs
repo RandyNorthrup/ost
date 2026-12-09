@@ -186,6 +186,11 @@ pub(super) struct Ui {
     /// Its content-sharing events (a presenter taking over, a session
     /// starting or ending) while it was held, replayed on the way back.
     content_events: Vec<String>,
+    /// What the held meeting says about sharing (call_share_meeting) and
+    /// whether it server-muted ours: Share's rules, kept out of the second
+    /// call and back with the meeting.
+    share_meeting: QString,
+    sharing_server_muted: bool,
 }
 
 /// Whether a second call can wait: we're in a call or meeting (not placing
@@ -658,6 +663,8 @@ impl calling::qobject::CallBackend {
             e2ee: false,
             e2ee_numbers: String::new(),
             content_events: Vec::new(),
+            share_meeting: calling::call_share_meeting().clone(),
+            sharing_server_muted: calling::call_sharing_server_muted(),
         };
         calling::set_call_waiting_json(QString::default());
         let qt = self.qt_thread();
@@ -887,6 +894,9 @@ impl calling::qobject::CallBackend {
                 }
                 calling::set_call_camera_on(false);
                 calling::set_call_sharing(false);
+                // The held meeting's sharing rules aren't the second call's.
+                calling::set_call_share_meeting(QString::default());
+                calling::set_call_sharing_server_muted(false);
                 // A town hall's stream player stops (it plays on its own,
                 // apart from the call's media).
                 calling::set_call_stream_json(QString::default());
@@ -928,6 +938,14 @@ impl calling::qobject::CallBackend {
 
     /// The window shows the held call again, on hold.
     fn restore_held_call(mut self: Pin<&mut Self>, mut ui: Ui) {
+        // Share's rules as the call coming back had them (a 1:1 call has
+        // none).
+        calling::set_call_share_meeting(if ui.meeting {
+            ui.share_meeting.clone()
+        } else {
+            QString::default()
+        });
+        calling::set_call_sharing_server_muted(ui.meeting && ui.sharing_server_muted);
         // What was the second call's goes with it.
         teams_cli::calling::meeting_media::clear_control_role();
         self.as_mut().rust_mut().presenting_viewing = None;
