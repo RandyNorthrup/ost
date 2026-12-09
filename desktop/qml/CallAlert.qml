@@ -20,6 +20,8 @@ Item {
     /// primary button (brand fill, white text; the floating UFD's).
     property string actionIcon: ""
     property bool actionPrimary: false
+    /// The app's theme, read once for the action button's colours.
+    readonly property var th: theme
     /// The text is Teams' HTML (rich text: styled spans, <a href>).
     property bool richText: false
     signal dismissed()
@@ -79,9 +81,9 @@ Item {
         visible: root.actionText.length > 0
         x: body.x; y: body.y + body.height + 8
         width: actionRow.implicitWidth + 24; height: 32; radius: 4
-        color: root.actionPrimary ? (actionHover.pressed ? theme.pick("#444791", "#383966", "#1AEBFF") : actionHover.hovered ? theme.brandHover : theme.brandFill)
-             : actionHover.pressed ? theme.pick("#E0E0E0", "#1F1F1F", "#000000") : actionHover.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#000000") : theme.surface
-        border.width: root.actionPrimary ? 0 : 1; border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF")
+        color: root.actionPrimary ? (actionHover.pressed ? root.th.pick("#444791", "#383966", "#1AEBFF") : actionHover.hovered ? root.th.brandHover : root.th.brandFill)
+             : actionHover.pressed ? root.th.pick("#E0E0E0", "#1F1F1F", "#000000") : actionHover.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "#000000") : root.th.surface
+        border.width: root.actionPrimary ? 0 : 1; border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
         Row {
             id: actionRow
             anchors.centerIn: parent
@@ -90,15 +92,15 @@ Item {
                 visible: root.actionIcon.length > 0
                 anchors.verticalCenter: parent.verticalCenter
                 name: root.actionIcon; size: 20
-                color: root.actionPrimary ? theme.pick("#FFFFFF", "#FFFFFF", "#000000") : theme.text
+                color: root.actionPrimary ? root.th.pick("#FFFFFF", "#FFFFFF", "#000000") : root.th.text
             }
             Text {
                 id: actionLabel
                 anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
                 text: root.actionText
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                color: root.actionPrimary ? theme.pick("#FFFFFF", "#FFFFFF", "#000000") : theme.text
+                font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                color: root.actionPrimary ? root.th.pick("#FFFFFF", "#FFFFFF", "#000000") : root.th.text
             }
         }
         HoverHandler { id: actionHover; cursorShape: Qt.PointingHandCursor; property bool pressed: actionTap.pressed }
