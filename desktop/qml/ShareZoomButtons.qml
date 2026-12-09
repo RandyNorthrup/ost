@@ -13,10 +13,11 @@ Row {
     property var zoom
     leftPadding: 2; rightPadding: 1; spacing: 2
     height: 24
-    // White glyphs, #BDBDBD disabled, the brand colour on hover.
-    readonly property color glyphColor: theme.hc("#FFFFFF", "#FFFFFF")
-    readonly property color disabledColor: theme.hc("#BDBDBD", "#3FF23F")
-    readonly property color hoverColor: theme.brand
+    // White glyphs, #BDBDBD disabled, the brand colour on hover (the
+    // window sets them from its theme: high contrast changes the last two).
+    property color glyphColor: "#FFFFFF"
+    property color disabledColor: "#BDBDBD"
+    property color hoverColor: "#5B5FC7"
 
     // Teams moves the focus as the level changes: to Zoom in at 100 % or
     // after zooming in, to Zoom out at 200 % or after zooming out.
