@@ -19744,6 +19744,17 @@ QtObject {
                 else if (cmd === "pin") { const a = arg.split(" "); chatBackend.setMessagePinned(a[0], a[1] === "1") }
                 else if (cmd === "showhistory") { console.warn("TL showhistory", conversation.historyCut, conversation.chatHistoryHidden); conversation.showHiddenHistory() }
                 else if (cmd === "rows") console.warn("TL rows", JSON.stringify(conversation.listRows.slice(-6).map(r => [r.kind, r.event ? r.event.kind : "", (r.text || "").slice(0, 40), r.event && r.event.people ? r.event.people.length : 0])))
+                // TASK-0645: msgmenu <id> (right-click menu items), moreitems
+                // <id>, transitems <id>, canedit <id>, msgapps.
+                else if (cmd === "msgmenu" || cmd === "moreitems" || cmd === "transitems" || cmd === "canedit") {
+                    const h = conversation.msgHostForTest(); const m = (conversation.messages || []).find(x => x.id === arg) || {}
+                    const brief = it => it.separator ? "|" : [it.label || it.key, it.title || "", it.enabled === false ? "off" : ""].filter(x => x).join(" / ")
+                    if (cmd === "msgmenu") console.warn("TL msgmenu", JSON.stringify(h.messageMenuItems(m, true, "chat").map(brief)))
+                    else if (cmd === "moreitems") { const it = h.messageMenuItems(m, false, "chat").find(i => i.key === "more"); console.warn("TL moreitems", JSON.stringify(((it && it.more) || []).concat(h.appActionItems()).map(brief)), "enabled", it ? it.enabled : null) }
+                    else if (cmd === "transitems") console.warn("TL transitems", JSON.stringify(h.translationItems(m).map(brief)))
+                    else console.warn("TL canedit", h.canEdit(m), "forwardBlocked", h.forwardBlocked(m), "canReact", h.canReact)
+                }
+                else if (cmd === "msgapps") console.warn("TL msgapps", JSON.stringify(conversation.msgHostForTest().messageApps.map(a => [a.name, (a.commands || []).map(c => c.title)])))
                 else if (cmd === "callaria") { const out = []; const walk = it => { if (it.objectName === "callRow" && it.visible) out.push(it.Accessible.name); for (const c of it.children) walk(c) }; walk(conversation); console.warn("TL callaria", JSON.stringify(out)) }
                 else if (cmd === "find") { const m = (conversation.messages || []).filter(m => (m.text || "").indexOf(arg) >= 0).pop(); console.warn("TL find", arg, m ? m.id : "none", m ? m.mine : "") }
                 else console.warn("TL unknown", cmd)
