@@ -5940,6 +5940,7 @@ Rectangle {
         sourceComponent: ChatSharedTab {
             ui: theme; mainApi: backend; filesApi: filesBackend; chatApi: chatBackend
             chatId: root.chatId
+            canUpload: compose.filesAllowed && !root.readOnly && !root.composeDisabled
             shown: sharedPane.wanted
             onGoToMessage: id => { root.tab = ""; if (id) root.showFound(id, "", "") }
             onOpenImages: (list, i, m) => root.openImageViewer(list, i, m)
@@ -6608,7 +6609,9 @@ Rectangle {
     // Files picked to send with the next message (local paths).
     property var pendingFiles: []
     /// Drop what is attached but not sent (local files and cloud files).
-    function clearAttachments() { pendingFiles = []; cloudAttach.clear(); linkedFiles = [] }
+    function clearAttachments() { pendingFiles = []; cloudAttach.clear(); dropLinked() }
+    /// Pasted file links go with the box's files, and their access banner.
+    function dropLinked() { linkedFiles = []; if (accessKey) { accessKey = ""; compose.bannerText = "" } }
     // Files picked from OneDrive or SharePoint, with Teams' Attach popover,
     // cloud file picker and their cards' Link settings (CloudAttach).
     readonly property alias pendingCloud: cloudAttach.pending
@@ -6672,7 +6675,7 @@ Rectangle {
     }
     function fileConflictForTest() { return { path: root.conflictPath, conflicts: root.fileConflicts, reshared: root.reshared, lines: root.fileLines() } }
     function reshareForTest() { root.reshareOlder() }
-    function clearFiles() { pendingFiles = []; cloudAttach.clear(); linkedFiles = [] }
+    function clearFiles() { pendingFiles = []; cloudAttach.clear(); dropLinked() }
     /// Files from the Attach popover or the cloud file picker into the
     /// compose box (Teams reads each for its card).
     function attachCloud(list) { cloudAttach.attach(list) }
