@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@link-sheet'
 created_date: '2026-12-09T01:14:00Z'
-updated_date: '2026-12-09T04:15:00Z'
+updated_date: '2026-12-09T07:19:00Z'
 labels:
   - files
   - parity
@@ -64,4 +64,6 @@ Cleanup (2026-12-09 ~04:15 UTC; testpc2's Teams was busy with another agent's me
 - Team budget.xlsx: OST Test 1 taken off the restricted link again (SharePoint's Manage Access ▸ Links ▸ Remove ▸ Apply, which sends ShareLink with inviteesToRemove); the Anyone edit link made by sending it to my notes chat removed (UnshareLink). Its sharing is back to the one restricted link with OST Test 3 and OST Test Room.
 - OST Test Team ▸ General folder: the organization links made by Teams' and OST's Shared tab Copy link removed; it has none, as before.
 - The Team budget.xlsx card stays in OST Test 2's own notes chat (its link is gone).
+
+agy review (2c56a1ac), sheet-mode-leaks-from-manage: fixed. The sheet mode belongs to the view the sheet opened (sheetView); going on to any other view (Grant Access, Share with a group, a link's own settings) ends it, so Back and Apply are the share dialog's own again. Live (linuxlt, nice -n 10, OST Test 3 + OST Test Room so the link's members don't change): Manage Access from the pictures ▸ Grant Access gives view main with the sheet mode off; the other steps as before. The default Anyone link OST's Copy link made on Team budget.xlsx in that run was removed again.
 <!-- SECTION:NOTES:END -->

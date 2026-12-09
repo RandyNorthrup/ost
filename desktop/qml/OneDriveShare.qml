@@ -74,6 +74,11 @@ Popup {
     property bool sheetMode: false
     /// The sheet came from a Files view: OneDrive's file browser palette.
     property bool filesLook: false
+    /// The view the sheet opened ("settings" or "manage"). Going on from it
+    /// (Grant Access, a link's own settings, Share with a group) is the
+    /// share dialog's own flow again, so the sheet mode ends there.
+    property string sheetView: ""
+    onViewChanged: if (sheetMode && view !== sheetView) sheetMode = false
     signal sheetBack()
     signal sheetApplied(int scope, bool edit, string expiration, string password, var people)
     /// Apply with "People you choose" and no one picked: OneDrive's
@@ -1092,7 +1097,7 @@ Popup {
     /// with the people of a "People you choose" link) …
     function openSheetSettings(itemRef, name, type, scope, edit, people, files) {
         openFor(itemRef, name, type)
-        sheetMode = true; filesLook = !!files
+        sheetMode = true; filesLook = !!files; sheetView = "settings"
         pendScope = scope; pendEdit = edit; pendExpiration = ""; pendPassword = ""
         picked = people || []
         view = "settings"
@@ -1100,7 +1105,7 @@ Popup {
     /// … and its people's pictures: Manage Access on People.
     function openSheetManage(itemRef, name, type, files) {
         openFor(itemRef, name, type)
-        sheetMode = true; filesLook = !!files
+        sheetMode = true; filesLook = !!files; sheetView = "manage"
         view = "manage"; tab = "people"
     }
     function backToSheet() { picked = []; close(); sheetBack() }

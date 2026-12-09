@@ -86,7 +86,7 @@ Item {
         return { open: copyLink.opened, copied: copyLink.copied, url: copyLink.url, sentence: copyLink.sentence, kind: copyLink.kind, shareId: copyLink.shareId,
                  look: copyLink.look, ink: String(copyLink.ink), scope: copyLink.scope, people: copyLink.people.map(p => p.DisplayText), facepile: facepile.visible ? [facepile.x, facepile.y, facepile.width, facepile.height] : null,
                  height: copyLink.height, lines: sentenceText.lineCount, text: [t.x, t.y, sentenceText.contentWidth, hint.textHeight], settings: [b.x, b.y, settingsButton.width, settingsButton.height],
-                 sheet: { settings: share.opened && share.sheetMode && share.view === "settings", manage: share.opened && share.sheetMode && share.view === "manage", scope: share.pendScope, picked: share.picked.length, error: share.pickerError } }
+                 sheet: { settings: share.opened && share.sheetMode && share.view === "settings", manage: share.opened && share.sheetMode && share.view === "manage", scope: share.pendScope, picked: share.picked.length, error: share.pickerError, mode: share.sheetMode, view: share.opened ? share.view : "" } }
     }
     /// Copy link's Settings and pictures, and Link settings' choices, for
     /// the harness (Teams' clicks).
@@ -98,6 +98,8 @@ Item {
         else if (action === "pick") share.pickInlineForTest(arg)
         else if (action === "apply") share.applyForTest()
         else if (action === "back") share.view === "manage" ? share.manageBack() : share.settingsBack()
+        else if (action === "grant") share.view = "main"
+        else if (action === "close") share.close()
         return share.suggestions.map(p => p.DisplayText)
     }
     function itemsFor(it) {

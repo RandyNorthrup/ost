@@ -5903,8 +5903,13 @@ QtObject {
             else if (s === 20 + 2 * people.length) fa.copyLinkFacepileForTest()
             else if (s === 22 + 2 * people.length) { log("card manage"); cap("card-manage") }
             else if (s === 23 + 2 * people.length) fa.copyLinkSheetForTest("back")
-            else if (s === 24 + 2 * people.length) { log("card back"); cap("card-back"); fa.closeCopyLinkForTest() }
-            else if (s === 25 + 2 * people.length) Qt.quit()
+            else if (s === 24 + 2 * people.length) { log("card back"); cap("card-back") }
+            // Manage Access from the pictures, then Grant Access: the share
+            // form's own flow, out of the sheet's (Back stays in the dialog).
+            else if (s === 25 + 2 * people.length) fa.copyLinkFacepileForTest()
+            else if (s === 27 + 2 * people.length) { fa.copyLinkSheetForTest("grant"); log("card grant") }
+            else if (s === 28 + 2 * people.length) { fa.copyLinkSheetForTest("close"); fa.closeCopyLinkForTest() }
+            else if (s === 29 + 2 * people.length) Qt.quit()
             step++
         }
     },
