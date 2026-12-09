@@ -772,13 +772,27 @@ pub async fn my_tag_cards(client: &TeamsClient) -> Result<Vec<serde_json::Value>
     Ok(team_tag_cards(&v))
 }
 
-/// The cards of a `teams/users/me/teams/tagCards` reply.
+/// The cards of a `teams/users/me/teams/tagCards` reply: each team's
+/// `{teamId, teamName, tagCards}`, its id and name put on its cards as
+/// `threadId` / `threadName` where they lack them (as Teams' cache does).
 pub fn team_tag_cards(v: &serde_json::Value) -> Vec<serde_json::Value> {
     v["teamTagCards"]
         .as_array()
         .into_iter()
         .flatten()
-        .flat_map(|t| t["tagCards"].as_array().cloned().unwrap_or_default())
+        .flat_map(|t| {
+            let cards = t["tagCards"].as_array().cloned().unwrap_or_default();
+            cards.into_iter().map(move |mut c| {
+                for (k, from) in [("threadId", "teamId"), ("threadName", "teamName")] {
+                    if c[k].as_str().unwrap_or_default().is_empty()
+                        && let Some(x) = t[from].as_str()
+                    {
+                        c[k] = x.into();
+                    }
+                }
+                c
+            })
+        })
         .collect()
 }
 
@@ -1136,14 +1150,18 @@ mod tag_tests {
     #[test]
     fn your_teams_tag_cards_are_flattened() {
         let v = serde_json::json!({"teamTagCards": [
-            {"tagCards": [{"tagId": "a", "threadName": "T1"}]},
+            {"teamId": "19:t1@thread.tacv2", "teamName": "T1", "tagCards": [{"tagId": "a", "threadName": "Own"}]},
             {"tagCards": []},
-            {"tagCards": [{"tagId": "b"}, {"tagId": "c"}]}
+            {"teamId": "19:t2@thread.tacv2", "teamName": "T2", "tagCards": [{"tagId": "b"}, {"tagId": "c"}]}
         ]});
         let cards = team_tag_cards(&v);
         let ids: Vec<&str> = cards.iter().map(|c| c["tagId"].as_str().unwrap()).collect();
         assert_eq!(team_tag_cards(&v).len(), 3);
         assert_eq!(ids, ["a", "b", "c"]);
+        // The team's id and name go on its cards, unless they have them.
+        assert_eq!(cards[0]["threadName"], "Own");
+        assert_eq!(cards[0]["threadId"], "19:t1@thread.tacv2");
+        assert_eq!(cards[1]["threadName"], "T2");
         assert!(team_tag_cards(&serde_json::json!({})).is_empty());
     }
 

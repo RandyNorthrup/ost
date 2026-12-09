@@ -409,7 +409,52 @@ Item {
             const t = L.teams.find(x => x.id === root.teamId)
             if (t) { root.check("a team folded or unfolded is saved (no failure)", !root.toastSeen); L.setTeamOpen(t, root.teamWasOpen) }
         }
-        else if (s === 20) { console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit() }
+        else if (s === 20) {
+            // The channel menu: under its team, no Remove from section,
+            // Manage team tags or Go to team; from a section (or Channels
+            // only), Manage team tags and Go to team, and Remove from
+            // section when a section holds it (Teams desktop 26304).
+            const t = L.teams.find(x => (x.channels || []).length > 0)
+            const m = L.channelMenuForTest()
+            if (t) {
+                const ch = t.channels[0]
+                m.channel = ch; m.teamId = t.id; m.teamName = t.name
+                m.fromHierarchy = true
+                const under = root.labels(m.listRowItems)
+                root.check("under its team: no Remove from section, Manage team tags or Go to team", ["Remove from section", "Manage team tags", "Go to team"].every(x => under.indexOf(x) < 0))
+                m.fromHierarchy = false
+                const inSec = root.labels(m.listRowItems)
+                root.check("in a section: Manage team tags, and Go to team after Workflows", inSec.indexOf("Manage team tags") > 0 && inSec.indexOf("Go to team") > inSec.indexOf("Workflows"))
+                root.check("Remove from section only when a section holds it", (inSec.indexOf("Remove from section") >= 0) === !!m.holder)
+                root.log("channel menu in a section:", inSec)
+                m.fromHierarchy = true
+            }
+            // See all channels under each open team with hidden channels.
+            const hid = L.shownTeams.filter(x => x.someHidden && L.teamOpen(x))
+            root.check("See all channels under a team with hidden channels", hid.every(x => { const r = L.rowsForTest["seeAllChannels:" + x.id]; return !!r && r.visible }))
+            root.log("teams with hidden channels:", hid.length)
+            // New message's To: a tag.
+            L.openComposing()
+        }
+        else if (s === 22) {
+            const nc = root.refs.kNewChat
+            if (nc) nc.setFieldForTest("OST test")
+        }
+        else if (s === 26) {
+            const nc = root.refs.kNewChat
+            const tag = nc ? nc.suggestions.find(p => p.kind === "tag") : null
+            root.check("To: a tag is suggested as \"tag (team)\"", !!tag && / \(.+\)$/.test(tag.name))
+            if (tag) root.log("tag:", tag.name, tag.count)
+            if (tag) nc.pick(tag)
+        }
+        else if (s === 29) {
+            const nc = root.refs.kNewChat
+            root.check("picking a tag adds its people", !!nc && nc.picked.length > 0)
+            if (nc) root.log("picked:", nc.picked.map(p => p.name).join(", "))
+            if (nc) nc.reset()
+            root.win.composing = false
+        }
+        else if (s === 31) { console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit() }
     }
     property string favId: ""
     property string teamId: ""
