@@ -1096,6 +1096,7 @@ Rectangle {
         f.open()
     }
     function chatNotifyForTest() { return chatNotify.get() }
+    function msgHostForTest() { return msgHost }
     function leaveAskForTest() { return leaveAsk.get() }
     // Teams' "Remove chat history?" (as the chat list's).
     ConfirmDialog {
