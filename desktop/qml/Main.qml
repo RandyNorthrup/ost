@@ -6,6 +6,7 @@ import QtQuick.Dialogs
 import com.ost.desktop
 import "calendar_place.mjs" as CalPlace
 import "sign_in_nav.mjs" as SignInNav
+import "title_nav.mjs" as TitleNav
 
 Window {
     id: window
@@ -235,6 +236,10 @@ Window {
     Shortcut { sequence: "Ctrl+G"; onActivated: titleBar.gotoMode() }
     Shortcut { sequence: "Alt+Left"; onActivated: window.goBack() }
     Shortcut { sequence: "Alt+Right"; onActivated: window.goForward() }
+    // Teams' "Open history menu" (Ctrl+H): Back's places.
+    Shortcut { sequence: "Ctrl+H"; onActivated: titleBar.toggleBackHistory() }
+    // Teams' "Show commands" (Ctrl+/): the search box with its command list.
+    Shortcut { sequence: "Ctrl+/"; onActivated: titleBar.showCommands() }
     // Rail apps, as in Teams desktop.
     // Teams' keyboard shortcut profile (Settings ▸ General; the synced
     // keyboardShortcutsSettings.shortcutProfile): "default" (Teams only),
@@ -850,22 +855,25 @@ Window {
         function onTrayQuit() { window.reallyQuit = true; Qt.quit() }
     }
 
-    // Back/forward through the apps and chats you visited, as Teams does.
+    // Back/forward through the places you visited, as Teams does (its
+    // window history, Teams 26304: at most maxWindowHistoryLength, 10,
+    // places — apps, chats, channels and Settings pages; the history menus
+    // name them as Teams' HistoryMenuItem* do).
     property var navStack: []
     property int navIndex: -1
     property bool navApplying: false
     function navCurrent() {
-        return { view: rail.current, chatId: chatBackend.currentChatId, chatName: chatBackend.currentChatName }
+        const e = { view: rail.current, chatId: "", chatName: "", page: "" }
+        if (e.view === "chat") { e.chatId = chatBackend.currentChatId; e.chatName = chatBackend.currentChatName; e.tab = conversation.tab || "" }
+        if (e.view === "settings" && settingsView) e.page = settingsView.page
+        return e
     }
     function navRecord() {
         if (navApplying) return
-        const cur = navCurrent()
-        const top = navIndex >= 0 ? navStack[navIndex] : null
-        if (top && top.view === cur.view && (cur.view !== "chat" || top.chatId === cur.chatId)) return
-        const stack = navStack.slice(0, navIndex + 1)
-        stack.push(cur)
-        navStack = stack.slice(-50)
-        navIndex = navStack.length - 1
+        const h = TitleNav.visit(navStack, navIndex, navCurrent())
+        if (h.stack === navStack) return
+        navStack = h.stack
+        navIndex = h.index
     }
     function navApply(i) {
         const e = navStack[i]
@@ -874,8 +882,45 @@ Window {
         navIndex = i
         rail.current = e.view
         if (e.view === "chat" && e.chatId && e.chatId !== chatBackend.currentChatId) chatBackend.selectChat(e.chatId, e.chatName)
+        // (Its tab once the chat is open: opening one shows its Chat.)
+        if (e.view === "chat") { const t = e.tab || ""; Qt.callLater(() => { window.navApplying = true; conversation.tab = t; window.navApplying = false }) }
+        if (e.view === "settings" && e.page && settingsView) settingsView.page = e.page
         navApplying = false
     }
+    /// A place as the history menus show it: {label, icon (a glyph), photo
+    /// and name (a picture), square (a team's)}. A chat by its name (yours
+    /// "(You)"), a channel "Team > Channel" with the team's picture,
+    /// Settings by its page ("Settings", "Settings > Privacy"), an app by
+    /// its name and icon.
+    function navPlace(e) {
+        if (e.view === "chat" && e.chatId) {
+            if (e.chatId.endsWith("@thread.tacv2")) {
+                const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
+                const team = teams.find(t => (t.channels || []).some(c => c.id === e.chatId))
+                const ch = team ? team.channels.find(c => c.id === e.chatId) : null
+                const name = ch ? ch.name : e.chatName
+                // (A channel's tab: "Channel > Tab", as Teams names it.)
+                const label = e.tab ? name + " > " + e.tab : team ? team.name + " > " + name : name
+                return { label: label, photo: team ? "team:" + team.id : "", name: team ? team.name : name, square: true }
+            }
+            const c = chatList.chats.find(x => x.id === e.chatId)
+            const name = c ? c.name : e.chatName
+            const chatLabel = c && c.isSelf ? qsTr("%1 (You)").arg(name) : name
+            return { label: e.tab ? chatLabel + " > " + e.tab : chatLabel, name: name,
+                     photo: c ? (c.peerMri || (c.isGroup === true ? "chat:" + c.id : "")) : "" }
+        }
+        if (e.view === "settings") {
+            const pg = settingsView ? (settingsView.pages || []).find(p => p.key === e.page) : null
+            return { label: !e.page || e.page === "general" || !pg ? qsTr("Settings") : qsTr("Settings") + " > " + pg.label, icon: "settings-20" }
+        }
+        const app = rail.barEntries.concat(rail.flyoutEntries || []).find(a => a.key === e.view)
+        return { label: app ? app.label : e.view, icon: app ? (app.icon || "") : "", app: app || null }
+    }
+    /// The history menus' places, nearest first (Back's before the current
+    /// place, Forward's after it).
+    readonly property var navBack: TitleNav.backPlaces(navStack, navIndex).map(p => Object.assign({ index: p.index }, navPlace(p.place)))
+    readonly property var navForward: TitleNav.forwardPlaces(navStack, navIndex).map(p => Object.assign({ index: p.index }, navPlace(p.place)))
+    function navTo(i) { if (i >= 0 && i < navStack.length && i !== navIndex) leaving(() => navApply(i)) }
     function goBack() { if (conversation.channelAttendance) { conversation.channelAttendance = null; return } if (navIndex > 0) leaving(() => navApply(navIndex - 1)) }
     function goForward() { if (navIndex < navStack.length - 1) leaving(() => navApply(navIndex + 1)) }
     // Leaving the shown chat or channel while picking messages to forward
@@ -890,7 +935,19 @@ Window {
     }
     Connections {
         target: chatBackend
-        function onCurrentChatIdChanged() { window.navRecord() }
+        // (Once the conversation has taken it: a new chat opens on its Chat
+        // tab.)
+        function onCurrentChatIdChanged() { Qt.callLater(window.navRecord) }
+    }
+    // (A chat's or channel's tab is a place, as Teams' "Chat > Shared".)
+    Connections {
+        target: conversation
+        function onTabChanged() { if (rail.current === "chat") window.navRecord() }
+    }
+    // (Each Settings page is a place, as Teams' "Settings > Privacy".)
+    Connections {
+        target: window.settingsView
+        function onPageChanged() { if (rail.current === "settings") window.navRecord() }
     }
 
     // A big view or window made on first use (TASK-0505), not when the
@@ -2119,6 +2176,12 @@ Window {
         onAskCopilot: text => { window.openSearch(text); needSearch().askCopilot(text) }
         canGoBack: window.navIndex > 0 || !!conversation.channelAttendance
         canGoForward: window.navIndex < window.navStack.length - 1
+        // /call's person (the profile card's call), /chat's apps and More apps.
+        onStartCallWith: (mri, name) => needProfileCard().startCall(mri, name, false)
+        onOpenAppStore: appId => { if (appId) needAppDetails().show(appId); else rail.pick("add") }
+        backPlaces: window.navBack
+        forwardPlaces: window.navForward
+        onNavTo: i => window.navTo(i)
         onGoBack: window.goBack()
         onGoForward: window.goForward()
         onToggleRail: rail.collapsed = !rail.collapsed

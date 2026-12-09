@@ -23,12 +23,13 @@ Popup {
     // Each row: [action, keys, Teams' command id].
     readonly property var sections: [
         { title: qsTr("General"), items: [
-            [qsTr("Show keyboard shortcuts"), "Ctrl+.", "ShowShortcuts"], [qsTr("Open Search"), "Ctrl+E", "GoToPowerBar"],
+            [qsTr("Show keyboard shortcuts"), "Ctrl+.", "ShowShortcuts"], [qsTr("Open Search"), "Ctrl+E", "GoToPowerBar"], [qsTr("Show commands"), "Ctrl+/", "SlashCommands"],
             [qsTr("Go to a specific chat or channel"), "Ctrl+G", "SlashCommandGoto"], [qsTr("Start new chat"), "Ctrl+N", "StartNewChat"],
             [qsTr("Open filter"), "Ctrl+Shift+F", "OpenFilter"], [qsTr("Open Settings"), "Ctrl+,", "OpenSettings"],
             [qsTr("Toggle pin window on top"), "Ctrl+Shift+T", "TogglePinWindow"] ] },
         { title: qsTr("Navigation"), items: [
             [qsTr("Go to compose box"), "Ctrl+R", "Compose"], [qsTr("Go back"), "Alt+Left", "GoBack"], [qsTr("Go forward"), "Alt+Right", "GoForward"],
+            [qsTr("Open history menu"), "Ctrl+H", "OpenBackHistoryMenu"],
             [qsTr("Open 1st app on app bar"), "Ctrl+1", "AppbarShortcut0"], [qsTr("Open 2nd app on app bar"), "Ctrl+2", "AppbarShortcut1"],
             [qsTr("Open 3rd app on app bar"), "Ctrl+3", "AppbarShortcut2"], [qsTr("Open 4th app on app bar"), "Ctrl+4", "AppbarShortcut3"],
             [qsTr("Open 5th app on app bar"), "Ctrl+5", "AppbarShortcut4"] ] },
