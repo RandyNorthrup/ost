@@ -689,6 +689,7 @@ Item {
         else if (op === "patchEvent") { if (error) moved = ({}); emitRange() }
         else if (op === "workPlan" && !error) { if (r.start === rangeStartIso) workPlan = r.segments || [] }
         else if (op === "setWorkLocation" && !error) loadWorkPlan()
+        else if (op === "officeColleagues") planCard.colleagues = error ? [] : (r.people || [])
         else if (op === "weather" && !error) weather = r.weather || null
         else if (op === "calendars" && !error) {
             calendarList = r.calendars || []
@@ -3679,8 +3680,13 @@ Item {
         id: planCard
         property date day: new Date()
         property var seg: null
+        /// Colleagues planned in the office that day (null while asked).
+        property var colleagues: null
         function openFor(d, s, item) {
-            day = d; seg = s
+            day = d; seg = s; colleagues = null
+            // The day in the plan's own offset and zone, as Places asks.
+            const st = (s && s.start) || "", off = st.length > 19 ? st.slice(19) : "Z", ds = st.slice(0, 10) || theme.fmtDate(d, "yyyy-MM-dd")
+            root.calendarAction("officeColleagues", JSON.stringify({ start: ds + "T00:00:00.000" + off, end: ds + "T23:59:59.999" + off, zone: (s && s.timeZone) || "UTC" }))
             const p = item.mapToItem(root, 0, 0)
             x = Math.max(8, Math.min(root.width - width - 8, p.x + item.width + 8)); y = p.y - 8
             open()
@@ -3719,12 +3725,28 @@ Item {
                 text: planCard.seg ? theme.time(new Date(planCard.seg.start)) + " - " + theme.time(new Date(planCard.seg.end)) : ""
                 font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
             }
-            // (Who's planned in the office that day, Places' collaborators
-            // and their plans, isn't read yet: TASK-0643's notes.)
-            Rectangle { y: 108; width: 336; height: 1; color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
+            // Who's planned in the office that day (57 tall under a
+            // #F0F0F0 line: the people glyph (#707070) at 16, the line
+            // 14 #707070 at 48).
+            Rectangle { y: 108; width: 336; height: 1; color: theme.pick("#F0F0F0", "#333333", "#FFFFFF") }
+            Row {
+                x: 16; y: 125; spacing: 12
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "people-20"; size: 20; color: theme.pick("#707070", "#ADADAD", "#FFFFFF") }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 336 - 48 - 16; elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                    text: planCard.colleagues === null ? qsTr("Loading…")
+                        : planCard.colleagues.length === 0 ? qsTr("No colleagues planned in office")
+                        : planCard.colleagues.length === 1 ? qsTr("%1 planned in office").arg(planCard.colleagues[0].split("@")[0])
+                        : qsTr("%1 colleagues planned in office").arg(planCard.colleagues.length)
+                    font.family: theme.font; font.pixelSize: 14; color: theme.pick("#707070", "#ADADAD", "#FFFFFF")
+                }
+            }
+            Rectangle { y: 165; width: 336; height: 1; color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
             Item {
                 id: footer
-                y: 109; width: 336; height: 44
+                y: 166; width: 336; height: 44
                 Row {
                     anchors.centerIn: parent; spacing: 4
                     FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "building-20"; size: 16; color: theme.pick("#4F52B2", "#7F85F5", "#1AEBFF") }
