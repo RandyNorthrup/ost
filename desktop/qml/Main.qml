@@ -1877,7 +1877,17 @@ Window {
                 onDtmf: key => callBackend.sendDtmf(key)
                 directory: chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson) : []
                 onSearchPeople: q => chatBackend.searchPeople(q)
-                onTransfer: (oid, name) => callBackend.transferCall(oid)
+                onTransfer: (oid, name, to, topic, ringBack) => callBackend.transferCall(oid, to, topic, ringBack)
+                transferState: callBackend.callTransfer
+                myOid: backend.userMri
+                peerOid: callBackend.callPeerId
+                // Teams' callTransferSuggestions (a people query); OST
+                // offers the people you called with lately.
+                transferSuggestions: window.recentCallPeople()
+                // Teams' safe transfer: ECS enableSafeTransfer and
+                // safeTransferPolicy (or ignoreSafeTransferPolicy).
+                safeTransferAllowed: backend.ecsSetting("calling", "enableSafeTransfer") === "true"
+                    && (backend.ecsSetting("calling", "safeTransferPolicy") === "true" || backend.ecsSetting("calling", "ignoreSafeTransferPolicy") === "true")
                 consultCall: callBackend.callConsultJson ? JSON.parse(callBackend.callConsultJson) : null
                 onConsultByCall: (oid, name) => callBackend.consultCall(oid, name)
                 onConsultTransfer: callBackend.consultTransfer()
@@ -2698,6 +2708,19 @@ Window {
     //   checks you in on this network, and toast "Automatically setting your
     //   location has been enabled." with Settings (Teams' enableWifiInfo).
     property var wlBanner: null
+    /// The people of your latest 1:1 calls, newest first ({id, name, sub}).
+    function recentCallPeople() {
+        const calls = callBackend.callsJson ? JSON.parse(callBackend.callsJson) : []
+        const seen = {}, out = []
+        for (const c of calls) {
+            const m = c.peer_mri || ""
+            if (c.is_group || m.indexOf("8:orgid:") !== 0 || seen[m]) continue
+            seen[m] = true
+            out.push({ id: m.slice(8), name: c.peer_name || "", sub: "" })
+            if (out.length >= 10) break
+        }
+        return out
+    }
     function ecsNumber(ns, key, dflt) { const v = backend.ecsSetting(ns, key); const n = parseFloat(v); return v === "" || isNaN(n) ? dflt : n }
     function wlDeviceHomeState() { try { return JSON.parse(settingsBackend.setting("placesDeviceHomeBannerState") || "{}") } catch (e) { return {} } }
     function setWlDeviceHomeState(patch) { settingsBackend.setSetting("placesDeviceHomeBannerState", JSON.stringify(Object.assign(wlDeviceHomeState(), patch))) }

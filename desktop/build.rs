@@ -129,6 +129,7 @@ fn main() {
         "qml/AdmitSuspectedDialog.qml",
         "qml/PeoplePane.qml",
         "qml/ConfirmDialog.qml",
+        "qml/TransferDialog.qml",
         "qml/PersonalRefusedDialog.qml",
         "qml/MeetingFileShareDialog.qml",
         "qml/LiveMeetingsDialog.qml",
