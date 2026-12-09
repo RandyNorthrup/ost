@@ -19821,7 +19821,7 @@ QtObject {
                     if (cmd === "msgmenu") console.warn("TL msgmenu", JSON.stringify(h.messageMenuItems(m, true, "chat").map(brief)))
                     else if (cmd === "moreitems") { const it = h.messageMenuItems(m, false, "chat").find(i => i.key === "more"); console.warn("TL moreitems", JSON.stringify(((it && it.more) || []).concat(h.appActionItems()).map(brief)), "enabled", it ? it.enabled : null) }
                     else if (cmd === "transitems") console.warn("TL transitems", JSON.stringify(h.translationItems(m).map(brief)))
-                    else console.warn("TL canedit", h.canEdit(m), "forwardBlocked", h.forwardBlocked(m), "canReact", h.canReact)
+                    else console.warn("TL canedit", h.canEdit(m), "forwardBlocked", h.forwardBlocked(m), "canReact", h.canReact, "member", conversation.userMember, conversation.chatMembers.length)
                 }
                 else if (cmd === "msgapps") console.warn("TL msgapps", JSON.stringify(conversation.msgHostForTest().messageApps.map(a => [a.name, (a.commands || []).map(c => c.title)])))
                 else if (cmd === "callaria") { const out = []; const walk = it => { if (it.objectName === "callRow" && it.visible) out.push(it.Accessible.name); for (const c of it.children) walk(c) }; walk(conversation); console.warn("TL callaria", JSON.stringify(out)) }
