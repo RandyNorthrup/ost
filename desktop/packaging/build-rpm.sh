@@ -8,7 +8,8 @@
 # --deps (as root, e.g. in a container) first installs rpm-build and the
 # spec's BuildRequires (dnf or zypper); --deps-only installs them and stops.
 # The packages land in <work dir> (default target/rpm). CARGO_TARGET_DIR
-# keeps the build between runs; JOBS caps the compile jobs.
+# keeps the build between runs; JOBS caps the compile jobs; RPM_WITH=debuginfo
+# also makes the -debuginfo and -debugsource packages.
 set -eu
 deps=0
 case "${1:-}" in --deps) deps=1; shift ;; --deps-only) deps=2; shift ;; esac
@@ -68,6 +69,9 @@ set -- --define "_topdir $W" --define "_smp_mflags -j$JOBS" \
   --define "use_source_date_epoch_as_buildtime 1" --define "clamp_mtime_to_source_date_epoch 1" \
   --define "_buildhost reproducible"
 [ -n "$dist" ] && set -- "$@" --define "dist $dist"
+# RPM_WITH=debuginfo: rpmbuild --with debuginfo (-debuginfo and -debugsource
+# packages; docs/desktop.md, "Debugging information").
+[ -n "${RPM_WITH:-}" ] && set -- "$@" --with "$RPM_WITH"
 rpmbuild -bb "$@" "$W/ost-desktop.spec"
 rm -rf "$W/BUILD" "$W/BUILDROOT"
 ls -la "$W"/RPMS/*/*-"$RV"-*.rpm
