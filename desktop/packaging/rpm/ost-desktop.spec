@@ -115,13 +115,16 @@ with or endorsed by Microsoft.
 
 %build
 export QMAKE=$(command -v qmake6 || echo %{_libdir}/qt6/bin/qmake)
+%if %{with debuginfo}
+# Debugging information, with the real source paths, which find-debuginfo
+# needs for the -debugsource package (so not built reproducibly).
+export CARGO_PROFILE_RELEASE_DEBUG=true CARGO_PROFILE_RELEASE_STRIP=none
+%else
 # The same bytes wherever it's built (docs/security/reproducible-builds.md):
 # no build path in the binaries.
 . desktop/packaging/reproducible.sh
-%if %{with debuginfo}
-export CARGO_PROFILE_RELEASE_DEBUG=true CARGO_PROFILE_RELEASE_STRIP=none
-%endif
 reproducible_env "$PWD" "${CARGO_TARGET_DIR:-$PWD/target}"
+%endif
 cargo build --release --locked %{?_smp_mflags} -p ost-desktop
 cargo build --release --locked %{?_smp_mflags} --bin teams-cli --features audio
 
