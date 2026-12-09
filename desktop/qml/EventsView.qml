@@ -40,6 +40,13 @@ import com.ost.desktop
 //   created".
 Rectangle {
     id: root
+
+    // Qt WebEngine loaded ahead of this file's first web page, as soon as
+    // the intent is known (TASK-0492): loading PinnedPlayerWeb.qml by its address
+    // in the background imports QtWebEngine, which the open then finds
+    // loaded. Nothing is made: no profile, no web processes.
+    property var webWarm: null
+    function warmWeb() { if (!root.webWarm) root.webWarm = Qt.createComponent("PinnedPlayerWeb.qml", Component.Asynchronous) }
     color: theme.pick("#FAFAFA", "#141414", "#000000")
     /// "discover" or "manage".
     property string tab: "discover"
@@ -304,7 +311,7 @@ Rectangle {
         })
     }
     Timer { id: hlPoll; interval: 5000; repeat: true; onTriggered: if (root.eventTab === "highlights" && root.page === "event") root.loadHighlights(); else running = false }
-    onEventTabChanged: if (eventTab === "highlights") { hlError = ""; hlAlert = ""; loadHighlights() }
+    onEventTabChanged: if (eventTab === "highlights") { hlError = ""; hlAlert = ""; root.warmWeb(); loadHighlights() }
     property bool hlAutoPicked: false
     onCurrentChanged: { hl = null; hlSel = null; hlGenerating = false; hlError = ""; hlAlert = ""; hlBusy = false; hlAutoPicked = false; hlPoll.running = false }
     // Picking a file (Teams' useChooseEventHighlightsSource): another file

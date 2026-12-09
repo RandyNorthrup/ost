@@ -13,6 +13,17 @@ import "call_bar.mjs" as CallBar
 // other person's avatar, their name chip and your own tile.
 Window {
     id: win
+
+    // Qt WebEngine loaded ahead of this file's first web page, as soon as
+    // the intent is known (TASK-0492): loading VideoFilterWeb.qml by its address
+    // in the background imports QtWebEngine, which the open then finds
+    // loaded. Nothing is made: no profile, no web processes.
+    property var webWarm: null
+    function warmWeb() { if (!win.webWarm) win.webWarm = Qt.createComponent("VideoFilterWeb.qml", Component.Asynchronous) }
+    // (When the window shows: video filters can only be chosen here, and
+    // PowerPoint Live and the filters' pages open from here; the window
+    // takes longer to show than the load.)
+    Connections { target: win; function onVisibleChanged() { if (win.visible) win.warmWeb() } }
     // Teams' "Always use dark theme for calls and meetings" (Settings ▸
     // Appearance): this window's own theme, dark then even in Light.
     Theme {

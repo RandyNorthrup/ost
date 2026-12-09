@@ -13,6 +13,13 @@ import "audio_dropin.mjs" as AudioDropIn
 // The open chat: header with tabs and actions, message list, compose box.
 Rectangle {
     id: root
+
+    // Qt WebEngine loaded ahead of this file's first web page, as soon as
+    // the intent is known (TASK-0492): loading WebAppWeb.qml by its address
+    // in the background imports QtWebEngine, which the open then finds
+    // loaded. Nothing is made: no profile, no web processes.
+    property var webWarm: null
+    function warmWeb() { if (!root.webWarm) root.webWarm = Qt.createComponent("WebAppWeb.qml", Component.Asynchronous) }
     property string chatName
     property var messages: []
     property bool busy
@@ -2178,7 +2185,7 @@ Rectangle {
                         anchors.bottom: parent.bottom
                         color: root.liveBand ? theme.hc("#FFFFFF", "#000000") : theme.brand
                     }
-                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    HoverHandler { cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered && tabItem.channelTab) root.warmWeb() }
                     TapHandler {
                         onTapped: {
                             const t = tabItem.channelTab
