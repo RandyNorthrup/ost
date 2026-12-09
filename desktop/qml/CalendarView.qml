@@ -2661,6 +2661,9 @@ Item {
                             color: theme.pick("#FFFFFF", "#292929", "#000000"); border.width: 2; border.color: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
                             DragHandler {
                                 target: null
+                                // (Below the tile's own 6, so a drag on the
+                                // handle resizes rather than moves.)
+                                dragThreshold: 2
                                 cursorShape: Qt.SizeVerCursor
                                 onActiveChanged: if (!active) root.dragEnd(true)
                                 onTranslationChanged: if (active) root.dragMove(evTile, 0, translation.y, 0, handle.modelData)
