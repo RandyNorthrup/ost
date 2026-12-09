@@ -45,6 +45,7 @@ fn main() {
         "qml/PeopleView.qml",
         "qml/PersonalPeopleView.qml",
         "qml/ChannelFiles.qml",
+        "qml/ChatSharedTab.qml",
         "qml/StoreView.qml",
         "qml/StoreButton.qml",
         "qml/QuantityBox.qml",

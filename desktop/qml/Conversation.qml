@@ -1286,6 +1286,7 @@ Rectangle {
         if (focusLatestPending && focusLatestChat !== chatId) focusLatestPending = false
         const perfT = root.perfOn ? Date.now() : 0
         compose.storageFull = false
+        linkedFiles = []; accessKey = ""
         requestPreview = false
         requestBusy = false
         meetingsOpen = false
@@ -5367,88 +5368,22 @@ Rectangle {
             onChange: (op, d, i, arg) => filesBackend.channelFilesChange(op, d, i, arg)
         }
     }
-    // Shared: the files and links in this chat.
-    Item {
+    // Shared: everything shared in this chat, from Teams' service
+    // (ChatSharedTab, TASK-0639). (Made the first time it shows.)
+    Loader {
         id: sharedPane
-        visible: (root.tab === "Shared" && !root.isChannel) || (root.tab === "Files" && !root.personal)
+        readonly property bool wanted: (root.tab === "Shared" && !root.isChannel) || (root.tab === "Files" && !root.personal)
+        active: wanted || !!item
+        visible: wanted
         anchors { top: header.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
-        // (Only while it shows: every message's files and links, gathered
-        // again on every update; TASK-0484.)
-        readonly property var files: !visible ? [] : root.messages.reduce((a, m) => a.concat((m.files || []).map(f => Object.assign({ from: m.sender, time: m.time }, f))), []).reverse()
-        readonly property var links: !visible ? [] : root.messages.reduce((a, m) => {
-            // (Each link's own href: html_attr.mjs, never a data-href.)
-            return a.concat(HtmlAttr.linkHrefs(m.html).map(u => ({ url: u, from: m.sender, time: m.time })))
-        }, []).reverse()
-        Flickable {
-            anchors.fill: parent
-            contentHeight: sharedCol.implicitHeight + 40
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            Column {
-                id: sharedCol
-                x: 32; y: 20; width: parent.width - 64
-                spacing: 8
-                Text { text: qsTr("Files"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.text }
-                Text {
-                    visible: sharedPane.files.length === 0
-                    text: qsTr("Start sharing files in this chat, and they will appear here")
-                    font.family: theme.font; font.pixelSize: theme.base; color: theme.textSecondary
-                }
-                Repeater {
-                    model: sharedPane.files
-                    Rectangle {
-                        id: hcFill8
-                        required property var modelData
-                        width: sharedCol.width; height: 52; radius: theme.radius
-                        color: sfh.hovered ? theme.rowHover : "transparent"
-                        FluentIcon { x: 8; anchors.verticalCenter: parent.verticalCenter; name: "file-32"; size: 32; color: theme.onFill(hcFill8, theme.textSecondary) }
-                        Column {
-                            x: 52; anchors.verticalCenter: parent.verticalCenter
-                            Text { textFormat: Text.PlainText; text: parent.parent.modelData.name; font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill8, theme.text) }
-                            Text { textFormat: Text.PlainText; text: parent.parent.modelData.from + " · " + root.stamp(parent.parent.modelData.time); font.family: theme.font; font.pixelSize: theme.small; color: theme.onFill(hcFill8, theme.textSecondary) }
-                        }
-                        Rectangle {
-                            id: hcFill9
-                            anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
-                            width: 32; height: 32; radius: theme.radius
-                            color: sdh.hovered ? theme.selected : "transparent"
-                            FluentIcon { anchors.centerIn: parent; name: "download-20"; size: 20; color: theme.onFill(hcFill9, theme.textStrong) }
-                            HoverHandler { id: sdh; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: filesBackend.downloadFile(JSON.stringify(parent.parent.modelData)) }
-                            Accessible.role: Accessible.Button
-                            Accessible.name: qsTr("Download %1").arg(parent.modelData.name)
-                        }
-                        HoverHandler { id: sfh; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: filesBackend.openFile(modelData.share_url || modelData.object_url, modelData.name, "") }
-                    }
-                }
-                Item { width: 1; height: 16 }
-                Text { text: qsTr("Links"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.text }
-                Text {
-                    visible: sharedPane.links.length === 0
-                    text: qsTr("Start sharing links in this chat, and they will appear here")
-                    font.family: theme.font; font.pixelSize: theme.base; color: theme.textSecondary
-                }
-                Repeater {
-                    model: sharedPane.links
-                    Rectangle {
-                        id: hcFill10
-                        required property var modelData
-                        width: sharedCol.width; height: 44; radius: theme.radius
-                        color: slh.hovered ? theme.rowHover : "transparent"
-                        Column {
-                            x: 12; anchors.verticalCenter: parent.verticalCenter
-                            width: parent.width - 24
-                            Text { width: parent.width; textFormat: Text.PlainText; text: parent.parent.modelData.url; elide: Text.ElideRight; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(hcFill10, theme.brand) }
-                            Text { textFormat: Text.PlainText; text: parent.parent.modelData.from + " · " + root.stamp(parent.parent.modelData.time); font.family: theme.font; font.pixelSize: theme.small; color: theme.onFill(hcFill10, theme.textSecondary) }
-                        }
-                        HoverHandler { id: slh; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: backend.openExternal(modelData.url) }
-                    }
-                }
-            }
+        sourceComponent: ChatSharedTab {
+            chatId: root.chatId
+            shown: sharedPane.wanted
+            onGoToMessage: id => { root.tab = root.isMeetingChat || root.isGroup || !root.isChannel ? "Chat" : "Posts"; if (id) root.showFound(id, "", "") }
+            onOpenImages: (list, i, m) => root.openImageViewer(list, i, m)
         }
     }
+    function sharedTabForTest() { return sharedPane.item }
     // A personal account's Files and Photos tabs (Teams free's, from its
     // message search; PersonalFilesTab, PersonalPhotosTab).
     function personalFilesForTest() { return personalFilesLoader.item }
@@ -6111,7 +6046,7 @@ Rectangle {
     // Files picked to send with the next message (local paths).
     property var pendingFiles: []
     /// Drop what is attached but not sent (local files and cloud files).
-    function clearAttachments() { pendingFiles = []; cloudAttach.clear() }
+    function clearAttachments() { pendingFiles = []; cloudAttach.clear(); linkedFiles = [] }
     // Files picked from OneDrive or SharePoint, with Teams' Attach popover,
     // cloud file picker and their cards' Link settings (CloudAttach).
     readonly property alias pendingCloud: cloudAttach.pending
@@ -6175,10 +6110,14 @@ Rectangle {
     }
     function fileConflictForTest() { return { path: root.conflictPath, conflicts: root.fileConflicts, reshared: root.reshared, lines: root.fileLines() } }
     function reshareForTest() { root.reshareOlder() }
-    function clearFiles() { pendingFiles = []; cloudAttach.clear() }
+    function clearFiles() { pendingFiles = []; cloudAttach.clear(); linkedFiles = [] }
     /// Files from the Attach popover or the cloud file picker into the
     /// compose box (Teams reads each for its card).
     function attachCloud(list) { cloudAttach.attach(list) }
+    /// Files linked in this message so far (each becomes a card once).
+    property var linkedFiles: []
+    /// The linked file the access banner is about.
+    property string accessKey: ""
     /// Teams' Attach popover over the Attach button.
     function openAttach(anchor, alignEnd) {
         cloudAttach.context = root.messages.filter(m => m.kind !== "call" && !m.deleted).slice(-3).reverse()
@@ -6193,6 +6132,15 @@ Rectangle {
         teamId: root.teamId
         onUploadRequested: filePicker.open()
         onFailed: text => compose.showBanner(text, false, 3000)
+        // Teams' banner for a linked file the chat can't open (winpc,
+        // 2026-12-09): gone after a while, Manage access opens the card's
+        // Link settings.
+        onAccessChecked: (key, noAccess, group) => {
+            if (!noAccess) return
+            root.accessKey = key
+            compose.showBanner(group ? qsTr("One or more people in this chat and people who join the chat later will need your permission to access this file. Select the file to edit permissions.")
+                                     : qsTr("The recipient can’t access this item"), false, 10000, false, qsTr("Manage access"))
+        }
     }
     // Bot cards' actions (api::bot_invoke, docs/spec/messages-and-composer.md
     // "Bot card actions"): an invoke Action.Submit or an Action.Execute goes
@@ -6781,7 +6729,7 @@ Rectangle {
         // The app card's settings button: Settings ▸ Privacy (Teams).
         onAppCardSettingsRequested: root.openPrivacySettings()
         onAppCardPermissionsRequested: id => root.openAppDetails(id)
-        visible: root.chatName.length > 0 && !root.chatRequest && (!root.isChannel || ((root.posting || root.threadsLayout) && root.tab === "")) && ["Attendance", "Breakout Rooms", "Q&A", "Meeting Whiteboard", "Notes", "Recap", "Storyline"].indexOf(root.tab) < 0 && !(root.personal && (root.tab === "Files" || root.tab === "Photos")) && !root.channelTabs.some(t => t.name === root.tab && !root.isChannel) && !root.readOnly && !root.selecting
+        visible: root.chatName.length > 0 && !root.chatRequest && (!root.isChannel || ((root.posting || root.threadsLayout) && root.tab === "")) && ["Attendance", "Breakout Rooms", "Q&A", "Meeting Whiteboard", "Notes", "Recap", "Storyline", "Shared"].indexOf(root.tab) < 0 && !(root.tab === "Files" || root.personal && root.tab === "Photos") && !root.channelTabs.some(t => t.name === root.tab && !root.isChannel) && !root.readOnly && !root.selecting
         // New posts at the top: in the list's top card, scrolling with it.
         readonly property bool atTop: post && channelPosts.newestAtTop
         anchors { left: parent.left; right: parent.right }
@@ -6842,6 +6790,10 @@ Rectangle {
         onAppPermissionsRequested: id => root.openAppDetails(id)
         onCloudRemoved: key => cloudAttach.remove(key)
         onCloudLinkRequested: key => cloudAttach.openLink(key)
+        // A linked SharePoint / OneDrive file becomes a card, and the chat's
+        // access is checked (Teams' "Manage access" banner, TASK-0639).
+        onFileLinkFound: url => { if (root.linkedFiles.indexOf(url) < 0) { root.linkedFiles = root.linkedFiles.concat([url]); cloudAttach.attachLink(url, root.chatId) } }
+        onBannerActionClicked: { if (root.accessKey) cloudAttach.openLink(root.accessKey); compose.bannerText = "" }
         onAttachRequested: a => root.openAttach(a)
         // Teams free's Attach media: the pictures go as files (OneDrive and
         // their media store previews).

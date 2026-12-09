@@ -416,6 +416,13 @@ Item {
     property string bannerText: ""
     property bool bannerDanger: false
     property bool bannerDismissible: true
+    /// A button at the banner's end (Teams' file access check: "Manage
+    /// access", TASK-0639); its text wraps then. bannerActionClicked.
+    property string bannerAction: ""
+    signal bannerActionClicked()
+    /// A link to a SharePoint or OneDrive file in the message (Teams makes
+    /// it a file card and checks the chat can open it).
+    signal fileLinkFound(string url)
     // A standing note on top of the box (Teams' lobby chat awareness and
     // disabled banners, measured on winpc 2026-11-11): the box's width,
     // #F0F0F0, radius 6 6 0 0, a 0.67 #E0E0E0 line on top, padding 8 16 6,
@@ -436,7 +443,11 @@ Item {
     // Teams' DefaultBanner (pre-send checks, measured on winpc 2026-11-16:
     // "Please type a message to continue.") has no Close and is 28 tall,
     // its text 4 down; the dismissible kind is 29.3.
-    readonly property real noticeH: bannerDismissible && !draftConflict ? 29.3 : 28
+    // The access check's banner (measured on winpc 2026-12-09) is 35.8 tall
+    // for one line, its text wrapping beside Manage access (99 x 24, white,
+    // a 0.67 #D1D1D1 line, radius 4, 14/16 #242424, padding 8).
+    readonly property real noticeH: bannerAction && bannerText ? Math.max(31.8, bannerLabel.implicitHeight + 11.8)
+        : bannerDismissible && !draftConflict ? 29.3 : 28
     readonly property real bannerShownH: (bannerText || draftConflict ? noticeH : 0) + noteH + storageH + conflictH
     /// Teams free's file name conflict banner (teams.live.com, 2026-11-29,
     /// TASK-0394): a picked file's name is already in your chat files, so
@@ -458,8 +469,8 @@ Item {
     /// Another device's different draft for this chat (Teams' roamed-draft
     /// conflict): the banner offers "View draft" until it is resolved.
     property bool draftConflict: false
-    function showBanner(text, danger, decayMs, dismissible) {
-        bannerText = text; bannerDanger = !!danger; bannerDismissible = dismissible !== false
+    function showBanner(text, danger, decayMs, dismissible, action) {
+        bannerText = text; bannerDanger = !!danger; bannerDismissible = dismissible !== false; bannerAction = action || ""
         bannerDecay.interval = decayMs || 3000; bannerDecay.restart()
     }
     Timer { id: bannerDecay; onTriggered: root.bannerText = "" }
@@ -508,6 +519,15 @@ Item {
     readonly property bool appCardShown: !!appCard && !appCard.removed && !appCard.collapsed && (previewsAllowed || appCard.fromApp === true) && !editing && cloudFiles.length === 0 && !videoClip
     readonly property bool appCardCollapsedShown: !!appCard && !appCard.removed && appCard.collapsed === true && !!appCard.preview
     readonly property var shownPreview: appCardCollapsedShown ? Object.assign({}, appCard.preview, { enabled: true }) : urlPreview
+    /// A SharePoint or OneDrive file's address (its path, or a sharing
+    /// link: "/:w:/g/…"), not a page of the site.
+    function sharePointFile(url) {
+        const m = /^https:\/\/[a-z0-9-]+(-my)?\.sharepoint\.com(\/[^?#]*)/i.exec(url)
+        if (!m) return false
+        const path = m[2]
+        if (/\/_layouts\//i.test(path) || /\.aspx$/i.test(path)) return false
+        return /^\/:[a-z]:\//i.test(path) || /\/[^\/]+\.[a-z0-9]{1,6}$/i.test(path)
+    }
     function firstLink() {
         const m = String(formattedText()).match(/<a\s+href="([^"]+)"/g) || []
         for (const a of m) {
@@ -524,6 +544,9 @@ Item {
             const url = root.firstLink()
             if (url === root.previewUrl) return
             root.previewUrl = url
+            // A file in SharePoint or OneDrive: Teams' file card, not a
+            // link preview (TASK-0639).
+            if (url && root.sharePointFile(url) && !root.editing) { root.urlPreview = null; root.fileLinkFound(url); return }
             root.urlPreview = null
             if (!(root.appCard && root.appCard.fromApp)) root.appCard = null
             if (url) chatBackend.fetchLinkPreview(url, root.chatId)
@@ -998,8 +1021,11 @@ Item {
         color: root.bannerDanger ? theme.pick("#FCF4F6", "#3E1F25", "#000000") : theme.pick("#E6E6E6", "#3D3D3D", "#000000")
         border.color: root.bannerDanger ? theme.pick("#F3D6D8", "#4F222B", "#FFFFFF") : theme.divider; border.width: 0.67
         Text {
-            x: 16.7; y: root.noticeH === 28 ? 4 : 4.7; width: parent.width - 16.7 - (root.bannerDismissible && root.bannerText ? 36 : 16.7)
-            elide: Text.ElideRight
+            id: bannerLabel
+            x: 16.7; y: root.bannerAction && root.bannerText ? 7.9 : root.noticeH === 28 ? 4 : 4.7
+            width: parent.width - 16.7 - (root.bannerAction && root.bannerText ? bannerActionButton.width + 32 : root.bannerDismissible && root.bannerText ? 36 : 16.7)
+            elide: root.bannerAction ? Text.ElideNone : Text.ElideRight
+            wrapMode: root.bannerAction ? Text.Wrap : Text.NoWrap
             // Teams' RoamingDraftConflictBanner: its text and a "View draft" link.
             textFormat: root.bannerText ? Text.PlainText : Text.StyledText
             text: root.bannerText ? root.bannerText
@@ -1010,8 +1036,21 @@ Item {
             color: theme.onFill(hcFill2, root.bannerDanger && root.bannerText ? theme.pick("#C4314B", "#E73550", "#FFFFFF") : theme.textStrong)
             HoverHandler { enabled: !root.bannerText; cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
         }
+        Rectangle {
+            id: bannerActionButton
+            visible: !!root.bannerAction && !!root.bannerText
+            x: parent.width - 16 - width; y: 6
+            width: bannerActionLabel.implicitWidth + 16; height: 24; radius: 4
+            color: bannerActionHover.hovered ? theme.menuHover : theme.pick("#FFFFFF", "#292929", "#000000")
+            border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
+            Text { id: bannerActionLabel; anchors.centerIn: parent; textFormat: Text.PlainText; text: root.bannerAction; font.family: theme.font; font.pixelSize: 14; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(bannerActionButton, theme.text) }
+            HoverHandler { id: bannerActionHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: root.bannerActionClicked() }
+            Accessible.role: Accessible.Button
+            Accessible.name: root.bannerAction
+        }
         Item {
-            visible: root.bannerDismissible && !!root.bannerText
+            visible: root.bannerDismissible && !!root.bannerText && !root.bannerAction
             x: parent.width - 28.7; y: 0.7; width: 28; height: 28
             FluentIcon { x: 3.5; y: 7.25; size: 16; name: "dismiss-16"; color: theme.onFill(hcFill2, closeBannerHover.hovered ? theme.brand : (root.bannerDanger ? theme.pick("#C4314B", "#E73550", "#FFFFFF") : theme.textStrong)) }
             HoverHandler { id: closeBannerHover; cursorShape: Qt.PointingHandCursor }

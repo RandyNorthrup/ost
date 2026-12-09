@@ -38,15 +38,29 @@ Item {
 
     /// Files from the Attach popover or the cloud file picker into the
     /// compose box (Teams reads each for its card).
-    function attach(list) {
+    function attach(list, checkChat) {
         for (const f of list) {
             const key = f.web_url
             if (!key || pending.some(c => c.key === key)) continue
             pending = pending.concat([{ key: key, name: f.name, kind: f.kind || "", loading: true }])
             filesBackend.driveAction(tag + encodeURIComponent(key) + ":attach_prepare",
-                JSON.stringify({ name: f.name, web_url: f.web_url, drive_id: f.drive_id || "", id: f.id || "", kind: f.kind || "" }), "{}")
+                JSON.stringify({ name: f.name, web_url: f.web_url, drive_id: f.drive_id || "", id: f.id || "", kind: f.kind || "" }),
+                JSON.stringify({ check_chat: checkChat || "" }))
         }
     }
+    /// A file linked in the message (a pasted address), as Teams takes it:
+    /// a card, and whether the chat's people can open it (accessChecked).
+    function attachLink(url, chat) {
+        const name = decodeURIComponent(String(url).split(/[?#]/)[0].split("/").pop() || "")
+        attach([{ web_url: url, name: /^:[a-z]:$/i.test(name) ? "" : name }], chat)
+        // A pasted link keeps working for whoever can already open the
+        // file (Teams' card: "People with existing access can use the
+        // link"); Manage access changes that.
+        update(url, { linked: true })
+    }
+    /// The chat's people were checked for a linked file: some can't open
+    /// it (`group`: a chat of more than two).
+    signal accessChecked(string key, bool noAccess, bool group)
     function update(key, changes) { pending = pending.map(c => c.key === key ? Object.assign({}, c, changes) : c) }
     Connections {
         target: filesBackend
@@ -59,7 +73,12 @@ Item {
             if (kind === "attach_prepare") {
                 if (error) { ca.remove(key); ca.failed(qsTr("Couldn't attach the file. Please try again.")); return }
                 const v = JSON.parse(result)
-                ca.update(key, { loading: false, file: v.file, thumbnail: v.thumbnail })
+                const was = ca.pending.find(x => x.key === key) || {}
+                let file = v.file
+                if (was.linked && file) file = Object.assign({}, file, { share_url: file.object_url, share_id: "", scope: "existingAccess", link_description: ca.lineFor(3, false) })
+                ca.update(key, { loading: false, file: file, thumbnail: v.thumbnail, name: file && file.name ? file.name : was.name,
+                                 link: was.linked ? { scope: 3, edit: !!file && file.role === "write" } : was.link })
+                if (v.access) ca.accessChecked(key, !!v.access.no_access, !!v.access.group)
             } else if (kind === "attach_link") {
                 const c = ca.pending.find(x => x.key === key)
                 if (!c) return
