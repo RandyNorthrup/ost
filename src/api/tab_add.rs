@@ -473,16 +473,6 @@ pub async fn set_settings(
     tab_id: &str,
     settings: &serde_json::Value,
 ) -> Result<()> {
-    // The Channel calendar has no configuration page: Teams' own dialog
-    // names it (no post).
-    if app_id == CALENDAR_APP {
-        anyhow::ensure!(channel, "The Channel calendar is a channel's");
-        let name = settings
-            .get("suggestedDisplayName")
-            .and_then(|v| v.as_str())
-            .unwrap_or_default();
-        return add_calendar_tab(client, thread_id, name).await;
-    }
     let url = settings
         .get("contentUrl")
         .and_then(|v| v.as_str())
@@ -793,6 +783,16 @@ pub async fn add_app_tab(
     settings: &serde_json::Value,
     post: bool,
 ) -> Result<String> {
+    // The Channel calendar has no configuration page: Teams' own dialog
+    // names it (no post).
+    if app_id == CALENDAR_APP {
+        anyhow::ensure!(channel, "The Channel calendar is a channel's");
+        let name = settings
+            .get("suggestedDisplayName")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default();
+        return add_calendar_tab(client, thread_id, name).await;
+    }
     let url = settings
         .get("contentUrl")
         .and_then(|v| v.as_str())
