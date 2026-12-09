@@ -19309,6 +19309,7 @@ QtObject {
                 // hide <id> / showhistory: a hidden chat's Show hidden chat
                 // history row, and its click (TASK-0616).
                 else if (cmd === "hide") chatBackend.setChatHidden(arg, true)
+                else if (cmd === "pin") { const a = arg.split(" "); chatBackend.setMessagePinned(a[0], a[1] === "1") }
                 else if (cmd === "showhistory") { console.warn("TL showhistory", conversation.historyCut, conversation.chatHistoryHidden); conversation.showHiddenHistory() }
                 else if (cmd === "rows") console.warn("TL rows", JSON.stringify(conversation.listRows.slice(-6).map(r => [r.kind, r.event ? r.event.kind : "", (r.text || "").slice(0, 40), r.event && r.event.people ? r.event.people.length : 0])))
                 else if (cmd === "callaria") { const out = []; const walk = it => { if (it.objectName === "callRow" && it.visible) out.push(it.Accessible.name); for (const c of it.children) walk(c) }; walk(conversation); console.warn("TL callaria", JSON.stringify(out)) }
