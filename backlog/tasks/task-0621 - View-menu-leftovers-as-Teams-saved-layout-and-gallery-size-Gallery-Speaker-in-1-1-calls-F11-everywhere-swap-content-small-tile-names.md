@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T01:03:00Z'
-updated_date: '2026-12-09T05:39:00Z'
+updated_date: '2026-12-09T08:40:00Z'
 labels:
   - parity
   - desktop
@@ -33,5 +33,5 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 - [ ] #4 Selecting a video tile while content is shared swaps content and gallery as in Teams, and selecting the content swaps back
 - [ ] #5 Gallery tiles below 250x140 show the name on hover only
 - [ ] #6 Checked side by side with Teams desktop on winpc
-- [ ] #7 The View menu items named in the gap list (gallery sizes past 9 videos, F11, 1:1 Gallery/Speaker) all work as Teams
+- [ ] #7 F11 works outside meetings and the 1:1 View menu has Gallery / Speaker, as the View menu items in the gap list name them (gallery sizes past 9 videos are TASK-0601)
 <!-- AC:END -->

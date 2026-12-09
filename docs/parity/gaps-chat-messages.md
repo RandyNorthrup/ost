@@ -12,7 +12,7 @@ Format: `- [ ] [Pn] behaviour — Teams: … — OST: … (ref: …; OST: file:l
 
 > **Audited 2026-12-08** against main @ ca1ca45c. Item verdicts: DONE (checked, with evidence), PARTIAL, OPEN; not-applicable items moved to "Dropped" at the end. Open/partial items name the backlog task that covers them.
 
-Counts: before the audit 35 P1, 126 P2, 62 P3 (223 unchecked). After: 8 P1, 54 P2, 37 P3 still open or partial (99); 123 done, 1 dropped.
+Counts: before the audit 35 P1, 126 P2, 62 P3 (223 unchecked). After: 8 P1, 55 P2, 37 P3 still open or partial (100); 122 done, 1 dropped.
 
 ---
 
@@ -222,7 +222,7 @@ Counts: before the audit 35 P1, 126 P2, 62 P3 (223 unchecked). After: 8 P1, 54 P
 - [ ] [P3] Typing body `contenttype: "Application/Message"` — OST: sends `"text"` (ref: MC §8; OST: src/api/chat.rs:386-390) — **OPEN** (still "text": src/api/chat.rs:2290) → TASK-0616
 
 ### C7. System / control messages
-- [x] [P2] Control-message rows (AddMember with history variants, DeleteMember, TopicUpdate, PictureUpdate, MemberJoined/Left, pin/unpin, MemberRenamed, ShowChatHistory, ModalityUpdate, recording/transcript) with a bold clickable actor — OST: all dropped (ref: MC §9, chat.md §7; OST: src/api/messages.rs:199-201) (done: TASK-0042 (control events with bold actors))
+- [ ] [P2] Control-message rows (AddMember with history variants, DeleteMember, TopicUpdate, PictureUpdate, MemberJoined/Left, pin/unpin, MemberRenamed, ShowChatHistory, ModalityUpdate, recording/transcript) with a bold clickable actor — OST: all dropped (ref: MC §9, chat.md §7; OST: src/api/messages.rs:199-201) — **PARTIAL:** built: TASK-0042 (control events with bold actors); missing: the actor isn't bold or clickable, and pin / unpin and ShowChatHistory rows are dropped → TASK-0616
 - [ ] [P2] Call rows — Teams: started rows ("Call started"/"Meeting started"); ended row = time + EM SPACE + text + NBSP + **bold** `{h}h {m}m {s}s`; missed = ended, not a meeting, <2 participants; not rendered without duration or participants; aria "Call ended at … after …" — OST: only ended rows; duration without hours, not bold; missed = duration 0 (ref: MC §9; OST: src/api/messages.rs:179-198, Conversation.qml:411-438) — **PARTIAL:** built: TASK-0042 (call rows with bold durations); missing: the aria text "Call ended at {time} after {duration}" (no Accessible.name on call rows, Conversation.qml:2905-3060) → TASK-0616
 - [x] [P3] Meeting started card with Join, recording and transcript cards — OST: absent (ref: MC §9, chat.md §18; OST: absent) (done: TASK-0108 (channel meeting cards), desktop/qml/Conversation.qml:1345 (Meeting started row), RecapCard.qml)
 

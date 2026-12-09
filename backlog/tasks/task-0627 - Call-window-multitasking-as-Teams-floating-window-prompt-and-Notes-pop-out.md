@@ -4,6 +4,7 @@ title: 'Call window multitasking as Teams: floating-window prompt and Notes pop-
 status: To Do
 assignee: []
 created_date: '2026-12-09T01:04:00Z'
+updated_date: '2026-12-09T08:40:00Z'
 labels:
   - parity
   - desktop
@@ -27,4 +28,5 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - [ ] #1 The fourth minimize shows Teams' "Don't need the floating window?" prompt with its actions, checked side by side with Teams desktop
 - [ ] #2 Notes pops out into its own window if Teams desktop offers it (recorded either way)
 - [ ] #3 The minimize count that triggers the prompt is kept across calls and reset as Teams does, with a unit test
+- [ ] #4 While you present, the call window minimizes into the compact view with your share preview and video (1:1 calls too) and comes back when the share stops
 <!-- AC:END -->
