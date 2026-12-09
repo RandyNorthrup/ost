@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T01:02:00Z'
+updated_date: '2026-12-09T02:57:00Z'
 labels:
   - parity
   - desktop
@@ -32,4 +33,6 @@ Priority from the gap list: P1. Created by the 2026-12-08 parity audit of docs/p
 - [ ] #4 Ctrl+Shift+J and Ctrl+Shift+R act on the Meeting started toast
 - [ ] #5 A missed call with a voicemail is one Activity/History entry, as Teams shows it
 - [ ] #6 Federated calls and /call behave as Teams desktop does (built or recorded as absent in Teams)
+- [ ] #7 The Meeting started toast bypasses Do not disturb as Teams' does (OST drops it today: notify_meeting_start passes urgent=false to toast_decision)
+- [ ] #8 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: the confirmation: a group chat's Audio call rings everyone at once (Conversation.qml:2211, Main.qml:4952); the call-waiting beep every 5 s (desktop/src/call_waiting.rs:231-260)
 <!-- AC:END -->

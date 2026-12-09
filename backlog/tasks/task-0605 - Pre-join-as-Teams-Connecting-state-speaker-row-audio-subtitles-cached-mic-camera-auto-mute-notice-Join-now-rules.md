@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T01:02:00Z'
+updated_date: '2026-12-09T02:57:00Z'
 labels:
   - parity
   - desktop
@@ -33,4 +34,5 @@ Priority from the gap list: P1. Created by the 2026-12-08 parity audit of docs/p
 - [ ] #5 Joining a meeting that already has Teams' threshold of people shows the auto-mute notice and joins muted
 - [ ] #6 Join now is disabled offline and while the state forbids it, matching Teams
 - [ ] #7 Unit tests for the state rules; live comparison with Teams desktop on testpc1/testpc2
+- [ ] #8 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: "More video settings" in the pre-join camera flyout (PreJoin.qml:1533-1590); the selected-option text "Join muted to avoid causing audio disruption." (PreJoin.qml:1103)
 <!-- AC:END -->

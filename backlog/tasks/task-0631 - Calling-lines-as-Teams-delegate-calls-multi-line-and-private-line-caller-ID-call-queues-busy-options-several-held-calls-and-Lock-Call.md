@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T01:04:00Z'
+updated_date: '2026-12-09T02:57:00Z'
 labels:
   - parity
   - desktop
@@ -36,4 +37,5 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - [ ] #6 Up to three calls can be held at once, each in Teams' held-call bar with Resume
 - [ ] #7 A delegate consult can be transferred (CallTransferDuringConsult), and Lock Call / Unlock Call work on a shared-line call, as Teams
 - [ ] #8 Tests cover the policy and settings reads; live comparison with Teams desktop where licences allow
+- [ ] #9 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: the call queue (agent opt-in) setting and its notifications; the "Choose a call to merge" dialog: merging works only inside a consult (src/calling/ubar.rs:882), so a held call and an active one can't be merged; the More call options menu's delegate items and Audio call ‹mobile›/‹work› (Conversation.qml:2056)
 <!-- AC:END -->

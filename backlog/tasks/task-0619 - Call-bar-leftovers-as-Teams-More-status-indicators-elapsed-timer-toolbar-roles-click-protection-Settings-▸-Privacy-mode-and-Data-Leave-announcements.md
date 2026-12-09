@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T01:03:00Z'
+updated_date: '2026-12-09T02:57:00Z'
 labels:
   - parity
   - desktop
@@ -35,4 +36,5 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - [ ] #5 More ▸ Settings ▸ Privacy mode and Data appear where Teams shows them (verify live flags first), or the item is recorded as off in Teams
 - [ ] #6 Leaving announces "Leaving..." then "You have left the call" to screen readers, and Leave reads Unfollow / End monitoring in those modes, as Teams
 - [ ] #7 Live side-by-side with Teams desktop on a running meeting joined late, and QML tests for timer format and click suppression
+- [ ] #8 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: Restart event, moderators treated as organizers for End meeting, and Leave in the menu only for organizers/moderators (CallWindow.qml:455, 4443-4446; no RestartEvent rule in src/calling/ubar.rs); the ▾ in 1:1 calls with only Leave on all my devices (split is meeting-only, CallWindow.qml:2449); the open-panel bar is the button's full width (CallWindow.qml:6535), not 66 % and 5 px below
 <!-- AC:END -->

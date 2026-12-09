@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T01:03:00Z'
+updated_date: '2026-12-09T02:57:00Z'
 labels:
   - parity
   - desktop
@@ -39,4 +40,5 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - [ ] #4 Teams' slash commands work from the compose box
 - [ ] #5 Alt+Shift+E opens the video clip recorder
 - [ ] #6 Compared with Teams desktop
+- [ ] #7 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: right-clicking Send to schedule (ComposeBox.qml:2397-2419) and the 120-day limit (ComposeBox.qml:3110-3115); disabled while offline (AttachMenu.qml has no online check); the 400 ms debounce: drafts are saved after 1000 ms (Conversation.qml:1240), then roamed 400 ms later (backend_chat.rs:7550)
 <!-- AC:END -->

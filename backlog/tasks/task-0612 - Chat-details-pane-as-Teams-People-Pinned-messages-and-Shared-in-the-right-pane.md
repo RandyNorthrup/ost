@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T01:03:00Z'
+updated_date: '2026-12-09T02:57:00Z'
 labels:
   - parity
   - desktop
@@ -33,4 +34,5 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - [ ] #2 People lists up to 7 with presence and See all; Pinned lists up to 10 and jumps to each
 - [ ] #3 Find in chat and the details pane share the slot as Teams' do
 - [ ] #4 Compared side by side with Teams desktop on testpc1/testpc2
+- [ ] #5 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: opening the info pane on pin (the chat details pane is TASK-0612)
 <!-- AC:END -->

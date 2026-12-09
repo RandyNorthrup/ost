@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T01:02:00Z'
+updated_date: '2026-12-09T02:57:00Z'
 labels:
   - parity
   - desktop
@@ -33,4 +34,5 @@ Priority from the gap list: P1. Created by the 2026-12-08 parity audit of docs/p
 - [ ] #5 When a person you tagged with Notify when available becomes available, OST shows Teams' banner and feed item
 - [ ] #6 Clicking the avatar in a work account's profile flyout opens Teams' change-picture flow and the new picture shows in Teams
 - [ ] #7 Unit tests cover the priority-contact toast rule and the status ordering rule
+- [ ] #8 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: your own Out of office presence isn't shown in your flyout and title bar (TitleBar.qml:1208)
 <!-- AC:END -->

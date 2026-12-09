@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T01:02:00Z'
+updated_date: '2026-12-09T02:57:00Z'
 labels:
   - parity
   - desktop
@@ -33,4 +34,5 @@ Priority from the gap list: P1. Created by the 2026-12-08 parity audit of docs/p
 - [ ] #5 Hard-muted attendees see Teams' hints
 - [ ] #6 Ctrl+Shift+U toggles the speaker
 - [ ] #7 Checked side by side with Teams desktop on winpc
+- [ ] #8 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: the in-call speaker volume starts at 100, not Teams' 50, isn't saved as speakerVolume, and unmuting jumps back to 100 (src/calling/audio.rs:32, AudioFlyout.qml:108)
 <!-- AC:END -->

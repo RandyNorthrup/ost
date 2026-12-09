@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T01:05:00Z'
+updated_date: '2026-12-09T02:57:00Z'
 labels:
   - parity
   - desktop
@@ -31,4 +32,5 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - [ ] #3 Ctrl+Alt+T moves keyboard focus to the newest banner
 - [ ] #4 OST's launcher entry offers Teams' jump-list items (upcoming meetings, Schedule a meeting, New chat) where the desktop supports actions
 - [ ] #5 Unit tests cover which activity types banner under each setting
+- [ ] #6 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: "Show in Activity and banner" isn't honoured for reactions, replies, tag/team mentions and app activity (no banners for feed-only activity)
 <!-- AC:END -->

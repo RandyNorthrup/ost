@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T01:05:00Z'
+updated_date: '2026-12-09T02:57:00Z'
 labels:
   - parity
   - desktop
@@ -31,4 +32,5 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - [ ] #3 Typing / in the search box lists Teams' commands, and each command does what it does in Teams (status changes reach the presence service, /goto enters go-to mode, /unread and /mentions open those views)
 - [ ] #4 Live side-by-side comparison with Teams desktop for the history menu and the command list
 - [ ] #5 Unit or harness tests cover the history stack's depth and entries and each slash command
+- [ ] #6 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: "Hide app and bot messages" filters only the hits already loaded (SearchView.qml:717); it isn't sent with the query (SearchView.qml:143-150)
 <!-- AC:END -->

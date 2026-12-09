@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T01:04:00Z'
+updated_date: '2026-12-09T02:48:00Z'
 labels:
   - parity
   - desktop
@@ -32,4 +33,5 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - [ ] #4 Edit display name and per-person mic/camera restrictions call Teams' services
 - [ ] #5 The People badge and its aria match Teams with people in the lobby and hands raised
 - [ ] #6 Checked side by side with Teams desktop in the test meeting
+- [ ] #7 Chat members not in the call get Ring, and the People added to the chat section gets Ring all, as Teams
 <!-- AC:END -->
