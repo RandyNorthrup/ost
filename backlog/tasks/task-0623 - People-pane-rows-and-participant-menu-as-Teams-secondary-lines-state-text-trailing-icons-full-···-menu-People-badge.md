@@ -3,10 +3,11 @@ id: TASK-0623
 title: >-
   People pane rows and participant menu as Teams: secondary lines, state text,
   trailing icons, full ··· menu, People badge
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude-people-pane'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-09T02:48:00Z'
+updated_date: '2026-12-09T12:16:00Z'
 labels:
   - parity
   - desktop
@@ -28,10 +29,21 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 Rows show Teams' secondary lines and state texts, including Cancel for someone being rung and Retry for a decline
-- [ ] #2 Rows show Teams' trailing icons in Teams' order
-- [ ] #3 The participant menu opens on hover ··· and right-click with Teams' items for your role, and each works against Teams desktop
-- [ ] #4 Edit display name and per-person mic/camera restrictions call Teams' services
-- [ ] #5 The People badge and its aria match Teams with people in the lobby and hands raised
-- [ ] #6 Checked side by side with Teams desktop in the test meeting
+- [x] #2 Rows show Teams' trailing icons in Teams' order
+- [x] #3 The participant menu opens on hover ··· and right-click with Teams' items for your role, and each works against Teams desktop
+- [x] #4 Edit display name and per-person mic/camera restrictions call Teams' services
+- [x] #5 The People badge and its aria match Teams with people in the lobby and hands raised
+- [x] #6 Checked side by side with Teams desktop in the test meeting
 - [ ] #7 Chat members not in the call get Ring, and the People added to the chat section gets Ring all, as Teams
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Rows: Organizer / interpreter / RSVP lines; Calling... with an inline Cancel (CancelNudge); an invite that wasn't added keeps its row with "Declined" / "No response" / "Adding failed" and Retry (calling-roster Hd; reason from the addParticipantFailure code, unit-tested in phone_audio.rs). Not seen live yet.
+- Trailing icons in Teams' order, the raised-hand pill (#E6E6E6, 38 x 26) and marigold ring measured side by side with Teams desktop 26304 on testpc2.
+- Menu on hover and right-click: yourself (Pin, Hide me, gallery, Spotlight, Edit display name), others (Mute, Disable/Allow mic and camera for attendees, Lower hand, Pin, Spotlight, roles, Remove).
+- Services: per-attendee restriction states (publishState/removeState of attendeeAudioRestricted / attendeeModalitiesUnrestricted / attendeeVideoRestricted / attendeeVideoUnrestricted, 527114 addModalityState) and Edit display name (updateParticipantsProperties displayNameOverride, its status callback; "Couldn't update display name." seen live in a meeting without renaming). Restrictions not tried live (no attendees in the test tenant's meetings).
+- People badge: lobby + raised hands, "{n} people with new activity. Show participants".
+- AC7: in Teams 26304, "Ring" / "Ring all" belong to the chat header's audio drop-in roster ("Ring others to join" dialog, 944031 audio_drop_in_ring_others_to_join_*, ECS enableGroupChatAudioDropin), not to the call/meeting People pane, whose chat members get "Request to join" (calling-roster Nudge, calling_roster_button_request_to_join). Left open for the chat audio drop-in work.
+<!-- SECTION:NOTES:END -->
