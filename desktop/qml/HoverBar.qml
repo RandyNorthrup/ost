@@ -14,6 +14,8 @@ Item {
     readonly property var reactions: message && message.reactions ? message.reactions : []
     // Contextual actions: [{key: "edit"|"reply", icon, tip}].
     property var acts: []
+    // (Edit only where Teams offers it: host.canEdit, TASK-0645.)
+    readonly property var shownActs: acts.filter(a => a.key !== "edit" || !host.canEdit || host.canEdit(message))
     /// A scheduled message has no reactions (Teams: Edit and More only).
     readonly property bool reactionsShown: !(message && message.scheduled_at) && host.canReact !== false
     /// "thread": Reply in thread (a Threads-layout channel).
@@ -27,7 +29,7 @@ Item {
     readonly property alias moreButtonForTest: moreButton
     readonly property var quick: host.quickReactions
     height: 32
-    width: 7 + (reactionsShown ? (quick.length + 1) * 32 + 8 : 0) + acts.length * 32 + 32 + 6
+    width: 7 + (reactionsShown ? (quick.length + 1) * 32 + 8 : 0) + shownActs.length * 32 + 32 + 6
     // Keyboard focus on the quick reactions (Teams' React to the last
     // message focuses the first, `firstReactionItem-<id>`): Left / Right
     // move, Enter or Space reacts, Escape leaves.
@@ -115,7 +117,7 @@ Item {
             Rectangle { x: 4; y: 5; width: 1; height: 21; color: theme.divider }
         }
         Repeater {
-            model: bar.acts
+            model: bar.shownActs
             BarButton {
                 required property var modelData
                 icon: modelData.icon; tip: modelData.tip

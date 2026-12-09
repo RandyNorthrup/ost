@@ -910,6 +910,10 @@ pub struct MessageView {
     /// (deletionInfo.canBeUndeleted, TASK-0418).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub undoable: bool,
+    /// Teams offers no Edit on it (633231 `T`): a voice message, a Loop
+    /// component, or a message with app deep links (TASK-0645).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_edit: bool,
     /// A channel announcement's banner.
     #[serde(default)]
     pub announcement: Option<Announcement>,
@@ -3093,6 +3097,28 @@ pub fn message_view(m: &serde_json::Value, me: &str, own_name: &str) -> Option<M
     view_of(m, me, own_name)
 }
 
+/// Whether Teams leaves Edit off a message whatever else (633231 `T`): a
+/// voice message (`RichText/Media_AudioMsg`), a Loop component (Fluid), or
+/// one carrying deep links (`properties.deeplinks`, a list, maybe as JSON
+/// text).
+pub fn edit_excluded(m: &serde_json::Value) -> bool {
+    let kind = m["messagetype"].as_str().unwrap_or_default();
+    let content = m["content"].as_str().unwrap_or_default();
+    let fluid = content.contains("schema.skype.com/FluidEmbedCard")
+        || content.contains("schema.skype.com/FluidAutoEmbedLink")
+        || m.pointer("/properties/cards")
+            .and_then(|c| c.as_str())
+            .is_some_and(|c| c.contains("application/vnd.microsoft.card.fluidEmbedCard"));
+    let deeplinks = match m.pointer("/properties/deeplinks") {
+        Some(serde_json::Value::Array(a)) => !a.is_empty(),
+        Some(serde_json::Value::String(t)) => {
+            serde_json::from_str::<Vec<serde_json::Value>>(t).is_ok_and(|a| !a.is_empty())
+        }
+        _ => false,
+    };
+    kind == "RichText/Media_AudioMsg" || fluid || deeplinks
+}
+
 fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageView> {
     let s = |p: &str| {
         m.pointer(p)
@@ -3127,6 +3153,7 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
         if t.is_empty() { s("/composetime") } else { t }
     };
     let base = MessageView {
+        no_edit: edit_excluded(m),
         importance: s("/properties/importance"),
         subject: s("/properties/subject"),
         reply_permission: s("/properties/replyPermission"),
@@ -8845,6 +8872,23 @@ mod tests {
         assert!(!deleted_by_admin(&json!({
             "hardDeleteReason": "RetentionDeleteMessage", "hardDeleteTime": "1733700000000"
         })));
+    }
+
+    #[test]
+    fn edit_is_left_off_voice_loop_and_deeplink_messages() {
+        let plain = serde_json::json!({"messagetype": "RichText/Html", "content": "<p>hi</p>"});
+        assert!(!edit_excluded(&plain));
+        let voice = serde_json::json!({"messagetype": "RichText/Media_AudioMsg", "content": ""});
+        assert!(edit_excluded(&voice));
+        let looped = serde_json::json!({"messagetype": "RichText/Html",
+            "content": "<span itemtype=\"http://schema.skype.com/FluidEmbedCard\" itemid=\"1\"></span>"});
+        assert!(edit_excluded(&looped));
+        let links = serde_json::json!({"messagetype": "RichText/Html", "content": "<p>x</p>",
+            "properties": {"deeplinks": "[{\"url\":\"https://teams.microsoft.com/l/x\"}]"}});
+        assert!(edit_excluded(&links));
+        let none = serde_json::json!({"messagetype": "RichText/Html", "content": "<p>x</p>",
+            "properties": {"deeplinks": "[]"}});
+        assert!(!edit_excluded(&none));
     }
 
     #[test]

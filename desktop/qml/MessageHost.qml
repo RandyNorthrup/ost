@@ -94,14 +94,21 @@ Item {
     // Test hook: opens the overflow list ("+N") of this message.
     property string forceWhoOverflowId: ""
     property string editingId: ""
-    // Teams edits in place; Urgent messages can't be edited.
     // Mark as unread from a message, announced as Teams does ("Message
     // marked as unread", messaging k2g4wb4oj; TASK-0645).
     function markUnread(m) {
         chatBackend.markMessageUnread(m.id, m.client_message_id || "")
         root.Accessible.announce(qsTr("Message marked as unread", "messaging:k2g4wb4oj"))
     }
-    function startEdit(m) { if (m.importance !== "urgent") root.editingId = m.id }
+    // Teams edits in place, and offers Edit (633231 `T`) only on your own
+    // message that isn't Urgent, deleted, a voice message, a Loop component
+    // or one with app deep links (no_edit), and not a send still going or
+    // failed (TASK-0645).
+    function canEdit(m) {
+        return !!m && m.mine === true && m.importance !== "urgent" && !m.no_edit && !m.deleted
+            && !m.admin_deleted && m.send_state !== "failed" && m.send_state !== "sending" && m.send_state !== "retrying"
+    }
+    function startEdit(m) { if (root.canEdit(m) || m.scheduled_at) root.editingId = m.id }
     // The emoji picker inserts into whichever compose asked for it.
     property var emojiTarget: null
     function openEmojiFor(box) { emojiTarget = box; emojiPickerNow().parent = box; emojiPickerNow().open() }
@@ -195,8 +202,15 @@ Item {
     // Forward: Teams' split item where messages can be selected (Forward,
     // then a chevron part, "Forward options", opening This message /
     // Multiple messages); a plain item elsewhere.
+    // Teams' forward limit (maxForwardMessageImageCount, live 5): a message
+    // with more pictures can't be forwarded; its Forward is disabled with
+    // Teams' reason (TASK-0645).
+    readonly property int forwardImageLimit: 5
+    function forwardBlocked(m) { return ((m.images || []).length + (m.media || []).length) > root.forwardImageLimit }
     function forwardItem(m, context) {
         const it = { key: "forward", label: qsTr("Forward"), icon: "share-forward-20", keys: "F" }
+        if (root.forwardBlocked(m)) return Object.assign(it, { enabled: false,
+            title: qsTr("Forwarded messages have a combined image limit of %1. This message would exceed that limit.", "messaging:k68kw77ql").arg(root.forwardImageLimit) })
         if ((root.multiselectContexts || []).indexOf(context) < 0) return it
         return Object.assign(it, { split: true, splitLabel: qsTr("Forward options"), submenu: [
             { key: "forward-one", label: qsTr("This message") },
@@ -256,7 +270,7 @@ Item {
         // Channel posts and replies (measured in a classic channel; Edit and
         // Reply with quote are on the hover bar).
         if (context === "post" || context === "reply") {
-            if (rightClick && own) out.push({ key: "edit", label: qsTr("Edit"), icon: "edit-20", keys: "E" })
+            if (rightClick && root.canEdit(m)) out.push({ key: "edit", label: qsTr("Edit"), icon: "edit-20", keys: "E" })
             if (rightClick && !own) out.push({ key: "reply", label: qsTr("Reply with quote"), icon: "quote-reply-20", keys: "Q" })
             out.push(root.forwardItem(m, context))
             if (context === "post") out.push(m.following
@@ -303,7 +317,7 @@ Item {
         // no Save, Remind me, Share to Outlook or More actions.
         const personal = backend.personalAccount
         if (rightClick || own) out.push({ key: "reply", label: personal ? qsTr("Reply") : qsTr("Reply with quote"), icon: personal ? "arrow-reply-20" : "quote-reply-20", keys: "Q" })
-        if (rightClick && own) out.push({ key: "edit", label: qsTr("Edit"), icon: "edit-20", keys: "E" })
+        if (rightClick && root.canEdit(m)) out.push({ key: "edit", label: qsTr("Edit"), icon: "edit-20", keys: "E" })
         out.push(root.forwardItem(m, "chat"))
         out.push({ key: "copy-link", label: qsTr("Copy link"), icon: "link-20", title: qsTr("Copy message link", "messaging:kdbk1901t") })
         if (!personal) out.push(save)

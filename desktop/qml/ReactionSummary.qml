@@ -15,6 +15,11 @@ Row {
     spacing: 2
     readonly property var split: host.splitReactions(summary.reactions)
     readonly property bool atLimit: summary.reactions.filter(r => r.mine).length >= host.reactionLimit
+    // Teams' canReact (false in an archived team, TASK-0645).
+    readonly property bool canReact: !summary.host || summary.host.canReact !== false
+    /// Why a pill can't be clicked: 0 it can, 1 your reaction limit, 2 no
+    /// reacting here.
+    function refusal(mine) { return !summary.canReact ? 2 : summary.atLimit && !mine ? 1 : 0 }
     Repeater {
         model: summary.split.main
         Rectangle {
@@ -53,9 +58,10 @@ Row {
             }
             // Click toggles: removes our exact reaction, else adds
             // it in our skin tone (Teams); refused at the limit.
-            readonly property bool refused: host.canReact === false || (summary.atLimit && !modelData.mine)
+            readonly property int refusal: summary.refusal(modelData.mine)
+            readonly property bool refused: refusal > 0
             TapHandler { onTapped: if (!pillBox.refused) host.react(summary.messageId, pillBox.modelData.mine ? pillBox.modelData.my_key : backend.emoticonToned(pillBox.modelData.key), !pillBox.modelData.mine) }
-            LimitTip { visible: pillBox.refused && pillHover.hovered && host.canReact !== false }
+            LimitTip { visible: pillBox.refusal === 1 && pillHover.hovered }
             TapHandler { acceptedButtons: Qt.RightButton; onTapped: host.openWhoReacted(pillBox, summary.messageId, pillBox.modelData, true) }
             Accessible.role: Accessible.Button
             Accessible.checked: modelData.mine
@@ -85,7 +91,7 @@ Row {
         Accessible.name: qsTr("%n overflow reactions.", "", people)
     }
     Rectangle {
-        visible: host.canReact !== false
+        visible: summary.canReact
         width: 34; height: 26; radius: 13
         color: theme.surface
         border.color: theme.divider

@@ -703,6 +703,15 @@ Popup {
                 Accessible.role: Accessible.MenuItem
                 Accessible.name: (row.modelData.label || "") + (row.modelData.pill ? " " + row.modelData.pill : "")
                 Accessible.ignored: row.on || !root.isStop(row.modelData)
+                // A row's `title` (Teams' title attribute: "Copy message
+                // link", a disabled item's reason): the tooltip at the
+                // pointer, on a disabled row too, and the screen reader's
+                // description.
+                Accessible.description: row.modelData.title || ""
+                HoverHandler { id: titleHover; enabled: !!row.modelData.title }
+                ToolTip.visible: !!row.modelData.title && titleHover.hovered
+                ToolTip.delay: 1000
+                ToolTip.text: row.modelData.title || ""
                 readonly property bool on: modelData.enabled !== false && !modelData.heading && !modelData.group
                 readonly property color ink: !on ? theme.disabled : modelData.danger ? theme.redForeground1 : root.darkCallout ? theme.hc("#F3F2F1", "#FFFFFF") : mh.hovered ? theme.text : theme.textStrong
                 width: root.width - 2 * root.padding
@@ -956,13 +965,7 @@ Popup {
                     Accessible.checkable: !!row.modelData.toggle
                     Accessible.checked: !!row.modelData.toggle && row.modelData.checked === true
                     Accessible.name: (row.modelData.label || "") + (row.modelData.pill ? " " + row.modelData.pill : "")
-                    // A row's `title` (Teams' title attribute: "Copy message
-                    // link", a disabled item's reason): the system tooltip
-                    // at the pointer and the screen reader's description.
                     Accessible.description: row.modelData.title || ""
-                    ToolTip.visible: !!row.modelData.title && mh.hovered
-                    ToolTip.delay: 1000
-                    ToolTip.text: row.modelData.title || ""
                     enabled: row.on
                 }
             }
