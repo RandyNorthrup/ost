@@ -31,6 +31,7 @@ pub mod compose_blocks;
 pub mod compose_copilot;
 pub mod contacts;
 pub mod copy_jobs;
+pub mod create_files;
 pub mod custom_emoji;
 pub mod ddv;
 pub mod devices;

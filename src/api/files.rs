@@ -424,6 +424,18 @@ pub(crate) async fn upload_file_in_session_as(
     path: &Path,
     conflict: &str,
 ) -> Result<serde_json::Value> {
+    upload_file_in_session_with(client, item_path, path, conflict, &|_| {}).await
+}
+
+/// [`upload_file_in_session_as`], telling `sent` the bytes up so far after
+/// each chunk (the Files apps' upload progress, TASK-0638).
+pub(crate) async fn upload_file_in_session_with(
+    client: &TeamsClient,
+    item_path: &str,
+    path: &Path,
+    conflict: &str,
+    sent: &(dyn Fn(u64) + Send + Sync),
+) -> Result<serde_json::Value> {
     use tokio::io::AsyncReadExt;
     let mut file = tokio::fs::File::open(path)
         .await
@@ -471,6 +483,7 @@ pub(crate) async fn upload_file_in_session_as(
         if !status.is_success() {
             bail!("Upload failed: HTTP {}", status.as_u16());
         }
+        sent(end as u64);
         if end == total {
             return resp.json().await.context("Upload reply");
         }

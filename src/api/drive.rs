@@ -9,7 +9,7 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
 use super::client::TeamsClient;
-use super::files::{MAX_FILE_BYTES, save_unique_stream, seg, upload_file_in_session};
+use super::files::{MAX_FILE_BYTES, save_unique_stream, seg, upload_file_in_session_with};
 
 /// One file or folder.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -1022,6 +1022,18 @@ pub async fn upload(
     folder_id: &str,
     path: &Path,
 ) -> Result<DriveItem> {
+    upload_with(client, drive_id, folder_id, path, &|_| {}).await
+}
+
+/// [`upload`], telling `sent` the bytes up so far (Create or upload's
+/// progress bar, TASK-0638).
+pub async fn upload_with(
+    client: &TeamsClient,
+    drive_id: &str,
+    folder_id: &str,
+    path: &Path,
+    sent: &(dyn Fn(u64) + Send + Sync),
+) -> Result<DriveItem> {
     let name = path
         .file_name()
         .and_then(|n| n.to_str())
@@ -1044,7 +1056,7 @@ pub async fn upload(
     };
     let target = format!("{parent}:/{}:", seg(&name));
     let v: serde_json::Value = if meta.len() <= 4 * 1024 * 1024 {
-        client
+        let v = client
             .graph_put_bytes(
                 &format!("{target}/content?@microsoft.graph.conflictBehavior=rename"),
                 tokio::fs::read(path).await?,
@@ -1053,11 +1065,13 @@ pub async fn upload(
             .await?
             .json()
             .await
-            .context("Upload reply")?
+            .context("Upload reply")?;
+        sent(meta.len());
+        v
     } else {
         // A large file goes up a chunk at a time, read from disk as it
         // goes (TASK-0470).
-        upload_file_in_session(client, &target, path).await?
+        upload_file_in_session_with(client, &target, path, "rename", sent).await?
     };
     parse_item(&v).context("Upload reply had no item")
 }
@@ -1142,6 +1156,52 @@ pub async fn root(client: &TeamsClient, drive_id: &str) -> Result<DriveItem> {
     // The root's own name is "root"; the picker shows the drive's.
     item.name = String::new();
     Ok(item)
+}
+
+/// A folder as Graph has it (with `root`, `parentReference` and
+/// `sharepointIds`), for Create or upload's new files: `item_id` empty is
+/// the drive's top (both empty: your OneDrive's).
+pub async fn folder_json(
+    client: &TeamsClient,
+    drive_id: &str,
+    item_id: &str,
+) -> Result<serde_json::Value> {
+    let path = if item_id.is_empty() && drive_id.is_empty() {
+        "/me/drive/root".to_string()
+    } else if item_id.is_empty() {
+        format!("/drives/{}/root", check_id(drive_id)?)
+    } else {
+        item_path(drive_id, item_id)?
+    };
+    Ok(client
+        .graph_get(&format!(
+            "{path}?$select=id,name,root,parentReference,sharepointIds,webUrl"
+        ))
+        .await?
+        .json()
+        .await?)
+}
+
+/// An item in a folder, by its name (`folder_id` empty: the drive's top).
+pub async fn child(
+    client: &TeamsClient,
+    drive_id: &str,
+    folder_id: &str,
+    name: &str,
+) -> Result<DriveItem> {
+    let parent = if folder_id.is_empty() && drive_id.is_empty() {
+        "/me/drive/root".to_string()
+    } else if folder_id.is_empty() {
+        format!("/drives/{}/root", check_id(drive_id)?)
+    } else {
+        item_path(drive_id, folder_id)?
+    };
+    let v: serde_json::Value = client
+        .graph_get(&format!("{parent}:/{}:?{SELECT}", seg(name)))
+        .await?
+        .json()
+        .await?;
+    parse_item(&v).context("The item didn't come back")
 }
 
 /// The item's 320 x 180 picture (the Details pane's), saved in OST's cache;

@@ -85,20 +85,38 @@ Item {
         // Copy link: OneDrive's "Link created" sheet for the folder shown, as
         // Teams' Shared tab opens it (testpc2, 2026-12-08).
         ToolButton2 { icon: "link-20"; label: qsTr("Copy link"); enabled: !!root.here && (!!root.here.sp_item || !!root.here.web_url); onClicked: actions.copyLinkFor(root.here) }
-        // Add shortcut to OneDrive ▾: Teams' menu button (Shortcuts, My
-        // files); each adds this folder there as OneDrive does.
+        // ··· More (Teams 26304's library commands, TASK-0638): Add
+        // shortcut to OneDrive ▸, Forms, Download, Edit in grid view,
+        // Export to Excel, Workflows, Integrate, Sync, Open in SharePoint,
+        // Add Document Library.
         ToolButton2 {
-            id: shortcutButton
-            icon: "cloud-add-20"; label: qsTr("Add shortcut to OneDrive"); chevron: true
-            enabled: !!root.here && !!root.here.sp_item
-            onClicked: shortcutMenu.open()
+            id: moreTools
+            icon: "more-horizontal-20"; label: ""
+            enabled: !!root.here
+            onClicked: moreMenu.open()
+            Accessible.name: qsTr("More")
             MenuPopup {
-                id: shortcutMenu
-                y: parent.height + 4; x: parent.width - width; width: 180
-                items: [{ label: qsTr("Shortcuts"), icon: "ft-companyfolder-20" }, { label: qsTr("My files"), icon: "folder-20" }]
-                onPicked: i => root.addShortcut(i === 0 ? "shortcuts" : "myfiles")
+                id: moreMenu
+                y: parent.height + 4; x: parent.width - width
+                opener: moreTools
+                items: [
+                    { label: qsTr("Add shortcut to OneDrive"), icon: "arrow-up-right-20", enabled: !!root.here && !!root.here.sp_item,
+                      submenu: [{ label: qsTr("Shortcuts"), icon: "ft-companyfolder-20" }, { label: qsTr("My files"), icon: "folder-20" }] },
+                    { label: qsTr("Forms"), icon: "form-20" },
+                    { label: qsTr("Download"), icon: "arrow-download-20" },
+                    { label: qsTr("Edit in grid view"), icon: "table-20" },
+                    { label: qsTr("Export to Excel"), icon: "table-arrow-up-20" },
+                    { label: qsTr("Workflows"), icon: "flow-20" },
+                    { label: qsTr("Integrate"), icon: "apps-list-20" },
+                    { label: qsTr("Sync"), icon: "arrow-sync-20" },
+                    { label: qsTr("Open in SharePoint"), icon: "open-20" },
+                    { label: qsTr("Add Document Library"), icon: "add-20" }
+                ]
+                onSubPicked: (i, j) => root.addShortcut(j === 0 ? "shortcuts" : "myfiles")
+                onPicked: i => root.more(i)
             }
         }
+        Rectangle { width: 1; height: 20; anchors.verticalCenter: parent.verticalCenter; color: theme.dividerSoft }
         Rectangle {
             id: hcFill1
             width: cuRow.implicitWidth + 24; height: 32; radius: theme.radius
@@ -113,11 +131,14 @@ Item {
             TapHandler { enabled: !!root.here; onTapped: createMenu.open() }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Create or upload")
+            // Teams' Create or upload (CreateFiles.qml): Folder | Files
+            // upload, Folder upload | the new file types | Edit New menu,
+            // Add Template.
             MenuPopup {
                 id: createMenu
-                y: parent.height + 4; x: parent.width - width; width: 220
-                items: [{ label: qsTr("Folder"), icon: "folder-add-20" }, { separator: true }, { label: qsTr("Files upload"), icon: "arrow-upload-20" }]
-                onPicked: i => i === 0 ? folderDialog.open() : uploadPicker.open()
+                y: parent.height + 4; x: parent.width - width
+                items: createFiles.items
+                onPicked: i => createFiles.pick(i)
             }
         }
     }
@@ -127,6 +148,19 @@ Item {
         anchors { fill: parent; topMargin: 64; leftMargin: 16; rightMargin: 16; bottomMargin: 12 }
         radius: 6; color: theme.surface; border.color: theme.dividerSoft
         clip: true
+        // Files dragged from the desktop onto the list upload here (Teams
+        // shows no drop mark of its own: the system's copy cursor).
+        DropArea {
+            anchors.fill: parent
+            enabled: !!root.here
+            onEntered: drag => { if (!drag.hasUrls) drag.accepted = false; else drag.acceptProposedAction() }
+            onDropped: drop => {
+                const paths = drop.urls.map(u => u.toString()).filter(u => u.startsWith("file://")).map(u => decodeURIComponent(u.replace(/^file:\/\//, "")))
+                if (!paths.length) return
+                root.uploadPaths(paths)
+                drop.acceptProposedAction()
+            }
+        }
         readonly property real wName: Math.max(240, width * 0.42)
         Row {
             id: head
@@ -199,8 +233,62 @@ Item {
         id: uploadPicker
         title: qsTr("Upload files")
         fileMode: FileDialog.OpenFiles
-        onAccepted: root.change("upload", root.here.drive_id, root.here.id,
-            selectedFiles.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, ""))).join("\n"))
+        onAccepted: root.uploadPaths(selectedFiles.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, ""))))
+    }
+    // Create or upload ▸ Folder upload: a folder and all in it.
+    FolderDialog {
+        id: folderUploadPicker
+        title: qsTr("Upload folder")
+        onAccepted: root.uploadPaths([decodeURIComponent(selectedFolder.toString().replace(/^file:\/\//, ""))])
+    }
+    /// Upload local files and folders into the folder shown, with Teams'
+    /// notice and bar ("Uploading <name> to <folder>"); it reloads when done.
+    function uploadPaths(paths) {
+        if (!root.here || !paths.length) return
+        uploadFolderId = root.here.id
+        filesBackend.uploadTo("channel", root.here.drive_id, root.here.id, paths.join("\n"))
+    }
+    property string uploadFolderId: ""
+    Connections {
+        target: filesBackend
+        function onDriveUploadProgress(json) {
+            let p = null
+            try { p = JSON.parse(json) } catch (e) { return }
+            if (p.tag !== "channel") return
+            const t = root.trail.find(f => f.id === p.folder_id)
+            actions.uploadNotice(p, t ? t.name : root.channelName)
+            if (p.state !== "progress" && root.here && root.here.id === p.folder_id) root.load(root.teamId, root.channelId, root.here.drive_id, root.here.id)
+        }
+    }
+    /// The folder shown as a Files item (Download's zip, Forms).
+    function hereItem() {
+        const h = root.here
+        return h ? { id: h.id, drive_id: h.drive_id, name: h.name, is_folder: true, web_url: h.web_url || "", sp_site: h.sp_site || "", sp_list: h.sp_list || "", sp_item: h.sp_item || "" } : null
+    }
+    /// ··· More's commands. Download zips the folder and Forms makes a form
+    /// for the library, as in Teams; Edit in grid view, Export to Excel,
+    /// Workflows, Integrate and Add Document Library are SharePoint's own
+    /// pages for the library, so they open it in SharePoint; Sync needs
+    /// OneDrive's sync app, which has no Linux version.
+    function more(i) {
+        const h = root.here
+        if (!h) return
+        if (i === 1) createFiles.act("forms")
+        else if (i === 2) actions.zip([root.hereItem()])
+        else if (i === 7) actions.notice("error", qsTr("Sync isn't available"), qsTr("OneDrive's sync app doesn't run on this device."))
+        else if (i >= 3 && h.web_url) backend.openExternal(h.web_url)
+    }
+    // Create or upload's new files (TASK-0638).
+    CreateFiles {
+        id: createFiles
+        channel: true
+        folder: root.here ? { drive_id: root.here.drive_id, id: root.here.id } : null
+        folderUrl: root.here && root.here.web_url ? root.here.web_url : ""
+        onNewFolder: folderDialog.open()
+        onUploadFiles: uploadPicker.open()
+        onUploadFolder: folderUploadPicker.open()
+        onCreated: if (root.here) root.load(root.teamId, root.channelId, root.here.drive_id, root.here.id)
+        onNotice: (state, title, detail) => actions.notice(state, title, detail)
     }
     Popup {
         id: folderDialog
@@ -290,6 +378,14 @@ Item {
         root.change("shortcut", root.here.drive_id, root.here.id, JSON.stringify({
             place: place, name: root.here.name, site: root.here.sp_site, list: root.here.sp_list, item: root.here.sp_item }))
     }
+    // Create or upload and ··· More (TASK-0638).
+    function createMenuForTest() { createMenu.open(); return createFiles.items.map(i => i.separator ? "|" : i.label) }
+    function moreMenuForTest() { moreMenu.open(); return moreMenu.items.map(i => i.label) }
+    function closeMenusForTest() { createMenu.close(); moreMenu.close() }
+    function createForTest(key) { createMenu.close(); createFiles.act(key) }
+    function createFilesForTest() { return createFiles }
+    function noticeForTest() { return actions.stateForTest().toast }
+    function uploadForTest(paths) { root.uploadPaths(paths) }
     function newFolderForTest(name) { root.change("folder", root.here.drive_id, root.here.id, name) }
     function deleteForTest(name) { const it = root.items.find(i => i.name === name); if (it) root.change("delete", root.here.drive_id, root.here.id, it.id); return !!it }
     function copyLinkForTest() { actions.copyLinkFor(root.here) }

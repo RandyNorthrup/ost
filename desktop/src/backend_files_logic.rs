@@ -29,6 +29,31 @@ pub(crate) fn save_target(path: &str) -> Option<(PathBuf, PathBuf)> {
     Some((dir, target))
 }
 
+/// The bytes an upload of `path` sends: a file's size, or every file's in
+/// a folder (symbolic links skipped, as a folder upload skips them; 32
+/// folders deep at most).
+pub(crate) fn upload_bytes(path: &std::path::Path) -> u64 {
+    fn walk(p: &std::path::Path, depth: usize) -> u64 {
+        let Ok(meta) = std::fs::symlink_metadata(p) else {
+            return 0;
+        };
+        if meta.is_file() {
+            return meta.len();
+        }
+        if !meta.is_dir() || depth >= 32 {
+            return 0;
+        }
+        std::fs::read_dir(p)
+            .map(|rd| {
+                rd.filter_map(|e| e.ok())
+                    .map(|e| walk(&e.path(), depth + 1))
+                    .sum()
+            })
+            .unwrap_or(0)
+    }
+    walk(path, 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -62,5 +87,17 @@ mod tests {
         );
         assert_eq!(save_target("/"), None);
         assert_eq!(save_target(""), None);
+    }
+
+    #[test]
+    fn upload_bytes_counts_files_in_folders() {
+        let dir = std::env::temp_dir().join(format!("ost-upload-bytes-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("a.txt"), b"12345").unwrap();
+        std::fs::write(dir.join("sub").join("b.txt"), b"123").unwrap();
+        assert_eq!(super::upload_bytes(&dir.join("a.txt")), 5);
+        assert_eq!(super::upload_bytes(&dir), 8);
+        assert_eq!(super::upload_bytes(&dir.join("missing")), 0);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

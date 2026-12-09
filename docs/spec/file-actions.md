@@ -409,10 +409,11 @@ failure: "Something went wrong so we couldn't add {name} as a shortcut to
 OST uses its Move/Copy picker in "Pick a folder" mode for Other locations,
 with the same places as Teams' picker.
 
-## Add shortcut to OneDrive ▾ (a channel's folder, TASK-0331)
+## Add shortcut to OneDrive ▸ (a channel's folder, TASK-0331)
 
-A channel's Shared tab has **Add shortcut to OneDrive ▾** in its bar. It is
-a menu button with **Shortcuts** and **My files**. Teams' OneDrive frame
+A channel's Shared tab has **Add shortcut to OneDrive ▸** first in its
+··· menu (Teams 26304; earlier builds had a menu button in the bar). Its
+submenu has **Shortcuts** and **My files**. Teams' OneDrive frame
 posts the same Stasher body for the channel's folder (captured on winpc on
 2026-11-26):
 
@@ -440,6 +441,114 @@ shortcut itself (its own Graph and SharePoint ids, so Delete, Rename, Move
 to and Copy to act on the shortcut), opening goes to the target,
 and Sharing reads "Owner: {team}". Harness: `--channel-files-test
 --channel-files-shortcut`, then `--channel-files-unshortcut`.
+
+## Create or upload (TASK-0638)
+
+Measured in Teams 26304 on testpc1 (ost-test1, Windows 11) on 2026-12-09,
+with the requests read from the OneDrive and library frames.
+
+### The menu
+
+OneDrive's **Create or upload** (the pane's button) and a channel's
+Shared tab (the bar's button) open the same menu, with dividers where `|`
+is: Folder | Files upload, Folder upload | Word document, Excel workbook,
+PowerPoint presentation, OneNote notebook, Forms survey, Visio drawing,
+Markdown document, Text document, Link. A channel's library adds | Edit
+New menu, Add Template.
+
+### New Office files
+
+- **OneDrive** first asks for a name. The dialog is 440 x 240 (padding 24,
+  radius 8), titled with the type ("Word document", "Excel workbook",
+  "PowerPoint presentation", "OneNote notebook", "Visio drawing"; "Plain
+  text document" for Text; Markdown's title is blank in Teams, and OST
+  titles it "Markdown document"). It has a Close button, a 32 px name box
+  with the placeholder "Enter your new name", the extension after the box
+  (.docx, .xlsx, .pptx, .vsdx, .md, .txt; none for OneNote), and Create
+  (80 x 32, off until a name is typed) at the bottom right. Enter creates.
+- **A channel's library** makes Word, Excel, PowerPoint, OneNote and Visio
+  files at once, with no dialog. SharePoint names them (Document.docx,
+  Book.xlsx).
+- Both post SharePoint's
+  `{site}/_api/web/GetListUsingPath(DecodedUrl=@a1)/CreateDocumentAndGetEditLink(fileName=@a2,folderPath=@a3,documentTemplateType=@a4,templateUrl=@a5)`.
+  `fileName` is the typed name with its extension, or `''` in a channel.
+  `folderPath` is the folder's path in the library (`''` at the top).
+  `templateUrl` is `''`. The types are Word 1, Excel 2, PowerPoint 3,
+  OneNote 4 and Visio 8 (SharePoint lists "1 - Word, 2 - Excel, 3 -
+  PowerPoint, 4 - OneNote, 5 - Excel Survey, 7 - ExcelForm, 8 - Visio").
+  The answer is the file's edit address (`_layouts/15/Doc.aspx?action=editNew&sourcedoc={id}`).
+  Teams reads the item (`GetItemByUniqueId`) and opens the file as its
+  "Open Word, PowerPoint, and Excel files in" setting says. On testpc1
+  Word opened in the browser, and Visio opened inside Teams.
+- A refusal shows SharePoint's own message in red (12 px, with an error
+  icon) under the box, for example "A file with the name Documents/x.docx
+  already exists. It was last modified by ...". Create then stays off
+  until the name changes.
+
+OST makes the same call (`api::create_files::create_document`), takes the
+name SharePoint gave, and opens the file as its own Files lists open one.
+
+### Text and Markdown documents
+
+A channel's library asks for a name and adds an empty file:
+`{site}/_api/web/GetFolderByServerRelativePath(DecodedUrl=@a1)/Files/AddUsingPath(DecodedUrl=@a2,...)`.
+Teams then opens it in its file viewer. OneDrive's dialog sends these
+types to CreateDocumentAndGetEditLink, and SharePoint refuses them ("document
+type is not valid, here are the valid type: ..."), so in Teams 26304 they
+can't be made in OneDrive at all. OST adds the empty file the library's
+way in both places (`api::create_files::add_file`).
+
+### Link
+
+In a channel's library, **Link** opens **Add shortcut**: "Enter URL" (the
+placeholder https://example.com) and "Name", which fills in with the
+address's host until you type in it. It has "See all files", Add shortcut
+(off until both are set) and Cancel. It adds `<name>.url`, an Internet
+shortcut (`[InternetShortcut]` and `URL=<address>`), with `AddUsingPath`.
+In OneDrive, Teams 26304's Link does nothing. OST offers Add shortcut in
+both places. OST does not show "See all files".
+
+### Forms survey
+
+This opens Microsoft Forms in the browser:
+`https://forms.office.com/Pages/DesignPageV2.aspx?Action=Create&host=OneDrive&docLibUrl={library}&driveId=me`.
+
+### Edit New menu and Add Template
+
+These open SharePoint's own panels for the library. OST opens the library
+in SharePoint, where those panels are.
+
+### Uploads
+
+Files upload, Folder upload, and files dragged onto the list (OneDrive's
+folder views or a channel's list) all upload into the folder shown. While
+you drag, Teams shows only the system's copy cursor. It has no drop mark
+of its own.
+
+The notice under the list is OneDrive's dark notice. It reads "Uploading
+**name** to My files" (or the folder's or channel's name), with a sync icon
+and a 2 px bar along its foot (#F0F0F0, filled white as it goes). When the
+upload ends it reads "Uploaded **name** to My files" with a green check
+and a dismiss button. Teams also shows an expand button that opens its
+upload list. OST doesn't have that list.
+
+### A channel's ··· menu
+
+The menu has: Add shortcut to OneDrive ▸, Forms, Download, Edit in grid
+view, Export to Excel, Workflows, Integrate ▸, Sync, Open in SharePoint,
+and Add Document Library.
+
+- Download zips the folder (docs/spec/zip-download.md).
+- Forms opens Forms as above.
+- Open in SharePoint opens the folder's address.
+- Edit in grid view, Export to Excel, Workflows, Integrate and Add Document
+  Library are SharePoint's own experiences. OST opens the library in
+  SharePoint for them.
+- Sync hands the library to OneDrive's sync app. That app has no Linux
+  version, so OST says "Sync isn't available".
+
+Teams 26304's Shared tab has no In Post / In library split: it shows the
+channel's library folder only.
 
 ## Favorites (files and folders; TASK-0359, OneDrive bundle 2026-11-13)
 

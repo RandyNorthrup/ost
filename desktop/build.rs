@@ -195,6 +195,7 @@ fn main() {
         "qml/TabWindow.qml",
         "qml/AppWindow.qml",
         "qml/CoreAppWindow.qml",
+        "qml/CreateFiles.qml",
         "qml/MessageHost.qml",
         "qml/MessageStatusIcons.qml",
         "qml/CustomReminderDialog.qml",

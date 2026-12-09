@@ -419,14 +419,16 @@ Item {
             TapHandler { onTapped: createMenu.open() }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Create or upload")
+            // Teams' Create or upload (TASK-0638): Folder | Files upload,
+            // Folder upload | the new file types (CreateFiles.qml).
             MenuPopup {
                 id: createMenu
-                y: parent.height + 4; width: 220
-                items: [{ label: qsTr("Folder"), icon: "folder-add-20" }, { separator: true }, { label: qsTr("Files upload"), icon: "arrow-upload-20" }]
+                y: parent.height + 4
+                items: createFiles.items
                 // Outside a folder (Home, Shared, ...) it goes into My files, as in Teams.
                 onPicked: i => {
                     if (!root.canWrite) root.open("myfiles")
-                    i === 0 ? folderDialog.open() : uploadPicker.open()
+                    createFiles.pick(i)
                 }
             }
         }
@@ -529,6 +531,14 @@ Item {
     Item {
         id: content
         anchors { left: root.navShown ? pane.right : parent.left; leftMargin: Od.CARD_LEFT; right: parent.right; rightMargin: Od.CARD_RIGHT - 16; top: parent.top; bottom: parent.bottom }
+        // Files dragged from the desktop onto a folder's list upload there
+        // (Teams shows no drop mark of its own: the system's copy cursor).
+        DropArea {
+            anchors.fill: parent
+            enabled: root.canWrite
+            onEntered: drag => { if (!drag.hasUrls) drag.accepted = false; else drag.acceptProposedAction() }
+            onDropped: drop => { if (drop.hasUrls && root.dropUpload(drop.urls)) drop.acceptProposedAction() }
+        }
         // Title, or the folder trail.
         Row {
             visible: (root.selection.length === 0 || root.sub) && root.view !== "recent" && root.view !== "shared"
@@ -2574,6 +2584,48 @@ Item {
         onAccepted: root.upload(root.here.drive_id, root.here.item_id,
             selectedFiles.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, ""))).join("\n"))
     }
+    // Create or upload ▸ Folder upload: a folder and all in it.
+    FolderDialog {
+        id: folderUploadPicker
+        title: qsTr("Upload folder")
+        onAccepted: root.upload(root.here.drive_id, root.here.item_id, decodeURIComponent(selectedFolder.toString().replace(/^file:\/\//, "")))
+    }
+    // Create or upload's new files (TASK-0638).
+    CreateFiles {
+        id: createFiles
+        folder: ({ drive_id: root.here.drive_id, id: root.here.item_id })
+        onNewFolder: folderDialog.open()
+        onUploadFiles: uploadPicker.open()
+        onUploadFolder: folderUploadPicker.open()
+        onCreated: root.request(root.view, root.here.drive_id, root.here.item_id)
+        onNotice: (state, title, detail) => actions.notice(state, title, detail)
+    }
+    // The upload's notice under the list, as Teams' ("Uploading <name> to
+    // My files" with its bar, then "Uploaded ..."), for uploads here.
+    Connections {
+        target: filesBackend
+        function onDriveUploadProgress(json) {
+            let p = null
+            try { p = JSON.parse(json) } catch (e) { return }
+            if (p.tag !== "onedrive") return
+            actions.uploadNotice(p, root.uploadPlace(p.folder_id))
+        }
+    }
+    /// Where an upload went, as Teams names it: the folder, or "My files".
+    function uploadPlace(folderId) {
+        const t = root.trail.find(f => f.item_id === folderId)
+        return t && t.name ? t.name : qsTr("My files")
+    }
+    /// Files dropped on the list upload into the folder shown (Teams'
+    /// drag and drop; elsewhere they go into My files, as Create or upload).
+    function dropUpload(urls) {
+        const paths = urls.map(u => u.toString()).filter(u => u.startsWith("file://"))
+            .map(u => decodeURIComponent(u.replace(/^file:\/\//, "")))
+        if (!paths.length) return false
+        if (!root.canWrite) return false
+        root.upload(root.here.drive_id, root.here.item_id, paths.join("\n"))
+        return true
+    }
     Popup {
         id: folderDialog
         anchors.centerIn: parent
@@ -2912,6 +2964,13 @@ Item {
     function barCloseForTest() { openMenu.close(); moreMenu.close() }
     function rowsForTest() { return items.map(i => [i.name, i.modified_text, i.modified_title, i.modified_by, i.is_folder ? itemCount(i.child_count) : size(i.size), i.sharing, i.is_new ? "new" : "", i.activity ? i.activity.text + " " + i.activity.time : ""].join(" | ")) }
     function newFolderForTest(name) { root.newFolder(root.here.drive_id, root.here.item_id, name) }
+    // Create or upload (TASK-0638).
+    function createMenuForTest() { createMenu.open(); return createFiles.items.map(i => i.separator ? "|" : i.label) }
+    function closeCreateMenuForTest() { createMenu.close() }
+    function createForTest(key) { createMenu.close(); createFiles.act(key) }
+    function createFilesForTest() { return createFiles }
+    function noticeForTest() { return actions.stateForTest().toast }
+    function dropForTest(paths) { return root.dropUpload(paths.map(p => "file://" + p)) }
     function restoreTestFolders() {
         const ids = root.deleted.filter(d => d.name === "OST drive test").map(d => d.id)
         if (ids.length) root.restore(ids[0])
