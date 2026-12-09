@@ -259,7 +259,6 @@ Rectangle {
             width: 188; labelInset: 32; tipBelow: true
             items: root.historyItems(root.backPlaces)
             onPicked: i => { if (root.backPlaces[i]) root.navTo(root.backPlaces[i].index) }
-            Accessible.name: qsTr("Back")
         }
     }
     BarButton {
@@ -275,7 +274,6 @@ Rectangle {
             width: 188; labelInset: 32; tipBelow: true
             items: root.historyItems(root.forwardPlaces)
             onPicked: i => { if (root.forwardPlaces[i]) root.navTo(root.forwardPlaces[i].index) }
-            Accessible.name: qsTr("Forward")
         }
     }
 
