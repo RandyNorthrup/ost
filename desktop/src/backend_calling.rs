@@ -4598,8 +4598,6 @@ impl qobject::CallBackend {
     }
 
     pub fn join_meeting(mut self: Pin<&mut Self>, join_url: &QString, title: &QString) {
-        // A new join: an earlier pre-join's Cancel doesn't stop it.
-        PREJOIN_STOPPED.store(false, std::sync::atomic::Ordering::SeqCst);
         // Not a move between meetings: nothing to go back to.
         if calling::call_state().is_empty() {
             self.as_mut().rust_mut().move_undo = None;
@@ -4643,6 +4641,8 @@ impl qobject::CallBackend {
         let mut placing_id = set_cancel_placing(cancel_tx);
         let mut call_tag = outgoing::new_call_tag();
         let undo = self.as_mut().rust_mut().move_undo.take();
+        // (A pre-join's fresh join: its Cancel can stop it.)
+        let prejoin_join = PREJOIN_FRESH_JOIN.swap(0, std::sync::atomic::Ordering::SeqCst);
         // A participant moving from the main meeting into one of its
         // rooms (not in a room now): Teams keeps the main meeting's
         // conversation once the room answers.
@@ -4717,13 +4717,13 @@ impl qobject::CallBackend {
             match result {
                 // The pre-join's Cancel came as the join completed: leave
                 // it rather than show a call that was cancelled.
-                Ok(call) if undo.is_none() && prejoin_stopped() => {
+                // (Cancel already ended the call view.)
+                Ok(call) if undo.is_none() && prejoin_stopped(prejoin_join) => {
                     drop(slot);
                     tracing::info!("join meeting: stopped; leaving the joined call");
                     if let Err(e) = call.hang_up().await {
                         tracing::warn!("leaving the stopped join: {}", short_error(&e));
                     }
-                    let _ = qt.queue(move |mut this| this.as_mut().end_call_ui());
                 }
                 Ok(call) => {
                     let view = JoinedView::of(&call);
@@ -6484,6 +6484,7 @@ impl qobject::CallBackend {
         // (joined as a presenter) goes first (off the Qt thread: the call
         // slot's lock may be held across a request).
         self.as_mut().rust_mut().prejoin_picking = true;
+        let join = new_prejoin_join();
         let qt = self.qt_thread();
         let (j, t) = (join_url.clone(), title.clone());
         runtime().spawn(async move {
@@ -6496,10 +6497,11 @@ impl qobject::CallBackend {
                 this.as_mut().rust_mut().prejoin_picking = false;
                 // Another call started meanwhile: no join, and no flag
                 // left for a later one.
-                if !calling::call_state().is_empty() {
+                if !calling::call_state().is_empty() || prejoin_stopped(join) {
                     return;
                 }
                 JOIN_AS_ATTENDEE.store(true, std::sync::atomic::Ordering::SeqCst);
+                PREJOIN_FRESH_JOIN.store(join, std::sync::atomic::Ordering::SeqCst);
                 this.as_mut().join_meeting(&j, &t);
             });
         });
@@ -6515,10 +6517,26 @@ impl qobject::CallBackend {
         if !calling::call_state().is_empty() {
             return;
         }
+        let join = new_prejoin_join();
+        self.join_from_prejoin(join_url, title, mic_on, with_audio, join);
+    }
+
+    /// Join now for pre-join join `join` (again, once the preheat it
+    /// waited for is up).
+    pub(super) fn join_from_prejoin(
+        mut self: Pin<&mut Self>,
+        join_url: &QString,
+        title: &QString,
+        mic_on: bool,
+        with_audio: bool,
+        join: u64,
+    ) {
+        if !calling::call_state().is_empty() || prejoin_stopped(join) {
+            return;
+        }
         if self.rust().prejoin_picking {
             return;
         }
-        PREJOIN_STOPPED.store(false, std::sync::atomic::Ordering::SeqCst);
         // What the preheat is (still being placed, up, or not this
         // meeting's) is read under the call slot's lock, off the Qt thread.
         self.as_mut().rust_mut().prejoin_picking = true;
@@ -6529,7 +6547,7 @@ impl qobject::CallBackend {
             let pick = pick_prejoin_preheat(&url).await;
             let _ = qt.queue(move |mut this| {
                 this.as_mut().rust_mut().prejoin_picking = false;
-                this.join_meeting_picked(&j, &t, mic_on, with_audio, pick);
+                this.join_meeting_picked(&j, &t, mic_on, with_audio, pick, join);
             });
         });
     }
@@ -6542,6 +6560,7 @@ impl qobject::CallBackend {
         title: &QString,
         mic_on: bool,
         with_audio: bool,
+        join: u64,
     ) {
         tracing::info!("join meeting: waiting for the preheated call");
         let qt = self.qt_thread();
@@ -6552,7 +6571,7 @@ impl qobject::CallBackend {
             loop {
                 tokio::time::sleep(std::time::Duration::from_millis(200)).await;
                 // Cancelled meanwhile: no Join now again.
-                if prejoin_stopped() {
+                if prejoin_stopped(join) {
                     tracing::info!("join meeting: stopped while waiting for the preheat");
                     return;
                 }
@@ -6573,8 +6592,9 @@ impl qobject::CallBackend {
                     break;
                 }
             }
-            let _ =
-                qt.queue(move |this| this.join_meeting_from_prejoin(&j, &t, mic_on, with_audio));
+            // (join_from_prejoin looks at the stop again: Cancel may have
+            // come as the wait ended.)
+            let _ = qt.queue(move |this| this.join_from_prejoin(&j, &t, mic_on, with_audio, join));
         });
     }
 
@@ -6586,18 +6606,19 @@ impl qobject::CallBackend {
         mic_on: bool,
         with_audio: bool,
         pick: PrejoinPick,
+        join: u64,
     ) {
         let url = join_url.to_string();
         let (mut call, breakout) = match pick {
             PrejoinPick::Placing => {
-                self.wait_for_preheat(join_url, title, mic_on, with_audio);
+                self.wait_for_preheat(join_url, title, mic_on, with_audio, join);
                 return;
             }
             PrejoinPick::Preheated(call, breakout) => {
                 // Another call started while the preheat was looked at:
                 // the preheated call is left, not promoted over it (nor
                 // when Cancel stopped the join meanwhile).
-                if !calling::call_state().is_empty() || prejoin_stopped() {
+                if !calling::call_state().is_empty() || prejoin_stopped(join) {
                     tracing::info!(
                         "join meeting: another call started meanwhile; leaving the preheated call"
                     );
@@ -6620,10 +6641,11 @@ impl qobject::CallBackend {
                 // doesn't preheat): a fresh join, held from its start when
                 // it's without the computer's audio. (Not when another
                 // call started meanwhile: the flag would outlive it.)
-                if !calling::call_state().is_empty() || prejoin_stopped() {
+                if !calling::call_state().is_empty() || prejoin_stopped(join) {
                     return;
                 }
                 JOIN_WITHOUT_AUDIO.store(!with_audio, std::sync::atomic::Ordering::SeqCst);
+                PREJOIN_FRESH_JOIN.store(join, std::sync::atomic::Ordering::SeqCst);
                 self.join_meeting(join_url, title);
                 return;
             }
@@ -6652,12 +6674,12 @@ impl qobject::CallBackend {
             let muted = !mic_on || !with_audio;
             match call.join_preheated(muted, with_audio).await {
                 // Cancel stopped it while it was being promoted: leave.
-                Ok(()) if prejoin_stopped() => {
+                // (Cancel already ended the call view.)
+                Ok(()) if prejoin_stopped(join) => {
                     tracing::info!("join meeting: stopped; leaving the joined call");
                     if let Err(e) = call.leave().await {
                         tracing::warn!("leaving the stopped join: {}", short_error(&e));
                     }
-                    let _ = qt.queue(move |mut this| this.as_mut().end_call_ui());
                 }
                 Ok(()) => {
                     let view = JoinedView::of(&call);
@@ -6726,7 +6748,7 @@ impl qobject::CallBackend {
 
     pub fn stop_joining(mut self: Pin<&mut Self>) {
         tracing::info!("pre-join: Cancel while connecting");
-        PREJOIN_STOPPED.store(true, std::sync::atomic::Ordering::SeqCst);
+        stop_prejoin_joins();
         // A preheat still being placed or waited on: withdrawn.
         runtime().spawn(async {
             let mut slot = call_slot().lock().await;
@@ -9494,23 +9516,26 @@ impl qobject::CallBackend {
                     let late = op.clone();
                     runtime().spawn(async move {
                         tokio::time::sleep(outgoing::PROPERTY_UPDATE_TIMEOUT).await;
-                        if take_pending_rename(&late) {
+                        // (Only in the call it was asked in.)
+                        if take_pending_rename(&late) && call_generation() == generation {
                             tracing::info!("rename: no result in time");
-                            let _ = qt_late.queue(|_| {
-                                core_status(QString::from(
-                                    tr("Couldn't update display name.").as_str(),
-                                ))
+                            let _ = qt_late.queue(move |_| {
+                                if call_generation() == generation {
+                                    core_status(QString::from(
+                                        tr("Couldn't update display name.").as_str(),
+                                    ))
+                                }
                             });
                         }
                     });
-                    outgoing_request(|c| c.rename_request(&name, rename_seq, &op))
-                        .await
-                        .map(|r| {
-                            r.map_err(|_| {
-                                take_pending_rename(&op);
-                                anyhow::anyhow!("{}", tr("Couldn't update display name."))
-                            })
-                        })
+                    let sent = outgoing_request(|c| c.rename_request(&name, rename_seq, &op)).await;
+                    // Not sent (no call) or refused: nothing to wait for.
+                    if !matches!(sent, Some(Ok(()))) {
+                        take_pending_rename(&op);
+                    }
+                    sent.map(|r| {
+                        r.map_err(|_| anyhow::anyhow!("{}", tr("Couldn't update display name.")))
+                    })
                 }
                 // Someone still being rung: Teams' inline Cancel (its
                 // CancelNudge) takes them off the call and the row goes.
