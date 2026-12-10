@@ -17,7 +17,8 @@
 # so every one of them runs on video clips other people send
 # (docs/security/vex/README.md). This build has the latest upstream point
 # release's fixes and only these components:
-#   - protocols: file, http(s) over the system's OpenSSL (Qt's TLS, too),
+#   - protocols: file, http(s) over the system's OpenSSL (Qt's TLS, too;
+#     OpenSSL 3's Apache-2.0 licence makes this build GPL-3.0-or-later),
 #     the crypto protocol for AES-128 HLS, and httpproxy (http_proxy);
 #   - demuxers: MP4/MOV (clips, Teams' animated backgrounds, recap audio,
 #     ULL), Matroska/WebM (Teams' animations, your own backdrop videos),
@@ -95,7 +96,8 @@ ENCODERS="libx264 aac h264_vaapi h264_nvenc"
 MUXERS="mp4"
 PARSERS="h264 hevc vp8 vp9 av1 aac aac_latm mpegaudio opus vorbis flac mjpeg png bmp webp"
 BSFS="aac_adtstoasc extract_extradata h264_mp4toannexb hevc_mp4toannexb vp9_superframe_split"
-FILTERS="buffer buffersink abuffer abuffersink movie amovie trim atrim setpts asetpts scale pad setsar
+# (The buffer, buffersink, abuffer and abuffersink ends are always built.)
+FILTERS="movie amovie trim atrim setpts asetpts scale pad setsar
   fps format aformat null anull concat volume amix aresample"
 KINDS="protocol demuxer decoder hwaccel encoder muxer parser bsf filter"
 # names <kind>: the list for that kind.
@@ -116,7 +118,7 @@ ldflags=$(dpkg-buildflags --get LDFLAGS 2>/dev/null || true)
 set -- --prefix="$P" --libdir="$P/lib" --shlibdir="$P/lib" --incdir="$P/include" \
   --enable-shared --disable-static --enable-pic \
   --disable-programs --disable-doc --disable-avdevice \
-  --enable-gpl --disable-autodetect --disable-everything \
+  --enable-gpl --enable-version3 --disable-autodetect --disable-everything \
   --enable-pthreads --enable-zlib --enable-openssl --enable-libx264 --enable-libdav1d \
   --enable-vaapi --enable-libdrm --enable-ffnvcodec --enable-cuda --enable-nvdec --enable-nvenc \
   --enable-swscale --enable-swresample --enable-avfilter --enable-avformat --enable-avcodec
@@ -153,13 +155,14 @@ make -C "$S" install >"$W/install.log" 2>&1 || { tail -n 30 "$W/install.log" >&2
 
 D=$P/share/doc/ffmpeg
 mkdir -p "$D"
-# FFmpeg's licence (GPL-2.0-or-later as configured: x264 is GPL) and the
-# record of what was built.
-cp "$S/COPYING.GPLv2" "$S/COPYING.LGPLv2.1" "$S/LICENSE.md" "$D/"
+# FFmpeg's licence (GPL-3.0-or-later as configured: x264 is GPL, and
+# OpenSSL 3's Apache-2.0 licence needs version 3) and the record of what
+# was built.
+cp "$S/COPYING.GPLv3" "$S/COPYING.LGPLv3" "$S/LICENSE.md" "$D/"
 {
   echo "name: FFmpeg"
   echo "version: $FFMPEG_VERSION"
-  echo "licence: GPL-2.0-or-later"
+  echo "licence: GPL-3.0-or-later"
   echo "source: $FFMPEG_URL"
   echo "sha256: $FFMPEG_SHA256"
   echo "built-by: OST's release build (desktop/packaging/build-ffmpeg.sh)"
