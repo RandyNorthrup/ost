@@ -16,6 +16,13 @@ QtObject {
     readonly property var kShortcuts: shortcutsDialogHolder.item
     readonly property var kRail: rail
     readonly property var kBanners: banners
+    /// The ringers as a ring starts them (PerfTest's sound step), or
+    /// stopped.
+    function ringForTest(on) {
+        if (on) { ringers.active = true; ringers.item.ringer.play(); return ringers.item.ringer }
+        if (ringers.item) ringers.item.ringer.stop()
+        return null
+    }
     readonly property var kChatList: chatList
     readonly property var kMentions: mentionsView
     readonly property var kQuickView: quickView
