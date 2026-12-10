@@ -5204,13 +5204,13 @@ Window {
         monitorSuggestion = null
     }
     function showMonitorSuggestion() {
-        if (!monitorSuggestion) {
-            var m = monitorSuggestionComponent.createObject(win)
-            m.hideWindow.connect(() => win.updateAccessibility(JSON.stringify({ hideCallMonitorOnMinimize: true })))
-            m.closing.connect(() => win.closeMonitorSuggestion())
-            monitorSuggestion = m
-        }
+        if (!monitorSuggestion) setUpMonitorSuggestion(monitorSuggestionComponent.createObject(win))
         monitorSuggestion.show()
+    }
+    function setUpMonitorSuggestion(m) {
+        m.hideWindow.connect(() => win.updateAccessibility(JSON.stringify({ hideCallMonitorOnMinimize: true })))
+        m.closing.connect(() => win.closeMonitorSuggestion())
+        monitorSuggestion = m
     }
     function monitorSuggestionForTest() { return monitorSuggestion }
     // (Put away counts only while the call lasts: it ends with the call.)
@@ -5247,7 +5247,9 @@ Window {
         var u = meetingNotesPane.url || meetingNotesPane.sharedUrl
         if (!u) return
         notesPopAt = at === undefined ? Qt.point(-1, -1) : at
-        var w = notesWindowComponent.createObject(win)
+        setUpNotesWindow(notesWindowComponent.createObject(win), u)
+    }
+    function setUpNotesWindow(w, u) {
         w.title = Qt.binding(() => qsTr("Notes") + " | " + win.peer + " | OST")
         w.color = Qt.binding(() => theme.pane)
         w.pane.meetingTitle = Qt.binding(() => win.peer)
