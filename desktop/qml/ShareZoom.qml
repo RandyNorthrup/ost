@@ -97,7 +97,8 @@ Item {
     /// or after zooming out).
     signal stepped(int by)
     function resetPan() {
-        diffX = width / 2; diffY = height / 2
+        // (Bound again: the centre follows a resized stage until a pan.)
+        diffX = Qt.binding(() => z.width / 2); diffY = Qt.binding(() => z.height / 2)
         originX = 50; originY = 50
         shouldMirror = false
         dragging = false
@@ -131,6 +132,8 @@ Item {
         acceptedModifiers: Qt.ControlModifier
         onWheel: e => {
             if (e.angleDelta.y === 0) return
+            // At the last step there's nothing to do (and the pan stays put).
+            if (e.angleDelta.y > 0 ? z.level === z.levels.length - 1 : z.level === 0) return
             if (e.angleDelta.y > 0) { z.diffX = e.x; z.diffY = e.y }
             else { z.diffX = z.originX * z.width / 100; z.diffY = z.originY * z.height / 100 }
             z.shouldMirror = true

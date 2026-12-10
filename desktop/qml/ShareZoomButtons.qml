@@ -81,7 +81,8 @@ Row {
             border.width: 2; border.color: "#FFFFFF"
         }
         HoverHandler { id: btnHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: if (btn.enabled) btn.activated() }
+        // (The press is taken here, so it never starts a pan underneath.)
+        TapHandler { gesturePolicy: TapHandler.WithinBounds; onTapped: if (btn.enabled) btn.activated() }
         Keys.onPressed: e => {
             if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) { e.accepted = true; if (btn.enabled) btn.activated() }
         }
