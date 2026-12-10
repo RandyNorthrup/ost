@@ -4642,6 +4642,20 @@ impl qobject::Backend {
         unsafe { ost_window_input_region(t.as_ptr(), x, y, w, h) }
     }
 
+    pub fn shared_screen_json(&self) -> QString {
+        let Some(g) = teams_cli::calling::screencast::shared_geometry() else {
+            return QString::default();
+        };
+        let (Some((x, y)), Some((w, h))) = (g.position, g.size) else {
+            return QString::default();
+        };
+        QString::from(
+            serde_json::json!({ "x": x, "y": y, "width": w, "height": h })
+                .to_string()
+                .as_str(),
+        )
+    }
+
     pub fn exclude_window_from_capture(&self, title: &QString) {
         let title = title.to_string();
         // Not from inside the Flatpak: it has no KWin access (no

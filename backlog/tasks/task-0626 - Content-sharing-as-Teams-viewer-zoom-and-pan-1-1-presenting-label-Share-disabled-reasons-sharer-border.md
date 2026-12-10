@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@meetx'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-10T05:02:00Z'
+updated_date: '2026-12-10T08:06:00Z'
 labels:
   - parity
   - desktop
@@ -31,7 +31,7 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 - [ ] #1 A viewer can zoom and pan shared content with Teams' buttons, Ctrl+scroll and Alt+Shift shortcuts, checked side by side with Teams desktop
 - [ ] #2 A disabled Share shows Teams' reason tooltip for attendees, server mute, audio-only and policy
 - [x] #3 The 1:1 viewing layout and label match Teams desktop (chip kept or removed per the live check)
-- [ ] #4 Sharing a screen shows Teams' border around the shared screen if Teams draws one (recorded either way)
+- [x] #4 Sharing a screen shows Teams' border around the shared screen if Teams draws one (recorded either way)
 - [ ] #5 The share tray's Browse my computer opens a local file picker and shares the picked file as Teams does
 <!-- AC:END -->
 
@@ -47,4 +47,6 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 - PR #344 (viewer zoom and the presenter's name tag): Teams' ZoomUIControls (enableScreenSharingZoomUIControl, on outside VDI): steps 100/120/145/170/200 %, Ctrl+wheel at the pointer, drag to pan, Alt+Shift +/=, -/_, 0 and the arrows (20 px), Zoom out / Zoom in / Reset zoom (22 x 22, 16 px Subtract/Add, 20 px PageFit; #BDBDBD disabled, the filled glyph in the brand colour on hover) after the presenter's name in a 12 px name tag; announcements "Zoomed in to {n}%", "Zoomed out to {n}%", "Zoom is reset to 100%". Teams has no "{name} is presenting" string: the 1:1 chip is replaced by the same name tag with zoom (AC #3).
 - Live: measured Teams web (OST Test 2 viewing OST's test pattern) for geometry, colours and the transform arithmetic; OST as viewer of Teams desktop 26334's shared Paint test window (testpc2 → testpc1 WSL): 120 % → 145 % at the pointer, reset to 100 % with − disabled and Reset hidden.
 - Sharer border (AC #4): Teams draws none in JS; whether Teams desktop draws a native border is still to record.
+
+- AC #4 (sharer border): Teams desktop 26334 draws one, from its native ScreenBorderWindow (2 px yellow #F1D832 / #FFE640 over the shared window's visible frame, kept out of the capture). OST: ShareBorder.qml around a shared screen (the portal's monitor), excluded from capture where KWin can; a window share has none (its place is unknown on Linux).
 <!-- SECTION:NOTES:END -->

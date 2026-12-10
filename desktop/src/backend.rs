@@ -1156,6 +1156,11 @@ pub mod qobject {
         /// excludeFromCapture), as Teams' annotation window is.
         #[qinvokable]
         fn exclude_window_from_capture(self: &Backend, title: &QString);
+        /// Where the screen being shared sits on the desktop, as the portal
+        /// says: JSON {x, y, width, height} (logical pixels), or "" when it
+        /// isn't known (a window's share, or a portal that doesn't say).
+        #[qinvokable]
+        fn shared_screen_json(self: &Backend) -> QString;
         /// A notification was opened: its chat, where Settings ▸ General ▸
         /// Opening content says (a window of its own, or the main window).
         #[qinvokable]
