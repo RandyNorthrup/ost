@@ -97,7 +97,8 @@ QtObject {
         // dialogs over the call (which holds it), closedialog closes them.
         else if (cmd === "transfer") { var p = arg.split(" "); callWindow.transferringTo = p[0]; callBackend.transferCall(p[0], p[1] || "audio", p.slice(2).join(" "), false) }
         // merge: Merge Calls with the call held for this one (TASK-0631)
-        else if (cmd === "merge") callBackend.mergeHeldCall()
+        else if (cmd === "merge") callBackend.mergeHeldCall(arg || "")
+        else if (cmd === "resumeheld") callBackend.resumeHeldCall(arg || (callWindow.heldCalls.length ? callWindow.heldCalls[callWindow.heldCalls.length - 1].callId : ""))
         else if (cmd === "transferdialog") callWindow.runControl("CallTransferButtonV2")
         else if (cmd === "consultdialog") callWindow.runControl("CallConsultativeTransferButtonV2")
         else if (cmd === "closedialog") callWindow.transferDialogForTest().close()
@@ -20278,7 +20279,7 @@ QtObject {
         running: harness.rcCommands !== ""
         interval: 1000; repeat: true
         onTriggered: {
-            var state = callBackend.callState + " peer=" + callBackend.callPeer + " sharing=" + callBackend.callSharing + " held=" + callBackend.callHeld + " waiting=" + callBackend.callWaitingJson + " presenting=" + callBackend.callPresentingJson + " heldcall=" + callBackend.callHeldCallJson + " toasts=" + banners.onScreen.join(",") + " otherdevice=" + (callBackend.otherDeviceCallJson ? "yes" : "")
+            var state = callBackend.callState + " peer=" + callBackend.callPeer + " sharing=" + callBackend.callSharing + " held=" + callBackend.callHeld + " waiting=" + callBackend.callWaitingJson + " presenting=" + callBackend.callPresentingJson + " heldcall=" + callBackend.callHeldCallJson + " heldcalls=" + (callBackend.callHeldCallsJson ? JSON.parse(callBackend.callHeldCallsJson).map(h => h.name).join("|") : "") + " toasts=" + banners.onScreen.join(",") + " otherdevice=" + (callBackend.otherDeviceCallJson ? "yes" : "")
             if (state !== harness.rcLastState) { harness.rcLastState = state; console.warn("RC state", state) }
             const x = new XMLHttpRequest()
             x.open("GET", "file://" + harness.rcCommands, false)

@@ -29,6 +29,85 @@ pub(super) struct Held {
     /// The call slot's `superseded_untagged` for the held call (a
     /// transfer's replacement): the second call's untagged ends are its own.
     superseded_untagged: bool,
+    /// When it was put on hold (ms since the epoch): the held-call bar's
+    /// "On hold" clock.
+    since_ms: i64,
+}
+
+/// How many calls can be on hold at once (Teams desktop: up to three held
+/// calls, docs/parity/calls.md §8).
+pub(super) const MAX_HELD: usize = 3;
+
+/// How many calls are held for waiting ones.
+pub(super) fn held_count(slot: &CallSlot) -> usize {
+    usize::from(slot.waiting_held.is_some()) + slot.held_more.len()
+}
+
+/// Every held call, the newest first.
+pub(super) fn held_calls(slot: &CallSlot) -> impl Iterator<Item = &Held> {
+    slot.waiting_held.iter().chain(slot.held_more.iter().rev())
+}
+
+/// Every held call, the newest first (an operation's reply applies to the
+/// one it was for wherever it is: [`super::outgoing_by_queue`]).
+pub(super) fn held_calls_mut(slot: &mut CallSlot) -> impl Iterator<Item = &mut Held> {
+    slot.waiting_held
+        .iter_mut()
+        .chain(slot.held_more.iter_mut().rev())
+}
+
+/// The held calls' ids (the other-device banner isn't for them).
+pub(super) fn held_ids(slot: &CallSlot) -> Vec<String> {
+    held_calls(slot).filter_map(Held::call_id).collect()
+}
+
+/// Take the held call `call_id` out of the slot, wherever it is; the next
+/// newest becomes the one on top (whose events and Merge Calls come
+/// first).
+fn take_held(slot: &mut CallSlot, call_id: &str) -> Option<Held> {
+    if slot
+        .waiting_held
+        .as_ref()
+        .is_some_and(|h| h.call_id().as_deref() == Some(call_id))
+    {
+        let held = slot.waiting_held.take();
+        slot.waiting_held = slot.held_more.pop();
+        return held;
+    }
+    let i = slot
+        .held_more
+        .iter()
+        .position(|h| h.call_id().as_deref() == Some(call_id))?;
+    Some(slot.held_more.remove(i))
+}
+
+/// Put the held call `call_id` on top (Merge Calls of that one). Whether
+/// it's held.
+pub(super) fn bring_to_top(slot: &mut CallSlot, call_id: &str) -> bool {
+    let Some(held) = take_held(slot, call_id) else {
+        return false;
+    };
+    if let Some(top) = slot.waiting_held.take() {
+        slot.held_more.push(top);
+    }
+    slot.waiting_held = Some(held);
+    republish_held(slot);
+    true
+}
+
+/// A newly held call goes on top; the one there joins the others.
+fn push_held(slot: &mut CallSlot, held: Held) {
+    if let Some(top) = slot.waiting_held.take() {
+        slot.held_more.push(top);
+    }
+    slot.waiting_held = Some(held);
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or_default()
 }
 
 /// Leave the call held for a waiting call, if it's `call_id` (Leave on all
@@ -36,16 +115,7 @@ pub(super) struct Held {
 /// ends noted as not the call shown's, and hung up without the slot.
 /// Whether it was.
 pub(super) fn leave_held(slot: &mut CallSlot, call_id: &str) -> bool {
-    if slot
-        .waiting_held
-        .as_ref()
-        .and_then(|h| h.call_id())
-        .as_deref()
-        != Some(call_id)
-    {
-        return false;
-    }
-    let Some(held) = slot.waiting_held.take() else {
+    let Some(held) = take_held(slot, call_id) else {
         return false;
     };
     slot.left_calls.push(call_id.to_string());
@@ -219,18 +289,30 @@ fn republish_held(slot: &CallSlot) {
     let Some(qt) = HELD_QT.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
         return;
     };
+    let entry = |h: &Held| {
+        serde_json::json!({
+            "name": h.ui.peer.to_string(),
+            "peerId": h.ui.peer_id.to_string(),
+            "callId": h.call_id().unwrap_or_default(),
+            "since": h.since_ms,
+            "meeting": h.ui.meeting,
+        })
+    };
     let json = slot
         .waiting_held
         .as_ref()
-        .map(|h| {
-            serde_json::json!({
-                "name": h.ui.peer.to_string(),
-                "peerId": h.ui.peer_id.to_string(),
-            })
-            .to_string()
-        })
+        .map(|h| entry(h).to_string())
         .unwrap_or_default();
-    let _ = qt.queue(move |_| calling::set_call_held_call_json(QString::from(json.as_str())));
+    let all: Vec<_> = held_calls(slot).map(entry).collect();
+    let list = if all.is_empty() {
+        String::new()
+    } else {
+        serde_json::Value::from(all).to_string()
+    };
+    let _ = qt.queue(move |_| {
+        calling::set_call_held_call_json(QString::from(json.as_str()));
+        calling::set_call_held_calls_json(QString::from(list.as_str()));
+    });
 }
 
 /// The call held for a waiting call stays held (nothing of it is sent or
@@ -239,7 +321,7 @@ fn republish_held(slot: &CallSlot) {
 /// lock, after each reply is applied ([`super::queued_op`],
 /// [`super::media_op`]).
 pub(super) fn keep_held(slot: &mut CallSlot) {
-    if let Some(held) = slot.waiting_held.as_ref() {
+    for held in held_calls(slot) {
         if let Some(c) = &held.active {
             c.set_held(true);
         }
@@ -348,6 +430,9 @@ pub(super) struct Ui {
     /// call and back with the meeting.
     share_meeting: QString,
     sharing_server_muted: bool,
+    /// Its call id: the content sharing saved with it
+    /// (`ContentShare::held_for`).
+    held_for: String,
 }
 
 /// Whether a second call can wait: we're in a call or meeting (not placing
@@ -357,7 +442,7 @@ fn can_wait(slot: &CallSlot) -> bool {
         && slot.ringing.is_none()
         && cancel_placing().is_none()
         && slot.waiting.is_none()
-        && slot.waiting_held.is_none()
+        && held_count(slot) < MAX_HELD
         && switch_blocked(slot).is_none()
 }
 
@@ -646,15 +731,36 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
         tracing::info!("call waiting: the merged call's old leg ended");
         return true;
     }
-    let Some(held) = slot.waiting_held.as_mut() else {
+    if held_count(slot) == 0 {
         return false;
-    };
+    }
     let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
         return false;
     };
-    if !held_owns(held, &v, tag, shown_placed) {
+    // The newest held call first (an untagged end told by its sender may
+    // fit more than one only if they're with the same person).
+    let at = if slot
+        .waiting_held
+        .as_ref()
+        .is_some_and(|h| held_owns(h, &v, tag, shown_placed))
+    {
+        None
+    } else if let Some(i) = slot
+        .held_more
+        .iter()
+        .rposition(|h| held_owns(h, &v, tag, shown_placed))
+    {
+        Some(i)
+    } else {
         return false;
-    }
+    };
+    let held = match at {
+        None => slot.waiting_held.as_mut(),
+        Some(i) => slot.held_more.get_mut(i),
+    };
+    let Some(held) = held else {
+        return false;
+    };
     if teams_cli::calling::incoming::is_renegotiation_event(json) {
         // Answered in the held call's queue, without the slot: found by
         // its queue wherever it is by then (shown again, if the window went
@@ -694,7 +800,15 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
         return true;
     }
     if teams_cli::calling::incoming::is_call_end_event(json) {
-        if let Some(held) = slot.waiting_held.take() {
+        let ended = match at {
+            None => {
+                let top = slot.waiting_held.take();
+                slot.waiting_held = slot.held_more.pop();
+                top
+            }
+            Some(i) => Some(slot.held_more.remove(i)),
+        };
+        if let Some(held) = ended {
             republish_held(slot);
             // Its other ends (call/end, then the conversation's) are its
             // own too, not the call shown's.
@@ -807,9 +921,26 @@ pub(super) fn restore(
     let Some(held) = slot.waiting_held.take() else {
         return false;
     };
+    // (the others stay held; the newest of them comes on top)
+    slot.waiting_held = slot.held_more.pop();
+    bring_back(qt, slot, held, false);
+    true
+}
+
+/// Show the held call `held` in the window again, on hold. `swapped`: the
+/// call that was shown didn't end but was just held in its place (Resume
+/// of a held call), so its ends are still its own.
+fn bring_back(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    slot: &mut CallSlot,
+    held: Held,
+    swapped: bool,
+) {
     republish_held(slot);
     tracing::info!(
         meeting = held.ui.meeting,
+        swapped,
+        others = held_count(slot),
         "call waiting: back to the held call"
     );
     slot.active = held.active;
@@ -823,11 +954,11 @@ pub(super) fn restore(
     // The reconnect watch read the second call's media path: not this one's.
     teams_cli::calling::call_health::forget_path();
     // The second call's end (and its conversation's) still to come is not
-    // the held call's.
-    if let Some(id) = held.second {
+    // the held call's (unless the second call is only held, not over).
+    if !swapped && let Some(id) = held.second {
         slot.left_calls.push(id);
     }
-    slot.waiting_restored = Some(Restored {
+    slot.waiting_restored = (!swapped).then(|| Restored {
         at: std::time::Instant::now(),
         call: slot
             .active
@@ -866,7 +997,138 @@ pub(super) fn restore(
         _ => Default::default(),
     };
     let _ = qt.queue(move |this| this.restore_held_call(ui));
-    true
+}
+
+/// What the window shows of the call shown, kept with it while it's held.
+fn shown_ui(r: &calling::CallRust) -> Ui {
+    Ui {
+        peer: calling::call_peer().clone(),
+        peer_id: calling::call_peer_id().clone(),
+        meeting: calling::call_meeting(),
+        scheduled: calling::call_scheduled(),
+        meet_now: calling::call_meet_now(),
+        adhoc: calling::call_adhoc_meeting(),
+        group: calling::call_group(),
+        has_audio: calling::call_has_audio(),
+        muted: calling::call_muted(),
+        can_video: calling::call_can_video(),
+        can_dtmf: calling::call_can_dtmf(),
+        can_share: calling::call_can_share(),
+        thread: calling::call_thread_id().clone(),
+        roster: r.roster.clone(),
+        peer_source: r.presenting.control.peer_source,
+        peer_roster: r.presenting.control.peer_roster.clone(),
+        processing: Default::default(),
+        remote_frame: calling::call_remote_frame().clone(),
+        recording_consent: Default::default(),
+        muted_by_meeting: calling::call_muted_by_meeting(),
+        invite_url: calling::call_invite_url().clone(),
+        interp: None,
+        stream_json: calling::call_stream_json().clone(),
+        capability: None,
+        joined: None,
+        e2ee: false,
+        e2ee_numbers: String::new(),
+        content_events: Vec::new(),
+        held_for: String::new(),
+        share_meeting: calling::call_share_meeting().clone(),
+        sharing_server_muted: calling::call_sharing_server_muted(),
+    }
+}
+
+/// Put the call shown on hold here (call waiting, or Resume of another
+/// held call): nothing of it is sent or played, our camera and screen
+/// stop, a meeting lets go of its videos, give/take control ends, its
+/// Interpreter is saved with it. `first`: there is a call shown. Returns
+/// its window state with its mic and Interpreter as they are now.
+fn hold_shown(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    slot: &mut CallSlot,
+    ui: Ui,
+    first: bool,
+) -> Ui {
+    // The first call's mic as it is now (before its hold below
+    // touches it): it may have been muted or unmuted while the hold
+    // was out, after the window's state was saved.
+    let mic_muted = slot
+        .active
+        .as_ref()
+        .map(|c| c.is_muted())
+        .or_else(|| slot.outgoing.as_ref().map(|c| c.is_muted()));
+    // Whatever the service said, nothing of the first call is sent
+    // or played while the second is on (its media's own hold); our
+    // camera and screen stop now, before the second call's media
+    // exists; a meeting's videos and presentation stop coming.
+    if let Some(c) = slot.active.as_mut() {
+        c.set_held(true);
+        // A Resume of it still out doesn't unhold it.
+        c.queue().force_hold();
+        if let Err(e) = c.set_camera(false, None) {
+            tracing::debug!("call waiting: camera: {}", short_error(&e));
+        }
+        c.stop_share();
+        // A camera or share change still waiting for its answer is
+        // let go (the answer goes nowhere while it's held).
+        c.cancel_reoffer();
+    }
+    if let Some(c) = slot.outgoing.as_mut() {
+        c.set_held(true);
+        c.queue().force_hold();
+        if let Err(e) = c.set_camera(false, None) {
+            tracing::debug!("call waiting: camera: {}", short_error(&e));
+        }
+        c.stop_share();
+        // A camera or share change still waiting for its answer is
+        // let go (the answer goes nowhere while it's held).
+        c.cancel_reoffer();
+        // A meeting lets go of its videos and presentation (asked
+        // again from its roster on the way back). A 1:1 call on the
+        // mixer keeps its subscriptions (its roster isn't kept to
+        // ask again); while held its received video isn't shown
+        // anywhere (the media's hold drops it).
+        if ui.meeting {
+            c.show_share(None);
+            let _ = c.show_videos(&[]);
+        }
+    }
+    // Give / take control ends there: nobody of the first call
+    // controls our screen (or is controlled by us) from now on.
+    if first {
+        use teams_cli::calling::meeting_media::ControlCommand;
+        for c in [
+            ControlCommand::Sharing {
+                on: false,
+                enabled: false,
+            },
+            ControlCommand::Viewing(None),
+        ] {
+            if let Some(call) = slot.active.as_ref() {
+                call.screen_control(c.clone());
+            }
+            if let Some(call) = slot.outgoing.as_ref() {
+                call.screen_control(c);
+            }
+        }
+        super::presenting::set_control_granted(false);
+        super::presenting::stop_injector();
+        teams_cli::calling::meeting_media::clear_control_role();
+    }
+    // Invitations still on their way were for the first call.
+    CALL_GENERATION.fetch_add(1, Ordering::SeqCst);
+    let _ = qt.queue(|mut this| this.as_mut().forget_invites());
+    // The held meeting's Interpreter stays with it; the second call
+    // starts with none.
+    let mut ui = ui;
+    if first && let Some(muted) = mic_muted {
+        ui.muted = muted;
+    }
+    if first {
+        let saved = std::mem::take(&mut *interp().lock().unwrap_or_else(|e| e.into_inner()));
+        ui.interp = Some((saved, teams_cli::calling::ai_interpreter::listening_state()));
+        teams_cli::calling::ai_interpreter::set_listening(None);
+        emit_interpreter(&qt);
+    }
+    ui
 }
 
 impl calling::qobject::CallBackend {
@@ -875,39 +1137,7 @@ impl calling::qobject::CallBackend {
     /// locally, as the service's hold is for 1:1 calls) and the window
     /// turns to the second call.
     pub fn accept_waiting_call(self: Pin<&mut Self>, with_video: bool) {
-        let r = self.rust();
-        let ui = Ui {
-            peer: calling::call_peer().clone(),
-            peer_id: calling::call_peer_id().clone(),
-            meeting: calling::call_meeting(),
-            scheduled: calling::call_scheduled(),
-            meet_now: calling::call_meet_now(),
-            adhoc: calling::call_adhoc_meeting(),
-            group: calling::call_group(),
-            has_audio: calling::call_has_audio(),
-            muted: calling::call_muted(),
-            can_video: calling::call_can_video(),
-            can_dtmf: calling::call_can_dtmf(),
-            can_share: calling::call_can_share(),
-            thread: calling::call_thread_id().clone(),
-            roster: r.roster.clone(),
-            peer_source: r.presenting.control.peer_source,
-            peer_roster: r.presenting.control.peer_roster.clone(),
-            processing: Default::default(),
-            remote_frame: calling::call_remote_frame().clone(),
-            recording_consent: Default::default(),
-            muted_by_meeting: calling::call_muted_by_meeting(),
-            invite_url: calling::call_invite_url().clone(),
-            interp: None,
-            stream_json: calling::call_stream_json().clone(),
-            capability: None,
-            joined: None,
-            e2ee: false,
-            e2ee_numbers: String::new(),
-            content_events: Vec::new(),
-            share_meeting: calling::call_share_meeting().clone(),
-            sharing_server_muted: calling::call_sharing_server_muted(),
-        };
+        let ui = shown_ui(self.rust());
         calling::set_call_waiting_json(QString::default());
         let qt = self.qt_thread();
         runtime().spawn(async move {
@@ -1012,88 +1242,8 @@ impl calling::qobject::CallBackend {
             if let Err(e) = held {
                 tracing::warn!("call waiting: hold: {}", short_error(&e));
             }
-            // The first call's mic as it is now (before its hold below
-            // touches it): it may have been muted or unmuted while the hold
-            // was out, after the window's state was saved.
-            let mic_muted = slot
-                .active
-                .as_ref()
-                .map(|c| c.is_muted())
-                .or_else(|| slot.outgoing.as_ref().map(|c| c.is_muted()));
-            // Whatever the service said, nothing of the first call is sent
-            // or played while the second is on (its media's own hold); our
-            // camera and screen stop now, before the second call's media
-            // exists; a meeting's videos and presentation stop coming.
-            if let Some(c) = slot.active.as_mut() {
-                c.set_held(true);
-                // A Resume of it still out doesn't unhold it.
-                c.queue().force_hold();
-                if let Err(e) = c.set_camera(false, None) {
-                    tracing::debug!("call waiting: camera: {}", short_error(&e));
-                }
-                c.stop_share();
-                // A camera or share change still waiting for its answer is
-                // let go (the answer goes nowhere while it's held).
-                c.cancel_reoffer();
-            }
-            if let Some(c) = slot.outgoing.as_mut() {
-                c.set_held(true);
-                c.queue().force_hold();
-                if let Err(e) = c.set_camera(false, None) {
-                    tracing::debug!("call waiting: camera: {}", short_error(&e));
-                }
-                c.stop_share();
-                // A camera or share change still waiting for its answer is
-                // let go (the answer goes nowhere while it's held).
-                c.cancel_reoffer();
-                // A meeting lets go of its videos and presentation (asked
-                // again from its roster on the way back). A 1:1 call on the
-                // mixer keeps its subscriptions (its roster isn't kept to
-                // ask again); while held its received video isn't shown
-                // anywhere (the media's hold drops it).
-                if ui.meeting {
-                    c.show_share(None);
-                    let _ = c.show_videos(&[]);
-                }
-            }
-            // Give / take control ends there: nobody of the first call
-            // controls our screen (or is controlled by us) from now on.
-            if first {
-                use teams_cli::calling::meeting_media::ControlCommand;
-                for c in [
-                    ControlCommand::Sharing {
-                        on: false,
-                        enabled: false,
-                    },
-                    ControlCommand::Viewing(None),
-                ] {
-                    if let Some(call) = slot.active.as_ref() {
-                        call.screen_control(c.clone());
-                    }
-                    if let Some(call) = slot.outgoing.as_ref() {
-                        call.screen_control(c);
-                    }
-                }
-                super::presenting::set_control_granted(false);
-                super::presenting::stop_injector();
-                teams_cli::calling::meeting_media::clear_control_role();
-            }
-            // Invitations still on their way were for the first call.
-            CALL_GENERATION.fetch_add(1, Ordering::SeqCst);
-            let _ = qt.queue(|mut this| this.as_mut().forget_invites());
-            // The held meeting's Interpreter stays with it; the second call
-            // starts with none.
-            let mut ui = ui;
-            if first && let Some(muted) = mic_muted {
-                ui.muted = muted;
-            }
-            if first {
-                let saved =
-                    std::mem::take(&mut *interp().lock().unwrap_or_else(|e| e.into_inner()));
-                ui.interp = Some((saved, teams_cli::calling::ai_interpreter::listening_state()));
-                teams_cli::calling::ai_interpreter::set_listening(None);
-                emit_interpreter(&qt);
-            }
+            let mut ui = hold_shown(&qt, &mut slot, ui, first);
+            ui.held_for = first_id.clone().unwrap_or_default();
             let id = call.call_id();
             let (peer, peer_id, video, thread) = (
                 call.caller_name(),
@@ -1102,13 +1252,15 @@ impl calling::qobject::CallBackend {
                 call.thread_id().unwrap_or_default(),
             );
             if first {
-                slot.waiting_held = Some(Held {
+                let held = Held {
                     active: slot.active.take(),
                     outgoing: slot.outgoing.take(),
                     ui,
                     second: id.clone(),
                     superseded_untagged: std::mem::take(&mut slot.superseded_untagged),
-                });
+                    since_ms: now_ms(),
+                };
+                push_held(&mut slot, held);
                 publish_held(&qt, &slot);
             }
             // Noted as not ours while it rang: it's ours now.
@@ -1132,7 +1284,7 @@ impl calling::qobject::CallBackend {
                     let recent = this.rust().content.recent.clone();
                     let mut content = std::mem::take(&mut this.as_mut().rust_mut().content);
                     content.held_for = held_for;
-                    this.as_mut().rust_mut().held_content = Some(content);
+                    this.as_mut().rust_mut().held_content.push(content);
                     this.as_mut().rust_mut().content.recent = recent;
                     this.as_mut().show_content();
                 }
@@ -1162,6 +1314,100 @@ impl calling::qobject::CallBackend {
                 calling::set_call_roster_json(QString::from("[]"));
                 this.as_mut().answer_rung(with_video);
             });
+        });
+    }
+
+    /// Resume a held call (the held-call bar's Resume; Teams' Resume on a
+    /// held call's window): the call shown goes on hold in its place, as
+    /// for a waiting call (a 1:1 call with the service's hold), and the
+    /// held one comes back and is resumed.
+    pub fn resume_held_call(self: Pin<&mut Self>, call_id: &QString) {
+        let target = call_id.to_string();
+        let ui = shown_ui(self.rust());
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let shown_id = {
+                let mut slot = call_slot().lock().await;
+                if !held_calls(&slot).any(|h| h.call_id().as_deref() == Some(target.as_str())) {
+                    tracing::info!("call waiting: resume: that call isn't held");
+                    return;
+                }
+                if let Some(why) = switch_blocked(&slot) {
+                    tracing::info!(why, "call waiting: resume: not now");
+                    return;
+                }
+                MediaCall::of(&mut slot).and_then(|c| media_call_id(&c))
+            };
+            let first = shown_id.is_some();
+            // The call shown's hold (the service's) goes out first, in its
+            // queue without the slot; taken back if the switch doesn't
+            // happen after all.
+            let first_held = if first && !ui.meeting {
+                Some(set_first_held_in(shown_id.as_deref(), true).await)
+            } else {
+                None
+            };
+            let undo_hold = |first_held: &Option<anyhow::Result<()>>| {
+                if let (Some(Ok(())), Some(id)) = (first_held, shown_id.clone()) {
+                    runtime().spawn(async move {
+                        if let Some(Err(e)) = resume_if_idle(&id).await {
+                            tracing::warn!("call waiting: resume: {}", short_error(&e));
+                        }
+                    });
+                }
+            };
+            let mut slot = call_slot().lock().await;
+            let now = MediaCall::of(&mut slot).and_then(|c| media_call_id(&c));
+            if now != shown_id || switch_blocked(&slot).is_some() {
+                tracing::info!("call waiting: resume: the call shown changed; not switched");
+                undo_hold(&first_held);
+                return;
+            }
+            let Some(back) = take_held(&mut slot, &target) else {
+                tracing::info!("call waiting: resume: the held call is gone");
+                undo_hold(&first_held);
+                return;
+            };
+            if let Some(Err(e)) = &first_held {
+                tracing::warn!("call waiting: hold: {}", short_error(&e));
+            }
+            if first
+                && ui.meeting
+                && let Some(c) = slot.outgoing.as_ref()
+            {
+                c.set_held(true);
+            }
+            let mut ui = hold_shown(&qt, &mut slot, ui, first);
+            let held_for = shown_id.clone().unwrap_or_default();
+            ui.held_for = held_for.clone();
+            if first {
+                let held = Held {
+                    active: slot.active.take(),
+                    outgoing: slot.outgoing.take(),
+                    ui,
+                    second: Some(target.clone()),
+                    superseded_untagged: std::mem::take(&mut slot.superseded_untagged),
+                    since_ms: now_ms(),
+                };
+                push_held(&mut slot, held);
+                // Its content sharing waits with it (before the other's
+                // comes back: queued in order).
+                let _ = qt.queue(move |mut this| {
+                    let recent = this.rust().content.recent.clone();
+                    let mut content = std::mem::take(&mut this.as_mut().rust_mut().content);
+                    content.held_for = held_for;
+                    this.as_mut().rust_mut().held_content.push(content);
+                    this.as_mut().rust_mut().content.recent = recent;
+                    this.as_mut().show_content();
+                });
+            }
+            tracing::info!(
+                held = held_count(&slot),
+                "call waiting: resuming a held call"
+            );
+            bring_back(&qt, &mut slot, back, true);
+            drop(slot);
+            resume_first(&qt, &target).await;
         });
     }
 
@@ -1198,7 +1444,12 @@ impl calling::qobject::CallBackend {
         self.as_mut().rust_mut().presenting.control.peer_source = ui.peer_source;
         self.as_mut().rust_mut().presenting.control.peer_roster = ui.peer_roster;
         // Its content sharing, as it was.
-        if let Some(mut content) = self.as_mut().rust_mut().held_content.take() {
+        let saved = self
+            .rust()
+            .held_content
+            .iter()
+            .position(|c| c.held_for == ui.held_for);
+        if let Some(mut content) = saved.map(|i| self.as_mut().rust_mut().held_content.remove(i)) {
             content.recent = std::mem::take(&mut self.as_mut().rust_mut().content.recent);
             self.as_mut().rust_mut().content = content;
             self.as_mut().show_content();
@@ -1513,5 +1764,41 @@ mod tests {
         });
         assert_eq!(merge_outcome(&mut slot, &failed), Some(false));
         assert!(slot.merging.is_none());
+    }
+
+    /// Up to three held calls (Teams desktop): the newest on top, then
+    /// the others newest first; a waiting call rings only while fewer are
+    /// held.
+    #[test]
+    fn held_calls_stack_newest_first_up_to_three() {
+        let held = |name: &str| Held {
+            active: None,
+            outgoing: None,
+            ui: Ui {
+                peer: QString::from(name),
+                ..Default::default()
+            },
+            second: None,
+            superseded_untagged: false,
+            since_ms: 0,
+        };
+        let names = |slot: &CallSlot| {
+            held_calls(slot)
+                .map(|h| h.ui.peer.to_string())
+                .collect::<Vec<_>>()
+        };
+        let mut slot = CallSlot::default();
+        assert_eq!(held_count(&slot), 0);
+        for n in ["A", "B", "C"] {
+            push_held(&mut slot, held(n));
+        }
+        assert_eq!(held_count(&slot), MAX_HELD);
+        assert_eq!(names(&slot), ["C", "B", "A"]);
+        // The shown call ended: the newest comes back (restore), the next
+        // newest goes on top.
+        let back = slot.waiting_held.take();
+        slot.waiting_held = slot.held_more.pop();
+        assert_eq!(back.map(|h| h.ui.peer.to_string()).as_deref(), Some("C"));
+        assert_eq!(names(&slot), ["B", "A"]);
     }
 }

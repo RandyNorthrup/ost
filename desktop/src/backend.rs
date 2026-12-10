@@ -1651,6 +1651,9 @@ struct CallSlot {
     /// call or meeting, and the call or meeting put on hold to answer it.
     waiting: Option<IncomingCall>,
     waiting_held: Option<call_waiting::Held>,
+    /// Older calls held for waiting ones (up to three held in all), the
+    /// oldest first; `waiting_held` is the newest.
+    held_more: Vec<call_waiting::Held>,
     /// The held call merged into the call shown, for a while after the
     /// merge (its old leg's ends are its own: see call_waiting).
     merged_away: Option<call_waiting::MergedAway>,
@@ -4027,13 +4030,10 @@ fn outgoing_by_queue<'a>(slot: &'a mut CallSlot, queue: &OpQueue) -> Option<&'a 
     if slot.outgoing.as_ref().is_some_and(is) {
         return slot.outgoing.as_mut();
     }
-    if slot
-        .waiting_held
-        .as_ref()
-        .and_then(|h| h.outgoing())
-        .is_some_and(is)
-    {
-        return slot.waiting_held.as_mut().and_then(|h| h.outgoing_mut());
+    if call_waiting::held_calls(slot).any(|h| h.outgoing().is_some_and(is)) {
+        return call_waiting::held_calls_mut(slot)
+            .find(|h| h.outgoing().is_some_and(|c| c.queue().same(queue)))
+            .and_then(|h| h.outgoing_mut());
     }
     if slot.held_main.as_ref().is_some_and(|(c, _, _)| is(c)) {
         return slot.held_main.as_mut().map(|(c, _, _)| c);
@@ -4054,10 +4054,9 @@ fn active_by_queue<'a>(slot: &'a mut CallSlot, queue: &OpQueue) -> Option<&'a mu
     if slot.active.as_ref().is_some_and(is) {
         return slot.active.as_mut();
     }
-    slot.waiting_held
-        .as_mut()
+    call_waiting::held_calls_mut(slot)
+        .find(|h| h.active().is_some_and(|c| c.queue().same(queue)))
         .and_then(|h| h.active_mut())
-        .filter(|c| c.queue().same(queue))
 }
 
 /// The id of a connected call (answered or placed).
@@ -4096,11 +4095,8 @@ fn shown_media<'a>(slot: &'a mut CallSlot, queue: &OpQueue) -> Option<MediaCall<
 /// `queue`, wherever it is now.
 fn media_by_queue<'a>(slot: &'a mut CallSlot, queue: &OpQueue) -> Option<MediaCall<'a>> {
     let answered = slot.active.as_ref().is_some_and(|c| c.queue().same(queue))
-        || slot
-            .waiting_held
-            .as_ref()
-            .and_then(|h| h.active())
-            .is_some_and(|c| c.queue().same(queue));
+        || call_waiting::held_calls(slot)
+            .any(|h| h.active().is_some_and(|c| c.queue().same(queue)));
     if answered {
         active_by_queue(slot, queue).map(MediaCall::Answered)
     } else {
@@ -4151,6 +4147,7 @@ fn meeting_queue(slot: &CallSlot, call_id: &str) -> Option<OpQueue> {
     slot.outgoing
         .iter()
         .chain(slot.waiting_held.as_ref().and_then(|h| h.outgoing()))
+        .chain(slot.held_more.iter().filter_map(|h| h.outgoing()))
         .find(|c| c.call_id() == call_id)
         .map(|c| c.queue().clone())
 }
@@ -4167,9 +4164,9 @@ struct CallIds {
     answered: Option<String>,
     /// The main meeting held while we're in one of its breakout rooms.
     held_main: Option<String>,
-    /// The call held for a waiting one (call waiting), or merged from it
-    /// a moment ago.
-    held_waiting: Option<String>,
+    /// The calls held for waiting ones (call waiting), and one merged
+    /// from them a moment ago.
+    held_waiting: Vec<String>,
     /// The ringing call's group chat, when a group chat's call rings.
     ringing_group: Option<String>,
     /// Which call rings ([`call_waiting::waiting_key`]): the one an
@@ -4186,11 +4183,10 @@ impl CallIds {
                 .held_main
                 .as_ref()
                 .map(|(c, _, _)| c.call_id().to_string()),
-            held_waiting: slot
-                .waiting_held
-                .as_ref()
-                .and_then(|h| h.call_id())
-                .or_else(|| slot.merged_away.as_ref().and_then(|m| m.call_id())),
+            held_waiting: call_waiting::held_ids(slot)
+                .into_iter()
+                .chain(slot.merged_away.as_ref().and_then(|m| m.call_id()))
+                .collect(),
             ringing_group: slot
                 .ringing
                 .as_ref()
