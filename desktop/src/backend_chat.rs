@@ -1298,6 +1298,9 @@ fn picture_updates_changed(chat: &str, count: usize) -> bool {
 /// A compose box's attached file uploading (or uploaded) before sending.
 #[derive(Default)]
 struct AttachUpload {
+    /// Which upload this entry is (a file removed and attached again is a
+    /// new one; the first one's task, still running, mustn't touch it).
+    id: u64,
     progress: f64,
     record: Option<serde_json::Value>,
     error: String,
@@ -1305,6 +1308,11 @@ struct AttachUpload {
 }
 
 type AttachKey = (String, String);
+
+fn next_attach_upload_id() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
 
 fn attach_uploads() -> &'static std::sync::Mutex<std::collections::HashMap<AttachKey, AttachUpload>>
 {
@@ -10936,6 +10944,7 @@ impl qobject::ChatBackend {
             return;
         }
         let key = (chat.clone(), path.clone());
+        let upload_id = next_attach_upload_id();
         // (One that failed is tried again.)
         if attach_uploads()
             .lock()
@@ -10945,10 +10954,13 @@ impl qobject::ChatBackend {
         {
             return;
         }
-        attach_uploads()
-            .lock()
-            .unwrap()
-            .insert(key.clone(), AttachUpload::default());
+        attach_uploads().lock().unwrap().insert(
+            key.clone(),
+            AttachUpload {
+                id: upload_id,
+                ..Default::default()
+            },
+        );
         publish_attach_uploads();
         let task_key = key.clone();
         let handle = runtime().spawn(async move {
@@ -10962,7 +10974,10 @@ impl qobject::ChatBackend {
                     };
                     let changed = match attach_uploads().lock().unwrap().get_mut(&watch_key) {
                         // (Whole percent steps: the card's bar.)
-                        Some(u) if (p - u.progress).abs() >= 0.01 || p >= 1.0 => {
+                        Some(u)
+                            if u.id == upload_id
+                                && ((p - u.progress).abs() >= 0.01 || p >= 1.0) =>
+                        {
                             u.progress = p;
                             true
                         }
@@ -10983,10 +10998,14 @@ impl qobject::ChatBackend {
                     .await
                 })
                 .await;
-            // (Removed while it finished: the file goes back.)
+            // (Removed while it finished, or attached again since as a new
+            // upload: the file goes back.)
             let orphan = {
                 let mut store = attach_uploads().lock().unwrap();
-                match (store.get_mut(&task_key), result) {
+                match (
+                    store.get_mut(&task_key).filter(|u| u.id == upload_id),
+                    result,
+                ) {
                     (Some(u), Ok(record)) => {
                         u.task = None;
                         u.progress = 1.0;
@@ -11011,7 +11030,9 @@ impl qobject::ChatBackend {
                 None => publish_attach_uploads(),
             }
         });
-        if let Some(u) = attach_uploads().lock().unwrap().get_mut(&key) {
+        if let Some(u) = attach_uploads().lock().unwrap().get_mut(&key)
+            && u.id == upload_id
+        {
             u.task = Some(handle.abort_handle());
         }
     }
@@ -11025,8 +11046,11 @@ impl qobject::ChatBackend {
         // Stopped while its last request can't have started; else the
         // file exists or is being made, and the task finishes, finds its
         // entry gone and recycles it (an abort then would leave it there).
+        // A channel's upload makes its file first (channel_upload's stub),
+        // so it always finishes and is recycled.
         let size = std::fs::metadata(&key.1).map(|m| m.len()).unwrap_or(0);
         if let Some(t) = u.task
+            && api::channel_upload::channel_of(&key.0).is_none()
             && api::files::upload_can_stop(size, (u.progress * size as f64) as u64)
         {
             t.abort();

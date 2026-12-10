@@ -445,7 +445,8 @@ Rectangle {
         return root.messages.reduce((a, m) => a.concat((m.files || []).map(f => Object.assign({ from: m.mine ? root.myName : m.sender, time: m.time, message_id: m.id }, f))), []).reverse()
     }
     function copyLinkOf(id) {
-        const m = root.messages.find(x => x.id === id)
+        // (A pin older than the loaded page: from the pins gathered.)
+        const m = root.messages.find(x => x.id === id) || (root.pinnedBanner && root.pinnedBanner.items || []).find(x => x.id === id)
         if (m) chatBackend.copyMessageLink(JSON.stringify({ id: m.id, sender: m.sender || "", text: m.text || "", root_id: m.root_id || "" }), JSON.stringify({ team_id: root.teamId, team_name: root.teamName, channel_name: "", conversation: "" }))
     }
     /// Alt+Shift+E: the video clip recorder for this conversation's box.
