@@ -119,8 +119,13 @@ names() {
 # (the one here names the source folder).
 DEB_BUILD_MAINT_OPTIONS="hardening=+all optimize=-lto reproducible=-fixfilepath,-fixdebugpath"
 export DEB_BUILD_MAINT_OPTIONS
-cflags="$(dpkg-buildflags --get CFLAGS 2>/dev/null || echo -O2) $(dpkg-buildflags --get CPPFLAGS 2>/dev/null || true) -ffile-prefix-map=$S=ffmpeg-$FFMPEG_VERSION"
-ldflags=$(dpkg-buildflags --get LDFLAGS 2>/dev/null || true)
+# (Not the caller's own additions: reproducible.sh's DEB_*FLAGS_APPEND name
+# OST's build folders, which would end up in the libraries' configuration
+# string.)
+bflags() { env -u DEB_CFLAGS_APPEND -u DEB_CPPFLAGS_APPEND -u DEB_LDFLAGS_APPEND -u DEB_CXXFLAGS_APPEND \
+  -u CFLAGS -u CPPFLAGS -u LDFLAGS -u CXXFLAGS dpkg-buildflags --get "$1" 2>/dev/null; }
+cflags="$(bflags CFLAGS || echo -O2) $(bflags CPPFLAGS || true) -ffile-prefix-map=$S=ffmpeg-$FFMPEG_VERSION"
+ldflags=$(bflags LDFLAGS || true)
 
 set -- --prefix="$P" --libdir="$P/lib" --shlibdir="$P/lib" --incdir="$P/include" \
   --enable-shared --disable-static --enable-pic \
@@ -141,8 +146,11 @@ done
 # build's folders: the same fixed names as -ffile-prefix-map above, so the
 # libraries don't depend on where they were built.
 sed -i "/^#define FFMPEG_CONFIGURATION /s|$S|ffmpeg-$FFMPEG_VERSION|g; /^#define FFMPEG_CONFIGURATION /s|$P|/usr|g" "$S/config.h"
-if grep '^#define FFMPEG_CONFIGURATION ' "$S/config.h" | grep -qF -e "$S" -e "$P"; then
-  echo "error: FFmpeg's configuration string still names the build folders" >&2
+# No absolute path but /usr may remain in it (a build folder would make
+# the libraries differ from build to build).
+if grep '^#define FFMPEG_CONFIGURATION ' "$S/config.h" | grep -o '[= ]/[^ "]*' | grep -qv '^[= ]/usr'; then
+  echo "error: FFmpeg's configuration string names a build folder:" >&2
+  grep '^#define FFMPEG_CONFIGURATION ' "$S/config.h" | grep -o '[= ]/[^ "]*' | grep -v '^[= ]/usr' >&2
   exit 1
 fi
 # configure ignores a component name it doesn't know (a renamed demuxer):
@@ -192,11 +200,16 @@ cp "$S/COPYING.GPLv3" "$S/COPYING.LGPLv3" "$S/LICENSE.md" "$D/"
   for a in "$@"; do printf ' %s' "$a"; done | sed "s|$P|<prefix>|g"
   echo
 } > "$D/BUILD-INFO"
-# Every source file compiled into the libraries (FFmpeg's own paths): the
-# VEX's evidence that code a vulnerability is in isn't in the build
+# Every source file compiled into the libraries (FFmpeg's own paths),
+# with the ones #included into another (the *_template.c files): each
+# object's file and what its dependency file (-MMD) lists. The VEX's
+# evidence that code a vulnerability is in isn't in the build
 # (tools/vex/ffmpeg-triage.mjs).
-(cd "$S" && find lib* -name '*.o' | sed 's/\.o$//' | while read -r o; do
-  for e in c S asm cpp; do [ -f "$o.$e" ] && echo "$o.$e"; done
-done | LC_ALL=C sort) > "$D/SOURCES"
+(cd "$S" && {
+  find lib* -name '*.o' | sed 's/\.o$//' | while read -r o; do
+    for e in c S asm cpp; do if [ -f "$o.$e" ]; then echo "$o.$e"; fi; done
+  done
+  find lib* -name '*.d' -exec cat {} + | tr -d '\134' | tr ' ' '\n' | sed "s|^$S/||; s|^\./||"
+} | grep -E '^lib[a-z0-9]+/.*\.(c|S|asm|cpp)$' | LC_ALL=C sort -u) > "$D/SOURCES"
 [ -s "$D/SOURCES" ] || { echo "error: no compiled sources found for $D/SOURCES" >&2; exit 1; }
 echo "FFmpeg $FFMPEG_VERSION in $P: $(sed -n 's/^files: //p' "$D/BUILD-INFO")"
