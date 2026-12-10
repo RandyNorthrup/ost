@@ -3109,6 +3109,11 @@ static PREJOIN_STOPPED_UP_TO: std::sync::atomic::AtomicU64 = std::sync::atomic::
 pub(crate) static PREJOIN_FRESH_JOIN: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(0);
 
+/// The pre-join's Cancel while Connecting is hanging up: the call view
+/// goes straight back to no call, not to an ended call's window.
+pub(crate) static END_QUIETLY: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 /// Number a new pre-join join.
 pub(crate) fn new_prejoin_join() -> u64 {
     PREJOIN_JOINS.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1

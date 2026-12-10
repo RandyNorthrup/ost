@@ -4614,6 +4614,9 @@ impl qobject::CallBackend {
         join_url: &QString,
         title: &QString,
     ) {
+        // (A pre-join's fresh join: its Cancel can stop it. Taken first, so
+        // a join that goes no further doesn't leave it to the next one.)
+        let prejoin_join = PREJOIN_FRESH_JOIN.swap(0, std::sync::atomic::Ordering::SeqCst);
         if !calling::call_state().is_empty() {
             return;
         }
@@ -4641,8 +4644,6 @@ impl qobject::CallBackend {
         let mut placing_id = set_cancel_placing(cancel_tx);
         let mut call_tag = outgoing::new_call_tag();
         let undo = self.as_mut().rust_mut().move_undo.take();
-        // (A pre-join's fresh join: its Cancel can stop it.)
-        let prejoin_join = PREJOIN_FRESH_JOIN.swap(0, std::sync::atomic::Ordering::SeqCst);
         // A participant moving from the main meeting into one of its
         // rooms (not in a room now): Teams keeps the main meeting's
         // conversation once the room answers.
@@ -4785,7 +4786,13 @@ impl qobject::CallBackend {
                         }
                     }
                     spawn_call_stats_logger(qt.clone());
-                    let _ = qt.queue(move |mut this| this.as_mut().show_joined(view, in_lobby));
+                    let _ = qt.queue(move |mut this| {
+                        // Cancelled as it joined: Cancel hangs it up.
+                        if prejoin_stopped(prejoin_join) {
+                            return;
+                        }
+                        this.as_mut().show_joined(view, in_lobby)
+                    });
                 }
                 Err(e) => {
                     let msg = short_error(&e);
@@ -4879,6 +4886,10 @@ impl qobject::CallBackend {
                         runtime().spawn(leave_moved_from(earlier));
                     }
                     let _ = qt.queue(move |mut this| {
+                        // Cancelled (Cancel ended the call view): no error.
+                        if prejoin_stopped(prejoin_join) {
+                            return;
+                        }
                         core_status(QString::from(
                             tr("Couldn't join the meeting: %1").replace("%1", &msg).as_str(),
                         ));
@@ -6692,11 +6703,24 @@ impl qobject::CallBackend {
                     seed_roster(&qt, &call);
                     let id = call.call_id().to_string();
                     let mut slot = call_slot().lock().await;
+                    // Cancel came meanwhile: its hang-up found no call yet.
+                    if prejoin_stopped(join) {
+                        drop(slot);
+                        tracing::info!("join meeting: stopped; leaving the joined call");
+                        if let Err(e) = call.leave().await {
+                            tracing::warn!("leaving the stopped join: {}", short_error(&e));
+                        }
+                        return;
+                    }
                     slot.left_calls.retain(|left| *left != id);
                     slot.outgoing = Some(call);
                     drop(slot);
                     spawn_call_stats_logger(qt.clone());
                     let _ = qt.queue(move |mut this| {
+                        // Cancelled after that: Cancel hangs it up.
+                        if prejoin_stopped(join) {
+                            return;
+                        }
                         calling::set_call_muted(muted);
                         // Rooms assigned while preheated: where Teams starts.
                         if let Some(b) = breakout {
@@ -6712,6 +6736,10 @@ impl qobject::CallBackend {
                         tracing::warn!("leaving the preheated call: {}", short_error(&e));
                     }
                     let _ = qt.queue(move |mut this| {
+                        // Cancelled (Cancel ended the call view): no error.
+                        if prejoin_stopped(join) {
+                            return;
+                        }
                         core_status(QString::from(
                             tr("Couldn't join the meeting: %1")
                                 .replace("%1", &msg)
@@ -6759,9 +6787,13 @@ impl qobject::CallBackend {
             p.stop.notify_one();
             dispose_preheat(p);
         });
-        // A fresh join being placed (or one already in): hung up as usual.
+        // A fresh join being placed (or one already in): hung up as usual,
+        // but without the ended call's window (Teams' pre-join Cancel just
+        // goes back).
         if !calling::call_state().is_empty() {
+            END_QUIETLY.store(true, std::sync::atomic::Ordering::SeqCst);
             self.as_mut().hang_up();
+            END_QUIETLY.store(false, std::sync::atomic::Ordering::SeqCst);
         }
     }
 
@@ -8181,7 +8213,10 @@ impl qobject::CallBackend {
         self.as_mut().rust_mut().roster_hand = false;
         calling::set_call_speakers_json(QString::default());
         if !calling::call_state().is_empty() {
-            calling::set_call_state(QString::from("ended"));
+            // (The pre-join's Cancel while Connecting: no ended call to
+            // show, straight back to no call.)
+            let quiet = END_QUIETLY.load(std::sync::atomic::Ordering::SeqCst);
+            calling::set_call_state(QString::from(if quiet { "" } else { "ended" }));
         }
         calling::set_call_camera_on(false);
         self.as_mut().clear_camera_failed();
