@@ -166,9 +166,6 @@ unsafe extern "C" {
     /// newline-separated `refused` schemes to Backend::refuse_link
     /// (native.cpp).
     fn ost_install_link_handler(backend: *mut core::ffi::c_void, refused: *const core::ffi::c_char);
-    /// Report the network's reachability now and on every change, to
-    /// [`ost_network_changed`] (native.cpp).
-    fn ost_watch_network();
     /// Put the picture in a file on the clipboard (src/native.cpp).
     fn ost_set_clipboard_image(path: *const core::ffi::c_char) -> bool;
     /// Save the clipboard's picture as a PNG (src/native.cpp).
@@ -257,8 +254,6 @@ pub mod qobject {
         /// for personal use): its profile menu and shell are Teams'
         /// personal ones.
         #[qproperty(bool, personal_account)]
-        /// No network at all (Teams' offline: the Attach menu is off).
-        #[qproperty(bool, network_offline)]
         /// A personal account's meeting limits (minutes, people) from its
         /// authz licence: 60 and 100 on the free plan.
         #[qproperty(i32, meeting_minutes_limit)]
@@ -1364,15 +1359,6 @@ impl Drop for BackendRust {
     }
 }
 
-/// The network came or went (native.cpp's ost_watch_network, on the Qt
-/// thread).
-#[unsafe(no_mangle)]
-extern "C" fn ost_network_changed(online: bool) {
-    crate::ffi::guard("ost_network_changed", (), || {
-        BACKEND.queue(move |b| b.set_network_offline(!online));
-    })
-}
-
 /// Run `f` on the core Backend from a domain's code (Qt thread); None
 /// before it's made or after it's gone.
 pub(crate) fn with_core<R>(f: impl FnOnce(Pin<&mut qobject::Backend>) -> R) -> Option<R> {
@@ -1508,7 +1494,6 @@ pub struct BackendRust {
     sign_in_page: QString,
     renew_page: QString,
     personal_account: bool,
-    network_offline: bool,
     meeting_minutes_limit: i32,
     meeting_people_limit: i32,
     personal_refused: QString,

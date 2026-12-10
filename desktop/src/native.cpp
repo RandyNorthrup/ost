@@ -4,7 +4,6 @@
 #include <QtCore/QThread>
 #include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
-#include <QtNetwork/QNetworkInformation>
 #include <cstring>
 
 // Qt's GUI objects (the clipboard, windows, items) belong to the GUI
@@ -230,28 +229,6 @@ extern "C" void ost_install_link_handler(QObject *backend, const char *refused) 
     const QStringList schemes = QString::fromUtf8(refused ? refused : "").split(QLatin1Char('\n'), Qt::SkipEmptyParts);
     for (const QString &scheme : schemes)
         QDesktopServices::setUrlHandler(scheme, backend, "refuseLink");
-}
-
-// The network's reachability, as Teams goes by the browser's onLine: the
-// app is offline only with no network at all (an unknown state counts as
-// online). Reports now and on every change, through Rust's
-// ost_network_changed (backend.rs).
-extern "C" void ost_network_changed(bool online) noexcept;
-extern "C" void ost_watch_network() noexcept
-{
-    if (!onGuiThread())
-        return;
-    if (!QNetworkInformation::loadBackendByFeatures(QNetworkInformation::Feature::Reachability)
-        || !QNetworkInformation::instance()) {
-        ost_network_changed(true);
-        return;
-    }
-    QNetworkInformation *info = QNetworkInformation::instance();
-    const auto report = [](QNetworkInformation::Reachability r) {
-        ost_network_changed(r != QNetworkInformation::Reachability::Disconnected);
-    };
-    report(info->reachability());
-    QObject::connect(info, &QNetworkInformation::reachabilityChanged, info, report);
 }
 
 // A translation language ("de", "fr-ca", "sr-latn") as Teams lists it under

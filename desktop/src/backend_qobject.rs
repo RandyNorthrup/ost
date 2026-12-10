@@ -4334,9 +4334,6 @@ impl qobject::Backend {
         // the Backend lives as long as the app. `refused` is copied during
         // the call.
         unsafe { ost_install_link_handler(ptr, refused.as_ptr()) };
-        // SAFETY: called on the GUI thread (QML calls this), with no
-        // arguments; native.cpp keeps its connection for the app's life.
-        unsafe { ost_watch_network() };
     }
 
     pub fn open_external(&self, url: &QString) -> bool {
