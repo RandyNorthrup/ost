@@ -109,6 +109,11 @@ impl ScreenCapture {
             .first()
             .context("Nothing was picked to share")?;
         let node = first.pipe_wire_node_id();
+        set_shared_source(match first.source_type() {
+            Some(SourceType::MONITOR) => Some("screen"),
+            Some(SourceType::WINDOW) => Some("window"),
+            _ => None,
+        });
         let geometry = StreamGeometry::of(first.position(), first.size());
         set_shared_geometry(Some(geometry));
         tracing::info!(?geometry, "the shared stream's place on the desktop");
@@ -255,6 +260,19 @@ fn set_shared_geometry(g: Option<StreamGeometry>) {
 /// runs.
 pub fn shared_geometry() -> Option<StreamGeometry> {
     *SHARED_GEOMETRY.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// What the portal says the running share is: "screen" or "window".
+static SHARED_SOURCE: std::sync::Mutex<Option<&'static str>> = std::sync::Mutex::new(None);
+
+fn set_shared_source(s: Option<&'static str>) {
+    *SHARED_SOURCE.lock().unwrap_or_else(|e| e.into_inner()) = s;
+}
+
+/// The kind of source the portal share shows ("screen" or "window"), when
+/// the portal says.
+pub fn shared_source() -> Option<&'static str> {
+    *SHARED_SOURCE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl Drop for ScreenCapture {

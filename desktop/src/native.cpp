@@ -310,6 +310,9 @@ struct LayerShell
     void (*setKeyboardInteractivity)(void *, int);
     void (*setActivateOnShow)(void *, bool);
     void (*setScope)(void *, const QString &);
+    // (Optional: older LayerShellQt may lack them.)
+    void (*setExclusiveZone)(void *, int32_t);
+    void (*setScreenConfiguration)(void *, int);
 };
 
 // GNOME's compositor has no layer shell.
@@ -345,6 +348,10 @@ const LayerShell *layer_shell()
                 = reinterpret_cast<void (*)(void *, bool)>(sym("_ZN12LayerShellQt6Window17setActivateOnShowEb"));
         ls.setScope = reinterpret_cast<void (*)(void *, const QString &)>(
                 sym("_ZN12LayerShellQt6Window8setScopeERK7QString"));
+        ls.setExclusiveZone
+                = reinterpret_cast<void (*)(void *, int32_t)>(sym("_ZN12LayerShellQt6Window16setExclusiveZoneEi"));
+        ls.setScreenConfiguration = reinterpret_cast<void (*)(void *, int)>(
+                sym("_ZN12LayerShellQt6Window22setScreenConfigurationENS0_19ScreenConfigurationE"));
         return ls.get && ls.setAnchors && ls.setMargins && ls.setLayer && ls.setKeyboardInteractivity
                 && ls.setActivateOnShow && ls.setScope;
     }();
@@ -545,6 +552,26 @@ extern "C" void ost_item_layer_place(void *item, int anchors, int left, int top,
         return;
     ls->setAnchors(s, anchors);
     ls->setMargins(s, QMargins(left, top, right, bottom));
+}
+
+// An overlay surface over a given place: exclusive zone -1 (against the
+// output's edges, ignoring panels) and the QWindow's screen as its output
+// (LayerShellQt's ScreenFromQWindow, 0), where LayerShellQt has them.
+extern "C" void ost_item_layer_overlay(void *item) noexcept
+{
+    if (!onGuiThread())
+        return;
+    QWindow *w = item_window(item);
+    const LayerShell *ls = layer_shell();
+    if (!w || !ls || !w->property("_ost_layer").toBool())
+        return;
+    void *s = ls->get(w);
+    if (!s)
+        return;
+    if (ls->setExclusiveZone)
+        ls->setExclusiveZone(s, -1);
+    if (ls->setScreenConfiguration)
+        ls->setScreenConfiguration(s, 0);
 }
 
 #include <QtGui/QRegion>

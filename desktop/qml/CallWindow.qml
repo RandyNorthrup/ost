@@ -92,14 +92,17 @@ Window {
         // Stopping the screen share stops Annotate (Teams' stopAnnotationFromSharer).
         if (!sharing && annotating) callBackend.contentShareStop()
         // Teams' sharer border around the shared screen (ShareBorder.qml).
-        sharedScreen = sharing && shareKind === "screen" ? findSharedScreen() : null
+        // (What the portal says it is: a share may start from Cast, a
+        // chat or an app, not only the share tray.)
+        sharedScreen = sharing && backend.sharedSourceType() === "screen" ? findSharedScreen() : null
         if (sharing && meeting) showMinimized()
         else if (!sharing && minimizedNow) { showNormal(); raise(); requestActivate() }
         // Teams refreshes Call health at once when your media turns on or off.
         if (side === "callHealth") refreshCallHealth()
     }
     /// The monitor being shared (a Qt screen): where the portal says the
-    /// shared screen is, or the only screen there is; else null.
+    /// shared screen is, or the only screen there is (a screen share's);
+    /// else null.
     property var sharedScreen: null
     function findSharedScreen() {
         let g = null

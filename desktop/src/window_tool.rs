@@ -58,6 +58,14 @@ pub mod qobject {
             right: i32,
             bottom: i32,
         );
+
+        /// The layer surface's exclusive zone (-1: placed against the
+        /// output's edges, ignoring panels' zones), and its output the
+        /// window's own screen (not the compositor's choice). Where
+        /// LayerShellQt can't, nothing changes.
+        #[qinvokable]
+        #[cxx_name = "layerOverlay"]
+        fn layer_overlay(self: Pin<&mut WindowTool>);
     }
 
     // QQuickItem takes a QQuickItem parent; QML parents it.
@@ -76,6 +84,9 @@ unsafe extern "C" {
         scope: *const core::ffi::c_char,
         layer: i32,
     ) -> bool;
+    /// Its layer-shell window: exclusive zone -1, on its QWindow's screen
+    /// (src/native.cpp).
+    fn ost_item_layer_overlay(item: *mut core::ffi::c_void);
     /// Anchor `item`'s layer-shell window (src/native.cpp).
     fn ost_item_layer_place(
         item: *mut core::ffi::c_void,
@@ -135,5 +146,10 @@ impl qobject::WindowTool {
     ) {
         // SAFETY: as in exposed.
         unsafe { ost_item_layer_place(self.item(), anchors, left, top, right, bottom) }
+    }
+
+    pub fn layer_overlay(self: Pin<&mut Self>) {
+        // SAFETY: as in exposed.
+        unsafe { ost_item_layer_overlay(self.item()) }
     }
 }

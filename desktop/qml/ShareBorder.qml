@@ -8,28 +8,42 @@ import QtQuick.Window
 // exactly over the shared window's visible frame, drawing 2 px of yellow
 // inside it: the outer pixel #F1D832, the inner #FFE640. It goes when the
 // share stops.
-// OST: a screen share's monitor (where the portal says it is), kept out of
-// what's shared where KWin can (excludeFromCapture), on the overlay layer
-// on Wayland; a shared window's place isn't known on Linux, so a window
-// share has none.
+// OST: a shared screen's monitor (where the portal says it is). On Wayland
+// an overlay-layer surface on that monitor, against its edges (exclusive
+// zone -1); a window of its own elsewhere (no transient parent: it stays
+// when the call window minimizes). Transparent to the pointer, and kept
+// out of what's shared where KWin can (a layer surface has no title, so by
+// its place).
 Window {
     id: sb
     /// The app's backend (handed in: this file reads no globals).
     property var host
     /// The shared monitor (a Qt screen).
     property var target: null
-    readonly property string borderTitle: "OST sharing border"
-    title: borderTitle
+    title: "OST sharing border"
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus
+    transientParent: null
     color: "transparent"
+    // (WindowTool is made at run time: qmllint can't see OST's own types.)
+    property var tool: null
+    property bool layered: false
     Component.onCompleted: {
-        if (!target) return
-        screen = target
-        x = target.virtualX; y = target.virtualY; width = target.width; height = target.height
-        host.prepareAnnotationOverlay(borderTitle)
+        const s = target
+        if (!s) return
+        screen = s
+        x = s.virtualX; y = s.virtualY; width = s.width; height = s.height
+        tool = Qt.createQmlObject("import com.ost.desktop\nWindowTool {}", sb.contentItem, "shareBorderTool")
+        layered = tool.layerPrepare("ost-share-border", 3)
+        if (layered) {
+            tool.layerOverlay()
+            tool.layerPlace(1 | 2 | 4 | 8, 0, 0, 0, 0)
+        }
         visible = true
     }
-    onVisibleChanged: if (visible) host.excludeWindowFromCapture(borderTitle)
+    onVisibleChanged: if (visible) {
+        host.excludeWindowFromCapture(title)
+        host.excludeSurfaceFromCapture(Math.round(x), Math.round(y), Math.round(width), Math.round(height))
+    }
     Rectangle { anchors.fill: parent; color: "transparent"; border.width: 1; border.color: "#F1D832" }
     Rectangle { anchors.fill: parent; anchors.margins: 1; color: "transparent"; border.width: 1; border.color: "#FFE640" }
 }
