@@ -1311,8 +1311,8 @@
           ]
         },
         "CVE-2026-125185": {
-          "reason": "ffmpeg-upstream-affected",
-          "notes": "A division by zero parsing AFGS1 film grain (H.264, HEVC and AV1 side data); no fix commit identified in FFmpeg 8.1.4's history.",
+          "reason": "ffmpeg-upstream-fixed",
+          "notes": "FFmpeg 8.1.4 has the fix: d42dd1bce7 \"avcodec/aom_film_grain: reject scaling points with a repeated x value\".",
           "versions": [
             "8.1.4"
           ],
@@ -1797,8 +1797,8 @@
           ]
         },
         "CVE-2026-125252": {
-          "reason": "ffmpeg-upstream-affected",
-          "notes": "A memory leak in VAAPI decoding on slice parse errors; no fix commit identified in FFmpeg 8.1.4's history. Qt Multimedia decodes with VAAPI where the GPU offers it.",
+          "reason": "ffmpeg-upstream-fixed",
+          "notes": "FFmpeg 8.1.4 has the fix: bc8a522a7c \"avcodec/vaapi_decode: destroy the buffers of a picture released without being issued\".",
           "versions": [
             "8.1.4"
           ],
@@ -2385,8 +2385,8 @@
           "manual": true
         },
         "CVE-2026-38346": {
-          "reason": "ffmpeg-upstream-affected",
-          "notes": "An integer overflow in libswscale/output.c (yuv2planeX_8_c), reported against a 2026 master build; no fix commit identified for the C path.",
+          "reason": "ffmpeg-upstream-fixed",
+          "notes": "FFmpeg 8.1.4 has the fix: a59180022a \"swscale/output: Fixes integer overflow in yuv2planeX_8_c\".",
           "versions": [
             "8.1.4"
           ],
