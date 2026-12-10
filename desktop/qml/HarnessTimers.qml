@@ -2971,7 +2971,9 @@ QtObject {
     // (Cancel while Connecting at each stage of Join now), speaker (the
     // pre-join's speaker off, then the next call's volume), automute (the
     // note in both layouts, its threshold lowered to 1), people (Edit
-    // display name and an invite with the People pane open). REVIEW lines,
+    // display name and an invite with the People pane open), consent (the
+    // meeting's checks from the preheat, Join now, the pre-meeting consent
+    // dialog captured and accepted, then the join). REVIEW lines,
     // -review-*.png.
     Timer {
         id: prejoinReview
@@ -3041,6 +3043,18 @@ QtObject {
                 else if (mark2 > 0 && t === mark2 + 20) Qt.quit()
                 else if (t === 160) { log("never auto-muted; info", callBackend.prejoinInfoJson.slice(0, 200)); pj.cancel(); Qt.quit() }
                 break
+            case "consent": {
+                const cd = pj.consentDialogForTest()
+                if (mark > 0 && t === mark + 2 && mark2 < 0) { log("checks", JSON.stringify(JSON.parse(callBackend.prejoinInfoJson).checks || null)); pj.joinNow() }
+                else if (mark > 0 && t === mark + 10 && mark2 < 0) { log("consent dialog", cd.visible, cd.title, cd.status, cd.content.length); grabPj("consent") }
+                else if (mark > 0 && t === mark + 12 && mark2 < 0) { if (cd.visible) cd.accept() }
+                else if (mark2 < 0 && st === "connected") { mark2 = t; log("connected") }
+                else if (mark2 > 0 && t === mark2 + 8) callBackend.hangUp()
+                else if (mark2 > 0 && t === mark2 + 16) Qt.quit()
+                else if (mark2 < 0 && t === 240) { log("never connected; state", st, "end", callBackend.callEndReason || ""); grabPj("consent-end"); pj.cancel() }
+                else if (mark2 < 0 && t === 248) Qt.quit()
+                break
+            }
             case "people": {
                 const cw = needCallWindow()
                 if (mark > 0 && t === mark + 2 && mark2 < 0) pj.joinNow()

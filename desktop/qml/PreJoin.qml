@@ -503,6 +503,8 @@ Window {
         else { win.joinChecks = Object.assign({}, win.joinChecks, { consent: true }); win.consentGiven = false }
         win.checksPending()
     }
+    /// The harness's --prejoin-review=consent.
+    function consentDialogForTest(): PreMeetingConsentDialog { return consentDialog }
     PreMeetingConsentDialog {
         id: consentDialog
         onAccepted: { win.consentGiven = true; callBackend.setPrejoinAnswers("", true); win.joinNow() }
