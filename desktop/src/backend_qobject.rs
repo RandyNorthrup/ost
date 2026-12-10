@@ -4702,11 +4702,20 @@ impl qobject::Backend {
         {
             old.notify_one();
         }
+        let generation =
+            super::SHARED_WINDOW_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let out = move |v: serde_json::Value| {
                 let json = v.to_string();
                 let _ = qt.queue(move |mut this| {
+                    // (A stopped follower's frames, queued before it
+                    // stopped, aren't the share's now.)
+                    if super::SHARED_WINDOW_GEN.load(std::sync::atomic::Ordering::SeqCst)
+                        != generation
+                    {
+                        return;
+                    }
                     this.as_mut()
                         .shared_window_moved(QString::from(json.as_str()));
                 });
@@ -4718,6 +4727,7 @@ impl qobject::Backend {
     }
 
     pub fn untrack_shared_window(self: Pin<&mut Self>) {
+        super::SHARED_WINDOW_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         if let Ok(mut f) = super::SHARED_WINDOW_FOLLOW.lock()
             && let Some(stop) = f.take()
         {
