@@ -399,6 +399,14 @@ pub(crate) mod test_config {
         CONFIG.with(|c| c.borrow().clone())
     }
 
+    /// Whether this thread's process-wide caches (minted tokens, Loop's,
+    /// the account's) are kept apart from other threads': always in the
+    /// engine's own tests, and with `test-support` only while a test
+    /// signed this thread in (no test server: as in a release).
+    pub(crate) fn isolated() -> bool {
+        cfg!(test) || get().is_some()
+    }
+
     pub(crate) fn set(config: Option<Config>) {
         CONFIG.with(|c| *c.borrow_mut() = config.map(Arc::new));
     }

@@ -133,7 +133,8 @@ async fn before_you_choose_the_network_is_only_looked_up() {
 }
 
 /// Leaving the office network checks out only with your consent, and
-/// only when your work location came from a check-in.
+/// only when your work location came from a check-in: not opted in, no
+/// work location, or one you set yourself, and nothing is removed.
 #[tokio::test]
 async fn check_outs_need_consent_and_a_check_in() {
     let server = located(&["Office"]);
@@ -162,6 +163,28 @@ async fn check_outs_need_consent_and_a_check_in() {
             .requests_to(&format!("{LOC}/v1/me/endpoints/"))
             .is_empty(),
         "nothing reported or removed"
+    );
+    // A work location you set yourself isn't checked out.
+    let manual = located(&["Office"]);
+    manual.json(
+        "POST",
+        &format!("{UPS}/v1/presence/getpresence/"),
+        200,
+        json!([{"mri": format!("8:orgid:{}", teams_cli::test_support::ME_OID), "presence": {
+            "availability": "Available",
+            "workLocation": {"location": "Office", "locationSource": "Manual",
+                             "approximateDetails": {"name": "b1"}}}}]),
+    );
+    let mut allow = None;
+    assert_eq!(
+        process(Mode::On, &wifi("Cafe"), &mut allow).await.unwrap(),
+        "SSID_MISMATCH: work location not from a check-in"
+    );
+    assert!(
+        manual
+            .requests_to(&format!("{LOC}/v1/me/endpoints/"))
+            .is_empty(),
+        "not checked out"
     );
 }
 
