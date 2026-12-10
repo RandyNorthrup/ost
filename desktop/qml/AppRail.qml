@@ -373,7 +373,7 @@ Rectangle {
     function appAt(y) {
         for (let i = 0; i < railRepeater.count; i++) {
             const it = railRepeater.itemAt(i)
-            if (it && it.visible && y >= it.y && y < it.y + it.height) return movable(it.modelData) ? i : -1
+            if (it && it.visible && y >= it.y && y < it.y + it.height) return movable(apps[i]) ? i : -1
         }
         return -1
     }
@@ -384,12 +384,16 @@ Rectangle {
         const a = entry.app || barApp(entry.key)
         return !!a && isPinnedApp(a)
     }
+    /// Open an app from the bar (More apps opens its flyout).
+    function activate(key) { if (key === "more") moreApps.open(); else pick(key) }
+    /// (Theme through one property, for the bar's delegates.)
+    readonly property var th: theme
     function dropAt(from, y) {
         dragFrom = -1
         const to = appAt(y)
-        const a = railRepeater.itemAt(from), b = to >= 0 ? railRepeater.itemAt(to) : null
+        const a = apps[from], b = to >= 0 ? apps[to] : null
         if (!a || !b || to === from) return
-        const appA = a.modelData.app || barApp(a.modelData.key), appB = b.modelData.app || barApp(b.modelData.key)
+        const appA = a.app || barApp(a.key), appB = b.app || barApp(b.key)
         if (appA && appB) barChangeRequested(appA.id, "move", appB.order)
     }
     // Where it would land: a 2 px brand line over that app's edge.
@@ -399,7 +403,7 @@ Rectangle {
         visible: !!at
         z: 2; x: 8; width: root.width - 16; height: 2; radius: 1
         y: at ? (over > root.dragFrom ? at.y + at.height - 1 : at.y - 1) : 0
-        color: theme.brand
+        color: root.th.brand
     }
     Column {
         id: railColumn
@@ -412,6 +416,7 @@ Rectangle {
             delegate: Item {
                 id: railItem
                 required property var modelData
+                readonly property var rail: root
                 readonly property bool selected: !root.noneChosen && (root.split && (modelData.key === "chat" || modelData.key === "teams")
                     ? root.current === "chat" && root.collabPane === (modelData.key === "teams" ? "teams" : "chats")
                     : root.current === modelData.key)
@@ -511,8 +516,8 @@ Rectangle {
                 Rectangle {
                     id: hcFill3
                     readonly property int count: modelData.key === "chat" ? root.unreadChats
-                        : modelData.key === "activity" ? root.unreadActivity
-                        : modelData.key === "teams" && root.split ? root.unreadTeams : 0
+                        : railItem.modelData.key === "activity" ? railItem.rail.unreadActivity
+                        : railItem.modelData.key === "teams" && railItem.rail.split ? railItem.rail.unreadTeams : 0
                     visible: count > 0
                     x: parent.width / 2 + 4; y: 6
                     width: Math.max(16, badgeText.implicitWidth + 8); height: 16; radius: 8
@@ -528,34 +533,34 @@ Rectangle {
                     }
                 }
                 HoverHandler { id: hover }
-                TapHandler { onTapped: modelData.key === "more" ? moreApps.open() : root.pick(modelData.key) }
+                TapHandler { onTapped: railItem.rail.activate(railItem.modelData.key) }
                 // Keyboard (Teams' app bar: Ctrl+F6 lands on its first app;
                 // Up / Down move, Enter or Space opens, the 2 px ring).
                 Rectangle {
                     visible: railItem.activeFocus
                     anchors.centerIn: parent
-                    width: 44; height: 44; radius: theme.radius
-                    color: "transparent"; border.color: theme.text; border.width: 2
+                    width: 44; height: 44; radius: railItem.rail.th.radius
+                    color: "transparent"; border.color: railItem.rail.th.text; border.width: 2
                 }
                 // Teams' drag to reorder (its app bar's sortable list): a
                 // pinned app dragged up or down takes the place of the app
                 // it's dropped on, as Move up / Move down do (reorderApp).
                 DragHandler {
                     id: reorderDrag
-                    enabled: root.movable(modelData)
+                    enabled: railItem.rail.movable(railItem.modelData)
                     target: null
                     xAxis.enabled: false
                     onActiveChanged: {
-                        if (active) { root.dragFrom = index; return }
-                        root.dropAt(index, railItem.mapToItem(railColumn, 0, centroid.position.y).y)
+                        if (active) { railItem.rail.dragFrom = railItem.index; return }
+                        railItem.rail.dropAt(railItem.index, railItem.mapToItem(railItem.parent, 0, centroid.position.y).y)
                     }
-                    onCentroidChanged: if (active) root.dragY = railItem.mapToItem(railColumn, 0, centroid.position.y).y
+                    onCentroidChanged: if (active) railItem.rail.dragY = railItem.mapToItem(railItem.parent, 0, centroid.position.y).y
                 }
-                Keys.onUpPressed: root.focusApp(index, -1)
-                Keys.onDownPressed: root.focusApp(index, 1)
-                Keys.onReturnPressed: modelData.key === "more" ? moreApps.open() : root.pick(modelData.key)
-                Keys.onEnterPressed: modelData.key === "more" ? moreApps.open() : root.pick(modelData.key)
-                Keys.onSpacePressed: modelData.key === "more" ? moreApps.open() : root.pick(modelData.key)
+                Keys.onUpPressed: railItem.rail.focusApp(railItem.index, -1)
+                Keys.onDownPressed: railItem.rail.focusApp(railItem.index, 1)
+                Keys.onReturnPressed: railItem.rail.activate(railItem.modelData.key)
+                Keys.onEnterPressed: railItem.rail.activate(railItem.modelData.key)
+                Keys.onSpacePressed: railItem.rail.activate(railItem.modelData.key)
                 required property int index
                 // Teams' app bar menu (TileContextMenu): beside the bar,
                 // centred on the tile ("after", align center), kept in the

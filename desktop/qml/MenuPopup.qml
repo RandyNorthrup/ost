@@ -696,6 +696,8 @@ Popup {
                 id: row
                 required property var modelData
                 required property int index
+                /// The menu, for the row's parts.
+                readonly property var menu: root
                 // What the keyboard focuses: the row's accessible item, or
                 // a split row's chevron part. A disabled row can't take the
                 // focus there, so the row itself does, named for it.
@@ -831,7 +833,7 @@ Popup {
                     }
                     FluentIcon {
                         visible: !!row.modelData.icon
-                        x: root.radioColumn ? 26 : root.checkColumn ? 30 : root.fabric ? 8 : 6; y: row.wrapped ? 6 : (parent.height - height) / 2; size: root.fabric ? 16 : 20
+                        x: row.menu.radioColumn ? 26 : row.menu.checkColumn ? 30 : row.menu.fabric ? 8 : 6; y: row.wrapped ? 6 : (parent.height - height) / 2; size: row.menu.fabric ? 16 : 20
                         name: row.modelData.icon || ""
                         // Teams' new-controls menus turn a hovered row's
                         // glyph brand (Fluent's MenuItem icon hover).
@@ -962,8 +964,8 @@ Popup {
                         visible: !!row.modelData.tip && mh.hovered
                         delay: 250
                         topPadding: 4; bottomPadding: 6; leftPadding: 11; rightPadding: 11
-                        x: root.tipBelow ? (row.width - implicitWidth) / 2 : row.width + 10
-                        y: root.tipBelow ? row.height + 8 : (row.height - implicitHeight) / 2
+                        x: row.menu.tipBelow ? (row.width - implicitWidth) / 2 : row.width + 10
+                        y: row.menu.tipBelow ? row.height + 8 : (row.height - implicitHeight) / 2
                         contentItem: Text {
                             textFormat: Text.PlainText
                             text: row.modelData.tip || ""
@@ -976,8 +978,8 @@ Popup {
                             Rectangle {
                                 width: 8.48; height: 8.48; rotation: 45
                                 color: theme.surface
-                                x: root.tipBelow ? rowTip.implicitWidth / 2 - width / 2 : -width / 2
-                                y: root.tipBelow ? -height / 2 : rowTip.implicitHeight / 2 - height / 2
+                                x: row.menu.tipBelow ? rowTip.implicitWidth / 2 - width / 2 : -width / 2
+                                y: row.menu.tipBelow ? -height / 2 : rowTip.implicitHeight / 2 - height / 2
                             }
                         }
                     }
