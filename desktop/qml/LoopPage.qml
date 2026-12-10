@@ -29,6 +29,9 @@ Item {
     /// Make a new page in `channel`'s folder (a channel's New page) and
     /// report its link (created).
     property bool create: false
+    /// A new compose component made from a code block ({text, lang}: Make
+    /// this collaborative).
+    property var createCode: null
     property string channel: ""
     /// A meeting's notes made here are named after the meeting (`title`).
     property string title: ""
@@ -50,6 +53,9 @@ Item {
     signal serialized(bool ok, string content)
     function requestSerialized() { if (root.state_ === "ready") bridge.askSerialized(); else root.serialized(false, "") }
     signal failed(string message)
+    /// Make this collaborative: whether the code went into the new
+    /// component ("appendContent") or not.
+    signal codeInserted(string how)
     readonly property string hostTheme: theme.highContrast ? "contrast" : theme.dark ? "dark" : "default"
     property string channelJs: ""
     property bool hostLoading: false
@@ -69,7 +75,7 @@ Item {
     function start() {
         if (started || !channelJs || (!componentUrl && !create)) return
         started = true
-        appHostBackend.loopHostRequest("config", hostId + ":cfg", JSON.stringify({ kind: root.kind, mode: root.create ? "create" : "load", channel: root.channel, title: root.title }))
+        appHostBackend.loopHostRequest("config", hostId + ":cfg", JSON.stringify({ kind: root.kind, mode: root.create ? "create" : "load", channel: root.channel, title: root.title, code: root.createCode }))
     }
     function stateForTest() { return JSON.stringify({ state: root.state_, error: root.error, events: root.events, url: root.componentUrl.split("?")[0] }) }
     // The harness types into the page as a person would (real keys), at
@@ -156,13 +162,14 @@ Item {
             let d = {}
             try { d = JSON.parse(json) } catch (e) {}
             if (name === "error") console.warn("LOOPHOST", root.kind, "error", d.stage || "", (d.message || "").slice(0, 200))
-            else if (name !== "commanding" && name !== "commandingDismiss") console.info("LOOPHOST", root.kind, name, name === "nested" || name === "code" || name === "commandingExecuted" ? json.slice(0, 200) : "")
+            else if (name !== "commanding" && name !== "commandingDismiss") console.info("LOOPHOST", root.kind, name, name === "nested" || name === "code" || name === "codeInserted" || name === "commandingExecuted" ? json.slice(0, 200) : "")
             // Loop's formatting toolbar, drawn by OST over the page.
             if (name === "commanding") { surface.show(d, d.x * web.zoomFactor, d.y * web.zoomFactor); return }
             if (name === "commandingDismiss") { surface.hide(); return }
             if (name === "title") { root.componentTitle = d.title || ""; return }
             if (name === "icon") { console.info("LOOPHOST", root.kind, "icon", d.url ? d.url.split("?")[0].slice(0, 200) : d.failed ? "failed" : "none"); if (d.url || root.iconUrl === "") { root.iconUrl = d.url || ""; root.iconState = d.failed ? "failed" : "known" } return }
             if (name === "titleText") { root.titleText(String(d.title || "")); return }
+            if (name === "codeInserted") { root.codeInserted(String(d.how || "")); return }
             if (name === "serialized") { if (!d.ok) console.warn("LOOPHOST serialize", d.message || "nothing"); root.serialized(!!d.ok, String(d.content || "")); return }
             if (name === "rendered") root.state_ = "ready"
             else if (name === "error" || (name === "closed" && d.errorType)) { root.error = d.message || d.errorType || "error"; root.state_ = "error"; root.failed(root.error) }

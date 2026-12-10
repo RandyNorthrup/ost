@@ -57,6 +57,9 @@ Item {
     /// Copilot pane can open, and opens it on askCopilotRequested.
     property bool canAskCopilot: false
     signal askCopilotRequested(var message)
+    /// A message pinned from its menu (Teams then opens the chat's
+    /// details pane: Teams web 2026-12-09).
+    signal pinnedByMe()
     /// Forward ▸ Multiple messages (Teams' forward multiselect): which
     /// contexts the view can select messages in ("chat", "post", "reply").
     property var multiselectContexts: []
@@ -148,6 +151,8 @@ Item {
     // The emoji picker inserts into whichever compose asked for it.
     property var emojiTarget: null
     function openEmojiFor(box) { emojiTarget = box; emojiPickerNow().parent = box; emojiPickerNow().open() }
+    // /gif: the fun picker on its GIFs tab.
+    function openGifsFor(box) { openEmojiFor(box); if (emojiPickerNow().gifsOn) emojiPickerNow().tab = "gifs" }
     // The fun picker's picks go into the box it was opened from: GIFs and
     // stickers as pictures, emoticons as Teams' inline emoticons (as text
     // where the box sends plain text). A box that sends its pictures too
@@ -484,7 +489,7 @@ Item {
                 else if (it.key === "report") { chatBackend.reportResult = ""; reportDialogNow().message = m; reportDialogNow().open() }
                 else if (it.key === "copy-link") chatBackend.copyMessageLink(JSON.stringify({ id: m.id, sender: m.sender || "", text: m.text || "", root_id: m.root_id || "" }), JSON.stringify({ team_id: root.teamId, team_name: root.teamName, channel_name: root.isChannel ? root.chatName : "", conversation: root.discoverActions ? root.chatId : "" }))
                 else if (it.key === "save" || it.key === "unsave") root.saveMessage(m, it.key === "save")
-                else if (it.key === "pin" || it.key === "unpin") chatBackend.setMessagePinned(m.id, it.key === "pin")
+                else if (it.key === "pin" || it.key === "unpin") { chatBackend.setMessagePinned(m.id, it.key === "pin"); if (it.key === "pin") root.pinnedByMe() }
                 else if (it.key === "unread") root.markUnread(m)
                 else if (it.key === "follow" || it.key === "unfollow") chatBackend.setThreadFollowing(m.id, it.key === "follow")
                 else if (it.key === "popout") root.threadWindowRequested(m)

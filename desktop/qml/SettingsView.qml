@@ -1524,12 +1524,20 @@ Rectangle {
                 id: enterCard
                 visible: root.page === "chats" && !root.personal
                 icon: "keyboard-20"; title: qsTr("Compose")
-                property string enterKey: root.local("enterKey", "send")
+                // Roamed as Teams' composeUserSettings.enterKeyBehavior
+                // ("Default" / "CreateNewLine"), kept here too for the
+                // compose box (TASK-0617).
+                property string enterKey: { const v = root.prop("composeUserSettings", ["enterKeyBehavior"], ""); return v === "CreateNewLine" ? "newline" : v === "Default" ? "send" : root.local("enterKey", "send") }
+                function pick(k) {
+                    settingsBackend.setSetting("enterKey", k)
+                    root.setProp("composeUserSettings", "enterKeyBehavior", k === "newline" ? "CreateNewLine" : "Default")
+                    root.settingsChanged()
+                }
                 SettingsParts.SubHeading { text: qsTr("When writing a message, press Enter to") }
                 Text { width: parent.width; text: qsTr("This setting doesn't apply when message formatting is active."); wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
                 SettingsParts.Gap { size: 10 }
-                SettingsParts.RadioRow { label: qsTr("Send the message"); checked: enterCard.enterKey === "send"; onPicked: { settingsBackend.setSetting("enterKey", "send"); enterCard.enterKey = "send"; root.settingsChanged() } }
-                SettingsParts.RadioRow { label: qsTr("Start a new line (to send, select Send or use %1).").arg("Ctrl+Enter"); checked: enterCard.enterKey === "newline"; onPicked: { settingsBackend.setSetting("enterKey", "newline"); enterCard.enterKey = "newline"; root.settingsChanged() } }
+                SettingsParts.RadioRow { label: qsTr("Send the message"); checked: enterCard.enterKey === "send"; onPicked: enterCard.pick("send") }
+                SettingsParts.RadioRow { label: qsTr("Start a new line (to send, select Send or use %1).").arg("Ctrl+Enter"); checked: enterCard.enterKey === "newline"; onPicked: enterCard.pick("newline") }
             }
             SettingsParts.Card {
                 visible: root.page === "chats"

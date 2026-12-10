@@ -73,8 +73,17 @@ Item {
     property string editTeamName: ""
     readonly property var editAttach: editAttachLoader.item ? editAttachLoader.item.attach : null
     property string placeholder: qsTr("Type a message")
+    /// A chat that takes no messages (a notification-only bot's): Teams'
+    /// disabled box with this text (compose-disabled-placeholder-text,
+    /// NeutralForeground3 on NeutralBackground3, Teams web 2026-12-09) and
+    /// every tool off.
+    property string blockedText: ""
     property var quote: null
     property var files: editing ? editLocalFiles : []
+    /// The files' uploads ({path: {progress 0-1, done, error}}): a card
+    /// still uploading shows Teams' progress bar (file-upload-progress-
+    /// bar: 2 px under its header, NeutralBackground5 with the brand fill).
+    property var fileUploads: ({})
     /// Files picked from OneDrive or SharePoint ({key, name, kind, loading,
     /// file, thumbnail}), drawn as Teams' attachment cards under the text.
     property var cloudFiles: editing ? editFiles.concat(editAttach ? editAttach.pending : []) : []
@@ -133,6 +142,14 @@ Item {
     signal meetNowRequested()
     // People who can be @mentioned here (the chat's members): [{mri, name, mail}].
     property var mentionables: []
+    /// A person row's label after the name, as Teams' people labels:
+    /// " (You)" for you, " (External)" for someone from outside the org
+    /// (federated, Teams free, an org contact: shouldAddExternalTag).
+    function personPostfix(p) {
+        if (!p || p.kind || p.everyone || !p.mri) return ""
+        if (p.mri === backend.userMri) return " " + qsTr("(You)")
+        return p.external ? " " + qsTr("(External)") : ""
+    }
     // Whether the picker also searches the directory (1:1 chats and
     // channels; group chats suggest their members, as Teams does).
     property bool mentionDirectory: true
@@ -477,7 +494,17 @@ Item {
     // (A banner gone takes its action with it.)
     onBannerTextChanged: if (!bannerText) bannerAction = ""
     // The Enter setting: "send" (Teams' Default) or "newline".
-    property string enterKey: settingsBackend.setting("enterKey") || "send"
+    property int enterKeyTick: 0
+    property string enterKey: { enterKeyTick; return enterKeyNow() }
+    // Teams' Enter setting: roamed (the composeUserSettings user property,
+    // read with Settings' synced values), else the one kept on this device.
+    function enterKeyNow() {
+        let v = ""
+        try { const p = JSON.parse(settingsBackend.settingsJson || "{}").props || {}; v = (p.composeUserSettings || {}).enterKeyBehavior || "" } catch (e) { v = "" }
+        if (v === "CreateNewLine") return "newline"
+        if (v === "Default") return "send"
+        return settingsBackend.setting("enterKey") || "send"
+    }
     readonly property alias editor: input
     readonly property bool empty: input.length === 0 && files.length === 0 && cloudFiles.length === 0 && !quote && !videoClip && !loop
     // Once the text wraps the box stays multiline until it is empty again
@@ -849,8 +876,74 @@ Item {
     property var richState: ({})
     property var richRegions: []
     function refreshRichState() {
-        try { richState = JSON.parse(rich.state(input.cursorPosition)) } catch (e) { richState = ({}) }
+        let st
+        try { st = JSON.parse(rich.state(input.cursorPosition)) } catch (e) { st = ({}) }
+        // A format set for the next text shows on the bar as Teams' does.
+        const f = caretFmt
+        if (f && f.pos === input.cursorPosition) for (const op in f.ops) st[op] = f.ops[op]
+        richState = st
         try { richRegions = JSON.parse(rich.regions()) } catch (e) { richRegions = [] }
+    }
+    // Teams' caret formatting: Bold, Italic, Underline, Strikethrough and
+    // Code with nothing selected and the cursor not in a word set the
+    // format for the next text typed there (pressing again takes it back);
+    // in a word (or touching one, not at its paragraph's start or end) the
+    // whole space-delimited word is selected and formatted (Teams web
+    // 2026-12-09). {pos, len, ops: {bold: true, ...}} until the text
+    // changes or the cursor moves.
+    property var caretFmt: null
+    property bool applyingCaret: false
+    readonly property var inlineOps: ["bold", "italic", "underline", "strike", "code"]
+    function inlineFormat(op) {
+        if (input.selectionStart !== input.selectionEnd) { format(op, ""); return }
+        const pos = input.cursorPosition
+        const word = String(rich.caretWord(pos)).split(",").map(Number)
+        if (word.length === 2 && word[0] >= 0) {
+            input.select(word[0], word[1])
+            format(op, "")
+            return
+        }
+        let base = {}
+        try { base = JSON.parse(rich.state(pos)) } catch (e) { base = {} }
+        const ops = caretFmt && caretFmt.pos === pos ? Object.assign({}, caretFmt.ops) : {}
+        if (op in ops) delete ops[op]
+        else ops[op] = !base[op]
+        caretFmt = Object.keys(ops).length ? { pos: pos, len: input.length, ops: ops } : null
+        input.forceActiveFocus()
+        refreshRichState()
+    }
+    // The text typed where a caret format waits takes it (the run typed
+    // since, set or cleared as the format says).
+    function applyCaretFormat() {
+        const f = caretFmt
+        if (!f || applyingCaret) return
+        caretFmt = null
+        const grew = input.length - f.len, end = input.cursorPosition
+        if (grew <= 0 || end !== f.pos + grew) return
+        applyingCaret = true
+        for (const op in f.ops) {
+            let st = {}
+            try { st = JSON.parse(rich.state(end)) } catch (e) { st = {} }
+            if (op === "link") { if (st.link) rich.apply(f.pos, end, "unlink", "") }
+            else if (!!st[op] !== f.ops[op]) rich.apply(f.pos, end, op, "")
+        }
+        input.cursorPosition = end
+        applyingCaret = false
+    }
+    // Teams' Markdown autoformat after each typed character (RichText's
+    // autoformat: *bold*, _italic_, ~strike~, `code`, # headings, > quote,
+    // 1. and - lists, ``` code block, [text](address)).
+    property int lastLength: 0
+    function autoformatTyped() {
+        if (root.textOnly || applyingCaret || input.preeditText) return
+        applyingCaret = true
+        let r = {}
+        try { r = JSON.parse(rich.autoformat(input.cursorPosition) || "{}") } catch (e) { r = {} }
+        applyingCaret = false
+        if (r.pos === undefined) return
+        input.cursorPosition = r.pos
+        if (r.off) caretFmt = { pos: r.pos, len: input.length, ops: (o => { o[r.off] = false; return o })({}) }
+        refreshRichState()
     }
     // The code card's More options (Teams' code block menu, measured on
     // winpc 2026-11-10: 195 wide; "Display option" 32 tall in #616161, then
@@ -864,6 +957,22 @@ Item {
         width: 195; padding: 4
         background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
         contentItem: Column {
+            // Make this collaborative (Teams web 2026-12-09): the block
+            // becomes a Loop code block component (in a box that takes Loop
+            // components, before sending).
+            Rectangle {
+                id: hcFillCollab
+                visible: root.loopAllowed && !root.loop && !root.editing
+                width: parent.width; height: 32; radius: 4
+                color: collabHover.hovered ? theme.menuHover : "transparent"
+                FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "loop-page-20"; size: 20 }
+                Text { x: 34; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Make this collaborative"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFillCollab, theme.textStrong) }
+                HoverHandler { id: collabHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: { const r = codeMenu.region; codeMenu.close(); if (r) root.makeCollaborative(r) } }
+                Accessible.role: Accessible.MenuItem
+                Accessible.name: qsTr("Make this collaborative")
+            }
+            Rectangle { visible: hcFillCollab.visible; x: -4; width: parent.width + 8; height: 9; color: "transparent"; Rectangle { y: 4; width: parent.width; height: 1; color: theme.divider } }
             Item {
                 width: parent.width; height: 32
                 Text { x: 6; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Display option"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
@@ -919,9 +1028,13 @@ Item {
     }
     function escapeHtml(t) { return theme.esc(t).replace(/\n/g, "<br>") }
     // A value inside a double-quoted attribute of markup built here.
-    function setPlain(t) { input.clear(); if (t) input.insert(0, escapeHtml(t)) }
-    function setHtml(h) { input.clear(); if (h) input.insert(0, h); input.cursorPosition = input.length }
-    function clear() { input.clear(); media = []; urlPreview = null; appCard = null; previewUrl = ""; loop = null }
+    function setPlain(t) { emptyBox(); if (t) input.insert(0, escapeHtml(t)) }
+    function setHtml(h) { emptyBox(); if (h) input.insert(0, h); input.cursorPosition = input.length }
+    /// The box emptied as Teams' editor empties: a plain paragraph again,
+    /// no pending caret format (QTextEdit's clear keeps the first block's
+    /// heading, quote, list or code format).
+    function emptyBox() { input.clear(); rich.apply(0, 0, "reset", ""); caretFmt = null; refreshRichState() }
+    function clear() { if (slashGoto) closeGoto(); emptyBox(); media = []; urlPreview = null; appCard = null; previewUrl = ""; loop = null }
     // The box as a draft, which Teams keeps with its formatting: the text
     // (the Drafts list's preview), RichText's HTML and the pictures in it.
     // A box holding a Loop component isn't kept as a draft: Teams drops
@@ -936,7 +1049,10 @@ Item {
     // A kept draft back in the box, as it was typed ({text, html, media};
     // a draft from before formatting was kept has only text).
     function setDraftState(d) {
-        input.clear()
+        // (Another chat's box: /goto's pill and the lists go.)
+        if (slashGoto) closeGoto()
+        closeSlash(); closeEmoji()
+        emptyBox()
         media = d && d.media ? d.media : []
         root.loop = null
         // One taken from another device (Teams' roamed draft) is in a sent
@@ -1012,8 +1128,341 @@ Item {
     function focusEditor() { input.forceActiveFocus() }
     // Teams opens the post composer in its subject.
     function focusSubject() { if (post) subjectField.forceActiveFocus(); else input.forceActiveFocus() }
+    // Teams' ":" emoji suggestions (its EmoticonColon autocomplete, Teams
+    // web 2026-12-09): a word of ":" and two or more letters (one, once
+    // the list is open) lists Teams' emoticons in its search order; a
+    // closing ":" on an exact name, or a text emoticon (":)", "<3") typed
+    // as a word of its own, turns into the emoticon at once.
+    property int emojiAt: -1
+    property string emojiToken: ""
+    property bool emojiCatalogAsked: false
+    property bool emojiBusy: false
+    function closeEmoji() { emojiAt = -1; emojiToken = ""; if (emojiSuggest.opened) emojiSuggest.close() }
+    function checkEmoji(typedOne) {
+        if (emojiBusy) return
+        if (root.textOnly || input.selectionStart !== input.selectionEnd) { closeEmoji(); return }
+        const pos = input.cursorPosition
+        // (Code keeps what's typed: no emoticons in a code block or inline
+        // code, as Teams' editor.)
+        let st = {}
+        try { st = JSON.parse(rich.state(pos)) } catch (e) {}
+        if (st.code || st.codeBlock) { closeEmoji(); return }
+        const from = Math.max(0, pos - 64)
+        const before = input.getText(from, pos)
+        const m = /(^|[\s\u00a0\u2028\u2029\ufffc])(\S+)$/.exec(before)
+        if (!m || (m.index === 0 && m[1] === "" && from > 0)) { closeEmoji(); return }
+        const token = m[2], at = pos - token.length
+        if (typedOne) {
+            const t = String(backend.textEmoticon(token))
+            if (t) { closeEmoji(); insertEmoticonAt(at, pos, t); return }
+            if (/^:[a-z][\w-]*:$/i.test(token)) {
+                const hit = JSON.parse(backend.emojiShortcodes(token.slice(1, -1), true, JSON.stringify(root.emojiRecent)) || "[]")
+                if (hit.length) { closeEmoji(); insertEmoticonAt(at, pos, hit[0].id); return }
+            }
+        }
+        // (Once the list is open one letter keeps it, as Teams' while
+        // backspacing; text and cursor changes both come here, so it must
+        // hold for the second one too.)
+        const oneLetter = token.length === 2 && emojiSuggest.opened
+        const re = /^:[a-z]:$/i.test(token) || (oneLetter ? /^:[a-z][\w-]*:?$/i : /^:[a-z][\w-]+:?$/i).test(token)
+        if (!re) { closeEmoji(); return }
+        const rows = JSON.parse(backend.emojiShortcodes(token.replace(/^:/, "").replace(/:$/, ""), /:$/.test(token), JSON.stringify(root.emojiRecent)) || "[]")
+        if (!rows.length) {
+            // (The catalogue loads on first use; the list follows.)
+            if (!emojiCatalogAsked) { emojiCatalogAsked = true; backend.emoticonUrl("yes", 20) }
+            closeEmoji(); return
+        }
+        emojiAt = at; emojiToken = token
+        emojiSuggest.rows = rows
+        if (!emojiSuggest.opened) emojiSuggest.open()
+    }
+    // An emoticon in place of at..to, as the fun picker puts one in (in
+    // the preferred skin tone when it has tones).
+    // The emoticons put in from the ":" list, newest first: Teams' emoji
+    // search ranks these a tenth higher. Like Teams' stored recent items
+    // (getStoredRecentItems(emoji), kept on the device), the list is this
+    // device's, not the roamed recentReactions.
+    property var emojiRecent: { try { return JSON.parse(settingsBackend.setting("composeEmojiRecent") || "[]") } catch (e) { return [] } }
+    function rememberEmoji(id) {
+        const recent = [id].concat(emojiRecent.filter(n => n !== id)).slice(0, 30)
+        emojiRecent = recent
+        settingsBackend.setSetting("composeEmojiRecent", JSON.stringify(recent))
+    }
+    function insertEmoticonAt(at, to, id) {
+        emojiBusy = true
+        rememberEmoji(String(id))
+        const key = String(backend.emoticonToned(id))
+        input.remove(at, to)
+        input.cursorPosition = at
+        insertMedia({ src: "https://statics.teams.cdn.office.net/evergreen-assets/personal-expressions/v2/assets/emoticons/" + key + "/default/20_f.png",
+                      kind: "emoji", id: key, title: backend.emoticonName(key), unicode: backend.emoticonUnicode(key) })
+        emojiBusy = false
+    }
+    Connections {
+        target: backend
+        function onEmoticonsVersionChanged() { if (input.activeFocus) root.checkEmoji(false) }
+    }
+    ComposeSuggest {
+        id: emojiSuggest
+        // (Placed in the box's own coordinates, so it follows the box when
+        // the window or the panes beside it change; kept 8 inside the
+        // window.)
+        parent: root
+        margins: 8
+        mode: "emoji"
+        readonly property rect line: input.positionToRectangle(Math.max(0, root.emojiAt))
+        x: input.mapToItem(root, line.x, line.y).x - 1
+        y: input.mapToItem(root, line.x, line.y).y - height
+        onPicked: i => {
+            const r = rows[i]
+            const at = root.emojiAt, to = input.cursorPosition
+            root.closeEmoji()
+            if (r && at >= 0 && to >= at) root.insertEmoticonAt(at, to, r.id)
+            input.forceActiveFocus()
+        }
+    }
+    // Teams' slash commands (its SlashCommands autocomplete, Teams web
+    // 2026-12-09): "/" at the start of the message lists the commands this
+    // conversation has, the ones used last first under "Recently used";
+    // letters after it keep those whose name holds them, under
+    // "Suggestions", in Teams' order (slashCommandsInComposeConfig). A
+    // space, or anything before the "/", closes the list. The host sets
+    // which commands apply (slashCommands) and runs the ones about the
+    // conversation (slashCommand).
+    property var slashCommands: []
+    signal slashCommand(string name)
+    readonly property var slashOrder: ["apps", "available", "away", "brb", "busy", "code", "delete", "dnd", "gif", "goto", "hide", "leavechannel",
+        "leavechat", "leavemeeting", "loop", "meetnow", "mute", "notifications", "offline", "participants", "record", "remindchannel",
+        "removehistory", "reset", "schedulemessage", "settings", "shortcuts", "unmute", "window", "workflows"]
+    function slashDef(name) {
+        switch (name) {
+        case "apps": return { label: qsTr("Add an app"), icon: "apps-20" }
+        case "available": return { label: qsTr("Set your status to available"), icon: "slash-status-20", status: "Available", done: qsTr("Your status is set to available.") }
+        case "away": return { label: qsTr("Set your status to away"), icon: "slash-status-20", status: "Away", done: qsTr("Your status is set to away.") }
+        case "brb": return { label: qsTr("Set your status to be right back"), icon: "slash-status-20", status: "BeRightBack", done: qsTr("Your status is set to be right back.") }
+        case "busy": return { label: qsTr("Set your status to busy"), icon: "slash-status-20", status: "Busy", done: qsTr("Your status is set to busy.") }
+        case "code": return { label: qsTr("Add a code block"), icon: "code-block-20" }
+        case "dnd": return { label: qsTr("Set your status to do not disturb"), icon: "slash-status-20", status: "DoNotDisturb", done: qsTr("Your status is set to do not disturb.") }
+        case "gif": return { label: qsTr("Add a GIF"), icon: "gif-20" }
+        case "goto": return { label: qsTr("Go right to a chat or channel"), icon: "people-chat-20" }
+        case "hide": return { label: qsTr("Hide the chat"), icon: "eye-off-20" }
+        case "leavechat": return { label: qsTr("Leave the chat"), icon: "person-arrow-left-20" }
+        case "loop": return { label: qsTr("Add a Loop paragraph"), icon: "loop-page-20" }
+        case "meetnow": return { label: qsTr("Start a quick meeting"), icon: "slash-meet-now-20" }
+        case "mute": return { label: qsTr("Mute the chat"), icon: "alert-off-20" }
+        case "unmute": return { label: qsTr("Unmute the chat"), icon: "alert-20" }
+        case "notifications": return { label: qsTr("Manage channel notifications"), icon: "alert-20" }
+        case "offline": return { label: qsTr("Set your status to offline"), icon: "slash-status-20", status: "Offline", done: qsTr("Your status is set to offline.") }
+        case "participants": return { label: root.post || root.slashChannel ? qsTr("See who's in the channel") : root.slashMeeting ? qsTr("See who's in the meeting") : qsTr("See who's in the chat"), icon: "people-chat-20" }
+        case "record": return { label: qsTr("Record a video clip"), icon: "video-chat-20" }
+        case "remindchannel": return { label: qsTr("Set up a reminder for the channel"), icon: "alert-20" }
+        case "removehistory": return { label: qsTr("Remove chat history"), icon: "delete-20" }
+        case "reset": return { label: qsTr("Reset your presence status"), icon: "slash-status-20", status: "Reset", done: qsTr("Your presence status is reset.") }
+        case "schedulemessage": return { label: qsTr("Schedule a message"), icon: "send-clock-20" }
+        case "settings": return { label: qsTr("Open Settings"), icon: "settings-20" }
+        case "shortcuts": return { label: qsTr("Open keyboard shortcuts"), icon: "keyboard-20" }
+        case "workflows": return { label: qsTr("Set up and manage workflows"), icon: "workflows-20" }
+        }
+        return null
+    }
+    /// Channel and meeting chat wording for /participants.
+    property bool slashChannel: false
+    property bool slashMeeting: false
+    // The commands used last (most recent first), kept on this device.
+    property var slashRecent: { try { return JSON.parse(settingsBackend.setting("slashRecent") || "[]") } catch (e) { return [] } }
+    property bool slashFiltered: false
+    function closeSlash() { if (slashSuggest.opened) slashSuggest.close() }
+    function checkSlash() {
+        // (The longest command is 16 characters: a longer box holds none,
+        // and isn't read on every key.)
+        if (!slashCommands.length || editing || slashGoto || input.length > 20) { closeSlash(); return }
+        const pos = input.cursorPosition
+        const all = input.getText(0, input.length)
+        if (pos !== input.length || !/^\/[a-z]*$/i.test(all)) { closeSlash(); return }
+        const q = all.slice(1).toLowerCase()
+        let names = slashOrder.filter(n => slashCommands.indexOf(n) >= 0 && n.indexOf(q) >= 0)
+        if (!q) names = slashRecent.filter(n => names.indexOf(n) >= 0).concat(names.filter(n => slashRecent.indexOf(n) < 0))
+        const rows = names.map(n => Object.assign({ key: n, name: "/" + n }, slashDef(n))).filter(r => !!r.label)
+        if (!rows.length) { closeSlash(); return }
+        slashFiltered = !!q
+        slashSuggest.rows = rows
+        if (!slashSuggest.opened) slashSuggest.open()
+    }
+    function runSlash(name) {
+        closeSlash()
+        emptyBox()
+        const recent = [name].concat(slashRecent.filter(n => n !== name)).slice(0, 10)
+        slashRecent = recent
+        settingsBackend.setSetting("slashRecent", JSON.stringify(recent))
+        const d = slashDef(name) || {}
+        if (d.status) {
+            backend.setMyStatus(d.status)
+            window.showToast({ text: d.done, intent: "success" })
+        }
+        else if (name === "code") format("codeblock", "")
+        else if (name === "goto") openGoto()
+        else if (name === "loop") insertLoop()
+        else if (name === "record") { if (root.canRecordClip) recordClipRequested() }
+        else if (name === "schedulemessage") { if (root.scheduleAllowed && !root.editing) schedulePopup.openFor(attachButton(), false) }
+        else if (name === "apps") { plusFlyout.anchorItem = toolButton("message-extension-flyout-command"); plusFlyout.open() }
+        else if (name === "gif") root.gifRequested(toolButton("UnifiedFunPicker"))
+        else slashCommand(name)
+        if (name !== "goto") input.forceActiveFocus()
+    }
+    /// The fun picker on its GIFs tab (/gif).
+    signal gifRequested(Item anchor)
+    /// A toolbar button on show, by its Teams id (else the box).
+    function toolButton(id) {
+        const find = it => {
+            for (const c of it.children) {
+                if (c.visible && c.modelData && c.modelData.id === id) return c
+                const f = find(c)
+                if (f) return f
+            }
+            return null
+        }
+        return find(root) || root
+    }
+    ComposeSuggest {
+        id: slashSuggest
+        parent: root
+        margins: 8
+        mode: "slash"
+        header: root.slashFiltered ? qsTr("Suggestions") : qsTr("Recently used")
+        readonly property rect line: input.positionToRectangle(0)
+        x: 14
+        y: input.mapToItem(root, 0, line.y).y - height
+        onPicked: i => { const r = rows[i]; if (r) root.runSlash(r.key) }
+    }
+
+    // /goto: Teams' command pill in the box ("/goto" and "Type a chat or
+    // channel", 334 x 32 at (8, 6), NeutralBackground3Hover, radius 4)
+    // with the go-to list over it (334 wide, its bottom on the pill;
+    // Teams web 2026-12-09). The list is the title bar's go-to search.
+    property bool slashGoto: false
+    property var gotoRows: []
+    property int gotoCurrent: 0
+    function openGoto() {
+        chatBackend.loadGotoAffinity()
+        chatBackend.loadGotoPeople()
+        slashGoto = true
+        gotoField.text = ""
+        refreshGoto()
+        gotoField.forceActiveFocus()
+    }
+    function closeGoto() {
+        slashGoto = false
+        gotoRows = []
+        if (gotoList.opened) gotoList.close()
+        input.forceActiveFocus()
+    }
+    function refreshGoto() {
+        gotoRows = window.gotoRowsFor ? window.gotoRowsFor(gotoField.text) : []
+        gotoCurrent = 0
+        if (gotoRows.length && slashGoto) { if (!gotoList.opened) gotoList.open() }
+        else if (gotoList.opened) gotoList.close()
+    }
+    function pickGoto(i) {
+        const r = gotoRows[i]
+        closeGoto()
+        if (r && window.gotoPick) window.gotoPick(r)
+    }
+    Connections {
+        target: chatBackend
+        function onGotoAffinityJsonChanged() { if (root.slashGoto) root.refreshGoto() }
+        function onGotoPeopleJsonChanged() { if (root.slashGoto) root.refreshGoto() }
+    }
+    Popup {
+        id: gotoList
+        parent: gotoPill
+        margins: 8
+        width: 334; padding: 0
+        height: Math.min(334, 4 + root.gotoRows.length * 48 + 2)
+        closePolicy: Popup.CloseOnPressOutside
+        focus: false
+        x: 0
+        y: -height - 2
+        background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+        ListView {
+            id: gotoView
+            x: 4; y: 4; width: parent.width - 8; height: parent.height - 6
+            clip: true; spacing: 2
+            boundsBehavior: Flickable.StopAtBounds
+            model: root.gotoRows
+            currentIndex: root.gotoCurrent
+            onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
+            ScrollBar.vertical: ScrollBar { policy: gotoView.contentHeight > gotoView.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+            delegate: Rectangle {
+                id: grow
+                required property var modelData
+                required property int index
+                readonly property bool on: index === root.gotoCurrent
+                readonly property string title: modelData.kind === "person" ? (modelData.plain_name || modelData.name || "") : (modelData.title || "")
+                width: gotoView.width - (gotoView.contentHeight > gotoView.height ? 14 : 0); height: 46; radius: 4
+                color: growHover.hovered ? theme.menuHover : "transparent"
+                border.width: on ? 2 : 0; border.color: theme.textStrong
+                Avatar {
+                    x: 8; y: 7; size: 32
+                    square: grow.modelData.kind === "channel"
+                    name: grow.title
+                    photoId: grow.modelData.kind === "person" ? (grow.modelData.mri || "") : grow.modelData.kind === "channel" ? "team:" + (grow.modelData.group || "") : ""
+                    group: grow.modelData.kind === "chat" && !grow.modelData.meeting
+                    meeting: !!grow.modelData.meeting
+                }
+                Text {
+                    x: 48; y: 6; height: 19; width: parent.width - x - 8
+                    elide: Text.ElideRight; textFormat: Text.StyledText
+                    text: root.gotoBold(grow.title, gotoField.text)
+                    font.family: theme.font; font.pixelSize: 14; color: theme.text
+                }
+                Text {
+                    x: 48; y: 23; height: 17; width: parent.width - x - 8
+                    visible: !!grow.modelData.sub
+                    elide: Text.ElideRight; textFormat: Text.PlainText
+                    text: grow.modelData.sub || ""
+                    font.family: theme.font; font.pixelSize: 12; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
+                }
+                HoverHandler { id: growHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: root.pickGoto(grow.index) }
+                Accessible.role: Accessible.ListItem
+                Accessible.name: grow.title
+                Accessible.selected: grow.on
+            }
+        }
+    }
+    /// A title with the words typed bold where its words start.
+    function gotoBold(title, typed) {
+        const words = String(typed || "").toLowerCase().split(/\s+/).filter(w => !!w)
+        return String(title).split(/(\s+)/).map(part => {
+            const w = words.find(w => part.toLowerCase().startsWith(w))
+            return w ? "<b>" + theme.esc(part.slice(0, w.length)) + "</b>" + theme.esc(part.slice(w.length)) : theme.esc(part)
+        }).join("")
+    }
+    // Ctrl+K: Teams' Insert link popover, its Text to display the selection
+    // or the word at the cursor (which the link then replaces); over the
+    // bar's Insert link button, or with the bar closed centred 217 in from
+    // the box's start with its bottom on the box (Teams web 2026-12-09).
+    function showLinkShortcut() {
+        if (input.selectionStart === input.selectionEnd) {
+            const word = String(rich.caretWord(input.cursorPosition)).split(",").map(Number)
+            if (word.length === 2 && word[0] >= 0) input.select(word[0], word[1])
+        }
+        if (root.fmtOn && formatBar.showLinkOnBar()) return
+        formatBar.showLinkAt(formatBar.parent, 217, 0)
+    }
+    // Ctrl+Alt+4: Quote, the cursor staying where it was (the empty
+    // paragraph Teams adds after a quote that ends the box comes after it).
+    function quoteShortcut() {
+        const a = input.selectionStart, b = input.selectionEnd, at = input.cursorPosition
+        format("quote", "")
+        if (a === b) input.cursorPosition = Math.min(at, input.length)
+        else input.select(a, b)
+        refreshRichState()
+    }
     function wrapSelection(tag) {
-        format({ b: "bold", i: "italic", u: "underline", s: "strike", ul: "ul", ol: "ol" }[tag] || tag, "")
+        const op = { b: "bold", i: "italic", u: "underline", s: "strike", ul: "ul", ol: "ol" }[tag] || tag
+        if (inlineOps.indexOf(op) >= 0) inlineFormat(op)
+        else format(op, "")
     }
     function requestCancel() { discardDialog.open() }
 
@@ -1245,7 +1694,7 @@ Item {
         y: root.bannerShownH
         width: parent.width; height: root.boxHeight
         radius: 6
-        color: theme.surface
+        color: root.blockedText ? theme.bgDisabled : theme.surface
         border.color: theme.divider
         border.width: 0.67
         clip: true
@@ -1590,15 +2039,63 @@ Item {
             editing: root.editing
             st: root.richState
             selectedText: input.selectedText
-            onCommand: (op, arg) => root.format(op, arg)
+            onCommand: (op, arg) => { if (root.inlineOps.indexOf(op) >= 0 && !arg) root.inlineFormat(op); else if (op === "quote") root.quoteShortcut(); else root.format(op, arg) }
             onDiscardRequested: root.requestCancel()
             onUndoRequested: { input.undo(); input.forceActiveFocus() }
             onRedoRequested: { input.redo(); input.forceActiveFocus() }
         }
 
+        // /goto's command pill (Teams web 2026-12-09): "/goto" (14 semibold,
+        // the chat icon before it) and its field, X to drop the command.
+        Rectangle {
+            id: gotoPill
+            visible: root.slashGoto
+            x: 8; y: root.headerH + 6; width: 334; height: 32; radius: 4
+            color: theme.pick("#EBEBEB", "#383838", "#000000")
+            border.color: theme.highContrast ? "#FFFFFF" : "transparent"; border.width: theme.highContrast ? 1 : 0
+            FluentIcon { x: 11; anchors.verticalCenter: parent.verticalCenter; name: "people-chat-20"; size: 16; color: theme.pick("#616161", "#ADADAD", "#FFFFFF") }
+            Text {
+                x: 29; anchors.verticalCenter: parent.verticalCenter
+                text: "/goto"
+                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.textStrong
+            }
+            TextInput {
+                id: gotoField
+                x: 85; width: 202; height: 30; y: 1
+                verticalAlignment: TextInput.AlignVCenter
+                clip: true; selectByMouse: true
+                font.family: theme.font; font.pixelSize: 14; color: theme.text
+                selectionColor: theme.selectionFill
+                onTextChanged: if (root.slashGoto) root.refreshGoto()
+                Keys.onUpPressed: { if (root.gotoRows.length) root.gotoCurrent = (root.gotoCurrent + root.gotoRows.length - 1) % root.gotoRows.length }
+                Keys.onDownPressed: { if (root.gotoRows.length) root.gotoCurrent = (root.gotoCurrent + 1) % root.gotoRows.length }
+                Keys.onReturnPressed: { if (root.gotoRows.length) root.pickGoto(root.gotoCurrent) }
+                Keys.onEnterPressed: { if (root.gotoRows.length) root.pickGoto(root.gotoCurrent) }
+                Keys.onEscapePressed: root.closeGoto()
+                Keys.onPressed: e => { if (e.key === Qt.Key_Backspace && !text) { root.closeGoto(); e.accepted = true } }
+                Text {
+                    visible: !gotoField.text && !gotoField.preeditText
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("Type a chat or channel")
+                    font: gotoField.font; color: theme.pick("#616161", "#ADADAD", "#FFFFFF")
+                }
+                Accessible.role: Accessible.EditableText
+                Accessible.name: qsTr("Type a chat or channel")
+            }
+            Rectangle {
+                x: 289; y: 6; width: 32; height: 20; radius: 4
+                color: gotoXHover.hovered ? theme.menuHover : "transparent"
+                FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF") }
+                HoverHandler { id: gotoXHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: root.closeGoto() }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Clear command")
+            }
+        }
         // The editor: across the box (multiline) or left of the side toolbar.
         Item {
             id: editorArea
+            visible: !root.slashGoto
             // Text scrolled out of Teams' viewport is covered (above the
             // text, under the cards and quote).
             Rectangle {
@@ -1776,6 +2273,18 @@ Item {
                             icon: "dismiss-20"; label: qsTr("Remove %1").arg(parent.modelData.split("/").pop())
                             onClicked: root.fileRemoved(parent.modelData)
                         }
+                        // Uploading: Teams' 2 px bar along the bottom.
+                        Rectangle {
+                            id: upBar
+                            readonly property var up: root.fileUploads[parent.modelData] || null
+                            visible: !!up && !up.done && !up.error
+                            x: 1; anchors.bottom: parent.bottom; anchors.bottomMargin: 1
+                            width: parent.width - 2; height: 2
+                            color: theme.pick("#E6E6E6", "#3D3D3D", "#FFFFFF")
+                            Rectangle { width: parent.width * Math.max(0, Math.min(1, upBar.up ? upBar.up.progress : 0)); height: 2; color: theme.brand }
+                            Accessible.role: Accessible.ProgressBar
+                            Accessible.name: qsTr("Uploading")
+                        }
                     }
                 }
             }
@@ -1847,7 +2356,8 @@ Item {
                 // (A thread's box makes it in its channel's folder.)
                 conversation: String(root.chatId || chatBackend.currentChatId).split(";messageid=")[0]
                 componentUrl: shown ? shown.url : ""
-                name: shown && shown.title ? shown.title : qsTr("Loop paragraph")
+                createCode: shown && shown.code ? shown.code : null
+                name: shown && shown.title ? shown.title : shown && shown.code ? qsTr("Loop code block") : qsTr("Loop paragraph")
                 description: shown ? shown.description : ""
                 linking: !!shown && shown.linking
                 onTitleRead: t => root.loopTitleRead(t)
@@ -1859,6 +2369,7 @@ Item {
                     appHostBackend.loopHostRequest("composeLink", root.loop.key + ":link", JSON.stringify({ driveId: info.driveId, itemId: info.itemId, url: info.componentUrl }))
                 }
                 onTitleChanged: t => root.setLoop({ title: t })
+                onCodeInserted: how => root.collabCodeInserted(how)
                 onDiscardRequested: { root.discardingEditLoop = false; loopDiscardDialog.open() }
                 onLinkSettingsRequested: root.openLoopLinkSettings()
             }
@@ -1966,6 +2477,7 @@ Item {
                 textFormat: TextEdit.RichText
                 selectByMouse: true
                 persistentSelection: true
+                readOnly: !!root.blockedText
                 font.family: theme.font; font.pixelSize: theme.base
                 color: theme.text
                 selectionColor: theme.selectionFill
@@ -1974,11 +2486,29 @@ Item {
                     // (A clip in the box is content: Teams hides it then.)
                     visible: input.length === 0 && !input.preeditText && !root.videoClip
                     textFormat: Text.PlainText
-                    text: root.placeholder
+                    text: root.blockedText || root.placeholder
                     font: input.font; color: theme.textSecondary
                 }
-                onTextChanged: { if (length > 0) root.typed(); else root.grown = false; if (root.pastedPictures === "failed") root.pastedPictures = ""; root.checkMention(); root.refreshRichState(); root.checkSpelling(); linkWatch.restart() }
-                onCursorPositionChanged: { root.checkMention(); root.refreshRichState() }
+                onTextChanged: {
+                    const grew = length - root.lastLength
+                    root.lastLength = length
+                    if (length > 0) root.typed(); else root.grown = false
+                    if (root.pastedPictures === "failed") root.pastedPictures = ""
+                    if (!root.applyingCaret) {
+                        root.applyCaretFormat()
+                        if (grew === 1) root.autoformatTyped()
+                    }
+                    root.checkEmoji(grew === 1)
+                    root.checkSlash()
+                    root.checkMention(); root.refreshRichState(); root.checkSpelling(); linkWatch.restart()
+                }
+                onCursorPositionChanged: {
+                    // Moving away drops a format waiting for the next text.
+                    if (root.caretFmt && !root.applyingCaret && cursorPosition !== root.caretFmt.pos && length === root.caretFmt.len) root.caretFmt = null
+                    root.checkEmoji(false)
+                    root.checkSlash()
+                    root.checkMention(); root.refreshRichState()
+                }
                 // The formatting bar's commands act on this text's document.
                 RichText { id: rich }
                 // Teams' spelling squiggles: a wavy #EB0000 underline under each
@@ -2034,13 +2564,21 @@ Item {
                 // a picture (true: taken), else what's pasted gets its
                 // links.
                 function ostBeforePaste() {
+                    if (root.blockedText) return true
                     if (!root.textOnly && root.picturesAllowed && !root.editing && root.pastePicture()) return true
                     root.pasteFrom = input.selectionStart; Qt.callLater(root.autoLinkPaste)
                     return false
                 }
                 onLineCountChanged: if (lineCount > 1) root.grown = true
-                onActiveFocusChanged: if (activeFocus) root.enterKey = settingsBackend.setting("enterKey") || "send"
+                // (Read again on focus, the local setting having no
+                // notifier; the binding stays, so the roamed setting still
+                // updates it when it lands.)
+                onActiveFocusChanged: if (activeFocus) root.enterKeyTick++
                 Keys.onPressed: event => {
+                    // A box that takes no messages takes no keys either
+                    // (moving and selecting aside: readOnly allows those).
+                    if (root.blockedText && (event.modifiers & (Qt.ControlModifier | Qt.AltModifier) || event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                        && !((event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.ShiftModifier)) === Qt.ControlModifier && (event.key === Qt.Key_C || event.key === Qt.Key_A))) { event.accepted = true; return }
                     if (event.key === Qt.Key_Space && !(event.modifiers & Qt.ControlModifier)) { root.autoLinkBeforeCursor(); return }
                     if (event.key === Qt.Key_Backspace && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier)) && root.backspaceMention()) { event.accepted = true; return }
                     if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_V) {
@@ -2056,16 +2594,24 @@ Item {
                     // Ctrl+Shift+B code block, Ctrl+Alt+X strikethrough,
                     // Ctrl+Shift+I Important.
                     if (shift && event.key === Qt.Key_X) root.formatting = !root.formatting
-                    else if (shift && event.key === Qt.Key_C) root.format("code", "")
-                    else if (shift && event.key === Qt.Key_B) root.format("codeblock", "")
+                    else if (shift && !alt && event.key === Qt.Key_C) root.inlineFormat("code")
+                    else if (shift && !alt && event.key === Qt.Key_B) root.format("codeblock", "")
+                    // Teams: Ctrl+K Insert link, Ctrl+Alt+4 Quote, Ctrl+Alt+
+                    // 1/2/3 Heading 1-3 (again: Paragraph), Ctrl+Alt+P
+                    // Paragraph (Teams web 2026-12-09).
+                    else if (!shift && !alt && event.key === Qt.Key_K) root.showLinkShortcut()
+                    else if (alt && !shift && event.key === Qt.Key_4) root.quoteShortcut()
+                    else if (alt && !shift && (event.key === Qt.Key_1 || event.key === Qt.Key_2 || event.key === Qt.Key_3))
+                        root.format("heading", String(root.richState.heading === event.key - Qt.Key_0 ? 0 : event.key - Qt.Key_0))
+                    else if (alt && !shift && event.key === Qt.Key_P) root.format("heading", "0")
                     // Teams' Slack-style shortcuts (Settings ▸ General ▸
                     // Keyboard shortcuts): Ctrl+E Insert link, Ctrl+Alt+
                     // Shift+C code block, Ctrl+Shift+9 quote.
                     else if (window.slackShortcuts && alt && shift && event.key === Qt.Key_C) root.format("codeblock", "")
-                    else if (window.slackShortcuts && shift && (event.key === Qt.Key_9 || event.key === Qt.Key_ParenLeft)) root.format("quote", "")
-                    else if (window.slackShortcuts && !shift && !alt && event.key === Qt.Key_E) formatBar.showLink(input)
+                    else if (window.slackShortcuts && shift && (event.key === Qt.Key_9 || event.key === Qt.Key_ParenLeft)) root.quoteShortcut()
+                    else if (window.slackShortcuts && !shift && !alt && event.key === Qt.Key_E) root.showLinkShortcut()
                     else if (shift && event.key === Qt.Key_I && root.deliveryOptions) root.importance = root.importance === "high" ? "" : "high"
-                    else if (alt && event.key === Qt.Key_X) root.format("strike", "")
+                    else if (alt && event.key === Qt.Key_X) root.inlineFormat("strike")
                     else if (!shift && !alt && event.key === Qt.Key_B) root.wrapSelection("b")
                     else if (!shift && !alt && event.key === Qt.Key_I) root.wrapSelection("i")
                     else if (!shift && !alt && event.key === Qt.Key_U) root.wrapSelection("u")
@@ -2073,16 +2619,20 @@ Item {
                     event.accepted = true
                 }
                 Keys.onReturnPressed: event => {
+                    if (emojiSuggest.opened) { emojiSuggest.pick(); return }
+                    if (slashSuggest.opened) { slashSuggest.pick(); return }
                     if (mentionPicker.opened) { mentionPicker.pick(); return }
                     // Teams: Enter on an empty quote line leaves the quote.
                     if (root.richState.quote && root.richState.empty && !(event.modifiers & Qt.ControlModifier)) { root.format("quote", ""); return }
                     root.autoLinkBeforeCursor()
                     root.enterPressed(event)
                 }
-                Keys.onEnterPressed: event => { if (mentionPicker.opened) { mentionPicker.pick(); return } root.enterPressed(event) }
+                Keys.onEnterPressed: event => { if (emojiSuggest.opened) { emojiSuggest.pick(); return } if (slashSuggest.opened) { slashSuggest.pick(); return } if (mentionPicker.opened) { mentionPicker.pick(); return } root.enterPressed(event) }
                 // In a table Tab goes to the next cell (from the last one it
                 // adds a row, as Teams' editor does) and Shift+Tab back.
                 Keys.onTabPressed: event => {
+                    if (emojiSuggest.opened) { emojiSuggest.pick(); return }
+                    if (slashSuggest.opened) { slashSuggest.pick(); return }
                     if (mentionPicker.opened) { mentionPicker.pick(); return }
                     if (root.richState.table) {
                         if (root.richState.nextCell < 0) { rich.apply(input.cursorPosition, input.cursorPosition, "table-row-below", ""); root.refreshRichState() }
@@ -2095,9 +2645,9 @@ Item {
                     if (root.richState.table && root.richState.prevCell >= 0) { input.cursorPosition = root.richState.prevCell; return }
                     event.accepted = false
                 }
-                Keys.onUpPressed: event => { if (mentionPicker.opened) mentionPicker.move(-1); else event.accepted = false }
-                Keys.onDownPressed: event => { if (mentionPicker.opened) mentionPicker.move(1); else event.accepted = false }
-                Keys.onEscapePressed: event => { if (mentionPicker.opened) mentionPicker.close(); else event.accepted = false }
+                Keys.onUpPressed: event => { if (emojiSuggest.opened) emojiSuggest.move(-1); else if (slashSuggest.opened) slashSuggest.move(-1); else if (mentionPicker.opened) mentionPicker.move(-1); else event.accepted = false }
+                Keys.onDownPressed: event => { if (emojiSuggest.opened) emojiSuggest.move(1); else if (slashSuggest.opened) slashSuggest.move(1); else if (mentionPicker.opened) mentionPicker.move(1); else event.accepted = false }
+                Keys.onEscapePressed: event => { if (emojiSuggest.opened) root.closeEmoji(); else if (slashSuggest.opened) root.closeSlash(); else if (mentionPicker.opened) mentionPicker.close(); else event.accepted = false }
                 Accessible.role: Accessible.EditableText
                 Accessible.name: root.placeholder
             }
@@ -2193,9 +2743,11 @@ Item {
     // (a paid feature) and no apps.
     readonly property bool personal: backend.personalAccount
     readonly property var toolModel: [
-        { id: "expand-compose", icon: "format-20", label: root.formatting ? qsTr("Hide Formatting options") : qsTr("Show Formatting options"), pressed: root.formatting, hidden: root.personal && !root.textOnly },
+        // (Teams' label carries its key, as Attach files does: MC §15.)
+        { id: "expand-compose", icon: "format-20", label: (root.formatting ? qsTr("Hide Formatting options") : qsTr("Show Formatting options")) + " (Ctrl+Shift+X)", pressed: root.formatting, hidden: root.personal && !root.textOnly },
         { id: "UnifiedFunPicker", icon: "emoji-20", label: qsTr("Emoji, GIFs and Stickers"), hidden: root.textOnly },
-        { id: "FilePicker", icon: "attach-20", label: root.personal ? qsTr("Attach files") : qsTr("Attach files") + " (Alt+Shift+O)", hidden: root.textOnly || !root.filesAllowed },
+        // (Off with no network: Teams' attach menu, 916609.)
+        { id: "FilePicker", icon: "attach-20", label: root.personal ? qsTr("Attach files") : qsTr("Attach files") + " (Alt+Shift+O)", hidden: root.textOnly || !root.filesAllowed, disabled: backend.networkOffline },
         { id: "AttachMedia", icon: "image-20", label: qsTr("Attach media") + " (Alt+Shift+O)", hidden: !root.personal || root.textOnly || root.editing || !root.picturesAllowed },
         // (Also while editing a sent message: Teams' edit box keeps Write
         // with Copilot, its popover over the edit box, measured 2026-11-23.)
@@ -2231,8 +2783,36 @@ Item {
     /// itemId, description, title, linking}.
     property var loop: null
     function setLoop(changes) { root.loop = root.loop ? Object.assign({}, root.loop, changes) : null }
-    function insertLoop() {
+    // A code block made a Loop code block: its code leaves the box and goes
+    // into a new Loop component (Teams' Make this collaborative).
+    // The code block made collaborative, kept in the box until Loop has
+    // the code (Teams removes it then: removeCodeBlockFromComposeCallback;
+    // when it can't, the block stays).
+    property var collabCode: null
+    onLoopChanged: if (!loop) collabCode = null
+    function makeCollaborative(region) {
         if (root.loop || !root.loopAllowed) return
+        const raw = input.getText(region.start, region.end)
+        const text = raw.replace(/\u2029|\u2028/g, "\n")
+        insertLoop()
+        if (!root.loop) return
+        collabCode = { start: region.start, end: region.end, raw: raw }
+        setLoop({ code: { text: text, lang: region.lang || "plaintext" } })
+    }
+    function collabCodeInserted(how) {
+        const c = collabCode
+        collabCode = null
+        if (!c) return
+        if (how !== "appendContent") { console.warn("COMPOSE Make this collaborative: Unable to insert code block into Loop", how); return }
+        // (Only if the block is still where it was, as it was.)
+        if (input.getText(c.start, c.end) !== c.raw) return
+        input.remove(c.start, c.end)
+        rich.apply(c.start, c.start, "uncode", "")
+        refreshRichState()
+    }
+    function insertLoop() {
+        // (Not on a scheduled message: Teams greys Loop then.)
+        if (root.loop || !root.loopAllowed || root.scheduleAt > 0) return
         // The card's id: a random UUID, as Teams' cardClientId.
         const hex = n => Array.from({ length: n }, () => Math.floor(Math.random() * 16).toString(16)).join("")
         const cardId = hex(8) + "-" + hex(4) + "-4" + hex(3) + "-" + "89ab"[Math.floor(Math.random() * 4)] + hex(3) + "-" + hex(12)
@@ -2266,7 +2846,7 @@ Item {
         loopTitleWait.stop()
         root.loopSending = null
         console.info("LOOPCOMPOSE title", JSON.stringify(title))
-        appHostBackend.loopHostRequest("composeRename", "compose-rename", JSON.stringify({ driveId: l.driveId, itemId: l.itemId, title: title, chatTitle: l.chatTitle, kindName: qsTr("Loop paragraph") }))
+        appHostBackend.loopHostRequest("composeRename", "compose-rename", JSON.stringify({ driveId: l.driveId, itemId: l.itemId, title: title, chatTitle: l.chatTitle, kindName: l.code ? qsTr("Loop code block") : qsTr("Loop paragraph") }))
     }
     Timer { id: loopTitleWait; interval: 5000; onTriggered: root.loopTitleRead("") }
     function discardLoop() {
@@ -2431,12 +3011,12 @@ Item {
     Shortcut {
         sequence: "Alt+A"
         // In a call Alt+A is mute (Main), as in Teams.
-        enabled: root.copilotAllowed && input.activeFocus && callBackend.callState !== "connected"
+        enabled: root.copilotAllowed && !root.blockedText && input.activeFocus && callBackend.callState !== "connected"
         onActivated: root.openCopilot(null)
     }
     readonly property var endModel: root.editing
         ? [{ id: "discard-draft", icon: "dismiss-20", label: qsTr("Cancel") }, { id: "send", icon: "checkmark-20", label: qsTr("Done") }]
-        : [{ id: "send", icon: "send-20", label: qsTr("Send"), ready: !root.empty }]
+        : [{ id: "send", icon: "send-20", label: qsTr("Send") + " (Ctrl+Enter)", ready: !root.empty }]
     Component {
         id: toolDelegate
         ToolButton32 {
@@ -2446,8 +3026,12 @@ Item {
             label: modelData.label
             pressedState: !!modelData.pressed
             accent: modelData.id === "send" && !root.editing && !!modelData.ready
-            disabled: !!modelData.disabled
+            disabled: !!modelData.disabled || !!root.blockedText
             onClicked: root.toolClicked(modelData.id, tbd)
+            // Right-clicking Send schedules the message (Teams web
+            // 2026-12-09: the Schedule send popover, its end on Send's,
+            // its bottom on Send's top).
+            onRightClicked: if (modelData.id === "send" && root.scheduleAllowed && !root.editing) schedulePopup.openFor(tbd, false, true)
         }
     }
     function toolClicked(id, item) {
@@ -2460,6 +3044,29 @@ Item {
         else if (id === "message-extension-flyout-command") { plusFlyout.anchorItem = item; plusFlyout.open() }
         else if (id === "discard-draft") root.requestCancel()
         else if (id === "send") root.trySubmit()
+    }
+    // Files dropped on the conversation (Teams' compose drop zone):
+    // pictures go into the message as a pasted one does (hosted, inline),
+    // other files to the box's attachments (filesDropped, for the host).
+    signal filesDropped(var urls)
+    readonly property var pictureTypes: ["png", "jpg", "jpeg", "gif", "bmp", "webp"]
+    function dropFiles(urls) {
+        const others = []
+        for (const u of urls) {
+            const url = u.toString()
+            if (!url.startsWith("file:")) continue
+            const ext = (url.split("?")[0].split(".").pop() || "").toLowerCase()
+            if (pictureTypes.indexOf(ext) >= 0 && !root.textOnly && root.picturesAllowed && !root.editing && !root.personal) {
+                const copied = chatBackend.composePictureCopy(decodeURIComponent(url.replace(/^file:\/\//, "")))
+                if (!copied) continue
+                const path = JSON.parse(copied).path
+                mediaProbe.source = "file://" + path
+                root.insertMedia({ kind: "pasted", src: "file://" + path, path: "file://" + path, title: "image", width: mediaProbe.implicitWidth, height: mediaProbe.implicitHeight })
+                mediaProbe.source = ""
+            } else if (root.filesAllowed && !root.textOnly) others.push(url)
+        }
+        if (others.length) root.filesDropped(others)
+        input.forceActiveFocus()
     }
     // Teams free's Attach media: pictures from this device, inline in the
     // message as a pasted one is.
@@ -2560,7 +3167,7 @@ Item {
     /// its name (as a sent one does).
     function editSent() {
         const l = root.loop
-        if (l && l.itemId) appHostBackend.loopHostRequest("composeRename", "compose-rename", JSON.stringify({ driveId: l.driveId, itemId: l.itemId, title: l.title || "", chatTitle: root.chatTitle, kindName: qsTr("Loop paragraph") }))
+        if (l && l.itemId) appHostBackend.loopHostRequest("composeRename", "compose-rename", JSON.stringify({ driveId: l.driveId, itemId: l.itemId, title: l.title || "", chatTitle: root.chatTitle, kindName: l.code ? qsTr("Loop code block") : qsTr("Loop paragraph") }))
         root.loop = null
         root.editLocalFiles = []
         if (root.editAttach) root.editAttach.clear()
@@ -2638,6 +3245,7 @@ Item {
         return true
     }
     function trySubmit() {
+        if (root.blockedText) return
         // Teams runs its checks even on an empty box (Send and Enter both
         // show "Please type a message to continue.", measured 2026-11-16).
         const blocked = root.preSendCheck()
@@ -2685,6 +3293,7 @@ Item {
         const html = root.formattedText()
         // 1 FileEvaluator: files still uploading.
         if (root.cloudFiles.some(c => c.loading || c.linking)) return qsTr("Uploading... Please wait.")
+        if (root.files.some(p => { const u = root.fileUploads[p]; return !!u && !u.done && !u.error })) return qsTr("Uploading... Please wait.")
         // 2 fluidComponentSyncingEvaluator: a Loop component not made yet.
         if (root.loop && !root.loop.itemId && !root.loop.error) return qsTr("Syncing... Please wait.")
         // 3 EmptyContentEvaluator: nothing but spaces (files, a Loop
@@ -2725,7 +3334,7 @@ Item {
     // Stickers, Attach files, Actions and apps).
     readonly property var postTools: [
         { id: "UnifiedFunPicker", icon: "emoji-20", label: qsTr("Emoji, GIFs and Stickers") },
-        { id: "FilePicker", icon: "attach-20", label: qsTr("Attach files") },
+        { id: "FilePicker", icon: "attach-20", label: qsTr("Attach files"), disabled: backend.networkOffline },
         { id: "open-compose-copilot", icon: "pen-sparkle-20", label: qsTr("Write with Copilot") + " (Alt+A)", hidden: !root.copilotAllowed, pressed: copilotPopover.opened },
         // (Loop components in posts and their edits too: measured
         // 2026-11-24 at 580.7, after Write with Copilot.)
@@ -2766,6 +3375,7 @@ Item {
         property bool accent: false
         property bool disabled: false
         signal clicked()
+        signal rightClicked()
         width: 32; height: 32
         FluentIcon {
             anchors.centerIn: parent; size: 20
@@ -2774,6 +3384,7 @@ Item {
         }
         HoverHandler { id: tbHover; cursorShape: tb.disabled ? Qt.ArrowCursor : Qt.PointingHandCursor }
         TapHandler { enabled: !tb.disabled; onTapped: tb.clicked() }
+        TapHandler { enabled: !tb.disabled; acceptedButtons: Qt.RightButton; onTapped: tb.rightClicked() }
         ToolTip {
             visible: tbHover.hovered; delay: 500
             y: -height - 4; padding: 8
@@ -3129,14 +3740,14 @@ Item {
         height: 186.7 + (changing ? 40.7 : 0)
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
-        function openFor(anchor, changing) {
+        function openFor(anchor, changing, atSend) {
             const at = new Date(root.scheduleAt > 0 ? root.scheduleAt : root.nextEight())
             day = new Date(at.getFullYear(), at.getMonth(), at.getDate())
             slot = at.getHours() * 2 + (at.getMinutes() >= 30 ? 1 : 0)
             schedulePopup.changing = changing
             const p = anchor.mapToItem(Overlay.overlay, anchor.width, 0)
-            x = root.replyPopups ? root.replyPopupX(anchor, width) : Math.min(Overlay.overlay.width - width - 8, p.x + 8 - width)
-            y = Math.max(8, p.y - height - (root.replyPopups ? 0 : 4))
+            x = atSend ? Math.max(8, p.x - width) : root.replyPopups ? root.replyPopupX(anchor, width) : Math.min(Overlay.overlay.width - width - 8, p.x + 8 - width)
+            y = Math.max(8, p.y - height - (root.replyPopups || atSend ? 0 : 4))
             open()
         }
         readonly property bool today: { const n = new Date(); return day.getFullYear() === n.getFullYear() && day.getMonth() === n.getMonth() && day.getDate() === n.getDate() }
@@ -3155,6 +3766,9 @@ Item {
             filled: true; format: "dddd, MMMM d"
             date: schedulePopup.day
             minDate: new Date()
+            // Up to 119 days ahead (120 with today), as Teams' picker
+            // (Teams web 2026-12-09: from Dec 9, Apr 7 the last).
+            maxDate: { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate() + 119) }
             onPicked: d => schedulePopup.day = new Date(d.getFullYear(), d.getMonth(), d.getDate())
         }
         OutlineDropdown {
@@ -3511,7 +4125,7 @@ Item {
         // 2026-12-01: a bot's long description makes it 500 and wraps).
         // (A bot's command has no picture: its text is 20 in and 28 short
         // of the row's end, Teams web 2026-12-01.)
-        width: Math.min(500, Math.max(300, Math.ceil(people.reduce((w, p) => Math.max(w, (p.kind === "command" ? 49.3 : 88.6) + Math.max(pickName.advanceWidth(p.name || ""), pickLine.advanceWidth(p.mail || ""))), 0))))
+        width: Math.min(500, Math.max(300, Math.ceil(people.reduce((w, p) => Math.max(w, (p.kind === "command" ? 49.3 : 88.6) + Math.max(pickName.advanceWidth((p.name || "") + root.personPostfix(p)), pickLine.advanceWidth(p.mail || ""))), 0))))
         padding: 0
         // Closing it ends a bot's command menu.
         onClosed: root.botMenu = null
@@ -3684,7 +4298,7 @@ Item {
                     // a 298.7 row.)
                     // (A bot's command: 20 in and 28 short of the end, what's
                     // typed after the bot in bold.)
-                    Text { x: prow.command ? 20 : prow.action ? 59 : 59.6; y: prow.command ? 6 : prow.action ? 14.5 : 5.6; height: 20; verticalAlignment: Text.AlignVCenter; width: prow.width - (prow.command ? 48 : 87.3); elide: Text.ElideRight; textFormat: prow.action ? Text.PlainText : Text.StyledText; text: prow.action ? prow.modelData.name : root.boldMatch(prow.modelData.name, prow.command ? root.botQuery : root.mentionQuery.trim()); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(prow, prow.modelData.disabled ? theme.disabled : theme.text) }
+                    Text { x: prow.command ? 20 : prow.action ? 59 : 59.6; y: prow.command ? 6 : prow.action ? 14.5 : 5.6; height: 20; verticalAlignment: Text.AlignVCenter; width: prow.width - (prow.command ? 48 : 87.3); elide: Text.ElideRight; textFormat: prow.action ? Text.PlainText : Text.StyledText; text: prow.action ? prow.modelData.name : root.boldMatch(prow.modelData.name, prow.command ? root.botQuery : root.mentionQuery.trim()) + root.personPostfix(prow.modelData); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(prow, prow.modelData.disabled ? theme.disabled : theme.text) }
                     Text {
                         id: secondLine
                         readonly property bool wraps: prow.modelData.kind === "bot" || prow.command
@@ -3762,12 +4376,28 @@ Item {
     }
     function tableOpForTest(op) { format(op, "") }
     function exportForTest() { return rich.exportHtml() }
+    /// The harness: the box's suggestion lists and pending formats
+    /// (TASK-0617/0618).
+    function suggestForTest() {
+        return { emoji: emojiSuggest.opened ? emojiSuggest.rows.map(r => r.id + " " + r.label) : [],
+                 slash: slashSuggest.opened ? slashSuggest.rows.map(r => r.name) : [], slashOpen: slashSuggest.opened, slashHeader: slashSuggest.header,
+                 gotoPill: slashGoto, gotoRows: gotoRows.length, caret: caretFmt ? caretFmt.ops : null,
+                 selection: input.selectedText, link: false, enterKey: enterKey }
+    }
     /// Insert a mention at the cursor, as if picked after an "@".
     function insertMentionOf(person) {
         mentionAt = input.cursorPosition
         insertMention(person)
     }
-    function clearForTest() { input.clear(); mentionAt = -1; botMenu = null; mentionPicker.close() }
+    /// Make this collaborative on the box's first code block (as its
+    /// menu item), and what happened: {loop, itemId, pending, text}.
+    function collabForTest(go) {
+        const r = root.richRegions.find(x => x.kind === "code")
+        if (go && r) makeCollaborative(r)
+        return { region: !!r, loop: !!root.loop, itemId: root.loop ? root.loop.itemId || "" : "", name: root.loop && root.loop.code ? "code" : "", pending: !!collabCode, text: input.getText(0, input.length) }
+    }
+    function discardLoopForTest() { discardLoop() }
+    function clearForTest() { emptyBox(); mentionAt = -1; botMenu = null; mentionPicker.close() }
     function mentionForTest(text) { input.insert(input.cursorPosition, text); input.cursorPosition = input.length }
     function pickMentionForTest(n) { mentionPicker.current = n || 0; mentionPicker.pick() }
     function cursorForTest(p) { input.cursorPosition = p }
@@ -3833,7 +4463,7 @@ Item {
                 color: discardHover.hovered ? theme.brandHover : theme.brandFill
                 Text { anchors.centerIn: parent; text: qsTr("Discard"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill13, "white") }
                 HoverHandler { id: discardHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: { discardDialog.close(); root.formatting = false; input.clear(); if (root.post) root.resetPost(); root.cancelled() } }
+                TapHandler { onTapped: { discardDialog.close(); root.formatting = false; root.emptyBox(); if (root.post) root.resetPost(); root.cancelled() } }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Discard")
             }
@@ -3918,5 +4548,5 @@ Item {
     function bannerDialogForTest() { return bannerImageDialog }
     function closeSchemesForTest() { schemes.close() }
     function everyoneRowForTest(n, meeting) { memberCount = n; meetingChat = !!meeting; return { allowed: everyoneAllowed, others: everyoneOthers } }
-    function confirmDiscardForTest() { discardDialog.close(); root.formatting = false; input.clear(); if (root.post) root.resetPost(); root.cancelled() }
+    function confirmDiscardForTest() { discardDialog.close(); root.formatting = false; root.emptyBox(); if (root.post) root.resetPost(); root.cancelled() }
 }

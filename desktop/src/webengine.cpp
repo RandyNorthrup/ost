@@ -160,6 +160,22 @@ extern "C" void ost_type_keys(void *item, const char *utf8) noexcept
         } else if (c == u'\b') {
             key = Qt::Key_Backspace;
             text = QStringLiteral("\b");
+        } else if (c.unicode() >= 0xE001 && c.unicode() <= 0xE007) {
+            // The harness's cursor keys: Left, Right, Up, Down, Home, End,
+            // Tab.
+            static const int keys[]
+                    = {Qt::Key_Left, Qt::Key_Right, Qt::Key_Up, Qt::Key_Down, Qt::Key_Home, Qt::Key_End, Qt::Key_Tab};
+            key = keys[c.unicode() - 0xE001];
+            text = c.unicode() == 0xE007 ? QStringLiteral("\t") : QString();
+        } else if (c.unicode() >= 0xE100 && c.unicode() < 0xE500) {
+            // The harness's chords: U+E1xx Ctrl, U+E2xx Ctrl+Alt, U+E3xx
+            // Ctrl+Shift, U+E4xx Alt+Shift, each with the ASCII key xx.
+            static const Qt::KeyboardModifiers chord[]
+                    = {Qt::ControlModifier, Qt::ControlModifier | Qt::AltModifier,
+                       Qt::ControlModifier | Qt::ShiftModifier, Qt::AltModifier | Qt::ShiftModifier};
+            mods = chord[(c.unicode() >> 8) - 0xE1];
+            key = QChar(c.unicode() & 0xFF).toUpper().unicode();
+            text.clear();
         } else if (c == u'\n') {
             key = Qt::Key_Return;
             text = QStringLiteral("\r");

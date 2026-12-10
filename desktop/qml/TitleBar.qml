@@ -811,9 +811,10 @@ Rectangle {
         }
     }
     readonly property var gotoAffinity: { try { return JSON.parse(chatBackend.gotoAffinityJson || "{}") } catch (e) { return {} } }
-    readonly property var gotoLocal: {
-        if (!gotoOn) return []
-        const q = field.text.toLowerCase().replace(/\s+/g, " ").trim()
+    readonly property var gotoLocal: gotoOn ? gotoRowsFor(field.text) : []
+    /// The go-to list for `text` (also the compose box's /goto list).
+    function gotoRowsFor(text) {
+        const q = String(text || "").toLowerCase().replace(/\s+/g, " ").trim()
         const words = q ? q.split(" ") : []
         const parts = t => String(t || "").toLowerCase().split(/[\s@._\-]+/).filter(x => !!x)
         const fits = t => { var p = parts(t); return words.every(w => p.some(x => x.startsWith(w))) }

@@ -1839,10 +1839,13 @@ async fn bot_apps(client: &TeamsClient) -> Result<BotApps> {
     }
     let started = std::time::Instant::now();
     let (mut apps, mut seen) = (HashMap::new(), 0usize);
+    let mut quiet = std::collections::HashSet::new();
     catalog_pages::<BotDef>(client, |defs| {
         seen += defs.len();
         for d in defs {
-            let bots = bot_of(&serde_json::json!({ "bots": d.bots }));
+            let listed = serde_json::json!({ "bots": d.bots });
+            quiet.extend(notification_only_bots(&listed));
+            let bots = bot_of(&listed);
             if bots.is_empty() {
                 continue;
             }
@@ -1864,8 +1867,43 @@ async fn bot_apps(client: &TeamsClient) -> Result<BotApps> {
         "bots' apps read from the catalog"
     );
     let apps = std::sync::Arc::new(apps);
+    *NOTIFICATION_ONLY.lock().unwrap_or_else(|e| e.into_inner()) = Some(quiet);
     CACHE.set(apps.clone());
     Ok(apps)
+}
+
+/// The catalog's notification-only bots (`isNotificationOnly`), by bot id
+/// (lowercase, without `28:`): read with [`bot_apps`].
+static NOTIFICATION_ONLY: std::sync::Mutex<Option<std::collections::HashSet<String>>> =
+    std::sync::Mutex::new(None);
+
+fn notification_only_bots(def: &serde_json::Value) -> Vec<String> {
+    def.get("bots")
+        .and_then(|b| b.as_array())
+        .into_iter()
+        .flatten()
+        .filter(|b| b.get("isNotificationOnly").and_then(|v| v.as_bool()) == Some(true))
+        .filter_map(|b| {
+            b.get("id")
+                .or_else(|| b.get("botId"))
+                .and_then(|v| v.as_str())
+        })
+        .map(|v| v.strip_prefix("28:").unwrap_or(v).to_ascii_lowercase())
+        .collect()
+}
+
+/// Whether a bot only sends notifications, so its chat takes no messages
+/// (Teams' compose then reads "You cannot send messages to this bot"):
+/// from the app catalog, as [`app_for_bot`]. None when the catalog can't
+/// be read.
+pub async fn bot_is_notification_only(client: &TeamsClient, bot: &str) -> Option<bool> {
+    bot_apps(client).await.ok()?;
+    let id = bot.strip_prefix("28:").unwrap_or(bot).to_ascii_lowercase();
+    NOTIFICATION_ONLY
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .map(|s| s.contains(&id))
 }
 
 /// The middle tier's catalog of apps (Teams' definitionsv2), page by page:

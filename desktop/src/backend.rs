@@ -166,6 +166,9 @@ unsafe extern "C" {
     /// newline-separated `refused` schemes to Backend::refuse_link
     /// (native.cpp).
     fn ost_install_link_handler(backend: *mut core::ffi::c_void, refused: *const core::ffi::c_char);
+    /// Report the network's reachability now and on every change, to
+    /// [`ost_network_changed`] (native.cpp).
+    fn ost_watch_network();
     /// Put the picture in a file on the clipboard (src/native.cpp).
     fn ost_set_clipboard_image(path: *const core::ffi::c_char) -> bool;
     /// Save the clipboard's picture as a PNG (src/native.cpp).
@@ -254,6 +257,8 @@ pub mod qobject {
         /// for personal use): its profile menu and shell are Teams'
         /// personal ones.
         #[qproperty(bool, personal_account)]
+        /// No network at all (Teams' offline: the Attach menu is off).
+        #[qproperty(bool, network_offline)]
         /// A personal account's meeting limits (minutes, people) from its
         /// authz licence: 60 and 100 on the free plan.
         #[qproperty(i32, meeting_minutes_limit)]
@@ -931,6 +936,23 @@ pub mod qobject {
         #[qinvokable]
         fn emoticon_name(self: &Backend, key: &QString) -> QString;
 
+        /// The compose box's `:` emoji suggestions for `query` (without its
+        /// colons) in Teams' order, as JSON [{id, label, match_at,
+        /// match_len, description, diverse}]; `exact` (a closing colon)
+        /// finds only the emoticon named exactly that; `recent` (a JSON
+        /// list of ids) ranks a tenth higher. "[]" until the catalogue is
+        /// loaded.
+        #[qinvokable]
+        fn emoji_shortcodes(
+            self: &Backend,
+            query: &QString,
+            exact: bool,
+            recent: &QString,
+        ) -> QString;
+        /// The emoticon id a typed text emoticon (`:)`, `<3`) becomes, or "".
+        #[qinvokable]
+        fn text_emoticon(self: &Backend, typed: &QString) -> QString;
+
         /// An emoticon id in the preferred skin tone when it has tones
         /// (`{id}-tone{n}`), else the id.
         #[qinvokable]
@@ -1327,6 +1349,12 @@ impl cxx_qt::Constructor<()> for qobject::Backend {
 
     fn initialize(self: Pin<&mut Self>, _: ()) {
         BACKEND.register(self);
+        // A group chat's own picture seen for the first time, or changed
+        // (by anyone): its picture is read again (TASK-0611).
+        api::on_thread_picture_changed(|thread| {
+            let chat = thread.to_string();
+            BACKEND.queue(move |b| b.check_chat_picture(&chat));
+        });
     }
 }
 
@@ -1334,6 +1362,15 @@ impl Drop for BackendRust {
     fn drop(&mut self) {
         BACKEND.unregister();
     }
+}
+
+/// The network came or went (native.cpp's ost_watch_network, on the Qt
+/// thread).
+#[unsafe(no_mangle)]
+extern "C" fn ost_network_changed(online: bool) {
+    crate::ffi::guard("ost_network_changed", (), || {
+        BACKEND.queue(move |b| b.set_network_offline(!online));
+    })
 }
 
 /// Run `f` on the core Backend from a domain's code (Qt thread); None
@@ -1471,6 +1508,7 @@ pub struct BackendRust {
     sign_in_page: QString,
     renew_page: QString,
     personal_account: bool,
+    network_offline: bool,
     meeting_minutes_limit: i32,
     meeting_people_limit: i32,
     personal_refused: QString,
@@ -13906,13 +13944,20 @@ fn photo_target(id: &str, my_oid: Option<&str>) -> Option<(api::directory::Photo
     if id.starts_with("8:teamsvisitor:") {
         return Some((PhotoOwner::Named, String::new()));
     }
-    // A group chat without its own picture: Teams' merged picture of its
-    // members.
-    if let Some(thread) = id.strip_prefix("chat:") {
+    // A group chat: its own picture, else Teams' merged picture of its
+    // members; "chatmembers:" always the merged one (Change profile
+    // picture's way back to it).
+    let merged = id.strip_prefix("chatmembers:");
+    if let Some(thread) = id.strip_prefix("chat:").or(merged) {
         let valid = thread.starts_with("19:")
             && thread.len() < 200
             && !thread.contains(['/', '?', '#', ' ']);
-        return valid.then(|| (PhotoOwner::Chat, thread.to_string()));
+        let target = if merged.is_some() {
+            format!("{thread}{}", api::directory::MERGED_ONLY)
+        } else {
+            thread.to_string()
+        };
+        return valid.then_some((PhotoOwner::Chat, target));
     }
     // Someone known by mail (an event's organizer): looked up when fetched.
     if let Some(mail) = id.strip_prefix("mail:") {
@@ -14770,6 +14815,16 @@ mod tests {
             Some((PhotoOwner::SharePoint, "ann.lee@contoso.com".to_string()))
         );
         assert_eq!(photo_target("sp:not an address", None), None);
+        // A group chat: its picture, or always its members' merged one.
+        assert_eq!(
+            photo_target("chat:19:abc@thread.v2", None),
+            Some((PhotoOwner::Chat, "19:abc@thread.v2".to_string()))
+        );
+        assert_eq!(
+            photo_target("chatmembers:19:abc@thread.v2", None),
+            Some((PhotoOwner::Chat, "19:abc@thread.v2#merged".to_string()))
+        );
+        assert_eq!(photo_target("chatmembers:19:a#b@thread.v2", None), None);
         // An organizer known by mail; nothing that isn't one.
         assert_eq!(
             photo_target("mail:Ann.Lee@Contoso.com", None),

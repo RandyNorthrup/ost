@@ -253,7 +253,7 @@ pub async fn upload_for_chat(
     }
     let item_path = format!("/me/drive/root:/{}/{}:", seg(CHAT_FILES_FOLDER), seg(&name));
     let item: serde_json::Value = if meta.len() <= SIMPLE_UPLOAD_MAX as u64 {
-        client
+        let v = client
             .graph_put_bytes(
                 &format!("{item_path}/content?@microsoft.graph.conflictBehavior=rename"),
                 read().await?,
@@ -262,7 +262,9 @@ pub async fn upload_for_chat(
             .await?
             .json()
             .await
-            .context("Upload reply")?
+            .context("Upload reply")?;
+        report_progress(meta.len(), meta.len());
+        v
     } else {
         // Read from disk a chunk at a time (TASK-0470).
         upload_file_in_session(client, &item_path, path).await?
@@ -484,11 +486,54 @@ pub(crate) async fn upload_file_in_session_with(
             bail!("Upload failed: HTTP {}", status.as_u16());
         }
         sent(end as u64);
+        report_progress(end as u64, total as u64);
         if end == total {
             return resp.json().await.context("Upload reply");
         }
         start = end;
     }
+}
+
+tokio::task_local! {
+    /// Called with (bytes sent, size) as an upload in this task goes on (a
+    /// compose box's file card shows it: TASK-0618).
+    pub static UPLOAD_PROGRESS: std::sync::Arc<dyn Fn(u64, u64) + Send + Sync>;
+}
+
+/// Tell this task's progress watcher, if it has one.
+pub(crate) fn report_progress(done: u64, total: u64) {
+    let _ = UPLOAD_PROGRESS.try_with(|f| f(done, total));
+}
+
+/// Take back a file uploaded for a message that wasn't sent (its card
+/// removed): it goes to the recycle bin, as Teams' Remove attachment
+/// sends it (`GetFileById(…)/recycle`, Teams web 2026-12-09). The record
+/// is what [`upload_for_chat`] gave.
+pub async fn recycle_uploaded(client: &TeamsClient, record: &serde_json::Value) -> Result<()> {
+    let url = record["objectUrl"]
+        .as_str()
+        .or_else(|| record.pointer("/fileInfo/fileUrl").and_then(|u| u.as_str()))
+        .filter(|u| !u.is_empty())
+        .context("The upload has no address")?;
+    let item: serde_json::Value = client
+        .graph_get(&format!(
+            "/shares/{}/driveItem?$select=id,parentReference",
+            // (A channel upload's address is kept decoded: spaces, "#".)
+            super::drive::share_id(&web_address(url))
+        ))
+        .await?
+        .json()
+        .await
+        .context("Uploaded file")?;
+    let id = item["id"].as_str().context("Uploaded file has no id")?;
+    let drive = item
+        .pointer("/parentReference/driveId")
+        .and_then(|d| d.as_str())
+        .context("Uploaded file has no drive")?;
+    client
+        .graph_delete(&format!("/drives/{drive}/items/{id}"))
+        .await?;
+    Ok(())
 }
 
 /// The e-mail addresses of a chat's other members (for sharing a file):

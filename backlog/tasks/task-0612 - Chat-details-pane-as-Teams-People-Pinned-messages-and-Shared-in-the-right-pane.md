@@ -3,10 +3,11 @@ id: TASK-0612
 title: >-
   Chat details pane as Teams: People, Pinned messages and Shared in the right
   pane
-status: To Do
-assignee: []
+status: Done
+assignee:
+  - '@claude'
 created_date: '2026-12-09T01:03:00Z'
-updated_date: '2026-12-09T02:57:00Z'
+updated_date: '2026-12-09T14:44:00Z'
 labels:
   - parity
   - desktop
@@ -30,9 +31,40 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The chat details button opens Teams' right pane with People, Pinned messages and Shared, and toggles its label and icon
-- [ ] #2 People lists up to 7 with presence and See all; Pinned lists up to 10 and jumps to each
-- [ ] #3 Find in chat and the details pane share the slot as Teams' do
-- [ ] #4 Compared side by side with Teams desktop on testpc1/testpc2
-- [ ] #5 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: opening the info pane on pin (the chat details pane is TASK-0612)
+- [x] #1 The chat details button opens Teams' right pane with People, Pinned messages and Shared, and toggles its label and icon
+- [x] #2 People lists up to 7 with presence and See all; Pinned lists up to 10 and jumps to each
+- [x] #3 Find in chat and the details pane share the slot as Teams' do
+- [x] #4 Compared side by side with Teams desktop on testpc1/testpc2
+- [x] #5 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: opening the info pane on pin (the chat details pane is TASK-0612)
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. ChatDetailsPane "In this chat": People (7, See all), Pinned (10), Shared, Teams' empty cards; Teams' end-slot width.
+2. Header button label/icon toggle; Find shares the slot.
+3. Pinned banner See all and pin behaviour per the recheck (AC5).
+4. Compare with Teams desktop on testpc2.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- ChatDetailsPane measured on Teams web and compared with Teams desktop on testpc2 (OST Test 2): "In this chat", People (3) with See all, Teams' three empty cards; as wide as Teams' end slot (360/420/480/600 by window width, theme.endSlotWidth), Find in chat and Close 84/52 from the end.
+- The header button toggles Open/Close chat details with PanelRightExpand/Contract; Find in chat replaces the pane and the pane replaces Find.
+- Live: --chat-details-test on testpc1 WSL.
+
+- AC5: Teams web (2026-12-09): pinning a message opens "In this chat"; with two pins the banner's ··· adds See all, which opens Pinned's own view (Back, Esc). OST does both (MessageHost.pinnedByMe, Conversation.pinnedSeeAll, ChatDetailsPane view "pinned"). Test pins were unpinned and the second test message deleted.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Chat details pane "In this chat" as Teams desktop.
+
+Changes:
+- ChatDetailsPane: People (7, See all), Pinned (10), Shared, Teams' empty cards, in Teams' end slot (360/420/480/600), sharing the place with Find; header button label and icon toggle.
+- Pinning opens the pane; the pinned banner's See all opens Pinned's own view with Back.
+
+Tests: harness --chat-details-test live on testpc1 WSL, compared with Teams desktop on testpc2 (PR #354).
+<!-- SECTION:FINAL_SUMMARY:END -->

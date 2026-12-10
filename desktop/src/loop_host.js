@@ -648,6 +648,29 @@
             watch(container);
             const component = await container.getEntryPoint();
             await render(component);
+            // Make this collaborative (a compose box's code block, TASK-0617),
+            // as Teams' collaborativeCode compose action (module 902724,
+            // Teams web 26110100726): the code, escaped (& < > and line
+            // breaks as &#10;), as <pre><code class="language-…"> appended
+            // through the component's ComponentEditable at a new range,
+            // which Loop makes its code block.
+            if (cfg.create.code) {
+                let how = "none";
+                try {
+                    const editable = component && component.ComponentEditable;
+                    const lang = "language-" + (String(cfg.create.code.lang || "plaintext").replace(/[^A-Za-z0-9+#._-]/g, "") || "plaintext");
+                    const text = String(cfg.create.code.text || "");
+                    const esc = text.replace(/&/g, "&amp;").replace(/(\r\n|\r|\n)/g, "&#10;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+                    const html = text ? "<pre><code class=\"" + lang + "\">" + esc + "</code></pre>" : "<pre><code class=\"" + lang + "\"></code></pre>";
+                    if (editable && typeof editable.appendContent === "function" && typeof editable.createComponentRange === "function") {
+                        const range = await editable.createComponentRange();
+                        await editable.appendContent(html, range);
+                        how = "appendContent";
+                    }
+                } catch (x) { how = "failed: " + String(x && x.message || x).slice(0, 120) }
+                // ("Unable to insert code block into Loop" when not "appendContent".)
+                emit("codeInserted", { how });
+            }
             await container.attach(createRequest(cfg.create.fileName));
             resolvedUrl = container.resolvedUrl;
             const url = await container.getAbsoluteUrl("/");

@@ -975,7 +975,8 @@ Groups are separated by dividers; empty groups are skipped.
   - **Insert column or row ▸**: Insert column to the right, Insert column to the left, Insert row above, Insert row below. **Delete column, row, or table ▸**: Delete column, Delete row, Delete table. Both are Fluent menus (32 px rows 2 apart, padding 4, no icons; 174 and 106 wide), centred on their row, 9 above it.
   - Sent as `<p>&nbsp;</p><table><tbody><tr><td><p>…</p></td>…</tr></tbody></table><p>&nbsp;</p>` with no attributes (the service adds CRLF between the tags).
   - Received: auto width, collapsed 0.67 #D1D1D1 borders, cells padded 0 5, 14/20, centred vertically. OST draws borders at least one device pixel wide, as a browser does.
-- **Not done yet.** The code card's "Make this collaborative" and the table grid's "Allow edits" (both need Loop).
+- **Make this collaborative** (Teams web 2026-12-09, TASK-0617): the code card's ··· menu starts with it, then a divider. It replaces the block with a Loop component (header "Loop code block", the code in Loop's code block with its language) made like a Loop paragraph in the chat's files; the component's trash asks "Discard draft message / The Loop component will be deleted." as a paragraph's does. Teams makes the component with Loop's `collaborativeCode` blueprint (its compose-action-to-blueprint map) and appends the code through the component's `ComponentEditable` (`createComponentRange`, then `appendContent` of `<pre><code class="language-…">` with &, <, > and line breaks escaped); the compose code block goes only once that worked (`removeCodeBlockFromComposeCallback`). OST does the same (`loop_host.js`, `cfg.create.code`).
+- **Not done yet.** The table grid's "Allow edits" (a Loop table).
 
 - **Schedule message** (measured on winpc 2026-11-10, "OST TEST 90"–"92"):
   - Where it's offered: "+" ▸ Schedule message (SendClock icon), first in the list, in chats and channels. It isn't offered in your own chat.
@@ -1002,6 +1003,8 @@ Groups are separated by dividers; empty groups are skipped.
   - A channel reply's scheduled row (Teams 26304 on winpc, 2026-12-02, TASK-0448): the row is #FAFAFA, padded 8 18 inside a 0.67 px #D1D1D1 line above and below. In a 588 wide post window it is 71.6 tall: the picture at (18, 8.7), the name at (50, 8.7), "Sending on …" under it at 25.8, the text at 42.9. From 720 wide "Sending on …" follows the name on its line (57.3 tall).
   - A deleted scheduled reply leaves "This message has been deleted." in its thread, where the draft was made (its draft id is that time), with no Undo: in the posts list, the post view and post windows (TASK-0442). The thread on the service never has it (Teams keeps its own copy, a ReplyChainMessage with `draftId` and `deleteTime`; read as ost-test1 and OST Test 3, the reply chain and the channel have no such message). OST keeps it for the session.
   - Errors: "Failed to schedule.", "Failed to schedule. Message too large.", "This message was scheduled for a time in the past."
+  - Right-clicking Send opens the same popover ("Schedule send"), its end on Send's end and its bottom on Send's top (Teams web 2026-12-09, TASK-0618). Send's tooltip reads "Send (Ctrl+Enter)".
+  - The date picker offers today and the next 119 days (from Wednesday, December 9, April 7 is the last; earlier days are greyed).
   - Edit ("OST TEST 93"/"94"): inline, with "Select **Done** to deliver on …" above the box (its chevron changes the time).
     - Saving sends `PUT {chatsvc}/v1/users/ME/drafts/{id}` with the same envelope. The message carries the draft's id as `id` and `properties.draftId`, plus `properties.edittime` (ms) and an ISO `version`.
     - The clock hides while editing. Teams' edit toolbar here also has Attach and "+" (OST shows Format and Emoji).
@@ -1034,7 +1037,7 @@ Groups are separated by dividers; empty groups are skipped.
 - **Attach menu** (916609):
   - "Search cloud files" box, then a "Recent cloud files" list.
   - Items: "Attach cloud files", "Browse Teams and Channels" (channels), "Upload from this device", "Upload from your mobile device" (conditional).
-  - Disabled offline.
+  - Disabled offline. OST: Attach (and Alt+Shift+O) is off while Qt's network information says there is no network (`backend.networkOffline`; Teams goes by the browser's onLine).
 - **Attach menu, measured** (winpc 2026-11-12, OST group test):
   - A popover centred on the Attach button, its bottom at the button's top: 306.3 x 438.3, white, radius 4, shadow 16.
   - The search box (padding 7 10 5): 285 x 32, #F5F5F5, radius 4, a 14 px #616161 search glyph at 13.7, "Search cloud files" (14 px) at 42.7.
@@ -1398,6 +1401,24 @@ Teams' recorder is Microsoft Stream's `StreamCameraEmbed.aspx`. Its frame-ancest
   - Hovering shows Remove video clip at the top right.
   - Send carries the AMSVideo element before the text, and `amsreferences: [id]`.
 
+## 17a. Formatting shortcuts, caret formatting, Markdown, emoji, slash commands, drops and uploads (Teams web 26110100726 as OST Test 3, 2026-12-09; TASK-0617/0618)
+- **Caret formatting.** Bold, Italic, Underline, Strikethrough and Code (keys or the bar) with nothing selected:
+  - when the cursor is inside its paragraph's text (not at its start or end) and touches a word, the whole white-space-delimited word ("alpha," with its comma) is selected and formatted;
+  - otherwise the format is for the next text typed there (pressing again takes it back; at the end of bold text, Ctrl+B makes the next text plain).
+- **Shortcuts.** Ctrl+K opens Insert link (over the bar's Insert link button; with the bar closed centred 217 in from the box's start, its bottom on the box), its Text to display the selection or the word at the cursor. Ctrl+Alt+4 Quote (a quote that ends the box gets an empty paragraph after it, sent as `<p>&nbsp;</p>`), Ctrl+Alt+1/2/3 Heading 1-3 (again: Paragraph), Ctrl+Alt+P Paragraph. Ctrl+Alt+5 and Ctrl+Shift+7/8 do nothing. Alt+Shift+E opens Record a video clip.
+- **Markdown autoformat**, at once when the closing mark is typed:
+  - inline: `*text*` bold (not italic), `_text_` italic, `~text~` strikethrough, `` `text` `` inline code; the opening mark at the paragraph's start or after a space, the text inside not starting or ending with a space; `**`, `__`, `~~`, ` `` ` and marks inside a word stay as typed; the next text is plain;
+  - at a paragraph's start: `# `, `## `, `### ` (more #: Heading 3) headings, `>` a quote (no space needed), `1. ` a numbered list, `- ` or `* ` a bulleted list, ` ``` ` a code block (what follows goes into it); `1) ` and `2. ` stay as typed;
+  - `[text](https://…)` a link once `)` is typed (the text two characters or more);
+  - Ctrl+Z gives the marks back.
+- **`:` emoji suggestions** (EmoticonColon): a word of ":" and two or more letters (one once the list is open), at the start or after a space. The list ("Emoji", 12 px #424242 at (20, 9) in a 36 px header; 300 wide, at most 300 of 38 px rows, left edge on the ":", bottom on the line; the emoticon (20) at 21 and ":name:" (14, the typed part bold) at 49; the picked row #E6E6E6) holds up to 40, ranked as Teams' emoji search worker (module 127739): an exact shortcut 200, the best of a shortcut's prefix (2 per letter), a word's prefix (1.5) and a match inside (1, two letters or more), plus how much and how early it matched, 1000 for any shortcut match, a keyword's prefix (1 per letter), the ones recently put in on this device (Teams' stored recent items, not the roamed recentReactions) a tenth more, popularity (1549 / rank / 100); ties by id. A row's label is its first shortcut holding the letters (parentheses and a Unicode id's number left out), else its first word shortcut (":sob:"). Enter or Tab picks; a closing ":" on an exact name, or a text emoticon (`:)`, `;)`, `:(`, `:D`, `<3`, four characters at most) typed as a word of its own, turns at once.
+- **Slash commands** (SlashCommands autocomplete): "/" at the start of the message. With no letters, "Recently used": the commands used last first, then the rest in Teams' order (`slashCommandsInComposeConfig`); with letters, "Suggestions": those whose name holds them, in Teams' order. A space or text before the "/" closes it. The list is 378 wide (at most 400), 14 in from the box, its bottom on the line; 53 px rows: a 32 px icon square (#FAFAFA, #E0E0E0 line, radius 4) at (21, 10.5), "/name" (14/20) at 65 and what it does (12/16) under it.
+  - Your own chat: /apps /available /away /brb /busy /code /dnd /gif /goto /loop /offline /record /reset /settings /shortcuts.
+  - A 1:1 adds /hide /mute (/unmute) /participants /removehistory /schedulemessage /workflows; a group chat /hide /leavechat /meetnow /mute /participants /schedulemessage /workflows; a channel /notifications /participants /remindchannel /schedulemessage /workflows. (OST has every one but /remindchannel, which opens a Workflows reminder template OST doesn't have.)
+  - A status command sets your status and shows the toast "Your status is set to available." (/reset: "Your presence status is reset."); /goto puts a pill in the box ("/goto" with "Type a chat or channel", 334 x 32 at (8, 6), #EBEBEB, radius 4, X to drop it) with the go-to list over it (334 wide, 46 px rows 48 apart: the 32 px picture at 12, the title with the typed words bold, the members or team under it).
+- **Drop zone.** Files dragged over a chat (`compose-drop-zone`): the conversation under its header covered by a 2 px #C5CBFA frame and white at 90 %, the 52 px picture and "Share in this chat" (20/28.6 semibold) 8 under it ("Share in this meeting chat", "Share in this thread"). A channel's posts take no drop. Dropped, pictures go into the message (hosted, as a paste) and files attach.
+- **Uploads.** A file attached from this device uploads at once: its card shows `file-upload-progress-bar` (2 px under the header, #E6E6E6 with the brand fill) until the upload ends. Remove attachment cancels an upload in progress (`…/CancelUpload(uploadId=…)`) or sends the uploaded file to the recycle bin (`GetFileById(…)/recycle`). Sending while one uploads shows "Uploading... Please wait.". OST keeps a chat's attached files, and their uploads, when you switch chats.
+
 ## 18. Delivery options, schedule send, Enter, limits
 - **Delivery options** (648927, 871091):
 
@@ -1416,11 +1437,13 @@ Teams' recorder is Microsoft Stream's `StreamCameraEmbed.aspx`. Its frame-ancest
   - **Ctrl+Enter always sends.**
   - **Plain Enter sends only when the Enter setting is "Default" and the formatting bar is collapsed**; otherwise it inserts a new line. Shift+Enter is always a new line.
   - The setting is user preference `composeUserSettings.enterKeyBehavior` = `Default` | `CreateNewLine` ("When writing a message, press Enter to: Send the message / Start a new line (to send, select Send or use {{hotkey}}).").
+  - Saving it (captured on Teams web 2026-12-09): `PUT {chatsvc}/v1/users/ME/properties?name=composeUserSettings` with `{"composeUserSettings": "{\"enterKeyBehavior\":\"CreateNewLine\"}"}`. OST writes it the same way from Settings and reads it with the other user properties (TASK-0617), so the choice follows the account between devices.
 - **Hint under the compose** when it isn't empty: "**Shift+Enter** starts a new line."
   (or "**Enter** starts a new line." when the bar is expanded or the setting is
   CreateNewLine). The first word links to Settings. The hint is not shown for
   a new channel post.
-- **Placeholders**, first match wins:
+- **A chat that takes no messages** (Teams web 2026-12-09, OST Test 3 with the Polls bot, a notification-only bot): the box is #F0F0F0 with its #E0E0E0 line, "You cannot send messages to this bot" (14, #616161, `compose-disabled-placeholder-text`) in place of the placeholder, and every tool greyed. OST reads a bot's `isNotificationOnly` from the app catalog (`app_details::bot_is_notification_only`).
+- **Placeholders** (checked live on Teams web 2026-12-09 as OST Test 3: your own chat, a 1:1 and a group chat all show "Type a message"; the "…to this group." / "…to {{name}}." strings sit with the SMS strings and their code isn't in the chat bundles, so they belong to SMS chats, which need a Teams Phone licence), first match wins:
   1. Copilot chat
   2. "Reply in thread" (and the "…and channel"/"…and chat" variants)
   3. "Type a message" (bot)
@@ -1431,7 +1454,7 @@ Teams' recorder is Microsoft Stream's `StreamCameraEmbed.aspx`. Its frame-ancest
   - Thread reply: a collapsed "Reply" (threaded: "Reply in thread").
   - New post: subject "Add a subject" (250 chars; Ctrl+Enter in it sends), announcement headline "Type a headline" + "Add a background image" + "Color scheme".
   - Footer: [fun picker, Attach, Copilot, Loop, +] … ["Also notify via email"] **Post**.
-  - A draft shows "Continue your draft".
+  - A draft shows "Continue your draft" (expand-post-compose-draft-message, Teams web 2026-12-09): in Post in channel's place, a card 16 in from the posts' sides (56 tall, radius 6, shadow 8): the pencil (Edit 20) at (18, 18); the draft's text (14 semibold, brand #5B5FC7) at 57 and "Continue your draft" (12 italic, brand) 8 after it, in a 32 px button from 44; Discard (Delete 20, #424242) 32 px, 16 from the end. Clicking the text opens the post composer with the draft; Discard asks "Discard draft / You can discard your draft or cancel to keep editing" (Cancel, Discard).
 - **Pre-send checks** (read in Teams 26288's code, module 198077 "draft validation", and measured on winpc 2026-11-16):
   - Send, Enter and Ctrl+Enter all run them, even on an empty box. The first that fails puts its text in a compose banner, the screen reader announces it, and the message stays in the box. Teams' Send button is never disabled by them: spaces alone light it up.
   - The banner is Teams' DefaultBanner, measured with "Please type a message to continue." (spaces, then Send, and an empty box with Enter or Send): 28 tall including its 0.67 px #E0E0E0 border, the box's width, #E6E6E6, radius 4 4 0 0, padding 0 16; the text 14/20 #424242, 4 px down. It has no Close button and goes after 3.0 s (measured 3014 and 3038 ms).
@@ -1473,7 +1496,7 @@ Teams' recorder is Microsoft Stream's `StreamCameraEmbed.aspx`. Its frame-ancest
     - a RegularDraft OST put on the service ("OST draft probe B", accepted with 201) did not show in Teams, not even after a restart. Its startup drafts sync read it, but Teams left it out of the compose box, the Drafts view and its local stream.
     - Drafts can't move between Teams and any other client for these accounts until Microsoft's rollout turns the setting on.
   - "Discard" asks for confirmation (619123).
-  - **OST.** A draft keeps its formatting, as Teams' does: drafts.json holds the compose box's text (the Drafts list's preview), RichText's HTML export and the fun picker's pictures. Switching back or restarting reads that HTML into blocks (`teams_cli::api::compose_blocks`), which richtext.cpp builds back into the document with its quote, code block, heading, list, table, inline code, link and mention formats. Plain drafts from older versions still load. Only a compose box changed since it loaded the draft writes it back, so another view of the same chat (a call window's chat pane) can't overwrite it with an older or empty copy.
+  - **OST.** The box is saved as the chat's draft 400 ms after its last change (Teams' compose debounce; it was 1000 ms). A draft keeps its formatting, as Teams' does: drafts.json holds the compose box's text (the Drafts list's preview), RichText's HTML export and the fun picker's pictures. Switching back or restarting reads that HTML into blocks (`teams_cli::api::compose_blocks`), which richtext.cpp builds back into the document with its quote, code block, heading, list, table, inline code, link and mention formats. Plain drafts from older versions still load. Only a compose box changed since it loaded the draft writes it back, so another view of the same chat (a call window's chat pane) can't overwrite it with an older or empty copy.
     - Roaming follows Teams (`teams_cli::api::drafts`), behind the same `enableRoamMessageDraft` (`OST_ROAM_DRAFTS=1` or `0` overrides it for testing). 400 ms after a save the draft goes in Teams' sent form (the same HTML and mentions JSON as sending) with Teams' POST, PUT or DELETE. Its id and clientmessageid are kept in drafts.json.
     - At startup, and each time a chat opens, OST reads the drafts list. Another device's draft for a chat with none here becomes its draft, loaded in a sent message's edit form. A change or delete of the shared draft replaces or clears it unless it was edited here since. A different draft next to OST's own shows Teams' conflict banner and "Saved draft" dialog. The dialog's frame is the Discard draft dialog's, since Teams' can't be opened on this tenant.
     - `--draft-roam-test` checks it with OST on both sides.
@@ -1493,6 +1516,7 @@ Teams' recorder is Microsoft Stream's `StreamCameraEmbed.aspx`. Its frame-ancest
   - Team and channel results are labelled "Team" / "Channel"; "@Channel — Notify everyone who's joined the channel".
   - Tags show as "Channel tag | # people" / "Team tag | # people".
   - At most 20 channel results.
+- **People's labels** (Teams' people-picker postfix, `shouldAddExternalTag`): someone federated, an org contact or extended-directory user, or on Teams free or Skype gets " (External)" after their name; you get " (You)". Live as OST Test 3 (2026-12-09), a group chat's and a channel's "@" never list you.
 - **Extra rows**: "Add agent to the chat / channel" (opens the in-context Store, store.md §3), "Add someone to the chat" (group chats), "Share someone's contact info". Name suffixes "(You)" and "(External)". Rows sit 5 apart; Everyone, Add agent and Share are 49.3 tall, Add someone 48.7, people 47.3 (measured on winpc, 2026-11-09).
 - **Everyone row rules** (worker `getEveryoneActionItem`):
   - It is offered when (members − 1) fits the chat's limit, whatever is typed: getChatMentionResults adds it after the people and bots without matching the query (930187 `so`/`uo`). Measured on winpc (TASK-0437): "@d", "@zz" and "@x y" list Everyone in a group chat and in a meeting chat.
@@ -1690,4 +1714,4 @@ message, yours too, unless it was deleted or is a control message.
 - [x] Pre-send checks (2026-11-16): Teams' list, order, words and DefaultBanner, measured on winpc (§18). Loop, pasted pictures, Nearby, Teams for life and the new-chat form's checks are not in OST.
 - [x] Drafts (2026-11-16): kept with their formatting; roamed with Teams' protocol behind enableRoamMessageDraft, which is off for this tenant (§18), so Teams and OST can't exchange drafts here yet.
 - [ ] @mention rules: Everyone limits (channel, team and tag mentions done).
-- [ ] Message and compose keyboard shortcuts in §20.
+- [ ] Message and compose keyboard shortcuts in §20. (Compose: Ctrl+K, Ctrl+Alt+1/2/3/4/P, caret formatting, Markdown, `:` emoji, slash commands and Alt+Shift+E as §17a, TASK-0617/0618.)

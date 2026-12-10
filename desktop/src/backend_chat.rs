@@ -17,6 +17,9 @@ pub mod qobject {
         /// terms, hits: [{id, parent_id, sender_mri, sender_name,
         /// sender_mail, time, text, file_name, file_type, url}]}.
         #[qproperty(QString, find_json)]
+        /// Compose boxes' file uploads: {"{chat}\n{path}": {progress 0-1,
+        /// done, error}}.
+        #[qproperty(QString, attach_uploads_json)]
         /// The search results page: {key, tab, loading, error, page:
         /// {order, terms, messages, files, images, chats, channels, people,
         /// events, …}} (api::search::Page).
@@ -1037,6 +1040,41 @@ pub mod qobject {
         /// and the next message's delivery option.
         #[qinvokable]
         fn send_files_html(self: Pin<&mut ChatBackend>, paths: &QString, editor_html: &QString);
+        /// Set a group chat's picture (Teams' Change profile picture):
+        /// `source` "preset:{name}" (one of Teams' presets),
+        /// "emoji:{id}" (a Teams emoticon), "file:{path}" (a picture from
+        /// this device, up to 4 MB) or "default" (back to the members'
+        /// merged picture). The outcome comes as group_picture_saved.
+        #[qinvokable]
+        fn set_group_picture(self: Pin<&mut ChatBackend>, chat_id: &QString, source: &QString);
+        /// Whether a group chat has a picture of its own (set with Change
+        /// profile picture), as its thread last said.
+        #[qinvokable]
+        fn has_group_picture(self: &ChatBackend, chat_id: &QString) -> bool;
+        /// Whether a 1:1 bot's chat takes messages: answers with
+        /// bot_messaging_known (a notification-only bot's doesn't).
+        #[qinvokable]
+        fn load_bot_messaging(self: Pin<&mut ChatBackend>, chat_id: &QString, bot: &QString);
+        /// A bot chat's answer to load_bot_messaging.
+        #[qsignal]
+        fn bot_messaging_known(
+            self: Pin<&mut ChatBackend>,
+            chat_id: QString,
+            notification_only: bool,
+        );
+        /// A group picture saved ("" error) or not.
+        #[qsignal]
+        fn group_picture_saved(self: Pin<&mut ChatBackend>, chat_id: QString, error: QString);
+        /// Start uploading a file attached in a compose box (Teams uploads
+        /// as it attaches, its card showing the progress: TASK-0618);
+        /// sending takes the finished upload.
+        #[qinvokable]
+        fn start_attach_upload(self: Pin<&mut ChatBackend>, chat_id: &QString, path: &QString);
+        /// A compose box's attached file removed: its upload stops, or the
+        /// uploaded file goes to the recycle bin (Teams' Remove
+        /// attachment).
+        #[qinvokable]
+        fn cancel_attach_upload(self: Pin<&mut ChatBackend>, chat_id: &QString, path: &QString);
         /// Send a formatted message (the compose editor's rich text).
         #[qinvokable]
         fn send_rich(self: Pin<&mut ChatBackend>, editor_html: &QString);
@@ -1247,6 +1285,89 @@ pub(crate) fn chat_name(id: &str) -> Option<String> {
     .flatten()
 }
 
+/// How many "changed the group profile picture" rows each chat's timeline
+/// had when it last loaded; true when a chat seen before has another.
+fn picture_updates_changed(chat: &str, count: usize) -> bool {
+    static SEEN: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, usize>>> =
+        std::sync::OnceLock::new();
+    let mut seen = SEEN.get_or_init(Default::default).lock().unwrap();
+    let before = seen.insert(chat.to_string(), count);
+    before.is_some_and(|b| b != count)
+}
+
+/// A compose box's attached file uploading (or uploaded) before sending.
+#[derive(Default)]
+struct AttachUpload {
+    progress: f64,
+    record: Option<serde_json::Value>,
+    error: String,
+    task: Option<tokio::task::AbortHandle>,
+}
+
+type AttachKey = (String, String);
+
+fn attach_uploads() -> &'static std::sync::Mutex<std::collections::HashMap<AttachKey, AttachUpload>>
+{
+    static STORE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<AttachKey, AttachUpload>>,
+    > = std::sync::OnceLock::new();
+    STORE.get_or_init(Default::default)
+}
+
+/// A compose box's file as the store keys it: a local path.
+fn local_attach_path(p: &str) -> String {
+    crate::link_gate::file_url_to_path(p)
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// The finished upload of a file attached in `chat`, taken for its
+/// message (none: still uploading, failed, or never started).
+fn take_attach_record(
+    conversation: &str,
+    chat: &str,
+    path: &std::path::Path,
+) -> Option<serde_json::Value> {
+    let path = path.to_string_lossy().into_owned();
+    let mut store = attach_uploads().lock().unwrap();
+    // (A channel thread's box keys its uploads by the thread's conversation,
+    // "{channel};messageid={root}"; others by the chat.)
+    let key = [conversation, chat]
+        .into_iter()
+        .map(|c| (c.to_string(), path.clone()))
+        .find(|k| store.contains_key(k))?;
+    // A finished upload goes with the message; a failed one is dropped
+    // (the file is uploaded as it's sent), so it can be attached again.
+    let done = store
+        .get(&key)
+        .is_some_and(|u| u.record.is_some() || !u.error.is_empty());
+    if !done {
+        return None;
+    }
+    let record = store.remove(&key).and_then(|u| u.record);
+    drop(store);
+    publish_attach_uploads();
+    record
+}
+
+/// The uploads as JSON for QML, set on the Qt thread.
+fn publish_attach_uploads() {
+    let json = {
+        let store = attach_uploads().lock().unwrap();
+        let map: serde_json::Map<String, serde_json::Value> = store
+            .iter()
+            .map(|((chat, path), u)| {
+                (
+                    format!("{chat}\n{path}"),
+                    json!({ "progress": u.progress, "done": u.record.is_some(), "error": u.error }),
+                )
+            })
+            .collect();
+        serde_json::Value::Object(map).to_string()
+    };
+    CHAT.queue(move |o| o.set_attach_uploads_json(QString::from(json.as_str())));
+}
+
 // Plain accessors for code outside the domain (Qt thread).
 pub(crate) fn activity_json() -> QString {
     CHAT.with(|o| o.activity_json().clone()).unwrap_or_default()
@@ -1255,6 +1376,7 @@ pub(crate) fn activity_json() -> QString {
 #[derive(Default)]
 pub struct ChatRust {
     find_json: QString,
+    attach_uploads_json: QString,
     search_page_json: QString,
     search_in_json: QString,
     search_page_key: String,
@@ -8124,6 +8246,14 @@ impl qobject::ChatBackend {
                 }
                 match result {
                     Ok((json, last_id, has_older)) => {
+                        // Someone changed the group's picture since: the
+                        // chat's picture is read again (TASK-0611).
+                        if picture_updates_changed(
+                            &wanted,
+                            json.matches("\"PictureUpdate\"").count(),
+                        ) {
+                            with_core(|b| b.forget_photos(&format!("chat:{wanted}")));
+                        }
                         let banner = pinned_banner_json(&wanted);
                         this.as_mut()
                             .set_pinned_json(QString::from(banner.as_str()));
@@ -10712,6 +10842,200 @@ impl qobject::ChatBackend {
         self.send_files_in(chat_id.clone(), chat_id, paths, text, None);
     }
 
+    pub fn load_bot_messaging(self: Pin<&mut Self>, chat_id: &QString, bot: &QString) {
+        let (chat, bot) = (chat_id.to_string(), bot.to_string());
+        if !bot.starts_with("28:") {
+            return;
+        }
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let quiet = match TeamsClient::new().await {
+                Ok(client) => api::app_details::bot_is_notification_only(&client, &bot)
+                    .await
+                    .unwrap_or(false),
+                Err(_) => false,
+            };
+            let _ = qt.queue(move |this| {
+                this.bot_messaging_known(QString::from(chat.as_str()), quiet);
+            });
+        });
+    }
+
+    pub fn has_group_picture(&self, chat_id: &QString) -> bool {
+        api::thread_picture(&chat_id.to_string()).is_some()
+    }
+
+    pub fn set_group_picture(self: Pin<&mut Self>, chat_id: &QString, source: &QString) {
+        let (chat, source) = (chat_id.to_string(), source.to_string());
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let result = async {
+                let client = TeamsClient::new().await?;
+                // The members' merged picture again: the chat's own goes.
+                if source == "default" {
+                    return api::directory::remove_group_picture(&client, &chat).await;
+                }
+                let png = if let Some(name) = source.strip_prefix("preset:") {
+                    let url = api::directory::group_picture_preset_url(name)
+                        .context("Not one of Teams' pictures")?;
+                    let resp = client.http().get(&url).send().await?;
+                    anyhow::ensure!(resp.status().is_success(), "Picture not found");
+                    resp.bytes().await?.to_vec()
+                } else if let Some(id) = source.strip_prefix("emoji:") {
+                    // Teams' emoticon at 100 px (Teams web 2026-12-09).
+                    anyhow::ensure!(
+                        !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'),
+                        "Not an emoticon"
+                    );
+                    let url = format!(
+                        "https://statics.teams.cdn.office.net/evergreen-assets/personal-expressions/v2/assets/emoticons/{id}/default/100_f.png"
+                    );
+                    let resp = client.http().get(&url).send().await?;
+                    anyhow::ensure!(resp.status().is_success(), "Emoticon not found");
+                    resp.bytes().await?.to_vec()
+                } else if let Some(path) = source.strip_prefix("file:") {
+                    let bytes = tokio::fs::read(path)
+                        .await
+                        .context("Cannot read the picture")?;
+                    anyhow::ensure!(
+                        bytes.len() <= 4 * 1024 * 1024,
+                        "The picture is larger than 4 MB"
+                    );
+                    anyhow::ensure!(api::emoticons::is_raster(&bytes), "Not a picture");
+                    bytes
+                } else {
+                    anyhow::bail!("No picture")
+                };
+                let own = source.starts_with("file:");
+                api::directory::set_group_picture(&client, &chat, png, own).await
+            }
+            .await;
+            let _ = qt.queue(move |mut this| {
+                let error = match &result {
+                    Ok(()) => String::new(),
+                    Err(e) => {
+                        tracing::warn!("group picture not saved: {}", short_error(e));
+                        short_error(e)
+                    }
+                };
+                if result.is_ok() {
+                    // (Read again: the chat's thread now names its picture.)
+                    with_core(|b| b.forget_photos(&format!("chat:{chat}")));
+                }
+                this.as_mut().group_picture_saved(
+                    QString::from(chat.as_str()),
+                    QString::from(error.as_str()),
+                );
+            });
+        });
+    }
+
+    pub fn start_attach_upload(self: Pin<&mut Self>, chat_id: &QString, path: &QString) {
+        let (chat, path) = (chat_id.to_string(), local_attach_path(&path.to_string()));
+        if chat.is_empty() || path.is_empty() {
+            return;
+        }
+        let key = (chat.clone(), path.clone());
+        // (One that failed is tried again.)
+        if attach_uploads()
+            .lock()
+            .unwrap()
+            .get(&key)
+            .is_some_and(|u| u.error.is_empty())
+        {
+            return;
+        }
+        attach_uploads()
+            .lock()
+            .unwrap()
+            .insert(key.clone(), AttachUpload::default());
+        publish_attach_uploads();
+        let task_key = key.clone();
+        let handle = runtime().spawn(async move {
+            let watch_key = task_key.clone();
+            let progress: std::sync::Arc<dyn Fn(u64, u64) + Send + Sync> =
+                std::sync::Arc::new(move |done: u64, total: u64| {
+                    let p = if total == 0 {
+                        1.0
+                    } else {
+                        done as f64 / total as f64
+                    };
+                    let changed = match attach_uploads().lock().unwrap().get_mut(&watch_key) {
+                        // (Whole percent steps: the card's bar.)
+                        Some(u) if (p - u.progress).abs() >= 0.01 || p >= 1.0 => {
+                            u.progress = p;
+                            true
+                        }
+                        _ => false,
+                    };
+                    if changed {
+                        publish_attach_uploads();
+                    }
+                });
+            let result = api::files::UPLOAD_PROGRESS
+                .scope(progress, async {
+                    let client = TeamsClient::new().await?;
+                    api::files::upload_for_chat(
+                        &client,
+                        &task_key.0,
+                        std::path::Path::new(&task_key.1),
+                    )
+                    .await
+                })
+                .await;
+            // (Removed while it finished: the file goes back.)
+            let orphan = {
+                let mut store = attach_uploads().lock().unwrap();
+                match (store.get_mut(&task_key), result) {
+                    (Some(u), Ok(record)) => {
+                        u.task = None;
+                        u.progress = 1.0;
+                        u.record = Some(record);
+                        None
+                    }
+                    (Some(u), Err(e)) => {
+                        u.task = None;
+                        u.error = short_error(&e);
+                        None
+                    }
+                    (None, Ok(record)) => Some(record),
+                    (None, Err(_)) => None,
+                }
+            };
+            match orphan {
+                Some(record) => {
+                    if let Ok(client) = TeamsClient::new().await {
+                        let _ = api::files::recycle_uploaded(&client, &record).await;
+                    }
+                }
+                None => publish_attach_uploads(),
+            }
+        });
+        if let Some(u) = attach_uploads().lock().unwrap().get_mut(&key) {
+            u.task = Some(handle.abort_handle());
+        }
+    }
+
+    pub fn cancel_attach_upload(self: Pin<&mut Self>, chat_id: &QString, path: &QString) {
+        let key = (chat_id.to_string(), local_attach_path(&path.to_string()));
+        let Some(u) = attach_uploads().lock().unwrap().remove(&key) else {
+            return;
+        };
+        publish_attach_uploads();
+        if let Some(t) = u.task {
+            t.abort();
+        }
+        if let Some(record) = u.record {
+            runtime().spawn(async move {
+                if let Ok(client) = TeamsClient::new().await
+                    && let Err(e) = api::files::recycle_uploaded(&client, &record).await
+                {
+                    tracing::warn!("removed attachment not recycled: {}", short_error(&e));
+                }
+            });
+        }
+    }
+
     pub fn send_files_html(self: Pin<&mut Self>, paths: &QString, editor_html: &QString) {
         let chat_id = self.rust().current_chat_id.to_string();
         let html = editor_html.to_string();
@@ -10899,6 +11223,15 @@ impl qobject::ChatBackend {
                 tr("Uploading %1").replace("%1", &names.join(", ")).as_str(),
             ));
         }
+        let uploaded: Vec<(std::path::PathBuf, serde_json::Value)> = parts
+            .iter()
+            .filter_map(|p| match p {
+                Part::Local(p) => {
+                    take_attach_record(&conversation, &chat_id, p).map(|r| (p.clone(), r))
+                }
+                _ => None,
+            })
+            .collect();
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -10906,7 +11239,11 @@ impl qobject::ChatBackend {
                 let mut files = Vec::new();
                 for p in &parts {
                     files.push(match p {
-                        Part::Local(p) => api::files::upload_for_chat(&client, &chat_id, p).await?,
+                        // (Uploaded as it was attached, as Teams does.)
+                        Part::Local(p) => match uploaded.iter().find(|(q, _)| q == p) {
+                            Some((_, record)) => record.clone(),
+                            None => api::files::upload_for_chat(&client, &chat_id, p).await?,
+                        },
                         // Shared with the chat as Teams does (a channel
                         // post invites no one).
                         Part::Cloud(f) => {

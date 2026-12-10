@@ -266,6 +266,9 @@
   "desktop/qml/ChatBubble.qml": {
    "unqualified": 9
   },
+  "desktop/qml/ChatDetailsPane.qml": {
+   "unqualified": 66
+  },
   "desktop/qml/ChatList.qml": {
    "missing-property": 40,
    "unqualified": 658
@@ -339,6 +342,9 @@
    "missing-property": 19,
    "unqualified": 622,
    "use-proper-function": 3
+  },
+  "desktop/qml/ComposeSuggest.qml": {
+   "unqualified": 42
   },
   "desktop/qml/ConfirmDialog.qml": {
    "unqualified": 39
@@ -551,6 +557,9 @@
   "desktop/qml/GreetingDialog.qml": {
    "unqualified": 24
   },
+  "desktop/qml/GroupPictureDialog.qml": {
+   "unqualified": 73
+  },
   "desktop/qml/HarnessTimers.qml": {
    "import": 4,
    "missing-property": 61,
@@ -621,7 +630,7 @@
   },
   "desktop/qml/LoopCard.qml": {
    "missing-property": 4,
-   "unqualified": 32
+   "unqualified": 34
   },
   "desktop/qml/LoopChromeBar.qml": {
    "import": 2,

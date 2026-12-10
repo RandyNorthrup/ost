@@ -233,6 +233,9 @@ Rectangle {
     readonly property bool peerNoteShown: peerNoteText !== "" && compose.visible && !dismissedPeerNotes[chatId + "|" + peerNoteText]
     property bool composeNoteMuted: false
     property bool composeDisabled: false
+    /// The box takes no messages (a notification-only bot's chat): no
+    /// drops, Attach or clips either.
+    readonly property bool composeBlocked: !!compose.blockedText
     /// What the disabled box says (Teams, a chat you left: "You can't send
     /// messages because you are not a member of the chat.").
     property string composeDisabledText: ""
@@ -349,7 +352,7 @@ Rectangle {
         case "del":
             if (has("delete-scheduled")) return () => chatBackend.cancelScheduled(m.draft_id)
             return has("delete") ? () => { root.deleteMessage(m.id); root.listAnnounce(qsTr("Message deleted. Press enter to activate the undo button section.")) } : null
-        case "p": return has("pin") || has("unpin") ? () => chatBackend.setMessagePinned(m.id, has("pin")) : null
+        case "p": return has("pin") || has("unpin") ? () => { const pin = has("pin"); chatBackend.setMessagePinned(m.id, pin); if (pin) root.openDetailsOnPin() } : null
         case "s": return has("save") || has("unsave") ? () => msgHost.saveMessage(m, has("save")) : null
         case "u": return has("unread") ? () => { chatBackend.markMessageUnread(m.id, m.client_message_id || ""); root.listAnnounce(qsTr("Message marked as unread", "messaging:k2g4wb4oj")) } : null
         case "f": return has("forward") && !root.selecting ? () => msgHost.forwardOne(m) : null
@@ -414,7 +417,36 @@ Rectangle {
         msgHost.replyWithQuote(m)
         return true
     }
-    function toggleDetails() { participants.visible = !participants.visible }
+    // A chat's details pane ("In this chat", Main's ChatDetailsPane: Teams'
+    // chat info pane, TASK-0612); a channel keeps its people flyout.
+    property bool detailsPaneOpen: false
+    onDetailsPaneOpenChanged: if (detailsPaneOpen) { finding = false; copilotOpen = false; copilotHistoryOpen = false; participants.visible = false }
+    function openGroupPictureForTest() { groupPictureDialog.start(root.chatId, root.chatName) }
+    function closeGroupPictureForTest() { groupPictureDialog.close() }
+    function openGroupPictureEmojiForTest() { groupPictureDialog.emojiPage = true }
+    /// The pinned banner's See all: the details pane's Pinned view (Main).
+    signal pinnedSeeAll()
+    function openDetailsOnPin() { if (!root.isChannel && !root.pane && !root.popout) root.detailsPaneOpen = true }
+    // (The details pane lives in the main window: a pop-out or side chat
+    // shows its people as a channel does.)
+    function toggleDetails() { if (root.isChannel || root.popout || root.pane) participants.visible = !participants.visible; else root.detailsPaneOpen = !root.detailsPaneOpen }
+    function openParticipants() { participants.visible = true }
+    /// The pane's people (you first), pinned messages (newest first, 10)
+    /// and files (newest first).
+    function detailsMembers() { return participants.rosterMembers() }
+    function detailsPinned() {
+        return root.messages.filter(m => m.pinned && !m.deleted).slice().reverse().slice(0, 10)
+            .map(m => ({ id: m.id, text: m.text || "", sender: m.mine ? root.myName : (m.sender || ""), sender_mri: m.mine ? backend.userMri : (m.sender_mri || ""), time: m.time }))
+    }
+    function detailsFiles() {
+        return root.messages.reduce((a, m) => a.concat((m.files || []).map(f => Object.assign({ from: m.mine ? root.myName : m.sender, time: m.time, message_id: m.id }, f))), []).reverse()
+    }
+    function copyLinkOf(id) {
+        const m = root.messages.find(x => x.id === id)
+        if (m) chatBackend.copyMessageLink(JSON.stringify({ id: m.id, sender: m.sender || "", text: m.text || "", root_id: m.root_id || "" }), JSON.stringify({ team_id: root.teamId, team_name: root.teamName, channel_name: "", conversation: "" }))
+    }
+    /// Alt+Shift+E: the video clip recorder for this conversation's box.
+    function recordClipShortcut() { if (compose.visible && compose.canRecordClip && !root.composeDisabled && !root.composeBlocked) clips.recordFor(compose) }
     // A channel's tabs, as Teams lists them: Posts, Shared (its Files
     // tab), then the channel's own tabs in order (Page, Notes, apps).
     // A chat's own tabs (its `tab::` thread properties, after Teams' built-in
@@ -731,14 +763,14 @@ Rectangle {
     // take its place.
     property bool copilotHistoryOpen: false
     onCopilotOpenChanged: if (copilotOpen) copilotHistoryOpen = false
-    onCopilotHistoryOpenChanged: if (copilotHistoryOpen) { copilotOpen = false; finding = false; participants.visible = false }
+    onCopilotHistoryOpenChanged: if (copilotHistoryOpen) { copilotOpen = false; finding = false; participants.visible = false; detailsPaneOpen = false }
     function toggleCopilot() {
         if (!copilotButton) return
         copilotOpen = !copilotOpen
-        if (copilotOpen) { finding = false; participants.visible = false; copilotUnread = unreadTime() }
+        if (copilotOpen) { finding = false; participants.visible = false; detailsPaneOpen = false; copilotUnread = unreadTime() }
         console.info("COPILOT chat pane", copilotOpen, isMeetingChat ? "meeting" : "chat")
     }
-    onFindingChanged: if (finding) { copilotOpen = false; copilotHistoryOpen = false; meetingsOpen = false }
+    onFindingChanged: if (finding) { copilotOpen = false; copilotHistoryOpen = false; meetingsOpen = false; detailsPaneOpen = false }
     // The chat's unread time when Copilot opened (Teams'
     // unreadMessageTime, only while the chat had unread messages): the
     // message before the first unread one.
@@ -937,7 +969,7 @@ Rectangle {
     }
     readonly property bool composeFocused: input.activeFocus
     readonly property bool detailsOpen: participants.visible
-    function attachFile() { if (compose.visible && compose.filesAllowed) root.openAttach(compose.attachButton()) }
+    function attachFile() { if (compose.visible && compose.filesAllowed && !backend.networkOffline && !root.composeBlocked) root.openAttach(compose.attachButton()) }
     function replyForTest(text) { return channelPosts.replyToNewestForTest(text) }
     // Test hooks for the compose box.
     function setComposeText(t) { root.setPlain(t) }
@@ -1126,6 +1158,53 @@ Rectangle {
         body: qsTr("This will remove the chat from your list and search. It affects you only.")
         confirmText: qsTr("Remove")
         onConfirmed: chatBackend.removeChatHistory(root.chatId)
+    }
+    // Teams' compose slash commands for this conversation (Teams web
+    // 2026-12-09, OST Test 3): every box has the status, /code, /gif,
+    // /goto, /loop, /record, /settings and /shortcuts ones; a chat adds
+    // /hide, /mute (/unmute when muted), /participants, /schedulemessage
+    // and /workflows, a group chat /leavechat and /meetnow, a 1:1
+    // /removehistory; a channel /notifications, /participants,
+    // /schedulemessage and /workflows. Your own chat has only the shared
+    // ones. Teams for personal use has none (desktop work accounts only).
+    readonly property var slashList: {
+        if (root.personal || root.composeDisabled || root.composeTextOnly) return []
+        const base = ["apps", "available", "away", "brb", "busy", "code", "dnd", "gif", "goto", "loop", "offline", "record", "reset", "settings", "shortcuts"]
+        // (A Threads channel's thread pane is the channel's, not a chat.)
+        // (A thread pane has no people list of its own.)
+        if (root.isChannel || root.threadChannel) return allowed(base.concat(root.isChannel ? ["notifications", "participants", "schedulemessage", "workflows"] : ["schedulemessage", "workflows"]))
+        if (root.isSelf) return allowed(base)
+        const more = ["hide", root.chatMuted ? "unmute" : "mute", "participants", "schedulemessage", "workflows"]
+        if (root.isGroup || root.isMeetingChat) more.push("leavechat")
+        if (root.isGroup && !root.isMeetingChat) more.push("meetnow")
+        if (!root.isGroup && !root.isMeetingChat) more.push("removehistory")
+        return allowed(base.concat(more))
+    }
+    // (Commands the box can't do here are left out: a clip where clips
+    // can't be recorded, scheduling where messages can't be scheduled.)
+    function allowed(list) {
+        return list.filter(n => (n !== "record" || compose.canRecordClip) && (n !== "schedulemessage" || compose.scheduleAllowed)
+                               && (n !== "loop" || (compose.loopAllowed && compose.scheduleAt === 0)) && (n !== "meetnow" || !root.callsDisabled))
+    }
+    function runSlashCommand(name) {
+        switch (name) {
+        case "hide": chatBackend.setChatHidden(root.chatId, true); break
+        case "mute": chatBackend.setChatMuted(root.chatId, true); break
+        case "unmute": chatBackend.setChatMuted(root.chatId, false); break
+        case "participants": participants.visible = true; break
+        case "removehistory": removeHistoryAsk.open(); break
+        case "leavechat": leaveAsk.open(); break
+        case "meetnow": if (!root.callsDisabled && callBackend.callState === "") callBackend.meetNow(); break
+        case "workflows": if (root.isChannel || root.threadChannel) window.openWorkflows(root.threadChannel || root.chatId); else window.chatWorkflowsFor(root.chatId, root.chatName); break
+        case "notifications": if (root.isChannel) channelMenu.needNotifyDialog().start(channelMenu.channel); break
+        case "settings": window.launchSettingsGeneral(); break
+        case "shortcuts": window.needShortcutsDialog().open(); break
+        }
+    }
+    // /leavechat's "Leave chat?" (as the chat list's Leave).
+    LeaveChatDialog {
+        id: leaveAsk
+        onConfirmed: removeHistory => { chatBackend.leaveChat(root.chatId); if (removeHistory) chatBackend.removeChatHistory(root.chatId) }
     }
     // Go to a message (a quote card's target), if it is loaded.
     // The chat's call: one going on (a start with no end), whether we're in
@@ -1441,7 +1520,17 @@ Rectangle {
         // A thread view keeps its reply's draft as Teams does (its post's
         // reply chain, "{channel};messageid={post}"), roamed with it.
         if (draftChat) root.saveDraft(draftChat)
+        // Files attached in a chat stay with it (their uploads go on), as
+        // Teams keeps them with the chat's draft (TASK-0618).
+        if (draftChat) {
+            const kept = Object.assign({}, root.filesByChat)
+            if (root.pendingFiles.length) kept[draftChat] = { chat: root.filesChat, files: root.pendingFiles.slice() }
+            else delete kept[draftChat]
+            root.filesByChat = kept
+        }
         draftChat = root.threadRoot ? root.threadChannel + ";messageid=" + root.threadRoot : chatId
+        root.pendingFiles = (root.filesByChat[draftChat] || { files: [] }).files
+        root.filesChat = chatId
         root.loadDraft()
         if (root.perfOn) backend.perfMark("qml: Conversation's onChatIdChanged", Date.now() - perfT, 0)
     }
@@ -1454,7 +1543,12 @@ Rectangle {
         compose.conflictDraft = d && d.conflict ? d.conflict : null
         compose.draftConflict = !!(d && d.conflict)
         draftShown = draftKey(compose.draftState())
+        postDraftText = root.isChannel ? compose.draftState().text.trim() : ""
     }
+    // A channel's new post kept as a draft while its composer is closed
+    // (ChannelPosts' "Continue your draft").
+    property string postDraftText: ""
+    onPostingChanged: if (!posting && root.isChannel) postDraftText = compose.draftState().text.trim()
     // A draft changed on another device (Teams' roamed drafts): the box
     // takes it if you haven't typed since it loaded.
     Connections {
@@ -1486,10 +1580,11 @@ Rectangle {
         chatBackend.saveDraft(chat, d.text, d.html, JSON.stringify(d.media))
         draftShown = key
     }
-    // Keep the draft current while typing (so it survives a quit).
+    // Keep the draft current while typing (so it survives a quit): saved
+    // 400 ms after the last change, Teams' compose draft debounce.
     Timer {
         id: draftSave
-        interval: 1000
+        interval: 400
         onTriggered: if (root.draftChat) root.saveDraft(root.draftChat)
     }
     /// Your own notes chat: Teams drops the call and people buttons and
@@ -1498,9 +1593,25 @@ Rectangle {
     signal typing()
     signal react(string messageId, string key, bool on)
     // The message actions' host (menus, pickers, who reacted, edit state).
+    // A 1:1 with a bot that only sends notifications takes no messages:
+    // Teams' compose reads "You cannot send messages to this bot".
+    property bool botQuiet: false
+    readonly property string oneBot: {
+        if (root.isGroup || root.isChannel || root.isSelf) return ""
+        const bots = root.chatMembers.filter(m => String(m.mri || "").startsWith("28:"))
+        return bots.length === 1 && root.chatMembers.length <= 2 ? bots[0].mri : ""
+    }
+    onOneBotChanged: { root.botQuiet = false; if (root.oneBot) chatBackend.loadBotMessaging(root.chatId, root.oneBot) }
+    Connections {
+        target: chatBackend
+        function onBotMessagingKnown(chat, quiet) { if (chat === root.chatId) root.botQuiet = quiet }
+    }
     MessageHost {
         id: msgHost
         messages: root.messages
+        // Pinning opens the chat's details pane, where Pinned lists it
+        // (Teams web 2026-12-09; not a channel or a side chat).
+        onPinnedByMe: root.openDetailsOnPin()
         // (A channel's thread shown here names its channel: Share to
         // Outlook and the other message actions go there.)
         chatId: root.threadChannel || root.chatId
@@ -1577,6 +1688,7 @@ Rectangle {
     readonly property alias quickReactions: msgHost.quickReactions
     function startEdit(m) { msgHost.startEdit(m) }
     function openEmojiFor(box) { msgHost.openEmojiFor(box) }
+    function openGifsFor(box) { msgHost.openGifsFor(box) }
     function openReactionPicker(id, anchor) { msgHost.openReactionPicker(id, anchor) }
     function openMessageMenu(m, anchor, rightClick, px, py, context) { msgHost.openMessageMenu(m, anchor, rightClick, px, py, context) }
     function commonKey(id) { return msgHost.commonKey(id) }
@@ -1863,7 +1975,21 @@ Rectangle {
             meeting: root.isMeetingChat
             meetingGlyph: 32
             meetingIcon: root.backroom ? "calendar-lock-20" : "meeting-chat-20"
+            // A group chat's picture changes from here (Teams: a camera on
+            // a dimmed picture on hover, "Change profile picture"; Teams
+            // web 2026-12-09, TASK-0611).
+            readonly property bool canChangePicture: root.isGroup && !root.isMeetingChat && !root.isChannel && root.chatId.indexOf("19:") === 0 && !root.personal
+            Rectangle {
+                visible: parent.canChangePicture && picHover.hovered
+                anchors.fill: parent; radius: width / 2
+                color: "#66000000"
+                FluentIcon { anchors.centerIn: parent; name: "camera-20-filled"; size: 16; color: "white" }
+            }
+            HoverHandler { id: picHover; enabled: parent.canChangePicture; cursorShape: Qt.PointingHandCursor }
+            TapHandler { enabled: parent.canChangePicture; onTapped: groupPictureDialog.start(root.chatId, root.chatName) }
+            ToolTip.visible: canChangePicture && picHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Change profile picture")
         }
+        GroupPictureDialog { id: groupPictureDialog }
         Avatar {
             id: channelAvatar
             visible: root.isChannel
@@ -2758,12 +2884,16 @@ Rectangle {
             // calendar in brand, "Close meetings").
             readonly property bool meetings: root.isChannel && root.meetingsOpen
             x: root.contextLeft + 32 * (1 + root.threadsButton + root.copilotButton)
-            icon: meetings ? "calendar-ltr-20-filled" : root.isChannel ? "panel-right-expand-20" : "panel-left-20"
-            iconColor: meetings ? theme.brand : root.hdrStrong
-            Accessible.name: meetings ? qsTr("Close meetings") : root.isChannel ? qsTr("Open channel details") : qsTr("Open chat details")
+            // A chat's: Open chat details / Close chat details
+            // (chat-info-pane-button: PanelRightExpand, PanelRightContract in
+            // brand while the pane shows).
+            readonly property bool chatOpen: !root.isChannel && root.detailsPaneOpen
+            icon: meetings ? "calendar-ltr-20-filled" : root.isChannel ? "panel-right-expand-20" : chatOpen ? "panel-right-contract-20-filled" : "panel-right-expand-20"
+            iconColor: meetings || chatOpen ? theme.brand : root.hdrStrong
+            Accessible.name: meetings ? qsTr("Close meetings") : root.isChannel ? qsTr("Open channel details") : chatOpen ? qsTr("Close chat details") : qsTr("Open chat details")
             ToolTip.visible: detailsHover.hovered && meetings; ToolTip.delay: 500; ToolTip.text: qsTr("Close meetings")
             HoverHandler { id: detailsHover }
-            onClicked: if (meetings) root.meetingsOpen = false; else participants.visible = !participants.visible
+            onClicked: if (meetings) root.meetingsOpen = false; else root.toggleDetails()
         }
         // More channel options (more-apps-button-tid, 32 x 31.3, ··· at the
         // end): the channel's menu (ChannelMenu), its end 6.3 past the
@@ -2803,7 +2933,7 @@ Rectangle {
                 // the chat's own items.
                 readonly property var moved: [
                     root.contextInline < 1 ? { key: "find", label: qsTr("Find in chat"), icon: "search-20" } : null,
-                    root.contextInline < 2 ? { key: "details", label: qsTr("In this chat"), icon: "panel-left-20", keys: "Alt+P" } : null,
+                    root.contextInline < 2 ? { key: "details", label: qsTr("In this chat"), icon: "panel-right-expand-20", keys: "Alt+P" } : null,
                     root.rosterInMenu ? { key: "participants", label: qsTr("Participants"), icon: "people-add-20" } : null,
                     root.meetingDetailsShown && !root.meetingDetailsInline ? { key: "meetingDetails", label: qsTr("Meeting details"), icon: "text-bullet-list-20" } : null
                 ].filter(i => i !== null)
@@ -2834,7 +2964,8 @@ Rectangle {
                 ]).filter(i => i !== null)
                 onPicked: i => {
                     const k = items[i].key
-                    if (k === "details" || k === "participants") participants.visible = !participants.visible
+                    if (k === "details") root.toggleDetails()
+                    else if (k === "participants") participants.visible = !participants.visible
                     else if (k === "find") root.toggleFind()
                     else if (k === "copilotHistory") root.copilotHistoryOpen = true
                     else if (k === "meetingDetails") root.openMeetingDetails(root.meeting.join_url, root.meeting.ical_uid, root.meeting.start || "")
@@ -2911,9 +3042,54 @@ Rectangle {
         host: msgHost
         posting: root.posting
         onStartPost: { root.posting = true; compose.focusSubject() }
+        draftText: root.isChannel && !root.posting ? root.postDraftText : ""
+        onDiscardDraftRequested: compose.requestCancel()
         onOpenImage: (list, i, m) => root.openImageViewer(list, i, m)
         canOpenFiles: true
         onOpenFileRequested: f => root.openFileRequested(f)
+    }
+    // Teams' compose drop zone (compose-drop-zone, Teams web 2026-12-09):
+    // files dragged over a chat cover the conversation under its header
+    // with a 2 px BrandStroke2 frame and NeutralBackground1 at 90 %, the
+    // 52 px picture and "Share in this chat" (20/28.6 semibold) 8 under it,
+    // centred. Dropped, pictures go into the message and files attach.
+    // (A channel's posts take no drop.)
+    readonly property bool dropOffered: compose.visible && compose.enabled && !root.composeDisabled && !root.composeTextOnly && !root.composeBlocked
+        && (!root.isChannel || !!root.threadRoot) && root.chatId !== ""
+    DropArea {
+        id: composeDrop
+        enabled: root.dropOffered
+        anchors { top: header.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
+        z: 50
+        keys: ["text/uri-list"]
+        // (Only files: a dragged web link isn't one.)
+        function files(urls) { return Array.from(urls || []).filter(u => String(u).startsWith("file:")) }
+        onEntered: drag => { if (!drag.hasUrls || !files(drag.urls).length) drag.accepted = false }
+        onDropped: drop => { const f = files(drop.urls); if (f.length) { compose.dropFiles(f); drop.acceptProposedAction() } }
+        Rectangle {
+            visible: composeDrop.containsDrag
+            anchors.fill: parent
+            color: "transparent"
+            border.width: 2; border.color: theme.pick("#C5CBFA", "#3D3E78", "#FFFFFF")
+            Rectangle { anchors.fill: parent; anchors.margins: 2; color: theme.surface; opacity: 0.9 }
+            Column {
+                anchors.centerIn: parent; spacing: 8
+                Image {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: 52; height: 52; sourceSize: Qt.size(104, 104)
+                    source: composeDrop.containsDrag ? "../assets/illustrations/compose-drop.svg" : ""
+                }
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: root.isMeetingChat ? qsTr("Share in this meeting chat") : root.threadRoot ? qsTr("Share in this thread") : qsTr("Share in this chat")
+                    font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
+                    lineHeight: 28.57; lineHeightMode: Text.FixedHeight
+                    color: theme.textStrong
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
+                }
+            }
+        }
     }
     // Behind the post composer: the channel's page colour.
     Rectangle {
@@ -4361,7 +4537,7 @@ Rectangle {
                                     mode: "embed"
                                     width: msg.maxBubble - 2 * bubble.pad
                                     componentUrl: String(part.modelData.flowLoop || "")
-                                    onPinRequested: chatBackend.setMessagePinned(msg.modelData.id, true)
+                                    onPinRequested: { chatBackend.setMessagePinned(msg.modelData.id, true); root.openDetailsOnPin() }
                                     Component.onCompleted: appHostBackend.loopHostRequest("pageName", "embedloop:" + msg.modelData.id + ":" + part.index, JSON.stringify({ url: componentUrl }))
                                     Connections {
                                         target: appHostBackend
@@ -6555,7 +6731,9 @@ Rectangle {
                         color: "transparent"
                         FluentIcon { anchors.centerIn: parent; name: removeHover.hovered ? "dismiss-20-filled" : "dismiss-20"; size: 20; color: removeHover.hovered ? theme.brand : theme.textStrong }
                         HoverHandler { id: removeHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: { participants.visible = false; memberRemoveDialog.start(prow.modelData) } }
+                        // (Teams keeps the People list open behind the
+                        // confirmation, Teams web 2026-12-09.)
+                        TapHandler { onTapped: memberRemoveDialog.start(prow.modelData) }
                         ToolTip.visible: removeHover.hovered
                         ToolTip.text: qsTr("Remove")
                         Accessible.role: Accessible.Button
@@ -6674,6 +6852,19 @@ Rectangle {
     function wrapSelection(tag) { compose.wrapSelection(tag) }
     // Files picked to send with the next message (local paths).
     property var pendingFiles: []
+    // Attached files kept for the chats not open now ({draft chat: {chat,
+    // files}}), and the chat the open box's files upload for.
+    property var filesByChat: ({})
+    property string filesChat: ""
+    // The box's files' uploads (Teams uploads as it attaches): {path:
+    // {progress, done, error}}.
+    readonly property var composeUploads: {
+        let all = {}
+        try { all = JSON.parse(chatBackend.attachUploadsJson || "{}") } catch (e) { all = {} }
+        const out = {}
+        for (const p of root.pendingFiles) { const u = all[(root.filesChat || root.chatId) + "\n" + p]; if (u) out[p] = u }
+        return out
+    }
     /// Drop what is attached but not sent (local files and cloud files).
     function clearAttachments() { pendingFiles = []; cloudAttach.clear(); dropLinked() }
     /// A pasted file link still being read when the message went: its card
@@ -7030,6 +7221,9 @@ Rectangle {
         const paths = urls.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, "")))
         const added = paths.filter(p => pendingFiles.indexOf(p) < 0)
         pendingFiles = pendingFiles.concat(added)
+        // A work account's files upload at once, as Teams' do (a personal
+        // account's may be reshared instead: they go as it sends).
+        if (!root.personal) for (const p of added) chatBackend.startAttachUpload(root.filesChat || root.chatId, p)
         compose.storageFull = false
         root.checkFileConflicts(added)
     }
@@ -7177,9 +7371,14 @@ Rectangle {
         MenuPopup {
             id: pinMenu
             margins: 8
+            // With more than one pin: a divider, then See all, which opens
+            // Pinned's own view in the details pane (Teams web 2026-12-09:
+            // rows 34 apart, See all at 79; not in a side chat).
             items: [{ key: "view", label: qsTr("View in chat"), icon: "open-20" }, { key: "unpin", label: qsTr("Unpin for everyone"), icon: "pin-off-20" }]
+                .concat(root.detailsPinned().length > 1 && !root.pane && !root.popout ? [{ separator: true }, { key: "all", label: qsTr("See all") }] : [])
             onPicked: i => {
                 if (items[i].key === "view") root.showMessage(root.pinnedBanner.id)
+                else if (items[i].key === "all") { root.detailsPaneOpen = true; root.pinnedSeeAll() }
                 else chatBackend.setMessagePinned(root.pinnedBanner.id, false)
             }
         }
@@ -7422,8 +7621,14 @@ Rectangle {
         onReshareRequested: root.reshareOlder()
         onFileConflictDismissed: root.keepCopy()
         onQuoteDismissed: root.quoting = null
-        onFileRemoved: path => root.pendingFiles = root.pendingFiles.filter(p => p !== path)
+        onFileRemoved: path => { chatBackend.cancelAttachUpload(root.filesChat || root.chatId, path); root.pendingFiles = root.pendingFiles.filter(p => p !== path) }
+        fileUploads: root.composeUploads
         onEmojiRequested: a => root.openEmojiFor(compose)
+        onGifRequested: a => root.openGifsFor(compose)
+        slashCommands: root.slashList
+        slashChannel: root.isChannel || !!root.threadChannel
+        slashMeeting: root.isMeetingChat
+        onSlashCommand: name => root.runSlashCommand(name)
         cloudFiles: root.pendingCloud
         // Loop components from the chat's or channel's own box, a chat's
         // pop-out window and the in-meeting chat pane (Teams 26304: the
@@ -7449,6 +7654,7 @@ Rectangle {
         // Teams free's Attach media: the pictures go as files (OneDrive and
         // their media store previews).
         onMediaPicked: urls => root.addFiles(urls)
+        onFilesDropped: urls => root.addFiles(urls)
         // Record video clip: in a chat's or channel's own compose box.
         canRecordClip: root.canRecordClips && !root.externalChat
         onRecordClipRequested: clips.recordFor(compose)
@@ -7522,10 +7728,11 @@ Rectangle {
         meetingChat: root.isMeetingChat
         // (A channel's thread suggests the channel's people, mentionChannel: never
         // the members of whatever chat is selected.)
-        mentionables: root.threadChannel ? [] : roster.filter(m => !m.me).map(m => ({ mri: m.mri, name: m.name, mail: m.mail }))
+        blockedText: root.botQuiet && !!root.oneBot ? qsTr("You cannot send messages to this bot") : ""
+        mentionables: root.threadChannel ? [] : roster.filter(m => !m.me).map(m => ({ mri: m.mri, name: m.name, mail: m.mail, external: !!m.external }))
         urgentAllowed: !root.isGroup || root.chatMembers.length <= 20
         onScheduleMeetingRequested: root.scheduleMeeting()
-        onCancelled: { root.quoting = null; root.clearFiles(); compose.resetPost(); compose.importance = ""; compose.scheduleAt = 0; root.posting = false; if (root.draftChat) chatBackend.setDraft(root.draftChat, "") }
+        onCancelled: { root.quoting = null; for (const p of root.pendingFiles) chatBackend.cancelAttachUpload(root.filesChat || root.chatId, p); root.clearFiles(); compose.resetPost(); compose.importance = ""; compose.scheduleAt = 0; root.posting = false; root.postDraftText = ""; if (root.draftChat) chatBackend.setDraft(root.draftChat, "") }
         Connections {
             target: compose.editor
             function onTextChanged() { draftSave.restart() }

@@ -2111,6 +2111,20 @@ Live: header 892 px wide (bucket 834) in a 1280 px window.
      `deleteChat`; in simple-collab mode labelled **"Remove chat
      history"**.
 
+### 7.4a Chat details pane, "In this chat" (Teams web 26110100726 as OST Test 3, 2026-12-09; TASK-0612)
+- The header's chat-info-pane-button ("Open chat details", PanelRightExpand) opens it on the right, where Find in chat goes; it then reads "Close chat details" with PanelRightContract in brand. Find in chat (the pane's search button) replaces it there.
+- As wide as Teams' end slot (360; 420 from a 1440 px window, 480 from 1680, 600 from 1920; narrower when the conversation would get under 320; Teams desktop at 1386 px showed 360) with a 1 px #E0E0E0 line on its left. Header: "In this chat" (14/600) at (21, 20); Find in chat and Close (32 px, #424242) 84 and 52 from the end (336 and 368 at 420), 14 down.
+- When it (or Find) opens and the conversation narrows, Teams' header folds its tabs into a "Chat ⌄" menu under the title (Teams desktop 2026-12-09); OST's header doesn't yet (it's the header's, shared with Find).
+- Sections from 75, each a 20 px header that folds it (a 12 px chevron at 7, the label 12 px #424242 at 21):
+  - **People (N)** (group chats): their 32 px pictures with presence, 40 apart from (21, 103), at most 7; "See all" (14, brand) at (11, 139.3) opens the people list.
+  - **Pinned**: the pinned messages, newest first (10 at most); a row is 48 tall: the sender's picture (32) at 21, the text (14) at 61 over "{sender}, {time}" (12), More options (32) 42 from the end: Unpin for everyone, Copy Link, View in chat.
+  - **Shared**: the chat's files, newest first; the file's type icon (32), its name, "{who}, {time}"; More options: Open (its label is empty in Teams), Copy link, Download, View in chat.
+- With nothing pinned or shared, three cards: a 64 px picture at 17 and its title (14/600) and text (14, #616161) at 93, 84 apart: "Find in chat" / "Search for messages and content shared in the group.", "Pin messages" / "Highlight messages for the group.", "Create and share content" / "Create and share content without leaving this workspace." (pictures `evergreen-assets/messaging/chat-info-pane-{search-keywords,pin,document-add}.svg`). In a 1:1 they start at 102, under People at 193.3.
+
+### 7.4b Group chat picture (TASK-0611)
+- A group chat's header picture shows a camera on a dimmed picture on hover ("Change profile picture"); clicking opens the dialog: 600 x 600; the picked picture (120) at (240, 29), Close at (543, 29), a line, then 66 px choices 82 apart from (60, 200), six a row, scrolling: an uploaded picture (once one is), the current picture, the members' merged picture (when the chat has a picture of its own), then 35 presets (`evergreen-assets/illustrations/tfw/groupchatavatar/120/{Name}.png`). Upload (a picture from this device, 4 MB at most; "Image uploaded successfully" in a green bar), Emoji (Teams' emoticons by category, "Emoji" title, Back) and Save (64 x 32, off until another picture is picked).
+- Saving: `PUT {mt}/beta/threads/{thread}/properties/picture?size=HR120X120&imageBgColor=0xF0F0F0` with a preset's PNG or an emoticon's 100 px PNG; an uploaded picture goes as it is, with its own type (image/jpeg…) and without `imageBgColor`; "Reset to default" (the members' merged picture): `DELETE` the same (captured 2026-12-09). Every member then sees "{name} changed the group profile picture." and the picture from `{mt}/beta/users/{me}/threads/{thread}/properties/pictureV2?usersInfo=…&documentUrl={the thread's picture address}&size=HR64x64`.
+
 ### 7.5 Group chat
 
 - Title: topic, or the generated member list (`fitTitleWidth` when no

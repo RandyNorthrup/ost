@@ -47,6 +47,8 @@ Rectangle {
     property bool live: true
     /// Which compose component it is; another one loads afresh.
     property string loopKey: ""
+    /// A compose component made from a code block ({text, lang}).
+    property var createCode: null
     property bool resetting: false
     onLoopKeyChanged: { resetting = true; Qt.callLater(() => resetting = false) }
     /// Teams' title read when the component is sent: answered by
@@ -54,6 +56,8 @@ Rectangle {
     signal titleRead(string title)
     function requestTitle() { if (loop.item) loop.item.requestTitle(); else root.titleRead("") }
     signal discardRequested()
+    /// Make this collaborative's code put in the new component (or not).
+    signal codeInserted(string how)
     signal linkSettingsRequested()
     signal created(var info)
     signal titleChanged(string title)
@@ -190,11 +194,13 @@ Rectangle {
         sourceComponent: LoopPage {
             kind: root.mode === "embed" || root.mode === "edit" ? "message" : root.mode
             create: root.mode === "compose"
+            createCode: root.createCode
             channel: root.conversation
             componentUrl: root.mode === "compose" ? "" : root.componentUrl
             onCreated: url => root.created(createdInfo)
             onComponentTitleChanged: root.titleChanged(componentTitle)
             onTitleText: t => root.titleRead(t)
+            onCodeInserted: how => root.codeInserted(how)
         }
     }
     // Loop's loading indicator while the component isn't drawn.
