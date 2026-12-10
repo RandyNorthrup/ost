@@ -452,11 +452,12 @@ Window {
     /// a while).
     readonly property var invitees: invites.filter(i => !roster.some(p => (p.id || "").toLowerCase() === (i.id || "").toLowerCase()))
         .map(i => ({ id: i.id, name: i.name, calling: !i.failed, failed: i.failed || "", muted: false }))
-    // Everyone else in the call, as the stage shows them: in a call, also
-    // whoever is still being rung (Teams' "Calling..." tile). A meeting's
-    // invitees, and a failed invite anywhere, are only in the People pane.
+    // Everyone else in the call, as the stage shows them: in a call (a
+    // group call too), also whoever is still being rung (Teams' "Calling..."
+    // tile). A meeting's invitees, and a failed invite anywhere, are only in
+    // the People pane.
     readonly property var others: roster.filter(p => p.id !== selfId)
-        .concat(meeting ? [] : invitees.filter(i => i.calling))
+        .concat(meeting && !groupCall ? [] : invitees.filter(i => i.calling))
     // In-room attendees (Teams' hybrid companion join): once you add a
     // nearby Teams Room (Cast, Room audio), your endpoint names it
     // (meetingRoom) and everyone in the room with you, the room too, is
@@ -785,7 +786,7 @@ Window {
     readonly property var people: meeting
         ? [{ name: selfMeetingName, id: "me", you: true, mutedNow: muted || !hasAudio, hand: handRaised,
              role: (roster.find(p => p.id === selfId) || {}).role || "", interpreter: !!(roster.find(p => p.id === selfId) || {}).interpreter, spotlight: (roster.find(p => p.id === selfId) || {}).spotlight || "", restrictions: (roster.find(p => p.id === selfId) || {}).restrictions || {}, meetingRoom: myRoom }]
-          .concat(others.concat(invitees).map(p => ({ name: p.name, id: p.id, you: false, mutedNow: p.muted, role: p.role, hand: !!p.hand, handState: p.hand || "", restrictions: p.restrictions || {}, guest: !!p.guest, suspected: !!p.suspected, spotlight: p.spotlight || "", signLine: signLine(p), signFirst: signMode && (iSign ? p.sign_role === "signLanguageInterpreter" : p.sign_role === "dhhSigner"),
+          .concat(roster.filter(p => p.id !== selfId).concat(invitees).map(p => ({ name: p.name, id: p.id, you: false, mutedNow: p.muted, role: p.role, hand: !!p.hand, handState: p.hand || "", restrictions: p.restrictions || {}, guest: !!p.guest, suspected: !!p.suspected, spotlight: p.spotlight || "", signLine: signLine(p), signFirst: signMode && (iSign ? p.sign_role === "signLanguageInterpreter" : p.sign_role === "dhhSigner"),
                                      room: !!p.room, meetingRoom: p.meeting_room || "", calling: !!p.calling, failed: p.failed || "", interpreter: !!p.interpreter })))
         : [{ name: selfName || qsTr("You"), id: "me", you: true, mutedNow: muted || !hasAudio },
            { name: peer, id: callBackend.callPeerId, you: false, mutedNow: false }]
