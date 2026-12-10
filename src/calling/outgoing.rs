@@ -7177,3 +7177,7 @@ mod tests {
 #[cfg(test)]
 #[path = "outgoing_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "outgoing_join_by_id_tests.rs"]
+mod join_by_id_tests;
