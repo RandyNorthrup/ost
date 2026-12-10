@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-09T14:36:00Z'
+updated_date: '2026-12-10T04:25:00Z'
 labels:
   - parity
   - desktop
@@ -42,7 +42,7 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 - [ ] #5 Collapsed sections and team rows show Teams' number badge
 - [ ] #6 Community rows have Teams' menu
 - [x] #7 Compared with Teams desktop on testpc1 (ost-test1) with a harness test
-- [ ] #8 Sections can be dragged to a new place, and chats can be dragged from one section into another, saved where Teams saves them; invalid drops are refused
+- [x] #8 Sections can be dragged to a new place, and chats can be dragged from one section into another, saved where Teams saves them; invalid drops are refused
 - [ ] #9 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: the section emoji icon (Add icon / Change / Remove) and the 50 sections × 50 items limits (SectionDialog.qml:82 limits only the name); the "See all channels" row per team
 - [ ] #10 The channel ··· menu has Share channel (shared-channel owners), Leave channel (private/shared), Manage tags, Go to team and Remove from section, with Teams' permission rules
 - [ ] #11 The channel header's More channel options has Leave channel for private and shared channels
@@ -74,4 +74,7 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
   - #10 / #11: Remove from section, Manage team tags and Go to team, in a section only (--chat-sections-check, testpc1). Share channel ▸ (With people / With team / With a team you own, the dialogs Manage channel uses) for a shared channel's owners. Leave channel for private and shared channels, in the row and header menus, with Teams' new-flow dialog and calls. Leave and Share were not exercised live: the test accounts have no private or shared channel to leave. Left unchecked until they are.
   - #9: See all channels under a team with hidden channels (live: OST Test Team for OST Test 3). The section emoji icon and the 50 × 50 limits are still open; their API and strings are in the spec §3.0a.
   - Open for the follow-up PR: #2, #3, #5, #6, #8 and the rest of #9.
+
+- AC #8 (follow-up PR, 2026-12-10): sections move by dragging their header (Teams desktop 26304: every section but Copilot's row is draggable; the keyboard drag is for items only). The order is saved with ReorderFolders over the server's whole conversationFolderOrder, which the service requires (InvalidReorderFolderList otherwise). Chats and channels drag into any section that takes them, or back out, saved as the keyboard drag saves them; places they can't go aren't offered. Live on testpc1 as OST Test 3 (--chat-sections-check): Favorites moved past Chats, saved, put back.
+- #9, part: the 50-section and 50-item limit messages show when the service refuses (MaxFolderThreshold / MaxItemsPerFolderThreshold). Not triggered live (it would take 50 sections). The section emoji icon is still open.
 <!-- SECTION:NOTES:END -->

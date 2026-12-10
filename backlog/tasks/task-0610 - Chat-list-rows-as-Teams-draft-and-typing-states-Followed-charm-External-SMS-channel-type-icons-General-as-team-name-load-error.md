@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-09T14:36:00Z'
+updated_date: '2026-12-10T04:25:00Z'
 labels:
   - parity
   - desktop
@@ -64,4 +64,7 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - (External) goes after an external chat's preview. The Followed charm, (SMS), drafts and the hidden-chat rules (AC #8) are still open.
 
 - Still open for the follow-up PR: #1 drafts, #3 Followed and (SMS), #4 the Private/Shared screen-reader text (Teams 26304's rows show no icon), #8 declined meeting chats and the 30 s channel hoist.
+
+- #8 (follow-up PR, 2026-12-10): declined meeting chats are hidden by Teams' rule (meetingInfo rsvpStatus "Declined", unless shown again after the last activity), covered by Rust tests. No declined meeting chat was at hand to see live. channelTempHoistThresholdInSeconds (30) marks a channel you created in the last 30 s as new; it doesn't hoist hidden channels. A hidden channel stays while it's open, as in OST already. AC #8 waits for a live declined chat.
+- #4: Teams 26304's channel rows show no type icon. Their describedby spans give "Private" / "Shared" to the screen reader, and OST's row now does the same. Archived channels weren't seen in a list. AC #4 is open until they are.
 <!-- SECTION:NOTES:END -->
