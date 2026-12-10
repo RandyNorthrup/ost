@@ -112,6 +112,11 @@ names() {
 # The distribution's hardening flags (stack protector, _FORTIFY_SOURCE,
 # control-flow protection, full RELRO, ...), and no build path in the
 # binaries (av_assert's __FILE__): the source folder is ffmpeg-<version>.
+# Without LTO, as Debian builds FFmpeg (its x86 assembly's symbols don't
+# survive link-time optimisation), and without dpkg's own path mapping
+# (the one here names the source folder).
+DEB_BUILD_MAINT_OPTIONS="hardening=+all optimize=-lto reproducible=-fixfilepath,-fixdebugpath"
+export DEB_BUILD_MAINT_OPTIONS
 cflags="$(dpkg-buildflags --get CFLAGS 2>/dev/null || echo -O2) $(dpkg-buildflags --get CPPFLAGS 2>/dev/null || true) -ffile-prefix-map=$S=ffmpeg-$FFMPEG_VERSION"
 ldflags=$(dpkg-buildflags --get LDFLAGS 2>/dev/null || true)
 
