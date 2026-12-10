@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude-security'
 created_date: '2026-12-09T15:02:00Z'
-updated_date: '2026-12-10T10:59:00Z'
+updated_date: '2026-12-10T17:55:00Z'
 labels:
   - security
 dependencies: []
@@ -47,3 +47,19 @@ Found by the VEX triage (TASK-0653, docs/security/vex/ost.openvex.json). The App
 - AppImage: 257.2 MB (0.5.0) -> 222.4 MB before the orphan prune (57 more libraries, 80 MB unpacked, removed after).
 - Live check (testpc1 WSL, dry-run AppImage, OST Test 3): Qt Multimedia reports FFmpeg 8.1.4 GPL v3; a message from OST Test 2 played the notification sound (MP3 demux+decode to end of stream). Decoder smoke tests on linuxlt for 8.1.4 and 9.1: H.264/HEVC/VP8/VP9/AV1, AAC/MP3/Opus/Vorbis/FLAC/WAV, JPEG/PNG/BMP/WebP, HLS AES-128 TS and fMP4, HTTPS via system OpenSSL; AVI/MPEG-4 refused.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The AppImage now bundles FFmpeg 8.1.4 built from upstream source (desktop/packaging/build-ffmpeg.sh) instead of Ubuntu's FFmpeg 8.0 and its 57 extra libraries.
+
+Changes:
+- build-ffmpeg.sh: pinned SHA-256; --disable-everything plus only what OST uses; TLS via the system OpenSSL; VAAPI/NVDEC/NVENC; x264 kept, so the build is GPL-3.0-or-later (the LGPL follow-up is TASK-0659). Hardening flags, reproducible and path-free; component, link and SOURCES checks.
+- build-appimage.sh: deploys it by name, checks build IDs and imported symbols, and prunes the distro FFmpeg's orphaned dependencies.
+- BUNDLED-LIBRARIES.md "From upstream releases", an SBOM purl with download URL and SHA-256, the tarball and build script in the bundled-sources tar, licence checks.
+- VEX: tools/vex/ffmpeg-triage.mjs triages upstream records from FFmpeg's git (fix commits, backports by subject and author date) and the build's SOURCES. Ubuntu records fall from 432 to 101 (affected 165 to 22); FFmpeg 8.1.4 has 254 records: 195 not built, 45 fixed, 8 affected.
+
+Tests: node --test desktop/tests/vex.test.mjs desktop/tests/sbom_bundled_libraries.test.mjs; release dry run 48509151438; decoder smoke tests of 8.1.4 and 9.1 (every OST format, HLS AES, HTTPS); live notification sound on testpc1.
+
+Open: AC #2's GUI checks of clip, live event, recap and clip-editor playback (UI Automation can't drive OST's WSLg window); covered only by the decoder smoke tests of the same formats.
+<!-- SECTION:FINAL_SUMMARY:END -->
