@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-callbar'
 created_date: '2026-12-09T01:03:00Z'
-updated_date: '2026-12-10T07:03:00Z'
+updated_date: '2026-12-10T09:16:00Z'
 labels:
   - parity
   - desktop
@@ -60,4 +60,7 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 - AC8 (partial): Leave ▾ rules done (Leave/End meeting for the organizer only, Leave on all my devices alone in a 1:1 call, the open-panel bar). Not done: Restart event (Teams shows it with enableUbarRestartEventLeaveMenuButton, live on, in a town hall or staged meeting before it ends; restarting needs the event-restart protocol captured from a live town hall) and moderators (OST has no moderated-meeting role).
 
 Built so far (2026-12-10, #330): the timer from conversationStartTime, padded MM:SS / HH:MM:SS with "Elapsed time 03:34" tooltip and name (measured in Teams), toolbar names "Calling indicators" / "Meeting controls", the 2000 ms click protection, Privacy mode / Data and the indicator overflow recorded as off in Teams' live flags (so not shown, as in Teams), Leave announcements and Teams' Leave menu items; QML tests in desktop/tests/call_bar.test.mjs. Checked against Teams desktop on testpc1 joining a running meeting. Left: Unfollow / End monitoring labels (AC6) and Restart event plus moderators for End meeting (AC8; needs the restart protocol).
+
+- AC6 (2026-12-10): not producible in the test tenant. Teams labels Leave "Unfollow" only in meeting follow mode (enableMeetingFollowMode, absent from the tenant's ECS, so off) and "End monitoring" only for a call-queue supervisor's Monitor/Whisper/Barge (MWBT; needs a call queue with supervisors and Teams Phone, which the tenant lacks).
+- AC8 (2026-12-10): Restart event built: Leave ▾ ▸ Restart event when Teams' Mt holds (enableUbarRestartEventLeaveMenuButton and a town hall, or enableUbarRestartNonTownhallMeetings and a green room) for the organizer; Teams' confirmation ("Are you sure you want to restart the event?" / "All attendees will automatically rejoin as if joining the event for the first time." / Restart); then updateMeetingLiveState phase "restarting", as Teams' meetingRestartCall resolver (producer role, not an attendee endpoint; code 61 counts as done). Moderators for End meeting stay unproducible (no moderated meetings in the tenant).
 <!-- SECTION:NOTES:END -->
