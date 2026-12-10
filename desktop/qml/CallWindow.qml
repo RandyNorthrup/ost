@@ -7727,7 +7727,9 @@ Window {
         onRunningChanged: if (!running) win.reconnecting = false
         onTriggered: {
             const age = callBackend.callMediaPathAgeMs()
-            if (age < 0) return
+            // No path watched (none yet, or the call back from a waiting
+            // or consult call): nothing to hold on for.
+            if (age < 0) { win.reconnecting = false; return }
             if (!win.reconnecting && age >= win.reconnectAfterMs) {
                 console.info("RECONNECT: media path silent for", age, "ms")
                 win.reconnecting = true
