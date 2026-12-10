@@ -7313,6 +7313,10 @@ impl qobject::CallBackend {
     pub fn toggle_hold(self: Pin<&mut Self>) {
         let held = !calling::call_held();
         calling::set_call_held(held);
+        // Resumed: a transfer that failed is behind it.
+        if !held {
+            calling::set_call_transfer("");
+        }
         let qt = self.qt_thread();
         let generation = call_generation();
         // The call it's for (not one that replaced it meanwhile).
@@ -7726,6 +7730,7 @@ impl qobject::CallBackend {
         // the call (transferCompletion) or doesn't.
         calling::set_call_transfer("transferring");
         let qt = self.qt_thread();
+        let generation = call_generation();
         runtime().spawn(async move {
             let auth = answered_call_auth().await;
             let request = {
@@ -7753,7 +7758,12 @@ impl qobject::CallBackend {
                 "transfer requested"
             );
             if result.is_err() {
-                let _ = qt.queue(move |_| calling::set_call_transfer("failed"));
+                let _ = qt.queue(move |_| {
+                    // (still this call's: not one that came after it)
+                    if call_generation() == generation {
+                        calling::set_call_transfer("failed");
+                    }
+                });
             }
         });
     }
@@ -7891,6 +7901,9 @@ impl qobject::CallBackend {
             if action != Action::SendTransfer {
                 return;
             }
+            // Teams' Transferring state for the held call (its outcome comes
+            // back on transferCompletion).
+            let _ = qt.queue(|_| calling::set_call_transfer("transferring"));
             let target = next.target().map(|t| t.mri.clone()).unwrap_or_default();
             slot.consult_state = next;
             publish_consult(&qt, &slot);
@@ -7941,7 +7954,11 @@ impl qobject::CallBackend {
                     resume_first(&qt, &first).await;
                 }
                 let msg = tr("Transfer failed");
-                let _ = qt.queue(move |_| core_status(QString::from(msg.as_str())));
+                let _ = qt.queue(move |_| {
+                    // (the call it was for is back, not transferring)
+                    calling::set_call_transfer("");
+                    core_status(QString::from(msg.as_str()));
+                });
             }
         });
     }

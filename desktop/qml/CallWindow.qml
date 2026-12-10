@@ -7053,7 +7053,11 @@ Window {
                     }
                     TapHandler {
                         enabled: parent.usable
-                        onTapped: parent.modelData.key === "transfer" ? win.consultTransfer() : parent.modelData.key === "merge" ? win.consultMerge() : win.consultEnd()
+                        onTapped: {
+                            if (parent.modelData.key === "transfer") { win.transferringTo = win.consultCall ? win.consultCall.name : ""; win.consultTransfer() }
+                            else if (parent.modelData.key === "merge") win.consultMerge()
+                            else win.consultEnd()
+                        }
                     }
                     Accessible.role: Accessible.Button
                     Accessible.name: modelData.label
@@ -7223,8 +7227,11 @@ Window {
                     FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "play-20"; size: 20; color: theme.onFill(hcFill12, theme.text) }
                     Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Resume"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.onFill(hcFill12, theme.text) }
                 }
-                HoverHandler { id: rph; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: win.runControl("ResumeButton") }
+                // (not while a transfer is out: Teams' bar waits)
+                readonly property bool usable: win.transferState !== "transferring"
+                opacity: usable ? 1 : 0.4
+                HoverHandler { id: rph; enabled: hcFill12.usable; cursorShape: Qt.PointingHandCursor }
+                TapHandler { enabled: hcFill12.usable; onTapped: win.runControl("ResumeButton") }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Resume")
             }
@@ -7349,8 +7356,8 @@ Window {
         onClicked: win.runControl("StagingRoomEndMeetingButton") } }
     Component { id: cQna; BarButton { icon: "chat-bubbles-question-20"; label: "Q&A"; tip: "Q&A"; checked: win.side === "qna"; onClicked: win.runControl("YammerQnaButton") } }
     Component { id: cReturnMain; BarTextButton { label: qsTr("Return"); control: "BreakoutRoomReturnToMainButton" } }
-    Component { id: cApps; BarButton { id: appsB; icon: "call-apps"; label: qsTr("Apps"); tip: appsMenu.visible ? qsTr("Close apps") : qsTr("Find apps and more"); checked: appsMenu.visible && appsMenu.parent === appsB; onClicked: win.runControl("MeetingAppsAddButton") } }
-    Component { id: cMore; BarButton { icon: win.newControls ? "nmc-more" : "call-more"; label: qsTr("More"); tip: qsTr("More actions"); checked: moreMenu.visible || newMore.visible; dropTarget: win.dragZone === "more"; onClicked: win.runControl("MoreButton") } }
+    Component { id: cApps; BarButton { id: appsB; icon: "call-apps"; label: qsTr("Apps"); tip: appsMenu.visible ? qsTr("Close apps") : qsTr("Find apps and more"); checked: appsMenu.visible && appsMenu.parent === appsB; enabled: win.transferState !== "transferring"; onClicked: win.runControl("MeetingAppsAddButton") } }
+    Component { id: cMore; BarButton { icon: win.newControls ? "nmc-more" : "call-more"; label: qsTr("More"); tip: qsTr("More actions"); checked: moreMenu.visible || newMore.visible; dropTarget: win.dragZone === "more"; enabled: win.transferState !== "transferring"; onClicked: win.runControl("MoreButton") } }
     /// Teams' Camera disabled reasons as their tooltips (ubar
     /// CameraReason, first match wins).
     function cameraReasonText(r) {
