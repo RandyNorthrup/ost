@@ -7749,15 +7749,32 @@ pub async fn set_recurring_plan(
     recurring: &serde_json::Value,
     kinds: &serde_json::Value,
 ) -> Result<()> {
+    // (Every day is tried; a failure is reported once all have been, so a
+    // retry finds the rest saved.)
+    let mut failed = Vec::new();
     for seg in recurring.as_array().into_iter().flatten() {
-        let Some(kind) = seg["day"].as_str().and_then(|d| kinds[d].as_str()) else {
+        let Some(day) = seg["day"].as_str() else {
             continue;
         };
-        let body = recurring_update_body(mailbox, seg, kind)?;
-        let v = ows(reqwest::Method::POST, WORK_PLAN_GATEWAY, Some(&body)).await?;
-        if let Some(e) = v.pointer("/0/errors/0/message").and_then(|m| m.as_str()) {
-            bail!("Work plan: {e}");
+        let Some(kind) = kinds[day].as_str() else {
+            continue;
+        };
+        let done = match recurring_update_body(mailbox, seg, kind) {
+            Ok(body) => match ows(reqwest::Method::POST, WORK_PLAN_GATEWAY, Some(&body)).await {
+                Ok(v) => v
+                    .pointer("/0/errors/0/message")
+                    .and_then(|m| m.as_str())
+                    .map(|e| e.to_string()),
+                Err(e) => Some(format!("{e:#}")),
+            },
+            Err(e) => Some(format!("{e:#}")),
+        };
+        if let Some(e) = done {
+            failed.push(format!("{day}: {e}"));
         }
+    }
+    if !failed.is_empty() {
+        bail!("Work plan: {}", failed.join("; "));
     }
     Ok(())
 }

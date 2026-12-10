@@ -707,10 +707,16 @@ Item {
         // (A failed change shows the plan as it is again.)
         else if (op === "setWorkLocation" || op === "setTimeOff") loadWorkPlan()
         // (A failed read is asked again with the next range.)
-        else if (op === "recurringPlan") { if (error) recurringAsked = false; else { planSetup = !!r.setup; recurringDays = r.days || [] } }
+        else if (op === "recurringPlan") { if (error) recurringAsked = false; else { planSetup = !!r.setup || !!planRetry; recurringDays = r.days || [] } }
         // (The new plan's days, and the set-up's button gone; a failed save
         // shows the set-up again.)
-        else if (op === "setRecurringPlan") { loadWorkPlan(); calendarAction("recurringPlan", "{}") }
+        // A save that failed part-way keeps the set-up, its review open
+        // again with the same choices to confirm once more.
+        else if (op === "setRecurringPlan") {
+            planRetry = error ? planPending : null
+            if (error) { planSetup = true; const p = planSetupLoader.item as WorkPlanSetup; if (p) { p.parent = root; p.days = recurringDays; p.retry(planRetry, todayPlanButton || root) } }
+            loadWorkPlan(); calendarAction("recurringPlan", "{}")
+        }
         // (Only the open card's day: an earlier day's answer may come last.)
         else if (op === "officeColleagues" && planCardLoader.item) { const pc = (planCardLoader.item as WorkPlanCard).pop; if (error || pc.askedFor === r.start) pc.colleagues = error ? [] : (r.people || []) }
         else if (op === "weather" && !error) weather = r.weather || null
@@ -905,8 +911,9 @@ Item {
     function loadWorkPlan() {
         if (backend.personalAccount || monthView || !rangeStartIso) return
         calendarAction("workPlan", JSON.stringify({ start: rangeStartIso, end: rangeEndIso }))
-        // (Your recurring plan once: whether the day button sets one up.)
-        if (!recurringAsked) { recurringAsked = true; calendarAction("recurringPlan", "{}") }
+        // (Your recurring plan once, and again while the set-up shows:
+        // whether the day button sets one up.)
+        if (!recurringAsked || planSetup) { recurringAsked = true; calendarAction("recurringPlan", "{}") }
     }
     /// None of your work days has a location yet: only today's header
     /// shows the work plan button (a brand location-add glyph), and it
@@ -916,6 +923,9 @@ Item {
     /// Your recurring work days ({id, day, type, start, end, timeZone}).
     property var recurringDays: []
     property bool recurringAsked: false
+    /// The plan a failed save was making (its days' places), or null.
+    property var planRetry: null
+    property var planPending: null
     /// Today's work plan button (for the test hooks).
     property Item todayPlanButton: null
     /// Test hook (--cal-setup): one act on the set-up ("open", "day:Monday",
@@ -3825,7 +3835,7 @@ Item {
         sourceComponent: Component {
             WorkPlanSetup {
                 th: theme
-                onSetPlan: kinds => root.calendarAction("setRecurringPlan", JSON.stringify({ kinds: kinds, rangeStart: root.rangeStartIso }))
+                onSetPlan: kinds => { root.planPending = kinds; root.planRetry = null; root.calendarAction("setRecurringPlan", JSON.stringify({ kinds: kinds, rangeStart: root.rangeStartIso })) }
             }
         }
     }
@@ -4372,7 +4382,8 @@ Item {
     }
     property bool printQuietlyForTest: false
     function closeOwaItem() {
-        owaItemLayer.visible = false; owaItemHost.active = false; emitRange()
+        // (Calendar settings may have set your work plan: read it again.)
+        owaItemLayer.visible = false; owaItemHost.active = false; recurringAsked = false; emitRange()
         if (addingCalendar) calendarAction("calendars", "{}")
     }
     function owaItemForTest() { return owaItemHost.item }
