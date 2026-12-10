@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@meetx'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-10T08:06:00Z'
+updated_date: '2026-12-10T08:07:00Z'
 labels:
   - parity
   - desktop
@@ -31,7 +31,7 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 - [ ] #1 A viewer can zoom and pan shared content with Teams' buttons, Ctrl+scroll and Alt+Shift shortcuts, checked side by side with Teams desktop
 - [ ] #2 A disabled Share shows Teams' reason tooltip for attendees, server mute, audio-only and policy
 - [x] #3 The 1:1 viewing layout and label match Teams desktop (chip kept or removed per the live check)
-- [x] #4 Sharing a screen shows Teams' border around the shared screen if Teams draws one (recorded either way)
+- [ ] #4 Sharing a screen shows Teams' border around the shared screen if Teams draws one (recorded either way)
 - [ ] #5 The share tray's Browse my computer opens a local file picker and shares the picked file as Teams does
 <!-- AC:END -->
 
@@ -49,4 +49,6 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 - Sharer border (AC #4): Teams draws none in JS; whether Teams desktop draws a native border is still to record.
 
 - AC #4 (sharer border): Teams desktop 26334 draws one, from its native ScreenBorderWindow (2 px yellow #F1D832 / #FFE640 over the shared window's visible frame, kept out of the capture). OST: ShareBorder.qml around a shared screen (the portal's monitor), excluded from capture where KWin can; a window share has none (its place is unknown on Linux).
+
+- AC #4 status: screen shares done; window shares not yet. KDE's portal returns no window id for a window stream (only source_type; KWin names the PipeWire stream kwin-screencast-<desktopFileName>); its restore data (persist_mode ≠ 0) carries the window's appId and title, which a KWin script could map to the window's frameGeometry and follow. Unchecked until that is built and checked live.
 <!-- SECTION:NOTES:END -->
