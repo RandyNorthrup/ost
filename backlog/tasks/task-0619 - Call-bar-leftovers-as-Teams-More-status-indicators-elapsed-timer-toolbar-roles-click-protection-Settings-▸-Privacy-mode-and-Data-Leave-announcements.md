@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-callbar'
 created_date: '2026-12-09T01:03:00Z'
-updated_date: '2026-12-10T09:16:00Z'
+updated_date: '2026-12-10T10:35:00Z'
 labels:
   - parity
   - desktop
@@ -63,4 +63,6 @@ Built so far (2026-12-10, #330): the timer from conversationStartTime, padded MM
 
 - AC6 (2026-12-10): not producible in the test tenant. Teams labels Leave "Unfollow" only in meeting follow mode (enableMeetingFollowMode, absent from the tenant's ECS, so off) and "End monitoring" only for a call-queue supervisor's Monitor/Whisper/Barge (MWBT; needs a call queue with supervisors and Teams Phone, which the tenant lacks).
 - AC8 (2026-12-10): Restart event built: Leave ▾ ▸ Restart event when Teams' Mt holds (enableUbarRestartEventLeaveMenuButton and a town hall, or enableUbarRestartNonTownhallMeetings and a green room) for the organizer; Teams' confirmation ("Are you sure you want to restart the event?" / "All attendees will automatically rejoin as if joining the event for the first time." / Restart); then updateMeetingLiveState phase "restarting", as Teams' meetingRestartCall resolver (producer role, not an attendee endpoint; code 61 counts as done). Moderators for End meeting stay unproducible (no moderated meetings in the tenant).
+
+- AC8 live (2026-12-10, testpc1, a town hall organized by ost-test1): OST as the organizer joined the green room, started it, and Leave ▾ read Leave, End meeting, Restart event; Teams desktop as the same organizer showed the same three items in the same order. Restart sent updateMeetingLiveState phase "restarting"; the service ended everyone's call, and rejoining found the event back in its green room (Teams' Start meeting), as Teams' restart does. The town hall was cancelled afterwards.
 <!-- SECTION:NOTES:END -->
