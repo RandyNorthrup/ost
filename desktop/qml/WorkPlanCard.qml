@@ -62,13 +62,14 @@ Item {
         contentItem: Item {
                 id: body
             implicitHeight: footer.y + footer.height
-            // (Today's card sits 6 lower; after the day's hours it
-            // adds "No location / After working hours" under the
-            // hours, joined by a #E0E0E0 line at 25 from 80 to 114,
-            // and the office line moves to 187: Teams on the web,
-            // OST Test 2, 2026-12-10 23:58 PT.)
+            // (Today's card sits 6 lower and its office line at 112, also
+            // before the day's hours (07:23 PT); after the day's hours it
+            // adds "No location / After working hours" under the hours,
+            // joined by a #E0E0E0 line at 25 from 80 to 114, and the
+            // office line moves to 187: Teams on the web, OST Test 2,
+            // 2026-12-09 23:58 PT and 2026-12-10 07:23 PT.)
             readonly property real lift: liveDay ? 6 : 0
-            readonly property real ruleY: afterHours ? 187 : 108 + lift
+            readonly property real ruleY: afterHours ? 187 : liveDay ? 112 : 108
             Avatar { x: 16; y: 10 + body.lift; size: 24; name: card.view.me.name || ""; photoId: "me" }
             Text { x: 48; y: 14 + body.lift; textFormat: Text.PlainText; text: card.view.planStatus(planCard.seg) || planCard.place; font.family: card.th.font; font.pixelSize: 12; color: card.th.textSecondary }
             GearButton { th: card.th; x: 296; y: 10 + body.lift; tip: qsTr("Work hours and location settings"); onClicked: { planCard.close(); card.view.openOutlookCommand(["Calendar settings", "Work hours and location"]) } }
