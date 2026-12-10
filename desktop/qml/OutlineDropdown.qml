@@ -20,6 +20,9 @@ Item {
     signal opening()
     /// Fluent's filled-darker look (#F5F5F5, no outline or underline).
     property bool filled: false
+    /// Room kept right of the label (the chevron's 30 and a gap); a narrow
+    /// dropdown keeps less so its text fits.
+    property real labelRight: 40
     /// The listbox's tallest (Teams' language lists: 340 with padding).
     property real maxListHeight: 300
     implicitWidth: 277.3; implicitHeight: 32
@@ -59,7 +62,7 @@ Item {
         Rectangle { visible: !root.filled || list.opened; anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: list.opened ? 2 : 0.67; color: list.opened ? theme.brand : root.enabled ? theme.textSecondary : theme.pick("#E0E0E0", "#424242", "#000000") }
         Text {
             x: 12; anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - 52; elide: Text.ElideRight
+            width: parent.width - 12 - root.labelRight; elide: Text.ElideRight
             textFormat: Text.PlainText
             text: root.options.length && root.current >= 0 ? (root.options[root.current].display || root.options[root.current].label) : root.placeholder
             font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill1, !root.enabled ? theme.disabled : root.current >= 0 ? theme.text : theme.textSecondary)
