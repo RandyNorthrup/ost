@@ -14992,6 +14992,12 @@ async fn run_kwin_script_once(kind: &str, script: &str) -> anyhow::Result<()> {
     ran
 }
 
+/// The shared window's follower's generation: each start and stop moves it
+/// on, and a frame from an earlier one (queued before it stopped) is
+/// dropped.
+pub(crate) static SHARED_WINDOW_GEN: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+
 /// The shared window's follower (Teams' sharer border on a window share):
 /// stop it by dropping or notifying.
 pub(crate) static SHARED_WINDOW_FOLLOW: std::sync::Mutex<
@@ -15145,6 +15151,7 @@ async fn follow_shared_window(
     kwin_run_script(&conn, &follow_name, &follow).await?;
     loop {
         tokio::select! {
+            biased;
             () = stop.notified() => break,
             f = frames.recv() => match f {
                 Some(f) => out(f),

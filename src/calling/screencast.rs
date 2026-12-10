@@ -96,8 +96,12 @@ impl ScreenCapture {
                     // (`restored_window`), so the picker still asks every
                     // time. (KDE's picker shows its "Allow the application
                     // to do this without asking next time" box either way.)
+                    // Not in the Flatpak: it can't reach the permission
+                    // store to read or forget it (nor KWin to follow).
                     .set_persist_mode(
-                        if restore.is_some() || sources.contains(SourceType::WINDOW) {
+                        if restore.is_some()
+                            || (sources.contains(SourceType::WINDOW) && !in_flatpak())
+                        {
                             PersistMode::ExplicitlyRevoked
                         } else {
                             PersistMode::DoNot
@@ -368,6 +372,11 @@ async fn forget_restore_data(token: &str) {
         return;
     };
     delete_restore_data(&store, token).await;
+}
+
+/// OST runs in the Flatpak sandbox.
+fn in_flatpak() -> bool {
+    std::path::Path::new("/.flatpak-info").exists()
 }
 
 /// What the portal says the running share is: "screen" or "window".
