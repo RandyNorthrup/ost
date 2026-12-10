@@ -669,3 +669,7 @@ mod tests {
 #[cfg(test)]
 #[path = "folders_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "folders_reorder_tests.rs"]
+mod reorder_tests;

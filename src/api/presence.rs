@@ -1766,3 +1766,7 @@ mod kind_tests {
         assert_eq!(statuses()[4].1, "Appear away");
     }
 }
+
+#[cfg(test)]
+#[path = "presence_note_tests.rs"]
+mod note_tests;
