@@ -117,10 +117,12 @@ pub(super) fn leave_held_after_merge(
     // no call id, sent by its other side or by no one), and our leaving
     // it ends it too: those ends aren't the call shown's.
     let moved = std::sync::Arc::new(tokio::sync::Notify::new());
+    let leg_ended = std::sync::Arc::new(tokio::sync::Notify::new());
     slot.merged_away = Some(MergedAway {
         owner: held.owner(),
         me,
         moved: moved.clone(),
+        leg_ended: leg_ended.clone(),
         at: std::time::Instant::now(),
     });
     if let Some(id) = held.call_id() {
@@ -144,8 +146,17 @@ pub(super) fn leave_held_after_merge(
                 moved_in_time,
                 "call waiting: the merge moved the held call's person"
             );
-            // (the service ends the old leg itself just after)
-            tokio::time::sleep(MERGE_LEAVE_GRACE).await;
+            // The service ends the old leg itself once the person's
+            // client has taken the move (~5 s live); leaving it before
+            // that drops them (live 2026-12-10: left 8 s after the move,
+            // they were gone 12 s later). Left only if it lingers.
+            let ended = tokio::time::timeout(MERGE_LEAVE_GRACE, leg_ended.notified())
+                .await
+                .is_ok();
+            tracing::info!(
+                ended,
+                "call waiting: the held call's old leg after the merge"
+            );
         }
         if let Some(call) = outgoing {
             let _ = call.hang_up().await;
@@ -440,9 +451,10 @@ pub(super) fn ended(
 /// How long after a merge the held call's old leg may still end (it's
 /// left at most a minute after the merge: [`leave_held_after_merge`]).
 const MERGED_LEG_ENDS: std::time::Duration = std::time::Duration::from_secs(120);
-/// After the move, before leaving the held call: the service usually ends
-/// its old leg itself within ~5 s (live 2026-12-10).
-const MERGE_LEAVE_GRACE: std::time::Duration = std::time::Duration::from_secs(8);
+/// After the move, how long the held call's old leg may take to end by
+/// itself before we leave it (the service ended it ~5 s after the move,
+/// live 2026-12-10).
+const MERGE_LEAVE_GRACE: std::time::Duration = std::time::Duration::from_secs(45);
 
 /// The held call merged into the call shown (Merge Calls): what tells its
 /// events, and when.
@@ -452,6 +464,8 @@ pub(super) struct MergedAway {
     me: Option<String>,
     /// Told when the service has moved the held person into the call shown.
     moved: std::sync::Arc<tokio::sync::Notify>,
+    /// Told when its old leg has ended (by the service, after the move).
+    leg_ended: std::sync::Arc<tokio::sync::Notify>,
     at: std::time::Instant,
 }
 
@@ -609,6 +623,9 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
     let shown_placed = slot.outgoing.is_some();
     if merged_leg_ended(slot, json, tag, shown_placed) {
         tracing::info!("call waiting: the merged call's old leg ended");
+        if let Some(m) = slot.merged_away.as_ref() {
+            m.leg_ended.notify_one();
+        }
         return true;
     }
     let Some(held) = slot.waiting_held.as_mut() else {
@@ -1388,6 +1405,7 @@ mod tests {
             },
             me: Some("8:orgid:me".into()),
             moved: Default::default(),
+            leg_ended: Default::default(),
             at: std::time::Instant::now(),
         });
         assert!(merged_leg_ended(
