@@ -4987,17 +4987,11 @@ impl qobject::ChatBackend {
         // fails (573742; TASK-0616).
         let me = my_mri().unwrap_or_default();
         let now = teams_cli::clock::now_ms();
-        let before: std::cell::RefCell<Option<Vec<api::messages::Reaction>>> = Default::default();
         this.as_mut().update_shown(&message_id, |m| {
-            before
-                .borrow_mut()
-                .get_or_insert_with(|| m.reactions.clone());
             m.reactions = api::messages::with_my_reaction(&m.reactions, &key, on, &me, now);
         });
-        let before = before.into_inner();
         let qt = this.qt_thread();
         let changed = chat_id.clone();
-        let shown_id = message_id.clone();
         runtime().spawn(async move {
             // One reaction write at a time: the service rejects concurrent
             // changes to a message's emotions.
@@ -5025,10 +5019,10 @@ impl qobject::ChatBackend {
                 Ok(()) => this.as_mut().reload_where(&changed),
                 Err(e) => {
                     tracing::warn!("reaction not changed: {}", short_error(&e));
-                    if let Some(was) = &before {
-                        this.as_mut()
-                            .update_shown(&shown_id, |m| m.reactions = was.clone());
-                    }
+                    // Put back as the service has it (a snapshot from before
+                    // this change could hold another unconfirmed one, or a
+                    // tone already removed; agy on #359).
+                    this.as_mut().reload_where(&changed);
                     // A message at the service's size limit takes no more
                     // reactions (413); Teams' words for it.
                     let text = if format!("{e:#}").contains("HTTP 413") {

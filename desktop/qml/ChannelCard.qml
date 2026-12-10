@@ -154,7 +154,10 @@ Popup {
                 }
             }
             IconButton { x: 21; y: 95; icon: "settings-20"; tip: qsTr("Manage channel"); onClicked: { root.close(); root.manageChannel() } }
-            IconButton { id: bell; x: 61; y: 95; icon: "alert-20"; tip: qsTr("Manage notifications"); onClicked: root.manageNotifications(bell) }
+            // (The card closes and the flyout opens at the channel's title:
+            // a flyout over a card that closes on leaving it went with it;
+            // agy on #359.)
+            IconButton { id: bell; x: 61; y: 95; icon: "alert-20"; tip: qsTr("Manage notifications"); onClicked: { root.close(); root.manageNotifications(bell) } }
             Rule { x: 1; y: 139; width: 340 }
             Column {
                 id: sections
@@ -187,7 +190,9 @@ Popup {
                 }
                 // In this channel.
                 Item {
-                    visible: root.people > 0
+                    // (A standard channel's: a private or shared channel's
+                    // people aren't the team's; agy on #359.)
+                    visible: root.people > 0 && !(root.channel.channel_type > 0)
                     width: parent.width; height: visible ? 16 + 16 + 8 + 20 + 17 : 0
                     Label12 { y: 16; text: qsTr("In this channel") }
                     Text {

@@ -596,7 +596,8 @@ Rectangle {
     // scroll bar and its runway is at most 1042 wide (32 px padding in it),
     // centred in a wider pane; everything in it moves in by the half of
     // what's left over.
-    readonly property real colShift: Math.max(0, (width - 14 - 1042) / 2)
+    // (Compact density keeps its fixed columns, not centred: agy on #359.)
+    readonly property real colShift: compact ? 0 : Math.max(0, (width - 14 - 1042) / 2)
     /// The runway's content width (Teams' message root): what the bubbles'
     /// max widths are taken from.
     readonly property real colWidth: Math.min(width - 14, 1042) - (width < 480 ? 14 : 32)
@@ -1121,10 +1122,12 @@ Rectangle {
     /// a transparent button that shows the chat again; TASK-0616).
     readonly property real chatHistoryHidden: chatEntry && chatEntry.historyHidden ? chatEntry.historyHidden : 0
     property var historyRevealed: ({})
-    readonly property bool historyCut: chatHistoryHidden > 0 && !historyRevealed[chatId] && !isChannel && !threadPane
+    // (Revealed for this hiding time only: hiding the chat again hides its
+    // history again; agy on #359.)
+    readonly property bool historyCut: chatHistoryHidden > 0 && historyRevealed[chatId] !== chatHistoryHidden && !isChannel && !threadPane
         && (messages || []).some(m => Date.parse(m.time) <= chatHistoryHidden)
     function showHiddenHistory() {
-        const r = Object.assign({}, historyRevealed); r[chatId] = true; historyRevealed = r
+        const r = Object.assign({}, historyRevealed); r[chatId] = chatHistoryHidden; historyRevealed = r
         chatBackend.setChatHidden(chatId, false)
     }
     // Someone in the chat uses Teams free (an 8:live: member): Teams' work
@@ -1376,6 +1379,7 @@ Rectangle {
     function insertTextForTest(t) { compose.insertText(t) }
     onChatIdChanged: {
         if (focusLatestPending && focusLatestChat !== chatId) focusLatestPending = false
+        root.deleteFailedIds = ({})
         const perfT = root.perfOn ? Date.now() : 0
         compose.storageFull = false
         requestPreview = false
@@ -1473,7 +1477,7 @@ Rectangle {
         onBotSettingsRequested: (bot, thread) => root.openBotSettings(bot, thread)
         onQuoteRequested: m => root.replyWithQuote(m)
         onReactRequested: (id, key, on) => root.react(id, key, on)
-        onDeleteRequested: id => root.deleteMessage(id)
+        onDeleteRequested: id => { root.clearDeleteFailed(id); root.deleteMessage(id) }
         onOpenChatSettings: root.openChatSettings()
         canPopOut: root.isChannel && !root.pane
         stoBodyType: root.isChannel && !root.postsLayout ? "SingleMessage" : ""
@@ -2925,6 +2929,8 @@ Rectangle {
     function editedTip(m) { return m && m.edit_time > 0 ? qsTr("Edited %1").arg(theme.messageStampLong(m.edit_time)) : qsTr("Edited") }
     /// Messages whose delete failed (Teams' "Delete failed", 436560 `Q`).
     property var deleteFailedIds: ({})
+    // (A new attempt, or a chat change, takes the mark off: agy on #359.)
+    function clearDeleteFailed(id) { if (root.deleteFailedIds[id]) { const o = Object.assign({}, root.deleteFailedIds); delete o[id]; root.deleteFailedIds = o } }
     Connections {
         target: chatBackend
         function onDeleteFailed(id) { const o = Object.assign({}, root.deleteFailedIds); o[id] = true; root.deleteFailedIds = o }
@@ -2990,6 +2996,9 @@ Rectangle {
         list.positionViewAtIndex(i, ListView.Center)
         const it = list.itemAtIndex(i)
         if (!it) return
+        // (A chat shorter than the view stays where it is, on the compose
+        // box: there's nothing to scroll; agy on #359.)
+        if (list.contentHeight <= list.height) return
         const mid = part === "lastRead" ? it.y + 20 : it.y + it.bubbleY + it.bubbleHeight / 2
         list.contentY = Math.round(Math.max(list.originY, Math.min(list.originY + list.contentHeight - list.height, mid - list.height / 2)))
     }
@@ -3724,12 +3733,24 @@ Rectangle {
                     Accessible.role: Accessible.StaticText
                     Accessible.name: metaText.longStamp + "."
                     TextMetrics { id: agentTimeMetrics; font: parent.font; text: root.stamp(msg.modelData.time) }
+                    TextMetrics { id: agentEditedMetrics; font: parent.font; text: qsTr("Edited") }
+                    TextMetrics { id: agentGapMetrics; font: parent.font; text: "   " }
                     Item {
                         width: agentTimeMetrics.advanceWidth; height: parent.height
                         HoverHandler { id: agentTimeHover }
                         ToolTip.visible: agentTimeHover.hovered
                         ToolTip.delay: 500
                         ToolTip.text: metaText.longStamp
+                    }
+                    // "Edited": its tooltip, as on other messages (agy on #359).
+                    Item {
+                        visible: msg.modelData.edited === true
+                        x: agentTimeMetrics.advanceWidth + agentGapMetrics.advanceWidth
+                        width: agentEditedMetrics.advanceWidth; height: parent.height
+                        HoverHandler { id: agentEditedHover }
+                        ToolTip.visible: agentEditedHover.hovered
+                        ToolTip.delay: 500
+                        ToolTip.text: root.editedTip(msg.modelData)
                     }
                     }
                 }
@@ -5771,7 +5792,7 @@ Rectangle {
                 team: { const t = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).find(t => t.id === root.teamId); return t || ({ id: root.teamId, name: root.teamName }) }
                 onOpenTeam: root.manageTeamChannels(root.teamId)
                 onManageChannel: root.manageChannel(root.chatId)
-                onManageNotifications: anchor => channelMenu.showNotifyAt(anchor)
+                onManageNotifications: channelMenu.showNotifyAt(title)
                 onCopyLink: channelMenu.act("copy-link", root.channelInfo.name || root.chatName)
                 onGetEmail: channelMenu.needEmailDialog().start(root.channelInfo)
                 onShowMembers: root.manageTeamMembers(root.teamId)

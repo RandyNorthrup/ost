@@ -27,7 +27,9 @@ Popup {
     // 763654 `xt`: fetched first, then the ones the message lists).
     property var fetched: []
     property string fetchedFor: ""
-    readonly property string listFor: reaction ? messageId + "\n" + reaction.key : ""
+    // (Keyed by the count too: a change to the pill fetches it again; agy
+    // on #359.)
+    readonly property string listFor: reaction ? messageId + "\n" + reaction.key + "\n" + reaction.count : ""
     readonly property bool partial: !!reaction && reaction.count > reaction.users.length
     readonly property var users: {
         if (!reaction) return overflowUsers
