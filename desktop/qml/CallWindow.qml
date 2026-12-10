@@ -5198,19 +5198,19 @@ Window {
     // made only when it shows; it goes with the compact view.
     // (Made here, from a component that reads nothing outside.)
     Component { id: monitorSuggestionComponent; CallMonitorSuggestion {} }
-    property var monitorSuggestion: null
+    property CallMonitorSuggestion monitorSuggestion: null
     function closeMonitorSuggestion() {
         if (monitorSuggestion) monitorSuggestion.destroy()
         monitorSuggestion = null
     }
     function showMonitorSuggestion() {
-        if (!monitorSuggestion) setUpMonitorSuggestion(monitorSuggestionComponent.createObject(win))
+        if (!monitorSuggestion) {
+            var m = monitorSuggestionComponent.createObject(win) as CallMonitorSuggestion
+            m.hideWindow.connect(() => win.updateAccessibility(JSON.stringify({ hideCallMonitorOnMinimize: true })))
+            m.closing.connect(() => win.closeMonitorSuggestion())
+            monitorSuggestion = m
+        }
         monitorSuggestion.show()
-    }
-    function setUpMonitorSuggestion(m) {
-        m.hideWindow.connect(() => win.updateAccessibility(JSON.stringify({ hideCallMonitorOnMinimize: true })))
-        m.closing.connect(() => win.closeMonitorSuggestion())
-        monitorSuggestion = m
     }
     function monitorSuggestionForTest() { return monitorSuggestion }
     // (Put away counts only while the call lasts: it ends with the call.)
@@ -5220,20 +5220,17 @@ Window {
     // popout): the pane's page, made only while it's open; it closes with
     // the call.
     // (Made here, from a component that reads nothing outside.)
-    Component {
-        id: notesWindowComponent
-        Window {
-            id: nw
-            property alias pane: poppedNotes
-            minimumWidth: 320; minimumHeight: 400
-            MeetingNotesPane {
-                id: poppedNotes
-                anchors.fill: parent
-                popped: true
-            }
+    component NotesPopout: Window {
+        property alias pane: poppedNotes
+        minimumWidth: 320; minimumHeight: 400
+        MeetingNotesPane {
+            id: poppedNotes
+            anchors.fill: parent
+            popped: true
         }
     }
-    property var notesWindow: null
+    Component { id: notesWindowComponent; NotesPopout {} }
+    property NotesPopout notesWindow: null
     function closeNotesWindow() {
         if (notesWindow) notesWindow.destroy()
         notesWindow = null
@@ -5247,9 +5244,7 @@ Window {
         var u = meetingNotesPane.url || meetingNotesPane.sharedUrl
         if (!u) return
         notesPopAt = at === undefined ? Qt.point(-1, -1) : at
-        setUpNotesWindow(notesWindowComponent.createObject(win), u)
-    }
-    function setUpNotesWindow(w, u) {
+        var w = notesWindowComponent.createObject(win) as NotesPopout
         w.title = Qt.binding(() => qsTr("Notes") + " | " + win.peer + " | OST")
         w.color = Qt.binding(() => theme.pane)
         w.pane.meetingTitle = Qt.binding(() => win.peer)
