@@ -2232,3 +2232,7 @@ mod tests {
 #[cfg(test)]
 #[path = "autosuggest_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "autosuggest_more_tests.rs"]
+mod more_tests;
