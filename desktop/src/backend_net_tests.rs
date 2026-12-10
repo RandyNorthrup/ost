@@ -254,11 +254,10 @@ async fn rooms_come_with_their_presence() {
     );
 }
 
-/// A Teams free person's profile card from a work account: their short
-/// profile and presence; a private email isn't shown, the first phone
-/// number is.
+/// A federated person's profile card (another organization's user): their
+/// short profile and presence; the first phone number is shown.
 #[tokio::test]
-async fn a_teams_free_card_shows_profile_and_presence() {
+async fn a_federated_persons_card_shows_profile_and_presence() {
     let server = MockServer::start();
     let client = server.sign_in();
     server.mint_tokens();
@@ -291,32 +290,8 @@ async fn a_teams_free_card_shows_profile_and_presence() {
     // A work account's card doesn't offer Block contact.
     assert!(card.get("blocked").is_none());
     assert!(card.get("contact").is_none());
-}
 
-#[tokio::test]
-async fn a_private_email_stays_off_the_card_and_a_failed_lookup_fails_it() {
-    let server = MockServer::start();
-    let client = server.sign_in();
-    server.mint_tokens();
-    let them = "8:orgid:0e1a0000-0000-4000-8000-0000000cad02";
-    server.json(
-        "POST",
-        &format!("{MT}/beta/users/fetchShortProfile"),
-        200,
-        json!({"value": [{"mri": them, "displayName": "Pia", "email": "pia@x.test", "emailPrivate": true}]}),
-    );
-    server.json(
-        "POST",
-        &format!("{UPS}/v1/presence/getpresence/"),
-        500,
-        json!({}),
-    );
-    let card = tfl_profile_card(&client, them).await.unwrap();
-    assert_eq!(card["mail"], "");
-    assert_eq!(card["phone"], "");
-    assert_eq!(card["federated"], false);
-    assert!(card.get("presence").is_none(), "no presence read");
-
+    // The profile service failing fails the card.
     let server = MockServer::start();
     let client = server.sign_in();
     server.mint_tokens();
@@ -333,6 +308,57 @@ async fn a_private_email_stays_off_the_card_and_a_failed_lookup_fails_it() {
         json!([]),
     );
     assert!(tfl_profile_card(&client, them).await.is_err());
+}
+
+/// A Teams free person's card from a work account: their Teams free
+/// profile (an address they keep private isn't shown); presence that
+/// can't be read is left out; a profile that can't be read leaves the
+/// card blank rather than failing it.
+#[tokio::test]
+async fn a_teams_free_persons_card_keeps_a_private_address_private() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let them = "8:live:.cid.0000000000cad002";
+    server.json(
+        "POST",
+        &format!("{MT}/beta/users/fetchTflProfiles"),
+        200,
+        json!({"resolvedUsers": [{"mri": them, "displayName": "Pia Free",
+            "emailsInfo": [{"address": "pia@outlook.test", "visibility": "Private"}]}]}),
+    );
+    server.json(
+        "POST",
+        &format!("{UPS}/v1/presence/getpresence/"),
+        500,
+        json!({}),
+    );
+    let card = tfl_profile_card(&client, them).await.unwrap();
+    assert_eq!(card["displayName"], "Pia Free");
+    assert_eq!(card["mail"], "", "a private address isn't shown");
+    assert_eq!(card["phone"], "");
+    assert_eq!(card["federated"], false);
+    assert!(card.get("presence").is_none(), "no presence read");
+
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    server.json(
+        "POST",
+        &format!("{MT}/beta/users/fetchTflProfiles"),
+        500,
+        json!({}),
+    );
+    server.json(
+        "POST",
+        &format!("{UPS}/v1/presence/getpresence/"),
+        200,
+        json!([]),
+    );
+    let unknown = "8:live:.cid.0000000000cad003";
+    let card = tfl_profile_card(&client, unknown).await.unwrap();
+    assert_eq!(card["displayName"], "");
+    assert_eq!(card["mri"], unknown);
 }
 
 /// Answers the chat service's thread reads (`/v1/threads/{id}`: its
@@ -553,8 +579,14 @@ async fn a_senders_short_name_is_read_once() {
         200,
         json!({"value": [{"mri": dana, "displayName": "Dana Doe", "givenName": "Dana", "surname": "Doe"}]}),
     );
-    assert_eq!(sender_short_name(dana, "D. Doe").await, "Dana");
-    assert_eq!(sender_short_name(dana, "D. Doe").await, "Dana");
+    // (Japanese names people by their surname.)
+    let short = if app_locale().eq_ignore_ascii_case("ja-JP") {
+        "Doe"
+    } else {
+        "Dana"
+    };
+    assert_eq!(sender_short_name(dana, "D. Doe").await, short);
+    assert_eq!(sender_short_name(dana, "D. Doe").await, short);
     assert_eq!(
         server
             .requests_to(&format!("{MT}/beta/users/fetchShortProfile"))

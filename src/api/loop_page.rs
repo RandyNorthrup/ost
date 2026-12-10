@@ -178,7 +178,7 @@ fn keep_until(now: Instant, expires_in: Option<u64>) -> Instant {
 /// each against its own server, so each test thread keeps its own.
 fn token_key(scope: &str) -> String {
     let key = scope.to_string();
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     let key = format!("{key}\n{:?}", std::thread::current().id());
     key
 }

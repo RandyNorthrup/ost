@@ -9,6 +9,10 @@ use serde_json::json;
 use teams_cli::test_support::{MockServer, Reply, signed_in_config};
 
 const LOC: &str = "https://loc.teams.microsoft.com/amer";
+
+/// Held by the tests that install or raise banners on the process-wide
+/// sink ([`SINK`]), so one's banners don't reach another's.
+pub(super) static SINK_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 const UPS: &str = "https://presence.teams.microsoft.com";
 
 /// A server with the location service, its office networks `list`, a
@@ -97,11 +101,27 @@ async fn an_office_wifi_checks_you_in() {
 async fn before_you_choose_the_network_is_only_looked_up() {
     let server = located(&["Office"]);
     let mut allow = None;
-    let r = process(Mode::Ask, &wifi("Office"), &mut allow)
-        .await
-        .unwrap();
+    // Teams' first-run banner names the building.
+    let banners = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let r = {
+        let _sink = SINK_LOCK.lock().await;
+        let seen = banners.clone();
+        *SINK.lock().unwrap() = Some(Box::new(move |kind, data| {
+            seen.lock().unwrap().push((kind.to_string(), data));
+        }));
+        let r = process(Mode::Ask, &wifi("Office"), &mut allow).await;
+        *SINK.lock().unwrap() = None;
+        r.unwrap()
+    };
     assert!(r.starts_with("first run: "), "{r}");
     assert!(r.contains("b1"), "{r}");
+    assert_eq!(
+        *banners.lock().unwrap(),
+        [(
+            "firstRun".to_string(),
+            json!({"building": "Building 1", "placeId": "b1"})
+        )]
+    );
     let asked = server.requests_to(&format!("{LOC}/v1/me/endpoints/"));
     assert_eq!(asked.len(), 1);
     assert_eq!(asked[0].method, "GET");
