@@ -87,9 +87,27 @@ def qmllint_version():
     return f"{out.stdout.strip()} (Qt {qt or 'unknown'})"
 
 
+def code_end(text):
+    """Where the file's code ends: trailing // and /* */ comments left out.
+
+    (A `//` inside a string on the last line of code cuts it short too; the
+    canary then lands in the wrong place, and the file fails loudly.)
+    """
+    end = len(text)
+    while True:
+        body = text[:end].rstrip()
+        if body.endswith("*/") and body.rfind("/*") >= 0:
+            end = body.rfind("/*")
+            continue
+        comment = body.find("//", body.rfind("\n") + 1)
+        if comment < 0:
+            return len(body)
+        end = comment
+
+
 def with_canary(text):
     """(text with CANARY before the root object's closing brace, its line)."""
-    end = text.rstrip().rfind("}")
+    end = text.rfind("}", 0, code_end(text))
     if end < 0:
         return None, 0
     # (Re-enabled first: a file may turn [unqualified] off for its whole
@@ -167,7 +185,7 @@ def lint(path, scratch):
 def cut_short_problems(results, allowed):
     """([files cut short and not allowed], [allowed files analysed to the end])."""
     cut = {rel for rel, _, error, short in results if short and not error}
-    linted = {rel for rel, _, _, _ in results}
+    linted = {rel for rel, _, error, _ in results if not error}
     return sorted(cut - set(allowed)), sorted(rel for rel in allowed if rel in linted and rel not in cut)
 
 

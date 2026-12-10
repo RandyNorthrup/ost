@@ -7,6 +7,7 @@ except in CI, where they fail.
 """
 
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -14,7 +15,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import qmllint  # noqa: E402
 
-HAVE_QMLLINT = os.access(qmllint.QMLLINT, os.X_OK)
+HAVE_QMLLINT = shutil.which(qmllint.QMLLINT) is not None
 if not HAVE_QMLLINT and os.environ.get("CI") == "true":
     raise SystemExit(f"test_qmllint: no qmllint at {qmllint.QMLLINT}")
 
@@ -41,6 +42,15 @@ class WithCanary(unittest.TestCase):
         brace = before.index("}")
         self.assertEqual(lines[:brace], before[:brace])
 
+    def test_braces_in_trailing_comments_dont_count(self):
+        for tail in ("// example: { a: 1 }\n", "/* } */\n// }\n"):
+            out, line = qmllint.with_canary(qml(UNQUALIFIED) + tail)
+            lines = out.split("\n")
+            self.assertEqual((lines[line - 1], lines[line]), (qmllint.CANARY, "}"), tail)
+        out, line = qmllint.with_canary(qml(UNQUALIFIED)[:-1] + " // end {x}\n")
+        self.assertEqual(out.split("\n")[line - 1], qmllint.CANARY)
+        self.assertTrue(out.split("\n")[line].startswith("} // end"))
+
     def test_no_brace(self):
         self.assertEqual(qmllint.with_canary("import QtQuick\n"), (None, 0))
 
@@ -53,6 +63,10 @@ class CutShortProblems(unittest.TestCase):
     def test_cut_short_file_fails_unless_allowed(self):
         results = [self.result("a.qml", True), self.result("b.qml", True), self.result("c.qml", False)]
         self.assertEqual(qmllint.cut_short_problems(results, {"b.qml": "why"}), (["a.qml"], []))
+
+    def test_allowed_file_that_errored_is_not_called_analysed(self):
+        results = [("a.qml", [], "qmllint crashed (signal 11)", False)]
+        self.assertEqual(qmllint.cut_short_problems(results, {"a.qml": "why"}), ([], []))
 
     def test_allowed_file_analysed_to_the_end_must_come_off_the_list(self):
         results = [self.result("a.qml", False)]
