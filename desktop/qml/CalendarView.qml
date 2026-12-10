@@ -3813,6 +3813,7 @@ Item {
         active: false
         sourceComponent: Component {
             WorkPlanSetup {
+                th: theme
                 onSetPlan: kinds => root.calendarAction("setRecurringPlan", JSON.stringify({ kinds: kinds, rangeStart: root.rangeStartIso }))
             }
         }
