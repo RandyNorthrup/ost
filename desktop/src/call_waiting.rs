@@ -119,6 +119,7 @@ pub(super) fn leave_held(slot: &mut CallSlot, call_id: &str) -> bool {
         return false;
     };
     forget_held_content(Some(call_id.to_string()));
+    repair_second(slot, &held);
     slot.left_calls.push(call_id.to_string());
     if let Some(c) = &held.outgoing {
         slot.left_tags.push(c.call_tag().to_string());
@@ -209,6 +210,20 @@ pub(super) fn merge_requested(
     });
 }
 
+/// A held call gone (its end, Leave, a merge): a call held for it is now
+/// held for the call it was held for (its `second`), so that call's end
+/// (not the gone one's) is the one noted when it comes back.
+fn repair_second(slot: &mut CallSlot, gone: &Held) {
+    let Some(id) = gone.call_id() else {
+        return;
+    };
+    for h in held_calls_mut(slot) {
+        if h.second.as_deref() == Some(id.as_str()) {
+            h.second.clone_from(&gone.second);
+        }
+    }
+}
+
 /// A held call gone (its end, Leave, a merge): its saved content sharing
 /// goes too.
 fn forget_held_content(call_id: Option<String>) {
@@ -285,6 +300,7 @@ fn merged(slot: &mut CallSlot, me: Option<String>, shown: (String, String), call
         return;
     };
     forget_held_content(held.call_id());
+    repair_second(slot, &held);
     // The service ends its old leg once the merge takes it (untagged, with
     // no call id, sent by its other side or by no one), and our leaving
     // it ends it too: those ends aren't the call shown's.
@@ -867,6 +883,7 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
         };
         if let Some(held) = ended {
             forget_held_content(held.call_id());
+            repair_second(slot, &held);
             republish_held(slot);
             // Its other ends (call/end, then the conversation's) are its
             // own too, not the call shown's.
