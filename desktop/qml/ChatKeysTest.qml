@@ -472,9 +472,39 @@ Item {
                 L.dragEnd()
             } else root.log("no chat row or Favorites to drag into")
         }
-        else if (s === 42) { console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit() }
+        else if (s === 42) {
+            // A section header dragged below the next one would move it
+            // there (let go cancelled); then the order saved and put back.
+            const fav = root.folderOf("Favorites"), chats = root.folderOf("RecentChats")
+            const fh = fav ? L.rowsForTest["sec:" + L.sectionKey(fav)] : null
+            const ch = chats ? L.rowsForTest["sec:" + L.sectionKey(chats)] : null
+            root.sectionOrder = L.groupOrder("sections")
+            if (fh && ch && fav.id && chats.id) {
+                L.dragStart("sections", fav.id, { name: "Favorites", kind: "section" }, fh, Qt.point(10, 10))
+                L.dragMove(ch.mapToItem(null, 20, ch.height - 2))
+                const o = L.dropAt ? L.dropAt.order : []
+                root.check("a section header dragged past the next one moves it there", o.indexOf(fav.id) > o.indexOf(chats.id))
+                L.dragCancelled = true
+                L.dragEnd()
+                const moved = root.sectionOrder.filter(k => k !== fav.id)
+                moved.splice(moved.indexOf(chats.id) + 1, 0, fav.id)
+                L.commitOrder("sections", moved)
+            } else root.log("no Favorites and Chats to move")
+        }
+        else if (s === 48) {
+            const fav = root.folderOf("Favorites"), chats = root.folderOf("RecentChats")
+            const o = L.groupOrder("sections")
+            root.check("the sections' new order is saved (ReorderFolders)", !!fav && !!chats && o.indexOf(fav.id) > o.indexOf(chats.id))
+            root.log("sections now:", JSON.stringify(L.folders.map(f => f.kind)))
+            if (root.sectionOrder.length) L.commitOrder("sections", root.sectionOrder)
+        }
+        else if (s === 54) {
+            root.check("and put back", JSON.stringify(L.groupOrder("sections")) === JSON.stringify(root.sectionOrder))
+        }
+        else if (s === 56) { console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit() }
     }
     property string favId: ""
+    property var sectionOrder: []
     property string teamId: ""
     property bool teamWasOpen: true
     property bool toastSeen: false

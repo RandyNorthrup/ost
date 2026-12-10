@@ -413,6 +413,28 @@ pub async fn reorder_items(
     .await
 }
 
+/// Put the sections in a new order (Teams 26304's
+/// updateConversationFoldersOrder: the base request with
+/// `actions: [{action: "ReorderFolders", newFoldersOrder}]`).
+pub async fn reorder_folders(client: &TeamsClient, version: i64, order: &[String]) -> Result<()> {
+    send(
+        client,
+        reqwest::Method::POST,
+        "",
+        reorder_folders_body(version, order),
+    )
+    .await
+}
+
+pub fn reorder_folders_body(version: i64, order: &[String]) -> serde_json::Value {
+    serde_json::json!({
+        "folderHierarchyVersion": version,
+        "supportsAdditionalSystemGeneratedFolders": true,
+        "supportsSliceItems": true,
+        "actions": [{"action": "ReorderFolders", "newFoldersOrder": order}],
+    })
+}
+
 pub fn reorder_items_body(version: i64, folder_id: &str, order: &[String]) -> serde_json::Value {
     serde_json::json!({
         "folderHierarchyVersion": version,
@@ -516,6 +538,17 @@ impl Folder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sections_reorder_as_teams_reorder_folders() {
+        let b = reorder_folders_body(7, &["a".to_string(), "b".to_string()]);
+        assert_eq!(b["folderHierarchyVersion"], 7);
+        assert_eq!(b["actions"][0]["action"], "ReorderFolders");
+        assert_eq!(
+            b["actions"][0]["newFoldersOrder"],
+            serde_json::json!(["a", "b"])
+        );
+    }
 
     #[test]
     fn a_refused_change_keeps_the_service_code() {
