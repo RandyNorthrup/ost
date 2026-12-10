@@ -82,10 +82,23 @@ Window {
             if (impl || warming.length) return
             warming = ["WebProfile.qml", "WebAppWeb.qml"].map(f => Qt.createComponent(f, Component.Asynchronous))
         }
+        // The renewal's page and the profile compiled in the background
+        // (Qt WebEngine's import with them), then `then` (TASK-0492).
+        property var renewWarm: []
+        function warmRenewal(then) {
+            if (!renewWarm.length) renewWarm = (impl ? ["RenewWeb.qml"] : ["WebProfile.qml", "RenewWeb.qml"]).map(f => Qt.createComponent(f, Component.Asynchronous))
+            const settled = () => renewWarm.every(c => c.status !== Component.Loading)
+            if (settled()) { then(); return }
+            for (const c of renewWarm) c.statusChanged.connect(() => { if (settled()) { const t = then; then = () => {}; t() } })
+        }
         function shared() {
             if (!impl) impl = Qt.createComponent("WebProfile.qml").createObject(window, { backend: backend, appHost: appHostBackend })
             return impl.shared()
         }
+    }
+    Connections {
+        target: backend
+        function onWebEnginePreloaded(due) { webAppsProfile.warmRenewal(() => { if (due) backend.renewSignIn() }) }
     }
     Theme {
         id: theme

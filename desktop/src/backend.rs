@@ -757,6 +757,12 @@ pub mod qobject {
         #[qsignal]
         fn shared_window_moved(self: Pin<&mut Backend>, json: QString);
 
+        /// Qt WebEngine's libraries are open (preloaded ahead of the
+        /// renewal): the renewal's page is compiled next, off the UI thread,
+        /// and a renewal already due (`due`) starts once it is (TASK-0492).
+        #[qsignal]
+        fn web_engine_preloaded(self: Pin<&mut Backend>, due: bool);
+
         /// Another account's hub asked this window to open a chat.
         #[qsignal]
         fn open_chat_requested(self: Pin<&mut Backend>, thread_id: QString, name: QString);
