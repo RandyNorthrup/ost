@@ -2516,8 +2516,7 @@ Item {
                         }
                     }
                     HoverHandler { cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) root.prepareCard(sb.ev) }
-                    PointHandler { onActiveChanged: if (active) root.prepareCard(sb.ev) }
-                    TapHandler { onTapped: root.peek(sb.ev, sb) }
+                    TapHandler { onPressedChanged: if (pressed) root.prepareCard(sb.ev); onTapped: root.peek(sb.ev, sb) }
                     TapHandler { acceptedButtons: Qt.RightButton; onTapped: ep => tileMenu.openFor(sb.ev, sb, ep.position.x, ep.position.y) }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("%1, all day event").arg(ev.subject || qsTr("Event"))
@@ -2765,8 +2764,7 @@ Item {
                         Accessible.name: qsTr("Join Teams meeting")
                     }
                     HoverHandler { cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) root.prepareCard(evTile.ev) }
-                    PointHandler { onActiveChanged: if (active) root.prepareCard(evTile.ev) }
-                    TapHandler { onTapped: { evTile.forceActiveFocus(); root.peek(evTile.ev, evTile) } }
+                    TapHandler { onPressedChanged: if (pressed) root.prepareCard(evTile.ev); onTapped: { evTile.forceActiveFocus(); root.peek(evTile.ev, evTile) } }
                     // Dragged: the tile stays, lighter, while its copy
                     // follows the pointer (as Outlook's drag image).
                     opacity: root.dragging && root.dragging.tile === evTile && !root.dragging.edge ? 0.5 : 1
@@ -3085,8 +3083,7 @@ Item {
                     name: mb.ev.event_type === "exception" ? "arrow-repeat-all-off-16" : "arrow-repeat-all-16"; size: 16; color: root.textOf(mb.ev, true)
                 }
                 HoverHandler { cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) root.prepareCard(mb.ev) }
-                PointHandler { onActiveChanged: if (active) root.prepareCard(mb.ev) }
-                TapHandler { onTapped: root.peek(mb.ev, mb) }
+                TapHandler { onPressedChanged: if (pressed) root.prepareCard(mb.ev); onTapped: root.peek(mb.ev, mb) }
                 Accessible.role: Accessible.Button
                 Accessible.name: (ev.subject || qsTr("Event")) + ", " + theme.dateTime(ev.start_utc)
             }

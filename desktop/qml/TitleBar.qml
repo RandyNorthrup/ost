@@ -167,6 +167,7 @@ Rectangle {
 
     component BarButton: Rectangle {
         id: btn
+        signal pressedDown()
         property alias icon: glyph.name
         property bool usable: true
         signal clicked()
@@ -186,7 +187,7 @@ Rectangle {
         width: 32; height: 32; radius: theme.radius
         color: hover.hovered && btn.usable ? theme.titleHover : "transparent"
         HoverHandler { id: hover }
-        TapHandler { enabled: btn.usable; onTapped: btn.clicked() }
+        TapHandler { enabled: btn.usable; onPressedChanged: if (pressed) btn.pressedDown(); onTapped: btn.clicked() }
         FluentIcon { id: glyph; anchors.centerIn: parent; size: 20; color: theme.onFill(btn, btn.usable ? theme.titleIcon : theme.titleIconDisabled) }
     }
 
@@ -850,7 +851,7 @@ Rectangle {
         onHoveredChanged: if (hovered) root.prepareInside(moreInside)
         onActiveFocusChanged: if (activeFocus) root.prepareInside(moreInside)
         // (A touch has no hover: the press, before the tap.)
-        PointHandler { onActiveChanged: if (active) root.prepareInside(moreInside) }
+        onPressedDown: root.prepareInside(moreInside)
     }
     // With Teams Premium's pill (api::premium::entry: a trial's "N days
     // left"; "Get Premium" during a promo, or for 14 days from when it
@@ -894,8 +895,8 @@ Rectangle {
             FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "more-horizontal-20"; size: 20; color: theme.onFill(premiumPill, theme.text) }
         }
         HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) root.prepareInside(moreInside) }
-        PointHandler { onActiveChanged: if (active) root.prepareInside(moreInside) }
-        TapHandler { onTapped: moreMenu.visible = !moreMenu.visible }
+        // (A touch has no hover: the press, before the tap.)
+        TapHandler { onPressedChanged: if (pressed) root.prepareInside(moreInside); onTapped: moreMenu.visible = !moreMenu.visible }
         // (In Settings and more's place, it's in the Tab order as the button
         // is: Enter or Space opens the menu, made when the focus arrives.)
         activeFocusOnTab: visible
@@ -1178,8 +1179,7 @@ Rectangle {
         color: profileHover.hovered ? theme.titleHover : "transparent"
         HoverHandler { id: profileHover; onHoveredChanged: if (hovered) root.prepareInside(menuInside) }
         // (A touch has no hover: the press, before the tap.)
-        PointHandler { onActiveChanged: if (active) root.prepareInside(menuInside) }
-        TapHandler { onTapped: menu.visible = !menu.visible }
+        TapHandler { onPressedChanged: if (pressed) root.prepareInside(menuInside); onTapped: menu.visible = !menu.visible }
         // Tab reaches it and Enter or Space opens the flyout, as Teams'
         // (a button, tabIndex 0); the flyout is made when the keyboard (or
         // a screen reader) comes onto it, as on hover.
