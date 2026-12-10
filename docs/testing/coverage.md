@@ -34,6 +34,30 @@ cargo llvm-cov --lib --bins -p teams-cli -p ost-desktop -p ost-vfx \
   --features teams-cli/audio,teams-cli/video,teams-cli/screencast --summary-only
 ```
 
+## Branch coverage
+
+OpenSSF's gold level also asks for 80% branch coverage
+(`test_branch_coverage80`). cargo-llvm-cov measures branches only with
+nightly Rust (`--branch`, which builds with `-Zcoverage-options=branch`),
+so the Coverage workflow's **branch-coverage** job runs the same tests,
+packages and features as the line job with a dated nightly
+(`BRANCH_TOOLCHAIN`, moved forward by hand with the sanitizers' and
+fuzzing's) and that nightly's own `llvm-cov` and `llvm-profdata`. It runs
+every night, by hand, and on pull requests that change the workflow; the
+run's summary has the branch figure with the files below left out and with
+nothing left out, and the `coverage-branch` artifact has its `lcov.info`
+and per-file summaries. A branch is each way out of a condition (`if`,
+`match` arms, `&&`/`||`) that llvm-cov instruments; a line can be covered
+while one of its branches never runs, so the branch figure sits below the
+line figure. It has no floor yet.
+
+Run it locally with a nightly that has the `llvm-tools` component:
+
+```bash
+cargo +nightly llvm-cov --lib --bins -p teams-cli -p ost-desktop -p ost-vfx \
+  --features teams-cli/audio,teams-cli/video,teams-cli/screencast --branch --summary-only
+```
+
 ## Testing network code
 
 Most of the engine talks to Microsoft's services. Its tests run the real

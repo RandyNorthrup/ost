@@ -8,6 +8,12 @@
 # request that changes this file; the same Ubuntu 26.04 container and
 # distribution Rust as CI, with Ubuntu's LLVM 21 (the LLVM that Rust is
 # built with) for the profile tools.
+#
+# Branch coverage (OpenSSF gold's test_branch_coverage80) needs nightly
+# Rust (-Zcoverage-options=branch): the branch-coverage job runs the same
+# tests with a dated nightly every night, by hand, and on a pull request
+# that changes this file, and reports branches next to lines. It has no
+# floor yet; docs/testing/coverage.md quotes its figure.
 name: Coverage
 
 on:
@@ -17,7 +23,10 @@ on:
     paths:
       - .github/workflows/coverage.yml
   schedule:
+    # Line coverage, weekly (it also runs on every push to main).
     - cron: "11 5 * * 1"
+    # Branch coverage, nightly.
+    - cron: "23 1 * * *"
   workflow_dispatch:
 
 permissions:
@@ -47,10 +56,20 @@ env:
   # and reason in docs/testing/coverage.md. The run reports the figure
   # with nothing left out too.
   COVERAGE_IGNORE: '(desktop/src/(backend_qobject|backend_app_host|backend_calendar|backend_calling|backend_chat|backend_files|backend_settings|camera_feed|clip_mask|key_typer|lock_watch|video_item|window_tool)|src/calling/(audio|audio_test|call_test|camera|camera_controls|camera_pw|content_camera|hfp|hid_telephony|pw_defaults|remote_input|ringtone|screencast|system_sound))\.rs$'
+  # Branch coverage's nightly, dated so a run is reproducible and a new
+  # nightly can't break it unnoticed; move it forward by hand with
+  # sanitizers.yml's and fuzz.yml's.
+  BRANCH_TOOLCHAIN: nightly-2026-11-20
+  # rustup-init at an exact release, checked against its SHA-256 before it
+  # runs (sanitizers.yml and fuzz.yml pin the same).
+  RUSTUP_INIT_URL: https://static.rust-lang.org/rustup/archive/1.29.3/x86_64-unknown-linux-gnu/rustup-init
+  RUSTUP_INIT_SHA256: b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55
 
 jobs:
   coverage:
     name: Statement coverage
+    # Every trigger but the nightly branch-coverage schedule.
+    if: github.event_name != 'schedule' || github.event.schedule == '11 5 * * 1'
     runs-on: ubuntu-latest
     container: ubuntu:26.04
     timeout-minutes: 150
@@ -115,4 +134,88 @@ jobs:
             lcov.info
             summary.txt
             summary-all.txt
+          retention-days: 30
+
+  branch-coverage:
+    name: Branch coverage (nightly Rust)
+    # Nightly, by hand, and on a pull request that changes this file; not on
+    # pushes to main (the line figure above covers those).
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'schedule' && github.event.schedule == '23 1 * * *')
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install build dependencies and nightly Rust with its LLVM tools
+        run: |
+          sh desktop/packaging/build-deb.sh --deps-only
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends curl
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o /tmp/rustup-init "$RUSTUP_INIT_URL"
+          echo "$RUSTUP_INIT_SHA256  /tmp/rustup-init" | sha256sum -c -
+          chmod 755 /tmp/rustup-init
+          /tmp/rustup-init -y --profile minimal --default-toolchain none --no-modify-path
+          rm /tmp/rustup-init
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustup" toolchain install "$BRANCH_TOOLCHAIN" --profile minimal \
+            --component llvm-tools
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: coverage-branch
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install cargo-llvm-cov
+        run: |
+          cargo +"$BRANCH_TOOLCHAIN" install --locked "cargo-llvm-cov@$CARGO_LLVM_COV_VERSION" --root "$RUNNER_TEMP/cov-tools"
+          echo "$RUNNER_TEMP/cov-tools/bin" >> "$GITHUB_PATH"
+      # The nightly's own llvm-cov and llvm-profdata (its LLVM), not
+      # Ubuntu's LLVM 21 that the line job uses with the distribution Rust.
+      - name: Run the unit tests with branch coverage
+        run: |
+          tools="$(rustc +"$BRANCH_TOOLCHAIN" --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin"
+          export LLVM_COV="$tools/llvm-cov" LLVM_PROFDATA="$tools/llvm-profdata"
+          cargo +"$BRANCH_TOOLCHAIN" llvm-cov --locked $COVERAGE_PACKAGES \
+            --features "$COVERAGE_FEATURES" --lib --bins --branch --no-report
+          cargo +"$BRANCH_TOOLCHAIN" llvm-cov report $COVERAGE_PACKAGES --ignore-filename-regex "$COVERAGE_IGNORE" --lcov --output-path branch-lcov.info
+          cargo +"$BRANCH_TOOLCHAIN" llvm-cov report $COVERAGE_PACKAGES --ignore-filename-regex "$COVERAGE_IGNORE" --summary-only > branch-summary.txt
+          cargo +"$BRANCH_TOOLCHAIN" llvm-cov report $COVERAGE_PACKAGES --summary-only > branch-summary-all.txt
+      - name: Branch coverage summary
+        run: |
+          # Columns: regions, missed, cover, functions, missed, executed,
+          # lines, missed, cover, branches, missed, cover.
+          read -r branches bmissed bcover lines < <(grep '^TOTAL' branch-summary.txt | awk '{print $11, $12, $13, $10}')
+          ball=$(grep '^TOTAL' branch-summary-all.txt | awk '{print $13}')
+          if [ -z "$branches" ] || [ "$branches" = 0 ]; then
+            echo "::error::The report counted no branches: was the nightly's -Zcoverage-options=branch applied?"
+            exit 1
+          fi
+          echo "Branch coverage: $bcover ($bmissed of $branches branches missed) with COVERAGE_IGNORE's files left out, $ball with nothing left out; lines in this build: $lines"
+          {
+            echo "## Rust branch coverage ($BRANCH_TOOLCHAIN)"
+            echo
+            echo "Branches: **$bcover** ($bmissed of $branches missed) with the files docs/testing/coverage.md lists left out, **$ball** with nothing left out. Lines in the same build: $lines."
+            echo
+            echo "OpenSSF gold's bar (test_branch_coverage80) is 80%; no floor is enforced yet."
+            echo
+            echo '<details><summary>Per file, nothing left out</summary>'
+            echo
+            echo '```'
+            cat branch-summary-all.txt
+            echo '```'
+            echo
+            echo '</details>'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-branch
+          path: |
+            branch-lcov.info
+            branch-summary.txt
+            branch-summary-all.txt
           retention-days: 30
