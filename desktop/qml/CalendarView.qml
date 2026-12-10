@@ -2516,6 +2516,7 @@ Item {
                         }
                     }
                     HoverHandler { cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) root.prepareCard(sb.ev) }
+                    PointHandler { onActiveChanged: if (active) root.prepareCard(sb.ev) }
                     TapHandler { onTapped: root.peek(sb.ev, sb) }
                     TapHandler { acceptedButtons: Qt.RightButton; onTapped: ep => tileMenu.openFor(sb.ev, sb, ep.position.x, ep.position.y) }
                     Accessible.role: Accessible.Button
@@ -2764,6 +2765,7 @@ Item {
                         Accessible.name: qsTr("Join Teams meeting")
                     }
                     HoverHandler { cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) root.prepareCard(evTile.ev) }
+                    PointHandler { onActiveChanged: if (active) root.prepareCard(evTile.ev) }
                     TapHandler { onTapped: { evTile.forceActiveFocus(); root.peek(evTile.ev, evTile) } }
                     // Dragged: the tile stays, lighter, while its copy
                     // follows the pointer (as Outlook's drag image).
@@ -3083,6 +3085,7 @@ Item {
                     name: mb.ev.event_type === "exception" ? "arrow-repeat-all-off-16" : "arrow-repeat-all-16"; size: 16; color: root.textOf(mb.ev, true)
                 }
                 HoverHandler { cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) root.prepareCard(mb.ev) }
+                PointHandler { onActiveChanged: if (active) root.prepareCard(mb.ev) }
                 TapHandler { onTapped: root.peek(mb.ev, mb) }
                 Accessible.role: Accessible.Button
                 Accessible.name: (ev.subject || qsTr("Event")) + ", " + theme.dateTime(ev.start_utc)
