@@ -1493,7 +1493,24 @@ impl calling::qobject::CallBackend {
             );
             bring_back(&qt, &mut slot, back, true);
             drop(slot);
-            resume_first(&qt, &target).await;
+            // It's resumed as Resume on it does (toggle_hold): shown resumed
+            // only once the service took it; refused, it stays on hold with
+            // its Resume, and the status line says why.
+            let resumed = set_first_held_in(Some(&target), false).await;
+            let _ = qt.queue(move |this| {
+                if shown_call_id(this.rust()).as_deref() != Some(target.as_str()) {
+                    return;
+                }
+                match resumed {
+                    Ok(()) => calling::set_call_held(false),
+                    Err(e) => {
+                        tracing::warn!("call waiting: resume: {}", short_error(&e));
+                        core_status(QString::from(
+                            tr("Hold: %1").replace("%1", &short_error(&e)).as_str(),
+                        ));
+                    }
+                }
+            });
         });
     }
 
