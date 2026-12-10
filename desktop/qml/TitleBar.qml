@@ -1480,8 +1480,13 @@ Rectangle {
                     // building-checkmark in the row's text colour (Teams 26304 on
                     // winpc, 2026-11-23: #424242).
                     readonly property bool verified: loc === "Office" && detail.source === "VerifiedLocation"
-                    icon: verified ? "building-checkmark-20" : loc === "Office" ? "building-checkmark-20-filled" : loc === "Remote" ? "home-20-filled" : "location-add-20"
-                    iconColor: (loc === "Office" && !verified) || loc === "Remote" || workMenu.opened ? theme.brand : theme.textStrong
+                    // Remote from your work plan (ScheduledLocation) is the
+                    // regular home in the row's text colour; picked by hand,
+                    // the filled one in brand (Teams 26304, testpc2
+                    // 2026-12-10, beside winpc 2026-11-10).
+                    readonly property bool planned: loc === "Remote" && detail.source === "ScheduledLocation"
+                    icon: verified ? "building-checkmark-20" : loc === "Office" ? "building-checkmark-20-filled" : planned ? "home-20" : loc === "Remote" ? "home-20-filled" : "location-add-20"
+                    iconColor: (loc === "Office" && !verified) || (loc === "Remote" && !planned) || workMenu.opened ? theme.brand : theme.textStrong
                     label: building && (detail.source === "VerifiedLocation" || detail.source === "ForcedLocation") ? qsTr("In %1").arg(building)
                         : building && detail.source === "ScheduledLocation" ? qsTr("Planned in %1").arg(building)
                         : loc === "Office" ? qsTr("In the office") : loc === "Remote" ? qsTr("Working remotely") : qsTr("Set work location")
