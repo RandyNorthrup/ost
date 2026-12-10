@@ -48,6 +48,50 @@ impl JoinChecks {
     pub fn any(&self) -> bool {
         self.captcha || self.consent
     }
+
+    /// Take what a later update (`other`) says, as Teams merges them: a
+    /// check it sets stays set, and its consent text or passcode identity
+    /// replaces ours. Whether anything changed.
+    pub fn merge(&mut self, other: &JoinChecks) -> bool {
+        let before = self.clone();
+        self.captcha |= other.captcha;
+        self.consent |= other.consent;
+        if other.consent_info.is_some() {
+            self.consent_info.clone_from(&other.consent_info);
+        }
+        if other.otp_identity.is_some() {
+            self.otp_identity.clone_from(&other.otp_identity);
+        }
+        *self != before
+    }
+
+    /// The pre-join's view of them: `{captcha, consent, consentTitle,
+    /// consentContent, otpIdentity}`.
+    pub fn to_json(&self) -> Value {
+        serde_json::json!({
+            "captcha": self.captcha,
+            "consent": self.consent,
+            "consentTitle": self.consent_info.as_ref().map(|i| i.title.as_str()).unwrap_or_default(),
+            "consentContent": self.consent_info.as_ref().map(|i| i.content.as_str()).unwrap_or_default(),
+            "otpIdentity": self.otp_identity.as_deref().unwrap_or_default(),
+        })
+    }
+
+    /// The pre-join's view back (the inverse of [`Self::to_json`]).
+    pub fn from_json(v: &Value) -> JoinChecks {
+        let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
+        let (title, content) = (s("consentTitle"), s("consentContent"));
+        JoinChecks {
+            captcha: v["captcha"].as_bool().unwrap_or(false),
+            consent: v["consent"].as_bool().unwrap_or(false),
+            consent_info: (!title.is_empty() || !content.is_empty()).then(|| ConsentInfo {
+                title,
+                content,
+                ..ConsentInfo::default()
+            }),
+            otp_identity: Some(s("otpIdentity")).filter(|o| !o.is_empty()),
+        }
+    }
 }
 
 /// The checks a conversation answer (or update) sets on our own
@@ -391,6 +435,37 @@ impl JoinDenial {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_later_update_adds_checks_and_replaces_their_text() {
+        let mut c = JoinChecks {
+            captcha: true,
+            ..JoinChecks::default()
+        };
+        // Nothing new: no change.
+        assert!(!c.merge(&JoinChecks::default()));
+        assert!(c.captcha);
+        let later = JoinChecks {
+            consent: true,
+            consent_info: Some(ConsentInfo {
+                title: "T".into(),
+                content: "**C**".into(),
+                ..ConsentInfo::default()
+            }),
+            ..JoinChecks::default()
+        };
+        assert!(c.merge(&later));
+        assert!(c.captcha && c.consent);
+        assert_eq!(c.consent_info.as_ref().unwrap().title, "T");
+        // The pre-join's JSON round-trips what it shows.
+        let back = JoinChecks::from_json(&c.to_json());
+        assert_eq!((back.captcha, back.consent), (true, true));
+        assert_eq!(back.consent_info.unwrap().content, "**C**");
+        assert_eq!(
+            JoinChecks::from_json(&serde_json::json!({})),
+            JoinChecks::default()
+        );
+    }
 
     const ME: &str = "8:orgid:me";
 
