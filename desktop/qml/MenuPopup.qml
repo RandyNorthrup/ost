@@ -703,8 +703,6 @@ Popup {
                 Accessible.role: Accessible.MenuItem
                 // (A row's `aria` names it, as Teams' aria-label: "Copy
                 // message link" for Copy link; its `title` describes it.)
-                // (A row's `aria` names it, as Teams' aria-label: "Copy
-                // message link" for Copy link; its `title` describes it.)
                 Accessible.name: row.modelData.aria || ((row.modelData.label || "") + (row.modelData.pill ? " " + row.modelData.pill : ""))
                 Accessible.ignored: row.on || !root.isStop(row.modelData)
                 // A row's `title` (Teams' title attribute: "Copy message
@@ -979,6 +977,7 @@ Popup {
                     // (A row's `aria` names it, as Teams' aria-label: "Copy
                     // message link" for Copy link; its `title` describes it.)
                     Accessible.name: row.modelData.aria || ((row.modelData.label || "") + (row.modelData.pill ? " " + row.modelData.pill : ""))
+                    Accessible.description: row.modelData.title || ""
                     enabled: row.on
                 }
             }
