@@ -142,7 +142,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "KeyboardShortcuts.qml", id: "f5d925c81f", why: "OST's own shortcut table" }, // srow.marked ? "<span style=\"background-color:" + srow.markFill + "\">
   { file: "KeyboardShortcuts.qml", id: "c6038ba0a8", why: "every outside string in it is escaped in QML first" }, // srow.marked ? root.keysOf(srow.modelData).split("+").map(k => "<span s
   // LobbyToast.qml
-  { file: "LobbyToast.qml", id: "a9c7ecf9e6", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("Lobby notifications are muted for the rest of the meeting.") + "
+  { file: "LobbyToast.qml", id: "ee201da12d", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("Lobby notifications are muted for the rest of the meeting.") + "
   // Main.qml
   { file: "Main.qml", id: "16b5214417", why: "rich only for the fixed threads, work-location and offline banners (escaped); meeting subjects show as plain text" }, // appBanner.kind === "live" ? (window.liveMeetings.length > 1 ? qsTr("Me
   // MeetingFileShareDialog.qml
@@ -186,7 +186,7 @@ export const RICH_TEXT_ALLOW = [
   // PreJoin.qml
   { file: "PreJoin.qml", id: "05e9ebcf44", why: "only OST's own strings: escaped translations and a fixed Microsoft link" },
   // PreMeetingConsentDialog.qml
-  { file: "PreMeetingConsentDialog.qml", id: "e8f70e3070", why: "the meeting's consent Markdown goes through theme.safeMarkdown; otherwise OST's own translations as plain text" },
+  { file: "PreMeetingConsentDialog.qml", id: "69117de53f", why: "the meeting's consent Markdown goes through theme.safeMarkdown; otherwise OST's own translations as plain text" },
   // PremiumDialog.qml
   { file: "PremiumDialog.qml", id: "30d2e7b298", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("You’ve got %1 left to enjoy your free trial of Teams Premium").a
   // ProfileCard.qml
@@ -213,7 +213,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "RecordingConsent.qml", id: "42885699c7", why: "the notice's HTML is built in Rust (recording_consent::notice), which escapes the starters' names and the privacy link" }, // root.failure ? root.failure.text : theme.linkCss(theme.brandLink) + (root.info ? root.info.
   { file: "RecordingConsent.qml", id: "9d871569b0", why: "translations plus the privacy link, escaped with theme.esc" }, // theme.linkCss(theme.brandLink, true) + dlg.text
   // RenameMyselfDialog.qml
-  { file: "RenameMyselfDialog.qml", id: "58e490dde1", why: "only OST's own strings: escaped translations and a fixed Microsoft link" },
+  { file: "RenameMyselfDialog.qml", id: "cb040d3057", why: "only OST's own strings: escaped translations and a fixed Microsoft link" },
   // ReportDialog.qml
   { file: "ReportDialog.qml", id: "9074292fcf", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("Information about this message will be shared with your IT admin
   // ReportUserDialog.qml
