@@ -447,14 +447,15 @@ Item {
             if (tag) root.log("tag:", tag.name, tag.count)
             if (tag) nc.pick(tag)
         }
-        else if (s === 29) {
+        else if (s === 38) {
+            // (Its people come from the tag's members and the directory.)
             const nc = root.refs.kNewChat
             root.check("picking a tag adds its people", !!nc && nc.picked.length > 0)
             if (nc) root.log("picked:", nc.picked.map(p => p.name).join(", "))
             if (nc) nc.reset()
             root.win.composing = false
         }
-        else if (s === 31) { console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit() }
+        else if (s === 40) { console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit() }
     }
     property string favId: ""
     property string teamId: ""

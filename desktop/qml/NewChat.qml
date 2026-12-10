@@ -140,7 +140,7 @@ Rectangle {
         // Test 2 picking "OST test tag (OST Test Team)" got OST Test 1).
         if (p.kind === "tag") {
             const t = JSON.parse(root.backendRef.teamsJson || "[]").find(x => x.thread_id === p.team)
-            if (t) { root.pendingTag = p.id; root.backendRef.channelAction("tag-members", t.id, "", p.id) }
+            if (t) { root.pendingTag = p.id; root.backendRef.channelAction("tag-members", t.id, t.thread_id, p.id) }
             field.text = ""; root.search(""); highlight = -1; field.forceActiveFocus(); return
         }
         if (!picked.some(x => x.id === p.id)) picked = picked.concat([{ id: p.id, name: (p.plain_name || p.name), mail: p.guest || p.external ? (p.sub || "") : (p.upn || p.mail || ""), external: p.external === true }])
