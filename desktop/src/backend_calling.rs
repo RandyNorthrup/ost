@@ -3456,6 +3456,8 @@ impl qobject::CallBackend {
                     if let Some(id) = rung.call_id() {
                         slot.left_calls.push(id);
                     }
+                    // (and its tagged ones, if it was probed for video)
+                    slot.left_tags.extend(rung.callback_tag());
                     slot.group_invite_at = Some(std::time::Instant::now());
                 }
             });

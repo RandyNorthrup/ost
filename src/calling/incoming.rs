@@ -114,6 +114,13 @@ impl IncomingCall {
             .unwrap_or_else(|| crate::i18n::tr_id("Unknown caller", "calling:k7mbq3lf2"))
     }
 
+    /// The callback tag its attach (the video probe) would have given it
+    /// (TASK-0661): an invitation joined instead of answered leaves it, so
+    /// its late events aren't the joined call's.
+    pub fn callback_tag(&self) -> Option<String> {
+        self.forked.as_ref().and_then(answered_call_tag)
+    }
+
     /// The caller's MRI (for example `8:orgid:<oid>`).
     pub fn caller_id(&self) -> Option<String> {
         self.caller_field("id")
