@@ -225,7 +225,7 @@ impl Catalog {
                 .shortcuts
                 .iter()
                 .chain(std::iter::once(&e.id))
-                .filter(|w| !w.is_empty() && !text_emoticon_re().is_match(w))
+                .filter(|w| !w.is_empty() && !is_text_emoticon_any_case(w))
                 .map(|w| shortcut_word(w))
             {
                 if !words.contains(&w) {
@@ -1351,6 +1351,12 @@ mod tests {
         assert!(!is_text_emoticon_any_case("(dogface)") && !is_text_emoticon_any_case("(xp)"));
         let dog = c.get("smiledog").unwrap();
         assert_eq!(c.hit(dog, "d").label, ":dogface:");
+        // (Nor does it make the emoticon a hit: ":-d" isn't a word.)
+        assert!(
+            !c.shortcode_search("d", false, &[])
+                .iter()
+                .any(|h| h.id == "grinningfacewithsmilingeyes")
+        );
         let smirk = hits.iter().find(|h| h.id == "smirk").unwrap();
         assert_eq!((smirk.match_at, smirk.match_len), (1, 3));
         // A closing colon: only the exact one.

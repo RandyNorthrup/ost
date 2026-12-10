@@ -956,10 +956,11 @@ Item {
         let r = {}
         try { r = JSON.parse(rich.autoformat(input.cursorPosition) || "{}") } catch (e) { r = {} }
         applyingCaret = false
-        if (r.pos === undefined) return
+        if (r.pos === undefined) return false
         input.cursorPosition = r.pos
         if (r.off) caretFmt = { pos: r.pos, len: input.length, ops: (o => { o[r.off] = false; return o })({}) }
         refreshRichState()
+        return true
     }
     // The code card's More options (Teams' code block menu, measured on
     // winpc 2026-11-10: 195 wide; "Display option" 32 tall in #616161, then
@@ -978,7 +979,7 @@ Item {
             // components, before sending).
             Rectangle {
                 id: hcFillCollab
-                visible: root.loopAllowed && !root.loop && !root.editing
+                visible: root.loopAllowed && !root.loop && !root.editing && root.scheduleAt === 0
                 width: parent.width; height: 32; radius: 4
                 color: collabHover.hovered ? theme.menuHover : "transparent"
                 FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "loop-page-20"; size: 20 }
@@ -2518,12 +2519,16 @@ Item {
                     root.lastLength = length
                     if (length > 0) root.typed(); else root.grown = false
                     if (root.pastedPictures === "failed") root.pastedPictures = ""
+                    let formatted = false
                     if (!root.applyingCaret && !root.untyped) {
                         root.applyCaretFormat()
-                        if (grew === 1) root.autoformatTyped()
+                        if (grew === 1) formatted = root.autoformatTyped()
                     }
-                    // (A change that isn't typing opens no suggestions.)
-                    if (!root.untyped) { root.checkEmoji(grew === 1); root.checkSlash() }
+                    // (A change that isn't typing opens no suggestions, nor
+                    // does a mark that formatted: what it formatted stays.)
+                    if (formatted) root.closeEmoji()
+                    else if (!root.untyped) root.checkEmoji(grew === 1)
+                    if (!root.untyped) root.checkSlash()
                     root.checkMention(); root.refreshRichState(); root.checkSpelling(); linkWatch.restart()
                 }
                 onCursorPositionChanged: {

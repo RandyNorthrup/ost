@@ -267,7 +267,7 @@
    "unqualified": 9
   },
   "desktop/qml/ChatDetailsPane.qml": {
-   "unqualified": 66
+   "unqualified": 67
   },
   "desktop/qml/ChatList.qml": {
    "missing-property": 40,

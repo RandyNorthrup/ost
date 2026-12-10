@@ -125,7 +125,10 @@ Rectangle {
             }
         }
     }
+    // ("In this chat" is away while Pinned's view shows: nothing of it
+    // under that view takes the pointer or reads out.)
     Text {
+        visible: pane.view === ""
         x: 21; y: 20; height: 20; verticalAlignment: Text.AlignVCenter
         text: qsTr("In this chat")
         font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.textStrong
@@ -137,6 +140,7 @@ Rectangle {
         Rectangle {
             id: hb
             required property var modelData
+            visible: pane.view === ""
             x: modelData.x; y: 14; width: 32; height: 32; radius: 4
             color: hbHover.hovered ? theme.menuHover : "transparent"
             FluentIcon { anchors.centerIn: parent; name: hb.modelData.icon; size: 20; color: theme.onFill(hb, pane.fg2) }
@@ -151,6 +155,7 @@ Rectangle {
 
     Flickable {
         id: flick
+        visible: pane.view === ""
         x: 1; y: 60; width: parent.width - 1; height: parent.height - 60
         contentHeight: col.height + 24
         clip: true
