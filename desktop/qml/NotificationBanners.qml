@@ -317,22 +317,6 @@ Window {
         }
     }
 
-    /// Teams' Ctrl+Shift+J (JoinMeetingFromToast) and Ctrl+Shift+R
-    /// (OpenChatList): the newest "Meeting started" toast on screen joins
-    /// its meeting, or opens its chat (its second button), as clicking it
-    /// would. Whether one was there.
-    function actOnMeetingStarted(join) {
-        for (let i = stack.children.length - 1; i >= 0; i--) {
-            const c = stack.children[i]
-            const t = c.toast
-            if (!t || t.kind !== "msn" || !c.item) continue
-            const second = (t.actions || []).find(a => a.id !== "join")
-            c.item.act(join ? "join" : (second ? second.id : "message"))
-            return true
-        }
-        return false
-    }
-
     // ── shared parts ───────────────────────────────────────────────────
 
     // A card: hovering or focusing it holds it; a click opens it.
