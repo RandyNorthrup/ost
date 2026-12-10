@@ -1929,7 +1929,8 @@ pub async fn tab_store(
         ),
     };
     tracing::info!(
-        "tab store: {} apps here, recent apps merged: {cached}",
+        "tab store {}: {} apps here, recent apps merged: {cached}",
+        conversation.chars().take(24).collect::<String>(),
         apps.len()
     );
     if cached && may_add_apps(client, kind, team_thread).await {
