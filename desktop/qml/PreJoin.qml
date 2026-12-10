@@ -2137,8 +2137,13 @@ Window {
         }
         TapHandler { enabled: tg.usable; onTapped: tg.toggled(!tg.on) }
         HoverHandler { cursorShape: tg.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
+        // (An assistive technology's toggle or press switches it as a
+        // click does: TASK-0662.)
         Accessible.role: Accessible.CheckBox
+        Accessible.checkable: true
         Accessible.checked: on
+        Accessible.onToggleAction: if (tg.usable) tg.toggled(!tg.on)
+        Accessible.onPressAction: if (tg.usable) tg.toggled(!tg.on)
     }
 
     component Radio: Row {

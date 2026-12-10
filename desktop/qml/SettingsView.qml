@@ -577,10 +577,13 @@ Rectangle {
                 color: theme.onFill(ni, ni.sel ? theme.text : theme.textStrong)
             }
             HoverHandler { id: nh; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: { root.page = ni.def.key; root.subPage = "" } }
+            // (A click and an assistive technology's press: TASK-0662.)
+            function select() { root.page = ni.def.key; root.subPage = "" }
+            TapHandler { onTapped: ni.select() }
             Accessible.role: Accessible.PageTab
             Accessible.name: def.label
             Accessible.selected: sel
+            Accessible.onPressAction: ni.select()
         }
         // While the box has a query its results take the pages' place
         // (About too).
