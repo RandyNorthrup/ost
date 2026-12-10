@@ -1063,9 +1063,13 @@ fn main() {
             release_instance_socket();
         }
         // The same arguments, but not the link: it was opened already.
-        let err = std::process::Command::new(exe)
-            .args(args.iter().filter(|a| Some(a.as_str()) != link.as_deref()))
-            .exec();
+        let err =
+            std::process::Command::new(exe)
+                // (Nor --autostart: a restart you asked for shows the window.)
+                .args(args.iter().filter(|a| {
+                    Some(a.as_str()) != link.as_deref() && a.as_str() != AUTOSTART_FLAG
+                }))
+                .exec();
         tracing::warn!("restart failed: {err}");
     }
     // Tear down our own Qt objects while the application still exists: the

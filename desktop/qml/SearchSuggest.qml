@@ -327,7 +327,7 @@ FluentSurface {
         return s - now <= 15 * 60000 ? "soon" : "future"
     }
     function actionsFor(it) {
-        if (!it || root.mode === "picker" || root.mode === "goto" || it.kql) return []
+        if (!it || root.mode === "picker" || root.mode === "goto" || root.mode === "slash" || root.mode === "slashperson" || it.kql) return []
         const pop = { act: "popout", icon: "open-window-20", label: qsTr("Open in new window") }
         const link = { act: "copylink", icon: "link-20", label: qsTr("Copy link") }
         switch (it.kind) {

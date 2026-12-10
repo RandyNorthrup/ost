@@ -976,7 +976,7 @@ Window {
         // (Store and Search aren't on the app bar's lists.)
         if (e.view === "add") return { label: qsTr("Store"), icon: "add-app" }
         if (e.view === "search") return { label: qsTr("Search"), icon: "search-20" }
-        const app = rail.barEntries.concat(rail.flyoutEntries || []).find(a => a.key === e.view)
+        const app = rail.entryOf(e.view)
         return { label: app ? app.label : e.view, icon: app ? (app.icon || "") : "", image: app ? (app.image || "") : "", app: app || null }
     }
     /// The history menus' places, nearest first (Back's before the current
@@ -2656,7 +2656,7 @@ Window {
         readonly property bool shown: kind !== "" && backend.hasCredentials
         // A work location banner's text wraps (Teams' banner keeps
         // white-space normal over a 36 px minimum).
-        height: shown ? (kind === "threads" ? 64 : kind === "wl" ? Math.max(36, bannerText.height + 16) : 36) : 0
+        height: shown ? (kind === "threads" ? 64 : kind === "wl" || kind === "offline" ? Math.max(36, bannerText.height + 16) : 36) : 0
         OtherDeviceBanner { id: otherDeviceBar; z: 2; width: parent.width }
         visible: shown
         // (Offline: Teams' Severe intent, Fluent's warning message bar.)
@@ -2668,8 +2668,9 @@ Window {
             id: bannerText
             visible: appBanner.kind !== "device"
             x: 40; anchors.verticalCenter: parent.verticalCenter
-            width: bannerAction.x - 12 - x; elide: appBanner.kind === "wl" ? Text.ElideNone : Text.ElideRight
-            wrapMode: appBanner.kind === "wl" ? Text.Wrap : Text.NoWrap
+            // (Rich text doesn't elide: the work location and offline lines wrap.)
+            width: bannerAction.x - 12 - x; elide: appBanner.kind === "wl" || appBanner.kind === "offline" ? Text.ElideNone : Text.ElideRight
+            wrapMode: appBanner.kind === "wl" || appBanner.kind === "offline" ? Text.Wrap : Text.NoWrap
             textFormat: appBanner.kind === "threads" || appBanner.kind === "wl" || appBanner.kind === "offline" ? Text.RichText : Text.PlainText
             text: appBanner.kind === "live" ? (window.liveMeetings.length > 1 ? qsTr("Meetings Started: %1 +%2").arg(window.liveMeetings[0].subject).arg(window.liveMeetings.length - 1) : qsTr("Meeting Started: %1").arg(window.liveMeetings[0].subject))
                 : appBanner.kind === "note" ? window.noteBannerText
