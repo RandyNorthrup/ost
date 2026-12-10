@@ -1093,6 +1093,9 @@ Rectangle {
     onYourTeamsOpenChanged: if (yourTeamsOpen) communityOpen = ""
     onComposingChanged: if (composing) communityOpen = ""
     Connections { target: root; function onChatSelected() { root.communityOpen = "" } }
+    /// The list's load failed with nothing to show: Teams' load error
+    /// alone (no sections, no empty-filter state).
+    readonly property bool loadFailed: chatBackend.chatsFailed && root.chats.length === 0
     /// Retry after a failed load: the whole start again if it failed
     /// before signing in finished, else the list.
     function retryLoad() { if (!backend.signedIn) backend.refresh(); else chatBackend.retryChats() }
@@ -1679,6 +1682,8 @@ Rectangle {
                 Column {
                     id: sec
                     required property string key
+                    // (The load error stands alone, as Teams'.)
+                    visible: !root.loadFailed
                     readonly property var modelData: root.sectionByKey[key] || root.emptySection
                     readonly property var folder: modelData.folder
                     // Each row's data and its JSON (to tell what changed),
@@ -1764,7 +1769,7 @@ Rectangle {
             // "We ran into a problem getting your chats and channels." and
             // Retry, which loads it again.
             Column {
-                visible: chatBackend.chatsFailed && root.chats.length === 0
+                visible: root.loadFailed
                 width: list.width
                 topPadding: 40
                 spacing: 8
@@ -1794,7 +1799,7 @@ Rectangle {
             // then named "Filter active" (listCol).
             Column {
                 readonly property bool noMatch: root.nameFilter.length > 0 || !root.unreadOn
-                visible: root.nothingShown
+                visible: root.nothingShown && !root.loadFailed
                 width: list.width
                 // (40 from the list's top, the Copilot row included.)
                 topPadding: root.showCopilot && root.pane !== "teams" ? 4 : 40
