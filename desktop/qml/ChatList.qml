@@ -483,7 +483,10 @@ Rectangle {
         if (info.kind === "chat" || info.kind === "channel") {
             const slots = root.kbSlots(info.kind, key)
             const from = root.kbSlotOf(slots, { kind: info.kind, cid: key, folder: info.folder || null })
-            drag = Object.assign({}, drag, { slots: slots, from: from, at: from })
+            // (Where it is can't be found among the places shown, as a
+            // channel of a section the Teams pane doesn't list: it only
+            // moves within its own section, as before.)
+            if (from >= 0 && slots.length >= 2) drag = Object.assign({}, drag, { slots: slots, from: from, at: from })
         }
     }
     function dragMove(scene) {
@@ -497,9 +500,21 @@ Rectangle {
         if (dragCancelled) return
         const y = listCol.mapFromItem(null, scene.x, scene.y).y
         if (drag.slots) {
-            // The nearest place it can go.
+            // The section under the pointer, then the nearest place in it
+            // (a section that sorts itself, or Chats / Teams and channels,
+            // takes it anywhere over it); over a section it can't go into,
+            // the nearest place anywhere.
+            const span = f => {
+                const h = root.rowsForTest["sec:" + root.sectionKey(f)]
+                if (!h || !h.parent) return null
+                const top = h.parent.mapToItem(listCol, 0, 0).y
+                return { top: top, bottom: top + h.parent.height }
+            }
+            const under = drag.slots.filter(sl => { const sp = span(sl.folder); return !!sp && y >= sp.top && y < sp.bottom })
+            const pool = under.length ? under : drag.slots
             let best = -1, bestD = 1e9, bestY = 0
             for (let i = 0; i < drag.slots.length; i++) {
+                if (pool.indexOf(drag.slots[i]) < 0) continue
                 const ly = root.slotLineY(drag.slots[i], drag.key)
                 const d = Math.abs(ly - y)
                 if (d < bestD) { bestD = d; best = i; bestY = ly }
@@ -521,7 +536,7 @@ Rectangle {
         if (drag.group === "sections") {
             const last = dragRows["sections|" + rows[rows.length - 1].key]
             const end = last && last.parent ? last.parent.mapToItem(listCol, 0, 0).y + last.parent.height - 2 : lineY
-            lineY = idx < rows.length ? rows[idx].y - 2 : end
+            lineY = idx === 0 ? rows[0].y : idx < rows.length ? rows[idx].y - 2 : end
         }
         dropAt = same ? null : { order: order, lineY: lineY }
     }
@@ -690,7 +705,7 @@ Rectangle {
     /// saves it (a section's order, an item moved between sections or out
     /// of one, the teams' order).
     function dropToSlot(k) {
-        if (k.at === k.from || k.at < 0) return
+        if (k.at === k.from || k.at < 0 || k.from < 0 || !k.slots[k.at] || !k.slots[k.from]) return
         const s = k.slots[k.at], from = k.slots[k.from]
         const fromId = from.folder && (from.folder.kind === "Favorites" || root.isUsers(from.folder)) ? from.folder.id : ""
         if (k.kind === "team") { const o = s.order.slice(); o.splice(s.index, 0, k.key); root.commitOrder("teams", o); return }
@@ -729,7 +744,7 @@ Rectangle {
             x: 2.7; y: (parent.height - 12) / 2; name: "chevron-right-12"; size: 12; color: theme.textSecondary
         }
         Avatar {
-            visible: !!root.drag && root.drag.kind !== "channel"
+            visible: !!root.drag && root.drag.kind !== "channel" && root.drag.kind !== "section"
             x: 16.7; y: (parent.height - 20) / 2; size: 20
             square: !!root.drag && root.drag.kind === "team"
             name: root.drag ? root.drag.name : ""
@@ -738,7 +753,7 @@ Rectangle {
             group: !!root.drag && !!root.drag.groupChat
         }
         Text {
-            x: root.drag && root.drag.kind === "channel" ? 16.7 : 48.7
+            x: root.drag && (root.drag.kind === "channel" || root.drag.kind === "section") ? 16.7 : 48.7
             y: (parent.height - height) / 2
             width: parent.width - x - 48
             textFormat: Text.PlainText
