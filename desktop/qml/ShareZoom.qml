@@ -121,7 +121,9 @@ Item {
         id: zoomScale
         origin.x: z.target ? z.target.width * z.originX / 100 : 0
         origin.y: z.target ? z.target.height * z.originY / 100 : 0
-        xScale: z.factor; yScale: z.factor
+        // (Not while zooming isn't possible: a share flipped into the
+        // gallery shows whole; the level comes back with the stage.)
+        xScale: z.enabled_ ? z.factor : 1; yScale: z.enabled_ ? z.factor : 1
     }
     onTargetChanged: if (target) target.transform = [zoomScale]
 
