@@ -177,7 +177,7 @@ pub(super) fn begin_merge(
     me: Option<String>,
     title: String,
     call_id: Option<String>,
-) {
+) -> MergeToken {
     let at = std::time::Instant::now();
     let call_id = call_id.or_else(|| slot.waiting_held.as_ref().and_then(Held::call_id));
     slot.merging = Some(PendingMerge {
@@ -187,19 +187,32 @@ pub(super) fn begin_merge(
         call_id,
         at,
     });
+    MergeToken(at)
+}
+
+/// Which merge a request's completion is for (a later merge, asked once
+/// this one's outcome came before its request's reply, isn't touched).
+#[derive(Clone, Copy)]
+pub(super) struct MergeToken(std::time::Instant);
+
+/// The pending merge, if it's still the one `token` names.
+fn pending_for(slot: &mut CallSlot, token: MergeToken) -> Option<&mut PendingMerge> {
+    slot.merging.as_mut().filter(|m| m.at == token.0)
 }
 
 /// The merged call's chat, created before the request (a success may
 /// come before the request's reply).
-pub(super) fn merge_thread(slot: &mut CallSlot, thread: &str) {
-    if let Some(pending) = slot.merging.as_mut() {
+pub(super) fn merge_thread(slot: &mut CallSlot, token: MergeToken, thread: &str) {
+    if let Some(pending) = pending_for(slot, token) {
         thread.clone_into(&mut pending.shown.1);
     }
 }
 
 /// The merge request failed: nothing is pending.
-pub(super) fn merge_abandoned(slot: &mut CallSlot) {
-    slot.merging = None;
+pub(super) fn merge_abandoned(slot: &mut CallSlot, token: MergeToken) {
+    if pending_for(slot, token).is_some() {
+        slot.merging = None;
+    }
 }
 
 /// The service took the merge request. As Teams, the held call is left
@@ -207,8 +220,13 @@ pub(super) fn merge_abandoned(slot: &mut CallSlot) {
 /// them: Teams' mergeCallAndLeave); leaving it first loses the person
 /// ("Replacement call was not found", live 2026-12-10). A merge that
 /// doesn't move a leg (`silent` false) is done at once.
-pub(super) fn merge_requested(slot: &mut CallSlot, silent: bool, thread: String) {
-    let Some(pending) = slot.merging.as_mut() else {
+pub(super) fn merge_requested(
+    slot: &mut CallSlot,
+    token: MergeToken,
+    silent: bool,
+    thread: String,
+) {
+    let Some(pending) = pending_for(slot, token) else {
         return;
     };
     pending.shown.1 = thread;
