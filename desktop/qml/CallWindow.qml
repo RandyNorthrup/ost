@@ -2603,7 +2603,7 @@ Window {
             state: state, mounted: barMounted, visible: middleSlot.visible, bar: ubar.bar, end: ubar.end,
             disabled: ubar.disabled, micReason: ubar.micReason || "", cameraReason: ubar.cameraReason || "",
             mic: b("MicrophoneButton"), camera: b("VideoButton"), rooms: b("StartBreakoutRoomButton"),
-            leave: { enabled: leaveButton.enabled },
+            leave: { enabled: leaveButton.enabled, items: leaveItems.map(i => i.t) },
             timer: { text: timerText.text, aria: timerText.Accessible.name, visible: timerText.visible },
             roles: { indicators: indicatorSlot.Accessible.role, middle: middleSlot.Accessible.role, end: leaveGroup.Accessible.role },
             devices: { mics: micDeviceCount, cameras: cameraDeviceCount }, speakerMuted: speakerMuted
@@ -7825,6 +7825,8 @@ Window {
     }
     property int eventFailures: 0
     function startEventForTest() { startEventDialog.close(); callBackend.setEventLive(true) }
+    function restartEventForTest() { restartEventAsk.open(); return { title: restartEventAsk.title, body: restartEventAsk.body, confirm: restartEventAsk.confirmText } }
+    function confirmRestartForTest() { restartEventAsk.close(); restartEventAsk.confirmed() }
     function streamForTest() { return { playing: streamPlayer.playing, waiting: streamPlayer.waiting, error: streamPlayer.error, staging: stagingScreen.visible } }
     function endEventForTest() { endEventDialog.close(); callBackend.setEventLive(false) }
     function leaveSplitForTest() { return leaveButton.split }
