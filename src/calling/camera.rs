@@ -826,6 +826,20 @@ fn no_frame_yet(e: &std::io::Error) -> bool {
     )
 }
 
+/// A camera that couldn't start because another app has it (EBUSY on
+/// open or stream on): Teams' InUseByAnotherProcess.
+pub fn in_use_by_another_app(e: &anyhow::Error) -> bool {
+    e.chain().any(|c| {
+        c.downcast_ref::<std::io::Error>()
+            .is_some_and(|io| io.raw_os_error() == Some(16))
+            || c.to_string().contains("Device or resource busy")
+    })
+}
+
+/// Teams shows a busy camera as the Camera's disabled reason once its
+/// starts have failed this many times in a row (its F5).
+pub const IN_USE_FAILURES: u32 = 5;
+
 /// Main capture loop — runs on a dedicated thread.
 fn capture_loop(
     dev: Device,
@@ -1212,6 +1226,19 @@ mod tests {
         )));
         // EBUSY.
         assert!(!no_frame_yet(&std::io::Error::from_raw_os_error(16)));
+    }
+
+    #[test]
+    fn a_busy_camera_is_in_use_by_another_app() {
+        let busy = anyhow::Error::from(std::io::Error::from_raw_os_error(16))
+            .context("VIDIOC_STREAMON")
+            .context("Failed to start camera");
+        assert!(in_use_by_another_app(&busy));
+        assert!(in_use_by_another_app(&anyhow::anyhow!(
+            "open /dev/video2: Device or resource busy (os error 16)"
+        )));
+        let gone = anyhow::Error::from(std::io::Error::from_raw_os_error(2)).context("open");
+        assert!(!in_use_by_another_app(&gone));
     }
 
     #[test]

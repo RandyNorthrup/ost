@@ -1426,6 +1426,24 @@ fn a_failed_status_can_be_set_again() {
     assert!(!dropped(None, "DoNotDisturb", 0));
 }
 
+#[test]
+fn a_busy_camera_shows_from_its_fifth_failed_start_in_the_call() {
+    // A generation no other test uses.
+    let g = u64::MAX - 7;
+    for _ in 0..4 {
+        assert!(!note_camera_start(g, true));
+    }
+    assert!(note_camera_start(g, true));
+    // A start that works clears it; another call starts over.
+    assert!(!note_camera_start(g, false));
+    assert!(!note_camera_start(g, true));
+    for _ in 0..4 {
+        note_camera_start(g - 1, true);
+    }
+    assert!(note_camera_start(g - 1, true));
+    assert!(!note_camera_start(g, true));
+}
+
 // backend.rs' network helpers against the engine's test server.
 #[path = "backend_net_tests.rs"]
 mod net_tests;

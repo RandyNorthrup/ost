@@ -1566,7 +1566,7 @@ Window {
         // Mic and Camera's disabled reasons (ubar MicReason, CameraReason).
         muted: muted, cameraOn: cameraOn || cameraPending,
         micRestricted: micRestricted, videoRestricted: videoRestricted,
-        noMic: micDeviceCount === 0, noAudioDevices: micDeviceCount === 0 && speakerDeviceCount === 0, noCamera: !canVideo || cameraDeviceCount === 0 && !(avatarsOffered && effects.avatarCamera),
+        noMic: micDeviceCount === 0, noAudioDevices: micDeviceCount === 0 && speakerDeviceCount === 0, noCamera: !canVideo || cameraDeviceCount === 0 && !(avatarsOffered && effects.avatarCamera), cameraBusy: calls.callCameraBusy,
         // Video off by the meeting's capability (Teams' isVideoAllowedByPolicy
         // also reads meetingPolicy.videoAllowed: wired when TASK-0642's
         // meetingPolicy lands).

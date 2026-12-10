@@ -2615,6 +2615,23 @@ static SHARE_TURNS: AtomicU64 = AtomicU64::new(0);
 /// Camera turns (Camera on and off), as [`SHARE_TURNS`]: only the latest
 /// changes the window, or undoes what failed.
 static CAMERA_TURNS: AtomicU64 = AtomicU64::new(0);
+/// The call's camera starts that failed in a row because another app has
+/// the camera: (call generation, count). Teams' errorCount for
+/// InUseByAnotherProcess.
+static CAMERA_BUSY_FAILURES: std::sync::Mutex<(u64, u32)> = std::sync::Mutex::new((0, 0));
+
+/// Count a camera start in this call (busy or not); whether the Camera now
+/// shows "in use by another app" (Teams: from its fifth busy failure).
+fn note_camera_start(generation: u64, busy: bool) -> bool {
+    let mut g = CAMERA_BUSY_FAILURES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if g.0 != generation {
+        *g = (generation, 0);
+    }
+    g.1 = if busy { g.1 + 1 } else { 0 };
+    g.1 >= teams_cli::calling::camera::IN_USE_FAILURES
+}
 
 /// A share start is out (its picker open, its offer or description
 /// pending): another isn't started over it, as its completion would hide
