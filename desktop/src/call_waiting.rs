@@ -99,30 +99,77 @@ pub(super) fn held_person(slot: &CallSlot) -> Option<(String, String, Option<ser
     Some((mri, held.ui.peer.to_string(), leg))
 }
 
-/// Leave the call held for a waiting call once a merge moved its person:
-/// taken out of the slot now (its ends aren't the merged call's), hung up
-/// once the service has moved the person (the call shown's moved re-offer:
-/// [`merge_moved`]), at most `wait` later, or at once for a merge that
-/// doesn't move a leg. Leaving first loses the person ("Replacement call
-/// was not found"; live 2026-12-10, a move that took 15 s).
-pub(super) fn leave_held_after_merge(
+/// Merge Calls asked the service to add the held person to the call shown
+/// (Teams' mergeParticipants). As Teams, the held call is left only once
+/// that add succeeds (`conversation/addParticipantSuccess` for them: Teams'
+/// mergeCallAndLeave); leaving it first loses the person ("Replacement
+/// call was not found", live 2026-12-10). A merge that doesn't move a leg
+/// (`silent` false) is done at once. No answer within [`MERGE_OUTCOME_WAIT`]
+/// is a failed merge.
+pub(super) fn merge_requested(
     slot: &mut CallSlot,
-    wait: Option<std::time::Duration>,
+    person: String,
     me: Option<String>,
+    silent: bool,
 ) {
+    if !silent {
+        merged(slot, me);
+        return;
+    }
+    let at = std::time::Instant::now();
+    slot.merging = Some(PendingMerge { person, me, at });
+    runtime().spawn(async move {
+        tokio::time::sleep(MERGE_OUTCOME_WAIT).await;
+        let mut slot = call_slot().lock().await;
+        if slot.merging.as_ref().is_some_and(|m| m.at == at) {
+            slot.merging = None;
+            tracing::warn!("call waiting: the merge got no answer; the held call stays");
+            merge_failed_status();
+        }
+    });
+}
+
+/// An add-participant outcome on the call shown for a pending merge's
+/// person: Some(true) when they were added (the held call is then left),
+/// Some(false) when they couldn't be (it stays), None when it isn't the
+/// merge's.
+pub(super) fn merge_outcome(slot: &mut CallSlot, v: &serde_json::Value) -> Option<bool> {
+    let person = slot.merging.as_ref()?.person.clone();
+    let outcome = teams_cli::calling::phone_audio::call_me_back_result(v, &person)?;
+    let pending = slot.merging.take()?;
+    match outcome {
+        Ok(()) => {
+            tracing::info!("call waiting: the merge added the held call's person");
+            merged(slot, pending.me);
+            Some(true)
+        }
+        Err(text) => {
+            tracing::warn!(%text, "call waiting: the merge couldn't add the held call's person; it stays");
+            merge_failed_status();
+            Some(false)
+        }
+    }
+}
+
+/// The window's status line: the merge failed (Teams' merge failed alert).
+fn merge_failed_status() {
+    if let Some(qt) = HELD_QT.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        let _ = qt.queue(|_| core_status(QString::from(tr("Couldn't merge calls"))));
+    }
+}
+
+/// The held person is in the call shown: leave the held call (Teams'
+/// leaveCall of the call merged), its ends from now on its own.
+fn merged(slot: &mut CallSlot, me: Option<String>) {
     let Some(held) = slot.waiting_held.take() else {
         return;
     };
-    // The server ends its old leg once the merge takes it (untagged, with
+    // The service ends its old leg once the merge takes it (untagged, with
     // no call id, sent by its other side or by no one), and our leaving
     // it ends it too: those ends aren't the call shown's.
-    let moved = std::sync::Arc::new(tokio::sync::Notify::new());
-    let leg_ended = std::sync::Arc::new(tokio::sync::Notify::new());
     slot.merged_away = Some(MergedAway {
         owner: held.owner(),
         me,
-        moved: moved.clone(),
-        leg_ended: leg_ended.clone(),
         at: std::time::Instant::now(),
     });
     if let Some(id) = held.call_id() {
@@ -140,24 +187,6 @@ pub(super) fn leave_held_after_merge(
         active, outgoing, ..
     } = held;
     runtime().spawn(async move {
-        if let Some(wait) = wait {
-            let moved_in_time = tokio::time::timeout(wait, moved.notified()).await.is_ok();
-            tracing::info!(
-                moved_in_time,
-                "call waiting: the merge moved the held call's person"
-            );
-            // The service ends the old leg itself once the person's
-            // client has taken the move (~5 s live); leaving it before
-            // that drops them (live 2026-12-10: left 8 s after the move,
-            // they were gone 12 s later). Left only if it lingers.
-            let ended = tokio::time::timeout(MERGE_LEAVE_GRACE, leg_ended.notified())
-                .await
-                .is_ok();
-            tracing::info!(
-                ended,
-                "call waiting: the held call's old leg after the merge"
-            );
-        }
         if let Some(call) = outgoing {
             let _ = call.hang_up().await;
         }
@@ -448,13 +477,18 @@ pub(super) fn ended(
     false
 }
 
-/// How long after a merge the held call's old leg may still end (it's
-/// left at most a minute after the merge: [`leave_held_after_merge`]).
-const MERGED_LEG_ENDS: std::time::Duration = std::time::Duration::from_secs(120);
-/// After the move, how long the held call's old leg may take to end by
-/// itself before we leave it (the service ended it ~5 s after the move,
-/// live 2026-12-10).
-const MERGE_LEAVE_GRACE: std::time::Duration = std::time::Duration::from_secs(45);
+/// How long after a merge the held call's old leg may still end.
+const MERGED_LEG_ENDS: std::time::Duration = std::time::Duration::from_secs(60);
+/// How long Merge Calls waits for the service's answer to adding the held
+/// person before it counts as failed.
+const MERGE_OUTCOME_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// A merge asked for, not yet answered: the held person being added.
+pub(super) struct PendingMerge {
+    person: String,
+    me: Option<String>,
+    at: std::time::Instant,
+}
 
 /// The held call merged into the call shown (Merge Calls): what tells its
 /// events, and when.
@@ -462,20 +496,7 @@ pub(super) struct MergedAway {
     owner: Owner,
     /// Us (our leaving the old leg ends it, sent by us).
     me: Option<String>,
-    /// Told when the service has moved the held person into the call shown.
-    moved: std::sync::Arc<tokio::sync::Notify>,
-    /// Told when its old leg has ended (by the service, after the move).
-    leg_ended: std::sync::Arc<tokio::sync::Notify>,
     at: std::time::Instant,
-}
-
-/// The call shown's media moved to a new session (its moved re-offer):
-/// after a merge, the held person's leg has been moved, so the held call
-/// can be left.
-pub(super) fn merge_moved(slot: &CallSlot) {
-    if let Some(m) = slot.merged_away.as_ref() {
-        m.moved.notify_one();
-    }
 }
 
 impl MergedAway {
@@ -623,9 +644,6 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
     let shown_placed = slot.outgoing.is_some();
     if merged_leg_ended(slot, json, tag, shown_placed) {
         tracing::info!("call waiting: the merged call's old leg ended");
-        if let Some(m) = slot.merged_away.as_ref() {
-            m.leg_ended.notify_one();
-        }
         return true;
     }
     let Some(held) = slot.waiting_held.as_mut() else {
@@ -1404,8 +1422,6 @@ mod tests {
                 ..Default::default()
             },
             me: Some("8:orgid:me".into()),
-            moved: Default::default(),
-            leg_ended: Default::default(),
             at: std::time::Instant::now(),
         });
         assert!(merged_leg_ended(
@@ -1457,5 +1473,45 @@ mod tests {
             false
         ));
         assert!(slot.merged_away.is_none(), "forgotten once past");
+    }
+
+    /// Merge Calls waits for the service's add of the held person, as
+    /// Teams (it leaves the held call only then): their success or failure
+    /// on the call shown answers it; anyone else's add doesn't.
+    #[test]
+    fn a_merge_is_answered_by_the_held_persons_add() {
+        let pending = || PendingMerge {
+            person: "8:orgid:AAA".into(),
+            me: None,
+            at: std::time::Instant::now(),
+        };
+        let ok = |id: &str| {
+            serde_json::json!({
+                "callAgentPath": "conversation/addParticipantSuccess/",
+                "body": {"participants": [id]}
+            })
+        };
+        let mut slot = CallSlot::default();
+        assert_eq!(
+            merge_outcome(&mut slot, &ok("8:orgid:aaa")),
+            None,
+            "no merge asked"
+        );
+        slot.merging = Some(pending());
+        assert_eq!(merge_outcome(&mut slot, &ok("8:orgid:bbb")), None);
+        assert!(slot.merging.is_some(), "someone else's add");
+        assert_eq!(merge_outcome(&mut slot, &ok("8:orgid:aaa")), Some(true));
+        assert!(slot.merging.is_none());
+        // Live (2026-12-10): leaving the held call first.
+        slot.merging = Some(pending());
+        let failed = serde_json::json!({
+            "callAgentPath": "conversation/addParticipantFailure/",
+            "body": {"participantInfos": [{
+                "participant": {"id": "8:orgid:aaa"},
+                "transactionEnd": {"code": 404, "subCode": 10202, "phrase": "Replacement call was not found."}
+            }]}
+        });
+        assert_eq!(merge_outcome(&mut slot, &failed), Some(false));
+        assert!(slot.merging.is_none());
     }
 }

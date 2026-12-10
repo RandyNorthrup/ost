@@ -3760,9 +3760,14 @@ impl qobject::CallBackend {
             match result {
                 Ok(thread) => {
                     tracing::info!(silent = held_leg.is_some(), "held call merged");
-                    // (a silent merge moves the held person's leg: wait for it)
-                    let wait = held_leg.is_some().then_some(MERGE_MOVE_WAIT);
-                    call_waiting::leave_held_after_merge(&mut *call_slot().lock().await, wait, me);
+                    // (a silent merge moves the held person's leg: the held
+                    // call is left once they're added)
+                    call_waiting::merge_requested(
+                        &mut *call_slot().lock().await,
+                        held_mri.clone(),
+                        me,
+                        held_leg.is_some(),
+                    );
                     let names = format!("{shown_name}, {held_name}");
                     let _ = qt.queue(move |_| {
                         calling::set_call_peer(QString::from(names.as_str()));
