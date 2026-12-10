@@ -38,6 +38,7 @@ Item {
             const w = root.win, L = root.list, C = root.conv, s = root.step++
             if (root.filters) { root.filterStep(s); return }
             if (root.sectionsCheck) { root.sectionStep(s); return }
+            if (root.channelPhase) { root.channelStep(s); return }
             switch (s) {
             case 0: {
                 root.refs.kRail.current = "chat"
@@ -502,6 +503,145 @@ Item {
             root.check("and put back", JSON.stringify(L.groupOrder("sections")) === JSON.stringify(root.sectionOrder))
         }
         else if (s === 56) { console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit() }
+    }
+    // --chat-channel-check=<phase> (TASK-0609 #10/#11): a private and a
+    // shared channel in OST Test Team. setup (ost-test1, the team's owner):
+    // makes both with OST Test 2 and OST Test 3, checks the owner's menu
+    // (Share channel ▸ on the shared one, Leave channel on both). leave (OST
+    // Test 3): the member's menus (Leave channel, no Share channel), each
+    // leave dialog's words, then leaves both. cleanup (ost-test1): deletes
+    // both.
+    readonly property string channelPhase: { const a = Qt.application.arguments.find(x => x.startsWith("--chat-channel-check=")); return a ? a.split("=")[1] : "" }
+    readonly property var testChannelNames: ["OST leave check private", "OST leave check shared"]
+    property string cs: "start"
+    property var csData: ({})
+    property int csDeadline: 0
+    function testTeam() { return root.list.teams.find(t => t.name === "OST Test Team") || null }
+    function testChannel(name) { const t = root.testTeam(); return t ? (t.channels || []).find(c => c.name === name) || null : null }
+    function csGo(next, waitSteps) { root.cs = next; root.csDeadline = root.step + (waitSteps || 75) }
+    function csResult() { return JSON.parse(root.refs.kChatBackend.channelActionResult || "{}") }
+    function menuLabels(ch) {
+        const m = root.list.channelMenuForTest(), t = root.testTeam()
+        m.channel = ch; m.teamId = t.id; m.teamName = t.name; m.fromHierarchy = true
+        return root.labels(m.listRowItems)
+    }
+    function channelStep(s) {
+        const L = root.list, B = root.refs.kChatBackend
+        const finish = () => { console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit() }
+        if (s > 2 && root.step > root.csDeadline && root.cs !== "start") { root.check("channel check step " + root.cs + " in time", false); finish(); return }
+        const t = root.testTeam()
+        if (root.cs === "start") {
+            if (s === 0) { root.refs.kRail.current = "chat"; return }
+            if (!t) { if (s > 40) { root.check("OST Test Team listed", false); finish() } return }
+            if (root.channelPhase === "setup") { B.channelAction("add-member-search", t.id, t.thread_id, "OST Test"); root.csGo("people") }
+            else if (root.channelPhase === "leave") root.csGo("listed", 120)
+            else if (root.channelPhase === "cleanup") root.csGo("delete")
+            return
+        }
+        if (root.cs === "people") {
+            const r = root.csResult()
+            if (r.op !== "add-member-search" || !r.ok) return
+            const p = r.data.people || []
+            const mri = n => (p.find(x => x.name === n) || {}).mri || ""
+            root.csData = { t2: mri("OST Test 2"), t3: mri("OST Test 3"), made: [] }
+            root.log("members:", root.csData.t2, root.csData.t3)
+            if (!root.csData.t2 || !root.csData.t3) { root.check("OST Test 2 and 3 found", false); finish(); return }
+            root.csGo("create0")
+            return
+        }
+        if (root.cs.startsWith("create")) {
+            const i = Number(root.cs.slice(6))
+            if (i >= 2) { root.csGo("owner", 120); B.reloadTeams(); return }
+            const name = root.testChannelNames[i]
+            const there = root.testChannel(name)
+            if (there) {
+                // (Made before: its members added again, which is harmless.)
+                root.log("already there:", name)
+                B.channelAction("channel-add-members", t.id, t.thread_id, JSON.stringify({ channel: there.id, users: [{ mri: root.csData.t2 }, { mri: root.csData.t3 }] }))
+                root.csGo("added" + i)
+                return
+            }
+            if (!root.csData["sent" + i]) {
+                B.channelAction("create-channel", t.id, t.thread_id, JSON.stringify({ name: name, description: "", type: i === 0 ? "Private" : "Shared", layout: "PostReply", recommend: false }))
+                const d = Object.assign({}, root.csData); d["sent" + i] = true; root.csData = d
+                return
+            }
+            const r = root.csResult()
+            if (r.op !== "create-channel") return
+            root.check("made " + name, r.ok)
+            if (!r.ok) { root.log(r.error); finish(); return }
+            B.channelAction("channel-add-members", t.id, t.thread_id, JSON.stringify({ channel: r.data.id, users: [{ mri: root.csData.t2 }, { mri: root.csData.t3 }] }))
+            root.csGo("added" + i)
+            return
+        }
+        if (root.cs.startsWith("added")) {
+            const i = Number(root.cs.slice(5))
+            const r = root.csResult()
+            if (r.op !== "channel-add-members") return
+            root.check("OST Test 2 and 3 added to " + root.testChannelNames[i], r.ok)
+            if (!r.ok) root.log(r.error)
+            root.csGo("create" + (i + 1))
+            return
+        }
+        if (root.cs === "owner") {
+            const pv = root.testChannel(root.testChannelNames[0]), sh = root.testChannel(root.testChannelNames[1])
+            if (!pv || !sh) { if (s % 10 === 0) B.reloadTeams(); return }
+            const a = root.menuLabels(pv), b = root.menuLabels(sh)
+            root.log("owner, private:", a); root.log("owner, shared:", b)
+            root.check("owner: Leave channel on the private channel, no Share channel", a.indexOf("Leave channel") >= 0 && a.indexOf("Share channel") < 0)
+            root.check("owner: Share channel on the shared channel, and Leave channel", b.indexOf("Share channel") >= 0 && b.indexOf("Leave channel") >= 0)
+            root.check("Share channel ▸ With people, With team, With a team you own", JSON.stringify(L.channelMenuForTest().shareTargets.map(x => x.label)) === JSON.stringify(["With people", "With team", "With a team you own"]))
+            finish()
+            return
+        }
+        if (root.cs === "listed") {
+            const pv = root.testChannel(root.testChannelNames[0]), sh = root.testChannel(root.testChannelNames[1])
+            if (!pv || !sh) { if (s % 10 === 0) B.reloadTeams(); return }
+            const a = root.menuLabels(pv), b = root.menuLabels(sh)
+            root.log("member, private:", a); root.log("member, shared:", b)
+            root.check("member: Leave channel on both, no Share channel", a.indexOf("Leave channel") >= 0 && b.indexOf("Leave channel") >= 0 && b.indexOf("Share channel") < 0)
+            root.csData = { i: 0 }
+            root.csGo("dialog")
+            return
+        }
+        if (root.cs === "dialog") {
+            const i = root.csData.i
+            if (i >= 2) { root.csGo("gone", 120); return }
+            const ch = root.testChannel(root.testChannelNames[i])
+            const m = L.channelMenuForTest()
+            root.menuLabels(ch)
+            const d = m.leaveDialogForTest()
+            d.start(ch)
+            root.csGo("read")
+            return
+        }
+        if (root.cs === "read") {
+            const d = L.channelMenuForTest().leaveDialogForTest()
+            if (!d.opened) return
+            if (root.step < root.csDeadline - 72) return
+            root.log("leave dialog", root.testChannelNames[root.csData.i] + ":", d.titleText, "|", d.actionText, "/", d.cancelText, "| owner:", d.lastOwner)
+            root.shot("leave" + root.csData.i)
+            const nm = root.testChannelNames[root.csData.i]
+            root.check("leave dialog as Teams: Leave \"" + nm + "\" channel, Leave channel / Cancel", d.titleText === "Leave \"" + nm + "\" channel" && d.actionText === "Leave channel" && d.cancelText === "Cancel")
+            d.close(); d.accepted()
+            root.csData = { i: root.csData.i + 1 }
+            root.csGo("dialog")
+            return
+        }
+        if (root.cs === "gone") {
+            const pv = root.testChannel(root.testChannelNames[0]), sh = root.testChannel(root.testChannelNames[1])
+            if (pv || sh) { if (s % 10 === 0) B.reloadTeams(); return }
+            root.check("left both channels: they're gone from the list", true)
+            finish()
+            return
+        }
+        if (root.cs === "delete") {
+            const left = root.testChannelNames.map(n => root.testChannel(n)).filter(c => !!c)
+            if (!left.length) { root.check("both test channels deleted", true); finish(); return }
+            if (!root.csData.sent) { for (const c of left) B.channelAction("delete-channel", t.id, t.thread_id, c.id); root.csData = { sent: true }; return }
+            if (s % 10 === 0) B.reloadTeams()
+            return
+        }
     }
     property string favId: ""
     property var sectionOrder: []

@@ -292,6 +292,7 @@ Item {
     }
     readonly property var shareMembers: shareMembersHolder.item
     function needShareMembers() { return shareMembersHolder.get() }
+    function leaveDialogForTest() { return leaveDialog }
     // Share channel ▸ (a shared channel's owners): With people (the Add
     // members dialog in its share mode), With team and With a team you own
     // (the dialogs Manage channel uses; With a team you own leaves out the
@@ -484,27 +485,25 @@ Item {
             }
         }
     }
-    // Leave channel (Teams 26304's leave dialog, enableLeaveChannelV2 on,
-    // its new flow): "Leave channel?" and, with no team giving you the
-    // channel (a private channel, or a shared one you were added to),
-    // "You won't be able to access the channel unless you're added again.";
-    // with a team that does, "The channel will no longer show in your list,
-    // but you can join again to bring it back." Leave channel / Cancel. Its
-    // only owner gets "Assign a new channel owner before leaving" with
-    // Close. A failure: "Something went wrong when you tried to leave." with
-    // Try again. Leaving goes through removeThreadMembership
-    // (api::channels::leave_channel).
+    // Leave channel, as Teams desktop 26304 shows it (testpc2, OST Test 2
+    // in a private channel, 2026-12-10, from the row's ··· and the
+    // header's): 'Leave "{channel}" channel', 'Are you sure you want to
+    // leave the channel "{channel}"?', Cancel / Leave channel. Its last owner
+    // gets "Last owner cannot leave" / "You're the last owner of the
+    // {channel} channel. There has to be at least one other owner for you to
+    // leave the channel." with OK; a failure "Something went wrong when you
+    // tried to leave." with Try again. Leaving goes through
+    // removeThreadMembership (api::channels::leave_channel).
     ChannelDialog {
         id: leaveDialog
         property bool lastOwner: false
         property bool failed: false
         /// Its own Leave is on its way (only then is a failure its to show).
         property bool leaving: false
-        readonly property bool teamAccess: (channel.channel_type || 0) === 2 && root.teamMember
-        titleText: failed ? "" : lastOwner ? qsTr("Assign a new channel owner before leaving") : qsTr("Leave channel?")
+        titleText: failed ? "" : lastOwner ? qsTr("Last owner cannot leave") : qsTr("Leave \"%1\" channel").arg(channel.name || "")
         actionText: failed ? qsTr("Try again") : qsTr("Leave channel")
         actionShown: !lastOwner
-        cancelText: lastOwner ? qsTr("Close") : qsTr("Cancel")
+        cancelText: lastOwner ? qsTr("OK") : qsTr("Cancel")
         function startFailed(c) { channel = c; lastOwner = false; failed = true; open() }
         onAboutToShow: if (!failed) { lastOwner = false; if (channel.owner === true) root.backendRef.channelAction("channel-members", root.teamId, channel.id, "") }
         onClosed: failed = false
@@ -512,9 +511,8 @@ Item {
         Text {
             width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText
             text: leaveDialog.failed ? qsTr("Something went wrong when you tried to leave.")
-                : leaveDialog.lastOwner ? qsTr("You're the only owner of the this channel. You'll need to assign an owner to replace you before you can leave.")
-                : leaveDialog.teamAccess ? qsTr("The channel will no longer show in your list, but you can join again to bring it back.")
-                : qsTr("You won't be able to access the channel unless you're added again.")
+                : leaveDialog.lastOwner ? qsTr("You're the last owner of the %1 channel. There has to be at least one other owner for you to leave the channel.").arg(leaveDialog.channel.name || "")
+                : qsTr("Are you sure you want to leave the channel \"%1\"?").arg(leaveDialog.channel.name || "")
             font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
         }
         Item { width: 1; height: 12 }
