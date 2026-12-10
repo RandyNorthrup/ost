@@ -171,32 +171,18 @@ pub(super) fn held_person(slot: &CallSlot) -> Option<(String, String, Option<ser
     Some((mri, held.ui.peer.to_string(), leg))
 }
 
-/// Merge Calls asked the service to add the held person to the call shown
-/// (Teams' mergeParticipants). As Teams, the held call is left only once
-/// that add succeeds (`conversation/addParticipantSuccess` for them: Teams'
-/// mergeCallAndLeave); leaving it first loses the person ("Replacement
-/// call was not found", live 2026-12-10). A merge that doesn't move a leg
-/// (`silent` false) is done at once. No answer within [`MERGE_OUTCOME_WAIT`]
-/// is a failed merge.
-pub(super) fn merge_requested(
-    slot: &mut CallSlot,
-    person: String,
-    me: Option<String>,
-    silent: bool,
-    shown: (String, String),
-) {
-    // (the held call merged: the one on top as it's asked)
-    let call_id = slot.waiting_held.as_ref().and_then(Held::call_id);
-    if !silent {
-        merged(slot, me, shown, call_id.as_deref());
-        return;
-    }
+/// Merge Calls is about to ask the service to add the held person (the
+/// one on top) to the call shown (Teams' mergeParticipants): the call
+/// merged and the guard are set now, before the request, so nothing that
+/// changes the held calls (another merge, a Resume) runs while it's out.
+/// No answer within [`MERGE_OUTCOME_WAIT`] is a failed merge.
+pub(super) fn begin_merge(slot: &mut CallSlot, person: String, me: Option<String>, title: String) {
     let at = std::time::Instant::now();
     slot.merging = Some(PendingMerge {
         person,
         me,
-        shown,
-        call_id,
+        shown: (title, String::new()),
+        call_id: slot.waiting_held.as_ref().and_then(Held::call_id),
         at,
     });
     runtime().spawn(async move {
@@ -210,33 +196,22 @@ pub(super) fn merge_requested(
     });
 }
 
-/// A held call gone (its end, Leave, a merge): a call held for it is now
-/// held for the call it was held for (its `second`), so that call's end
-/// (not the gone one's) is the one noted when it comes back.
-fn repair_second(slot: &mut CallSlot, gone: &Held) {
-    let Some(id) = gone.call_id() else {
-        return;
-    };
-    for h in held_calls_mut(slot) {
-        if h.second.as_deref() == Some(id.as_str()) {
-            h.second.clone_from(&gone.second);
-        }
-    }
+/// The merge request failed: nothing is pending.
+pub(super) fn merge_abandoned(slot: &mut CallSlot) {
+    slot.merging = None;
 }
 
-/// A held call gone (its end, Leave, a merge): its saved content sharing
-/// goes too.
-fn forget_held_content(call_id: Option<String>) {
-    let Some(id) = call_id else {
-        return;
-    };
-    if let Some(qt) = HELD_QT.lock().unwrap_or_else(|e| e.into_inner()).clone() {
-        let _ = qt.queue(move |mut this| {
-            this.as_mut()
-                .rust_mut()
-                .held_content
-                .retain(|c| c.held_for != id);
-        });
+/// The service took the merge request. As Teams, the held call is left
+/// only once the add succeeds (`conversation/addParticipantSuccess` for
+/// them: Teams' mergeCallAndLeave); leaving it first loses the person
+/// ("Replacement call was not found", live 2026-12-10). A merge that
+/// doesn't move a leg (`silent` false) is done at once.
+pub(super) fn merge_requested(slot: &mut CallSlot, silent: bool, thread: String) {
+    if let Some(pending) = slot.merging.as_mut() {
+        pending.shown.1 = thread;
+    }
+    if !silent && let Some(pending) = slot.merging.take() {
+        merged(slot, pending.me, pending.shown, pending.call_id.as_deref());
     }
 }
 
@@ -282,7 +257,10 @@ fn merged(slot: &mut CallSlot, me: Option<String>, shown: (String, String), call
         let (names, thread) = shown;
         let _ = qt.queue(move |_| {
             calling::set_call_peer(QString::from(names.as_str()));
-            calling::set_call_thread_id(QString::from(thread.as_str()));
+            // (its chat, once the request said it; a success may come first)
+            if !thread.is_empty() {
+                calling::set_call_thread_id(QString::from(thread.as_str()));
+            }
             core_status(QString::from(tr("Calls merged")));
         });
     }
@@ -1030,7 +1008,14 @@ fn bring_back(
     teams_cli::calling::call_health::forget_path();
     // The second call's end (and its conversation's) still to come is not
     // the held call's (unless the second call is only held, not over).
-    if !swapped && let Some(id) = held.second {
+    // Calls held for it are now held for the one coming back.
+    if !swapped && let Some(id) = held.second.clone() {
+        let back = held.call_id();
+        for h in held_calls_mut(slot) {
+            if h.second.as_deref() == Some(id.as_str()) {
+                h.second.clone_from(&back);
+            }
+        }
         slot.left_calls.push(id);
     }
     slot.waiting_restored = (!swapped).then(|| Restored {
@@ -1410,6 +1395,10 @@ impl calling::qobject::CallBackend {
                 }
                 if let Some(why) = switch_blocked(&slot) {
                     tracing::info!(why, "call waiting: resume: not now");
+                    return;
+                }
+                if merge_pending(&slot) {
+                    tracing::info!("call waiting: resume: a merge is still out");
                     return;
                 }
                 MediaCall::of(&mut slot).and_then(|c| media_call_id(&c))

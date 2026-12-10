@@ -3753,7 +3753,18 @@ impl qobject::CallBackend {
                     tracing::info!("merge: the call chosen isn't held any more");
                     return;
                 }
-                call_waiting::held_person(&slot)
+                let person = call_waiting::held_person(&slot);
+                // (the call merged, fixed before the request goes out)
+                if let Some((mri, name, _)) = &person {
+                    let me = my_mri.as_ref().ok().cloned();
+                    call_waiting::begin_merge(
+                        &mut slot,
+                        mri.clone(),
+                        me,
+                        format!("{shown_name}, {name}"),
+                    );
+                }
+                person
             }) else {
                 return;
             };
@@ -3765,7 +3776,6 @@ impl qobject::CallBackend {
             // Teams' mergeCalls: the chat of everyone in both calls (its
             // getCallingConversationWith), then the held person added to
             // the call shown with the leg they leave (ReplaceParticipant).
-            let me = my_mri.as_ref().ok().cloned();
             let result = async {
                 let members = vec![my_mri?, held_mri.clone(), shown_mri];
                 let thread = api::create_group_chat(&client?, &members, "").await?;
@@ -3797,16 +3807,14 @@ impl qobject::CallBackend {
                     // (a silent merge moves the held person's leg: the held
                     // call is left once they're added)
                     // The window turns to the merged call once it's done.
-                    let names = format!("{shown_name}, {held_name}");
                     call_waiting::merge_requested(
                         &mut *call_slot().lock().await,
-                        held_mri.clone(),
-                        me,
                         held_leg.is_some(),
-                        (names, thread),
+                        thread,
                     );
                 }
                 Err(e) => {
+                    call_waiting::merge_abandoned(&mut *call_slot().lock().await);
                     tracing::warn!("merge held call: {}", short_error(&e));
                     let _ = qt
                         .queue(|_| core_status(QString::from(tr("Couldn't merge calls").as_str())));
