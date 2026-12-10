@@ -893,6 +893,7 @@ Rectangle {
         return out.filter(r => { var k = r.kind === "person" ? key(r.mri) : r.thread; if (seen[k]) return false; seen[k] = true; return true }).slice(0, 10)
     }
     function gotoMode() {
+        if (root.slashCmd) root.leaveSlash()
         chatBackend.loadGotoAffinity()
         chatBackend.loadGotoPeople()
         root.gotoOn = true

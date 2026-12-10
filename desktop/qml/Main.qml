@@ -413,6 +413,8 @@ Window {
         Item { required property int index
             Shortcut { sequence: "Ctrl+" + (index + 1); onActivated: rail.pickAt(index) } }
     }
+    // Open existing conversation in new window (Teams' PopoutConversation).
+    Shortcut { sequence: "Ctrl+O"; onActivated: if (rail.current === "chat" && conversation.visible && chatBackend.currentChatId) chatBackend.openChatWindow(chatBackend.currentChatId) }
     Shortcut { sequence: "Ctrl+Shift+N"; onActivated: { chatList.draftsOpen = false; chatList.mentionsOpen = false; window.startNewChat(true) } }
     Shortcut { sequence: "Ctrl+,"; onActivated: window.launchSettingsGeneral() }
     Shortcut { sequence: "Ctrl+N"; onActivated: { chatList.draftsOpen = false; chatList.mentionsOpen = false; window.startNewChat() } }
@@ -777,7 +779,9 @@ Window {
     onClosing: close => {
         if (settingsBackend.setting("keepRunning") !== "false" && !window.reallyQuit) { close.accepted = false; window.hide() }
     }
-    property bool reallyQuit: Qt.application.arguments.length > 1
+    // (A launch with arguments quits on close; the login autostart's own
+    // --autostart doesn't count.)
+    property bool reallyQuit: Qt.application.arguments.length > (autostarted ? 2 : 1)
 
     Connections {
         target: backend
