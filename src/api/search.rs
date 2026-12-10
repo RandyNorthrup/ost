@@ -2603,3 +2603,7 @@ mod personal_people_tests {
 #[cfg(test)]
 #[path = "search_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "search_people_tests.rs"]
+mod people_tests;
