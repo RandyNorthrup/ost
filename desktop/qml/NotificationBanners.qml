@@ -151,8 +151,12 @@ Window {
         // Teams' sound for it (Settings ▸ Notifications ▸ Sound).
         if (!t.silent && t.kind !== "call" && t.sound) {
             root.readDevices(); soundLoader.active = true
-            const sound = soundLoader.item
+            const sound = soundLoader.item as MediaPlayer
             sound.stop()
+            // (Settings ▸ Devices' speaker as it is now, as Teams switches at
+            // once: the setting doesn't notify, so it's read for each sound;
+            // TASK-0658.)
+            sound.audioOutput.device = root.speakerNow()
             sound.source = "../assets/sounds/" + t.sound + ".mp3"
             sound.play()
         }
@@ -285,7 +289,7 @@ Window {
         active: false
         sourceComponent: Component {
             MediaPlayer {
-                audioOutput: AudioOutput { device: root.speaker }
+                audioOutput: AudioOutput {}
                 onErrorOccurred: (e, msg) => console.warn("BANNER sound error", source, msg)
                 onPlayingChanged: if (playing) console.info("BANNER sound", source)
             }
@@ -299,8 +303,13 @@ Window {
     // before the first sound if that comes sooner. TASK-0492.)
     property MediaDevices outputs: null
     Component { id: outputsMaker; MediaDevices {} }
-    function readDevices() { if (!root.outputs) root.outputs = outputsMaker.createObject(root) }
-    readonly property var speaker: {
+    function readDevices() {
+        if (root.outputs) return
+        root.outputs = outputsMaker.createObject(root)
+        // (Reading the list is what loads the backend, as on main.)
+        console.info("BANNER devices", root.outputs.audioOutputs.length)
+    }
+    function speakerNow() {
         if (!root.outputs) return null
         const want = settingsBackend.setting("speakerDevice")
         return root.outputs.audioOutputs.find(d => d.description === want || d.id == want) || root.outputs.defaultAudioOutput
