@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-10T02:20:00Z'
-updated_date: '2026-12-10T09:00:00Z'
+updated_date: '2026-12-10T11:36:00Z'
 labels:
   - testing
   - openssf
@@ -46,4 +46,6 @@ First branch figure (PR #366's Coverage run 48456006372, main 860e977): 72.02% o
 Built so far: the nightly branch-coverage job (coverage.yml's branch-coverage, nightly-2026-11-20, -Zcoverage-options=branch) with its figure in coverage.md: 72.02% of branches / 87.55% of lines on 2026-12-10 (PR #366). Test PRs: engine tests batch 1 (#368: remote control keys and session, chat system rows, policy, pixel formats, dial-in, TLS groups, token redirects); the teams-cli test-support feature and the desktop's network tests (#367); content sharing's and other-device calls' logic in tested files, those two files excluded (#371); engine tests batch 2 (#374).
 
 Built so far (#371): content sharing's and other-device calls' decisions moved to tested content_share_logic.rs and other_device_logic.rs; content_share.rs and other_device.rs (960 lines, none covered: CallBackend QObject and Qt-thread glue) left out of coverage with the coordinator's approval.
+
+Built so far (#374): engine tests batch 2: Join with an ID and a breakout room's kept main-meeting conversation (outgoing), a custom summary from Copilot's hub (streamed, cleaned, refused), event highlights over AugLoop, a voice signature over the speech service's WebSocket, a phone number's Teams user lookup, failed sends (sorting, texts, tooltips, Retry), search suggestions' scopes and filter annotations, voicemail transfer targets and per-kind ringtones.
 <!-- SECTION:NOTES:END -->
