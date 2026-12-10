@@ -117,6 +117,11 @@ Item {
     // setSpeedDialSystemTag; TASK-0630), so Teams and OST show one list.
     /// Your contacts ([{id, mri, name, speed_dial, …}], the People app's).
     property var contacts: []
+    /// Whether `mri` is one of your contacts (the Add contact item).
+    function hasContact(mri) {
+        var m = String(mri).toLowerCase()
+        return (root.contacts || []).some(function (c) { return (c.mri || "").toLowerCase() === m })
+    }
     // (a contact with only a phone number is dialled by it: "4:<number>")
     readonly property var speedDial: contacts.filter(c => c.speed_dial && (c.mri || (c.phones || []).length > 0))
         .map(c => c.mri ? { id: oidOf(c.mri), mri: c.mri, name: c.name, contact: c }
@@ -282,7 +287,7 @@ Item {
         its.push({ key: "remove", label: qsTr("Remove from view", "calling:k7kzq6d1n") })
         if (!c.is_group && c.peer_mri && !isSelf(c)) {
             if (!root.speedDial.some(s => s.id === oidOf(c.peer_mri) || String(c.peer_mri).startsWith("4:") && String(s.id).replace(/[^0-9]/g, "") === String(c.peer_mri).replace(/[^0-9]/g, ""))) its.push({ key: "speeddial", label: qsTr("Add to speed dial", "calling:kblargjnx") })
-            if (!root.isContact(c.peer_mri)) its.push({ key: "contact", label: qsTr("Add contact", "calling:k8q1n3jdg") })
+            if (!root.hasContact(c.peer_mri)) its.push({ key: "contact", label: qsTr("Add contact", "calling:k8q1n3jdg") })
         }
         if (pstn) its.push(isBlocked(c.peer_mri) ? { key: "unblock", label: qsTr("Unblock", "calling:k60kit4ha") } : { key: "block", label: qsTr("Block", "calling:kc2ylt7up") })
         its.push({ key: "report", label: qsTr("Report call", "calling:kjwuxd0j") })
