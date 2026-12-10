@@ -135,8 +135,10 @@ Window {
         corner = ["BR", "TR", "BL", "TL"].indexOf(settingsBackend.setting("notificationCorner")) >= 0 ? settingsBackend.setting("notificationCorner") : "BR"
         compact = settingsBackend.setting("notificationSize") === "COMPACT"
         const old = toasts[t.id]
-        // An update to a card you're holding is dropped, as in Teams.
-        if (old && old.pinned) return
+        // An update to a card you're holding is dropped, as in Teams; not a
+        // ringing call's end ("Call was answered by …": Teams' updatable
+        // call queue toast replaces it whatever the pointer does).
+        if (old && old.pinned && !t.answered) return
         t.pinned = false
         t.duration = t.kind === "call" ? 0 : Math.max(1, t.seconds || 5) * 1000
         t.expires = t.kind === "call" ? 0 : Date.now() + 30000

@@ -7721,7 +7721,9 @@ Window {
     readonly property int reconnectLimitMs: 90000
     Timer {
         interval: 1000; repeat: true
-        running: win.state === "connected" && !win.testCall
+        // (a call with our audio: a town hall's stream or "Don't use audio"
+        // has no media path of ours to watch)
+        running: win.state === "connected" && !win.testCall && win.hasAudio && !win.streaming
         onRunningChanged: if (!running) win.reconnecting = false
         onTriggered: {
             const age = callBackend.callMediaPathAgeMs()
