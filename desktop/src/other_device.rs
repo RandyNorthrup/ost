@@ -12,6 +12,12 @@
 
 use super::*;
 
+// Which calls are this device's, apart from the QObject's invokables, so
+// it's measured and unit-tested.
+#[path = "other_device_logic.rs"]
+mod logic;
+use logic::*;
+
 impl calling::qobject::CallBackend {
     pub fn refresh_other_device_calls(mut self: Pin<&mut Self>) {
         if !core_signed_in() || self.rust().other_device_reading {
@@ -99,24 +105,11 @@ impl calling::qobject::CallBackend {
     fn own_calls(self: Pin<&Self>) -> (Vec<String>, Vec<String>) {
         // Mirrored from the call slot: a request in flight under its lock
         // doesn't hold up the window.
-        let calls = &self.rust().call_ids;
-        let (placed, answered, held) = (
-            calls.placed.as_ref().map(|(id, _, _, _)| id.clone()),
-            calls.answered.clone(),
-            calls.held_main.clone(),
-        );
-        let own_thread = if calling::call_state().is_empty() {
-            String::new()
-        } else {
-            calling::call_thread_id().to_string()
-        };
-        let ids = [placed, answered, held]
-            .into_iter()
-            .flatten()
-            .filter(|s| !s.is_empty())
-            .collect();
-        let threads = [own_thread].into_iter().filter(|s| !s.is_empty()).collect();
-        (ids, threads)
+        let in_call = !calling::call_state().is_empty();
+        (
+            own_call_ids(&self.rust().call_ids),
+            own_threads(in_call, || calling::call_thread_id().to_string()),
+        )
     }
 
     /// The banner's call: the first call in the store that isn't ours here
