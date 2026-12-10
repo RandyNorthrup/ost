@@ -63,6 +63,15 @@ pub struct ShortcodeHit {
 /// Teams' text emoticons (`:)`, `;)`, `<3`): a shortcut that is one is
 /// left out of the shortcut search, and typed alone it becomes its
 /// emoticon (Teams' 486195 `a`, its compose box on Teams web 2026-12-09).
+/// A text emoticon in either case: the catalogue lists ":d" next to ":D",
+/// and Teams' pattern knows only the capital one. (A word shortcut,
+/// "(dogface)", isn't one: the pattern is anchored at its start only, and
+/// "(D" would match.)
+fn is_text_emoticon_any_case(w: &str) -> bool {
+    text_emoticon_re().is_match(w)
+        || (!w.starts_with('(') && text_emoticon_re().is_match(&w.to_uppercase()))
+}
+
 fn text_emoticon_re() -> &'static regex::Regex {
     static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     RE.get_or_init(|| {
@@ -270,7 +279,7 @@ impl Catalog {
         let words: Vec<String> = e
             .shortcuts
             .iter()
-            .filter(|w| !text_emoticon_re().is_match(w))
+            .filter(|w| !is_text_emoticon_any_case(w))
             .chain(std::iter::once(&e.id))
             .map(|w| shortcut_word(w))
             .collect();
@@ -281,7 +290,7 @@ impl Catalog {
             .or_else(|| {
                 e.shortcuts
                     .iter()
-                    .find(|w| !w.is_empty() && !text_emoticon_re().is_match(w))
+                    .find(|w| !w.is_empty() && !is_text_emoticon_any_case(w))
                     .map(|w| shortcut_word(w))
             })
             .unwrap_or_else(|| shortcut_word(&e.id));
@@ -1338,6 +1347,10 @@ mod tests {
         let grin = c.get("grinningfacewithsmilingeyes").unwrap();
         assert_eq!(c.hit(grin, "d").label, ":lol:");
         assert_eq!(c.hit(grin, "lo").label, ":lol:");
+        assert!(is_text_emoticon_any_case(":d") && is_text_emoticon_any_case(":-p"));
+        assert!(!is_text_emoticon_any_case("(dogface)") && !is_text_emoticon_any_case("(xp)"));
+        let dog = c.get("smiledog").unwrap();
+        assert_eq!(c.hit(dog, "d").label, ":dogface:");
         let smirk = hits.iter().find(|h| h.id == "smirk").unwrap();
         assert_eq!((smirk.match_at, smirk.match_len), (1, 3));
         // A closing colon: only the exact one.

@@ -899,6 +899,8 @@ Item {
     property bool untyped: false
     function untypedChange(f) {
         const was = untyped
+        // (Suggestions open for the text before it go with it.)
+        closeSlash(); closeEmoji()
         untyped = true
         try { f() } finally { untyped = was }
     }
