@@ -926,3 +926,7 @@ mod tests {
 #[cfg(test)]
 #[path = "biometric_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "biometric_voice_tests.rs"]
+mod voice_tests;
