@@ -3222,6 +3222,14 @@ pub enum EndReason {
     /// to this device" there: code 0, subCode 5027, its
     /// isMeetingTransferred).
     Transferred,
+    /// The meeting wants a (new) CAPTCHA: the answer was wrong (403 /
+    /// 6521) or missing (400 / 6500). Teams joins again with one
+    /// (isCaptchaEnabledOnRetry).
+    CaptchaRequired,
+    /// The pre-meeting consent wasn't given (403 / 5859).
+    ConsentRequired,
+    /// An email-passcode user isn't on the invite list (403 / 5861).
+    EmailNotInvited,
 }
 
 impl EndReason {
@@ -3232,6 +3240,9 @@ impl EndReason {
             EndReason::TimedOutInLobby => "notAdmittedForLongTime",
             EndReason::Removed => "removed",
             EndReason::Transferred => "transferred",
+            EndReason::CaptchaRequired => "captchaRequired",
+            EndReason::ConsentRequired => "consentRequired",
+            EndReason::EmailNotInvited => "emailNotInvited",
         }
     }
 }
@@ -3244,6 +3255,15 @@ pub fn end_reason(json: &str) -> Option<EndReason> {
     let end = body.get("callEnd").unwrap_or(body);
     let code = end.get("code").and_then(|c| c.as_u64())?;
     let sub = end.get("subCode").and_then(|c| c.as_u64())?;
+    // The meeting's checks (Teams' join denials, TASK-0625).
+    if let Some(d) = super::join_checks::join_denial(code as i64, sub as i64) {
+        return Some(match d {
+            super::join_checks::JoinDenial::CaptchaFailed
+            | super::join_checks::JoinDenial::CaptchaMissing => EndReason::CaptchaRequired,
+            super::join_checks::JoinDenial::ConsentRequired => EndReason::ConsentRequired,
+            super::join_checks::JoinDenial::EmailNotInvited => EndReason::EmailNotInvited,
+        });
+    }
     if code != 0 {
         return None;
     }
@@ -3713,6 +3733,25 @@ mod tests {
         assert_eq!(
             end_reason(r#"{"callEnd":{"code":480,"subCode":5854}}"#),
             None
+        );
+        // The meeting's checks (TASK-0625).
+        assert_eq!(
+            end_reason(
+                r#"{"callAgentPath":"call/end/","body":{"callEnd":{"code":403,"subCode":6521}}}"#
+            ),
+            Some(EndReason::CaptchaRequired)
+        );
+        assert_eq!(
+            end_reason(r#"{"callEnd":{"code":400,"subCode":6500}}"#).map(|r| r.key()),
+            Some("captchaRequired")
+        );
+        assert_eq!(
+            end_reason(r#"{"callEnd":{"code":403,"subCode":5859}}"#),
+            Some(EndReason::ConsentRequired)
+        );
+        assert_eq!(
+            end_reason(r#"{"callEnd":{"code":403,"subCode":5861}}"#).map(|r| r.key()),
+            Some("emailNotInvited")
         );
         assert!(is_renegotiation_event(
             r#"{"callAgentPath":"call/mediaRenegotiation/","body":{}}"#
