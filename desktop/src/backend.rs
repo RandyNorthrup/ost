@@ -1651,6 +1651,9 @@ struct CallSlot {
     /// call or meeting, and the call or meeting put on hold to answer it.
     waiting: Option<IncomingCall>,
     waiting_held: Option<call_waiting::Held>,
+    /// The held call merged into the call shown, for a while after the
+    /// merge (its old leg's ends are its own: see call_waiting).
+    merged_away: Option<call_waiting::MergedAway>,
     /// The window went back to the held call: when, and that call (the
     /// second call's late ends are its own).
     waiting_restored: Option<call_waiting::Restored>,
@@ -4194,6 +4197,9 @@ struct CallIds {
     answered: Option<String>,
     /// The main meeting held while we're in one of its breakout rooms.
     held_main: Option<String>,
+    /// The call held for a waiting one (call waiting), or merged from it
+    /// a moment ago.
+    held_waiting: Option<String>,
     /// The ringing call's group chat, when a group chat's call rings.
     ringing_group: Option<String>,
     /// Which call rings ([`call_waiting::waiting_key`]): the one an
@@ -4210,6 +4216,11 @@ impl CallIds {
                 .held_main
                 .as_ref()
                 .map(|(c, _, _)| c.call_id().to_string()),
+            held_waiting: slot
+                .waiting_held
+                .as_ref()
+                .and_then(|h| h.call_id())
+                .or_else(|| slot.merged_away.as_ref().and_then(|m| m.call_id())),
             ringing_group: slot
                 .ringing
                 .as_ref()

@@ -107,6 +107,12 @@ pub(super) fn leave_held_after_merge(slot: &mut CallSlot, delay: std::time::Dura
     let Some(held) = slot.waiting_held.take() else {
         return;
     };
+    // The server ends its old leg once the merge takes it (untagged, with
+    // no call id, sent by its other side): that end isn't the call shown's.
+    slot.merged_away = Some(MergedAway {
+        owner: held.owner(),
+        at: std::time::Instant::now(),
+    });
     if let Some(id) = held.call_id() {
         slot.left_calls.push(id);
     }
@@ -204,7 +210,7 @@ impl Held {
         self.active.as_mut()
     }
 
-    fn call_id(&self) -> Option<String> {
+    pub(super) fn call_id(&self) -> Option<String> {
         self.active
             .as_ref()
             .and_then(|c| c.call_id())
@@ -413,6 +419,46 @@ pub(super) fn ended(
     false
 }
 
+/// How long after a merge the held call's old leg may still end.
+const MERGED_LEG_ENDS: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// The held call merged into the call shown (Merge Calls): what tells its
+/// events, and when.
+pub(super) struct MergedAway {
+    owner: Owner,
+    at: std::time::Instant,
+}
+
+impl MergedAway {
+    /// Its old call's id (the other-device banner isn't for it).
+    pub(super) fn call_id(&self) -> Option<String> {
+        self.owner.call_id.clone()
+    }
+}
+
+/// Whether an event is the end of a held call's old leg, shortly after
+/// Merge Calls took it into the call shown (only its end: the roster of
+/// the merged call names its person too).
+fn merged_leg_ended(
+    slot: &mut CallSlot,
+    json: &str,
+    tag: Option<&str>,
+    shown_placed: bool,
+) -> bool {
+    let Some(m) = slot.merged_away.as_ref() else {
+        return false;
+    };
+    if m.at.elapsed() > MERGED_LEG_ENDS {
+        slot.merged_away = None;
+        return false;
+    }
+    if !teams_cli::calling::incoming::is_call_end_event(json) {
+        return false;
+    }
+    serde_json::from_str::<serde_json::Value>(json)
+        .is_ok_and(|v| owns(&m.owner, &v, tag, shown_placed))
+}
+
 /// An event's call id (`debugContent.callId`).
 fn event_call_id(v: &serde_json::Value) -> Option<&str> {
     v.pointer("/body/debugContent/callId")
@@ -514,6 +560,10 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
     let mut guard = call_slot().lock().await;
     let slot = &mut *guard;
     let shown_placed = slot.outgoing.is_some();
+    if merged_leg_ended(slot, json, tag, shown_placed) {
+        tracing::info!("call waiting: the merged call's old leg ended");
+        return true;
+    }
     let Some(held) = slot.waiting_held.as_mut() else {
         return false;
     };
@@ -1263,5 +1313,60 @@ mod tests {
             !owns(&call, &consent, None, false),
             "a 1:1 call has no consent"
         );
+    }
+    /// Merge Calls: the server ends the held call's old leg (sent by its
+    /// other side) after the merge took it; that's not the merged call's
+    /// end, for a while.
+    #[test]
+    fn a_merged_calls_old_leg_end_is_its_own_for_a_while() {
+        let end = |sender: &str| {
+            serde_json::json!({
+                "callAgentPath": "conversation/conversationEnd",
+                "body": {"code": 0, "callControllerTransactionEnd": {"sender": {"id": sender}}}
+            })
+            .to_string()
+        };
+        let mut slot = CallSlot::default();
+        assert!(!merged_leg_ended(
+            &mut slot,
+            &end("8:orgid:aaa"),
+            None,
+            false
+        ));
+        slot.merged_away = Some(MergedAway {
+            owner: Owner {
+                call_id: Some("held-call".into()),
+                answered_peer: Some("8:orgid:AAA".into()),
+                ..Default::default()
+            },
+            at: std::time::Instant::now(),
+        });
+        assert!(merged_leg_ended(
+            &mut slot,
+            &end("8:orgid:aaa"),
+            None,
+            false
+        ));
+        assert!(
+            !merged_leg_ended(&mut slot, &end("8:orgid:bbb"), None, false),
+            "the merged call's own end (its other side hung up)"
+        );
+        let roster = serde_json::json!({"participants": {"8:orgid:aaa": {}}}).to_string();
+        assert!(
+            !merged_leg_ended(&mut slot, &roster, None, false),
+            "only its end"
+        );
+        if let Some(m) = slot.merged_away.as_mut()
+            && let Some(at) = std::time::Instant::now().checked_sub(MERGED_LEG_ENDS * 2)
+        {
+            m.at = at;
+        }
+        assert!(!merged_leg_ended(
+            &mut slot,
+            &end("8:orgid:aaa"),
+            None,
+            false
+        ));
+        assert!(slot.merged_away.is_none(), "forgotten once past");
     }
 }
