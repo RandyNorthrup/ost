@@ -1375,6 +1375,14 @@ Window {
     }
     // Teams' notification banners: messages, meetings that started, the
     // test banner, and the incoming call, in the corner Settings picks.
+    // (The banners read the audio devices just after this window's first
+    // frame, which loads Qt Multimedia's backend then rather than before it;
+    // TASK-0492.)
+    Connections {
+        target: window
+        enabled: !banners.outputs
+        function onFrameSwapped() { banners.readDevices() }
+    }
     NotificationBanners {
         id: banners
         onOpenChat: (chatId, chatName) => window.openNotifiedChat(chatId, chatName)

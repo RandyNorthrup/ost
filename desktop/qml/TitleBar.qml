@@ -81,7 +81,7 @@ Rectangle {
     /// The keyboard (or a screen reader) on the profile button and Settings
     /// and more.
     function focusProfileForTest() { profile.forceActiveFocus(Qt.TabFocusReason) }
-    function focusMoreForTest() { moreButton.forceActiveFocus(Qt.TabFocusReason) }
+    function focusMoreForTest() { (premiumPill.visible ? premiumPill : moreButton).forceActiveFocus(Qt.TabFocusReason) }
     function profileParts() { menuInside.active = true; return root.pr }
     function openProfileForTest() { menu.visible = true; profileParts().statusMenu.open() }
     function profilePageForTest(page) { profileParts().statusMenu.close(); if (page === "duration") profileParts().durationPage.start(); if (page === "note") profileParts().notePage.start(); menu.visible = true; menu.page = page }
@@ -893,6 +893,16 @@ Rectangle {
         }
         HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) root.prepareInside(moreInside) }
         TapHandler { onTapped: moreMenu.visible = !moreMenu.visible }
+        // (In Settings and more's place, it's in the Tab order as the button
+        // is: Enter or Space opens the menu, made when the focus arrives.)
+        activeFocusOnTab: visible
+        onActiveFocusChanged: if (activeFocus) root.prepareInside(moreInside)
+        Keys.onPressed: e => { if (e.key === Qt.Key_Space || e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { moreMenu.visible = !moreMenu.visible; e.accepted = true } }
+        Rectangle {
+            anchors.fill: parent; anchors.margins: -2; radius: parent.radius + 2
+            color: "transparent"; border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
+            visible: premiumPill.activeFocus
+        }
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Settings and more")
         Accessible.description: root.premiumPill === "days" ? qsTr("There are %1 days left in your premium trial").arg(root.premiumDaysLeft) : qsTr("Start your free 60 day Teams Premium trial")
