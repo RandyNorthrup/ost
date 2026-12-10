@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtMultimedia
 import QtQuick.Window
@@ -918,6 +919,12 @@ Window {
     onTraySelfLabelChanged: refreshTray()
     Connections {
         target: backend
+        // A header's name looked up while it rings.
+        function onPeopleNamesJsonChanged() {
+            if (window.ringing && window.ringingToast && window.ringingToast.headerMri && !window.ringingToast.headerName) window.showRingingCall()
+            const w = window.waitingCall
+            if (w && w.toast && w.toast.headerMri && !w.toast.headerName) window.showWaitingCall()
+        }
         function onUserNameChanged() { window.refreshTray() }
         function onOrgNameChanged() { window.refreshTray() }
         function onTrayShow() { window.showRaised() }
@@ -1276,6 +1283,14 @@ Window {
     }
     Connections {
         target: chatBackend
+        // A contact asked for (a speed dial added from the Calls app) arrived.
+        function onContactsJsonChanged() {
+            if (!window.speedDialPending) return
+            const c = window.contactFor(window.speedDialPending)
+            if (!c) return
+            window.speedDialPending = ""
+            if (!c.speed_dial) peopleApp.op("speedDial", c, { on: true })
+        }
         function onTeamsJsonChanged() { window.fixLinkName() }
         function onChatsJsonChanged() { window.fixLinkName() }
     }
@@ -1504,15 +1519,6 @@ Window {
     }
     Timer { id: answeredToast; interval: 4000; onTriggered: if (!window.ringing) banners.dismiss("call") }
     onRingingToastChanged: if (ringing) showRingingCall()
-    Connections {
-        target: backend
-        // A header's name looked up while it rings.
-        function onPeopleNamesJsonChanged() {
-            if (window.ringing && window.ringingToast && window.ringingToast.headerMri && !window.ringingToast.headerName) window.showRingingCall()
-            const w = window.waitingCall
-            if (w && w.toast && w.toast.headerMri && !w.toast.headerName) window.showWaitingCall()
-        }
-    }
     // Call waiting (TASK-0502): a second call rings over the call with the
     // same toast; Accept holds the call, Decline ends only the second.
     readonly property var waitingCall: callBackend.callWaitingJson ? JSON.parse(callBackend.callWaitingJson) : null
@@ -3370,16 +3376,6 @@ Window {
             return d.length > 0 ? all.find(x => (x.phones || []).some(ph => window.phoneDigits(ph) === d)) : undefined
         }
         return all.find(x => (x.mri || "").toLowerCase() === key)
-    }
-    Connections {
-        target: chatBackend
-        function onContactsJsonChanged() {
-            if (!window.speedDialPending) return
-            const c = window.contactFor(window.speedDialPending)
-            if (!c) return
-            window.speedDialPending = ""
-            if (!c.speed_dial) peopleApp.op("speedDial", c, { on: true })
-        }
     }
     function needCalls() { return callsHolder.get() }
 
