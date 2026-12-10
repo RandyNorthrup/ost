@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-10T04:12:00Z'
+updated_date: '2026-12-10T05:55:00Z'
 labels:
   - parity
   - desktop
@@ -64,4 +64,7 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 - Under WSLg the notifications window kept showing an answered call's card while OST's banner list was empty and the window hidden (a WSLg artifact; not seen elsewhere).
 
 - Merge Calls' leave of the held call now matches Teams' code (26304 CallMergeService.handleMergeCallInfo: mergeParticipants, then leaveCall of the call merged once it resolves; a failure shows the merge failed alert and keeps it): OST waits for the held person's conversation/addParticipantSuccess on the call shown and then leaves the held call; addParticipantFailure (or no answer in a minute) keeps it ("Couldn't merge calls"). This replaces the move/grace timers above; live 03:57 the timed leave caused addParticipantFailure 404/10202 "Replacement call was not found." while live 02:58 (success first) kept all three.
+
+- Live (testpc1, 2026-12-10 05:52 UTC, the build with Teams' leave-after-add): Merge Calls with ost-test1 held and ost-test2 shown: the service's add of the held person took 35 s (conversation/addParticipantSuccess), the held call stayed until then and was left at once after; OST stayed in the merged call ("OST Test 2, OST Test 1"), and both Teams clients showed "Currently in this call (3)" with all three a minute and a half later.
+- Still open here: up to three held calls with the held-call bar (AC #6) aren't built; the PSTN parts (delegate lines, multi-line, private line caller ID, call queues, busy options, emergency location, Lock Call) are blocked on ost-test1's phone number (TASK-0354, KYC pending).
 <!-- SECTION:NOTES:END -->
