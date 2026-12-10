@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -41,6 +43,8 @@ import QtQuick.Controls.Basic
 // goes out before either.
 Popup {
     id: root
+    /// The window's theme (its creator passes it in).
+    property Theme th
     /// Your recurring work days (the `recurringPlan` action's days).
     property var days: []
     /// The day the week starts on (0 Sunday), to order the chips.
@@ -102,70 +106,76 @@ Popup {
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     background: Item {
         // (The beak: a 16 px square turned 45°, centred on the left edge.)
-        Rectangle { x: -8; y: 8; width: 16; height: 16; rotation: 45; color: theme.menu; border.width: theme.highContrast ? 1 : 0; border.color: theme.text }
-        FluentSurface { anchors.fill: parent; depth: 16; radius: 8; color: theme.menu }
+        Rectangle { x: -8; y: 8; width: 16; height: 16; rotation: 45; color: root.th.menu; border.width: root.th.highContrast ? 1 : 0; border.color: root.th.text }
+        FluentSurface { anchors.fill: parent; depth: 16; radius: 8; color: root.th.menu }
     }
 
     // A text centred in a band.
     component Heading: Text {
+        id: hd
+        property Theme th
         horizontalAlignment: Text.AlignHCenter
         textFormat: Text.PlainText; wrapMode: Text.WordWrap
-        font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.textSecondary
+        font.family: hd.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: hd.th.textSecondary
     }
     // Set plan, Confirm (filled) and Add more locations (outlined).
     component PlanButton: Rectangle {
         id: pb
+        property Theme th
         property string label
         property bool primary: true
         signal clicked()
         width: pbText.implicitWidth + 42; height: 32; radius: 2
-        color: primary ? (pbTap.pressed ? theme.pick("#444791", "#444791", "#1AEBFF") : pbH.hovered ? theme.brandHover : theme.brandFill)
-                       : (pbH.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : theme.menu)
-        border.width: 1; border.color: primary ? color : theme.pick("#D1D1D1", "#666666", "#FFFFFF")
+        color: primary ? (pbTap.pressed ? pb.th.pick("#444791", "#444791", "#1AEBFF") : pbH.hovered ? pb.th.brandHover : pb.th.brandFill)
+                       : (pbH.hovered ? pb.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : pb.th.menu)
+        border.width: 1; border.color: primary ? color : pb.th.pick("#D1D1D1", "#666666", "#FFFFFF")
         Text {
             id: pbText
             anchors.centerIn: parent
             textFormat: Text.PlainText; text: pb.label
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-            color: pb.primary ? theme.textOnBrand : theme.textSecondary
+            font.family: pb.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            color: pb.primary ? pb.th.textOnBrand : pb.th.textSecondary
         }
         HoverHandler { id: pbH; cursorShape: Qt.PointingHandCursor }
         TapHandler { id: pbTap; onTapped: pb.clicked() }
         activeFocusOnTab: true
         Keys.onReturnPressed: clicked()
         Keys.onSpacePressed: clicked()
-        Rectangle { visible: pb.activeFocus; anchors.fill: parent; anchors.margins: -3; radius: 4; color: "transparent"; border.width: 2; border.color: theme.text }
+        Rectangle { visible: pb.activeFocus; anchors.fill: parent; anchors.margins: -3; radius: 4; color: "transparent"; border.width: 2; border.color: pb.th.text }
         Accessible.role: Accessible.Button
         Accessible.name: label
         Accessible.onPressAction: clicked()
     }
     // A place's round glyph (28 px) in the place lists.
     component PlaceGlyph: Rectangle {
+        id: pg
+        property Theme th
         property string kind: "Office"
         width: 28; height: 28; radius: 14
-        color: kind === "Office" ? theme.pick("#EBF3FC", "#082338", "#000000") : theme.pick("#CDEDF4", "#00333F", "#000000")
+        color: kind === "Office" ? pg.th.pick("#EBF3FC", "#082338", "#000000") : pg.th.pick("#CDEDF4", "#00333F", "#000000")
         FluentIcon {
             anchors.centerIn: parent; size: 16
             name: parent.kind === "Office" ? "building-16-filled" : "home-16-filled"
-            color: parent.kind === "Office" ? theme.pick("#0078D4", "#479EF5", "#1AEBFF") : theme.pick("#005669", "#4CB4D0", "#1AEBFF")
+            color: parent.kind === "Office" ? pg.th.pick("#0078D4", "#479EF5", "#1AEBFF") : pg.th.pick("#005669", "#4CB4D0", "#1AEBFF")
         }
     }
     // A row of a place list: the check (once picked) at 10, the glyph at
     // 32 and the name at 66, 42 tall.
     component PlaceRow: Rectangle {
         id: pr
+        property Theme th
         property string kind: "Office"
         property bool checked: false
         property real glyphY: 6
         signal picked()
         height: 42; radius: 4
-        color: prH.hovered || activeFocus ? theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : "transparent"
-        FluentIcon { visible: pr.checked; x: 6; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-16"; size: 16; color: theme.text }
-        PlaceGlyph { x: 28; y: pr.glyphY; kind: pr.kind }
+        color: prH.hovered || activeFocus ? pr.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : "transparent"
+        FluentIcon { visible: pr.checked; x: 6; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-16"; size: 16; color: pr.th.text }
+        PlaceGlyph { x: 28; y: pr.glyphY; kind: pr.kind; th: pr.th }
         Text {
             x: 62; anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText; text: pr.kind === "Office" ? qsTr("Office") : qsTr("Remote")
-            font.family: theme.font; font.pixelSize: 14; color: theme.text
+            font.family: pr.th.font; font.pixelSize: 14; color: pr.th.text
         }
         HoverHandler { id: prH; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: pr.picked() }
@@ -180,18 +190,19 @@ Popup {
     // The building / place box: an underlined field with a chevron.
     component PlaceBox: Rectangle {
         id: box
+        property Theme th
         property string text
         property string placeholder
         signal activated()
         height: 32
-        color: theme.menu
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: box.activeFocus ? theme.brand : theme.pick("#B3B3B3", "#8A8A8A", "#FFFFFF") }
+        color: box.th.menu
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: box.activeFocus ? box.th.brand : box.th.pick("#B3B3B3", "#8A8A8A", "#FFFFFF") }
         Text {
             x: 12; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 48; elide: Text.ElideRight
             textFormat: Text.PlainText; text: box.text || box.placeholder
-            font.family: theme.font; font.pixelSize: 14; color: box.text ? theme.text : theme.pick("#707070", "#ADADAD", "#FFFFFF")
+            font.family: box.th.font; font.pixelSize: 14; color: box.text ? box.th.text : box.th.pick("#707070", "#ADADAD", "#FFFFFF")
         }
-        FluentIcon { x: parent.width - 30; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: theme.textSecondary }
+        FluentIcon { x: parent.width - 30; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: box.th.textSecondary }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: box.activated() }
         activeFocusOnTab: true
@@ -209,7 +220,7 @@ Popup {
         Item {
             anchors.fill: parent
             visible: !root.review
-            Heading {
+            Heading { th: root.th;
                 x: 15; y: root.blank ? 53.5 : 39; width: 300
                 text: qsTr("Which days do you usually go to the office?")
             }
@@ -222,19 +233,19 @@ Popup {
                     readonly property bool on: !!root.picked[modelData.name]
                     x: 41 + index * 52; y: root.blank ? 88.5 : 74
                     width: 40; height: 38; radius: 20
-                    color: on ? theme.brand : chipH.hovered ? theme.brandTint : theme.menu
-                    border.width: 1; border.color: theme.brand
+                    color: on ? root.th.brand : chipH.hovered ? root.th.brandTint : root.th.menu
+                    border.width: 1; border.color: root.th.brand
                     Text {
                         anchors.centerIn: parent
                         textFormat: Text.PlainText; text: root.letter(chip.modelData.name)
-                        font.family: theme.font; font.pixelSize: 14; color: chip.on ? theme.textOnBrand : theme.brand
+                        font.family: root.th.font; font.pixelSize: 14; color: chip.on ? root.th.textOnBrand : root.th.brand
                     }
                     HoverHandler { id: chipH; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.toggleDay(chip.modelData.name) }
                     activeFocusOnTab: true
                     Keys.onReturnPressed: root.toggleDay(modelData.name)
                     Keys.onSpacePressed: root.toggleDay(modelData.name)
-                    Rectangle { visible: chip.activeFocus; anchors.fill: parent; anchors.margins: -3; radius: width / 2; color: "transparent"; border.width: 2; border.color: theme.text }
+                    Rectangle { visible: chip.activeFocus; anchors.fill: parent; anchors.margins: -3; radius: width / 2; color: "transparent"; border.width: 2; border.color: root.th.text }
                     Accessible.role: Accessible.CheckBox
                     Accessible.name: Qt.locale().standaloneDayName(chip.modelData.index, Locale.LongFormat)
                     Accessible.checkable: true
@@ -243,12 +254,12 @@ Popup {
                     Accessible.onPressAction: root.toggleDay(modelData.name)
                 }
             }
-            Heading {
+            Heading { th: root.th;
                 visible: root.anyPicked
                 x: 35; y: 128; width: 260
                 text: qsTr("Where are you usually in on office days?")
             }
-            PlaceBox {
+            PlaceBox { th: root.th;
                 id: buildingBox
                 visible: root.anyPicked
                 x: 17; y: 157; width: 300
@@ -259,20 +270,20 @@ Popup {
                     id: buildings
                     y: buildingBox.height + 2; width: 300; height: 127
                     padding: 0
-                    background: FluentSurface { depth: 16; radius: 4; color: theme.menu }
+                    background: FluentSurface { depth: 16; radius: 4; color: root.th.menu }
                     contentItem: Item {
                         Text {
                             x: 12; y: 4; height: 32; verticalAlignment: Text.AlignVCenter
                             textFormat: Text.PlainText; text: qsTr("No buildings found")
-                            font.family: theme.font; font.pixelSize: 14; color: theme.text
+                            font.family: root.th.font; font.pixelSize: 14; color: root.th.text
                         }
-                        Rectangle { x: 4; y: 42; width: 292; height: 1; color: theme.divider }
+                        Rectangle { x: 4; y: 42; width: 292; height: 1; color: root.th.divider }
                         Text {
                             x: 12; y: 49; height: 32; verticalAlignment: Text.AlignVCenter
                             textFormat: Text.PlainText; text: qsTr("Other Locations")
-                            font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.textSecondary
+                            font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.textSecondary
                         }
-                        PlaceRow {
+                        PlaceRow { th: root.th;
                             x: 4; y: 81; width: 292
                             kind: "Office"; checked: root.placeChosen; glyphY: 8
                             onPicked: { root.placeChosen = true; buildings.close() }
@@ -287,20 +298,20 @@ Popup {
                 width: 170; height: 32
                 Rectangle {
                     x: 8; y: 8; width: 16; height: 16; radius: 2
-                    color: root.remote ? theme.pick("#4F52B2", "#7F85F5", "#1AEBFF") : "transparent"
-                    border.width: 1; border.color: root.remote ? color : theme.textSecondary
-                    FluentIcon { visible: root.remote; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: theme.textOnBrand }
+                    color: root.remote ? root.th.pick("#4F52B2", "#7F85F5", "#1AEBFF") : "transparent"
+                    border.width: 1; border.color: root.remote ? color : root.th.textSecondary
+                    FluentIcon { visible: root.remote; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: root.th.textOnBrand }
                 }
                 Text {
                     x: 32; anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText; text: qsTr("I work fully remotely")
-                    font.family: theme.font; font.pixelSize: 14; color: root.remote ? theme.text : theme.textSecondary
+                    font.family: root.th.font; font.pixelSize: 14; color: root.remote ? root.th.text : root.th.textSecondary
                 }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.toggleRemote() }
                 activeFocusOnTab: true
                 Keys.onSpacePressed: root.toggleRemote()
-                Rectangle { visible: remoteRow.activeFocus; x: 6; y: 6; width: 20; height: 20; radius: 3; color: "transparent"; border.width: 2; border.color: theme.text }
+                Rectangle { visible: remoteRow.activeFocus; x: 6; y: 6; width: 20; height: 20; radius: 3; color: "transparent"; border.width: 2; border.color: root.th.text }
                 Accessible.role: Accessible.CheckBox
                 Accessible.name: qsTr("I work fully remotely")
                 Accessible.checkable: true
@@ -313,8 +324,8 @@ Popup {
                 anchors.right: parent.right; anchors.rightMargin: 15
                 y: root.remote ? 186 : 263
                 spacing: 12
-                PlanButton { label: qsTr("Set plan"); onClicked: root.save(root.plannedKinds()) }
-                PlanButton { visible: !root.remote; primary: false; label: qsTr("Add more locations"); onClicked: root.showReview() }
+                PlanButton { th: root.th; label: qsTr("Set plan"); onClicked: root.save(root.plannedKinds()) }
+                PlanButton { th: root.th; visible: !root.remote; primary: false; label: qsTr("Add more locations"); onClicked: root.showReview() }
             }
         }
 
@@ -324,12 +335,12 @@ Popup {
             visible: root.review
             Image {
                 x: 115; y: 15; width: 120; height: 110
-                source: root.review ? "../assets/illustrations/empty-calendar-" + (theme.dark || theme.highContrast ? "d" : "l") + ".svg" : ""
+                source: root.review ? "../assets/illustrations/empty-calendar-" + (root.th.dark || root.th.highContrast ? "d" : "l") + ".svg" : ""
                 sourceSize: Qt.size(220, 220)
                 fillMode: Image.PreserveAspectFit
                 Accessible.ignored: true
             }
-            Heading {
+            Heading { th: root.th;
                 x: 15; y: 129; width: 320
                 font.pixelSize: 16
                 text: qsTr("Where are you in on office days?")
@@ -339,11 +350,11 @@ Popup {
                 horizontalAlignment: Text.AlignHCenter
                 textFormat: Text.PlainText; wrapMode: Text.WordWrap
                 text: qsTr("Add locations and review your plan")
-                font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
+                font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary
             }
             Rectangle {
                 x: 30; y: 191; width: 290; height: 219; radius: 8
-                color: "transparent"; border.width: 1; border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF")
+                color: "transparent"; border.width: 1; border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
                 Flickable {
                     anchors.fill: parent; anchors.margins: 1
                     clip: true
@@ -364,25 +375,25 @@ Popup {
                                     id: rrLetter
                                     x: 12; y: 5
                                     textFormat: Text.PlainText; text: root.letter(rr.modelData.name)
-                                    font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
+                                    font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary
                                 }
                                 FluentIcon {
                                     id: rrGlyph
                                     x: rrLetter.x + rrLetter.implicitWidth + 8; y: 5.5
-                                    name: rr.kind === "Office" ? "building-20" : "home-20"; size: 18; color: theme.brand
+                                    name: rr.kind === "Office" ? "building-20" : "home-20"; size: 18; color: root.th.brand
                                 }
-                                PlaceBox {
+                                PlaceBox { th: root.th;
                                     id: rrBox
                                     x: rrGlyph.x + 25; width: 215
                                     text: rr.kind === "Office" ? qsTr("Office") : qsTr("Remote")
-                                    color: theme.menu
+                                    color: root.th.menu
                                     onActivated: rrList.open()
                                     Accessible.name: qsTr("%1: list of buildings").arg(Qt.locale().standaloneDayName(rr.modelData.index, Locale.LongFormat))
                                     Popup {
                                         id: rrList
                                         y: rrBox.height + 2; width: 215; height: 135
                                         padding: 0
-                                        background: FluentSurface { depth: 16; radius: 4; color: theme.menu }
+                                        background: FluentSurface { depth: 16; radius: 4; color: root.th.menu }
                                         contentItem: Item {
                                             function pick(k) {
                                                 const m = Object.assign({}, root.kinds)
@@ -390,14 +401,14 @@ Popup {
                                                 root.kinds = m
                                                 rrList.close()
                                             }
-                                            PlaceRow { x: 4; y: 4; width: 207; kind: rr.kind; checked: true; onPicked: parent.pick(kind) }
-                                            Rectangle { x: 4; y: 50; width: 207; height: 1; color: theme.divider }
+                                            PlaceRow { th: root.th; x: 4; y: 4; width: 207; kind: rr.kind; checked: true; onPicked: parent.pick(kind) }
+                                            Rectangle { x: 4; y: 50; width: 207; height: 1; color: root.th.divider }
                                             Text {
                                                 x: 12; y: 57; height: 32; verticalAlignment: Text.AlignVCenter
                                                 textFormat: Text.PlainText; text: qsTr("Other Locations")
-                                                font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.textSecondary
+                                                font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.textSecondary
                                             }
-                                            PlaceRow { x: 4; y: 89; width: 207; glyphY: 8; kind: rr.kind === "Office" ? "Remote" : "Office"; onPicked: parent.pick(kind) }
+                                            PlaceRow { th: root.th; x: 4; y: 89; width: 207; glyphY: 8; kind: rr.kind === "Office" ? "Remote" : "Office"; onPicked: parent.pick(kind) }
                                         }
                                     }
                                 }
@@ -406,7 +417,7 @@ Popup {
                     }
                 }
             }
-            PlanButton {
+            PlanButton { th: root.th;
                 anchors.right: parent.right; anchors.rightMargin: 30
                 y: 455
                 label: qsTr("Confirm")
