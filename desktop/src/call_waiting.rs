@@ -1432,7 +1432,8 @@ impl calling::qobject::CallBackend {
             };
             let mut slot = call_slot().lock().await;
             let now = MediaCall::of(&mut slot).and_then(|c| media_call_id(&c));
-            if now != shown_id || switch_blocked(&slot).is_some() {
+            // (a merge asked while the hold was out waits for its outcome)
+            if now != shown_id || switch_blocked(&slot).is_some() || merge_pending(&slot) {
                 tracing::info!("call waiting: resume: the call shown changed; not switched");
                 undo_hold(&first_held);
                 return;
