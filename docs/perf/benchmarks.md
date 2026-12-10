@@ -66,7 +66,7 @@ On 2026-12-07 OST won working set and committed memory but still lost private me
 
 **Builds and clients:**
 - **OST main:** main `ca1ca45c` with only the perf steps added (PerfTest's `popups`, `webapp` and `settings` steps): base3, then base4 with the same code and the later steps. Both are release + `test-harness` builds.
-- **OST after:** the same main with the three PRs as merged (b15), built the same way. The binaries were checked for their QML (each build's new identifiers in its compiled units) after a stale-build problem in the build script was found.
+- **OST after:** b19, which is #339's head (all three PRs, 4cb23f3a) on main `e3838d47`, with base7 being that same main plus the perf steps and test hooks, both release + `test-harness`. The first-open tables below are from b15, which had the same code on those paths; b15 is the PRs' code before the last review fixes, which don't touch them. The binaries were checked for their QML (each build's new identifiers in its compiled units) after a stale-build problem in the build script was found.
 - Both ran on linuxlt as ost-test1 in profile `spatest`: cold launches, alternating builds, `tools/perf/ost_bench.py`, `OST_CAMERA_DEVICE=/dev/video99` (no camera) unless stated. Runs were in quiet windows with no other agent's process on linuxlt; each run notes the processes running.
 - **Teams desktop:** 26334.1702.5446.5646 (WebView2 158.0.4370.61) on testpc1, signed in as ost-test1 (checked with `ost-signin status`). It was restarted at 06:06 UTC, then `tools/perf/teams_desktop.sh idle` ran: its neutral chat, 10 min idle, five 60 s samples, 06:19–06:23 UTC. testpc1's Teams lock and build lock were held throughout, nothing ran in its WSL, and Windows CPU was 2.7% with 9.5 GB free. (A run at 05:04 UTC, while Teams was still in another agent's test meeting and testpc1 had 1.3 GB free, gave 1.1–1.3 GB and was discarded.)
 
@@ -74,7 +74,7 @@ On 2026-12-07 OST won working set and committed memory but still lost private me
 
 - **#337, libraries and media:**
   - FFmpeg is no longer linked. It is opened with `dlopen` the first time a clip renders or a video background plays (`desktop/src/ffmpeg_lazy.cpp`). Linked, it and the ~140 libraries it pulls in held 6.4 MB of private relocated data and took about 56 ms at every start.
-  - Qt Multimedia's backend (its FFmpeg plugin, which links the same libraries) still loads at start, as on main. Loading it on first use was tried and reverted. The first media object costs about 90 ms (88–94 ms with Qt 6.11's `qml`; the second costs 0), so the first ring, notification sound and media view would each have waited for it. What moved is when the start loads it: the notification banners read the audio devices just after the window's first frame instead of before it.
+  - Qt Multimedia's backend (its FFmpeg plugin, which links the same libraries) still loads at start, as on main. Loading it on first use was tried and reverted. The first media object costs about 90 ms (88–94 ms with Qt 6.11's `qml`; the second costs 0), so the first ring, notification sound and media view would each have waited for it. What moved is when the start loads it: Main.qml has the notification banners read the audio devices just after its first frame instead of before it.
   - Settings' sound-preview player and video clips' players are made on first use.
   - The English string catalogue keeps only the rows with plural forms (about 1.4 MB less).
 - **#338, popups:**
@@ -87,22 +87,19 @@ On 2026-12-07 OST won working set and committed memory but still lost private me
 
 ### Result: idle after 10 minutes
 
-(These are b10's numbers, measured 05:16–06:26 UTC. b10 still loaded Qt Multimedia's backend on first use, which was reverted afterwards. The batch with the merged code, b16 against base5, runs 16:00–17:15 UTC and will replace this table.)
+OST: b19 against base7, alternating cold launches on linuxlt, 2026-12-10 02:00–03:25 UTC, nothing else running. Every run's log was kept and checked for a sign-in renewal, a token refresh, 401s or an incoming event inside the 10 idle minutes. b19's first run (02:00) is discarded: its start found spatest's refresh token refused overnight, and the silent renewal loaded Qt WebEngine and its processes (PSS 312.2, committed 865.9 MB). One more b19 run at 03:13 replaced it. MB = 2^20 bytes, median (min–max) of 3 each.
 
-OST: 3 cold launches of each build, alternating, 05:16–06:26 UTC, linuxlt's load 0.00–1.38 before each run. MB = 2^20 bytes, median (min–max).
-
-| Idle, 10 min | OST main (base3) | OST after (b10) | Teams desktop today | OST after against Teams |
+| Idle, 10 min | OST main (base7) | OST after (b19) | Teams desktop (2026-12-09) | OST after against Teams |
 |---|---|---|---|---|
-| Working set (OST: RSS) | 285.0 (255.0–285.1) | **230.0** (214.1–230.8) | 475.5 (357.7–496.1) | −246 MB (−52%): **OST** |
-| Private (OST: Private_Clean + Private_Dirty; Teams: private working set) | 252.5 (233.4–254.1) | **203.5** (197.0–204.1) | 302.7 (217.1–309.3) | −99 MB (−33%): **OST** |
-| PSS (the scoreboard's `idle_ram_mb`, against Teams' private working set) | 260.0 (238.0–261.1) | **209.6** (200.3–210.0) | 302.7 | −93 MB (−31%): **OST** |
-| Committed (Teams: private bytes) | 441.1 (436.7–444.4) | **350.3** (350.1–355.4) | 1065.3 (1051.8–1076.5) | −715 MB (−67%): **OST** |
-| Anonymous, touched (+ swap) | 214.0 (206.3–219.0) | 172.8 (166.6–173.9) | – | |
-| `idle_cpu_pct` | 0.05% (0.05–0.07) | 0.05% (0.02–0.05) | 1.77% (0.88–2.81) | **OST** |
+| Working set (OST: RSS) | 269.4 (269.0–298.6) | **253.1** (247.4–257.8) | 475.5 (357.7–496.1) | −222 MB (−47%): **OST** |
+| Private (OST: Private_Clean + Private_Dirty; Teams: private working set) | 242.2 (241.8–265.0) | **221.9** (215.4–226.6) | 302.7 (217.1–309.3) | −81 MB (−27%): **OST** |
+| PSS (the scoreboard's `idle_ram_mb`, against Teams' private working set) | 249.0 (248.5–273.6) | **229.8** (223.6–234.5) | 302.7 | −73 MB (−24%): **OST** |
+| Committed (Teams: private bytes) | 449.6 (444.3–452.1) | **426.4** (413.5–429.1) | 1065.3 (1051.8–1076.5) | −639 MB (−60%): **OST** |
+| Anonymous, touched (+ swap) | 213.5 (209.8–223.6) | 186.8 (179.9–189.7) | – | |
+| `idle_cpu_pct` | 0.05% (0.05–0.05) | 0.03% (0.02–0.05) | 1.77% (0.88–2.81) | **OST** |
 
-- **OST wins every measure**, against Teams' median and against its lowest sample (217.1 MB private working set, at 10 minutes, before Teams' work brought it back to 293–309 MB).
-- Against main the three PRs take off about 50 MB of private memory and PSS, 55 MB of working set and 91 MB of committed memory.
-- On 2026-12-07 Teams' private working set was 216 MB (143–230), on 2026-12-05 264 MB. OST after is under all three.
+- **OST wins every measure against Teams desktop's same-day medians.** Teams' lowest sample (217.1 MB private working set at 10 minutes, before its work brought it back to 293–309 MB) is under OST's PSS. So is 2026-12-07's 216 MB, which was measured another day.
+- Against main, the three PRs take off about 20 MB of private memory and PSS, 16 MB of working set and 23 MB of committed memory. That's less than an earlier build (b10: about 50 MB) that also left Qt Multimedia's backend out of the start. That build delayed the first ring, sound and media view (above), so the backend loads at start as on main.
 
 ### Speed
 
@@ -122,7 +119,8 @@ OST: 3 cold launches of each build, alternating, 05:16–06:26 UTC, linuxlt's lo
 | `join_meeting` | 507 ms | 493 ms | 1.24 s |
 
 - **The opens with each build's own timeline cache** (the scoreboard's conditions; alternating launches make both builds miss the cache). Blocks of launches in a row per build, 06:54–07:06 UTC, each block's first launch left out, b10 against base3: `open_chat_1to1` 78 against 87 ms, `open_chat_group` 107 against 113, `open_channel` 140 against 148 (n=7), `open_thread` 157 against 190. `scrollback_all` is network-bound, 966 (848–1193) against 899 (787–1320) ms. `calendar_week` 46 against 48 ms. (Calendar's clock had been set again in Calendar's first frame, which cost 10 ms in b9: 30 against 19. It's now set 50 ms later.)
-- **Start-up with the PRs as they stand** (b15 against base4, 8 launches each from the runs below): `startup_cold_interactive` 1538–1603 against 2004–2060 ms. Of that, reading the audio devices after the first frame instead of before it was worth 1565/1571 against 1679/1744 ms (b13 against b12).
+- **Start-up with the PRs as they stand** (b19 against base7, 4 cold launches each, 03:09–03:13 UTC): `startup_cold_interactive` 1672–1696 against 2024–2081 ms, `first_frame` 1458–1477 against 1811–1870 ms.
+- **The first notification sound and ring** (b19 against base7; from the banner's add() or the ring's start to the player playing). Sound: 32, 34, 34, 34 and 47 ms against 33, 34, 34, 37 and 42. Ring: 13, 13, 13, 25 and 26 ms against 13, 14, 26, 26 and 26. Both play on the speaker chosen in Settings ▸ Devices. Checked with a PipeWire null sink set as `speakerDevice` before the launch, both builds played the banner sound and the ring on it. As on main, a speaker chosen while OST runs reaches the banner sound only after a restart (TASK-0658).
 
 **First opens** (b15 against base4, 12:46–13:03 UTC, nothing else running, 2 launches each; ms, first open):
 
