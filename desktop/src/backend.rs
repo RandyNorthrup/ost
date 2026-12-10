@@ -3482,7 +3482,10 @@ async fn preheat_for_prejoin(
     };
     let mut events = teams_cli::event_hub::subscribe();
     // (Our MRI: the checks in a later update are ours.)
-    let me_mri = teams_cli::config::Config::load().ok().and_then(|c| c.self_mri()).unwrap_or_default();
+    let me_mri = teams_cli::config::Config::load()
+        .ok()
+        .and_then(|c| c.self_mri())
+        .unwrap_or_default();
     tracing::info!("pre-join: preheating the meeting's call");
     let start = outgoing::preheat_meeting(&link, &tag, cancel_rx);
     tokio::pin!(start);
