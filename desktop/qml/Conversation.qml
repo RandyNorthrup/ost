@@ -420,7 +420,7 @@ Rectangle {
     // A chat's details pane ("In this chat", Main's ChatDetailsPane: Teams'
     // chat info pane, TASK-0612); a channel keeps its people flyout.
     property bool detailsPaneOpen: false
-    onDetailsPaneOpenChanged: if (detailsPaneOpen) { finding = false; copilotOpen = false; copilotHistoryOpen = false; participants.visible = false }
+    onDetailsPaneOpenChanged: if (detailsPaneOpen) { finding = false; copilotOpen = false; copilotHistoryOpen = false; participants.visible = false; loadDetailsShared() }
     function openGroupPictureForTest() { groupPictureDialog.start(root.chatId, root.chatName) }
     function closeGroupPictureForTest() { groupPictureDialog.close() }
     function openGroupPictureEmojiForTest() { groupPictureDialog.emojiPage = true }
@@ -441,8 +441,27 @@ Rectangle {
         const items = root.pinnedBanner && root.pinnedBanner.items ? root.pinnedBanner.items : root.messages.filter(m => m.pinned && !m.deleted).slice().reverse().slice(0, 10)
         return items.map(m => ({ id: m.id, text: m.text || "", sender: m.mine ? root.myName : (m.sender || ""), sender_mri: m.mine ? backend.userMri : (m.sender_mri || ""), time: m.time }))
     }
+    // Shared: the chat's files as Teams' service lists them (api::chat_shared,
+    // the Shared tab's), older than the loaded page too, with the loaded
+    // page's (one just sent is there first), newest first.
+    property var detailsShared: ({ chat: "", items: [] })
+    property int detailsSharedReq: 0
+    property string detailsSharedChat: ""
+    readonly property string detailsSharedTag: "conv-details-shared-" + Math.floor(Math.random() * 1e9) + ":"
+    function loadDetailsShared() {
+        if (!root.chatId || root.isChannel) return
+        root.detailsSharedReq++
+        root.detailsSharedChat = root.chatId
+        filesBackend.driveAction(root.detailsSharedTag + "s" + root.detailsSharedReq + ":chat_shared", "{}", JSON.stringify({ chat: root.chatId }))
+    }
     function detailsFiles() {
-        return root.messages.reduce((a, m) => a.concat((m.files || []).map(f => Object.assign({ from: m.mine ? root.myName : m.sender, time: m.time, message_id: m.id }, f))), []).reverse()
+        const loaded = root.messages.reduce((a, m) => a.concat((m.files || []).map(f => Object.assign({ from: m.mine ? root.myName : m.sender, time: m.time, message_id: m.id }, f))), []).reverse()
+        if (root.detailsShared.chat !== root.chatId) return loaded
+        const seen = {}
+        for (const f of loaded) seen[(f.message_id || "") + "/" + (f.name || "")] = true
+        const more = root.detailsShared.items.filter(i => i.kind === "file" && !seen[(i.message_id || "") + "/" + (i.name || "")])
+            .map(i => ({ name: i.name, file_type: i.ext, object_url: i.file_url || i.url, share_url: i.url, site_url: i.site_url, from: i.by_name, time: i.shared, message_id: i.message_id }))
+        return loaded.concat(more).sort((a, b) => (Date.parse(String(b.time)) || 0) - (Date.parse(String(a.time)) || 0))
     }
     function copyLinkOf(id) {
         // (A pin older than the loaded page: from the pins gathered.)
@@ -1523,14 +1542,22 @@ Rectangle {
         // Teams keeps them with the chat's draft (TASK-0618).
         if (draftChat) {
             const kept = Object.assign({}, root.filesByChat)
-            if (root.pendingFiles.length) kept[draftChat] = { chat: root.filesChat, files: root.pendingFiles.slice() }
+            // (With each file's name-conflict choice: Reshare older file
+            // or Keep both, a personal account's.)
+            if (root.pendingFiles.length) kept[draftChat] = { chat: root.filesChat, files: root.pendingFiles.slice(), conflicts: root.fileConflicts, reshared: root.reshared, keptCopies: root.keptCopies }
             else delete kept[draftChat]
             root.filesByChat = kept
         }
         draftChat = root.threadRoot ? root.threadChannel + ";messageid=" + root.threadRoot : chatId
-        root.pendingFiles = (root.filesByChat[draftChat] || { files: [] }).files
+        const savedFiles = root.filesByChat[draftChat] || { files: [] }
+        root.pendingFiles = savedFiles.files
+        root.fileConflicts = savedFiles.conflicts || ({})
+        root.reshared = savedFiles.reshared || ({})
+        root.keptCopies = savedFiles.keptCopies || ({})
+        root.nextConflict()
         root.filesChat = chatId
         root.loadDraft()
+        if (root.detailsPaneOpen) root.loadDetailsShared()
         if (root.perfOn) backend.perfMark("qml: Conversation's onChatIdChanged", Date.now() - perfT, 0)
     }
     // The chat's kept draft into the box, and another device's different
@@ -7086,6 +7113,11 @@ Rectangle {
     Connections {
         target: filesBackend
         function onDriveActionDone(op, result, error) {
+            if (op === root.detailsSharedTag + "s" + root.detailsSharedReq + ":chat_shared") {
+                if (error) { console.warn("chat details shared:", error); return }
+                try { root.detailsShared = { chat: root.detailsSharedChat, items: JSON.parse(result) || [] } } catch (e) { }
+                return
+            }
             // A full OneDrive (Teams free): the compose box's banner.
             if (op === "personal-storage-full") {
                 const v = JSON.parse(result || "{}")

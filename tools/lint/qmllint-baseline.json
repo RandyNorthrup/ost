@@ -378,7 +378,7 @@
   "desktop/qml/Conversation.qml": {
    "import": 2,
    "missing-property": 61,
-   "unqualified": 1635
+   "unqualified": 1636
   },
   "desktop/qml/CopilotHistoryPane.qml": {
    "unqualified": 17
