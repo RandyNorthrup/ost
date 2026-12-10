@@ -154,9 +154,10 @@ Window {
             const sound = soundLoader.item as MediaPlayer
             sound.stop()
             // (Settings ▸ Devices' speaker as it is now, as Teams switches at
-            // once: the setting doesn't notify, so it's read for each sound;
-            // TASK-0658.)
-            sound.audioOutput.device = root.speakerNow()
+            // once: the setting doesn't notify, so it's read for each sound,
+            // and the output is only switched when it changed; TASK-0658.)
+            const speaker = root.speakerNow()
+            if (speaker && sound.audioOutput.device.description !== speaker.description) sound.audioOutput.device = speaker
             sound.source = "../assets/sounds/" + t.sound + ".mp3"
             sound.play()
         }
@@ -289,7 +290,8 @@ Window {
         active: false
         sourceComponent: Component {
             MediaPlayer {
-                audioOutput: AudioOutput {}
+                // (Made on the speaker chosen now; see add().)
+                audioOutput: AudioOutput { Component.onCompleted: { const d = root.speakerNow(); if (d) device = d } }
                 onErrorOccurred: (e, msg) => console.warn("BANNER sound error", source, msg)
                 onPlayingChanged: if (playing) console.info("BANNER sound", source)
             }
