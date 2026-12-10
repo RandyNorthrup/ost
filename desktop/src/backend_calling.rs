@@ -3722,7 +3722,7 @@ impl qobject::CallBackend {
                 .context("Not signed in");
             let client = TeamsClient::new().await;
             let auth = answered_call_auth().await;
-            let Some((held_mri, held_name, held_leg)) = ({
+            let Some(((held_mri, held_name, held_leg), token)) = ({
                 let mut slot = call_slot().lock().await;
                 // (one merge at a time: its outcome leaves the call it's for)
                 if call_waiting::merge_pending(&slot) {
@@ -3735,17 +3735,17 @@ impl qobject::CallBackend {
                     tracing::info!("merge: the call chosen isn't held any more");
                 }
                 // (the call merged, fixed before the request goes out)
-                if let Some((mri, name, _)) = &person {
+                person.map(|p| {
                     let me = my_mri.as_ref().ok().cloned();
-                    call_waiting::begin_merge(
+                    let token = call_waiting::begin_merge(
                         &mut slot,
-                        mri.clone(),
+                        p.0.clone(),
                         me,
-                        format!("{shown_name}, {name}"),
+                        format!("{shown_name}, {}", p.1),
                         target,
                     );
-                }
-                person
+                    (p, token)
+                })
             }) else {
                 return;
             };
@@ -3760,7 +3760,7 @@ impl qobject::CallBackend {
             let result = async {
                 let members = vec![my_mri?, held_mri.clone(), shown_mri];
                 let thread = api::create_group_chat(&client?, &members, "").await?;
-                call_waiting::merge_thread(&mut *call_slot().lock().await, &thread);
+                call_waiting::merge_thread(&mut *call_slot().lock().await, token, &thread);
                 let person = outgoing::MergePerson {
                     id: held_mri.clone(),
                     participant_id: uuid::Uuid::new_v4().to_string(),
@@ -3791,12 +3791,13 @@ impl qobject::CallBackend {
                     // The window turns to the merged call once it's done.
                     call_waiting::merge_requested(
                         &mut *call_slot().lock().await,
+                        token,
                         held_leg.is_some(),
                         thread,
                     );
                 }
                 Err(e) => {
-                    call_waiting::merge_abandoned(&mut *call_slot().lock().await);
+                    call_waiting::merge_abandoned(&mut *call_slot().lock().await, token);
                     tracing::warn!("merge held call: {}", short_error(&e));
                     let _ = qt
                         .queue(|_| core_status(QString::from(tr("Couldn't merge calls").as_str())));
