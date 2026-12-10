@@ -3862,14 +3862,14 @@ Item {
                         // hours, joined by a #E0E0E0 line at 25 from 80 to 114,
                         // and the office line moves to 187: Teams on the web,
                         // OST Test 2, 2026-12-10 23:58 PT.)
-                        readonly property real top: liveDay ? 6 : 0
-                        readonly property real ruleY: afterHours ? 187 : 108 + top
-                        Avatar { x: 16; y: 10 + parent.top; size: 24; name: root.me.name || ""; photoId: "me" }
-                        Text { x: 48; y: 14 + parent.top; textFormat: Text.PlainText; text: root.planStatus(planCard.seg) || planCard.place; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
-                        NavButton { x: 296; y: 10 + parent.top; width: 24; height: 24; iconSize: 20; icon: "settings-20"; tip: qsTr("Work hours and location settings"); onClicked: { planCard.close(); root.openOutlookCommand(["Calendar settings", "Work hours and location"]) } }
+                        readonly property real lift: liveDay ? 6 : 0
+                        readonly property real ruleY: afterHours ? 187 : 108 + lift
+                        Avatar { x: 16; y: 10 + parent.lift; size: 24; name: root.me.name || ""; photoId: "me" }
+                        Text { x: 48; y: 14 + parent.lift; textFormat: Text.PlainText; text: root.planStatus(planCard.seg) || planCard.place; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                        NavButton { x: 296; y: 10 + parent.lift; width: 24; height: 24; iconSize: 20; icon: "settings-20"; tip: qsTr("Work hours and location settings"); onClicked: { planCard.close(); root.openOutlookCommand(["Calendar settings", "Work hours and location"]) } }
                         Rectangle {
                             id: planPick
-                            x: 16; y: 42 + parent.top; height: 32; radius: 8
+                            x: 16; y: 42 + parent.lift; height: 32; radius: 8
                             width: ppRow.implicitWidth + 8
                             color: ppH.hovered ? theme.rowHover : theme.menu
                             Row {
@@ -3888,7 +3888,7 @@ Item {
                             Accessible.name: theme.fmtDate(planCard.day, "ddd M/d/yyyy") + ", " + qsTr("work location %1").arg(planCard.place)
                         }
                         Text {
-                            x: 46; y: parent.afterHours ? 87.5 : 74 + parent.top
+                            x: 46; y: parent.afterHours ? 87.5 : 74 + parent.lift
                             textFormat: Text.PlainText
                             text: planCard.seg ? theme.time(new Date(planCard.seg.start)) + " - " + theme.time(new Date(planCard.seg.end)) : ""
                             font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
