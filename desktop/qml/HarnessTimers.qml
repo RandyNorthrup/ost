@@ -4501,10 +4501,14 @@ QtObject {
                 // --cal-keys=<key>,<key>…: Teams' calendar keys ("Alt+Shift+1",
                 // "Ctrl+Alt+Left", "Home"…) one a step, each one's range.
                 const keys = arg("cal-keys").split(","), k = keys[step - 2]
-                if (!k) { Qt.quit(); return }
+                // (--cal-hold=<steps>: stay up that long after, for a screen grab.)
+                if (!k) { if (step - 2 < keys.length + parseInt(arg("cal-hold", "0"))) return; Qt.quit(); return }
                 const parts = k.split("+"), name = parts[parts.length - 1]
                 needCalendar().keyForTest(name, parts.indexOf("Alt") >= 0, parts.indexOf("Ctrl") >= 0, parts.indexOf("Shift") >= 0)
                 Qt.callLater(() => { weekState(k); console.warn("CALTEST focus", needCalendar().focusForTest()) })
+                // (The pane over a narrow calendar, and the focused item's name, once it settles.)
+                Qt.callLater(() => Qt.callLater(() => { const c = needCalendar(), f = window.activeFocusItem
+                    console.warn("CALTEST pane", JSON.stringify({ overlay: c.paneOverlay, open: c.paneOverlayOpen, focus: f ? String(f.Accessible.name) : "" })) }))
             } else if (args.indexOf("--cal-week") >= 0 && step >= 2 && step <= 9) {
                 const c = needCalendar()
                 if (step === 2) { weekState("workweek"); cap("week-workweek") }

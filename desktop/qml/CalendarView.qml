@@ -956,6 +956,8 @@ Item {
     function openPlanSetup(item) {
         planSetupLoader.active = true
         const p = planSetupLoader.item
+        // (Placed by the view, not the zero-size Loader.)
+        p.parent = root
         p.days = recurringDays; p.weekStart = weekStart
         p.openFor(item)
     }
