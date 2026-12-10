@@ -86,11 +86,19 @@ impl ScreenCapture {
                     .set_cursor_mode(CursorMode::EMBEDDED)
                     .set_sources(sources)
                     .set_multiple(false)
-                    .set_persist_mode(if restore.is_some() {
-                        PersistMode::ExplicitlyRevoked
-                    } else {
-                        PersistMode::DoNot
-                    })
+                    // A window's share asks the portal to keep it too: its
+                    // restore data is what names the window (for Teams'
+                    // sharer border); it's read and forgotten at once
+                    // (`restored_window`), so the picker still asks every
+                    // time. (KDE's picker shows its "Allow the application
+                    // to do this without asking next time" box either way.)
+                    .set_persist_mode(
+                        if restore.is_some() || sources.contains(SourceType::WINDOW) {
+                            PersistMode::ExplicitlyRevoked
+                        } else {
+                            PersistMode::DoNot
+                        },
+                    )
                     .set_restore_token(token.as_deref()),
             )
             .await?
@@ -103,6 +111,18 @@ impl ScreenCapture {
             .context("Sharing was cancelled")?;
         if let Some(file) = &restore {
             file.keep(streams.restore_token());
+        }
+        set_shared_window(None);
+        if restore.is_none()
+            && sources.contains(SourceType::WINDOW)
+            && let Some(token) = streams.restore_token()
+        {
+            let window = restored_window(token).await;
+            tracing::info!(
+                named = window.is_some(),
+                "the shared window, from the portal's restore data"
+            );
+            set_shared_window(window);
         }
         let first = streams
             .streams()
@@ -261,6 +281,59 @@ fn set_shared_geometry(g: Option<StreamGeometry>) {
 /// runs.
 pub fn shared_geometry() -> Option<StreamGeometry> {
     *SHARED_GEOMETRY.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The window being shared now, as the portal's restore data names it
+/// (KDE), for Teams' sharer border around it.
+static SHARED_WINDOW: std::sync::Mutex<Option<super::shared_window::SharedWindow>> =
+    std::sync::Mutex::new(None);
+
+fn set_shared_window(w: Option<super::shared_window::SharedWindow>) {
+    *SHARED_WINDOW.lock().unwrap_or_else(|e| e.into_inner()) = w;
+}
+
+/// The window a portal share shows, when the portal named it.
+pub fn shared_window() -> Option<super::shared_window::SharedWindow> {
+    SHARED_WINDOW
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+}
+
+/// The window a persisted share's restore data names (the frontend keeps
+/// it in the permission store's "screencast" table under the token), then
+/// the entry deleted at once: nothing stays restorable, and the picker asks
+/// again next time, as Teams' share tray does.
+async fn restored_window(token: &str) -> Option<super::shared_window::SharedWindow> {
+    use ashpd::zbus;
+    let conn = zbus::Connection::session().await.ok()?;
+    let store = zbus::Proxy::new(
+        &conn,
+        "org.freedesktop.impl.portal.PermissionStore",
+        "/org/freedesktop/impl/portal/PermissionStore",
+        "org.freedesktop.impl.portal.PermissionStore",
+    )
+    .await
+    .ok()?;
+    let found: Result<
+        (
+            std::collections::HashMap<String, Vec<String>>,
+            zbus::zvariant::OwnedValue,
+        ),
+        _,
+    > = store.call("Lookup", &("screencast", token)).await;
+    let deleted: Result<(), _> = store.call("Delete", &("screencast", token)).await;
+    if let Err(e) = deleted {
+        tracing::warn!("couldn't forget the share's restore data: {e}");
+    }
+    let (_, data) = found.ok()?;
+    // (Its payload is an opaque blob inside the variant: searched in the
+    // variant's D-Bus encoding, which carries the blob's bytes as they are.)
+    let ctx = zbus::zvariant::serialized::Context::new_dbus(zbus::zvariant::LE, 0);
+    let bytes = zbus::zvariant::to_bytes(ctx, &*data).ok()?;
+    super::shared_window::kde_restore_windows(&bytes)
+        .into_iter()
+        .next()
 }
 
 /// What the portal says the running share is: "screen" or "window".

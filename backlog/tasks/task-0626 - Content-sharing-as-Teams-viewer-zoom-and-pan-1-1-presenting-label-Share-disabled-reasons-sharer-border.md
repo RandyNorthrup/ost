@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@meetx'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-10T08:07:00Z'
+updated_date: '2026-12-10T10:29:00Z'
 labels:
   - parity
   - desktop
@@ -51,4 +51,6 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 - AC #4 (sharer border): Teams desktop 26334 draws one, from its native ScreenBorderWindow (2 px yellow #F1D832 / #FFE640 over the shared window's visible frame, kept out of the capture). OST: ShareBorder.qml around a shared screen (the portal's monitor), excluded from capture where KWin can; a window share has none (its place is unknown on Linux).
 
 - AC #4 status: screen shares done; window shares not yet. KDE's portal returns no window id for a window stream (only source_type; KWin names the PipeWire stream kwin-screencast-<desktopFileName>); its restore data (persist_mode ≠ 0) carries the window's appId and title, which a KWin script could map to the window's frameGeometry and follow. Unchecked until that is built and checked live.
+
+- Window shares (#381, stacked on #379): the window comes from the portal's restore data (persist the share, read the permission store's "screencast" entry, delete it at once; KDE's payload names appId + title), matched to a KWin window by a script (shared_window::choose_window: none rather than a wrong one) and followed by another (frameGeometry, minimized, current desktop). Unit tests: kdes_restore_data_names_the_shared_window, the_shared_window_is_named_only_when_it_is_certain. Live check waits for a human pick on linuxlt.
 <!-- SECTION:NOTES:END -->

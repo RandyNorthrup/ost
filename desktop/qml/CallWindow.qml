@@ -94,7 +94,12 @@ Window {
         // Teams' sharer border around the shared screen (ShareBorder.qml).
         // (What the portal says it is: a share may start from Cast, a
         // chat or an app, not only the share tray.)
-        sharedScreen = sharing && shareHost.sharedSourceType() === "screen" ? findSharedScreen() : null
+        var source = sharing ? shareHost.sharedSourceType() : ""
+        sharedScreen = source === "screen" ? findSharedScreen() : null
+        // A window's frame comes from KWin as it moves.
+        sharedWindowFrame = null
+        if (source === "window") shareHost.trackSharedWindow()
+        else shareHost.untrackSharedWindow()
         if (sharing && meeting) showMinimized()
         else if (!sharing && minimizedNow) { showNormal(); raise(); requestActivate() }
         // Teams refreshes Call health at once when your media turns on or off.
@@ -115,16 +120,43 @@ Window {
         return all.length === 1 ? all[0] : null
     }
     // Teams' sharer border: a frame around what you share, kept out of the
-    // share (ShareBorder.qml; a screen's only, as Linux doesn't say where a
-    // shared window is).
-    // (Made here, not in a Loader's component that can't see the window.)
+    // share (ShareBorder.qml): a shared screen's monitor, or a shared
+    // window's frame.
+    /// The shared window's frame {x, y, width, height} while it shows (the
+    /// window the portal named, followed through KWin), or null.
+    property var sharedWindowFrame: null
+    Connections {
+        target: win.shareHost
+        function onSharedWindowMoved(json) {
+            var f = null
+            try { f = JSON.parse(json) } catch (e) { f = null }
+            win.sharedWindowFrame = win.sharing && f && f.shown && f.width > 0 && f.height > 0 ? f : null
+        }
+    }
+    /// The monitor the shared window is on (its centre's), "" while it
+    /// doesn't show.
+    readonly property string sharedWindowScreen: {
+        var f = sharedWindowFrame
+        if (!f) return ""
+        var cx = f.x + f.width / 2, cy = f.y + f.height / 2
+        var s = theme.screens.find(s => cx >= s.virtualX && cx < s.virtualX + s.width && cy >= s.virtualY && cy < s.virtualY + s.height)
+        return s ? s.name : ""
+    }
+    // (Made here, not in a Loader's component that can't see the window;
+    // made again when the shared window goes to another monitor, as a
+    // layer surface keeps the output it was made on, and gone while it
+    // doesn't show.)
     Component { id: shareBorderComponent; ShareBorder {} }
     property ShareBorder shareBorder: null
-    onSharedScreenChanged: {
+    function placeShareBorder() {
         if (shareBorder) shareBorder.destroy()
         shareBorder = null
-        if (sharedScreen) shareBorder = shareBorderComponent.createObject(win, { host: shareHost, target: sharedScreen }) as ShareBorder
+        if (!sharedScreen && !sharedWindowScreen) return
+        shareBorder = shareBorderComponent.createObject(win, { host: shareHost, target: sharedScreen, frame: sharedWindowFrame, screens: theme.screens }) as ShareBorder
+        if (!sharedScreen) shareBorder.frame = Qt.binding(() => win.sharedWindowFrame)
     }
+    onSharedScreenChanged: placeShareBorder()
+    onSharedWindowScreenChanged: placeShareBorder()
     /// The Sharing control bar's More ▸ Chat / People: the pane in the
     /// meeting window, shown again.
     function showSidePane(name) {
