@@ -247,6 +247,36 @@ pub(super) fn merge_requested(
     }
 }
 
+/// A held call gone (its end, Leave, a merge): a call held for it is now
+/// held for the call it was held for (its `second`), so that call's end
+/// (not the gone one's) is the one noted when it comes back.
+fn repair_second(slot: &mut CallSlot, gone: &Held) {
+    let Some(id) = gone.call_id() else {
+        return;
+    };
+    for h in held_calls_mut(slot) {
+        if h.second.as_deref() == Some(id.as_str()) {
+            h.second.clone_from(&gone.second);
+        }
+    }
+}
+
+/// A held call gone (its end, Leave, a merge): its saved content sharing
+/// goes too.
+fn forget_held_content(call_id: Option<String>) {
+    let Some(id) = call_id else {
+        return;
+    };
+    if let Some(qt) = HELD_QT.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        let _ = qt.queue(move |mut this| {
+            this.as_mut()
+                .rust_mut()
+                .held_content
+                .retain(|c| c.held_for != id);
+        });
+    }
+}
+
 /// Whether a merge is still waiting for its outcome.
 pub(super) fn merge_pending(slot: &CallSlot) -> bool {
     slot.merging.is_some()
@@ -1049,7 +1079,12 @@ fn bring_back(
     // the held call's (unless the second call is only held, not over).
     // Calls held for it are now held for the one coming back.
     if !swapped && let Some(id) = held.second.clone() {
-        let back = held.call_id();
+        // (the call coming back is in the slot by now)
+        let back = slot
+            .active
+            .as_ref()
+            .and_then(|c| c.call_id())
+            .or_else(|| slot.outgoing.as_ref().map(|c| c.call_id().to_string()));
         for h in held_calls_mut(slot) {
             if h.second.as_deref() == Some(id.as_str()) {
                 h.second.clone_from(&back);
