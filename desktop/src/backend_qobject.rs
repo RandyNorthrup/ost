@@ -435,8 +435,11 @@ impl qobject::Backend {
     /// read and relocated its libraries there (30-50 ms) unless they were
     /// already open: they're opened first on a thread of their own, ahead
     /// of the renewal when it's near (this is checked every 10 minutes) and
-    /// before it when it's already due (TASK-0492). `delay` holds that back
-    /// at start-up, so it doesn't compete with the first frame.
+    /// before it when it's already due (TASK-0492). Then the page and the
+    /// web profile's files are compiled, also off the UI thread (Main.qml's
+    /// onWebEnginePreloaded), and a due renewal starts once they are.
+    /// `delay` holds that back at start-up, so it doesn't compete with the
+    /// first frame.
     pub fn renew_sign_in_if_due_after(self: Pin<&mut Self>, delay: std::time::Duration) {
         use std::sync::atomic::Ordering::SeqCst;
         if teams_cli::auth::browser_renewal_due() {
@@ -448,18 +451,24 @@ impl qobject::Backend {
             let qt = self.qt_thread();
             crate::preload_webengine(delay, move || {
                 WEBENGINE_PRELOADED.store(true, SeqCst);
-                let _ = qt.queue(|b| b.renew_sign_in());
+                let _ = qt.queue(|b| b.web_engine_preloaded(true));
             });
         } else if teams_cli::auth::browser_renewal_due_within(15 * 60)
             && !WEBENGINE_PRELOADED.swap(true, SeqCst)
         {
-            crate::preload_webengine(delay, || {});
+            let qt = self.qt_thread();
+            crate::preload_webengine(delay, move || {
+                let _ = qt.queue(|b| b.web_engine_preloaded(false));
+            });
         }
     }
 
     pub fn preload_web_engine(self: Pin<&mut Self>) {
         if !WEBENGINE_PRELOADED.swap(true, std::sync::atomic::Ordering::SeqCst) {
-            crate::preload_webengine(std::time::Duration::ZERO, || {});
+            let qt = self.qt_thread();
+            crate::preload_webengine(std::time::Duration::ZERO, move || {
+                let _ = qt.queue(|b| b.web_engine_preloaded(false));
+            });
         }
     }
 
