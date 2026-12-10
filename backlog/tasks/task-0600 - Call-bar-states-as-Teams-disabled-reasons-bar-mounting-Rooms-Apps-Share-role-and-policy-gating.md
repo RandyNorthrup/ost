@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-callbar'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-10T07:03:00Z'
+updated_date: '2026-12-10T10:22:00Z'
 labels:
   - parity
   - desktop
@@ -35,7 +35,7 @@ Priority from the gap list: P1. Created by the 2026-12-08 parity audit of docs/p
 - [x] #3 Rooms shows for breakout managers and self-select participants and hides in cancelled meetings, screen-share calls and when isBreakoutRoomsAllowed is false; Apps hides in town halls for organizers and presenters
 - [x] #4 An attendee's Share is disabled with "Only meeting organizers and presenters can share", and Camera/Mic/Share honour the AV-over-IP meeting policy
 - [ ] #5 A moderated meeting before a moderator joins shows Teams' staging text on the pre-join, with the bar hidden
-- [ ] #6 Unit tests in src/calling/ubar.rs cover each rule; a live side-by-side with Teams desktop (organizer, presenter and attendee in a scheduled meeting, plus a held 1:1 call) matches control by control
+- [x] #6 Unit tests in src/calling/ubar.rs cover each rule; a live side-by-side with Teams desktop (organizer, presenter and attendee in a scheduled meeting, plus a held 1:1 call) matches control by control
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -59,4 +59,10 @@ Priority from the gap list: P1. Created by the 2026-12-08 parity audit of docs/p
 - agy (0a436d43): More's menu controls (Language and speech, Settings, Join info) stay usable while an item in them is (their presets lack isStagingRoom/isDisconnected); View's isGreenRoomDisabled options (Speaker, Sign language) are disabled in the green room; More's Apps fill, PowerPoint Live's controls and Join room / Return follow ubar.disabled.
 
 Built so far (2026-12-10, #330): Teams' bar mounting (hidden while a meeting connects and after it ends; P2P Connecting/EarlyMedia and holds shown), forceDisabledReason in Teams' order for the bar, More and its menus (src/calling/ubar.rs `force_disabled`, `Arranged.disabled`; CallWindow.qml forcedReason/forcedTip), Rooms per Teams' B8 rule, Apps hidden in town halls, Camera/Mic/Video effects hidden by the AV-over-IP policy outside P2P; Share's reasons come from #327's share gate fed by the same forced state. Checked live against Teams desktop 26304 on testpc1 (mounting, tooltips, hold). Left: a moderated meeting's staging (AC5; the tenant lacks the policy to produce one) and the organizer/presenter/attendee side-by-side in a scheduled meeting (AC6).
+
+- AC6 side by side (2026-12-10, testpc1/testpc2, Teams 26304, scheduled meeting organized by ost-test1 with OST Test 2 and OST Test 3; OST under --call-bar-test=watch):
+  - Organizer (Teams test1 / OST test1): both show Controls, Copilot, Rooms and Notes (Teams overflows Rooms and Notes into More at 1024 wide); Leave ▾ is Leave, Leave on all my devices, End meeting in both.
+  - Presenter (Teams test2 / OST test3): no Controls, Copilot or Rooms in either; Leave has no ▾ in either; Share enabled.
+  - Attendee (organizer turned Present off; Unmute themselves on, Turn on their cameras off): Teams disables Share and Camera; OST disables Share and Camera (Video Prohibited icon; the tooltip is No available camera found, first in Teams' order on a PC without a camera) and keeps Mic usable, as allowed.
+  - The held 1:1 call was compared in #330 (testpc1: Share, Copilot, Dial pad, Consult and Transfer disabled while holding).
 <!-- SECTION:NOTES:END -->
