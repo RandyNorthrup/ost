@@ -1654,6 +1654,8 @@ struct CallSlot {
     /// The held call merged into the call shown, for a while after the
     /// merge (its old leg's ends are its own: see call_waiting).
     merged_away: Option<call_waiting::MergedAway>,
+    /// Merge Calls asked to add the held person, not answered yet.
+    merging: Option<call_waiting::PendingMerge>,
     /// The window went back to the held call: when, and that call (the
     /// second call's late ends are its own).
     waiting_restored: Option<call_waiting::Restored>,
@@ -6549,9 +6551,6 @@ const RING_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 /// How long a silent merge keeps the held call before leaving it: the
 /// service moves the held person's leg into the group call first.
 const MERGE_LEAVE_DELAY: std::time::Duration = std::time::Duration::from_secs(15);
-/// How long Merge Calls waits for the service to move the held person
-/// before leaving the held call anyway (a move took 15 s live).
-const MERGE_MOVE_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// How many chats to load per request.
 const CHAT_LIMIT: usize = 50;
@@ -11004,6 +11003,11 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     {
         tracing::debug!(event = %json.chars().take(1500).collect::<String>(), "add participant outcome");
         let mut slot = call_slot().lock().await;
+        // Merge Calls' add of the held person (Teams leaves the held call
+        // only once it's in).
+        if call_waiting::merge_outcome(&mut slot, &v).is_some() {
+            return;
+        }
         // Someone invited from the People pane answered, or couldn't be
         // reached.
         let calls = &mut *slot;
@@ -11629,9 +11633,6 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         match result {
             Ok(held) => {
                 tracing::info!(held, moved, "re-offer answered");
-                if moved {
-                    call_waiting::merge_moved(&*call_slot().lock().await);
-                }
                 let _ = qt.queue(move |mut this| {
                     if call_generation() != generation {
                         return;
