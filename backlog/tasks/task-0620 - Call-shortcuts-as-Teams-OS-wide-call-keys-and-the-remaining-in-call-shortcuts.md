@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude-callbar'
 created_date: '2026-12-09T01:03:00Z'
-updated_date: '2026-12-09T11:53:00Z'
+updated_date: '2026-12-10T01:08:00Z'
 labels:
   - parity
   - desktop
@@ -28,7 +28,7 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 Ctrl+Shift+Space and Ctrl+Shift+A/S/D/J/R work while another application has focus (e.g. via the xdg-desktop-portal GlobalShortcuts portal, with a fallback where it's missing)
-- [ ] #2 Ctrl+Shift+P toggles background blur, as Teams (Ctrl+Shift+U comes with mic-camera-button-states, Ctrl+Shift+L with raise-hand-completion-as-teams)
+- [x] #2 Ctrl+Shift+P toggles background blur, as Teams (Ctrl+Shift+U comes with mic-camera-button-states, Ctrl+Shift+L with raise-hand-completion-as-teams)
 - [ ] #3 Alt+Shift + / − / 0 / arrows zoom, reset and pan shared content when viewing a share
 - [ ] #4 Live check against Teams desktop for each shortcut, with OST unfocused for the global ones
 - [x] #5 Leaving by shortcut (Ctrl+Shift+H, and the Zoom set's Alt+Q / Ctrl+Shift+E) never opens the Leave confirmation, as Teams
@@ -52,4 +52,9 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - Live (linuxlt, KDE Plasma 6, 2026-12-09): KDE asked "Global Shortcuts Requested — OST wants to register the following 6 shortcuts"; once approved all six bound; with the desktop focused a virtual keyboard's Ctrl+Shift+D reached OST, and declined a real incoming call from Teams desktop on testpc1 (Call reject 202). The test registration was removed from KDE afterwards.
 - Without the portal (testpc WSL) the keys stay application shortcuts.
 - Not live-checked yet: Ctrl+Shift+P (no camera on the test PCs), share zoom (needs someone sharing to OST), Ctrl+Shift+J/R (needs a meeting-started card).
+
+- 2026-12-10 live (linuxlt KDE, OST test3 build of #330 rebased on main, virtual PipeWire videotestsrc camera, virtual mic): in a Meet now from Teams desktop (testpc2, OST Test 2) Ctrl+Shift+O turned the camera on and Ctrl+Shift+P blurred the self view, again turned it back to none; Ctrl+Shift+H left with no confirmation.
+- Scheduled meeting OST Test 2 started (testpc2 Teams): OST showed the meeting-started card "OST Test 2 started the meeting" with Join/Chat. Ctrl+Shift+J dismissed it and opened the meeting's pre-join, as the card's Join. Ctrl+Shift+R dismissed it and selected the meeting chat but left Settings on screen; fixed (a banner's chat, and a system toast's chat from J/R, now switches to Chat, as Teams and as the missed-call banner already did) and rechecked from Settings: R opens the meeting chat in Chat.
+- Meet now start toasts stay off by default (HuddleStartedNotification); turning it on for test3 was refused (429 on users/ME/properties), so J/R were checked on a scheduled meeting's card.
+- AC3 (share zoom): per the coordinator, the zoom moves to #344's ShareZoom (meetx); check after it merges.
 <!-- SECTION:NOTES:END -->
