@@ -85,6 +85,11 @@
       "status_notes": "cairo is reached through FFmpeg's librsvg (SVG) decoder, so a crafted SVG sent as a video clip reaches it.",
       "action": "TASK-0655's minimal FFmpeg build drops the librsvg decoder, the only way other people's content reaches cairo."
     },
+    "pango-via-librsvg": {
+      "status": "affected",
+      "status_notes": "Pango lays out the text in SVGs for librsvg, FFmpeg's SVG decoder, so a crafted SVG sent as a video clip reaches it.",
+      "action": "TASK-0655's minimal FFmpeg build drops the librsvg decoder, the way other people's content reaches Pango."
+    },
     "cjson-utils-not-bundled": {
       "status": "not_affected",
       "justification": "vulnerable_code_not_present",
@@ -546,6 +551,12 @@
       "ids": {
         "CVE-2026-13757": "p11kit-rpc",
         "CVE-2026-18938": "p11kit-rpc"
+      }
+    },
+    "pango1.0": {
+      "ids": {
+        "CVE-2026-147322": "pango-via-librsvg",
+        "CVE-2026-147323": "pango-via-librsvg"
       }
     },
     "pixman": {

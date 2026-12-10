@@ -49,9 +49,9 @@ platform, a Chrome browser component QtWebEngine doesn't build, a malicious
 extension (OST loads none) or DevTools (OST never opens it) is
 `not_affected`; everything else is `affected`.
 
-## The state on 2026-12-09 (OST 0.5.0)
+## The state on 2026-12-10 (OST 0.5.0)
 
-- 430 OSV records for 40 of the 156 bundled Ubuntu source packages: 163
+- 432 OSV records for 41 of the 156 bundled Ubuntu source packages: 165
   affected, 234 not affected, 20 fixed, 13 under investigation. Most of the
   affected ones are FFmpeg's (135 of its 247): its demuxers and decoders
   run on video clips other people send. TASK-0655 replaces it with a
@@ -94,4 +94,9 @@ settled. Each release attaches `ost-<version>.openvex.json`
 (`desktop/packaging/vex-release.mjs`, in release.yml's sbom job): the
 statements on the library versions that release bundles, about that
 release's version. The job warns when some statements name versions the
-release no longer bundles, which means the document needs refreshing.
+release no longer bundles, which means the document needs refreshing, and
+fails when none of them names a library the release bundles.
+
+A USN covers several CVEs that each have their own statement, so a USN's
+statement lists them in its `description`, not as `aliases` (a scanner
+applies a statement to every alias).

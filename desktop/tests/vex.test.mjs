@@ -48,10 +48,13 @@ test("the VEX document is OpenVEX 0.2.0 and every statement follows its status r
     assert.ok(p.subcomponents.length, `${name}: names the bundled library`);
     for (const c of p.subcomponents) {
       assert.match(c["@id"], /^pkg:(deb\/ubuntu\/[^@]+@[^?]+\?distro=ubuntu-26\.04|generic\/qt\/qtwebengine@\d+\.\d+\.\d+\?)/, `${name}: ${c["@id"]}`);
-      // One status per vulnerability and library.
-      const key = `${name} ${c["@id"]}`;
-      assert.ok(!seen.has(key) || seen.get(key) === s.status, `${key}: two statuses`);
-      seen.set(key, s.status);
+      // One status per vulnerability (by its name or any alias: scanners
+      // apply a statement to every alias) and library.
+      for (const id of [name, ...(s.vulnerability.aliases || [])]) {
+        const key = `${id} ${c["@id"]}`;
+        assert.ok(!seen.has(key) || seen.get(key) === s.status, `${key}: two statuses`);
+        seen.set(key, s.status);
+      }
     }
   }
 });
@@ -84,12 +87,21 @@ test("Chrome CVEs are triaged by the platform and component their description na
 
 test("OSV records become statements with Ubuntu's fix in the action", () => {
   assert.deepEqual(vulnName({ id: "UBUNTU-CVE-2026-1" }), { name: "CVE-2026-1", aliases: ["UBUNTU-CVE-2026-1"] });
-  assert.deepEqual(vulnName({ id: "USN-9-1", upstream: ["CVE-2026-1", "UBUNTU-CVE-2026-1"] }), { name: "USN-9-1", aliases: ["CVE-2026-1"] });
+  // A USN's CVEs have statements of their own: not aliases.
+  assert.deepEqual(vulnName({ id: "USN-9-1", upstream: ["CVE-2026-1", "CVE-2026-2", "UBUNTU-CVE-2026-1"] }), {
+    name: "USN-9-1",
+    aliases: [],
+    description: "Ubuntu security notice covering CVE-2026-1, CVE-2026-2",
+  });
+  assert.deepEqual(statement(vulnName({ id: "USN-9-1" }), ["x"], triage.reasons["qt-fixed"]).vulnerability, { name: "USN-9-1" });
   const rec = (eco, fixed) => ({ affected: [{ package: { name: "ffmpeg", ecosystem: eco }, ranges: [{ events: [{ introduced: "0" }, ...(fixed ? [{ fixed }] : [])] }] }] });
   assert.match(ubuntuFix(rec("Ubuntu:Pro:26.04:LTS", "7:8.0.1-3ubuntu2+esm1"), "ffmpeg"), /only in Ubuntu Pro \(ESM Apps\), 7:8\.0\.1-3ubuntu2\+esm1/);
   assert.match(ubuntuFix(rec("Ubuntu:26.04:LTS", "1.2.2-4ubuntu0.26.04.2"), "ffmpeg"), /^Fixed in Ubuntu 1\.2\.2-4ubuntu0\.26\.04\.2; the next release bundles it/);
   assert.equal(ubuntuFix(rec("Ubuntu:26.04:LTS"), "ffmpeg"), "No fixed Ubuntu 26.04 package yet.");
   assert.equal(ubuntuFix(rec("Ubuntu:24.04:LTS", "1"), "ffmpeg"), "No fixed Ubuntu 26.04 package yet.");
+  // A public fix wins over a Pro-only one listed before it.
+  const both = { affected: [...rec("Ubuntu:Pro:26.04:LTS", "1+esm1").affected, ...rec("Ubuntu:26.04:LTS", "1ubuntu0.1").affected] };
+  assert.match(ubuntuFix(both, "ffmpeg"), /^Fixed in Ubuntu 1ubuntu0\.1;/);
   const na = statement({ name: "CVE-1", aliases: [] }, ["pkg:deb/ubuntu/a@1?distro=ubuntu-26.04"], triage.reasons["libsndfile-not-loaded"]);
   assert.equal(na.justification, "vulnerable_code_not_in_execute_path");
   assert.match(na.impact_statement, /nothing loads it/);
@@ -112,12 +124,18 @@ test("a release's VEX keeps the statements on the libraries it bundles, about it
       { vulnerability: { name: "CVE-1" }, products: product(["pkg:deb/ubuntu/a@1", "pkg:deb/ubuntu/b@1"]), status: "affected", action_statement: "a" },
       { vulnerability: { name: "CVE-2" }, products: product(["pkg:deb/ubuntu/a@0"]), status: "fixed" },
       { vulnerability: { name: "CVE-3" }, products: product(["pkg:generic/qt/qtwebengine@6.11.3?d=x"]), status: "affected", action_statement: "a" },
+      { vulnerability: { name: "CVE-4" }, products: product(["pkg:deb/ubuntu/w@0", "pkg:generic/qt/qtwebengine@6.11.3?d=x"]), status: "affected", action_statement: "a" },
     ],
   };
   const sbom = { components: [{ purl: "pkg:deb/ubuntu/a@1" }, { name: "runtime" }] };
-  const { doc: out, dropped } = releaseVex(doc, sbom, "0.6.0", { epochSeconds: 0 });
-  assert.equal(dropped, 1);
-  assert.deepEqual(out.statements.map((s) => s.vulnerability.name), ["CVE-1", "CVE-3"]);
+  const { doc: out, dropped, matched } = releaseVex(doc, sbom, "0.6.0", { epochSeconds: 0 });
+  // CVE-1 lost b@1, CVE-2 a@0 and CVE-4 w@0 (it stays for the Flatpak).
+  assert.equal(dropped, 3);
+  assert.equal(matched, 1);
+  assert.deepEqual(out.statements.map((s) => s.vulnerability.name), ["CVE-1", "CVE-3", "CVE-4"]);
+  assert.deepEqual(out.statements[2].products[0].subcomponents, [{ "@id": "pkg:generic/qt/qtwebengine@6.11.3?d=x" }]);
+  // The Flatpak's statements alone don't match a release.
+  assert.equal(releaseVex(doc, { components: [] }, "0.6.0").matched, 0);
   assert.deepEqual(out.statements[0].products, [{ "@id": "pkg:github/RandyNorthrup/ost@v0.6.0", subcomponents: [{ "@id": "pkg:deb/ubuntu/a@1" }] }]);
   assert.equal(out["@id"], "https://github.com/RandyNorthrup/ost/releases/download/v0.6.0/ost-0.6.0.openvex.json");
   assert.equal(out.timestamp, "1970-01-01T00:00:00Z");

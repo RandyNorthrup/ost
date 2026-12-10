@@ -16,17 +16,33 @@ import { pathToFileURL } from "node:url";
 
 const PRODUCT = "pkg:github/RandyNorthrup/ost";
 
+// `dropped` counts the statements that lost a bundled library (the VEX was
+// triaged against other versions); `matched` those that kept one, which a
+// release's VEX needs at least one of (the Flatpak's statements alone don't
+// describe the AppImage).
 export function releaseVex(vex, sbom, version, { epochSeconds } = {}) {
   const shipped = new Set((sbom.components || []).map((c) => c.purl).filter(Boolean));
-  const keep = (id) => id.startsWith("pkg:generic/") || shipped.has(id);
+  const flatpak = (id) => id.startsWith("pkg:generic/");
   let dropped = 0;
+  let matched = 0;
   const statements = [];
   for (const s of vex.statements) {
+    let lost = false;
+    let kept = false;
     const products = s.products
-      .map((p) => ({ ...p, "@id": `${PRODUCT}@v${version}`, subcomponents: (p.subcomponents || []).filter((c) => keep(c["@id"])) }))
+      .map((p) => {
+        const subcomponents = (p.subcomponents || []).filter((c) => {
+          if (flatpak(c["@id"])) return true;
+          if (shipped.has(c["@id"])) return (kept = true);
+          lost = true;
+          return false;
+        });
+        return { ...p, "@id": `${PRODUCT}@v${version}`, subcomponents };
+      })
       .filter((p) => p.subcomponents.length);
+    if (lost) dropped++;
+    if (kept) matched++;
     if (products.length) statements.push({ ...s, products });
-    else dropped++;
   }
   const timestamp = new Date((epochSeconds ?? Math.floor(Date.now() / 1000)) * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
   const doc = {
@@ -36,7 +52,7 @@ export function releaseVex(vex, sbom, version, { epochSeconds } = {}) {
     last_updated: timestamp,
     statements,
   };
-  return { doc, dropped };
+  return { doc, dropped, matched };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
@@ -46,9 +62,9 @@ if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
     process.exit(2);
   }
   const epoch = process.env.SOURCE_DATE_EPOCH ? Number(process.env.SOURCE_DATE_EPOCH) : undefined;
-  const { doc, dropped } = releaseVex(JSON.parse(readFileSync(vexPath, "utf8")), JSON.parse(readFileSync(sbomPath, "utf8")), version, { epochSeconds: epoch });
-  if (!doc.statements.length) {
-    console.error("error: no VEX statement matches this release's bundled libraries");
+  const { doc, dropped, matched } = releaseVex(JSON.parse(readFileSync(vexPath, "utf8")), JSON.parse(readFileSync(sbomPath, "utf8")), version, { epochSeconds: epoch });
+  if (!matched) {
+    console.error("error: no VEX statement names a library this release bundles (at its version): refresh docs/security/vex/ost.openvex.json");
     process.exit(1);
   }
   writeFileSync(out, `${JSON.stringify(doc)}\n`);
