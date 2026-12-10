@@ -224,6 +224,42 @@ if [ -n "$unresolved" ]; then
   exit 1
 fi
 rm -f "$W/ffmpeg-defined" "$W/ffmpeg-imported"
+# The distribution's FFmpeg still gets traced where a plugin's deployment
+# resolves its libraries without LD_LIBRARY_PATH: the file of the same name
+# already in the bundle (this build's) stays, but that FFmpeg's own
+# dependencies (libbluray, libgme, librist, libsrt, librsvg, GnuTLS, ...)
+# are deployed beside it. Those this FFmpeg doesn't need go again once
+# nothing in the bundle needs them.
+closure() { for f; do ldd "$f" 2>/dev/null | awk '$2 == "=>" && $3 ~ /^\// { print $1 }'; done | LC_ALL=C sort -u; }
+sys_ff=""
+for l in $FF_FILES; do
+  p=$(ldconfig -p | awk -v n="$l" '$1 == n { print $NF; exit }')
+  [ -n "$p" ] && sys_ff="$sys_ff $p"
+done
+if [ -n "$sys_ff" ]; then
+  # shellcheck disable=SC2086  # paths without spaces
+  closure $sys_ff > "$W/sys-ff-deps"
+  ff_paths=""
+  for l in $FF_FILES; do ff_paths="$ff_paths $FF/lib/$l"; done
+  # shellcheck disable=SC2086
+  (LD_LIBRARY_PATH="$FF/lib" && export LD_LIBRARY_PATH && closure $ff_paths) > "$W/ff-deps"
+  only=$(LC_ALL=C comm -23 "$W/sys-ff-deps" "$W/ff-deps")
+  while :; do
+    find AppDir -type f \( -name '*.so*' -o -path 'AppDir/usr/bin/*' -o -path 'AppDir/usr/libexec/*' \) -exec readelf -d {} + 2>/dev/null \
+      | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | LC_ALL=C sort -u > "$W/needed"
+    gone=0
+    for l in $only; do
+      case " $FF_FILES " in *" $l "*) continue ;; esac
+      if [ -e "AppDir/usr/lib/$l" ] && ! grep -qxF "$l" "$W/needed"; then
+        echo "not needed (the distribution's FFmpeg's dependency): $l"
+        rm -f "AppDir/usr/lib/$l"
+        gone=1
+      fi
+    done
+    [ "$gone" = 1 ] || break
+  done
+  rm -f "$W/sys-ff-deps" "$W/ff-deps" "$W/needed"
+fi
 
 # Whatever a plugin's own deployment brought in from the excluded set goes.
 # shellcheck disable=SC2086  # each entry is a glob (libGL*.so*), expanded on purpose
