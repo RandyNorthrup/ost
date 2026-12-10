@@ -446,6 +446,29 @@ QtObject {
             const grab = n => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-app-" + n + ".png")))
             const log = n => console.warn("APPDETAILS", step, n, d.view, d.d ? JSON.stringify({ name: d.d.name, rating: d.d.rating, installs: d.d.installs, reviews: d.d.reviews_count, langs: d.d.languages.length, caps: d.d.capabilities.length, perms: d.d.permissions.length }) : appHostBackend.appDetailsJson.slice(0, 200), "similar", d.similar.map(a => a.name).join("|"), "reviews", d.revs ? d.revs.reviews.length + "/" + d.revs.count : "-")
             const share = Qt.application.arguments.indexOf("--share-app") >= 0
+            // --app-details=<id> --app-request (TASK-0640): a blocked app's
+            // details (bar, Request access), its request page and, with
+            // --app-request-send=<reason>, the request sent.
+            const reqSend = (Qt.application.arguments.find(a => a.startsWith("--app-request-send=")) || "").slice(19)
+            const reqLog = n => console.warn("APPREQUEST", n, JSON.stringify(d.requestStateForTest()), appHostBackend.appRequestJson.slice(0, 300))
+            if (Qt.application.arguments.indexOf("--app-request") >= 0) {
+                const rp = {
+                    0: () => d.show(harness.appDetailsTest),
+                    4: () => { reqLog("main"); grab("req-main") },
+                    5: () => d.viewForTest("request"),
+                    6: () => { reqLog("page"); grab("req-page") },
+                    7: () => { if (reqSend) { d.typeReasonForTest(reqSend); grab("req-typed") } },
+                    8: () => { if (reqSend) d.submitRequestForTest() },
+                    9: () => grab("req-submitting"),
+                    12: () => { reqLog("after"); grab("req-after") },
+                    13: () => { d.load(harness.appDetailsTest) },
+                    16: () => { reqLog("reopened"); grab("req-reopened") },
+                    17: () => Qt.quit()
+                }
+                if (rp[step]) rp[step]()
+                step++
+                return
+            }
             const plan = share ? {
                 0: () => { needAppShare().start(harness.appDetailsTest) },
                 2: () => { grab("share"); needAppShare().typeForTest("OST group test") },

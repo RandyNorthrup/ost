@@ -185,6 +185,9 @@ pub struct AppDetails {
     /// Details ▸ Pricing.
     pub pricing_details: String,
     pub installed: bool,
+    /// Your org blocks it for you (the definition's `isBlocked`, as Teams'
+    /// Store marks "Requires approval"): details offer Request access.
+    pub blocked: bool,
     pub capabilities: Vec<Capability>,
     pub permissions: Vec<PermissionCategory>,
     pub languages: Vec<String>,
@@ -1461,6 +1464,10 @@ pub fn details_from(
         pricing_sublabel: sublabel,
         pricing_details: details,
         installed: INSTALLED.contains(&entitlement.unwrap_or_else(|| str_at(def, "state"))),
+        blocked: def
+            .get("isBlocked")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
         capabilities: capabilities(def),
         permissions: permissions(&permission_keys(def)),
         languages,
@@ -2122,6 +2129,10 @@ mod tests {
         def["configurableTabs"][0]["configurationUrl"] =
             "https://app.powerbi.com/groups/me/teams?ctx={teamId}".into();
         let d = details_from(&def, &serde_json::Value::Null, 0, 0, "en-us", None);
+        assert!(!d.blocked);
+        let mut blocked = def.clone();
+        blocked["isBlocked"] = true.into();
+        assert!(details_from(&blocked, &serde_json::Value::Null, 0, 0, "en-us", None).blocked);
         assert_eq!(
             (d.accent_color.as_str(), d.config_url.as_str()),
             (

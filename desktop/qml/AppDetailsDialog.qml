@@ -56,10 +56,49 @@ Popup {
     readonly property var revs: { const r = appHostBackend.appReviewsJson ? JSON.parse(appHostBackend.appReviewsJson) : null; return r && r.app === appId ? r : null }
     readonly property var similar: { const r = appHostBackend.appSimilarJson ? JSON.parse(appHostBackend.appSimilarJson) : null; return r && r.app === appId ? (r.apps || []) : [] }
     readonly property string name: d ? d.name : ""
+    /// The window's theme and appHostBackend (Main.qml's ids), named once
+    /// so the request code below reads them qualified.
+    readonly property var ui: theme
+    readonly property var host: appHostBackend
+    // ---- A blocked app: Teams' Request access (TASK-0640) ----
+    // Teams 26304's app details for an app your org blocks for you (its
+    // code and en-us strings; docs/spec/store.md §10): an info bar, Request
+    // access, and a page in the dialog for the reason (200 characters at
+    // most) and Submit request. Once sent: Requested, and the bar says so;
+    // a request still open shows Request in review.
+    readonly property bool blocked: !!d && !!d.blocked && !d.installed
+    readonly property var request: { const r = root.host.appRequestJson ? JSON.parse(root.host.appRequestJson) : null; return r && r.app === appId ? r : null }
+    readonly property bool requested: !!request && !!request.request
+    readonly property bool requestBusy: !!request && !!request.busy
+    /// Sent from this dialog just now (the bar reads "Request sent").
+    property bool justRequested: false
+    property bool requestFailed: false
+    /// A request from the page is on its way.
+    property bool submitting: false
+    function requestLabel() { return root.requested ? qsTr("Requested") : qsTr("Request access") }
+    function openRequest() { if (root.requested) return; requestReason.text = ""; root.requestFailed = false; root.view = "request"; requestReason.forceActiveFocus() }
+    function submitRequest() {
+        if (root.requestBusy) return
+        root.requestFailed = false
+        root.submitting = true
+        root.host.requestApp(root.appId, requestReason.text.trim())
+    }
+    Connections {
+        target: root.host
+        function onAppRequestJsonChanged() {
+            const r = root.request
+            if (!r || r.busy || !root.submitting) return
+            root.submitting = false
+            if (r.error || !r.sent) { root.requestFailed = true; return }
+            root.justRequested = true
+            if (root.view === "request") root.view = "main"
+        }
+        function onAppDetailsJsonChanged() { if (root.blocked && !root.request) root.host.loadAppRequest(root.appId) }
+    }
 
     function show(id, target) { history = []; addTo = target || null; load(id); open() }
     function load(id) {
-        appId = id; view = "main"; languagesOpen = false; rating = 0
+        appId = id; view = "main"; languagesOpen = false; rating = 0; justRequested = false; requestFailed = false; submitting = false
         appHostBackend.appDetailsLoad(id)
         appHostBackend.appReviewsLoad(id, "highest", 2, false)
         appHostBackend.appSimilarLoad(id)
@@ -67,6 +106,7 @@ Popup {
     }
     function addOrOpen() {
         if (root.adding && root.adding.busy) return
+        if (root.blocked) { root.openRequest(); return }
         // Teams' Add: for you, and into the conversation it was opened for.
         if (root.addTo) appHostBackend.addApp(root.appId, root.addTo.id, root.addTo.channel)
         else if (root.d && root.d.installed) { root.openApp(root.appId, root.name); root.close() }
@@ -85,6 +125,7 @@ Popup {
     function openSimilar(id) { history = history.concat([appId]); load(id) }
     function back() {
         if (view === "report") { view = "reviews"; return }
+        if (view === "request") { view = "main"; return }
         if (view !== "main") {
             const from = view
             view = "main"
@@ -113,7 +154,10 @@ Popup {
             .replace("<3>", permissionsLink ? '<a href="#permissions">' : "").replace("</3>", permissionsLink ? "</a>" : "")
     }
     // Test hooks.
-    function viewForTest(v) { if (v === "reviews") showReviews(); else if (v === "write") showWrite(); else view = v }
+    function viewForTest(v) { if (v === "reviews") showReviews(); else if (v === "write") showWrite(); else if (v === "request") openRequest(); else view = v }
+    function requestStateForTest() { return { blocked: root.blocked, requested: root.requested, justRequested: root.justRequested, failed: root.requestFailed, view: root.view, busy: root.requestBusy } }
+    function typeReasonForTest(t) { requestReason.text = t }
+    function submitRequestForTest() { root.submitRequest() }
     function scrollForTest(y) { mainFlick.contentY = Math.min(y, Math.max(0, mainFlick.contentHeight - mainFlick.height)) }
     function languagesForTest() { languagesOpen = !languagesOpen }
     function sortMenuForTest() { sortMenu.open() }
@@ -353,18 +397,41 @@ Popup {
                         spacing: 8
                         Rectangle {
                             id: hcFill2
-                            width: 96; height: 32; radius: 4
-                            color: addHover.hovered ? theme.brandHover : theme.brandFill
-                            Text { anchors.centerIn: parent; text: root.d && root.d.installed && !root.addTo ? qsTr("Open") : qsTr("Add"); opacity: root.adding && root.adding.busy ? 0.6 : 1; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, theme.textOnBrand) }
-                            HoverHandler { id: addHover; cursorShape: Qt.PointingHandCursor }
+                            height: 32; radius: 4
+                            width: root.blocked ? Math.max(96, addLabel.implicitWidth + 24) : 96
+                            color: root.blocked && root.requested ? root.ui.pick("#F0F0F0", "#3D3D3D", "#000000") : addHover.hovered ? root.ui.brandHover : root.ui.brandFill
+                            Text { id: addLabel; anchors.centerIn: parent; textFormat: Text.PlainText; text: root.blocked ? root.requestLabel() : root.d && root.d.installed && !root.addTo ? qsTr("Open") : qsTr("Add"); opacity: root.adding && root.adding.busy ? 0.6 : 1; font.family: root.ui.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.blocked && root.requested ? root.ui.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : root.ui.onFill(hcFill2, root.ui.textOnBrand) }
+                            HoverHandler { id: addHover; cursorShape: root.blocked && root.requested ? Qt.ArrowCursor : Qt.PointingHandCursor }
                             TapHandler { onTapped: root.addOrOpen() }
-                            Accessible.role: Accessible.Button; Accessible.name: root.d && root.d.installed ? qsTr("Open") : qsTr("Add")
+                            Accessible.role: Accessible.Button; Accessible.name: addLabel.text
                         }
                         IconButton { width: 32; height: 32; icon: "share-20"; tip: qsTr("Share"); onClicked: root.shareApp(root.appId) }
                     }
                     IconButton { x: 811; y: 24; icon: "dismiss-20"; tip: qsTr("Close"); onClicked: root.close() }
 
-                    Rectangle { id: heroRule; x: 56; y: page.canAdd ? 180 : 148; width: 771; height: 1; color: theme.quoteBorder }
+                    // A blocked app's bar (Teams' message bar: info, or success
+                    // once sent).
+                    Rectangle {
+                        id: requestBar
+                        visible: root.blocked
+                        x: 56; y: heroTile.y + 122; width: 771
+                        height: Math.max(36, barText.implicitHeight + 16); radius: 4
+                        readonly property bool success: root.justRequested
+                        color: success ? root.ui.pick("#F1FAF1", "#052505", "#000000") : root.ui.pick("#F5F5F5", "#292929", "#000000")
+                        border.width: 0.67; border.color: success ? root.ui.pick("#9FD89F", "#107C10", "#FFFFFF") : root.ui.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
+                        FluentIcon { x: 12; y: 10; size: 16; name: requestBar.success ? "checkmark-circle-20-filled" : "info-20-filled"; color: requestBar.success ? root.ui.pick("#107C10", "#54B054", "#FFFFFF") : root.ui.pick("#616161", "#ADADAD", "#FFFFFF") }
+                        Text {
+                            id: barText
+                            x: 36; y: 8; width: parent.width - 48
+                            wrapMode: Text.Wrap; textFormat: Text.PlainText
+                            text: root.justRequested ? qsTr("Request sent. You’ll be notified when your IT admin has approved or denied it.")
+                                : root.requested ? qsTr("Your request is being reviewed. It might take some time for your IT admin to review, but you’ll be notified when it’s approved or denied.")
+                                : qsTr("You don't have access to this app. Select Request access then follow your org's guidance on how to get access.")
+                            font.family: root.ui.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.ui.text
+                        }
+                        Accessible.role: Accessible.AlertMessage; Accessible.name: barText.text
+                    }
+                    Rectangle { id: heroRule; x: 56; y: root.blocked ? requestBar.y + requestBar.height + 16 : page.canAdd ? 180 : 148; width: 771; height: 1; color: root.ui.quoteBorder }
 
                     // Stats: rating, installs, Works in, pricing.
                     Row {
@@ -637,9 +704,9 @@ Popup {
                 Rectangle {
                     id: hcFill5
                     visible: page.canAdd
-                    x: 707; y: 24; width: 96; height: 32; radius: 4
-                    color: addHover2.hovered ? theme.brandHover : theme.brandFill
-                    Text { anchors.centerIn: parent; text: root.d && root.d.installed && !root.addTo ? qsTr("Open") : qsTr("Add"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill5, theme.textOnBrand) }
+                    width: root.blocked ? Math.max(96, addLabel2.implicitWidth + 24) : 96; x: 803 - width; y: 24; height: 32; radius: 4
+                    color: root.blocked && root.requested ? root.ui.pick("#F0F0F0", "#3D3D3D", "#000000") : addHover2.hovered ? root.ui.brandHover : root.ui.brandFill
+                    Text { id: addLabel2; anchors.centerIn: parent; textFormat: Text.PlainText; text: root.blocked ? root.requestLabel() : root.d && root.d.installed && !root.addTo ? qsTr("Open") : qsTr("Add"); font.family: root.ui.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.blocked && root.requested ? root.ui.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : root.ui.onFill(hcFill5, root.ui.textOnBrand) }
                     HoverHandler { id: addHover2; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.addOrOpen() }
                 }
@@ -892,6 +959,80 @@ Popup {
         }
 
         // ---- Write a review ----
+        // ---- Request access (a blocked app; Teams' request detail page) ----
+        Item {
+            anchors.fill: parent
+            visible: root.view === "request"
+            ViewHeader { subtitle: root.d ? root.d.developer : "" }
+            // "Something went wrong." above the form when the request failed.
+            Rectangle {
+                id: requestError
+                visible: root.requestFailed
+                x: 56; y: 96; width: 771; height: 52; radius: 4
+                color: root.ui.pick("#FDF3F4", "#3B1F22", "#000000")
+                border.width: 0.67; border.color: root.ui.pick("#EEACB2", "#C50F1F", "#FFFFFF")
+                FluentIcon { x: 12; y: 10; size: 16; name: "dismiss-circle-20-filled"; color: root.ui.pick("#C50F1F", "#DC626D", "#FFFFFF") }
+                Text { x: 36; y: 7; textFormat: Text.PlainText; text: qsTr("Something went wrong."); font.family: root.ui.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.ui.text }
+                Text { x: 36; y: 27; width: parent.width - 80; elide: Text.ElideRight; textFormat: Text.PlainText; text: qsTr("We couldn't submit your request. Please try again."); font.family: root.ui.font; font.pixelSize: 14; color: root.ui.text }
+                IconButton { x: parent.width - 36; y: 10; width: 24; height: 24; icon: "dismiss-20"; tip: qsTr("Close"); onClicked: root.requestFailed = false }
+                Accessible.role: Accessible.AlertMessage; Accessible.name: qsTr("We couldn't submit your request. Please try again.")
+            }
+            Column {
+                x: 56; y: root.requestFailed ? 164 : 104; width: 771
+                spacing: 8
+                Text {
+                    width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText
+                    text: qsTr("Submit the request for %1 app").arg(root.name)
+                    font.family: root.ui.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight; color: root.ui.text
+                    Accessible.role: Accessible.Heading; Accessible.name: text
+                }
+                Text {
+                    width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText
+                    text: qsTr("It will be reviewed by the request approver in your org. You’ll be notified when it’s approved or denied.")
+                    font.family: root.ui.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.ui.textStrong
+                }
+                Item { width: 1; height: 8 }
+                Text { textFormat: Text.PlainText; text: qsTr("Reason for requesting access (optional)"); font.family: root.ui.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.ui.text }
+                Rectangle {
+                    width: parent.width; height: 96; radius: 4
+                    color: root.ui.input
+                    border.width: requestReason.activeFocus ? 2 : 0.67; border.color: requestReason.activeFocus ? root.ui.brand : root.ui.transparentStroke
+                    ScrollView {
+                        anchors.fill: parent
+                        TextArea {
+                            id: requestReason
+                            leftPadding: 10; topPadding: 6; rightPadding: 10
+                            placeholderText: qsTr("This will help with my work")
+                            placeholderTextColor: root.ui.textTertiary
+                            wrapMode: TextArea.Wrap
+                            enabled: !root.requestBusy
+                            background: null
+                            font.family: root.ui.font; font.pixelSize: 14; color: root.ui.text
+                            // Teams' box takes 200 characters.
+                            onTextChanged: if (length > 200) remove(200, length)
+                            Accessible.name: qsTr("Reason for requesting access (optional)")
+                            Accessible.description: qsTr("Maximum %1 characters").arg(200)
+                        }
+                    }
+                }
+                Text {
+                    width: parent.width; horizontalAlignment: Text.AlignRight; textFormat: Text.PlainText
+                    text: qsTr("%1/%2").arg(requestReason.length).arg(200)
+                    font.family: root.ui.font; font.pixelSize: 12; color: root.ui.textSecondary
+                }
+                Rectangle {
+                    id: submitRequestButton
+                    width: submitText.implicitWidth + 24 + (root.requestBusy ? 24 : 0); height: 32; radius: 4
+                    color: reqSubmitHover.hovered ? root.ui.brandHover : root.ui.brandFill
+                    opacity: root.requestBusy ? 0.8 : 1
+                    BusyIndicator { visible: root.requestBusy; running: visible; x: 8; anchors.verticalCenter: parent.verticalCenter; width: 16; height: 16 }
+                    Text { id: submitText; x: root.requestBusy ? 32 : 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.requestBusy ? qsTr("Submitting") : qsTr("Submit request"); font.family: root.ui.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.ui.onFill(submitRequestButton, root.ui.textOnBrand) }
+                    HoverHandler { id: reqSubmitHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: root.submitRequest() }
+                    Accessible.role: Accessible.Button; Accessible.name: submitText.text
+                }
+            }
+        }
         Item {
             anchors.fill: parent
             visible: root.view === "write"
