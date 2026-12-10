@@ -5319,10 +5319,19 @@ impl qobject::CallBackend {
                 None
             };
             // (A waiting group call's late callbacks are its own.)
-            if slot.waiting_held.is_some()
-                && let Some(c) = &outgoing
-            {
-                slot.left_tags.push(c.call_tag().to_string());
+            if slot.waiting_held.is_some() {
+                slot.left_tags
+                    .extend(
+                        outgoing
+                            .as_ref()
+                            .map(|c| c.call_tag().to_string())
+                            .or_else(|| {
+                                active
+                                    .as_ref()
+                                    .and_then(|c| c.call_tag())
+                                    .map(str::to_string)
+                            }),
+                    );
             }
             if (outgoing.is_some() || active.is_some()) && call_waiting::restore(&qt, &mut slot) {
                 // The held call keeps the echo canceller.
@@ -8162,8 +8171,10 @@ impl qobject::CallBackend {
                     let first_outgoing = slot.outgoing.take();
                     // The held call's ends (it ends as we leave it, or as
                     // the service moves its person) aren't the group call's.
-                    if first_active.is_some() {
+                    if let Some(c) = &first_active {
                         slot.superseded_untagged = true;
+                        // (an answered one's own tag, TASK-0661)
+                        slot.left_tags.extend(c.call_tag().map(str::to_string));
                     }
                     if let Some(call) = &first_outgoing {
                         slot.left_tags.push(call.call_tag().to_string());

@@ -4739,8 +4739,10 @@ async fn take_transfer(
             );
             let tell = call.take_over_mute(muted);
             // The call we leave ends on its own; its events aren't ours.
-            if slot.active.take().is_some() {
+            if let Some(c) = slot.active.take() {
                 slot.superseded_untagged = true;
+                // (an answered one's own tag, TASK-0661)
+                slot.left_tags.extend(c.call_tag().map(str::to_string));
             }
             // Nothing of a share in it carries over to the new call.
             shared_call_gone(&qt);
@@ -11862,7 +11864,17 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         let second_tag = slot
             .waiting_held
             .is_some()
-            .then(|| slot.outgoing.as_ref().map(|c| c.call_tag().to_string()))
+            .then(|| {
+                slot.outgoing
+                    .as_ref()
+                    .map(|c| c.call_tag().to_string())
+                    .or_else(|| {
+                        slot.active
+                            .as_ref()
+                            .and_then(|c| c.call_tag())
+                            .map(str::to_string)
+                    })
+            })
             .flatten();
         let was_active = slot.active.take().is_some() || slot.outgoing.take().is_some();
         // While consulting, the consult call carries on as the call.

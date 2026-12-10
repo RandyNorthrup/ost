@@ -291,7 +291,12 @@ struct LocalParticipant {
     display_name: String,
     endpoint_id: String,
     participant_id: String,
+    /// Our Trouter callback base, with this call's tag in it when it has
+    /// one (`…/x<tag>/`): its events then carry it as `callTag`.
     trouter_surl: String,
+    /// This call's callback tag ([`answered_call_tag`]), as a placed
+    /// call's ([`super::outgoing::new_call_tag`]).
+    call_tag: Option<String>,
 }
 
 impl LocalParticipant {
@@ -1866,6 +1871,12 @@ impl ActiveCall {
         }
     }
 
+    /// This call's callback tag (its events carry it as `callTag`), when
+    /// it was answered with one (TASK-0661).
+    pub fn call_tag(&self) -> Option<&str> {
+        self.me.as_ref()?.call_tag.as_deref()
+    }
+
     /// The merge leg last seen for `mri`.
     pub fn remote_leg(&self, mri: &str) -> Option<serde_json::Value> {
         self.remote_legs.get(&mri.to_ascii_lowercase()).cloned()
@@ -3043,13 +3054,42 @@ fn local_participant(forked: Option<&serde_json::Value>) -> Result<LocalParticip
     let participant_id = forked
         .and_then(|v| str_at(v, "/callNotification/to/participantId"))
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    let call_tag = forked.and_then(answered_call_tag);
+    let trouter_surl = match &call_tag {
+        Some(tag) => tagged_surl(&trouter_surl, tag),
+        None => trouter_surl,
+    };
     Ok(LocalParticipant {
         id: mri,
         display_name: config.display_name().unwrap_or_default(),
         endpoint_id,
         participant_id,
         trouter_surl,
+        call_tag,
     })
+}
+
+/// An answered call's callback tag (TASK-0661): Teams' calling stack gives
+/// each call its own callbacks, so two calls with the same person (their
+/// Teams on two devices) are never mixed up; OST's placed calls have tags
+/// for that, and so does an answered one. Made from its call id, so the
+/// callbacks given as it's attached (the video probe) and as it's
+/// answered carry the same one.
+fn answered_call_tag(forked: &serde_json::Value) -> Option<String> {
+    let id = str_at(forked, "/debugContent/callId").filter(|i| !i.is_empty())?;
+    // FNV-1a, 48 bits: 12 hex digits, as a placed call's tag.
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in id.bytes() {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    Some(format!("{:012x}", h & 0xffff_ffff_ffff))
+}
+
+/// The Trouter callback base with a call's tag in it (`…/x<tag>/`), as a
+/// placed call's.
+fn tagged_surl(surl: &str, tag: &str) -> String {
+    format!("{}/x{tag}/", surl.trim_end_matches('/'))
 }
 
 fn invitation_link(
@@ -3495,6 +3535,33 @@ impl CallAuth {
 
 #[cfg(test)]
 mod tests {
+    /// An answered call's tag comes from its call id: the same for its
+    /// attach and its answer, another for another call, none without one
+    /// (TASK-0661); its callbacks go under it, as a placed call's.
+    #[test]
+    fn an_answered_calls_tag_is_its_call_ids() {
+        let call = |id: &str| serde_json::json!({ "debugContent": { "callId": id } });
+        let a = super::answered_call_tag(&call("0b7c2d6e-aaaa-4bbb-8ccc-0123456789ab")).unwrap();
+        assert_eq!(a.len(), 12);
+        assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_eq!(
+            Some(a.clone()),
+            super::answered_call_tag(&call("0b7c2d6e-aaaa-4bbb-8ccc-0123456789ab"))
+        );
+        assert_ne!(
+            Some(a.clone()),
+            super::answered_call_tag(&call("0b7c2d6e-aaaa-4bbb-8ccc-0123456789ac"))
+        );
+        assert_eq!(super::answered_call_tag(&serde_json::json!({})), None);
+        assert_eq!(super::answered_call_tag(&call("")), None);
+        let surl = super::tagged_surl("https://trouter.example/v4/f/abc/", &a);
+        assert_eq!(surl, format!("https://trouter.example/v4/f/abc/x{a}/"));
+        assert!(
+            super::signaling::trouter_callback(&surl, "ep", "conversation/rosterUpdate/")
+                .contains(&format!("/x{a}/callAgent/"))
+        );
+    }
+
     #[test]
     fn a_failed_resume_keeps_the_call_resumable() {
         let mut link = Some("https://cc.example/resume".to_string());

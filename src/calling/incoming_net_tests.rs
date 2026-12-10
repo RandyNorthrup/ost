@@ -22,6 +22,7 @@ fn me() -> LocalParticipant {
         endpoint_id: "ep-1".into(),
         participant_id: "pid-1".into(),
         trouter_surl: SURL.into(),
+        call_tag: None,
     }
 }
 
