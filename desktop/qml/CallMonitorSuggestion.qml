@@ -14,7 +14,9 @@ import QtQuick
 Window {
     id: sw
     signal hideWindow()
-    flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
+    // (It takes focus, as Teams' does, so it works from the keyboard:
+    // Hide window focused, Tab to Close, Escape dismisses.)
+    flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
     color: "transparent"
     title: qsTr("Don't need the floating window?") + " | OST"
     width: Math.ceil(card.width + 16); height: Math.ceil(card.height + 16)
@@ -32,7 +34,11 @@ Window {
         sw.layered = sw.windowTool.layerPrepare("ost-call-monitor-suggestion", 3)
     }
     // Anchored to the top (1) only: the compositor centres it across.
-    onVisibleChanged: if (visible && sw.layered) sw.windowTool.layerPlace(1, 0, topGap, 0, 0)
+    onVisibleChanged: if (visible) {
+        if (sw.layered) sw.windowTool.layerPlace(1, 0, topGap, 0, 0)
+        sw.requestActivate()
+        card.focusAction()
+    }
 
     CallAlert {
         id: card
