@@ -2531,6 +2531,8 @@ async fn reoffer_reply(
         }
     };
     // What the UI shows afterwards: (camera, sharing), when they change.
+    // A camera that didn't start counts as Teams counts a busy camera.
+    let mut camera_start = false;
     let result: anyhow::Result<(Option<bool>, Option<bool>)> = match (outcome, pending) {
         (Ok((Reoffer::Share(true), true)), Some((capture, frames))) => call
             .start_share(capture, frames)
@@ -2540,6 +2542,7 @@ async fn reoffer_reply(
         }
         (Ok((Reoffer::Share(false), _)), _) => Ok((None, Some(false))),
         (Ok((Reoffer::Camera(true), true)), _) => {
+            camera_start = true;
             call.set_camera(true).map(|()| (Some(true), None))
         }
         (Ok((Reoffer::Camera(true), false)), _) => {
@@ -2578,6 +2581,13 @@ async fn reoffer_reply(
             if sharing == Some(true) {
                 spawn_share_watch(qt.clone());
             }
+        }
+        Err(e) if camera_start => {
+            let _ = qt.queue(move |mut this| {
+                if call_generation() == generation {
+                    this.as_mut().camera_start_failed(&e);
+                }
+            });
         }
         Err(e) => {
             tracing::warn!("re-offer: {}", short_error(&e));
@@ -2619,6 +2629,11 @@ static CAMERA_TURNS: AtomicU64 = AtomicU64::new(0);
 /// the camera: (call generation, count). Teams' errorCount for
 /// InUseByAnotherProcess.
 static CAMERA_BUSY_FAILURES: std::sync::Mutex<(u64, u32)> = std::sync::Mutex::new((0, 0));
+
+/// Teams' toast for a camera another app has.
+fn camera_busy_text() -> String {
+    tr("Couldn't turn on camera because it's being used by another app.")
+}
 
 /// Count a camera start in this call (busy or not); whether the Camera now
 /// shows "in use by another app" (Teams: from its fifth busy failure).
