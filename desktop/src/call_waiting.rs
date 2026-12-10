@@ -455,8 +455,18 @@ fn merged_leg_ended(
     if !teams_cli::calling::incoming::is_call_end_event(json) {
         return false;
     }
-    serde_json::from_str::<serde_json::Value>(json)
-        .is_ok_and(|v| owns(&m.owner, &v, tag, shown_placed))
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
+        return false;
+    };
+    if owns(&m.owner, &v, tag, shown_placed) {
+        return true;
+    }
+    // Live (2026-12-10): its conversation ends with no tag, call id or
+    // sender ("only one participant was remaining", subCode 5010), then
+    // its call/end likewise. The call shown's own end names who ended it.
+    tag.is_none()
+        && event_call_id(&v).is_none()
+        && teams_cli::calling::incoming::end_sender(json).is_none()
 }
 
 /// An event's call id (`debugContent.callId`).
@@ -1350,6 +1360,24 @@ mod tests {
         assert!(
             !merged_leg_ended(&mut slot, &end("8:orgid:bbb"), None, false),
             "the merged call's own end (its other side hung up)"
+        );
+        // Live: its conversation's end, then its call/end, with no sender.
+        let conversation_end = serde_json::json!({
+            "callAgentPath": "conversation/conversationEnd/",
+            "body": {"code": 0, "subCode": 5010, "sender": null,
+                "phrase": "This conversation has ended as only one participant was remaining in the conversation"}
+        })
+        .to_string();
+        let call_end = serde_json::json!({
+            "callAgentPath": "call/end/",
+            "body": {"callEnd": {"code": 0, "subCode": 5003, "sender": null}, "debugContent": null}
+        })
+        .to_string();
+        assert!(merged_leg_ended(&mut slot, &conversation_end, None, false));
+        assert!(merged_leg_ended(&mut slot, &call_end, None, false));
+        assert!(
+            !merged_leg_ended(&mut slot, &call_end, Some("tag-of-another"), false),
+            "a tagged end is its tag's"
         );
         let roster = serde_json::json!({"participants": {"8:orgid:aaa": {}}}).to_string();
         assert!(
