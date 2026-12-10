@@ -8219,9 +8219,7 @@ impl qobject::CallBackend {
                     // The held call's ends (it ends as we leave it, or as
                     // the service moves its person) aren't the group call's.
                     if let Some(c) = &first_active {
-                        slot.superseded_untagged = true;
-                        // (an answered one's own tag, TASK-0661)
-                        slot.left_tags.extend(c.call_tag().map(str::to_string));
+                        slot.supersede_answered(c.call_tag());
                     }
                     if let Some(call) = &first_outgoing {
                         slot.left_tags.push(call.call_tag().to_string());
