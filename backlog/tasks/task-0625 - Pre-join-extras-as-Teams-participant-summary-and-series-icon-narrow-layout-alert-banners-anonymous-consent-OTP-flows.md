@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-people-pane'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-09T13:06:00Z'
+updated_date: '2026-12-10T00:24:00Z'
 labels:
   - parity
   - desktop
@@ -45,4 +45,6 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - AC4 code reading (2026-12-09): CAPTCHA and pre-meeting consent are decided by the service per participant, not by the client for anonymous users only: Teams reads them from our own roster entry (calling-pluginless: self participant enableCaptcha, enforceConsentToJoin, preMeetingConsentInfo, otpIdentity, set from the roster and by setEnableCaptcha / setEnforceConsentToJoin), and calling-app's pre-join stops Join now while preMeetingConsent.isRequired or isCaptchaRequired (useGetEnableCaptchaFromObservable: observableCall.enableCaptcha; useGetEnableCaptchaFromRetry: joinOptions.isCaptchaEnabledOnRetry after a CAPTCHA-verification denial). So a signed-in desktop user can be sent them; they are not built yet (the consent and CAPTCHA dialogs and their replies). The drop survey (enablePreJoinDropSurveyTriggers, SSFC) is Microsoft's own feedback form: not applicable to OST.
 
 - Built so far: AC1-3. AC4's CAPTCHA, pre-meeting consent and email code (otpIdentity) flows follow in their own PR.
+
+Email-code (otpIdentity) path: N/A for OST (coordinator agreed 2026-12-09). Evidence, Teams 26304 calling-app: the roster's details.otpIdentity and the 403/5861 refusal (email not in the invite list) drive isEotpUser and _showAuthDialogOnDisconnect("eotp"), which re-opens the email one-time-passcode sign-in that only anonymous guests use when the meeting requires verified email; a signed-in user never gets that dialog. OST always joins signed in, so it shows 5861 as a plain refusal (RetryScreen emailNotInvited, Dismiss only) and never asks for a code.
 <!-- SECTION:NOTES:END -->
