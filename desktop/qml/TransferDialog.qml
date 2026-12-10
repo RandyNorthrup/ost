@@ -73,6 +73,8 @@ Popup {
     // (the directory's matches come in after the search)
     onRowsChanged: if (who.activeFocus && rows.length > 0 && !chosen) list.open()
 
+    // The person taken off: their destination and options go too.
+    function unpick() { chosen = null; to = "audio"; withTopic = false; ringBack = false }
     function pick(p) {
         chosen = { id: p.id, name: p.name }
         who.text = ""
@@ -171,10 +173,10 @@ Popup {
                 color: rmH.hovered ? root.look.menuHover : "transparent"
                 FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.look.onFill(removeBtn, root.look.textStrong) }
                 HoverHandler { id: rmH; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: { root.chosen = null; root.withTopic = false; Qt.callLater(() => who.forceActiveFocus()) } }
+                TapHandler { onTapped: { root.unpick(); Qt.callLater(() => who.forceActiveFocus()) } }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Remove %1").arg(root.chosen ? root.chosen.name : "")
-                Accessible.onPressAction: { root.chosen = null; root.withTopic = false }
+                Accessible.onPressAction: root.unpick()
             }
         }
     }
