@@ -3264,10 +3264,10 @@ Window {
                         Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Resume"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(heldResume, theme.text) }
                     }
                     HoverHandler { id: heldResumeHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: callBackend.heldResumeCall(heldRow.modelData.callId) }
+                    TapHandler { onTapped: callBackend.resumeHeldCall(heldRow.modelData.callId) }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Resume call - %1").arg(heldRow.modelData.name || "")
-                    Accessible.onPressAction: callBackend.heldResumeCall(heldRow.modelData.callId)
+                    Accessible.onPressAction: callBackend.resumeHeldCall(heldRow.modelData.callId)
                     ToolTip.visible: heldResumeHover.hovered; ToolTip.delay: 600
                     ToolTip.text: qsTr("Resume call - %1").arg(heldRow.modelData.name || "")
                 }

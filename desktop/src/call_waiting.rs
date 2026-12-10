@@ -183,8 +183,10 @@ pub(super) fn merge_requested(
     silent: bool,
     shown: (String, String),
 ) {
+    // (the held call merged: the one on top as it's asked)
+    let call_id = slot.waiting_held.as_ref().and_then(Held::call_id);
     if !silent {
-        merged(slot, me, shown);
+        merged(slot, me, shown, call_id.as_deref());
         return;
     }
     let at = std::time::Instant::now();
@@ -192,6 +194,7 @@ pub(super) fn merge_requested(
         person,
         me,
         shown,
+        call_id,
         at,
     });
     runtime().spawn(async move {
@@ -205,6 +208,11 @@ pub(super) fn merge_requested(
     });
 }
 
+/// Whether a merge is still waiting for its outcome.
+pub(super) fn merge_pending(slot: &CallSlot) -> bool {
+    slot.merging.is_some()
+}
+
 /// An add-participant outcome on the call shown for a pending merge's
 /// person: Some(true) when they were added (the held call is then left),
 /// Some(false) when they couldn't be (it stays), None when it isn't the
@@ -216,7 +224,7 @@ pub(super) fn merge_outcome(slot: &mut CallSlot, v: &serde_json::Value) -> Optio
     match outcome {
         Ok(()) => {
             tracing::info!("call waiting: the merge added the held call's person");
-            merged(slot, pending.me, pending.shown);
+            merged(slot, pending.me, pending.shown, pending.call_id.as_deref());
             Some(true)
         }
         Err(text) => {
@@ -237,7 +245,7 @@ fn merge_failed_status() {
 /// The held person is in the call shown: leave the held call (Teams'
 /// leaveCall of the call merged), its ends from now on its own; the
 /// window shows the merged call (`shown`: its title and chat).
-fn merged(slot: &mut CallSlot, me: Option<String>, shown: (String, String)) {
+fn merged(slot: &mut CallSlot, me: Option<String>, shown: (String, String), call_id: Option<&str>) {
     if let Some(qt) = HELD_QT.lock().unwrap_or_else(|e| e.into_inner()).clone() {
         let (names, thread) = shown;
         let _ = qt.queue(move |_| {
@@ -246,7 +254,17 @@ fn merged(slot: &mut CallSlot, me: Option<String>, shown: (String, String)) {
             core_status(QString::from(tr("Calls merged")));
         });
     }
-    let Some(held) = slot.waiting_held.take() else {
+    // The call merged, wherever it is now (another may have come on top
+    // since); the next newest comes on top.
+    let held = match call_id {
+        Some(id) => take_held(slot, id),
+        None => {
+            let top = slot.waiting_held.take();
+            slot.waiting_held = slot.held_more.pop();
+            top
+        }
+    };
+    let Some(held) = held else {
         return;
     };
     // The service ends its old leg once the merge takes it (untagged, with
@@ -591,6 +609,8 @@ pub(super) struct PendingMerge {
     me: Option<String>,
     /// The merged call's title and chat, shown once it's done.
     shown: (String, String),
+    /// The held call being merged (left once its person is added).
+    call_id: Option<String>,
     at: std::time::Instant,
 }
 
@@ -1421,6 +1441,10 @@ impl calling::qobject::CallBackend {
                     this.as_mut().show_content();
                 });
             }
+            // The call shown's town hall stream player stops (it plays on
+            // its own, apart from the call's media); the held call's comes
+            // back with it.
+            let _ = qt.queue(|_| calling::set_call_stream_json(QString::default()));
             tracing::info!(
                 held = held_count(&slot),
                 "call waiting: resuming a held call"
@@ -1759,6 +1783,7 @@ mod tests {
             person: "8:orgid:AAA".into(),
             me: None,
             shown: Default::default(),
+            call_id: None,
             at: std::time::Instant::now(),
         };
         let ok = |id: &str| {

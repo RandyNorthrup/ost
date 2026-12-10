@@ -3744,6 +3744,11 @@ impl qobject::CallBackend {
             let auth = answered_call_auth().await;
             let Some((held_mri, held_name, held_leg)) = ({
                 let mut slot = call_slot().lock().await;
+                // (one merge at a time: its outcome leaves the call it's for)
+                if call_waiting::merge_pending(&slot) {
+                    tracing::info!("merge: another merge is still out");
+                    return;
+                }
                 if !chosen.is_empty() && !call_waiting::bring_to_top(&mut slot, &chosen) {
                     tracing::info!("merge: the call chosen isn't held any more");
                     return;
