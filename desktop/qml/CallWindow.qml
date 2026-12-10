@@ -1546,7 +1546,7 @@ Window {
         // Mic and Camera's disabled reasons (ubar MicReason, CameraReason).
         muted: muted, cameraOn: cameraOn || cameraPending,
         micRestricted: micRestricted, videoRestricted: videoRestricted,
-        noMic: micDeviceCount === 0, noAudioDevices: micDeviceCount === 0 && speakerDeviceCount === 0, noCamera: !canVideo || cameraDeviceCount === 0,
+        noMic: micDeviceCount === 0, noAudioDevices: micDeviceCount === 0 && speakerDeviceCount === 0, noCamera: !canVideo || cameraDeviceCount === 0 && !(avatarsOffered && effects.avatarCamera),
         // Video off by the meeting's capability (Teams' isVideoAllowedByPolicy
         // also reads meetingPolicy.videoAllowed: wired when TASK-0642's
         // meetingPolicy lands).
@@ -1567,6 +1567,13 @@ Window {
         cameraDeviceCount = cameraCount()
     }
     onBarMountedChanged: if (barMounted) readDeviceCounts()
+    // A mic or camera plugged in (or out) mid-call changes the disabled
+    // reasons: counted again every 5 s while the bar shows.
+    Timer {
+        interval: 5000; repeat: true
+        running: win.barMounted && win.visible
+        onTriggered: win.readDeviceCounts()
+    }
     /// The camera is being turned on (Teams' "Turning on camera…").
     readonly property bool cameraPending: calls.callCameraPending && !cameraOn && live
     /// Your voice's level for the Mic glyph while the mic is on (Teams'
@@ -1581,6 +1588,9 @@ Window {
     // The call bar's own code reaches the settings and core backends
     // through these (as it does the call backend through calls).
     readonly property var settingsApi: settingsBackend
+    readonly property var effects: videoEffects
+    /// Avatars can stand in for a camera (VideoFlyout's avatarsOffered).
+    readonly property bool avatarsOffered: !!avatarHost.app.url
     readonly property var mainApi: backend
     /// The speaker's volume, put back when it's unmuted (Ctrl+Shift+U).
     property int speakerVolumeBefore: 50
@@ -7470,7 +7480,11 @@ Window {
         /// The chevron is usable with the button (Teams' split buttons),
         /// except where a control says otherwise (the Mic's stays usable
         /// while there is any audio device: subControlDisabled).
-        property bool chevronEnabled: bb.control === "MicrophoneButton" ? bb.host.ubar.micReason !== "NoDevices" && bb.host.holdOk("MicrophoneButton") : bb.usable
+        property bool chevronEnabled: bb.control === "MicrophoneButton" ? bb.host.ubar.micReason !== "NoDevices" && bb.host.holdOk("MicrophoneButton")
+            // Camera ▾ picks another camera (one another app holds) or an
+            // avatar; without a camera only for avatars.
+            : bb.control === "VideoButton" ? bb.host.canVideo && bb.host.holdOk("VideoButton") && (bb.host.ubar.cameraReason !== "NoCamera" || bb.host.avatarsOffered)
+            : bb.usable
         /// The Mic's glyph with the voice's level in it (MicLevelIcon)
         /// while the mic is on (Teams' volume renderer).
         readonly property bool levelIcon: control === "MicrophoneButton" && bb.host.hasAudio && !bb.host.muted
