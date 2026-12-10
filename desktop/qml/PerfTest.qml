@@ -754,8 +754,15 @@ Item {
         const go = () => {
             const start = Date.now()
             host.openImmersiveReader(m)
+            // (Its token comes over the network first: reader_block is from
+            // the token's arrival, where the view is made, to the frame
+            // that shows it, the app's own part.)
+            const r0 = host.immersiveReaderObj
+            let tokenAt = 0
+            if (r0) r0.state_Changed.connect(() => { if (!tokenAt && r0.state_ === "loading") tokenAt = Date.now() })
             timed(start, () => { const r = host.immersiveReaderObj; return !!r && !!r.web }, 15000, (ms, ok) => {
                 log("reader_view", ok ? ms : "timeout")
+                if (ok && tokenAt) log("reader_block", Date.now() - tokenAt)
                 later(1500, () => { try { host.immersiveReaderObj.close() } catch (e) {} later(1000, done) })
             })
         }

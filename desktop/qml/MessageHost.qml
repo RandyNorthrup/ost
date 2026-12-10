@@ -17,7 +17,7 @@ Item {
     // in the background imports QtWebEngine, which the open then finds
     // loaded. Nothing is made: no profile, no web processes.
     property var webWarm: null
-    function warmWeb() { if (!root.webWarm) root.webWarm = Qt.createComponent("ImmersiveReaderWeb.qml", Component.Asynchronous) }
+    function warmWeb() { if (!root.webWarm) root.webWarm = ["WebProfile.qml", "ImmersiveReaderWeb.qml"].map(f => Qt.createComponent(f, Component.Asynchronous)) }
     /// The messages shown (for a message's reactions by id).
     property var messages: []
     /// Where the messages are (Copy link and the menus' rules).

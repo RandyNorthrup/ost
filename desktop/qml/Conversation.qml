@@ -19,7 +19,7 @@ Rectangle {
     // in the background imports QtWebEngine, which the open then finds
     // loaded. Nothing is made: no profile, no web processes.
     property var webWarm: null
-    function warmWeb() { if (!root.webWarm) root.webWarm = Qt.createComponent("WebAppWeb.qml", Component.Asynchronous) }
+    function warmWeb() { if (!root.webWarm) root.webWarm = ["WebProfile.qml", "WebAppWeb.qml"].map(f => Qt.createComponent(f, Component.Asynchronous)) }
     property string chatName
     property var messages: []
     property bool busy

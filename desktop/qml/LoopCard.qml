@@ -23,7 +23,7 @@ Rectangle {
     // in the background imports QtWebEngine, which the open then finds
     // loaded. Nothing is made: no profile, no web processes.
     property var webWarm: null
-    function warmWeb() { if (!root.webWarm) root.webWarm = Qt.createComponent("LoopPageWeb.qml", Component.Asynchronous) }
+    function warmWeb() { if (!root.webWarm) root.webWarm = ["WebProfile.qml", "LoopPageWeb.qml"].map(f => Qt.createComponent(f, Component.Asynchronous)) }
     // (The pointer on the card: its page may open next.)
     HoverHandler { onHoveredChanged: if (hovered) root.warmWeb() }
     /// "compose" (made here; `conversation` is where), "message" (a Loop
