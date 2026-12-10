@@ -4867,6 +4867,7 @@ async fn resume_first(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, f
     let _ = qt.queue(move |this| {
         if shown_call_id(this.rust()).as_deref() == Some(first.as_str()) {
             calling::set_call_held(false);
+            calling::set_call_transfer("");
         }
     });
 }
@@ -11859,6 +11860,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             drop(slot);
             let _ = qt.queue(move |_| {
                 calling::set_call_held(false);
+                // (its transfer, if one was out, went with the held call)
+                calling::set_call_transfer("");
                 if let Some((n, m)) = name {
                     calling::set_call_peer(QString::from(n.as_str()));
                     calling::set_call_peer_id(QString::from(m.as_str()));
