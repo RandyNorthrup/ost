@@ -8956,7 +8956,20 @@ impl qobject::ChatBackend {
                     }
                     "reorder" => folders::reorder_items(&client, version, &a("id"), &order).await,
                     // The sections' order (a section header dragged).
-                    "reorder-sections" => folders::reorder_folders(&client, version, &order).await,
+                    "reorder-sections" => {
+                        let all: Vec<String> = current
+                            .folders
+                            .iter()
+                            .map(|f| f.id.clone())
+                            .filter(|id| !id.is_empty())
+                            .collect();
+                        folders::reorder_folders(
+                            &client,
+                            version,
+                            &folders::full_folder_order(&all, &order),
+                        )
+                        .await
+                    }
                     "update" => {
                         let f = find(&a("id")).context("No such section")?;
                         folders::update_folder(

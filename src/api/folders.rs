@@ -271,6 +271,7 @@ pub fn error_code(text: &str) -> String {
     let v: serde_json::Value = serde_json::from_str(text).unwrap_or_default();
     v["errorCode"]
         .as_str()
+        .or_else(|| v.pointer("/error/errorCode").and_then(|c| c.as_str()))
         .or_else(|| v.pointer("/error/code").and_then(|c| c.as_str()))
         .map(str::to_string)
         .unwrap_or_else(|| text.chars().take(200).collect())
@@ -426,6 +427,22 @@ pub async fn reorder_folders(client: &TeamsClient, version: i64, order: &[String
     .await
 }
 
+/// The service wants every folder in a new order, hidden ones too: the
+/// shown sections' new order (`moved`) takes the places they had in
+/// `all`, the rest stay where they are.
+pub fn full_folder_order(all: &[String], moved: &[String]) -> Vec<String> {
+    let mut next = moved.iter().filter(|m| all.contains(m));
+    all.iter()
+        .map(|id| {
+            if moved.contains(id) {
+                next.next().cloned().unwrap_or_else(|| id.clone())
+            } else {
+                id.clone()
+            }
+        })
+        .collect()
+}
+
 pub fn reorder_folders_body(version: i64, order: &[String]) -> serde_json::Value {
     serde_json::json!({
         "folderHierarchyVersion": version,
@@ -540,6 +557,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_new_section_order_keeps_the_hidden_folders_in_place() {
+        let all: Vec<String> = ["q", "h1", "fav", "chats", "h2", "tc"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let moved: Vec<String> = ["q", "chats", "fav", "tc"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert_eq!(
+            full_folder_order(&all, &moved),
+            ["q", "h1", "chats", "fav", "h2", "tc"]
+        );
+        assert_eq!(full_folder_order(&all, &[]), all);
+    }
+
+    #[test]
     fn sections_reorder_as_teams_reorder_folders() {
         let b = reorder_folders_body(7, &["a".to_string(), "b".to_string()]);
         assert_eq!(b["folderHierarchyVersion"], 7);
@@ -561,6 +595,12 @@ mod tests {
             "MaxItemsPerFolderThreshold"
         );
         assert_eq!(error_code("plain"), "plain");
+        assert_eq!(
+            error_code(
+                r#"{"conversationFolders":null,"error":{"errorCode":"InvalidReorderFolderList","httpCode":400}}"#
+            ),
+            "InvalidReorderFolderList"
+        );
     }
 
     #[test]
