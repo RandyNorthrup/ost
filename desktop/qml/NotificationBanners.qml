@@ -309,12 +309,20 @@ Window {
         if (root.outputs) return
         root.outputs = outputsMaker.createObject(root)
         // (Reading the list is what loads the backend, as on main.)
-        console.info("BANNER devices", root.outputs.audioOutputs.length)
+        root.keepDevices()
+        root.outputs.audioOutputsChanged.connect(root.keepDevices)
+        console.info("BANNER devices", root.outputList.length)
     }
+    // The speakers as last listed, and the default: asking for them again
+    // asks the sound server each time (a sound read them twice, 3-5 ms;
+    // TASK-0492), so they're kept until they change.
+    property var outputList: []
+    property var outputDefault: null
+    function keepDevices() { root.outputList = root.outputs.audioOutputs; root.outputDefault = root.outputs.defaultAudioOutput }
     function speakerNow() {
         if (!root.outputs) return null
         const want = settingsBackend.setting("speakerDevice")
-        return root.outputs.audioOutputs.find(d => d.description === want || d.id == want) || root.outputs.defaultAudioOutput
+        return root.outputList.find(d => d.description === want || d.id == want) || root.outputDefault
     }
 
     Column {
