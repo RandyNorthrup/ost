@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-09T14:10:00Z'
+updated_date: '2026-12-10T03:39:00Z'
 labels:
   - parity
   - desktop
@@ -58,4 +58,8 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 - Accepting holds the first call. Each call has its own window: the held one reads "On hold 00:12", its bar has Resume (106 x 32, left of Leave) and no Hold, Mic/Camera/Share/Copilot/Dial pad/Consult/Transfer disabled; the active one's bar gains Merge Calls (59 x 48, between Transfer and More).
 - Merge Calls opens "Choose a call to merge" (400 x 224, padding 24, radius 8, title 20/28 semibold): a selected row per held call (32 px group icon, "Call with" 14/20 over the person 12/16, brand fill), [Cancel] [Merge] 96 x 32. Merge turned the two into one group call window ("OST Test 2, OST Test 3"); the held window closed. Teams desktop's call requests come from its native stack, so the merge request itself wasn't visible over CDP.
 - OST on testpc1 WSL to Teams desktop on the same PC: DTLS got 0 datagrams from the Windows side (WSL/Windows path), so OST wasn't a caller here.
+
+- Live Merge Calls (testpc1, 2026-12-10, OST ost-test3 receiving; Teams on the web ost-test1 then ost-test2 calling; accounts' locks held): the waiting call accepted holds the first; OST publishes the held call (Merge Calls' "Choose a call to merge" row). Merge: Teams' mergeCalls wire (group chat of the three, the held person added with ReplaceParticipant); both Teams clients then showed "Currently in this call (3)". Found and fixed: (1) the held call's old conversation ends after the move with no tag, call id or sender ("only one participant was remaining", subCode 5010) and OST took it as the merged call's end; (2) the move took 15 s once, and the fixed 15 s leave of the held call cut the person off; now the held call is left after the call shown's moved re-offer (or a minute), and our own leave's end is the old leg's; (3) the other-device banner showed for the held call ("You're in a call with OST Test 1 on another device"). Fix (2) still needs its live check.
+- Merge Calls' place: Teams' classic bar keeps it in More (callingOverflow, as OST draws it); the centered new controls put it on the bar after Transfer (the contextual group), as measured on Teams desktop.
+- Under WSLg the notifications window kept showing an answered call's card while OST's banner list was empty and the window hidden (a WSLg artifact; not seen elsewhere).
 <!-- SECTION:NOTES:END -->
