@@ -407,12 +407,15 @@ Item {
             topPadding: 3.5
             Text {
                 width: parent.width; wrapMode: Text.Wrap
-                // (Styled only when the title is the escaped one below.)
-                textFormat: toast.boldPart && toast.title.indexOf(toast.boldPart) >= 0 ? Text.StyledText : Text.PlainText
+                // Always styled, and always escaped: the bold name between
+                // the escaped parts, or the whole title escaped, so the text
+                // and its format can't disagree while title and boldPart
+                // change one after the other.
+                textFormat: Text.StyledText
                 text: toast.boldPart && toast.title.indexOf(toast.boldPart) >= 0
                     ? toast.th.esc(toast.title.slice(0, toast.title.indexOf(toast.boldPart))) + "<b>" + toast.th.esc(toast.boldPart) + "</b>"
                       + toast.th.esc(toast.title.slice(toast.title.indexOf(toast.boldPart) + toast.boldPart.length))
-                    : toast.title
+                    : toast.th.esc(toast.title)
                 font.family: toast.th.font; font.pixelSize: 13; lineHeight: 17; lineHeightMode: Text.FixedHeight; color: toast.th.hc("#F0F0F0", "#FFFFFF")
             }
             Text { visible: !!toast.detail; width: parent.width; topPadding: 4; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: toast.detail; font.family: toast.th.font; font.pixelSize: 13; lineHeight: 17; lineHeightMode: Text.FixedHeight; color: toast.th.hc("#F0F0F0", "#FFFFFF") }
