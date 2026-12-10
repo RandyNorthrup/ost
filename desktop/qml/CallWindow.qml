@@ -5357,8 +5357,11 @@ Window {
         .concat(restartEventShown ? [{ k: "restart", t: qsTr("Restart event") }] : [])
     /// Teams' Restart event in Leave ▾ (enableUbarRestartEventLeaveMenuButton):
     /// a town hall, or (enableUbarRestartNonTownhallMeetings) a meeting with
-    /// a green room, for its organizers (Teams' resolver refuses others).
+    /// a green room, for its organizers (Teams' resolver refuses others),
+    /// until the event has ended ("You can't restart an event after it has
+    /// ended").
     readonly property bool restartEventShown: meeting && organizer && !streaming && myRole !== "attendee"
+        && liveEvent.eventPhase !== "ended"
         && mainApi.ecsSetting("calling", "enableUbarRestartEventLeaveMenuButton") === "true"
         && (!!liveEvent.townHall || mainApi.ecsSetting("calling", "enableUbarRestartNonTownhallMeetings") === "true" && !!liveEvent.staging)
     Popup {

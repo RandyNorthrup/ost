@@ -6969,29 +6969,12 @@ impl qobject::CallBackend {
                 match result {
                     // Shown only for the call it was asked in.
                     _ if call_generation() != generation || !latest() => {}
-                    Ok(Some(c)) => {
-                        if c {
-                            this.as_mut().set_call_camera_busy(note_camera_start(generation, false));
-                        }
-                        this.as_mut().show_call_camera(c)
-                    }
+                    Ok(Some(c)) => this.as_mut().show_call_camera(c),
                     Ok(None) => {}
+                    Err(e) if on => this.as_mut().camera_start_failed(&e),
                     Err(e) => {
                         tracing::info!("camera: {}", short_error(&e));
-                        let busy = on && teams_cli::calling::camera::in_use_by_another_app(&e);
-                        if busy {
-                            let shown = note_camera_start(generation, true);
-                            this.as_mut().set_call_camera_busy(shown);
-                        }
-                        // Teams' toast for a busy camera, else OST's own.
-                        core_status(QString::from(
-                            if busy {
-                                tr("Couldn't turn on camera because it's being used by another app.")
-                            } else {
-                                tr("Your camera failed")
-                            }
-                            .as_str(),
-                        ));
+                        core_status(QString::from(tr("Your camera failed").as_str()));
                     }
                 }
             });
@@ -7000,16 +6983,42 @@ impl qobject::CallBackend {
 
     /// The call's camera as it now is. On, it works (again), so "Your
     /// camera failed" goes.
-    pub(super) fn show_call_camera(self: Pin<&mut Self>, on: bool) {
+    pub(super) fn show_call_camera(mut self: Pin<&mut Self>, on: bool) {
         calling::set_call_camera_on(on);
         if on {
+            // It works (again): a busy camera's count starts over.
+            self.as_mut()
+                .set_call_camera_busy(note_camera_start(call_generation(), false));
             self.clear_camera_failed();
         }
     }
 
-    /// Take "Your camera failed" (and nothing else) off the status bar.
+    /// The call's camera didn't start (a camera turn, or a 1:1 call's
+    /// re-offer answer): one another app has counts toward Teams' in-use
+    /// reason and says so (Teams' toast), anything else is OST's "Your
+    /// camera failed".
+    pub(super) fn camera_start_failed(mut self: Pin<&mut Self>, e: &anyhow::Error) {
+        tracing::info!("camera: {}", short_error(e));
+        let busy = teams_cli::calling::camera::in_use_by_another_app(e);
+        if busy {
+            let shown = note_camera_start(call_generation(), true);
+            self.as_mut().set_call_camera_busy(shown);
+        }
+        core_status(QString::from(
+            if busy {
+                camera_busy_text()
+            } else {
+                tr("Your camera failed")
+            }
+            .as_str(),
+        ));
+    }
+
+    /// Take "Your camera failed" or the busy camera's message (and nothing
+    /// else) off the status bar.
     pub(super) fn clear_camera_failed(self: Pin<&mut Self>) {
-        if core_get(|b| b.status_text().to_string()) == tr("Your camera failed") {
+        let shown = core_get(|b| b.status_text().to_string());
+        if shown == tr("Your camera failed") || shown == camera_busy_text() {
             core_status(QString::default());
         }
     }
