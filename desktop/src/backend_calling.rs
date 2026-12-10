@@ -3704,11 +3704,9 @@ impl qobject::CallBackend {
         );
     }
 
-    /// Call what's typed in the Calls app's dial pad (Teams' dial pad
-    /// `onStartCall` with no one picked): the text with anything but
-    /// digits, letters and `,;+*#` taken out, normalized by your dial plan
-    /// into the number's `4:` id, and titled with the number as Teams
-    /// shows it.
+    /// Merge Calls with a call held for a waiting one (Teams' mergeCalls):
+    /// the held person added to the call shown, in a group chat of the
+    /// three of you, then the held call left once they're moved.
     pub fn merge_held_call(self: Pin<&mut Self>) {
         let shown_peer = calling::call_peer_id().to_string();
         let shown_name = calling::call_peer().to_string();
@@ -3733,6 +3731,7 @@ impl qobject::CallBackend {
             // Teams' mergeCalls: the chat of everyone in both calls (its
             // getCallingConversationWith), then the held person added to
             // the call shown with the leg they leave (ReplaceParticipant).
+            let me = my_mri.as_ref().ok().cloned();
             let result = async {
                 let members = vec![my_mri?, held_mri.clone(), shown_mri];
                 let thread = api::create_group_chat(&client?, &members, "").await?;
@@ -3761,12 +3760,9 @@ impl qobject::CallBackend {
             match result {
                 Ok(thread) => {
                     tracing::info!(silent = held_leg.is_some(), "held call merged");
-                    let delay = if held_leg.is_some() {
-                        MERGE_LEAVE_DELAY
-                    } else {
-                        std::time::Duration::ZERO
-                    };
-                    call_waiting::leave_held_after_merge(&mut *call_slot().lock().await, delay);
+                    // (a silent merge moves the held person's leg: wait for it)
+                    let wait = held_leg.is_some().then_some(MERGE_MOVE_WAIT);
+                    call_waiting::leave_held_after_merge(&mut *call_slot().lock().await, wait, me);
                     let names = format!("{shown_name}, {held_name}");
                     let _ = qt.queue(move |_| {
                         calling::set_call_peer(QString::from(names.as_str()));
@@ -3783,6 +3779,8 @@ impl qobject::CallBackend {
         });
     }
 
+    /// Call several people at once (the Calls app's dial box with more
+    /// than one picked): their group chat's call, ringing everyone.
     pub fn call_people(self: Pin<&mut Self>, oids_json: &QString, title: &QString) {
         let oids: Vec<String> = serde_json::from_str(&oids_json.to_string()).unwrap_or_default();
         if oids.len() < 2 || !calling::call_state().is_empty() {
@@ -3831,6 +3829,11 @@ impl qobject::CallBackend {
         });
     }
 
+    /// Call what's typed in the Calls app's dial pad (Teams' dial pad
+    /// `onStartCall` with no one picked): the text with anything but
+    /// digits, letters and `,;+*#` taken out, normalized by your dial plan
+    /// into the number's `4:` id, and titled with the number as Teams
+    /// shows it.
     pub fn call_phone_number(self: Pin<&mut Self>, text: &QString) {
         let state = calling::call_state().to_string();
         if !state.is_empty() && state != "ended" {
