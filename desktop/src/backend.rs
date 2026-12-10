@@ -1701,6 +1701,18 @@ impl CallSlot {
         self.left_tags.extend(tag.map(str::to_string));
     }
 
+    /// The call shown is over for us (parked, transferred away): gone, its
+    /// late events (its callback tag, placed or answered: TASK-0661) not
+    /// those of a held call that comes back.
+    fn drop_shown(&mut self) {
+        if let Some(c) = self.active.take() {
+            self.left_tags.extend(c.call_tag().map(str::to_string));
+        }
+        if let Some(c) = self.outgoing.take() {
+            self.left_tags.push(c.call_tag().to_string());
+        }
+    }
+
     /// Whether an event (by its callback tag) is a call's we left.
     fn is_left_call_event(&self, tag: Option<&str>) -> bool {
         tag.is_some_and(|t| self.left_tags.iter().any(|l| l == t))
@@ -11727,8 +11739,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     if let Some(code) = teams_cli::calling::incoming::park_pickup_code(json) {
         tracing::info!("call parked");
         let mut slot = call_slot().lock().await;
-        slot.active = None;
-        slot.outgoing = None;
+        slot.drop_shown();
         shared_call_gone(qt);
         // A call answered over another: back to the held one, the code
         // said in the status line.
@@ -11764,8 +11775,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 // They took the call: ours is over.
                 tracing::info!("call transferred");
                 let mut slot = call_slot().lock().await;
-                slot.active = None;
-                slot.outgoing = None;
+                slot.drop_shown();
                 shared_call_gone(qt);
                 // A consult transfer replaced the consult call: it is over.
                 slot.consult_state = Default::default();
