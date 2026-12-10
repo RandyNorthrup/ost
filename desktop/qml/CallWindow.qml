@@ -7374,7 +7374,7 @@ Window {
                 : (peopleButton.count === 0 || win.newControls ? "" : (qsTr("%n participants.", "", peopleButton.count) + " ")) + (win.side === "people" ? qsTr("Hide participants") : qsTr("Show participants"))
             // Teams: that count as a red badge; else how many are here
             // (meetings, from 2).
-            // (badge and badgeAlert are BarButton's, an inline component
+            // (badge and badgeAlert are CallBarButton's, an inline component
             // declared further down, whose members qmllint doesn't resolve.)
             // qmllint disable missing-property
             badge: !win.meeting ? 0 : peopleButton.attention > 0 ? peopleButton.attention : win.roster.length > 1 ? win.roster.length : 0
