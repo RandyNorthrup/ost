@@ -98,7 +98,9 @@ package-wide default, used only where the reason holds for the whole
 library, such as "nothing loads it"); `chromium` holds QtWebEngine's
 Chromium security levels and the component lists.
 
-1. Download the release's bundled-libraries SBOM, and read the Flatpak's
+1. Download the release's bundled-libraries SBOM (between releases: a
+   release dry run's, with `--version <Cargo.toml version>+main` below, as
+   the statements are then about what the next release bundles), and read the Flatpak's
    QtWebEngine version from the release run's flatpak job log
    (`Installing app/io.qt.qtwebengine.BaseApp`, then the `6.x.y` in its
    include paths).
@@ -106,7 +108,7 @@ Chromium security levels and the component lists.
 
    ```sh
    node tools/vex/build-vex.mjs --sbom ost-<version>-bundled-libraries.cdx.json \
-     --flatpak-qtwebengine <6.x.y> [--cache /tmp/osv-cache]
+     --flatpak-qtwebengine <6.x.y> [--version <version>] [--cache /tmp/osv-cache]
    ```
 
 3. It lists the vulnerabilities `triage.json` has no decision for (and

@@ -151,7 +151,7 @@ test("a release's VEX keeps the statements on the libraries it bundles, about it
   assert.equal(out["@id"], "https://github.com/RandyNorthrup/ost/releases/download/v0.6.0/ost-0.6.0.openvex.json");
   assert.equal(out.timestamp, "1970-01-01T00:00:00Z");
   // The committed VEX matches the release it was triaged against.
-  const v = /@v(\d+\.\d+\.\d+)/.exec(vex.statements[0].products[0]["@id"])[1];
+  const v = /@v([^\s"]+)$/.exec(vex.statements[0].products[0]["@id"])[1];
   assert.ok(vex.tooling.includes(`OST ${v}'s bundled libraries`));
 });
 
