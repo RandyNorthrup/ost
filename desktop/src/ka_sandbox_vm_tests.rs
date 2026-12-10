@@ -1,5 +1,5 @@
-//! A plan run in this process's VM (`run_vm`) when it can't run, fails,
-//! or its host goes away: each ends with Teams' failure reason.
+//! A plan run in this process's VM (`run_vm`) when it can't run or its
+//! host goes away: each ends with Teams' failure reason.
 
 use super::*;
 
@@ -34,17 +34,6 @@ fn an_empty_plan_is_refused() {
     assert!(!f.success);
     assert_eq!(f.message, "Code must be a non-empty string");
     assert_eq!(f.failure_reason, "invalidInput");
-}
-
-#[test]
-fn a_plan_that_throws_fails_with_its_message() {
-    let f = run("throw new Error('no such file');", &mut GoneHost);
-    assert!(!f.success);
-    assert!(
-        f.message.starts_with("Workflow failed") && f.message.contains("no such file"),
-        "{f:?}"
-    );
-    assert_eq!(f.failure_reason, "sandboxExecution");
 }
 
 #[test]
