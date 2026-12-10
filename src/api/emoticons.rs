@@ -64,12 +64,16 @@ pub struct ShortcodeHit {
 /// left out of the shortcut search, and typed alone it becomes its
 /// emoticon (Teams' 486195 `a`, its compose box on Teams web 2026-12-09).
 /// A text emoticon in either case: the catalogue lists ":d" next to ":D",
-/// and Teams' pattern knows only the capital one. (A word shortcut,
-/// "(dogface)", isn't one: the pattern is anchored at its start only, and
-/// "(D" would match.)
+/// and Teams' pattern knows only the capital one. The lower-case reading
+/// is only for a short one with punctuation (":d", ":-p"): the pattern is
+/// anchored at its start only, so a word in capitals ("(D" of "(dogface)",
+/// "ID" of "idea", "BO" of "box;doc1") would match too.
 fn is_text_emoticon_any_case(w: &str) -> bool {
     text_emoticon_re().is_match(w)
-        || (!w.starts_with('(') && text_emoticon_re().is_match(&w.to_uppercase()))
+        || (w.chars().count() <= 4
+            && !w.starts_with('(')
+            && w.chars().any(|c| !c.is_alphanumeric())
+            && text_emoticon_re().is_match(&w.to_uppercase()))
 }
 
 fn text_emoticon_re() -> &'static regex::Regex {
@@ -1348,7 +1352,17 @@ mod tests {
         assert_eq!(c.hit(grin, "d").label, ":lol:");
         assert_eq!(c.hit(grin, "lo").label, ":lol:");
         assert!(is_text_emoticon_any_case(":d") && is_text_emoticon_any_case(":-p"));
-        assert!(!is_text_emoticon_any_case("(dogface)") && !is_text_emoticon_any_case("(xp)"));
+        for word in [
+            "(dogface)",
+            "(xp)",
+            "idea",
+            "birthdaycake",
+            "box;doc1",
+            "xoxo",
+            "bomb",
+        ] {
+            assert!(!is_text_emoticon_any_case(word), "{word}");
+        }
         let dog = c.get("smiledog").unwrap();
         assert_eq!(c.hit(dog, "d").label, ":dogface:");
         // (Nor does it make the emoticon a hit: ":-d" isn't a word.)
