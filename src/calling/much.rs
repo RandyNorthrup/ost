@@ -397,3 +397,7 @@ mod tests {
         assert_eq!(m.speakers().len(), MAX_PER_PACKET);
     }
 }
+
+#[cfg(test)]
+#[path = "much_more_tests.rs"]
+mod more_tests;
