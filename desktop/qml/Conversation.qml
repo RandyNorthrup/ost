@@ -1478,7 +1478,7 @@ Rectangle {
         onBotSettingsRequested: (bot, thread) => root.openBotSettings(bot, thread)
         onQuoteRequested: m => root.replyWithQuote(m)
         onReactRequested: (id, key, on) => root.react(id, key, on)
-        onDeleteRequested: id => { root.clearDeleteFailed(id); root.deleteMessage(id) }
+        onDeleteRequested: id => root.deleteMessage(id)
         onOpenChatSettings: root.openChatSettings()
         canPopOut: root.isChannel && !root.pane
         stoBodyType: root.isChannel && !root.postsLayout ? "SingleMessage" : ""
@@ -2931,6 +2931,8 @@ Rectangle {
     /// Messages whose delete failed (Teams' "Delete failed", 436560 `Q`).
     property var deleteFailedIds: ({})
     // (A new attempt, or a chat change, takes the mark off: agy on #359.)
+    // (Every delete, from the menu or the keyboard, takes the mark off.)
+    onDeleteMessage: id => root.clearDeleteFailed(id)
     function clearDeleteFailed(id) { if (root.deleteFailedIds[id]) { const o = Object.assign({}, root.deleteFailedIds); delete o[id]; root.deleteFailedIds = o } }
     Connections {
         target: chatBackend
