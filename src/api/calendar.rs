@@ -5522,6 +5522,35 @@ mod tests {
     }
 
     #[test]
+    fn todays_office_is_their_presence_confirmed_first() {
+        let people = [
+            serde_json::json!({"address": "a@x.com", "name": "A", "mri": "8:orgid:a"}),
+            serde_json::json!({"address": "b@x.com", "name": "B", "mri": "8:orgid:b"}),
+            serde_json::json!({"address": "c@x.com", "name": "C", "mri": "8:orgid:c"}),
+            serde_json::json!({"address": "d@x.com", "name": "D", "mri": ""}),
+        ];
+        let pres = |mri: &str, loc: &str, src: &str| super::super::presence::UserPresence {
+            mri: mri.into(),
+            work_location: loc.into(),
+            work_location_source: src.into(),
+            ..Default::default()
+        };
+        let got = super::in_office_now(
+            &people,
+            &[
+                pres("8:orgid:a", "Office", "ScheduledLocation"),
+                pres("8:orgid:B", "Office", "ForcedLocation"),
+                pres("8:orgid:c", "Remote", "ForcedLocation"),
+            ],
+        );
+        let names: Vec<_> = got
+            .iter()
+            .map(|v| (v["name"].as_str(), v["confirmed"].as_bool()))
+            .collect();
+        assert_eq!(names, [(Some("B"), Some(true)), (Some("A"), Some(false))]);
+    }
+
+    #[test]
     fn addresses_go_into_a_graph_path_encoded() {
         assert_eq!(super::path_segment("a.b-c_d@x.com"), "a.b-c_d@x.com");
         assert_eq!(super::path_segment("d.o'brien@x.com"), "d.o%27brien@x.com");
@@ -7536,6 +7565,24 @@ pub async fn office_colleagues(
     zone: &str,
 ) -> Result<Vec<String>> {
     let at = |t: &str| serde_json::json!({ "dateTime": t, "timeZone": { "name": zone } });
+    let people = collaborators(mailbox, start, zone).await?;
+    if people.is_empty() {
+        return Ok(Vec::new());
+    }
+    let body = serde_json::json!([{
+        "operationName": "GetScheduleWithLocationFWH",
+        "variables": { "input": { "userId": me, "availabilityViewInterval": 30, "startTime": at(start), "endTime": at(end),
+            "schedules": people, "viewType": "WorkPlansOnly" } },
+        "query": SCHEDULE_FWH_QUERY,
+    }]);
+    let v = ows(reqwest::Method::POST, WORK_PLAN_GATEWAY, Some(&body)).await?;
+    Ok(in_office(&v))
+}
+
+/// Places' suggested collaborators for a day (`GetCollaborators`,
+/// Suggested, 40), by address.
+async fn collaborators(mailbox: &str, start: &str, zone: &str) -> Result<Vec<String>> {
+    let at = |t: &str| serde_json::json!({ "dateTime": t, "timeZone": { "name": zone } });
     // (Places names your mailbox by its object id, as the page does.)
     let cfg = crate::config::Config::load().ok();
     let oid = cfg
@@ -7549,18 +7596,59 @@ pub async fn office_colleagues(
         "query": COLLABORATORS_QUERY,
     });
     let v = ows(reqwest::Method::POST, WORK_PLAN_GATEWAY, Some(&body)).await?;
-    let people = collaborator_addresses(&v);
-    if people.is_empty() {
+    Ok(collaborator_addresses(&v))
+}
+
+/// Who's in the office now, for today's card (the hosted calendar's
+/// today's peek, read 2026-12-10): your suggested collaborators whose
+/// presence work location is Office, as `{address, name, mri, confirmed}`,
+/// `confirmed` when it wasn't taken from their plan (checked in or set by
+/// hand rather than `ScheduledLocation`), those first. Other days use the
+/// plan (`office_colleagues`).
+pub async fn office_colleagues_now(
+    client: &TeamsClient,
+    mailbox: &str,
+    start: &str,
+    zone: &str,
+) -> Result<Vec<serde_json::Value>> {
+    let addresses = collaborators(mailbox, start, zone).await?;
+    if addresses.is_empty() {
         return Ok(Vec::new());
     }
-    let body = serde_json::json!([{
-        "operationName": "GetScheduleWithLocationFWH",
-        "variables": { "input": { "userId": me, "availabilityViewInterval": 30, "startTime": at(start), "endTime": at(end),
-            "schedules": people, "viewType": "WorkPlansOnly" } },
-        "query": SCHEDULE_FWH_QUERY,
-    }]);
-    let v = ows(reqwest::Method::POST, WORK_PLAN_GATEWAY, Some(&body)).await?;
-    Ok(in_office(&v))
+    let people = colleague_people(client, &addresses).await;
+    let mris: Vec<String> = people
+        .iter()
+        .filter_map(|p| {
+            p["mri"]
+                .as_str()
+                .filter(|m| !m.is_empty())
+                .map(str::to_string)
+        })
+        .collect();
+    let presences = super::presence::get_presences(client.http(), &mris).await?;
+    Ok(in_office_now(&people, &presences))
+}
+
+/// The people whose presence says they're in the office, confirmed first.
+pub(crate) fn in_office_now(
+    people: &[serde_json::Value],
+    presences: &[super::presence::UserPresence],
+) -> Vec<serde_json::Value> {
+    let mut out: Vec<serde_json::Value> = people
+        .iter()
+        .filter_map(|p| {
+            let mri = p["mri"].as_str()?;
+            let pr = presences.iter().find(|x| x.mri.eq_ignore_ascii_case(mri))?;
+            if pr.work_location != "Office" {
+                return None;
+            }
+            let mut v = p.clone();
+            v["confirmed"] = (pr.work_location_source != "ScheduledLocation").into();
+            Some(v)
+        })
+        .collect();
+    out.sort_by_key(|v| !v["confirmed"].as_bool().unwrap_or(false));
+    out
 }
 
 const COLLABORATORS_QUERY: &str = "query GetCollaborators($input: ListCollaboratorsRequest!) {\n  listCollaborators(request: $input) {\n    collaborators {\n      id: mailboxId\n      mailboxId\n      isFavorite\n      suggestedReasons\n      source\n      primarySmtpAddress\n      sortKey\n      __typename\n    }\n    __typename\n  }\n}\n";

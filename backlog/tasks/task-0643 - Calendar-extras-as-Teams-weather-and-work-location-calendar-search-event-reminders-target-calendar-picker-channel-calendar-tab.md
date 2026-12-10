@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-09T01:06:00Z'
-updated_date: '2026-12-10T15:23:00Z'
+updated_date: '2026-12-10T17:22:00Z'
 labels:
   - parity
   - desktop
@@ -82,6 +82,13 @@ Priority from the gap list: P2 (raised in the 2026-12-08 recheck: it now covers 
 - Next step, same 2026-12-10 session: around 15:30–16:00 UTC, just before the accounts' day starts, capture Teams' work plan card before working hours (as OST Test 2) and match OST's. After capturing the after-hours request at 17:00 PT, enable Office and Remote on the after-hours line to match Teams. Until then #370 is partial on this point: don't merge it with them disabled unless it's marked partial with this step.
 
 - 2026-12-10 07:23 PT, before working hours (Teams on the web, OST Test 2, Thursday, Remote): today's card adds no line before the day's hours. It's the in-hours layout (6 px lower, the office line at 112, 213 tall with nobody in) and says "No colleagues in office". OST now puts today's office line at 112, not 114.
+
+- 2026-12-10 16:14–17:22 UTC session (Pacific working hours, OST Test 2 viewing; all three account locks held while sessions ran):
+  - test1's and test3's recurring Thursday was set to Office through OST's set-up. Next Thursday (12/17) lists both in Teams ("Planned to be in office", O3 and O1).
+  - Today's (12/10) card in Teams kept saying "No colleagues in office", even with test1 and test3 online in Teams web with their Calendar open. Today's list is not the plan: it seems to be who has checked in to the office now. Yesterday test3 did show there, after setting its plan in Teams itself.
+  - Setting test2 itself to Office today showed "In office" on the top line and a "Checked-in here" pill (10/600 #616161 on #F0F0F0, 16 tall at 46,107) under the hours, with the office line at 136. Still no colleagues. test2 was set back to Remote (its earlier override) afterwards.
+  - Today's card requests came from cache, so the query behind today's list wasn't captured. The two-person fold and the badges on today's card couldn't be reproduced.
+- Next step: find what puts a colleague in today's "People in office" (check-in through Places or Teams). Then measure the fold with two people, and match OST: today it lists planned colleagues, where Teams shows only those checked in. Also: the "In office" / "Checked-in here" state of your own card today, and the after-hours request (still disabled).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

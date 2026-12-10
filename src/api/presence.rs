@@ -1279,7 +1279,7 @@ p, li { white-space: pre-wrap; }
 }
 
 /// Someone's presence as the presence service reports it.
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, Default, serde::Serialize)]
 pub struct UserPresence {
     pub mri: String,
     /// Available, Busy, DoNotDisturb, BeRightBack, Away, Offline, …

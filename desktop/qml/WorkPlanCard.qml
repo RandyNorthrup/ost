@@ -51,7 +51,8 @@ Item {
             // The day in the plan's own offset and zone, as Places asks.
             const st = (s && s.start) || "", off = st.length > 19 ? st.slice(19) : "Z", ds = st.slice(0, 10) || card.th.fmtDate(d, "yyyy-MM-dd")
             askedFor = ds + "T00:00:00.000" + off
-            card.view.calendarAction("officeColleagues", JSON.stringify({ start: ds + "T00:00:00.000" + off, end: ds + "T23:59:59.999" + off, zone: (s && s.timeZone) || "UTC" }))
+            // (Today: who's in the office now; other days: their plans.)
+            card.view.calendarAction("officeColleagues", JSON.stringify({ start: ds + "T00:00:00.000" + off, end: ds + "T23:59:59.999" + off, zone: (s && s.timeZone) || "UTC", today: card.view.sameDay(d, card.view.now) }))
             const p = item.mapToItem(card.view, 0, 0)
             x = Math.max(8, Math.min(card.view.width - width - 8, p.x + item.width + 8)); y = p.y - 8
             open()
@@ -150,9 +151,15 @@ Item {
             readonly property bool liveDay: card.view.sameDay(planCard.day, card.view.now)
             readonly property bool afterHours: liveDay && !!planCard.seg && !!planCard.seg.end && card.view.now > new Date(planCard.seg.end)
             readonly property var people: afterHours ? [] : (planCard.colleagues || [])
-            /// (Six pictures to a row; more wrap, 50 apart.)
-                readonly property int faceRows: Math.max(1, Math.ceil(people.length / 6))
-                readonly property real officeHeight: people.length === 0 ? 57 : (!liveDay ? 97 : card.officeOpen ? 133 : 49) + (liveDay && !card.officeOpen ? 0 : (faceRows - 1) * 50)
+            /// Today: "In office" (checked in or set by hand) and
+            /// "Planned to be in office"; other days the plan's one.
+            readonly property var groups: !liveDay ? [{ title: qsTr("Planned to be in office"), people: people }]
+                : [{ title: qsTr("In office"), people: people.filter(p => !!p.confirmed) },
+                   { title: qsTr("Planned to be in office"), people: people.filter(p => !p.confirmed) }].filter(g => g.people.length > 0)
+            /// (A group: its heading, 24, then six pictures to a row, 50
+            /// apart; groups 8 apart.)
+            readonly property real groupsHeight: groups.reduce((h, g) => h + 24 + Math.max(1, Math.ceil(g.people.length / 6)) * 50 - 2, 0) + Math.max(0, groups.length - 1) * 8
+            readonly property real officeHeight: people.length === 0 ? 57 : liveDay && !card.officeOpen ? 49 : (liveDay ? 47 : 13) + groupsHeight + (liveDay ? 14 : 12)
             readonly property var presences: {
                 const out = {}
                 try { const m = JSON.parse(card.chat.peoplePresenceJson || "{}"); for (const k in m) out[k.toLowerCase()] = m[k] } catch (e) {}
@@ -212,32 +219,47 @@ Item {
                 Accessible.checked: card.officeOpen
                 Accessible.onPressAction: card.officeOpen = !card.officeOpen
             }
-            Text {
+            // Their pictures by group: today those checked in (or set
+            // by hand) first, then those only planned; other days one
+            // group. Each: its heading (14 #242424, 20 tall), then 48 px
+            // cells 24 under it, six to a row, more rows 50 apart.
+            Column {
+                id: officeGroups
                 visible: body.people.length > 0 && (card.officeOpen || !body.liveDay)
-                x: body.liveDay ? 18 : 16; y: body.ruleY + (body.liveDay ? 47 : 13); height: 20; verticalAlignment: Text.AlignVCenter
-                textFormat: Text.PlainText; text: qsTr("Planned to be in office")
-                font.family: card.th.font; font.pixelSize: 14; color: card.th.text
-                Accessible.role: Accessible.Heading
-            }
-            Flow {
-                id: officePeople
-                visible: body.people.length > 0 && (card.officeOpen || !body.liveDay)
-                x: body.liveDay ? 18 : 16; y: body.ruleY + (body.liveDay ? 71 : 37); width: 300; spacing: 2
+                x: body.liveDay ? 18 : 16; y: body.ruleY + (body.liveDay ? 47 : 13); width: 300
+                spacing: 8
                 Repeater {
-                    model: officePeople.visible ? body.people : []
-                    delegate: Item {
-                        id: face
+                    model: officeGroups.visible ? body.groups : []
+                    delegate: Column {
+                        id: grp
                         required property var modelData
-                        width: 48; height: 48
-                        // (Hovering opens their card, clicking the full one.)
-                        Avatar {
-                            anchors.centerIn: parent; size: 32; colorful: true
-                            name: face.modelData.name || face.modelData.address || ""
-                            photoId: face.modelData.mri || ("mail:" + (face.modelData.address || ""))
-                            presence: body.liveDay ? (body.presences[String(face.modelData.mri || "").toLowerCase()] || "") : ""
-                            opensProfile: true
-                            Accessible.role: Accessible.Button
-                            Accessible.name: qsTr("Opens card for %1").arg(name)
+                        width: 300; spacing: 4
+                        Text {
+                            height: 20; verticalAlignment: Text.AlignVCenter
+                            textFormat: Text.PlainText; text: grp.modelData.title
+                            font.family: card.th.font; font.pixelSize: 14; color: card.th.text
+                            Accessible.role: Accessible.Heading
+                        }
+                        Flow {
+                            width: 300; spacing: 2
+                            Repeater {
+                                model: grp.modelData.people
+                                delegate: Item {
+                                    id: face
+                                    required property var modelData
+                                    width: 48; height: 48
+                                    // (Hovering opens their card, clicking the full one.)
+                                    Avatar {
+                                        anchors.centerIn: parent; size: 32; colorful: true
+                                        name: face.modelData.name || face.modelData.address || ""
+                                        photoId: face.modelData.mri || ("mail:" + (face.modelData.address || ""))
+                                        presence: body.liveDay ? (body.presences[String(face.modelData.mri || "").toLowerCase()] || "") : ""
+                                        opensProfile: true
+                                        Accessible.role: Accessible.Button
+                                        Accessible.name: qsTr("Opens card for %1").arg(name)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
