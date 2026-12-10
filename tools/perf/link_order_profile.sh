@@ -6,21 +6,23 @@
 # page cache) with a release + test-harness build, signed in as ost-test1 (profile spatest),
 # then: gzip -9nc <out dir>/order.txt > desktop/link-order.txt.gz
 set -u
-BIN=$1
+# The binary as /proc/<pid>/exe and perf's dso field show it: absolute, no symlinks.
+BIN=$(readlink -f "$1")
 D=$2
 mkdir -p "$D"
 ENVS=(XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0
     DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus BROWSER=/bin/true
     OST_PROFILE=spatest OST_CAMERA_DEVICE=/dev/video99 'RUST_LOG=warn,ost_mem=debug')
 
-# A perf recording -> the binary's function names in it, first-run order
-# (each call's caller and callee).
+# A perf recording -> the binary's function names in it, first-run order.
+# Each call event is "<ip> <caller> (<dso>) => <addr> <callee> (<dso>)": a
+# name counts only when the dso after it is the binary (not the libraries
+# it calls or that call it).
 names() {
     perf script -i "$1" --itrace=c --no-demangle -F ip,sym,addr,dso 2>/dev/null |
-        awk -v b="$BIN" 'index($0, b) {
-            n = split($0, f, " ")
-            for (i = 1; i <= n; i++)
-                if (f[i] != "=>" && f[i] !~ /^[0-9a-f]+$/ && f[i] !~ /^\(/ && f[i] != "[unknown]") print f[i]
+        awk -v d="($BIN)" '{
+            for (i = 1; i < NF; i++)
+                if ($(i + 1) == d && $i !~ /^[0-9a-f]+$/ && $i != "[unknown]" && $i != "=>") print $i
         }' |
         awk '!seen[$0]++'
 }
@@ -37,8 +39,8 @@ sudo -n perf record -q -e intel_pt//u -m,128M -o "$D/start.data" -- \
     sudo -n -u "$USER" env "${ENVS[@]}" "$BIN" --perf-test --perf-suite=idle >"$D/start.log" 2>&1 &
 perfpid=$!
 sleep 8
-for p in $(pgrep -u "$USER" -x ost-desktop); do
-    [ "$(readlink "/proc/$p/exe")" = "$BIN" ] && kill "$p"
+for p in $(pgrep -u "$USER"); do
+    [ "$(readlink "/proc/$p/exe" 2>/dev/null)" = "$BIN" ] && kill "$p"
 done
 wait "$perfpid" 2>/dev/null
 sleep 2

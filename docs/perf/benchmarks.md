@@ -84,7 +84,7 @@ TASK-0589 split the desktop backend's one QObject into domain objects (docs/desk
 - **One codegen unit** (`[profile.release] codegen-units = 1`): the binary is 22.8 MB smaller (320.2 against 343.0 MB). Alone, it starts 13–62 ms faster than base (7 of 8 rotated rounds) but didn't fix idle (240 / 218 and 267 / 237 in two runs).
 - **A profiled function order** (desktop/link-order.txt.gz, build.rs):
   - An Intel PT trace (every branch, not samples; `tools/perf/link_order_profile.sh`) of a cold start's first 8 s and of 4 minutes idle after the away trim.
-  - It found 2,100 functions of ost-desktop run idle and 23,642 run in the start-up.
+  - It found about 2,100 functions run idle and 23,600 run in the start-up. The first version of the script also kept the shared libraries' names at each call's other end: about 600 of the file's 24,076 lines are those, and lld skips names the binary doesn't define. The script now keeps only the binary's names.
   - lld lays the idle ones out first, then the start-up ones.
   - build.rs probes the link first (as qt-build-utils picks the linker: lld when the system `ld` is GNU ld.bfd), and links without the order when the linker doesn't take one (GNU ld, gold).
 
