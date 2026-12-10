@@ -442,6 +442,8 @@ Rectangle {
         return !!f && !!f.id && (f.kind === "Favorites" || isUsers(f)) && (f.sort || "UserDefinedCustomOrder") === "UserDefinedCustomOrder" && !filtered
     }
     readonly property bool teamsReorderable: !filtered && root.teams.length > 1
+    /// A section a chat or channel can be dragged into is listed here.
+    readonly property bool crossDrag: root.sections.some(sec => (sec.folder.kind === "Favorites" || root.isUsers(sec.folder)) && !!sec.folder.id)
     /// Draggable rows by "group|key" (group: a section id, or "teams").
     property var dragRows: Object.create(null)
     function registerDrag(group, key, item) { if (group && key) dragRows[group + "|" + key] = item }
@@ -487,6 +489,9 @@ Rectangle {
             // channel of a section the Teams pane doesn't list: it only
             // moves within its own section, as before.)
             if (from >= 0 && slots.length >= 2) drag = Object.assign({}, drag, { slots: slots, from: from, at: from })
+            // (Nowhere else it can go and no section of its own to reorder
+            // in: no drag.)
+            else if (!group) drag = null
         }
     }
     function dragMove(scene) {
@@ -672,8 +677,17 @@ Rectangle {
     function slotLineY(s, key) {
         let lineY = -1
         if (s.group) {
+            // (By the rows shown: items not shown, as read ones under
+            // Unread only, take no room.) Above the first shown item at or
+            // after the place, else under the last one before it.
             const rows = root.shownRows(s.group, key)
-            if (rows.length) lineY = s.index === 0 ? rows[0].y : rows[Math.min(s.index, rows.length) - 1].y + rows[Math.min(s.index, rows.length) - 1].h - 2
+            if (rows.length) {
+                const order = s.order || []
+                const shown = new Set(rows.map(r => r.key))
+                const next = order.slice(s.index).find(k => shown.has(k))
+                const at = next === undefined ? rows.length : rows.findIndex(r => r.key === next)
+                lineY = at === 0 ? rows[0].y : rows[at - 1].y + rows[at - 1].h - 2
+            }
         }
         if (lineY < 0) {
             const h = root.rowsForTest["sec:" + root.sectionKey(s.folder)]
@@ -2469,7 +2483,7 @@ Rectangle {
         readonly property bool reorderingThis: root.reordering(dragGroup, chat.id)
         DragHandler {
             target: null
-            enabled: !root.filtered && !root.reorderKey
+            enabled: !root.filtered && !root.reorderKey && (row.dragGroup !== "" || root.crossDrag)
             dragThreshold: 4
             grabPermissions: PointerHandler.CanTakeOverFromItems | PointerHandler.CanTakeOverFromHandlersOfDifferentType
             cursorShape: Qt.ClosedHandCursor
@@ -3056,7 +3070,9 @@ Rectangle {
         readonly property bool reorderingThis: root.reordering(dragGroup, channel.id)
         DragHandler {
             target: null
-            enabled: !root.filtered && !root.reorderKey
+            // (A channel a section holds drags from there, not from under
+            // its team, where letting go would take it out of the section.)
+            enabled: !root.filtered && !root.reorderKey && (chRow.dragGroup !== "" || (root.crossDrag && !(chRow.underTeam && chRow.channel.id in root.sectioned)))
             dragThreshold: 4
             grabPermissions: PointerHandler.CanTakeOverFromItems | PointerHandler.CanTakeOverFromHandlersOfDifferentType
             cursorShape: Qt.ClosedHandCursor
