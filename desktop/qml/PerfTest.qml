@@ -731,6 +731,27 @@ Item {
         }))
     }
 
+    // reader: Immersive Reader's first open on the open chat's newest
+    // message, from launch to its web view made (reader_view, with a frame).
+    // --perf-hover-ms: the message menu's Immersive Reader row highlighted
+    // that long first (a build without the warm-up ignores it; TASK-0492).
+    function step_reader(done) {
+        const host = refs.kConversation.messageHostForTest ? refs.kConversation.messageHostForTest() : null
+        let msgs = []
+        try { msgs = JSON.parse(chatBe.messagesJson || "[]") } catch (e) {}
+        const m = msgs.filter(x => x && (x.content || x.html || x.text)).pop()
+        if (!host || !m) { log("reader_view none"); done(); return }
+        const go = () => {
+            const start = Date.now()
+            host.openImmersiveReader(m)
+            timed(start, () => { const r = host.immersiveReaderObj; return !!r && !!r.web }, 15000, (ms, ok) => {
+                log("reader_view", ok ? ms : "timeout")
+                later(1500, () => { try { host.immersiveReaderObj.close() } catch (e) {} later(1000, done) })
+            })
+        }
+        if (hoverMs > 0 && host.warmWeb) { host.warmWeb(); later(hoverMs, go) } else go()
+    }
+
     // sound: a notification banner's first sound, from the banner's
     // add() to its player playing (sound_play), and the device it plays
     // on against Settings ▸ Devices' speaker (sound_device); then the
@@ -765,6 +786,7 @@ Item {
                 })
             })
         })
+    }
 
     // renew: the silent renewal's block of the UI thread, from
     // backend.renewSignIn() to its return (its page, RenewWeb.qml, is made
