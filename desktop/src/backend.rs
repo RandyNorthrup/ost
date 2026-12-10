@@ -2999,7 +2999,12 @@ fn channel_action_outcome(
     // failed Leave channel or team fold must show again).
     if matches!(
         op,
-        "people-list-add" | "people-list-remove" | "leave-channel" | "team-collapsed"
+        "people-list-add"
+            | "people-list-remove"
+            | "leave-channel"
+            | "team-collapsed"
+            | "channel-members"
+            | "tag-members"
     ) {
         static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         outcome["seq"] = json!(SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed));

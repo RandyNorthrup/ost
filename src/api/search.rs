@@ -926,10 +926,10 @@ pub async fn new_chat_suggestions_with(
 /// team (its thread), tag_name, team_name, name: "{tag} ({team})", count}.
 pub fn match_tags(cards: &[serde_json::Value], query: &str) -> Vec<serde_json::Value> {
     let q = query.trim();
+    let q = q.strip_prefix('@').unwrap_or(q).trim().to_lowercase();
     if q.is_empty() {
         return Vec::new();
     }
-    let q = q.strip_prefix('@').unwrap_or(q).to_lowercase();
     let words: Vec<&str> = q.split_whitespace().collect();
     let all_words = |t: &str| !words.is_empty() && words.iter().all(|w| t.contains(w));
     let s = |v: &serde_json::Value, k: &str| v[k].as_str().unwrap_or_default().to_string();
@@ -1839,6 +1839,9 @@ mod tests {
         assert_eq!(ids("@ost"), ids("ost"));
         assert_eq!(ids("tag ost"), ["a", "f"]);
         assert!(ids("").is_empty());
+        // A bare "@" finds none; "@ ost" is "ost".
+        assert!(ids("@").is_empty() && ids(" @  ").is_empty());
+        assert_eq!(ids("@ ost"), ids("ost"));
         let t = &match_tags(&cards, "ost test")[0];
         assert_eq!(t["kind"], "tag");
         assert_eq!(t["name"], "OST test tag (OST Test Team)");

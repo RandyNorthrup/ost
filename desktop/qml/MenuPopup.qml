@@ -147,7 +147,9 @@ Popup {
     /// menu), 0: their own width (a split row's submenu, Teams' Mark all
     /// as read options).
     property real submenuMinWidth: -1
-    implicitWidth: fabric ? fabricWidth : Math.min(290, Math.max(widest.value, minRowWidth)) + 2 * padding
+    // (At most 290 wide, unless the menu asks for more: Teams' More list
+    // options is 24rem while it shows "Try it".)
+    implicitWidth: fabric ? fabricWidth : Math.min(Math.max(290, minRowWidth), Math.max(widest.value, minRowWidth)) + 2 * padding
     // The rows are made the first time the menu opens (TASK-0484): the
     // app has ~1,400 menus and making all their rows, icons and tooltips
     // took most of start-up. Until then the menu's height comes from its
@@ -867,6 +869,7 @@ Popup {
                         x: row.modelData.toggle ? 60 : row.modelData.zoom ? 8 : root.viewStyle && !row.modelData.icon ? 10 : root.rowLabelX(row.modelData); y: row.wrapped ? 6 : (parent.height - height) / 2
                         width: parent.width - x - 6 - (secondaryText.visible ? secondaryText.implicitWidth + 8 : 0)
                             - (root.wrapLabels && row.modelData.keys ? 24 + keysText.implicitWidth : 0)
+                            - (row.modelData.pill ? pillBadge.width + root.keysMargin + 8 : 0)
                         elide: root.wrapLabels ? Text.ElideNone : Text.ElideRight
                         wrapMode: root.wrapLabels ? Text.Wrap : Text.NoWrap
                         lineHeight: root.wrapLabels ? 20 : 1; lineHeightMode: root.wrapLabels ? Text.FixedHeight : Text.ProportionalHeight

@@ -497,6 +497,8 @@ Item {
         id: leaveDialog
         property bool lastOwner: false
         property bool failed: false
+        /// Its own Leave is on its way (only then is a failure its to show).
+        property bool leaving: false
         readonly property bool teamAccess: (channel.channel_type || 0) === 2 && root.teamMember
         titleText: failed ? "" : lastOwner ? qsTr("Assign a new channel owner before leaving") : qsTr("Leave channel?")
         actionText: failed ? qsTr("Try again") : qsTr("Leave channel")
@@ -505,7 +507,7 @@ Item {
         function startFailed(c) { channel = c; lastOwner = false; failed = true; open() }
         onAboutToShow: if (!failed) { lastOwner = false; if (channel.owner === true) root.backendRef.channelAction("channel-members", root.teamId, channel.id, "") }
         onClosed: failed = false
-        onAccepted: root.backendRef.channelAction("leave-channel", root.teamId, channel.id, "")
+        onAccepted: { leaving = true; root.backendRef.channelAction("leave-channel", root.teamId, channel.id, "") }
         Text {
             width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText
             text: leaveDialog.failed ? qsTr("Something went wrong when you tried to leave.")
@@ -517,13 +519,13 @@ Item {
         Item { width: 1; height: 12 }
         Connections {
             target: root.backendRef
-            enabled: leaveDialog.channel && !!leaveDialog.channel.id
+            enabled: leaveDialog.opened || leaveDialog.leaving
             function onChannelActionResultChanged() {
                 const r = JSON.parse(root.backendRef.channelActionResult || "{}")
                 if (r.channel !== leaveDialog.channel.id) return
                 if (r.op === "channel-members" && r.ok && leaveDialog.opened && !leaveDialog.failed)
                     leaveDialog.lastOwner = (r.data.members || []).filter(m => m.owner).length === 1 && leaveDialog.channel.owner === true
-                else if (r.op === "leave-channel" && !r.ok) leaveDialog.startFailed(leaveDialog.channel)
+                else if (r.op === "leave-channel" && leaveDialog.leaving) { leaveDialog.leaving = false; if (!r.ok) leaveDialog.startFailed(leaveDialog.channel) }
             }
         }
     }
