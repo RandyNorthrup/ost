@@ -533,7 +533,10 @@ Rectangle {
                     }
                 }
                 HoverHandler { id: hover }
-                TapHandler { onTapped: railItem.rail.activate(railItem.modelData.key) }
+                // (One path for a click and an assistive technology's press:
+                // TASK-0662.)
+                function activate() { if (!railItem.modelData.divider) railItem.rail.activate(railItem.modelData.key) }
+                TapHandler { onTapped: railItem.activate() }
                 // Keyboard (Teams' app bar: Ctrl+F6 lands on its first app;
                 // Up / Down move, Enter or Space opens, the 2 px ring).
                 Rectangle {
@@ -593,6 +596,7 @@ Rectangle {
                 function tipForTest() { return railTip }
                 Accessible.role: modelData.divider ? Accessible.Separator : Accessible.Button
                 Accessible.name: modelData.keys ? qsTr("%1 (%2)").arg(modelData.label).arg(modelData.keys) : modelData.label
+                Accessible.onPressAction: railItem.activate()
             }
         }
     }
@@ -885,13 +889,12 @@ Rectangle {
             font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(row, theme.text)
         }
         HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler {
-            onTapped: {
-                moreApps.close()
-                if (row.entry.store) root.pick("add")
-                else root.openApp(row.entry.key)
-            }
+        function activate() {
+            moreApps.close()
+            if (row.entry.store) root.pick("add")
+            else root.openApp(row.entry.key)
         }
+        TapHandler { onTapped: row.activate() }
         TapHandler {
             acceptedButtons: Qt.RightButton
             onTapped: ev => {
@@ -906,6 +909,7 @@ Rectangle {
         }
         Accessible.role: Accessible.Button
         Accessible.name: entry.label || ""
+        Accessible.onPressAction: row.activate()
     }
 
     // Teams' app bar tooltip (Fluent's Tooltip, "after" the button; read
