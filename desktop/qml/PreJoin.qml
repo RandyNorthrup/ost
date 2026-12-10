@@ -1585,14 +1585,17 @@ Window {
             Rectangle {
                 id: noneCard
                 readonly property bool selected: win.audio === "none"
+                // (The header's height, worked out here so the card and its
+                // header don't bind to each other.)
+                readonly property real headerHeight: selected ? Math.max(44.7, 330.2 - 3 * win.otherCardHeight - 3 * audioColumn.spacing - 89.3) : win.otherCardHeight
                 width: 449; radius: 4
-                height: selected ? noneHeader.height + 89.3 : win.otherCardHeight
+                height: selected ? headerHeight + 89.3 : win.otherCardHeight
                 color: theme.highContrast && selected ? theme.hcHighlight : theme.surface
                 border.color: theme.dividerSoft; border.width: 0.67
                 Item {
                     id: noneHeader
                     width: parent.width
-                    height: noneCard.selected ? Math.max(44.7, 330.2 - 3 * win.otherCardHeight - 3 * audioColumn.spacing - 89.3) : parent.height
+                    height: noneCard.headerHeight
                     Radio {
                         x: 16; anchors.verticalCenter: parent.verticalCenter
                         on: noneCard.selected; label: qsTr("Don't use audio")
