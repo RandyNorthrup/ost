@@ -2765,6 +2765,7 @@
 ["Message...", "", "x.odsp.fb.o:6671.Ae", []],
 ["Messages", "", "messaging:k18ctezar", []],
 ["Messages from unknown or unexpected people could be spam or phishing attempts. Never share your account information or authorize sign-in requests over chat.", "messaging:karvikcmc", "messaging:karvikcmc", []],
+["Messages with more than %1 images can't be forwarded.", "messaging:kakzls1mu", "messaging:kakzls1mu", ["maxImageCount"]],
 ["Messages you send are only visible to people currently in the lobby. They can view messages but not reply.", "", "compose:k6nojemfh", []],
 ["Messages you send to people waiting in the lobby will show up here.", "", "messaging:kczztvkv2", []],
 ["Messaging", "", "extensibility:kcstufavz", []],

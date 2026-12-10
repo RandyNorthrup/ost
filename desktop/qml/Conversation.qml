@@ -275,6 +275,8 @@ Rectangle {
         if (i < 0) return ""
         list.positionViewAtIndex(i, ListView.Contain)
         const id = root.listRows[i].id
+        // (No reacting in an archived team: no bar to hold open.)
+        if (!msgHost.canReact) return id
         forceBarId = id
         Qt.callLater(() => { const it = list.itemAtIndex(i); if (it && it.focusReactions) it.focusReactions() })
         return id
@@ -337,7 +339,7 @@ Rectangle {
             return has("delete") ? () => { root.deleteMessage(m.id); root.listAnnounce(qsTr("Message deleted. Press enter to activate the undo button section.")) } : null
         case "p": return has("pin") || has("unpin") ? () => chatBackend.setMessagePinned(m.id, has("pin")) : null
         case "s": return has("save") || has("unsave") ? () => msgHost.saveMessage(m, has("save")) : null
-        case "u": return has("unread") ? () => { chatBackend.markMessageUnread(m.id, m.client_message_id || ""); root.listAnnounce(qsTr("Message marked as unread")) } : null
+        case "u": return has("unread") ? () => { chatBackend.markMessageUnread(m.id, m.client_message_id || ""); root.listAnnounce(qsTr("Message marked as unread", "messaging:k2g4wb4oj")) } : null
         case "f": return has("forward") && !root.selecting ? () => msgHost.forwardOne(m) : null
         case "t": return root.threadsLayout && !m.scheduled_at ? () => root.openThread(m.root_id || m.id) : null
         case "q": return has("reply") ? () => msgHost.replyWithQuote(m) : null
@@ -1393,6 +1395,7 @@ Rectangle {
     onChatIdChanged: {
         if (focusLatestPending && focusLatestChat !== chatId) focusLatestPending = false
         root.deleteFailedIds = ({})
+        safeBarTimer.stop(); root.safeBarId = ""
         const perfT = root.perfOn ? Date.now() : 0
         compose.storageFull = false
         requestPreview = false
@@ -1492,6 +1495,7 @@ Rectangle {
         onReactRequested: (id, key, on) => root.react(id, key, on)
         onDeleteRequested: id => root.deleteMessage(id)
         onOpenChatSettings: root.openChatSettings()
+        appActionsEnabled: true
         onMessageActionRequested: (app, cmd, m) => root.runMessageAction(app, cmd, m)
         canPopOut: root.isChannel && !root.pane
         stoBodyType: root.isChannel && !root.postsLayout ? "SingleMessage" : ""
@@ -3210,6 +3214,8 @@ Rectangle {
         onHeightChanged: root.navSoon()
         onContentYChanged: {
             root.navSoon()
+            // (The hover bar closes on scroll: no safe zone holds it.)
+            if (root.safeBarId !== "") { safeBarTimer.stop(); root.safeBarId = "" }
             if (root.rowsDirty) return
             const i = topIndex()
             if (i >= 0 && i >= count - 3 && chatBackend.messagesHasOlder && !chatBackend.messagesLoadingOlder && keepId === "" && !root.historyCut) {

@@ -20,7 +20,7 @@ Item {
     // Teams' canReact is false in an archived team (TASK-0645): no quick
     // reactions on the hover bar or the right-click menu, no More
     // reactions, and the pills don't toggle.
-    readonly property bool teamArchived: isChannel && teamId !== "" && (JSON.parse(chatBackend.teamsJson || "[]").find(t => t.id === teamId) || {}).archived === true
+    readonly property bool teamArchived: teamId !== "" && (JSON.parse(chatBackend.teamsJson || "[]").find(t => t.id === teamId) || {}).archived === true
     readonly property bool canReact: !teamArchived
     property string teamName: ""
     property string chatName: ""
@@ -77,10 +77,13 @@ Item {
     // Your installed apps' message actions in this conversation (api::
     // compose_apps::message_actions), asked for once per conversation.
     property var messageApps: []
+    /// Whether this host runs apps' message actions (the conversation's
+    /// does; other views list none rather than offer one that does nothing).
+    property bool appActionsEnabled: false
     property string messageAppsFor: ""
     readonly property string messageAppsReq: "msgapps:" + chatId
     function loadMessageApps() {
-        if (!chatId || messageAppsFor === chatId) return
+        if (!appActionsEnabled || !chatId || messageAppsFor === chatId) return
         messageAppsFor = chatId
         appHostBackend.composeAppRequest("messageApps", messageAppsReq, JSON.stringify({ conversation: chatId }))
     }
@@ -104,7 +107,7 @@ Item {
             out.push({ key: "app:" + a.id + ":" + c.id, label: String(c.title || c.id), image: a.icon || "", app: a, command: c })
         return out
     }
-    function react(id, key, on) { root.reactRequested(id, key, on) }
+    function react(id, key, on) { if (root.canReact) root.reactRequested(id, key, on) }
     signal openChatSettings()
     // The popups, made on first use (TASK-0505: a conversation view opens
     // without them): <name>Now() makes one if need be; these are the ones
@@ -280,7 +283,7 @@ Item {
         // {channel} | Share to Outlook, Translate, Immersive Reader | Report
         // this message | More actions.
         if (context === "discover") {
-            out.push({ key: "forward", label: qsTr("Forward"), icon: "share-forward-20", keys: "F" })
+            out.push(root.forwardItem(m, "discover"))
             out.push(m.following
                 ? { key: "unfollow", label: qsTr("Unfollow thread"), icon: "chat-multiple-minus-20" }
                 : { key: "follow", label: qsTr("Follow thread"), icon: "chat-multiple-20" })
@@ -310,11 +313,11 @@ Item {
             if (context === "post") out.push(m.following
                 ? { key: "unfollow", label: qsTr("Unfollow thread"), icon: "chat-multiple-minus-20" }
                 : { key: "follow", label: qsTr("Follow thread"), icon: "chat-multiple-20" })
-            out.push({ key: "copy-link", label: qsTr("Copy link"), icon: "link-20", title: qsTr("Copy message link", "messaging:kdbk1901t") })
+            out.push({ key: "copy-link", label: qsTr("Copy link"), icon: "link-20", title: qsTr("Copy message link", "messaging:kdbk1901t"), aria: qsTr("Copy message link", "messaging:kdbk1901t") })
             out.push(save)
             const remindPost = root.reminderItem(m)
             if (remindPost) out.push(remindPost)
-            if (own) out.push({ key: "delete", label: qsTr("Delete"), icon: "delete-menu-20", keys: "Del", title: qsTr("Delete this message") })
+            if (own) out.push({ key: "delete", label: qsTr("Delete"), icon: "delete-menu-20", keys: "Del", title: qsTr("Delete this message"), aria: qsTr("Delete this message") })
             if (context === "post") out.push(m.pinned
                 ? { key: "unpin", label: qsTr("Unpin for everyone"), icon: "pin-off-20", keys: "P" }
                 : { key: "pin", label: qsTr("Pin for everyone"), icon: "pin-20", keys: "P" })
@@ -353,11 +356,11 @@ Item {
         if (rightClick || own) out.push({ key: "reply", label: personal ? qsTr("Reply") : qsTr("Reply with quote"), icon: personal ? "arrow-reply-20" : "quote-reply-20", keys: "Q" })
         if (rightClick && root.canEdit(m)) out.push({ key: "edit", label: qsTr("Edit"), icon: "edit-20", keys: "E" })
         out.push(root.forwardItem(m, "chat"))
-        out.push({ key: "copy-link", label: qsTr("Copy link"), icon: "link-20", title: qsTr("Copy message link", "messaging:kdbk1901t") })
+        out.push({ key: "copy-link", label: qsTr("Copy link"), icon: "link-20", title: qsTr("Copy message link", "messaging:kdbk1901t"), aria: qsTr("Copy message link", "messaging:kdbk1901t") })
         if (!personal) out.push(save)
         const remind = personal ? null : root.reminderItem(m)
         if (remind) out.push(remind)
-        if (own) out.push({ key: "delete", label: qsTr("Delete"), icon: "delete-menu-20", keys: "Del", title: qsTr("Delete this message") })
+        if (own) out.push({ key: "delete", label: qsTr("Delete"), icon: "delete-menu-20", keys: "Del", title: qsTr("Delete this message"), aria: qsTr("Delete this message") })
         out.push(m.pinned
             ? { key: "unpin", label: qsTr("Unpin for everyone"), icon: "pin-off-20", keys: "P" }
             : { key: "pin", label: qsTr("Pin for everyone"), icon: "pin-20", keys: "P" })
@@ -746,6 +749,7 @@ Item {
         id: whoReactedC
         WhoReacted {
             id: whoReacted
+            canRemove: root.canReact
             onRemoveMine: (id, key) => root.react(id, key, false)
             onUsersWanted: (id, key) => chatBackend.loadReactionUsers(id, key)
             onHoveredChanged: if (!hovered && !focus) whoCloseTimer.restart()
