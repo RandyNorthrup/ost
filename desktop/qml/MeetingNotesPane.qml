@@ -118,7 +118,7 @@ Rectangle {
                 // still being found or made would make its own page.)
                 .concat(root.popped || !(root.url || root.sharedUrl) ? [] : [{ separator: true }, { key: "popout", label: qsTr("Open in new window"), icon: "window-new-20" }])
         onPicked: i => {
-            const k = items[i].key
+            var k = items[i].key
             if (k === "popout") { root.popOut(); return }
             const link = root.url || root.sharedUrl
             if (!link) return

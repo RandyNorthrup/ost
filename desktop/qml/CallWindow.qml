@@ -4641,7 +4641,7 @@ Window {
             onClosed: win.side = ""
             // Teams: the pane closes and the notes open in their own window.
             // (Where the pane is, taken before it hides: the window opens there.)
-            onPopOut: { const at = meetingNotesPane.mapToGlobal(0, 0); win.side = ""; win.popOutNotes(at) }
+            onPopOut: { var at = meetingNotesPane.mapToGlobal(0, 0); win.side = ""; win.popOutNotes(at) }
         }
         MeetingInfoPane {
             id: meetingInfoPane
@@ -5347,9 +5347,9 @@ Window {
                 // the window is then yours to resize).
                 width = Math.max(minimumWidth, meetingNotesPane.width > 0 ? meetingNotesPane.width : 324)
                 height = Math.max(minimumHeight, meetingNotesPane.height > 0 ? meetingNotesPane.height : win.height - 82)
-                const u = meetingNotesPane.url || meetingNotesPane.sharedUrl
+                var u = meetingNotesPane.url || meetingNotesPane.sharedUrl
                 poppedNotes.adopt(u, meetingNotesPane.title)
-                const at = win.notesPopAt.x >= 0 ? win.notesPopAt : meetingNotesPane.visible ? meetingNotesPane.mapToGlobal(0, 0) : Qt.point(win.x + win.width - width, win.y + win.height - height)
+                var at = win.notesPopAt.x >= 0 ? win.notesPopAt : meetingNotesPane.visible ? meetingNotesPane.mapToGlobal(0, 0) : Qt.point(win.x + win.width - width, win.y + win.height - height)
                 x = at.x; y = at.y
                 show(); raise(); requestActivate()
             }
