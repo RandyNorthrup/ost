@@ -433,7 +433,8 @@ Rectangle {
     function openParticipants() { participants.visible = true }
     /// The pane's people (you first), pinned messages (newest first, 10)
     /// and files (newest first).
-    function detailsMembers() { return participants.rosterMembers() }
+    // (Your own row has your presence, as the participants list shows it.)
+    function detailsMembers() { return participants.rosterMembers().map(m => m.me ? Object.assign({}, m, { presence: root.myPresence }) : m) }
     function detailsPinned() {
         return root.messages.filter(m => m.pinned && !m.deleted).slice().reverse().slice(0, 10)
             .map(m => ({ id: m.id, text: m.text || "", sender: m.mine ? root.myName : (m.sender || ""), sender_mri: m.mine ? backend.userMri : (m.sender_mri || ""), time: m.time }))
