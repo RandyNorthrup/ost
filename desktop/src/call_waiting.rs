@@ -81,20 +81,6 @@ fn take_held(slot: &mut CallSlot, call_id: &str) -> Option<Held> {
     Some(slot.held_more.remove(i))
 }
 
-/// Put the held call `call_id` on top (Merge Calls of that one). Whether
-/// it's held.
-pub(super) fn bring_to_top(slot: &mut CallSlot, call_id: &str) -> bool {
-    let Some(held) = take_held(slot, call_id) else {
-        return false;
-    };
-    if let Some(top) = slot.waiting_held.take() {
-        slot.held_more.push(top);
-    }
-    slot.waiting_held = Some(held);
-    republish_held(slot);
-    true
-}
-
 /// A newly held call goes on top; the one there joins the others.
 fn push_held(slot: &mut CallSlot, held: Held) {
     if let Some(top) = slot.waiting_held.take() {
@@ -152,8 +138,16 @@ pub(super) fn leave_held(slot: &mut CallSlot, call_id: &str) -> bool {
 /// The person in the call held for a waiting call (Merge Calls): their
 /// MRI, name, and their leg in the held call (with it the service moves
 /// them into the merged call silently; without it they're invited).
-pub(super) fn held_person(slot: &CallSlot) -> Option<(String, String, Option<serde_json::Value>)> {
-    let held = slot.waiting_held.as_ref()?;
+pub(super) fn held_person(
+    slot: &CallSlot,
+    call_id: Option<&str>,
+) -> Option<(String, String, Option<serde_json::Value>)> {
+    // (the call chosen in "Choose a call to merge", or the newest; the held
+    // calls keep their order)
+    let held = match call_id {
+        Some(id) => held_calls(slot).find(|h| h.call_id().as_deref() == Some(id))?,
+        None => slot.waiting_held.as_ref()?,
+    };
     let id = held.ui.peer_id.to_string();
     if id.is_empty() {
         return None;
@@ -176,13 +170,20 @@ pub(super) fn held_person(slot: &CallSlot) -> Option<(String, String, Option<ser
 /// merged and the guard are set now, before the request, so nothing that
 /// changes the held calls (another merge, a Resume) runs while it's out.
 /// No answer within [`MERGE_OUTCOME_WAIT`] is a failed merge.
-pub(super) fn begin_merge(slot: &mut CallSlot, person: String, me: Option<String>, title: String) {
+pub(super) fn begin_merge(
+    slot: &mut CallSlot,
+    person: String,
+    me: Option<String>,
+    title: String,
+    call_id: Option<String>,
+) {
     let at = std::time::Instant::now();
+    let call_id = call_id.or_else(|| slot.waiting_held.as_ref().and_then(Held::call_id));
     slot.merging = Some(PendingMerge {
         person,
         me,
         shown: (title, String::new()),
-        call_id: slot.waiting_held.as_ref().and_then(Held::call_id),
+        call_id,
         at,
     });
     runtime().spawn(async move {
@@ -194,6 +195,14 @@ pub(super) fn begin_merge(slot: &mut CallSlot, person: String, me: Option<String
             merge_failed_status();
         }
     });
+}
+
+/// The merged call's chat, created before the request (a success may
+/// come before the request's reply).
+pub(super) fn merge_thread(slot: &mut CallSlot, thread: &str) {
+    if let Some(pending) = slot.merging.as_mut() {
+        thread.clone_into(&mut pending.shown.1);
+    }
 }
 
 /// The merge request failed: nothing is pending.

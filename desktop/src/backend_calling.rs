@@ -3749,11 +3749,11 @@ impl qobject::CallBackend {
                     tracing::info!("merge: another merge is still out");
                     return;
                 }
-                if !chosen.is_empty() && !call_waiting::bring_to_top(&mut slot, &chosen) {
+                let target = (!chosen.is_empty()).then(|| chosen.clone());
+                let person = call_waiting::held_person(&slot, target.as_deref());
+                if person.is_none() && target.is_some() {
                     tracing::info!("merge: the call chosen isn't held any more");
-                    return;
                 }
-                let person = call_waiting::held_person(&slot);
                 // (the call merged, fixed before the request goes out)
                 if let Some((mri, name, _)) = &person {
                     let me = my_mri.as_ref().ok().cloned();
@@ -3762,6 +3762,7 @@ impl qobject::CallBackend {
                         mri.clone(),
                         me,
                         format!("{shown_name}, {name}"),
+                        target,
                     );
                 }
                 person
@@ -3779,6 +3780,7 @@ impl qobject::CallBackend {
             let result = async {
                 let members = vec![my_mri?, held_mri.clone(), shown_mri];
                 let thread = api::create_group_chat(&client?, &members, "").await?;
+                call_waiting::merge_thread(&mut *call_slot().lock().await, &thread);
                 let person = outgoing::MergePerson {
                     id: held_mri.clone(),
                     participant_id: uuid::Uuid::new_v4().to_string(),
