@@ -95,7 +95,7 @@ QtObject {
         // transfer <oid> <audio|voicemail> [topic…] (TASK-0622): as the
         // dialog's Transfer; transferdialog / consultdialog open the
         // dialogs over the call (which holds it), closedialog closes them.
-        else if (cmd === "transfer") { const p = arg.split(" "); callWindow.transferringTo = p[0]; callBackend.transferCall(p[0], p[1] || "audio", p.slice(2).join(" "), false) }
+        else if (cmd === "transfer") { var p = arg.split(" "); callWindow.transferringTo = p[0]; callBackend.transferCall(p[0], p[1] || "audio", p.slice(2).join(" "), false) }
         else if (cmd === "transferdialog") callWindow.runControl("CallTransferButtonV2")
         else if (cmd === "consultdialog") callWindow.runControl("CallConsultativeTransferButtonV2")
         else if (cmd === "closedialog") callWindow.transferDialogForTest().close()
@@ -8065,9 +8065,9 @@ QtObject {
         property int step: 0
         property var dlg: null
         onTriggered: {
-            const dir = (args.find(a => a.startsWith("--shots=")) || "--shots=/tmp/calls").slice(8) + "/"
-            const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "transfer-" + n + ".png"))
-            const log = n => console.warn("TRANSFERDLG", n, Math.round(dlg.width) + "x" + Math.round(dlg.height), "rows", JSON.stringify(dlg.rowsForTest()), "chosen", JSON.stringify(dlg.chosen), "to", dlg.to, "canTransfer", dlg.canTransfer)
+            var dir = (args.find(a => a.startsWith("--shots=")) || "--shots=/tmp/calls").slice(8) + "/"
+            var shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "transfer-" + n + ".png"))
+            var log = n => console.warn("TRANSFERDLG", n, Math.round(dlg.width) + "x" + Math.round(dlg.height), "rows", JSON.stringify(dlg.rowsForTest()), "chosen", JSON.stringify(dlg.chosen), "to", dlg.to, "canTransfer", dlg.canTransfer)
             if (step === 0) {
                 dlg = Qt.createComponent("TransferDialog.qml").createObject(window.contentItem, {
                     look: theme,
