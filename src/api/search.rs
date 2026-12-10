@@ -2607,3 +2607,7 @@ mod net_tests;
 #[cfg(test)]
 #[path = "search_people_tests.rs"]
 mod people_tests;
+
+#[cfg(test)]
+#[path = "search_zone_tests.rs"]
+mod zone_tests;
