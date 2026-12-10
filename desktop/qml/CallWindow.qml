@@ -94,7 +94,7 @@ Window {
         // Teams' sharer border around the shared screen (ShareBorder.qml).
         // (What the portal says it is: a share may start from Cast, a
         // chat or an app, not only the share tray.)
-        sharedScreen = sharing && backend.sharedSourceType() === "screen" ? findSharedScreen() : null
+        sharedScreen = sharing && shareHost.sharedSourceType() === "screen" ? findSharedScreen() : null
         if (sharing && meeting) showMinimized()
         else if (!sharing && minimizedNow) { showNormal(); raise(); requestActivate() }
         // Teams refreshes Call health at once when your media turns on or off.
@@ -104,19 +104,25 @@ Window {
     /// shared screen is, or the only screen there is (a screen share's);
     /// else null.
     property var sharedScreen: null
+    // (The app's backend for sharing, read once here: qmllint counts every
+    // read of a global, #364.)
+    readonly property var shareHost: backend
     function findSharedScreen() {
         var g = null
-        try { var j = backend.sharedScreenJson(); g = j ? JSON.parse(j) : null } catch (e) { g = null }
-        var all = Qt.application.screens
+        try { var j = shareHost.sharedScreenJson(); g = j ? JSON.parse(j) : null } catch (e) { g = null }
+        var all = theme.screens
         if (g) return all.find(s => s.virtualX === g.x && s.virtualY === g.y) || null
         return all.length === 1 ? all[0] : null
     }
     // Teams' sharer border: a frame around what you share, kept out of the
     // share (ShareBorder.qml; a screen's only, as Linux doesn't say where a
     // shared window is).
-    Loader {
-        active: !!win.sharedScreen
-        sourceComponent: ShareBorder { host: backend; target: win.sharedScreen }
+    // (Made here, not in a Loader's component that can't see the window.)
+    Component { id: shareBorderComponent; ShareBorder {} }
+    property var shareBorder: null
+    onSharedScreenChanged: {
+        if (shareBorder) shareBorder.destroy()
+        shareBorder = sharedScreen ? shareBorderComponent.createObject(win, { host: shareHost, target: sharedScreen }) : null
     }
     /// The Sharing control bar's More ▸ Chat / People: the pane in the
     /// meeting window, shown again.
@@ -278,11 +284,11 @@ Window {
     // (annotation-app: screenSharer=1 and the shared screen's size).
     readonly property string annotationFrameUrl: {
         if (!annotating || !contentState.board) return ""
-        const s = Qt.application.screens[0]
+        const s = theme.screens[0]
         return callBackend.contentBoardFrameUrl(contentState.board, true, JSON.stringify({
             sharedScreenWidth: String(s ? s.width : 1920), sharedScreenFullHeight: String(s ? s.height : 1080),
             isScreenSharerOnT2: "true", osType: "Linux", meetingType: String(contentMeetingType),
-            meetingTenantId: backend.tenantId(), screenSharer: "1" }))
+            meetingTenantId: shareHost.tenantId(), screenSharer: "1" }))
     }
     Loader {
         active: win.annotationFrameUrl !== "" && win.sharing
@@ -1642,7 +1648,7 @@ Window {
     function holdOk(name) { return !held || ubar.onHold.indexOf(name) >= 0 }
     /// Teams' Share button rules (src/calling/share_gate.rs): {disabled,
     /// tip}, the tooltip that says why it's disabled first.
-    readonly property var shareGate: JSON.parse(backend.shareGate(JSON.stringify({
+    readonly property var shareGate: JSON.parse(shareHost.shareGate(JSON.stringify({
         connected: live, sharing: sharing, oneToOne: !meeting && !groupCall,
         attendee: myRole === "attendee" || streaming, forceDisabled: !holdOk("ShareButton"),
         sharingServerMuted: callBackend.callSharingServerMuted, e2ee: e2ee,
