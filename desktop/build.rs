@@ -288,6 +288,7 @@ fn main() {
         "qml/FindPane.qml",
         "qml/ChannelCalendarTab.qml",
         "qml/WorkPlanSetup.qml",
+        "qml/WorkPlanCard.qml",
         "qml/ChannelMeetingsPane.qml",
         "qml/ChannelAudiencePopover.qml",
         "qml/FeedbackWindow.qml",
