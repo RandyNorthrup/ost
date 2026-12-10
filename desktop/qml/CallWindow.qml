@@ -119,10 +119,11 @@ Window {
     // shared window is).
     // (Made here, not in a Loader's component that can't see the window.)
     Component { id: shareBorderComponent; ShareBorder {} }
-    property var shareBorder: null
+    property ShareBorder shareBorder: null
     onSharedScreenChanged: {
         if (shareBorder) shareBorder.destroy()
-        shareBorder = sharedScreen ? shareBorderComponent.createObject(win, { host: shareHost, target: sharedScreen }) : null
+        shareBorder = null
+        if (sharedScreen) shareBorder = shareBorderComponent.createObject(win, { host: shareHost, target: sharedScreen }) as ShareBorder
     }
     /// The Sharing control bar's More ▸ Chat / People: the pane in the
     /// meeting window, shown again.
