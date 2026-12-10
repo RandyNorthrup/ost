@@ -767,7 +767,7 @@ Rectangle {
                     readonly property Item row: flyoutRow
                     width: 269; height: modelData.divider ? 5 : 40
                     Rectangle { visible: !!slot.modelData.divider; x: 2; y: 2; width: 268; height: 1; color: theme.dividerSoft }
-                    FlyoutRow { id: flyoutRow; visible: !slot.modelData.divider; entry: slot.modelData }
+                    FlyoutRow { id: flyoutRow; visible: !slot.modelData.divider; entry: slot.modelData; onActivated: root.openFlyoutEntry(slot.modelData) }
                 }
             }
             // Nothing found: Teams' "No results found", a divider and its
@@ -813,6 +813,7 @@ Rectangle {
                 visible: root.storeUnpinned && (!appSearch.text || moreApps.shown.length > 0)
                 x: 13; y: listView.y + listView.height + 9
                 entry: ({ key: "add", icon: "add-app", label: qsTr("Store"), store: true })
+                onActivated: root.openFlyoutEntry(storeRow.entry)
             }
         }
     }
@@ -837,6 +838,13 @@ Rectangle {
         if (!m) return false
         runMenu(e, m.key)
         return true
+    }
+    /// A View more apps row's click: the flyout closes and the app (or the
+    /// Store) opens.
+    function openFlyoutEntry(e) {
+        moreApps.close()
+        if (e.store) root.pick("add")
+        else root.openApp(e.key)
     }
     /// View more apps' rows as drawn (harness --onedrive-narrow-test).
     function flyoutRowsForTest() {
@@ -889,11 +897,10 @@ Rectangle {
             font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(row, theme.text)
         }
         HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
-        function activate() {
-            moreApps.close()
-            if (row.entry.store) root.pick("add")
-            else root.openApp(row.entry.key)
-        }
+        // (Its user opens the entry: an inline component can't reach this
+        // file's root; TASK-0662.)
+        signal activated()
+        function activate() { row.activated() }
         TapHandler { onTapped: row.activate() }
         TapHandler {
             acceptedButtons: Qt.RightButton
