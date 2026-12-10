@@ -19,7 +19,7 @@ Window {
     // in the background imports QtWebEngine, which the open then finds
     // loaded. Nothing is made: no profile, no web processes.
     property var webWarm: null
-    function warmWeb() { if (!win.webWarm) win.webWarm = Qt.createComponent("VideoFilterWeb.qml", Component.Asynchronous) }
+    function warmWeb() { if (!win.webWarm) win.webWarm = ["WebProfile.qml", "VideoFilterWeb.qml"].map(f => Qt.createComponent(f, Component.Asynchronous)) }
     // (When the window shows: video filters can only be chosen here, and
     // PowerPoint Live and the filters' pages open from here; the window
     // takes longer to show than the load.)

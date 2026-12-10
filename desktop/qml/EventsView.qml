@@ -46,7 +46,7 @@ Rectangle {
     // in the background imports QtWebEngine, which the open then finds
     // loaded. Nothing is made: no profile, no web processes.
     property var webWarm: null
-    function warmWeb() { if (!root.webWarm) root.webWarm = Qt.createComponent("PinnedPlayerWeb.qml", Component.Asynchronous) }
+    function warmWeb() { if (!root.webWarm) root.webWarm = ["WebProfile.qml", "PinnedPlayerWeb.qml"].map(f => Qt.createComponent(f, Component.Asynchronous)) }
     color: theme.pick("#FAFAFA", "#141414", "#000000")
     /// "discover" or "manage".
     property string tab: "discover"
