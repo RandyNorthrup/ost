@@ -588,3 +588,7 @@ mod tests {
 #[cfg(test)]
 #[path = "event_highlights_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "event_highlights_augloop_tests.rs"]
+mod augloop_tests;
