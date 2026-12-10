@@ -150,7 +150,7 @@ Window {
         regenerate(t.id)
         // Teams' sound for it (Settings ▸ Notifications ▸ Sound).
         if (!t.silent && t.kind !== "call" && t.sound) {
-            soundLoader.active = true
+            root.readDevices(); soundLoader.active = true
             const sound = soundLoader.item
             sound.stop()
             sound.source = "../assets/sounds/" + t.sound + ".mp3"
@@ -291,16 +291,13 @@ Window {
     }
     /// The speaker chosen in Settings ▸ Devices (Teams plays notification
     /// sounds there), else the default.
-    // (Read just after the window's first frame: reading the devices loads
-    // Qt Multimedia's backend, about 90 ms, which the first frame needn't
-    // wait for; TASK-0492.)
+    // (Read just after the main window's first frame, which Main.qml asks
+    // for with readDevices(): reading the devices loads Qt Multimedia's
+    // backend, about 90 ms, which the first frame needn't wait for; and
+    // before the first sound if that comes sooner. TASK-0492.)
     property MediaDevices outputs: null
     Component { id: outputsMaker; MediaDevices {} }
-    Connections {
-        target: root.Window.window
-        enabled: !root.outputs
-        function onFrameSwapped() { root.outputs = outputsMaker.createObject(root) }
-    }
+    function readDevices() { if (!root.outputs) root.outputs = outputsMaker.createObject(root) }
     readonly property var speaker: {
         if (!root.outputs) return null
         const want = settingsBackend.setting("speakerDevice")
