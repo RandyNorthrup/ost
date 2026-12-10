@@ -1774,7 +1774,7 @@ Rectangle {
                 OutlineDropdown {
                     visible: durationPage.custom
                     x: 196; y: 207; width: 107; height: 33
-                    filled: true
+                    filled: true; labelRight: 30
                     accessibleName: qsTr("Expiration time")
                     options: durationPage.slots
                     current: durationPage.until.getHours() * 2 + Math.floor(durationPage.until.getMinutes() / 30)
