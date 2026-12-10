@@ -15,6 +15,11 @@ struct Team {
     id: String,
     #[serde(rename = "displayName")]
     display_name: Option<String>,
+    #[serde(rename = "internalId")]
+    internal_id: Option<String>,
+    #[serde(rename = "isArchived")]
+    is_archived: Option<bool>,
+    description: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -27,6 +32,11 @@ struct Channel {
     id: String,
     #[serde(rename = "displayName")]
     display_name: Option<String>,
+    #[serde(rename = "membershipType")]
+    membership_type: Option<String>,
+    #[serde(rename = "isArchived")]
+    is_archived: Option<bool>,
+    description: Option<String>,
 }
 
 /// List joined teams and channels (prints to stdout).
@@ -78,34 +88,211 @@ pub struct ChannelInfo {
 /// show, unread flags, collapsed teams), or from Graph when Teams' list
 /// can't be read (no unread state then).
 pub async fn tui_teams(client: &TeamsClient) -> Result<Vec<TeamInfo>> {
+    Ok(team_info(list_sidebar_teams(client).await?))
+}
+
+fn team_info(teams: Vec<ListTeam>) -> Vec<TeamInfo> {
+    teams
+        .into_iter()
+        .map(|t| TeamInfo {
+            id: t.id,
+            name: t.name,
+            expanded: t.expanded,
+            channels: t
+                .channels
+                .into_iter()
+                .filter(|c| c.shown)
+                .map(|c| ChannelInfo {
+                    id: c.id,
+                    name: c.name,
+                    unread: c.unread,
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+/// Prefer the Teams sidebar, which includes unread flags and user ordering.
+/// If it cannot be loaded, show the teams and channels available via Graph.
+pub async fn list_sidebar_teams(client: &TeamsClient) -> Result<Vec<ListTeam>> {
     match list_teams_csa(client).await {
-        Ok(list) => Ok(list
-            .into_iter()
-            .map(|t| TeamInfo {
-                id: t.id,
-                name: t.name,
-                expanded: t.expanded,
-                channels: t
-                    .channels
-                    .into_iter()
-                    .filter(|c| c.shown)
-                    .map(|c| ChannelInfo {
-                        id: c.id,
-                        name: c.name,
-                        unread: c.unread,
-                    })
-                    .collect(),
-            })
-            .collect()),
-        Err(e) => {
-            tracing::warn!("Teams' team list failed ({:#}); using Graph", e);
-            list_teams_data(client).await
+        Ok(teams) => Ok(teams),
+        Err(error) => {
+            tracing::warn!("Teams' team list failed ({error:#}); using Graph");
+            let mut teams = list_teams_graph(client).await.context("Graph team list")?;
+            let ((), order) = futures::join!(
+                resolve_team_threads(client, &mut teams),
+                saved_teams_order(client),
+            );
+            if let Some(order) = order {
+                apply_teams_order(&mut teams, &order);
+            }
+            let known_visibility = apply_channel_visibility(client, &mut teams).await;
+            for team in &mut teams {
+                sort_channels(&mut team.channels);
+            }
+            tracing::info!(
+                teams = teams.len(),
+                reorderable_teams = teams.iter().filter(|t| !t.thread_id.is_empty()).count(),
+                channels = teams.iter().map(|t| t.channels.len()).sum::<usize>(),
+                hidden = teams
+                    .iter()
+                    .flat_map(|t| &t.channels)
+                    .filter(|c| !c.shown)
+                    .count(),
+                known_visibility,
+                "Loaded teams and channels from Graph"
+            );
+            Ok(teams)
         }
     }
 }
 
+// joinedTeams can omit internalId. The primary channel identifies the
+// team's Teams thread, which the order preference expects, even if renamed.
+async fn resolve_team_threads(client: &TeamsClient, teams: &mut [ListTeam]) {
+    for batch in teams.chunks_mut(8) {
+        let replies = futures::future::join_all(batch.iter().map(|team| async move {
+            if !team.thread_id.is_empty() {
+                return None;
+            }
+            let group = super::path_segment(&team.id);
+            let path = format!("/teams/{group}/primaryChannel?$select=id");
+            let reply: serde_json::Value = client.graph_get(&path).await.ok()?.json().await.ok()?;
+            let id = reply["id"].as_str()?;
+            (id.starts_with("19:")
+                && (id.ends_with("@thread.tacv2") || id.ends_with("@thread.skype")))
+            .then(|| id.to_string())
+        }))
+        .await;
+        for (team, thread) in batch.iter_mut().zip(replies) {
+            if let Some(thread) = thread {
+                for channel in &mut team.channels {
+                    channel.general |= channel.id == thread;
+                }
+                team.thread_id = thread;
+            }
+        }
+    }
+}
+
+// Graph lists membership, not the current user's Show/Hide preferences.
+// The chat service returns the properties OST writes when changing them.
+fn channel_visibility(conv: &serde_json::Value) -> Option<(bool, bool)> {
+    let properties = &conv["properties"];
+    let read = |key: &str| {
+        let v = &properties[key];
+        v.as_bool().or_else(|| match v.as_str()? {
+            s if s.eq_ignore_ascii_case("true") => Some(true),
+            s if s.eq_ignore_ascii_case("false") => Some(false),
+            _ => None,
+        })
+    };
+    read("isGeneralChannelFavorite")
+        .map(|shown| (shown, true))
+        .or_else(|| read("favorite").map(|shown| (shown, false)))
+}
+
+// An account can have a membership preference but no conversation preference.
+async fn member_visibility(client: &TeamsClient, channel: &str) -> Option<(bool, bool)> {
+    let me = client.self_mri()?;
+    let url = format!(
+        "{}/v1/threads/{}/members/{}",
+        client.chat_service_url(),
+        super::path_segment(channel),
+        super::path_segment(&me)
+    );
+    let reply: serde_json::Value = client.chat_get(&url).await.ok()?.json().await.ok()?;
+    let interest = reply
+        .get("interest")
+        .or_else(|| reply.pointer("/member/interest"))?
+        .as_str()?;
+    if interest.eq_ignore_ascii_case("NotInterested") {
+        Some((false, false))
+    } else if interest.eq_ignore_ascii_case("Interested") {
+        Some((true, false))
+    } else {
+        None
+    }
+}
+
+type ChannelVisibility = (bool, bool);
+
+#[derive(Default)]
+struct VisibilityCache {
+    account: Option<(String, String, String)>,
+    seen: std::collections::HashMap<String, ChannelVisibility>,
+}
+
+impl VisibilityCache {
+    fn set_account(&mut self, account: Option<(String, String, String)>) {
+        if account.is_none() || self.account != account {
+            self.seen.clear();
+        }
+        self.account = account;
+    }
+
+    fn apply(&mut self, channel: &mut ListChannel, fresh: Option<ChannelVisibility>) -> bool {
+        if self.account.is_some()
+            && let Some(value) = fresh
+        {
+            self.seen.insert(channel.id.clone(), value);
+        }
+        if let Some((shown, general)) = fresh.or_else(|| self.seen.get(&channel.id).copied()) {
+            channel.shown = shown;
+            channel.general |= general;
+            return true;
+        }
+        false
+    }
+}
+
+async fn apply_channel_visibility(client: &TeamsClient, teams: &mut [ListTeam]) -> usize {
+    // Startup and UI refreshes can overlap. Don't run two sets of reads
+    // at once or replace a known preference with a failed read.
+    #[cfg(not(test))]
+    let mut cache = {
+        static CACHE: std::sync::OnceLock<tokio::sync::Mutex<VisibilityCache>> =
+            std::sync::OnceLock::new();
+        CACHE.get_or_init(Default::default).lock().await
+    };
+    #[cfg(test)]
+    let mut cache = VisibilityCache::default();
+    cache.set_account(
+        client
+            .tenant_id()
+            .zip(client.self_mri())
+            .map(|(tenant, me)| (tenant, me, crate::config::profile().unwrap_or_default())),
+    );
+    let mut channels: Vec<_> = teams.iter_mut().flat_map(|t| &mut t.channels).collect();
+    let mut known = 0;
+    for batch in channels.chunks_mut(16) {
+        let replies = futures::future::join_all(batch.iter().map(|c| async move {
+            if let Some(visibility) = super::channels::chat_conversation(client, &c.id)
+                .await
+                .ok()
+                .as_ref()
+                .and_then(channel_visibility)
+            {
+                Some(visibility)
+            } else {
+                member_visibility(client, &c.id).await
+            }
+        }))
+        .await;
+        for (channel, visibility) in batch.iter_mut().zip(replies) {
+            known += usize::from(cache.apply(channel, visibility));
+        }
+    }
+    known
+}
+
 /// List joined teams with their channels and return structured data.
 pub async fn list_teams_data(client: &TeamsClient) -> Result<Vec<TeamInfo>> {
+    Ok(team_info(list_teams_graph(client).await?))
+}
+
+async fn list_teams_graph(client: &TeamsClient) -> Result<Vec<ListTeam>> {
     tracing::debug!("Fetching joined teams...");
     let resp = client.graph_get("/me/joinedTeams").await?;
     let teams: TeamsResponse = resp
@@ -115,8 +302,9 @@ pub async fn list_teams_data(client: &TeamsClient) -> Result<Vec<TeamInfo>> {
 
     let mut result = Vec::new();
 
-    for team in &teams.value {
-        let team_name = team.display_name.as_deref().unwrap_or(&team.id).to_string();
+    for team in teams.value {
+        let team_name = team.display_name.unwrap_or_else(|| team.id.clone());
+        let thread_id = team.internal_id.unwrap_or_default();
         tracing::debug!("Fetching channels for team: {} ({})", team_name, team.id);
 
         let path = format!("/teams/{}/channels", super::path_segment(&team.id));
@@ -129,10 +317,19 @@ pub async fn list_teams_data(client: &TeamsClient) -> Result<Vec<TeamInfo>> {
                 channels_resp
                     .value
                     .into_iter()
-                    .map(|ch| ChannelInfo {
+                    .map(|ch| ListChannel {
                         name: ch.display_name.unwrap_or_else(|| ch.id.clone()),
+                        general: ch.id == thread_id,
                         id: ch.id,
-                        unread: false,
+                        shown: true,
+                        archived: ch.is_archived.unwrap_or_default(),
+                        description: ch.description.unwrap_or_default(),
+                        channel_type: match ch.membership_type.as_deref() {
+                            Some("private") => 1,
+                            Some("shared") => 2,
+                            _ => 0,
+                        },
+                        ..Default::default()
                     })
                     .collect()
             }
@@ -142,11 +339,15 @@ pub async fn list_teams_data(client: &TeamsClient) -> Result<Vec<TeamInfo>> {
             }
         };
 
-        result.push(TeamInfo {
-            id: team.id.clone(),
+        result.push(ListTeam {
+            id: team.id,
+            thread_id,
             name: team_name,
             channels,
             expanded: true,
+            archived: team.is_archived.unwrap_or_default(),
+            description: team.description.unwrap_or_default(),
+            ..Default::default()
         });
     }
 
@@ -356,12 +557,7 @@ pub fn list_teams_from(v: &serde_json::Value) -> Vec<ListTeam> {
                 .filter(|c| b(c, "isDeleted"))
                 .map(channel_of)
                 .collect();
-            // General first, then by name (Teams' channel order).
-            list.sort_by(|a, b| {
-                b.general
-                    .cmp(&a.general)
-                    .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-            });
+            sort_channels(&mut list);
             let group = channels
                 .iter()
                 .map(|c| s(c, "groupId"))
@@ -419,6 +615,11 @@ pub fn list_teams_from(v: &serde_json::Value) -> Vec<ListTeam> {
             }
         })
         .collect()
+}
+
+// General (including a renamed primary channel) first, then by name.
+fn sort_channels(channels: &mut [ListChannel]) {
+    channels.sort_by_cached_key(|channel| (!channel.general, channel.name.to_lowercase()));
 }
 
 /// Your teams and their channels as Teams' chat list has them.
@@ -523,22 +724,22 @@ pub fn apply_teams_order(teams: &mut [ListTeam], order: &std::collections::HashM
     });
 }
 
+async fn saved_teams_order(client: &TeamsClient) -> Option<std::collections::HashMap<String, i64>> {
+    let url = format!("{}/v1/users/ME/properties", client.chat_service_url());
+    let props: serde_json::Value = client.chat_get(&url).await.ok()?.json().await.ok()?;
+    props.get("teamsOrder")?;
+    Some(teams_order_from(&props))
+}
+
 async fn teams_order(
     client: &TeamsClient,
     token: &str,
     region: &str,
 ) -> Result<std::collections::HashMap<String, i64>> {
-    // Teams keeps it among your user properties (where it writes it, and
-    // reads it back as a user preference); the discover preferences are
-    // the older copy.
-    let url = format!("{}/v1/users/ME/properties", client.chat_service_url());
-    if let Ok(r) = client.chat_get(&url).await {
-        let props: serde_json::Value = r.json().await.unwrap_or_default();
-        if props.get("teamsOrder").is_some() {
-            return Ok(teams_order_from(
-                &serde_json::json!({ "teamsOrder": props["teamsOrder"] }),
-            ));
-        }
+    // Teams keeps it among your user properties; discover preferences
+    // are the older copy.
+    if let Some(order) = saved_teams_order(client).await {
+        return Ok(order);
     }
     let v: serde_json::Value = client
         .http()
@@ -1207,6 +1408,28 @@ mod tag_tests {
 
 #[cfg(test)]
 mod list_tests {
+    #[test]
+    fn failed_visibility_reads_keep_the_last_known_preference_for_the_same_account() {
+        let mut cache = super::VisibilityCache::default();
+        let make_channel = || super::ListChannel {
+            id: "19:channel@thread.skype".into(),
+            shown: true,
+            ..Default::default()
+        };
+        let account = |user: &str| Some(("tenant".into(), user.into(), "profile".into()));
+        cache.set_account(account("first"));
+        assert!(cache.apply(&mut make_channel(), Some((false, false))));
+        let mut reread = make_channel();
+        assert!(cache.apply(&mut reread, None));
+        assert!(!reread.shown);
+        assert!(cache.apply(&mut reread, Some((true, false))));
+        assert!(reread.shown);
+        assert!(cache.apply(&mut reread, Some((false, false))));
+        cache.set_account(account("second"));
+        let mut other_account = make_channel();
+        assert!(!cache.apply(&mut other_account, None));
+        assert!(other_account.shown);
+    }
     use super::*;
 
     #[test]

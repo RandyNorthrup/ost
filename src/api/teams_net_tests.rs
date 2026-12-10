@@ -255,35 +255,149 @@ async fn the_team_order_falls_back_to_the_discover_preferences() {
 }
 
 #[tokio::test]
-async fn tui_teams_use_graph_when_csa_fails() {
+async fn desktop_and_tui_sidebar_use_graph_when_csa_rejects_the_list() {
     let server = MockServer::start();
     let client = server.sign_in();
     mock_login(&server);
     server.json(
         "GET",
         &format!("{CSA}/v1/teams/users/me/teams"),
-        500,
+        401,
         json!({}),
     );
     server.json(
         "GET",
         &format!("{GRAPH}/me/joinedTeams"),
         200,
-        json!({"value": [{"id": "g9", "displayName": "From Graph"}]}),
+        json!({"value": [{"id": "g9", "displayName": "From Graph", "internalId": "19:t9@thread.tacv2"}]}),
     );
     server.json(
         "GET",
         &format!("{GRAPH}/teams/g9/channels"),
         200,
-        json!({"value": [{"id": "c1", "displayName": "General"}]}),
+        json!({"value": [
+            {"id": "c1", "displayName": "General"},
+            {"id": "c2", "displayName": "Hidden channel"},
+            {"id": "c3", "displayName": "Hidden General"},
+            {"id": "c4", "displayName": "Visibility unavailable"},
+            {"id": "c5", "displayName": "Hidden by membership"}
+        ]}),
     );
+    for (id, properties) in [
+        ("c1", json!({"favorite": "True"})),
+        ("c2", json!({"favorite": "False"})),
+        (
+            "c3",
+            json!({"favorite": true, "isGeneralChannelFavorite": "false"}),
+        ),
+    ] {
+        server.json(
+            "GET",
+            &format!("{CHAT}/v1/users/ME/conversations/{id}?view=msnp24Equivalent"),
+            200,
+            json!({"properties": properties}),
+        );
+    }
+    server.json(
+        "GET",
+        &format!("{CHAT}/v1/threads/c5/members/"),
+        200,
+        json!({"interest": "NotInterested"}),
+    );
+    let sidebar = list_sidebar_teams(&client).await.unwrap();
+    assert_eq!(sidebar.len(), 1);
+    assert_eq!(sidebar[0].id, "g9");
+    assert_eq!(sidebar[0].thread_id, "19:t9@thread.tacv2");
+    assert!(sidebar[0].expanded);
+    let channel = |id| sidebar[0].channels.iter().find(|c| c.id == id).unwrap();
+    assert!(channel("c1").shown);
+    assert!(!channel("c1").unread);
+    assert!(!channel("c2").shown);
+    assert!(!channel("c3").shown);
+    assert!(channel("c3").general);
+    assert!(channel("c4").shown);
+    assert!(!channel("c5").shown);
     let teams = tui_teams(&client).await.unwrap();
     assert_eq!(teams.len(), 1);
     assert_eq!(teams[0].name, "From Graph");
-    assert_eq!(teams[0].channels[0].name, "General");
+    assert_eq!(
+        teams[0]
+            .channels
+            .iter()
+            .map(|c| c.id.as_str())
+            .collect::<Vec<_>>(),
+        ["c1", "c4"]
+    );
     // (the CSA failure is an error of its own)
     let e = list_teams_csa(&client).await.unwrap_err();
     assert!(format!("{e:#}").contains("Teams list"), "{e:#}");
+}
+
+#[tokio::test]
+async fn graph_sidebar_resolves_team_threads_and_applies_saved_order() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    mock_login(&server);
+    server.json(
+        "GET",
+        &format!("{CSA}/v1/teams/users/me/teams"),
+        401,
+        json!({}),
+    );
+    server.json(
+        "GET",
+        &format!("{GRAPH}/me/joinedTeams"),
+        200,
+        json!({"value": [{"id": "first"}, {"id": "second"}]}),
+    );
+    for (group, thread) in [
+        ("first", "19:first@thread.skype"),
+        ("second", "19:second@thread.tacv2"),
+    ] {
+        server.json(
+            "GET",
+            &format!("{GRAPH}/teams/{group}/channels"),
+            200,
+            json!({"value": [
+                {"id": "z", "displayName": "Zebra"},
+                {"id": "a", "displayName": "alpha"},
+                {"id": thread, "displayName": "Renamed primary channel"},
+                {"id": "b", "displayName": "Beta"}
+            ]}),
+        );
+        server.json(
+            "GET",
+            &format!("{GRAPH}/teams/{group}/primaryChannel?$select=id"),
+            200,
+            json!({"id": thread}),
+        );
+    }
+    server.json(
+        "GET",
+        &format!("{CHAT}/v1/users/ME/properties"),
+        200,
+        teams_order_body(&[
+            "19:second@thread.tacv2".into(),
+            "19:first@thread.skype".into(),
+        ]),
+    );
+    let teams = list_sidebar_teams(&client).await.unwrap();
+    assert_eq!(
+        teams.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+        ["second", "first"]
+    );
+    assert_eq!(teams[0].thread_id, "19:second@thread.tacv2");
+    assert_eq!(teams[1].thread_id, "19:first@thread.skype");
+    for team in &teams {
+        assert!(team.channels[0].general);
+        assert_eq!(
+            team.channels
+                .iter()
+                .map(|c| c.name.as_str())
+                .collect::<Vec<_>>(),
+            ["Renamed primary channel", "alpha", "Beta", "Zebra"]
+        );
+    }
 }
 
 #[tokio::test]

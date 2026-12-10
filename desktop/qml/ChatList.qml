@@ -137,7 +137,9 @@ Rectangle {
     // team." / "We couldn't expand the team."
     function setTeamOpen(t, open) {
         const m = Object.assign({}, root.teamOpenSet); m[t.id] = open; root.teamOpenSet = m
-        const p = Object.assign({}, root.teamOpenPending); p[t.thread_id || t.id] = !open; root.teamOpenPending = p
+        // Graph may not supply the Teams thread ID needed to sync this preference.
+        if (!t.thread_id) return
+        const p = Object.assign({}, root.teamOpenPending); p[t.thread_id] = !open; root.teamOpenPending = p
         teamSave.restart()
     }
     property var teamOpenPending: ({})
@@ -445,7 +447,8 @@ Rectangle {
     function sectionReorderable(f) {
         return !!f && !!f.id && (f.kind === "Favorites" || isUsers(f)) && (f.sort || "UserDefinedCustomOrder") === "UserDefinedCustomOrder" && !filtered
     }
-    readonly property bool teamsReorderable: !filtered && root.teams.length > 1
+    // A Teams order replaces the whole list; never save an incomplete set of IDs.
+    readonly property bool teamsReorderable: !filtered && root.teams.length > 1 && root.teams.every(t => !!t.thread_id)
     /// A section a chat or channel can be dragged into is listed here.
     readonly property bool crossDrag: root.sections.some(sec => (sec.folder.kind === "Favorites" || root.isUsers(sec.folder)) && !!sec.folder.id)
     /// Draggable rows by "group|key" (group: a section id, or "teams").
@@ -1042,7 +1045,7 @@ Rectangle {
         return nameMatches(c.name)
     }
     function channelShown(t, ch) {
-        if (!ch.shown && ch.id !== root.currentId) return false
+        if (!ch.shown) return false
         if (category && category !== "channels") return false
         if (unreadOn && !ch.unread && ch.id !== root.keptId) return false
         return nameMatches(t.name) || nameMatches(ch.name)
