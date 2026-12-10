@@ -1470,6 +1470,8 @@ Rectangle {
                 FlyoutRow {
                     id: workRow
                     visible: !root.personal && !root.presenceInfo.outOfOffice
+                    // (Its menu lives in the overlay: it goes with the row.)
+                    onVisibleChanged: if (!visible) workMenu.close()
                     readonly property string loc: root.workLocation
                     // A check-in's (or a building you picked) names its
                     // building: Teams' status string "In <building>", or
