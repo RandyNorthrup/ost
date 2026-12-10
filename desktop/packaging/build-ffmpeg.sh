@@ -201,8 +201,9 @@ cp "$S/COPYING.GPLv3" "$S/COPYING.LGPLv3" "$S/LICENSE.md" "$D/"
   echo
 } > "$D/BUILD-INFO"
 # Every source file compiled into the libraries (FFmpeg's own paths),
-# with the ones #included into another (the *_template.c files): each
-# object's file and what its dependency file (-MMD) lists. The VEX's
+# with the files #included into them (the *_template.c files and FFmpeg's
+# own headers): each object's file and what its dependency file (-MMD)
+# lists. The VEX's
 # evidence that code a vulnerability is in isn't in the build
 # (tools/vex/ffmpeg-triage.mjs).
 (cd "$S" && {
@@ -210,6 +211,6 @@ cp "$S/COPYING.GPLv3" "$S/COPYING.LGPLv3" "$S/LICENSE.md" "$D/"
     for e in c S asm cpp; do if [ -f "$o.$e" ]; then echo "$o.$e"; fi; done
   done
   find lib* -name '*.d' -exec cat {} + | tr -d '\134' | tr ' ' '\n' | sed "s|^$S/||; s|^\./||"
-} | grep -E '^lib[a-z0-9]+/.*\.(c|S|asm|cpp)$' | LC_ALL=C sort -u) > "$D/SOURCES"
+} | grep -E '^lib[a-z0-9]+/.*\.(c|S|asm|cpp|h)$' | LC_ALL=C sort -u) > "$D/SOURCES"
 [ -s "$D/SOURCES" ] || { echo "error: no compiled sources found for $D/SOURCES" >&2; exit 1; }
 echo "FFmpeg $FFMPEG_VERSION in $P: $(sed -n 's/^files: //p' "$D/BUILD-INFO")"

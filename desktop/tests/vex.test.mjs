@@ -179,7 +179,7 @@ test("the upstream FFmpeg's vulnerabilities are decided from its fix commits and
   const sources = new Set(["libavcodec/h264dec.c", "libavformat/mov.c"]);
   // Code the build doesn't compile: not present, even without the fix.
   assert.equal(
-    decide(rec("x"), "8.1.4", [{ sha: "a", inRelease: false, files: ["libavformat/tls_mbedtls.c", "libavformat/tls.h"] }], sources).reason,
+    decide(rec("x"), "8.1.4", [{ sha: "a", inRelease: false, files: ["libavformat/tls_mbedtls.c", "libavformat/tls.h"] }], new Set([...sources, "libavformat/avformat.h"])).reason,
     "ffmpeg-upstream-not-built",
   );
   // Compiled, fixed in the release (directly or cherry-picked).
@@ -189,6 +189,16 @@ test("the upstream FFmpeg's vulnerabilities are decided from its fix commits and
   // One of its fixes missing, or a commit the clone doesn't have: not decided.
   assert.equal(decide(rec("x"), "8.1.4", [{ sha: "d", inRelease: true, files: ["libavformat/mov.c"] }, { sha: "e", inRelease: false, files: [] }], sources), undefined);
   assert.equal(decide(rec("x"), "8.1.4", [{ sha: "f", inRelease: undefined, files: [] }], sources), undefined);
+  // A record that names the commit it was found at: not a fix, even when linked.
+  assert.deepEqual(
+    fixCommits(rec("A heap overflow in alphablend.c of FFmpeg git-master commit 722a217e allows a DoS.", ["https://github.com/FFmpeg/FFmpeg/commit/722a217e"])),
+    [],
+  );
+  // A fix to a header the build compiles (an enabled decoder includes it) isn't "not built".
+  assert.equal(
+    decide(rec("x"), "8.1.4", [{ sha: "a", inRelease: false, files: ["libavcodec/get_bits.h", "libavcodec/unused_dec.c"] }], new Set([...sources, "libavcodec/get_bits.h"])),
+    undefined,
+  );
   // Not "not built" from one commit's files while another fix commit is unknown.
   assert.equal(
     decide(rec("x"), "8.1.4", [{ sha: "a", inRelease: false, files: ["libavformat/tls_mbedtls.c"] }, { sha: "b", inRelease: undefined, files: [] }], sources),
@@ -213,8 +223,13 @@ test("the upstream FFmpeg's vulnerabilities are decided from its fix commits and
   ]);
   // The command-line tools only.
   assert.equal(decide(rec("x"), "8.1.4", [{ sha: "h", inRelease: false, files: ["fftools/ffmpeg_opt.c", "doc/ffmpeg.texi"] }], sources).reason, "ffmpeg-cli-tool");
-  // Only a header changed: whether it's compiled in isn't known from the list.
+  // Only a header changed and the list has no headers (an older build): not known.
   assert.equal(decide(rec("x"), "8.1.4", [{ sha: "g", inRelease: false, files: ["libavcodec/foo.h"] }], sources), undefined);
+  // With headers in the list: one no compiled file includes isn't built.
+  assert.equal(
+    decide(rec("x"), "8.1.4", [{ sha: "g", inRelease: false, files: ["libavcodec/foo.h"] }], new Set([...sources, "libavcodec/get_bits.h"])).reason,
+    "ffmpeg-upstream-not-built",
+  );
 });
 
 test("libraries built from an upstream release are found in the SBOM by their property", () => {
