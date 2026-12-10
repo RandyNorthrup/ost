@@ -1,10 +1,11 @@
 ---
 id: TASK-0655
 title: Bundle a patched, minimal FFmpeg in the AppImage
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude-security'
 created_date: '2026-12-09T15:02:00Z'
-updated_date: '2026-12-09T15:10:00Z'
+updated_date: '2026-12-10T05:00:00Z'
 labels:
   - security
 dependencies: []
@@ -23,3 +24,13 @@ Found by the VEX triage (TASK-0653, docs/security/vex/ost.openvex.json). The App
 - [ ] #2 Video clips, live events, recap audio, ringtones and the clip editor still play and render (live check)
 - [ ] #3 docs/security/vex/ost.openvex.json is refreshed: the removed components' statements go, the remaining FFmpeg CVEs are re-triaged
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. desktop/packaging/build-ffmpeg.sh: FFmpeg latest point release with the distribution's sonames (8.1.4, avcodec 62), pinned SHA-256, --disable-everything plus only what OST uses (derived from the QML MediaPlayer sources, vfxplayer.cpp, clipedit.cpp, clipframes.cpp, video_clips.rs edit_graph, live_stream.rs HLS), TLS via the system OpenSSL, VAAPI+NVDEC/NVENC (Qt Multimedia's Linux hw types), distro hardening flags, path-free.
+2. build-appimage.sh: build it, run linuxdeploy with LD_LIBRARY_PATH on it (ldd-based), then check every bundled FFmpeg library is ours (build ID), none is the distro's, and every FFmpeg symbol any bundled ELF imports is defined.
+3. BUNDLED-LIBRARIES.md "Built from upstream source" (BUILD-INFO), SBOM pkg:generic purl with SHA-256, the tarball + build script in the bundled-sources tar, licence checks.
+4. VEX: build-vex.mjs reads upstream components; tools/vex/ffmpeg-triage.mjs decides not-built / fixed from FFmpeg's git and the build's SOURCES; vex-release keeps upstream statements only at the bundled version.
+5. Release dry run on the branch; regenerate the VEX from its SBOM; live check video clips, live events, recap audio, ringtones, clip editor with the dry run's AppImage.
+<!-- SECTION:PLAN:END -->

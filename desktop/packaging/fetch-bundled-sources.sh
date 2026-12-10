@@ -22,7 +22,12 @@
 # (cat them together). Fails, writing nothing, if any source package can't
 # be fetched or checked: the release must not go out without it.
 #
-# It also holds the source of the AppImage runtime (the start of the
+# It also holds the source of the libraries built from an upstream release
+# (BUNDLED-LIBRARIES.md's "Built from upstream source", such as FFmpeg):
+# the release tarball, checked against its listed SHA-256, and the script
+# that built it, in upstream/<name>-<version>/.
+#
+# And the source of the AppImage runtime (the start of the
 # AppImage file, build-appimage.sh's RUNTIME_URL), which statically links
 # libfuse (LGPL-2.1) and squashfuse: AppImage's type2-runtime at the commit
 # its release was built from, and the libfuse and squashfuse releases that
@@ -169,6 +174,31 @@ f5fec23be76e50e2445ed2d018bac49b367490fc483c62c4637e99ec705d27ba type2-runtime-$
 db0238c5981dabbd80ee09ae15387f390091668ca060a7bc38047912491443d3 squashfuse-0.5.2.tar.gz https://github.com/vasi/squashfuse/archive/0.5.2.tar.gz
 EOF
 
+# Libraries built from an upstream release (BUNDLED-LIBRARIES.md's "Built
+# from upstream source": FFmpeg, build-ffmpeg.sh): the release tarball,
+# checked against the SHA-256 listed there, and the script that configured
+# and built it, in upstream/<name>-<version>/.
+upstream=$(awk -F' [|] ' '/^## / { on = ($0 ~ /^## Built from upstream source/) } on && NF >= 6 && $1 ~ /^[|] [A-Z]/ && $1 != "| Component" { sub(/^[|] /, "", $1); print $1, $2, $4, $5 }' "$LIST")
+printf '%s\n' "$upstream" | while read -r name ver url sum; do
+  [ -n "$name" ] || continue
+  lc=$(echo "$name" | tr '[:upper:]' '[:lower:]')
+  ud="$S/upstream/$lc-$ver"
+  script="$(dirname "$0")/build-$lc.sh"
+  mkdir -p "$ud"
+  if [ "$(sh "$script" --version 2>/dev/null)" != "$ver" ]; then
+    echo "error: $script doesn't build $name $ver (this checkout isn't the release's)" >&2
+    echo "$name" >> "$S/.upfailed"
+  elif curl -fsSL --retry 3 -o "$ud/${url##*/}" "$url" && printf '%s  %s\n' "$sum" "$ud/${url##*/}" | sha256sum -c --quiet -; then
+    cp "$script" "$ud/"
+    echo "$name $ver: ${url##*/}, build-$lc.sh"
+    echo "$name|$ver|$url|${url##*/} build-$lc.sh" >> "$S/.upstream"
+  else
+    echo "error: no checked $name $ver source ($url)" >&2
+    echo "$name" >> "$S/.upfailed"
+  fi
+done
+if [ -f "$S/.upfailed" ]; then failed="$failed $(tr '\n' ' ' < "$S/.upfailed")"; rm -f "$S/.upfailed"; fi
+
 if [ -n "$failed" ]; then
   echo "::error::no source for:$failed (the release must not go out without it)" >&2
   exit 1
@@ -201,6 +231,26 @@ cp "$LIST" "$S/BUNDLED-LIBRARIES.md"
   sort "$S/.fetched" | while IFS='|' read -r src ver via files; do
     echo "| $src | $ver | $via | $(echo "$files" | sed 's/ $//; s/ /, /g') |"
   done
+  if [ -s "$S/.upstream" ]; then
+    echo
+    echo "## Built from upstream source"
+    echo
+    echo "upstream/<name>-<version>/ holds the source of each library the"
+    echo "AppImage bundles that was built from an upstream release rather than"
+    echo "taken from Ubuntu: the release tarball as its project publishes it"
+    echo "(checked against the SHA-256 BUNDLED-LIBRARIES.md lists) and the"
+    echo "script that configured and built it (its configure line is also in"
+    echo "the AppImage's usr/share/doc/<name>/BUILD-INFO). Run the script with"
+    echo "an install folder to build the same libraries:"
+    echo
+    echo "    sh build-ffmpeg.sh <install folder>"
+    echo
+    echo "| Component | Version | Source | Files |"
+    echo "|---|---|---|---|"
+    sort "$S/.upstream" | while IFS='|' read -r name ver url files; do
+      echo "| $name | $ver | $url | $(echo "$files" | sed 's/ /, /g') |"
+    done
+  fi
   echo
   echo "## The AppImage runtime"
   echo
@@ -223,7 +273,7 @@ cp "$LIST" "$S/BUNDLED-LIBRARIES.md"
   echo "SHA-256 (libfuse's and squashfuse's are the ones the runtime's own"
   echo "scripts check)."
 } > "$S/README.md"
-rm -f "$S/.fetched"
+rm -f "$S/.fetched" "$S/.upstream"
 
 # One reproducible tar: the files are already compressed.
 tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@${SOURCE_DATE_EPOCH:-0}" \

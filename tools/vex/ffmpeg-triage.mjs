@@ -1,0 +1,172 @@
+#!/usr/bin/env node
+// Triage evidence for the FFmpeg OST's AppImage bundles (built from an
+// upstream release by desktop/packaging/build-ffmpeg.sh, TASK-0655): for
+// every known FFmpeg vulnerability (the same records build-vex.mjs reads),
+// whether the release OST builds contains the fix, or doesn't compile the
+// code it's in at all, from FFmpeg's own git history and the list of
+// source files the build compiled.
+//
+//   node tools/vex/ffmpeg-triage.mjs --repo <FFmpeg git clone> --sources <SOURCES> \
+//     [--cache <dir>] [--write]
+//
+// <SOURCES> is the build's usr/share/doc/ffmpeg/SOURCES (in the AppImage,
+// or build-ffmpeg.sh's <prefix>/share/doc/ffmpeg/SOURCES); the version is
+// read from the BUILD-INFO beside it, and the release tag (n<version>) from
+// the clone (a blobless clone is enough: git clone --filter=blob:none
+// https://github.com/FFmpeg/FFmpeg). For each vulnerability:
+//   - the fix commits its record links (FFmpeg's GitHub mirror,
+//     code.ffmpeg.org, git.ffmpeg.org);
+//   - "not built" when every C or assembly file those commits change is
+//     one the build doesn't compile (vulnerable_code_not_present);
+//   - else "fixed" when every one of them is in the release (an ancestor
+//     of its tag, or cherry-picked onto its branch: "cherry picked from
+//     commit <sha>");
+//   - else "fixed" when the record says the release's branch fixed it in a
+//     point release no newer than OST's ("before 8.1.3");
+//   - else it's left for a person to triage, and listed.
+// With --write, triage.json's upstream.ffmpeg.ids gets every decision it
+// made (each with its evidence); decisions it couldn't make, and ones a
+// person made ("manual": true), are kept as they are.
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { cmpDotted, ffmpegRecordIds, vulnName, vulnRecord } from "./build-vex.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const TRIAGE = join(HERE, "../../docs/security/vex/triage.json");
+
+// The fix commits a record links.
+export function fixCommits(record) {
+  const out = new Set();
+  for (const r of record.references || []) {
+    const u = r.url || "";
+    const m =
+      /(?:github\.com\/FFmpeg\/FFmpeg|code\.ffmpeg\.org\/FFmpeg\/FFmpeg)\/commit\/([0-9a-f]{7,40})/i.exec(u) ||
+      /git\.(?:videolan\.org|ffmpeg\.org)\/.*[;?&](?:h|a=commit;h)=([0-9a-f]{7,40})/i.exec(u) ||
+      /git\.ffmpeg\.org\/gitweb\/ffmpeg\.git\/commit\/([0-9a-f]{7,40})/i.exec(u);
+    if (m) out.add(m[1].toLowerCase());
+  }
+  return [...out];
+}
+
+// The point release of OST's branch (major.minor of `version`) that the
+// record's text says fixed it ("FFmpeg before 8.1.3 and 9.x before 9.0.2"),
+// or undefined.
+export function fixedInBranch(details, version) {
+  const branch = version.split(".").slice(0, 2).join(".");
+  for (const m of (details || "").matchAll(/\b(?:before|prior to)\s+(?:version\s+)?(\d+\.\d+(?:\.\d+)?)/gi)) {
+    const v = m[1];
+    if (v.split(".").slice(0, 2).join(".") === branch) return v;
+  }
+  return undefined;
+}
+
+// The decision for one record, given facts about its fix commits.
+//   commits: [{ sha, inRelease, as, files }] (files: the paths it changed)
+//   sources: Set of compiled source paths
+export function decide(record, version, commits, sources) {
+  const code = (f) => /^lib[a-z]+\/.*\.(c|S|asm|cpp)$/.test(f);
+  const touched = [...new Set(commits.flatMap((c) => c.files || []))];
+  const codeFiles = touched.filter(code);
+  if (codeFiles.length && codeFiles.every((f) => !sources.has(f))) {
+    return {
+      reason: "ffmpeg-upstream-not-built",
+      notes: `Its fix changes ${codeFiles.join(", ")}, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).`,
+    };
+  }
+  const known = commits.filter((c) => c.inRelease !== undefined);
+  if (known.length && known.length === commits.length && known.every((c) => c.inRelease)) {
+    const list = known.map((c) => (c.as && c.as !== c.sha ? `${c.sha.slice(0, 10)} (as ${c.as.slice(0, 10)})` : c.sha.slice(0, 10)));
+    return { reason: "ffmpeg-upstream-fixed", notes: `FFmpeg ${version} has the fix: ${list.join(", ")}.` };
+  }
+  const v = fixedInBranch(record.details || record.summary, version);
+  if (v && cmpDotted(v, version) <= 0) {
+    return { reason: "ffmpeg-upstream-fixed", notes: `Fixed in FFmpeg ${v} (the record's affected versions); OST bundles ${version}.` };
+  }
+  return undefined;
+}
+
+function git(repo, ...a) {
+  return execFileSync("git", ["-C", repo, ...a], { encoding: "utf8", maxBuffer: 1 << 28 }).trim();
+}
+
+function args(argv) {
+  const a = {};
+  for (let i = 0; i < argv.length; i++) {
+    const k = argv[i].replace(/^--/, "");
+    if (k === "write") a.write = true;
+    else a[k] = argv[++i];
+  }
+  if (!a.repo || !a.sources) throw new Error("usage: ffmpeg-triage.mjs --repo <FFmpeg clone> --sources <SOURCES> [--cache <dir>] [--write]");
+  return a;
+}
+
+// Every known FFmpeg vulnerability, as build-vex.mjs collects them for the
+// upstream build (ffmpegRecords there).
+async function main() {
+  const a = args(process.argv.slice(2));
+  const info = readFileSync(join(dirname(a.sources), "BUILD-INFO"), "utf8");
+  const version = /^version: (.+)$/m.exec(info)?.[1];
+  if (!version) throw new Error("BUILD-INFO has no version");
+  const tag = `n${version}`;
+  git(a.repo, "rev-parse", "--verify", `${tag}^{commit}`);
+  const sources = new Set(readFileSync(a.sources, "utf8").split("\n").filter(Boolean));
+  // Commits cherry-picked into the release's history, by their original.
+  const picked = new Map();
+  const log = git(a.repo, "log", "--format=%H%x00%B%x01", tag);
+  for (const entry of log.split("\x01")) {
+    const [sha, body] = entry.trim().split("\x00");
+    for (const m of (body || "").matchAll(/cherry picked from commit ([0-9a-f]{40})/g)) picked.set(m[1], sha);
+  }
+  const facts = new Map();
+  const fact = (short) => {
+    if (facts.has(short)) return facts.get(short);
+    let f;
+    try {
+      const sha = git(a.repo, "rev-parse", "--verify", `${short}^{commit}`);
+      let inRelease = picked.has(sha);
+      if (!inRelease) {
+        try {
+          git(a.repo, "merge-base", "--is-ancestor", sha, tag);
+          inRelease = true;
+        } catch {
+          inRelease = false;
+        }
+      }
+      const files = git(a.repo, "show", "--name-only", "--format=", sha).split("\n").filter(Boolean);
+      f = { sha, inRelease, as: picked.get(sha), files };
+    } catch {
+      f = { sha: short, inRelease: undefined, files: [] };
+    }
+    facts.set(short, f);
+    return f;
+  };
+
+  const triage = JSON.parse(readFileSync(TRIAGE, "utf8"));
+  triage.upstream ??= {};
+  triage.upstream.ffmpeg ??= { ids: {} };
+  const ids = triage.upstream.ffmpeg.ids;
+  const open = [];
+  const counts = {};
+  for (const id of await ffmpegRecordIds(a.cache, version)) {
+    const record = await vulnRecord(a.cache, id);
+    const { name } = vulnName(record);
+    if (ids[name]?.manual) continue;
+    const d = decide(record, version, fixCommits(record).map(fact), sources);
+    if (!d) {
+      if (!ids[name]) open.push(`${name}: ${(record.details || record.summary || "").slice(0, 160)}`);
+      continue;
+    }
+    counts[d.reason] = (counts[d.reason] || 0) + 1;
+    ids[name] = d;
+  }
+  console.log(`FFmpeg ${version}:`, counts);
+  if (open.length) console.log(`Left for a person (${open.length}):\n  ${open.join("\n  ")}`);
+  if (a.write) {
+    triage.upstream.ffmpeg.ids = Object.fromEntries(Object.entries(ids).sort(([x], [y]) => x.localeCompare(y)));
+    writeFileSync(TRIAGE, `${JSON.stringify(triage, null, 2)}\n`);
+  }
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] || "").href && existsSync(TRIAGE)) await main();

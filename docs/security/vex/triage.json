@@ -309,6 +309,25 @@
     "qt-imageformats-fixed": {
       "status": "fixed",
       "status_notes": "Fixed in Qt 6.9.1; the bundled qt6-imageformats is 6.10.2."
+    },
+    "ffmpeg-upstream-not-built": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact": "OST's FFmpeg is built from FFmpeg's upstream release with only the demuxers, decoders, encoders, protocols and filters OST uses (desktop/packaging/build-ffmpeg.sh; its configure line is in the AppImage's usr/share/doc/ffmpeg/BUILD-INFO), and the vulnerable code isn't compiled into it (usr/share/doc/ffmpeg/SOURCES lists every source file that is)."
+    },
+    "ffmpeg-upstream-fixed": {
+      "status": "fixed",
+      "status_notes": "OST's FFmpeg is built from an upstream FFmpeg release that contains the fix (desktop/packaging/build-ffmpeg.sh)."
+    },
+    "ffmpeg-upstream-affected": {
+      "status": "affected",
+      "status_notes": "The vulnerable code is in OST's FFmpeg build and its input can come from other people (video clips and media files they send, town hall streams).",
+      "action": "desktop/packaging/build-ffmpeg.sh moves to the FFmpeg point release that fixes it as soon as there is one."
+    },
+    "ffmpeg-upstream-newer": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact": "The vulnerable code came in a later FFmpeg branch than the release OST bundles."
     }
   },
   "packages": {
@@ -835,6 +854,12 @@
         "justification": "vulnerable_code_not_in_execute_path",
         "impact": "The flaw is in DevTools, which OST never opens: it has no DevTools view, and release builds ignore QTWEBENGINE_REMOTE_DEBUGGING (docs/security/hardening.md)."
       }
+    }
+  },
+  "upstream": {
+    "ffmpeg": {
+      "notes": "FFmpeg built from its upstream release by desktop/packaging/build-ffmpeg.sh (TASK-0655). Decisions by CVE; tools/vex/ffmpeg-triage.mjs makes the not-built and fixed ones from FFmpeg's git history and the build's SOURCES, a person the rest (\"manual\": true).",
+      "ids": {}
     }
   }
 }

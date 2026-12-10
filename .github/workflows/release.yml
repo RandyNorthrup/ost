@@ -222,9 +222,11 @@ jobs:
         run: |
           sh desktop/packaging/build-deb.sh --deps-only
           # LayerShellQt for the AppImage; the rest builds the pinned
-          # linuxdeploy-plugin-qt (desktop/packaging/build-appimage.sh).
+          # linuxdeploy-plugin-qt (desktop/packaging/build-appimage.sh); the
+          # last line builds its FFmpeg (desktop/packaging/build-ffmpeg.sh).
           apt-get install -y -q --no-install-recommends liblayershellqtinterface-dev layer-shell-qt curl file \
-            patchelf nlohmann-json3-dev cimg-dev libpng-dev libjpeg-dev
+            patchelf nlohmann-json3-dev cimg-dev libpng-dev libjpeg-dev \
+            nasm libx264-dev libdav1d-dev libva-dev libdrm-dev libssl-dev zlib1g-dev libffmpeg-nvenc-dev
       # The downloaded crates only: cargo unpacks them itself (see above).
       # Dry runs only: a release restores no cache (any run on main can
       # write one, and cargo unpacks a cached .crate without checking it

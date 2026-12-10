@@ -31,7 +31,7 @@ and filter graph).
 
 | Package | Covered | Not covered, and why |
 |---|---|---|
-| AppImage, tarball, AUR `ost-bin` | The Ubuntu 26.04 packages they bundle, exactly as the release's `ost-<version>-bundled-libraries.cdx.json` lists them, and the Chromium in their QtWebEngine | The runtime's own components (no known vulnerabilities in OSV) |
+| AppImage, tarball, AUR `ost-bin` | The Ubuntu 26.04 packages they bundle, exactly as the release's `ost-<version>-bundled-libraries.cdx.json` lists them, the FFmpeg they build from its upstream release (`pkg:generic/ffmpeg@<version>`, [`build-ffmpeg.sh`](../../../desktop/packaging/build-ffmpeg.sh)), and the Chromium in their QtWebEngine | The runtime's own components (no known vulnerabilities in OSV) |
 | Flatpak | The Chromium in the QtWebEngine it bundles (Flathub's `io.qt.qtwebengine.BaseApp`; `pkg:generic/qt/qtwebengine` purls) | The KDE runtime, which Flathub ships and updates apart from OST |
 | .deb, .rpm | Nothing: they use the distribution's libraries, which the distribution's own security tracker covers | |
 | The crates in `ost-desktop` and `teams-cli` | Nothing here: the Dependency audit (cargo deny and cargo audit against RustSec) blocks any known-vulnerable crate, and OSV.dev listed none of the 508 crates in 0.5.0's SBOMs on 2026-12-09 | |
@@ -39,6 +39,35 @@ and filter graph).
 The statements name OST (`pkg:github/RandyNorthrup/ost@v<version>`) as the
 product and the bundled library by the exact Package URL the SBOM gives it,
 so a scanner can match them: `grype sbom:ost-<version>-bundled-libraries.cdx.json --vex ost-<version>.openvex.json`.
+
+FFmpeg isn't Ubuntu's: the AppImage builds it from FFmpeg's latest point
+release with only the components OST uses (TASK-0655,
+[`desktop/packaging/build-ffmpeg.sh`](../../../desktop/packaging/build-ffmpeg.sh);
+the AppImage's `usr/share/doc/ffmpeg/BUILD-INFO` has its configure line and
+`SOURCES` every source file compiled into it). Its vulnerabilities are every
+record Ubuntu 26.04's tracker has for `ffmpeg` (the CVEs known against
+FFmpeg 8) and every Debian record still open at that upstream version,
+triaged in `triage.json`'s `upstream.ffmpeg`:
+
+- `ffmpeg-upstream-not-built` (`not_affected`, `vulnerable_code_not_present`):
+  every C or assembly file the fix changes is one the build doesn't compile;
+- `ffmpeg-upstream-fixed` (`fixed`): the release has every fix commit (an
+  ancestor of its `n<version>` tag, or cherry-picked onto its branch), or
+  the record says the branch fixed it in an earlier point release;
+- `ffmpeg-upstream-affected`, or another reason with its evidence, for the
+  rest, decided by a person (`"manual": true`).
+
+[`tools/vex/ffmpeg-triage.mjs`](../../../tools/vex/ffmpeg-triage.mjs) makes the
+first two from FFmpeg's git history and `SOURCES`, and lists what's left:
+
+```sh
+git clone --filter=blob:none https://github.com/FFmpeg/FFmpeg /tmp/FFmpeg
+node tools/vex/ffmpeg-triage.mjs --repo /tmp/FFmpeg \
+  --sources squashfs-root/usr/share/doc/ffmpeg/SOURCES --cache /tmp/osv-cache --write
+```
+
+Run it whenever `build-ffmpeg.sh` moves to a new FFmpeg release, before the
+generator below.
 
 Chromium vulnerabilities come from OSV.dev's Debian `chromium` records: every
 CVE Chrome fixed after the Chromium security level of the bundled QtWebEngine
