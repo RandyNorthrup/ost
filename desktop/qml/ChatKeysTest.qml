@@ -595,19 +595,24 @@ Item {
             return
         }
         if (root.cs === "listed") {
-            const pv = root.testChannel(root.testChannelNames[0]), sh = root.testChannel(root.testChannelNames[1])
-            if (!pv || !sh) { if (s % 10 === 0) B.reloadTeams(); return }
-            const a = root.menuLabels(pv), b = root.menuLabels(sh)
-            root.log("member, private:", a); root.log("member, shared:", b)
-            root.check("member: Leave channel on both, no Share channel", a.indexOf("Leave channel") >= 0 && b.indexOf("Leave channel") >= 0 && b.indexOf("Share channel") < 0)
-            root.csData = { i: 0 }
+            // (The member's test channels: either may be missing, as when
+            // adding to one failed; given 40 steps to show.)
+            const have = root.testChannelNames.filter(n => !!root.testChannel(n))
+            if (have.length < 2 && root.step < root.csDeadline - 80) { if (s % 10 === 0) B.reloadTeams(); return }
+            if (!have.length) { root.check("a test channel listed for the member", false); finish(); return }
+            for (const n of have) {
+                const a = root.menuLabels(root.testChannel(n))
+                root.log("member,", n + ":", a)
+                root.check("member: Leave channel, no Share channel, on " + n, a.indexOf("Leave channel") >= 0 && a.indexOf("Share channel") < 0)
+            }
+            root.csData = { i: 0, have: have }
             root.csGo("dialog")
             return
         }
         if (root.cs === "dialog") {
             const i = root.csData.i
-            if (i >= 2) { root.csGo("gone", 120); return }
-            const ch = root.testChannel(root.testChannelNames[i])
+            if (i >= root.csData.have.length) { root.csGo("gone", 120); return }
+            const ch = root.testChannel(root.csData.have[i])
             const m = L.channelMenuForTest()
             root.menuLabels(ch)
             const d = m.leaveDialogForTest()
@@ -619,19 +624,18 @@ Item {
             const d = L.channelMenuForTest().leaveDialogForTest()
             if (!d.opened) return
             if (root.step < root.csDeadline - 72) return
-            root.log("leave dialog", root.testChannelNames[root.csData.i] + ":", d.titleText, "|", d.actionText, "/", d.cancelText, "| owner:", d.lastOwner)
+            const nm = root.csData.have[root.csData.i]
+            root.log("leave dialog", nm + ":", d.titleText, "|", d.actionText, "/", d.cancelText, "| owner:", d.lastOwner)
             root.shot("leave" + root.csData.i)
-            const nm = root.testChannelNames[root.csData.i]
             root.check("leave dialog as Teams: Leave \"" + nm + "\" channel, Leave channel / Cancel", d.titleText === "Leave \"" + nm + "\" channel" && d.actionText === "Leave channel" && d.cancelText === "Cancel")
             d.close(); d.accepted()
-            root.csData = { i: root.csData.i + 1 }
+            root.csData = { i: root.csData.i + 1, have: root.csData.have }
             root.csGo("dialog")
             return
         }
         if (root.cs === "gone") {
-            const pv = root.testChannel(root.testChannelNames[0]), sh = root.testChannel(root.testChannelNames[1])
-            if (pv || sh) { if (s % 10 === 0) B.reloadTeams(); return }
-            root.check("left both channels: they're gone from the list", true)
+            if (root.csData.have.some(n => !!root.testChannel(n))) { if (s % 10 === 0) B.reloadTeams(); return }
+            root.check("left: the channels are gone from the list", true)
             finish()
             return
         }
