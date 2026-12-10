@@ -10,6 +10,12 @@
 use super::*;
 use teams_cli::calling::content_sharing as cs;
 
+// Its decisions, apart from the QObject's invokables and the Qt-thread
+// glue below, so they're measured and unit-tested.
+#[path = "content_share_logic.rs"]
+mod logic;
+use logic::*;
+
 /// What the call window shows of content sharing.
 #[derive(Default)]
 pub struct ContentShare {
@@ -40,37 +46,18 @@ pub struct ContentShare {
 /// window's while that meeting is shown, or the one saved with it while
 /// it's held for a waiting call. None once it's neither (it ended).
 fn content_of<'a>(rust: &'a mut CallRust, call_id: &str) -> Option<(&'a mut ContentShare, bool)> {
-    if call_id.is_empty() {
-        return None;
-    }
-    let shown = rust
-        .call_ids
-        .placed
-        .as_ref()
-        .is_some_and(|p| p.0 == call_id)
-        || rust.call_ids.answered.as_deref() == Some(call_id);
-    if shown {
-        return Some((&mut rust.content, true));
-    }
-    rust.held_content
-        .as_mut()
-        .filter(|c| c.held_for == call_id)
-        .map(|c| (c, false))
+    let CallRust {
+        call_ids,
+        content,
+        held_content,
+        ..
+    } = rust;
+    content_in(call_ids, content, held_content, call_id)
 }
 
 impl calling::qobject::CallBackend {
     pub(crate) fn show_content(self: Pin<&mut Self>) {
-        let c = &self.rust().content;
-        let json = serde_json::json!({
-            "mine": c.mine,
-            "others": c.others,
-            "starting": c.starting,
-            "error": c.error,
-            "board": c.board,
-            "recent": c.recent,
-            "takenBy": c.taken_by,
-        })
-        .to_string();
+        let json = content_json(&self.rust().content);
         if calling::call_content_json().to_string() != json {
             calling::set_call_content_json(QString::from(json.as_str()));
         }
@@ -121,23 +108,7 @@ impl calling::qobject::CallBackend {
                     tracing::info!("presenting {kind}: the meeting is gone");
                     return;
                 };
-                content.starting.clear();
-                match r {
-                    // Stopped while it was starting: it stays stopped (the
-                    // stop goes out after it, in the meeting's queue).
-                    Ok(_) if content.stops != stops => {
-                        tracing::info!("presenting {kind}: stopped while it started");
-                    }
-                    Ok((s, board)) => {
-                        tracing::info!(kind = s.kind(), "presenting content");
-                        content.mine = Some(s);
-                        content.board = board;
-                    }
-                    Err(e) => {
-                        tracing::warn!("presenting {kind}: {}", short_error(&e));
-                        content.error = short_error(&e);
-                    }
-                }
+                finish_start(content, &kind, stops, r);
                 if shown {
                     this.as_mut().show_content();
                 }
@@ -261,19 +232,7 @@ impl calling::qobject::CallBackend {
                     tracing::info!("taking control: the meeting is gone");
                     return;
                 };
-                match r {
-                    Ok(s) => {
-                        c.others.retain(|o| o.correlation_id != s.correlation_id);
-                        c.taken_by.clear();
-                        c.mine = Some(s);
-                    }
-                    Err(e) => {
-                        tracing::warn!("taking control of the presentation: {}", short_error(&e));
-                        if shown {
-                            c.error = short_error(&e);
-                        }
-                    }
-                }
+                took_control(c, r, shown);
                 if shown {
                     this.as_mut().show_content();
                 }
@@ -345,20 +304,7 @@ impl calling::qobject::CallBackend {
         extra: &QString,
     ) -> QString {
         let (call_id, thread) = self.rust().call_ids.placed_id_thread();
-        let extra: serde_json::Value = serde_json::from_str(&extra.to_string()).unwrap_or_default();
-        let pairs: Vec<(String, String)> = extra
-            .as_object()
-            .into_iter()
-            .flatten()
-            .map(|(k, v)| {
-                (
-                    k.clone(),
-                    v.as_str()
-                        .map(str::to_string)
-                        .unwrap_or_else(|| v.to_string()),
-                )
-            })
-            .collect();
+        let pairs = extra_pairs(&extra.to_string());
         let pairs: Vec<(&str, String)> =
             pairs.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
         let meeting_id = cs::meeting_id(&thread);
@@ -421,149 +367,20 @@ impl calling::qobject::CallBackend {
         attendees: i32,
         dark: bool,
     ) -> QString {
-        let s: serde_json::Value = serde_json::from_str(&session.to_string()).unwrap_or_default();
-        let c = s.get("content").cloned().unwrap_or_default();
-        let st = |v: &serde_json::Value, k: &str| {
-            v.get(k)
-                .and_then(|x| x.as_str())
-                .unwrap_or_default()
-                .to_string()
-        };
-        let mine = s.get("mine").and_then(|m| m.as_bool()).unwrap_or(false);
-        let state: serde_json::Value = serde_json::from_str(&st(&s, "state")).unwrap_or_default();
-        let start = state
-            .get("slideIndex")
-            .and_then(|i| i.as_i64())
-            .map_or(1, |i| i + 1);
-        let mappings = state
-            .get("timeLineMappings")
-            .cloned()
-            .unwrap_or_else(|| serde_json::json!([]));
-        let (call_id, thread, participant, endpoint) =
-            self.rust().call_ids.placed.clone().unwrap_or_default();
-        let wac = st(&c, "wacUrl");
-        let (pods_region, wac_region) =
-            api::live_share::wac_region(&wac).unwrap_or_else(|| ("usc".into(), "usc".into()));
-        let pods = format!("https://{pods_region}.pods.officeapps.live.com/");
-        // The presenter's viewer is the deck's correlation id; an
-        // attendee's a new one.
-        let host_session = if mine {
-            st(&c, "correlationId")
-        } else {
-            uuid::Uuid::new_v4().to_string()
-        };
-        let user = teams_cli::identity::mri_id(&core_user_mri()).to_string();
-        let e = |v: &str| teams_cli::api::tabs::encode_uri_component(v);
-        let now = teams_cli::clock::now_ms().to_string();
-        let name = st(&c, "name");
-        let fields: Vec<(&str, String)> = vec![
-            ("parentWindowOrigin", "https://teams.microsoft.com".into()),
-            ("fileurl", st(&c, "fileGetUrl")),
-            ("fileName", e(&name)),
-            ("fileSize", c.get("fileSize").map(|v| v.to_string()).unwrap_or_default()),
-            ("presentationUrl", st(&c, "snapPresentationUrl")),
-            ("DocID", e(&st(&c, "id"))),
-            ("docId", e(&st(&c, "id"))),
-            ("ETag", st(&c, "etag")),
-            ("hostsessionid", host_session.clone()),
-            ("X-UserSessionId", host_session.clone()),
-            ("ApiId", host_session.clone()),
-            ("isRtl", "false".into()),
-            ("hostExperience", "react-web-client".into()),
-            ("environment", "prod".into()),
-            ("region", "amer".into()),
-            ("teamsbuildversion", "49/26110100716".into()),
-            ("user_id", e(&user)),
-            ("tid", e(&core_tenant_id().to_string())),
-            ("contentId", e(&st(&s, "sessionId"))),
-            ("meetingChatId", e(&thread)),
-            ("endpointId", e(&endpoint)),
-            ("uihRing", e(&api::ecs::ring())),
-            ("isHighContrast", "false".into()),
-            ("highContrastColorSettings", String::new()),
-            ("useZipItSnap", "false".into()),
-            ("isTest", "false".into()),
-            ("sessionSource", st(&c, "source")),
-            ("isSlideCaptureSupported", "true".into()),
-            ("wdPresenterViewInTeams", "true".into()),
-            ("enablePptSharingWebviewContainer", "false".into()),
-            ("enableMovePrivateViewingToPPT", "true".into()),
-            ("enableMovePresenterNameToPPT", "true".into()),
-            ("enableMagnifySync", "true".into()),
-            ("enableInkToExplainFeature", "true".into()),
-            ("enablePptLiveConfigurableLayouts", "false".into()),
-            ("enableSSToolbarNavControlsForPresenter", "true".into()),
-            ("enableSSToolbarNavControlsForAttendee", "true".into()),
-            ("enableSSToolbarTogglePrivateViewingControl", "true".into()),
-            ("enableRefreshPptSharingSession", "true".into()),
-            ("enableScreenShareFallback", "false".into()),
-            ("showScreenShareFallbackButton", "false".into()),
-            ("useStreamEmbedInPreview", "false".into()),
-            ("enableStreamVideoInitQueue", "false".into()),
-            ("wdBrowserShapeBuilderCompatible", "true".into()),
-            ("wdIsFileTypeSupportedForModernSlideShow", "true".into()),
-            ("isSvg", "undefined".into()),
-            ("startingslideindex", start.to_string()),
-            ("startingtimelinemappings", mappings.to_string()),
-            ("startFromTime", now.clone()),
-            ("initWopiTime", now.clone()),
-            ("bootstrapperInitTime", now.clone()),
-            ("presentationUrlFlagEnabled", "false".into()),
-            ("isIC3BackUpChannelEnabled", "true".into()),
-            ("sliceLoadTime", now.clone()),
-            ("createViewerTime", now.clone()),
-            ("previewSessionLoadAppTime", now.clone()),
-            ("loadSlideShowTime", now.clone()),
-            ("bootstrapperScriptLoadPoint", "1js_bundled".into()),
-            ("ring", "5".into()),
-            ("fh", e("SharePoint Online")),
-            ("uih", e("teams")),
-            ("odvs", pods.clone()),
-            ("odve", "podView.svc/jsonAnonymous".into()),
-            ("dce", e("dummy-url")),
-            ("env", "wac".into()),
-            ("cdnMA", "1".into()),
-            ("presentFDUrl", format!("https://{pods_region}.present.officeapps.live.com/")),
-            ("wdslideindex", start.to_string()),
-            ("utb", "true".into()),
-            ("wdeaa", "0".into()),
-            ("eac", "true".into()),
-            ("ekn", "true".into()),
-            ("vm", "0".into()),
-            ("co", "anonymous".into()),
-            ("lcid", "1033".into()),
-            ("ua", "true".into()),
-            ("asb", "false".into()),
-            ("iscombinerequest", "true".into()),
-            ("wdoverrides", "useshapebuilderviewing:true,rendergifslideshow:true,videothrutransparentcanvas:true".into()),
-            ("powerpointview", "ChromelessView".into()),
-            ("rs", "en-us".into()),
-            ("ui", "en-us".into()),
-            ("hsi", host_session.clone()),
-            ("hostname", e("MSTeams")),
-            ("ispresenter", mine.to_string()),
-            ("callid", e(&call_id)),
-            ("participantid", e(&participant)),
-            ("totalparticipants", attendees.max(1).to_string()),
-            ("apistarttime", now.clone()),
-            ("preloadapp", "false".into()),
-        ];
-        let cfg = serde_json::json!({
-            "hostSessionId": host_session,
-            "pods": pods,
-            "fields": fields,
-            "presenter": mine,
-            "startSlide": start,
-            "fileUrl": st(&c, "fileGetUrl"),
-            "fileName": name,
-            "fileSize": c.get("fileSize").cloned().unwrap_or_default(),
-            "snapUrl": st(&c, "snapPresentationUrl"),
-            "wacRegion": format!("https://{wac_region}-powerpoint.officeapps.live.com"),
-            "presenterName": presenter_name.to_string(),
-            "attendees": attendees.max(1),
-            "theme": if dark { "dark" } else { "light" },
-            "participantId": participant,
-        });
+        let cfg = ppt_config(
+            &PptAsk {
+                session: &session.to_string(),
+                presenter_name: &presenter_name.to_string(),
+                attendees,
+                dark,
+                placed: self.rust().call_ids.placed.clone().unwrap_or_default(),
+                user: teams_cli::identity::mri_id(&core_user_mri()),
+                tenant: &core_tenant_id().to_string(),
+                ring: &api::ecs::ring(),
+                now: &teams_cli::clock::now_ms().to_string(),
+            },
+            || uuid::Uuid::new_v4().to_string(),
+        );
         QString::from(cfg.to_string().as_str())
     }
 
@@ -606,11 +423,7 @@ impl calling::qobject::CallBackend {
 
     /// The call ended: nothing is presented any more.
     pub(crate) fn content_reset(mut self: Pin<&mut Self>) {
-        let recent = std::mem::take(&mut self.as_mut().rust_mut().content.recent);
-        self.as_mut().rust_mut().content = ContentShare {
-            recent,
-            ..Default::default()
-        };
+        reset_keeping_recent(&mut self.as_mut().rust_mut().content);
         self.as_mut().show_content();
     }
 
@@ -629,45 +442,9 @@ impl calling::qobject::CallBackend {
             .unwrap_or_default();
         let me = core_user_mri().to_ascii_lowercase();
         let starting = !self.rust().content.starting.is_empty();
-        let now: Vec<cs::Session> = self
-            .rust()
-            .roster
-            .iter()
-            .filter(|p| p.active)
-            .flat_map(|p| {
-                p.content_sessions
-                    .iter()
-                    .filter_map(|i| cs::session_from_roster(i, &p.id, &p.name))
-            })
-            .filter(|s| !s.correlation_id.is_empty() && s.correlation_id != mine)
-            // Ours while it starts (before the conversation names it).
-            .filter(|s| !(starting && s.presenter == me))
-            .collect();
+        let now = roster_sessions(&self.rust().roster, &mine, &me, starting);
         let before = std::mem::take(&mut self.as_mut().rust_mut().content.others);
-        let mut others = Vec::new();
-        let mut fresh = Vec::new();
-        for s in now {
-            match before.iter().find(|b| b.correlation_id == s.correlation_id) {
-                // Known: keep the newest state we have.
-                Some(b) => {
-                    let mut k = b.clone();
-                    if b.sequence == 0 && !s.state.is_empty() {
-                        k.state = s.state.clone();
-                    }
-                    others.push(k)
-                }
-                None => {
-                    tracing::info!(kind = s.kind(), presenter = %s.presenter, content = %if s.kind() == "annotation" { s.content.to_string() } else { String::new() }, state = %if s.kind() == "annotation" { s.state.clone() } else { String::new() }, "someone presents content");
-                    fresh.push(s.clone());
-                    others.push(s);
-                }
-            }
-        }
-        let gone: Vec<String> = before
-            .iter()
-            .filter(|b| !others.iter().any(|o| o.correlation_id == b.correlation_id))
-            .map(|b| b.correlation_id.clone())
-            .collect();
+        let (others, fresh, gone) = merge_roster_sessions(&before, now);
         self.as_mut().rust_mut().content.others = others;
         self.as_mut().show_content();
         if fresh.is_empty() && gone.is_empty() {
@@ -732,16 +509,7 @@ impl calling::qobject::CallBackend {
                             let Some((content, shown)) = content_of(&mut rust, &meeting) else {
                                 return;
                             };
-                            if let Some(o) = content
-                                .others
-                                .iter_mut()
-                                .find(|o| o.correlation_id == joined.correlation_id)
-                            {
-                                if !joined.state.is_empty() {
-                                    o.state = joined.state.clone();
-                                }
-                                o.sequence = joined.sequence;
-                            }
+                            apply_joined(content, &joined);
                             if shown {
                                 this.as_mut().show_content();
                             }
@@ -795,16 +563,7 @@ pub(crate) async fn content_event(
         };
         drop(slot);
         let _ = qt.queue(move |mut this| {
-            let c = &mut this.as_mut().rust_mut().content;
-            match state {
-                Some(st) => {
-                    if let Some(o) = c.others.iter_mut().find(|o| o.correlation_id == corr) {
-                        o.state = st;
-                        o.sequence += 1;
-                    }
-                }
-                None => c.others.retain(|o| o.correlation_id != corr),
-            }
+            apply_session_state(&mut this.as_mut().rust_mut().content, &corr, state, false);
             this.as_mut().show_content();
         });
         return true;
@@ -815,39 +574,21 @@ pub(crate) async fn content_event(
     // Someone took control of a presentation (ours, or one we view).
     if let Some((corr, presenter, taken)) = call.content_presenter(&v) {
         let _ = qt.queue(move |mut this| {
-            let name = this
-                .rust()
-                .roster
-                .iter()
-                .find(|p| p.id.eq_ignore_ascii_case(&presenter))
-                .map(|p| p.name.clone())
-                .unwrap_or_default();
-            let c = &mut this.as_mut().rust_mut().content;
-            if taken && let Some(mut s) = c.mine.take().filter(|m| m.correlation_id == corr) {
-                tracing::info!("someone took control of our presentation");
-                s.mine = false;
-                s.presenter = presenter.clone();
-                s.presenter_name = name.clone();
-                c.others.retain(|o| o.correlation_id != corr);
-                c.others.push(s);
-                c.taken_by = name;
-            } else if let Some(o) = c.others.iter_mut().find(|o| o.correlation_id == corr) {
-                o.presenter = presenter.clone();
-                o.presenter_name = name;
-            }
+            let name = roster_name(&this.rust().roster, &presenter);
+            apply_presenter(
+                &mut this.as_mut().rust_mut().content,
+                &corr,
+                &presenter,
+                name,
+                taken,
+            );
             this.as_mut().show_content();
         });
     }
     if let Some(r) = call.content_started(&v) {
         drop(slot);
         let _ = qt.queue(move |mut this| {
-            match r {
-                Ok(s) => this.as_mut().rust_mut().content.mine = Some(s),
-                Err(why) => {
-                    this.as_mut().rust_mut().content.mine = None;
-                    this.as_mut().rust_mut().content.error = why;
-                }
-            }
+            apply_started(&mut this.as_mut().rust_mut().content, r);
             this.as_mut().show_content();
         });
         return true;
@@ -855,21 +596,7 @@ pub(crate) async fn content_event(
     if let Some((corr, state)) = call.content_event(&v) {
         drop(slot);
         let _ = qt.queue(move |mut this| {
-            let c = &mut this.as_mut().rust_mut().content;
-            match state {
-                Some(st) => {
-                    if let Some(o) = c.others.iter_mut().find(|o| o.correlation_id == corr) {
-                        o.state = st;
-                        o.sequence += 1;
-                    }
-                }
-                None => {
-                    c.others.retain(|o| o.correlation_id != corr);
-                    if c.mine.as_ref().is_some_and(|m| m.correlation_id == corr) {
-                        c.mine = None;
-                    }
-                }
-            }
+            apply_session_state(&mut this.as_mut().rust_mut().content, &corr, state, true);
             this.as_mut().show_content();
         });
         return true;
@@ -911,16 +638,7 @@ async fn start_content(
     let now = teams_cli::clock::now_ms();
     // A file named in your OneDrive's root (the harness): its ids.
     let mut args = args.clone();
-    if let Some(name) = args
-        .get("name")
-        .and_then(|n| n.as_str())
-        .filter(|n| !n.is_empty())
-        .map(str::to_string)
-        && args
-            .get("itemId")
-            .and_then(|i| i.as_str())
-            .is_none_or(str::is_empty)
-    {
+    if let Some(name) = root_item_name(&args) {
         let path = teams_cli::api::tabs::encode_uri_component(&name);
         let v: serde_json::Value = client
             .graph_get(&format!(
@@ -929,15 +647,7 @@ async fn start_content(
             .await?
             .json()
             .await?;
-        let s = |p: &str| {
-            v.pointer(p)
-                .and_then(|x| x.as_str())
-                .unwrap_or_default()
-                .to_string()
-        };
-        args["driveId"] = s("/parentReference/driveId").into();
-        args["itemId"] = s("/id").into();
-        args["url"] = s("/webDavUrl").into();
+        apply_root_item(&mut args, &v);
     }
     let args = &args;
     let mut board = String::new();
@@ -947,10 +657,7 @@ async fn start_content(
         "whiteboard" => {
             let meeting =
                 api::app_host::meeting_board(&client, &thread, "0", &organizer, title).await?;
-            let url = format!(
-                "{meeting}{}initiatorId={me_oid}&initiatorTimestamp={now}",
-                if meeting.contains('?') { "&" } else { "?" }
-            );
+            let url = whiteboard_url(&meeting, me_oid, now);
             board = url.clone();
             (
                 cs::whiteboard_content(&thread, &message, &url, &participant),
@@ -963,13 +670,7 @@ async fn start_content(
         "annotation" => {
             let url = api::app_host::meeting_annotation_board(&client, &thread, &organizer, title)
                 .await?;
-            let sep = if url.contains('?') { "&" } else { "?" };
-            let with_flag = if url.contains("annotation=true") {
-                url.clone()
-            } else {
-                format!("{url}{sep}annotation=true")
-            };
-            let initiated = format!("{with_flag}&initiatorId={me_oid}&initiatorTimestamp={now}");
+            let initiated = annotation_url(&url, me_oid, now);
             let screen = shared_screen();
             let (share_url, content_url) = cs::annotation_urls(
                 &initiated,
@@ -1069,9 +770,7 @@ async fn start_content(
                 &s("fileId"),
                 &s("substrateId"),
             );
-            // Teams names the presenter first among who may open it.
-            let mut permitted = vec![me_oid.to_string()];
-            permitted.extend(people.iter().filter(|p| p.as_str() != me_oid).cloned());
+            let permitted = excel_permitted(me_oid, &people);
             let state = cs::excel_state(&permitted, &s("fileId"));
             (content, String::new(), Some(state))
         }
