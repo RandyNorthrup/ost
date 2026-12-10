@@ -352,7 +352,7 @@ Rectangle {
         case "del":
             if (has("delete-scheduled")) return () => chatBackend.cancelScheduled(m.draft_id)
             return has("delete") ? () => { root.deleteMessage(m.id); root.listAnnounce(qsTr("Message deleted. Press enter to activate the undo button section.")) } : null
-        case "p": return has("pin") || has("unpin") ? () => { const pin = has("pin"); chatBackend.setMessagePinned(m.id, pin); if (pin) root.openDetailsOnPin() } : null
+        case "p": return has("pin") || has("unpin") ? () => { var pin = has("pin"); chatBackend.setMessagePinned(m.id, pin); if (pin) root.openDetailsOnPin() } : null
         case "s": return has("save") || has("unsave") ? () => msgHost.saveMessage(m, has("save")) : null
         case "u": return has("unread") ? () => { chatBackend.markMessageUnread(m.id, m.client_message_id || ""); root.listAnnounce(qsTr("Message marked as unread", "messaging:k2g4wb4oj")) } : null
         case "f": return has("forward") && !root.selecting ? () => msgHost.forwardOne(m) : null

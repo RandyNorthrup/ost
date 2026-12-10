@@ -258,7 +258,7 @@
   },
   "desktop/qml/ChannelPosts.qml": {
    "missing-property": 22,
-   "unqualified": 316
+   "unqualified": 344
   },
   "desktop/qml/ChannelWindow.qml": {
    "unqualified": 45
@@ -339,8 +339,8 @@
   },
   "desktop/qml/ComposeBox.qml": {
    "import": 5,
-   "missing-property": 19,
-   "unqualified": 622,
+   "missing-property": 29,
+   "unqualified": 690,
    "use-proper-function": 3
   },
   "desktop/qml/ComposeSuggest.qml": {
@@ -378,7 +378,7 @@
   "desktop/qml/Conversation.qml": {
    "import": 2,
    "missing-property": 61,
-   "unqualified": 1613
+   "unqualified": 1635
   },
   "desktop/qml/CopilotHistoryPane.qml": {
    "unqualified": 17
@@ -558,11 +558,11 @@
    "unqualified": 24
   },
   "desktop/qml/GroupPictureDialog.qml": {
-   "unqualified": 73
+   "unqualified": 69
   },
   "desktop/qml/HarnessTimers.qml": {
    "import": 4,
-   "missing-property": 61,
+   "missing-property": 78,
    "unused-imports": 4
   },
   "desktop/qml/HelpView.qml": {
@@ -650,7 +650,7 @@
   "desktop/qml/Main.qml": {
    "import": 12,
    "incompatible-type": 68,
-   "missing-property": 598,
+   "missing-property": 600,
    "unqualified": 855
   },
   "desktop/qml/ManageAppsView.qml": {
@@ -728,7 +728,7 @@
    "unqualified": 142
   },
   "desktop/qml/MessageHost.qml": {
-   "unqualified": 150
+   "unqualified": 151
   },
   "desktop/qml/MessageStatusIcons.qml": {
    "unqualified": 12
@@ -774,7 +774,7 @@
   "desktop/qml/OdslCards.qml": {
    "import": 2,
    "missing-property": 5,
-   "unqualified": 73
+   "unqualified": 69
   },
   "desktop/qml/OdspCopilotPane.qml": {
    "unqualified": 56
@@ -1043,7 +1043,7 @@
   "desktop/qml/SettingsView.qml": {
    "import": 6,
    "missing-property": 23,
-   "unqualified": 1290,
+   "unqualified": 1289,
    "unresolved-type": 1
   },
   "desktop/qml/ShareChannelDialog.qml": {

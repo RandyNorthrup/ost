@@ -758,7 +758,7 @@ QtObject {
             const log = (tag, x) => console.warn("COMPOSE-FMT", tag, JSON.stringify(x))
             const c = conversation.composeForTest()
             const html = () => String(c.exportForTest()).replace(/codeBlockEditor-[0-9a-f-]+/g, "cb")
-            const K = (mods, ch) => String.fromCharCode(({ ctrl: 0xE100, ctrlAlt: 0xE200, ctrlShift: 0xE300, altShift: 0xE400 })[mods] + ch.charCodeAt(0))
+            const keyOf = (mods, ch) => String.fromCharCode(({ ctrl: 0xE100, ctrlAlt: 0xE200, ctrlShift: 0xE300, altShift: 0xE400 })[mods] + ch.charCodeAt(0))
             const LEFT = "\uE001", ESC = "\u001b"
             const fresh = () => { window.requestActivate(); c.clearForTest(); c.focusEditor() }
             const marks = ["a *bold* x", "a _it_ x", "a ~st~ x", "a `code` x", "a **no** x", "# h", "### h", "> q", "1. n", "- b", "* b", "``` ", "[text](https://example.com) x"]
@@ -767,10 +767,10 @@ QtObject {
                 if (!chat) { log("no chat", want); Qt.quit(); return }
                 chatBackend.selectChat(chat.id, chat.name)
             } else if (step === 2) {
-                fresh(); draftTyper.typeText("hello " + K("ctrl", "b") + "world" + K("ctrl", "b") + " end")
+                fresh(); draftTyper.typeText("hello " + keyOf("ctrl", "b") + "world" + keyOf("ctrl", "b") + " end")
             } else if (step === 3) {
                 log("caret-bold", html())
-                cap("caret-bold", () => { fresh(); draftTyper.typeText("alpha beta" + LEFT + LEFT + K("ctrl", "u")) })
+                cap("caret-bold", () => { fresh(); draftTyper.typeText("alpha beta" + LEFT + LEFT + keyOf("ctrl", "u")) })
             } else if (step === 4) {
                 log("word-underline", { html: html(), selected: c.suggestForTest().selection })
                 caseNo = 0
@@ -782,14 +782,14 @@ QtObject {
                 fresh(); draftTyper.typeText("a *b*" + "\u001a")
             } else if (step === 6 + 2 * marks.length) {
                 log("md-undo", html())
-                fresh(); draftTyper.typeText("line" + K("ctrlAlt", "1"))
+                fresh(); draftTyper.typeText("line" + keyOf("ctrlAlt", "1"))
             } else if (step === 7 + 2 * marks.length) {
-                log("ctrl-alt-1", html()); draftTyper.typeText(K("ctrlAlt", "1"))
+                log("ctrl-alt-1", html()); draftTyper.typeText(keyOf("ctrlAlt", "1"))
             } else if (step === 8 + 2 * marks.length) {
-                log("ctrl-alt-1-again", html()); draftTyper.typeText(K("ctrlAlt", "4"))
+                log("ctrl-alt-1-again", html()); draftTyper.typeText(keyOf("ctrlAlt", "4"))
             } else if (step === 9 + 2 * marks.length) {
                 log("ctrl-alt-4", html())
-                cap("quote", () => { fresh(); draftTyper.typeText("some text" + LEFT + LEFT + K("ctrl", "k")) })
+                cap("quote", () => { fresh(); draftTyper.typeText("some text" + LEFT + LEFT + keyOf("ctrl", "k")) })
             } else if (step === 10 + 2 * marks.length) {
                 cap("ctrl-k", () => { draftTyper.typeText(ESC); fresh(); draftTyper.typeText("hi :smi") })
             } else if (step === 11 + 2 * marks.length) {

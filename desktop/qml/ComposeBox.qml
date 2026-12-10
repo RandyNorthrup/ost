@@ -1321,9 +1321,9 @@ Item {
     /// A toolbar button on show, by its Teams id (else the box).
     function toolButton(id) {
         const find = it => {
-            for (const c of it.children) {
+            for (var c of it.children) {
                 if (c.visible && c.modelData && c.modelData.id === id) return c
-                const f = find(c)
+                var f = find(c)
                 if (f) return f
             }
             return null
@@ -1441,7 +1441,7 @@ Item {
     function gotoBold(title, typed) {
         const words = String(typed || "").toLowerCase().split(/\s+/).filter(w => !!w)
         return String(title).split(/(\s+)/).map(part => {
-            const w = words.find(w => part.toLowerCase().startsWith(w))
+            var w = words.find(w => part.toLowerCase().startsWith(w))
             return w ? "<b>" + theme.esc(part.slice(0, w.length)) + "</b>" + theme.esc(part.slice(w.length)) : theme.esc(part)
         }).join("")
     }
@@ -3300,7 +3300,7 @@ Item {
         const html = root.formattedText()
         // 1 FileEvaluator: files still uploading.
         if (root.cloudFiles.some(c => c.loading || c.linking)) return qsTr("Uploading... Please wait.")
-        if (root.files.some(p => { const u = root.fileUploads[p]; return !!u && !u.done && !u.error })) return qsTr("Uploading... Please wait.")
+        if (root.files.some(p => { var u = root.fileUploads[p]; return !!u && !u.done && !u.error })) return qsTr("Uploading... Please wait.")
         // 2 fluidComponentSyncingEvaluator: a Loop component not made yet.
         if (root.loop && !root.loop.itemId && !root.loop.error) return qsTr("Syncing... Please wait.")
         // 3 EmptyContentEvaluator: nothing but spaces (files, a Loop
