@@ -195,8 +195,9 @@ Item {
                 Row {
                     visible: !card.officeOpen
                     anchors.right: parent.right; anchors.rightMargin: 12; y: 7.5
-                    spacing: -8
-                    layoutDirection: Qt.RightToLeft
+                    // (In the list's order, 23 apart, the later on top:
+                    // Teams on the web, two people, 2026-12-10.)
+                    spacing: -6
                     Repeater {
                         model: officeToggle.visible && !card.officeOpen ? body.people.slice(0, 3) : []
                         delegate: Rectangle {

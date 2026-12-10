@@ -7626,7 +7626,16 @@ pub async fn office_colleagues_now(
         })
         .collect();
     let presences = super::presence::get_presences(client.http(), &mris).await?;
-    Ok(in_office_now(&people, &presences))
+    let now = in_office_now(&people, &presences);
+    tracing::info!(
+        collaborators = addresses.len(),
+        with_ids = mris.len(),
+        presences = presences.len(),
+        locations = ?presences.iter().map(|p| format!("{}/{}", p.work_location, p.work_location_source)).collect::<Vec<_>>(),
+        in_office = now.len(),
+        "today's office"
+    );
+    Ok(now)
 }
 
 /// The people whose presence says they're in the office, confirmed first.
