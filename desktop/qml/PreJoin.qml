@@ -482,8 +482,14 @@ Window {
         // qmllint enable unqualified
         autoMuteTip.hide()
         win.effectsOpen = false
-        win.connecting = true
-        cancelButton.forceActiveFocus()
+        // In another call, OST doesn't hold it to join (the join does
+        // nothing, as before): no Connecting, whose Cancel would hang that
+        // call up.
+        // qmllint disable unqualified
+        const otherCall = callBackend.callState !== ""
+        // qmllint enable unqualified
+        if (otherCall) win.close()
+        else { win.connecting = true; cancelButton.forceActiveFocus() }
         // Teams joins with the computer's audio only for Computer audio or a
         // connected room device; a tenant room brings its own (added once in
         // the meeting).
@@ -504,23 +510,38 @@ Window {
         // qmllint enable unqualified
         autoMuteTip.hide()
         win.effectsOpen = false
-        win.connecting = true
-        cancelButton.forceActiveFocus()
+        // (In another call: as Join now.)
+        // qmllint disable unqualified
+        const otherCall = callBackend.callState !== ""
+        // qmllint enable unqualified
+        if (otherCall) win.close()
+        else { win.connecting = true; cancelButton.forceActiveFocus() }
         win.joinAsAttendee()
+    }
+    /// Cancel's stop is under way: the call state it ends doesn't finish
+    /// Connecting by itself.
+    property bool stopping: false
+    /// Stop the join while still Connecting, so the call view never shows
+    /// the cancelled join (window.prejoinConnecting holds it hidden).
+    function stopWhileConnecting() {
+        win.stopping = true
+        win.stopJoining()
+        win.stopping = false
     }
     function cancel() {
         // (Connecting: Teams stops the call it's placing.)
         const joining = win.connecting
+        if (joining && !win.lobby) win.stopWhileConnecting()
         win.connecting = false
         win.close()
-        if (win.lobby) win.leaveLobby(); else if (joining) win.stopJoining(); else win.cancelled()
+        if (win.lobby) win.leaveLobby(); else if (!joining) win.cancelled()
     }
     /// The call connected (or failed): the pre-join goes, as Teams' turns
     /// into the meeting.
     // Closing the window while connecting is Cancel.
-    onClosing: if (connecting) { connecting = false; stopJoining() }
+    onClosing: if (connecting) { stopWhileConnecting(); connecting = false }
     function finishConnecting() {
-        if (!connecting) return
+        if (!connecting || stopping) return
         connecting = false
         close()
     }
