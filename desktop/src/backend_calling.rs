@@ -1350,6 +1350,10 @@ pub mod qobject {
         /// for them (Teams' green room Start meeting / End event).
         #[qinvokable]
         fn set_event_live(self: Pin<&mut CallBackend>, live: bool);
+        /// Teams' Restart event (Leave ▾, after its confirmation): the
+        /// event's live state to "restarting".
+        #[qinvokable]
+        fn restart_event(self: Pin<&mut CallBackend>);
         /// Save the attendance list to Downloads (Teams' Download
         /// attendance list).
         #[qinvokable]
@@ -9924,6 +9928,28 @@ impl qobject::CallBackend {
     /// curtain state, three seconds, the new live state, the curtain
     /// removed. call_event_json shows "starting" / "ending" meanwhile and
     /// "start" / "end" in `failed` when it didn't work.
+    pub fn restart_event(self: Pin<&mut Self>) {
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let r = queued_op(
+                |s| s.outgoing.as_mut(),
+                OutgoingCall::queue,
+                outgoing_by_queue,
+                |call: &mut OutgoingCall| Some(call.restart_event_op()),
+            )
+            .await;
+            match r {
+                Some(Ok(())) => tracing::info!("event: restarting"),
+                Some(Err(e)) => {
+                    tracing::warn!("event restart: {}", short_error(&e));
+                    let _ = qt
+                        .queue(|_| core_status(QString::from(tr("Something went wrong").as_str())));
+                }
+                None => {}
+            }
+        });
+    }
+
     pub fn set_event_live(self: Pin<&mut Self>, live: bool) {
         let qt = self.qt_thread();
         runtime().spawn(async move {

@@ -231,16 +231,20 @@ pub fn curtain_state(live: bool, teams_call_id: &str, sequence: u64) -> Value {
 /// The `updateMeetingLiveState` body (Teams' calling stack: `from`, the
 /// phase with the live state's sequence number, the status callback and an
 /// operation id).
+/// The live phase Teams' Restart event asks for (`meetingRestartCall`:
+/// updateMeetingLiveState with this phase).
+pub const RESTARTING: &str = "restarting";
+
 pub fn live_state_body(
     from: &Value,
-    live: bool,
+    phase: &str,
     seq: u64,
     status_link: &str,
     operation_id: &str,
 ) -> Value {
     json!({
         "from": from,
-        "meetingLiveState": { "phase": if live { "live" } else { "ended" }, "sequenceNumber": seq },
+        "meetingLiveState": { "phase": phase, "sequenceNumber": seq },
         "links": { "updateMeetingLiveStateStatus": status_link },
         "operationId": operation_id,
     })
@@ -519,7 +523,7 @@ mod tests {
         );
         let b = live_state_body(
             &json!({"id": "8:orgid:x"}),
-            false,
+            "ended",
             2,
             "https://cb/conversation/updateMeetingLiveStateStatus/",
             "op",
@@ -532,5 +536,8 @@ mod tests {
             b["links"]["updateMeetingLiveStateStatus"],
             "https://cb/conversation/updateMeetingLiveStateStatus/"
         );
+        // Teams' Restart event (its meetingRestartCall resolver).
+        let r = live_state_body(&json!({"id": "8:orgid:x"}), RESTARTING, 3, "cb", "op");
+        assert_eq!(r["meetingLiveState"]["phase"], "restarting");
     }
 }

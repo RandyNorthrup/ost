@@ -5360,6 +5360,13 @@ Window {
         : (canEndMeeting ? [{ k: "leave", t: qsTr("Leave") }] : [])
         .concat(myDevices > 1 && !streaming ? [{ k: "all", t: qsTr("Leave on all my devices") }] : [])
         .concat(canEndMeeting ? [{ k: "end", t: qsTr("End meeting") }] : [])
+        .concat(restartEventShown ? [{ k: "restart", t: qsTr("Restart event") }] : [])
+    /// Teams' Restart event in Leave ▾ (enableUbarRestartEventLeaveMenuButton):
+    /// a town hall, or (enableUbarRestartNonTownhallMeetings) a meeting with
+    /// a green room, for its organizers (Teams' resolver refuses others).
+    readonly property bool restartEventShown: meeting && organizer && !streaming && myRole !== "attendee"
+        && backend.ecsSetting("calling", "enableUbarRestartEventLeaveMenuButton") === "true"
+        && (!!liveEvent.townHall || backend.ecsSetting("calling", "enableUbarRestartNonTownhallMeetings") === "true" && !!liveEvent.staging)
     Popup {
         id: leaveMenu
         parent: leaveButton
@@ -5394,6 +5401,7 @@ Window {
                         onTapped: {
                             leaveMenu.close()
                             if (parent.modelData.k === "end") endAsk.open()
+                            else if (parent.modelData.k === "restart") restartEventAsk.open()
                             else if (parent.modelData.k === "room") win.leaveRoom(true)
                             else if (parent.modelData.k === "meeting") win.leaveRoom(false)
                             else if (parent.modelData.k === "all") win.leaveOnAllDevices()
@@ -5407,6 +5415,14 @@ Window {
         }
     }
     ConfirmDialog { id: endAsk; onConfirmed: win.endMeeting() }
+    // Teams' Restart event confirmation (Mu with actionType restartEvent).
+    ConfirmDialog {
+        id: restartEventAsk
+        title: qsTr("Are you sure you want to restart the event?")
+        body: qsTr("All attendees will automatically rejoin as if joining the event for the first time.")
+        confirmText: qsTr("Restart")
+        onConfirmed: { win.contentItem.Accessible.announce(qsTr("Restarting the event...")); callBackend.restartEvent() }
+    }
     // Teams' confirm audio escalation dialog (350489): "Turn audio on?",
     // its call or meeting text, Cancel and Turn audio on (measured on
     // winpc during a cast, 2026-11-23: 600 x 164.67).
