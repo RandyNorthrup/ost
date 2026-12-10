@@ -20977,12 +20977,12 @@ QtObject {
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "shellkeys-" + n + ".png"))
             const log = (...a) => console.warn("SHELLKEYS", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const where = () => {
-                const f = window.activeFocusItem
+                var f = window.activeFocusItem
                 if (!f) return "none"
-                const roots = window.sectionRoots()
-                const names = ["search", "appbar", "list", "header", "compose"]
-                let sec = "-"
-                for (let i = roots.length - 1; i >= 0; i--) if (roots[i] && window.within(f, roots[i])) { sec = names[i] || ("section" + i); break }
+                var roots = window.sectionRoots()
+                var names = ["search", "appbar", "list", "header", "compose"]
+                var sec = "-"
+                for (var i = roots.length - 1; i >= 0; i--) if (roots[i] && window.within(f, roots[i])) { sec = names[i] || ("section" + i); break }
                 return sec + ":" + (f.Accessible.name || f.objectName || String(f).split("(")[0])
             }
             if (st === 0) { rail.current = "chat"; const c = chatList.chats.find(x => x.name === "OST group test") || chatList.chats[0]; chatBackend.selectChat(c.id, c.name); log("start", c.name, where()) }
@@ -21011,7 +21011,7 @@ QtObject {
             const dir = ((Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=/tmp/shell").slice(8)) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "titlenav-" + n + ".png"))
             const log = (...a) => console.warn("TITLENAV", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
-            const pick = name => { const c = chatList.chats.find(x => x.name === name); if (c) chatBackend.selectChat(c.id, c.name); return !!c }
+            const pick = name => { var c = chatList.chats.find(x => x.name === name); if (c) chatBackend.selectChat(c.id, c.name); return !!c }
             if (st === 0) { rail.current = "chat"; log("group", pick("OST group test")) }
             else if (st === 1) log("one-on-one", pick("OST Test 3"))
             else if (st === 2) rail.current = "calendar"

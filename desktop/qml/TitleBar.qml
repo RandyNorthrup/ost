@@ -95,6 +95,11 @@ Rectangle {
     signal suggestFeature()
     /// Pin window on top (Ctrl+Shift+T).
     property bool pinned: false
+    // (The theme and backends through these, for the search box's parts.)
+    readonly property var th: theme
+    readonly property var be: backend
+    readonly property var cb: chatBackend
+    readonly property var ahb: appHostBackend
     signal togglePin()
     // (Out of a slash command first: its rows hide the field, and a hidden
     // field can't take the focus.)
@@ -304,8 +309,8 @@ Rectangle {
         height: 32; radius: theme.radius
         anchors.verticalCenter: parent.verticalCenter
         color: theme.titleSearchFill
-        border.color: field.activeFocus || slashMessage.activeFocus ? theme.brand : "transparent"
-        FluentIcon { visible: !root.gotoOn && !root.slashCmd && !root.slashDone; name: "search-20"; size: 16; x: 25; anchors.verticalCenter: parent.verticalCenter; color: theme.onFill(search, theme.titleSearchIcon) }
+        border.color: field.activeFocus || slashMessage.activeFocus ? root.th.brand : "transparent"
+        FluentIcon { visible: !root.gotoOn && !root.slashCmd && !root.slashDone; name: "search-20"; size: 16; x: 25; anchors.verticalCenter: parent.verticalCenter; color: root.th.onFill(search, root.th.titleSearchIcon) }
         // A status command's line: the status's badge and "Your status is
         // being set to …" (bold), in the box until it's left.
         Row {
@@ -319,7 +324,7 @@ Rectangle {
             Accessible.role: Accessible.StaticText
             Accessible.name: root.slashDone
             PresenceBadge { anchors.verticalCenter: parent.verticalCenter; total: 16; presence: root.slashDoneStatus }
-            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.slashDone; font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(search, theme.text) }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.slashDone; font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(search, root.th.text) }
         }
         // Go-to mode's "/goto" (Teams' command chip: the box's left, a line
         // after it).
@@ -327,9 +332,9 @@ Rectangle {
             id: gotoChip
             visible: root.gotoOn || !!root.slashCmd
             x: 1; y: 1; height: parent.height - 2; width: gotoText.implicitWidth + 20
-            radius: theme.radius; color: "transparent"
-            Text { id: gotoText; anchors.centerIn: parent; textFormat: Text.PlainText; text: "/" + (root.slashCmd || qsTr("goto")); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(search, theme.text) }
-            Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
+            radius: root.th.radius; color: "transparent"
+            Text { id: gotoText; anchors.centerIn: parent; textFormat: Text.PlainText; text: "/" + (root.slashCmd || qsTr("goto")); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(search, root.th.text) }
+            Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
         }
         // /chat and /call's person: a 20 px person glyph, then its name box
         // ("Person"); /chat's message box after a line, and its send button.
@@ -338,28 +343,28 @@ Rectangle {
             visible: !!root.slashCmd
             x: gotoChip.width + 8; anchors.verticalCenter: parent.verticalCenter
             width: 20; height: 20; radius: 10
-            color: theme.pick("#E0E0E0", "#3D3D3D", "#000000")
-            FluentIcon { anchors.centerIn: parent; name: "person-16"; size: 14; color: theme.onFill(slashPersonGlyph, theme.textStrong) }
+            color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000")
+            FluentIcon { anchors.centerIn: parent; name: "person-16"; size: 14; color: root.th.onFill(slashPersonGlyph, root.th.textStrong) }
         }
         Text {
             visible: !!root.slashPerson
             x: field.x; anchors.verticalCenter: parent.verticalCenter
             width: root.slashCmd === "chat" ? 104 : field.width; elide: Text.ElideRight
             textFormat: Text.PlainText; text: root.slashPerson ? root.slashPerson.name : ""
-            font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(search, theme.text)
+            font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.onFill(search, root.th.text)
         }
         Rectangle {
             visible: root.slashCmd === "chat"
             x: field.x + 110; anchors.verticalCenter: parent.verticalCenter
-            width: 1; height: 20; color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
+            width: 1; height: 20; color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
         }
         TextInput {
             id: slashMessage
             visible: root.slashCmd === "chat"
             x: field.x + 120; width: Math.max(0, parent.width - x - 76)
             anchors.verticalCenter: parent.verticalCenter
-            font.family: theme.font; font.pixelSize: theme.base; clip: true
-            color: theme.onFill(search, theme.text)
+            font.family: root.th.font; font.pixelSize: root.th.base; clip: true
+            color: root.th.onFill(search, root.th.text)
             Keys.onReturnPressed: root.sendSlashMessage()
             Keys.onEnterPressed: root.sendSlashMessage()
             Keys.onEscapePressed: { root.leaveSlash(); focus = false; root.searchOpen = false }
@@ -367,7 +372,7 @@ Rectangle {
             Text {
                 visible: !slashMessage.text
                 textFormat: Text.PlainText; text: qsTr("Type a message")
-                font: slashMessage.font; color: theme.onFill(search, theme.textTertiary)
+                font: slashMessage.font; color: root.th.onFill(search, root.th.textTertiary)
             }
             Accessible.role: Accessible.EditableText
             Accessible.name: qsTr("Type a message")
@@ -378,9 +383,9 @@ Rectangle {
             anchors.right: parent.right; anchors.rightMargin: 42; anchors.verticalCenter: parent.verticalCenter
             width: 24; height: 24; radius: 12
             readonly property bool on: !!root.slashPerson && slashMessage.text.trim().length > 0
-            color: on ? (slashSendHover.hovered ? theme.brandHover : theme.brandFill) : theme.brandFill
+            color: on ? (slashSendHover.hovered ? root.th.brandHover : root.th.brandFill) : root.th.brandFill
             opacity: on ? 1 : 0.85
-            FluentIcon { anchors.centerIn: parent; name: "chevron-right-16"; size: 16; color: theme.onFill(slashSend, "white") }
+            FluentIcon { anchors.centerIn: parent; name: "chevron-right-16"; size: 16; color: root.th.onFill(slashSend, "white") }
             HoverHandler { id: slashSendHover; cursorShape: slashSend.on ? Qt.PointingHandCursor : Qt.ArrowCursor }
             TapHandler { enabled: slashSend.on; onTapped: root.sendSlashMessage() }
             Accessible.role: Accessible.Button
@@ -558,7 +563,7 @@ Rectangle {
     }
     function askSuggestions() {
         if (root.slashOn) { root.loadSlashApps(); return }
-        if (root.slashCmd) { if (!root.slashPerson && field.text.trim()) root.searchPeople(field.text.trim()); else if (!root.topPeople.length) chatBackend.searchSuggest(""); return }
+        if (root.slashCmd) { if (!root.slashPerson && field.text.trim()) root.searchPeople(field.text.trim()); else if (!root.topPeople.length) root.cb.searchSuggest(""); return }
         if (root.gotoOn) {
             // Teams' own list first; the service only when nothing matches
             // (your top people come with the empty box's suggestions).
@@ -680,11 +685,11 @@ Rectangle {
     function loadSlashApps() {
         if (slashAppsAsked) return
         slashAppsAsked = true
-        appHostBackend.composeAppRequest("list", "slash-apps", JSON.stringify({ conversation: "" }))
-        appHostBackend.composeAppRequest("suggested", "slash-apps-suggested", JSON.stringify({ conversation: "" }))
+        root.ahb.composeAppRequest("list", "slash-apps", JSON.stringify({ conversation: "" }))
+        root.ahb.composeAppRequest("suggested", "slash-apps-suggested", JSON.stringify({ conversation: "" }))
     }
     Connections {
-        target: appHostBackend
+        target: root.ahb
         function onComposeAppReply(id, json) {
             if (id !== "slash-apps" && id !== "slash-apps-suggested") return
             let r = {}
@@ -713,12 +718,12 @@ Rectangle {
         const q = field.text.toLowerCase().replace(/\s+/g, " ").trim()
         const words = q ? q.split(" ") : []
         const parts = t => String(t || "").toLowerCase().split(/[\s@._\-]+/).filter(x => !!x)
-        const fits = t => !words.length || (() => { const p = parts(t); return words.every(w => p.some(x => x.startsWith(w))) })()
-        const me = String(backend.userMri || "").toLowerCase()
+        const fits = t => { if (!words.length) return true; var p = parts(t); return words.every(w => p.some(x => x.startsWith(w))) }
+        const me = String(root.be.userMri || "").toLowerCase()
         const store = (gotoPeople.length ? gotoPeople : topPeople).concat(q ? root.people.map(p => ({ name: p.displayName || p.name, plain_name: p.displayName || p.name, mri: p.mri || ("8:orgid:" + (p.id || p.oid || "")), sub: p.jobTitle || p.mail || "", mail: p.mail || "", upn: p.userPrincipalName || p.upn || "" })) : [])
         const seen = {}
         return store.filter(p => p.mri && fits((p.plain_name || p.name) + " " + (p.mail || p.upn || "")))
-            .filter(p => { const k = String(p.mri).toLowerCase(); if (seen[k]) return false; seen[k] = true; return true })
+            .filter(p => { var k = String(p.mri).toLowerCase(); if (seen[k]) return false; seen[k] = true; return true })
             .slice(0, 8)
             .map(p => Object.assign({}, p, { kind: "person", slash: true, you: String(p.mri).toLowerCase() === me, oid: String(p.mri).split(":").pop() }))
     }
@@ -760,7 +765,7 @@ Rectangle {
     function sendSlashMessage() {
         const t = slashMessage.text.trim()
         if (!t || !root.slashPerson) return
-        chatBackend.sendQuickMessage(root.slashPerson.mri, t)
+        root.cb.sendQuickMessage(root.slashPerson.mri, t)
         slashMessage.text = ""
         root.leaveSlash()
         field.focus = false
@@ -1143,7 +1148,7 @@ Rectangle {
     BarButton {
         id: unpinButton
         visible: root.pinned
-        icon: "pin-20-filled"; glyphColor: theme.brand
+        icon: "pin-20-filled"; glyphColor: root.th.brand
         anchors.right: premiumPill.visible ? premiumPill.left : moreButton.left
         anchors.verticalCenter: parent.verticalCenter
         Accessible.name: qsTr("Unpin window")
@@ -1257,7 +1262,7 @@ Rectangle {
         x: anchorButton.width / 2 - width / 2
         y: anchorButton.height + 8
         property bool updateStaged: false
-        onVisibleChanged: { if (!visible) feedbackMenu.visible = false; else updateStaged = backend.updateStaged() }
+        onVisibleChanged: { if (!visible) feedbackMenu.visible = false; else updateStaged = root.be.updateStaged() }
         contentItem: FluentSurface {
             id: moreSurface
             depth: 16; radius: 4; color: theme.menu
@@ -1320,7 +1325,7 @@ Rectangle {
                 // Teams' "Update and restart Teams" (more_options_menu_initiate_update,
                 // first while an update is waiting): a newer OST installed over
                 // this one, started by restarting.
-                MenuRow { id: updateRow; visible: moreMenu.updateStaged; icon: "arrow-sync-20"; label: qsTr("Update and restart OST"); onPicked: backend.restartApp() }
+                MenuRow { id: updateRow; visible: moreMenu.updateStaged; icon: "arrow-sync-20"; label: qsTr("Update and restart OST"); onPicked: root.be.restartApp() }
                 MenuDivider { visible: updateRow.visible }
                 MenuRow { visible: backend.personalAccount; icon: "premium-24"; label: qsTr("Upgrade"); onPicked: root.openUpgrade() }
                 MenuDivider { visible: backend.personalAccount }

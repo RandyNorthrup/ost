@@ -252,7 +252,7 @@ Window {
     // on testpc2 2026-12-09); Alt+/ opens Keyboard shortcuts.
     Shortcut { sequences: ["Ctrl+F6", "F6"]; onActivated: window.cycleSection(1) }
     Shortcut { sequences: ["Ctrl+Shift+F6", "Shift+F6"]; onActivated: window.cycleSection(-1) }
-    Shortcut { sequence: "Alt+/"; onActivated: needShortcutsDialog().open() }
+    Shortcut { sequence: "Alt+/"; onActivated: window.needShortcutsDialog().open() }
     Shortcut { sequences: ["Ctrl+Alt+Return", "Ctrl+Alt+Enter"]; onActivated: if (rail.current === "chat") chatList.focusDivider() }
     Shortcut { sequences: ["Ctrl+Shift+Return", "Ctrl+Shift+Enter"]; onActivated: if (rail.current === "chat") chatList.resetWidth() }
     // Teams' Download log files (Debug): OST's support logs, as the tray's
@@ -2211,8 +2211,8 @@ Window {
         canGoBack: window.navIndex > 0 || !!conversation.channelAttendance
         canGoForward: window.navIndex < window.navStack.length - 1
         // /call's person (the profile card's call), /chat's apps and More apps.
-        onStartCallWith: (mri, name) => needProfileCard().startCall(mri, name, false)
-        onOpenAppStore: appId => { if (appId) needAppDetails().show(appId); else rail.pick("add") }
+        onStartCallWith: (mri, name) => window.needProfileCard().startCall(mri, name, false)
+        onOpenAppStore: appId => { if (appId) window.needAppDetails().show(appId); else rail.pick("add") }
         backPlaces: window.navBack
         forwardPlaces: window.navForward
         onNavTo: i => window.navTo(i)
@@ -2654,7 +2654,7 @@ Window {
             font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: appBanner.kind === "live" ? theme.brandForeground1 : theme.text
             onLinkActivated: url => {
                 if (url === "wl:link") window.wlBannerLink()
-                else if (url.indexOf("ost:help/") === 0) { rail.current = "help"; const id = url.slice(9); Qt.callLater(() => { if (helpApp.item) helpApp.item.openArticle(id) }) }
+                else if (url.indexOf("ost:help/") === 0) { rail.current = "help"; const id = url.slice(9); Qt.callLater(() => { var h = helpApp.item as HelpView; if (h) h.openArticle(id) }) }
                 else backend.openExternal(url)
             }
             HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
