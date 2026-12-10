@@ -285,6 +285,10 @@ pub mod qobject {
         /// Another call of yours held for this one (call waiting): JSON
         /// {name, peerId}, or "" (Merge Calls, TASK-0631).
         #[qproperty(QString, call_held_call_json)]
+        /// Every call held for a waiting one, the newest first: JSON
+        /// [{name, peerId, callId, since, meeting}], or "" (the held-call
+        /// bar, TASK-0631).
+        #[qproperty(QString, call_held_calls_json)]
         /// The next "connected" is the same call carried on (a transfer,
         /// merge or park retrieve replaced it without closing the window),
         /// so the call clock keeps running instead of restarting.
@@ -628,6 +632,9 @@ pub mod qobject {
         /// we're in a call or meeting, which goes on hold, as Teams does.
         #[qinvokable]
         fn accept_waiting_call(self: Pin<&mut CallBackend>, with_video: bool);
+        /// Resume the held call `call_id`; the call shown goes on hold.
+        #[qinvokable]
+        fn resume_held_call(self: Pin<&mut CallBackend>, call_id: &QString);
         /// Call waiting: decline the second call; the call goes on.
         #[qinvokable]
         fn decline_waiting_call(self: Pin<&mut CallBackend>);
@@ -1135,7 +1142,7 @@ pub mod qobject {
         /// waiting): the held person joins this call, which becomes a
         /// group call on the chat of everyone in both.
         #[qinvokable]
-        fn merge_held_call(self: Pin<&mut CallBackend>);
+        fn merge_held_call(self: Pin<&mut CallBackend>, call_id: &QString);
         /// Call several people at once (the Calls app's dial box with more
         /// than one person; `oids_json` a JSON array of their object ids),
         /// as Teams does: the group chat of exactly them and you (an
@@ -1999,6 +2006,9 @@ pub(crate) fn set_call_transfer(v: &str) {
 pub(crate) fn set_call_held_call_json(v: QString) {
     CALL.with(|o| o.set_call_held_call_json(v));
 }
+pub(crate) fn set_call_held_calls_json(v: QString) {
+    CALL.with(|o| o.set_call_held_calls_json(v));
+}
 pub(crate) fn set_call_continues(v: bool) {
     CALL.with(|o| o.set_call_continues(v));
 }
@@ -2224,6 +2234,7 @@ pub struct CallRust {
     call_park_code: QString,
     call_transfer: QString,
     call_held_call_json: QString,
+    call_held_calls_json: QString,
     call_continues: bool,
     call_voicemail: bool,
     call_attendant_test: bool,
@@ -2328,9 +2339,9 @@ pub struct CallRust {
     /// The post whose thread the next channel Meet now goes in (a reply's
     /// Meet Now), or empty.
     pub(super) meet_now_root: String,
-    /// Call waiting: the held call's content sharing, for when the window
-    /// goes back to it (TASK-0502).
-    pub(super) held_content: Option<content_share::ContentShare>,
+    /// Call waiting: the held calls' content sharing, for when the window
+    /// goes back to each (TASK-0502, TASK-0631).
+    pub(super) held_content: Vec<content_share::ContentShare>,
 
     /// Room mode: the call the room is in leaves by itself once nobody
     /// else is left (Teams Rooms' auto exit), and someone else was there.
@@ -3707,7 +3718,10 @@ impl qobject::CallBackend {
     /// Merge Calls with a call held for a waiting one (Teams' mergeCalls):
     /// the held person added to the call shown, in a group chat of the
     /// three of you, then the held call left once they're moved.
-    pub fn merge_held_call(self: Pin<&mut Self>) {
+    pub fn merge_held_call(self: Pin<&mut Self>, call_id: &QString) {
+        // ("Choose a call to merge" picked one of the held calls; "" the
+        // newest)
+        let chosen = call_id.to_string();
         let shown_peer = calling::call_peer_id().to_string();
         let shown_name = calling::call_peer().to_string();
         let qt = self.qt_thread();
@@ -3718,9 +3732,14 @@ impl qobject::CallBackend {
                 .context("Not signed in");
             let client = TeamsClient::new().await;
             let auth = answered_call_auth().await;
-            let Some((held_mri, held_name, held_leg)) =
-                call_waiting::held_person(&*call_slot().lock().await)
-            else {
+            let Some((held_mri, held_name, held_leg)) = ({
+                let mut slot = call_slot().lock().await;
+                if !chosen.is_empty() && !call_waiting::bring_to_top(&mut slot, &chosen) {
+                    tracing::info!("merge: the call chosen isn't held any more");
+                    return;
+                }
+                call_waiting::held_person(&slot)
+            }) else {
                 return;
             };
             let shown_mri = if shown_peer.contains(':') {
@@ -8683,6 +8702,7 @@ impl qobject::CallBackend {
         calling::set_call_park_code(QString::default());
         calling::set_call_transfer("");
         calling::set_call_held_call_json(QString::default());
+        calling::set_call_held_calls_json(QString::default());
         calling::set_call_continues(false);
         calling::set_call_voicemail(false);
         calling::set_call_attendant_test(false);

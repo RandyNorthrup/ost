@@ -1178,6 +1178,12 @@ Window {
     /// Another call of yours on hold for this one (call waiting): {name,
     /// peerId}; Merge Calls brings its person in (TASK-0631).
     readonly property var heldCall: callBackend.callHeldCallJson ? JSON.parse(callBackend.callHeldCallJson) : null
+    // Every call held for a waiting one, the newest first (up to three:
+    // the held-call bar and Merge Calls' "Choose a call to merge").
+    readonly property var heldCalls: callBackend.callHeldCallsJson ? JSON.parse(callBackend.callHeldCallsJson) : []
+    // The call Merge Calls merges ("Choose a call to merge" picks it; the
+    // newest held call to begin with).
+    property string mergeChoice: ""
     /// Leave room (`resume`: back to the held main meeting) or Leave meeting.
     signal leaveRoom(bool resume)
     property bool canReturnToMain: false
@@ -2026,7 +2032,7 @@ Window {
             // the dialog leaves it held, with Resume (TASK-0622).
             if (!held) toggleHold()
         }
-        else if (name === "MergeCallsButton") { if (heldCall) mergeDialog.open() }
+        else if (name === "MergeCallsButton") { if (heldCall) { mergeChoice = heldCall.callId || ""; mergeDialog.open() } }
         else if (name === "DialpadButton") { if (dialPad.visible) dialPad.close(); else { dialPad.parent = barItem(name); dialPad.open() } }
         else if (name === "HoldButton" || name === "ResumeButton") toggleHold()
         else if (name === "CallParkButton") parkCall()
@@ -3072,7 +3078,7 @@ Window {
 
     // Where the stage's notices start: under the bar, or the meeting
     // timer when it shows.
-    readonly property real belowBar: bar.y + bar.height + (timerStrip.visible ? timerStrip.height : 0)
+    readonly property real belowBar: bar.y + bar.height + (timerStrip.visible ? timerStrip.height : 0) + (heldCallsBar.visible ? heldCallsBar.height : 0)
 
     // More ▸ Timer: Teams' meeting timer strip under the bar (its
     // visibility rules: timer/spec.md §5). Teams shows it where everyone
@@ -3196,6 +3202,65 @@ Window {
         }
         onAnnounce: text => win.contentItem.Accessible.announce(text)
         onTimeUp: win.timerChime()
+    }
+
+    // The held-call bar (TASK-0631): each call held for a waiting one,
+    // the newest first, "On hold" with its time and Resume (Teams desktop
+    // gives each held call a window of its own: "On hold 00:12" with
+    // Resume; up to three held calls). Resume puts this call on hold.
+    Column {
+        id: heldCallsBar
+        visible: win.heldCalls.length > 0 && win.state === "connected"
+        y: bar.y + bar.height + (timerStrip.visible ? timerStrip.height : 0)
+        width: sidePane.visible ? sidePane.x : win.contentItem.width
+        property double now: Date.now()
+        Timer { interval: 1000; repeat: true; running: heldCallsBar.visible; onTriggered: heldCallsBar.now = Date.now() }
+        Repeater {
+            model: win.heldCalls
+            delegate: Rectangle {
+                id: heldRow
+                required property var modelData
+                width: heldCallsBar.width; height: 44
+                color: theme.pane
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.dividerSoft }
+                Avatar {
+                    id: heldAvatar
+                    ring: false; size: 24
+                    x: 16; anchors.verticalCenter: parent.verticalCenter
+                    name: heldRow.modelData.name || ""
+                    photoId: heldRow.modelData.peerId || ""
+                }
+                Text {
+                    x: heldAvatar.x + heldAvatar.width + 8
+                    width: heldResume.x - x - 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    elide: Text.ElideRight; textFormat: Text.PlainText
+                    text: (heldRow.modelData.name || "") + "  ·  " + qsTr("On hold", "calling:k2nprkgap") + " "
+                          + win.clock(Math.max(0, Math.floor((heldCallsBar.now - (heldRow.modelData.since || heldCallsBar.now)) / 1000)))
+                    font.family: theme.font; font.pixelSize: 14; color: theme.text
+                }
+                Rectangle {
+                    id: heldResume
+                    anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
+                    width: heldResumeRow.implicitWidth + 24; height: 32; radius: theme.radius
+                    color: heldResumeHover.hovered ? theme.hc(theme.pane, theme.hcHighlight) : theme.rowHover
+                    border.color: theme.stroke
+                    Row {
+                        id: heldResumeRow
+                        anchors.centerIn: parent; spacing: 6
+                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "play-20"; size: 16; color: theme.onFill(heldResume, theme.text) }
+                        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Resume"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(heldResume, theme.text) }
+                    }
+                    HoverHandler { id: heldResumeHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: callBackend.heldResumeCall(heldRow.modelData.callId) }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Resume call - %1").arg(heldRow.modelData.name || "")
+                    Accessible.onPressAction: callBackend.heldResumeCall(heldRow.modelData.callId)
+                    ToolTip.visible: heldResumeHover.hovered; ToolTip.delay: 600
+                    ToolTip.text: qsTr("Resume call - %1").arg(heldRow.modelData.name || "")
+                }
+            }
+        }
     }
 
     // Live captions: a strip 4 in from the sides and bottom (or under the
@@ -3431,7 +3496,7 @@ Window {
     Rectangle {
         id: stage
         anchors {
-            top: captionsWindow.visible && win.captionsAtTop ? captionsWindow.bottom : timerStrip.visible ? timerStrip.bottom : bar.bottom
+            top: captionsWindow.visible && win.captionsAtTop ? captionsWindow.bottom : heldCallsBar.visible ? heldCallsBar.bottom : timerStrip.visible ? timerStrip.bottom : bar.bottom
             left: parent.left; right: sidePane.visible ? sidePane.left : parent.right
             bottom: captionsWindow.visible && !win.captionsAtTop ? captionsWindow.top : parent.bottom
             margins: 6
@@ -7227,31 +7292,42 @@ Window {
         id: mergeDialog
         dialogWidth: 400
         bodyless: true
-        buttonsY: 167
         body: ""
         title: qsTr("Choose a call to merge", "calling:k7reyzsj")
         cancelText: qsTr("Cancel")
         confirmText: qsTr("Merge", "calling:kaqwwrroz")
-        onConfirmed: callBackend.mergeHeldCall()
-        Rectangle {
-            parent: mergeDialog.contentItem
-            x: 24.67; y: 60.67; width: mergeDialog.width - 49.33; height: 48; radius: 4
-            color: theme.brandFill
-            border.color: theme.hc(theme.text, theme.hcHighlight); border.width: 2
-            Rectangle {
-                id: mergeIcon
-                x: 10; anchors.verticalCenter: parent.verticalCenter
-                width: 32; height: 32; radius: 16
-                color: theme.pick("#E6E6E6", "#3D3D3D", "#000000")
-                FluentIcon { anchors.centerIn: parent; name: "people-team-20"; size: 20; color: theme.textSecondary }
+        buttonsY: 167 + 52 * Math.max(0, win.heldCalls.length - 1)
+        onConfirmed: callBackend.mergeHeldCall(win.mergeChoice)
+        Repeater {
+            model: win.heldCalls
+            delegate: Rectangle {
+                id: mergeRow
+                required property var modelData
+                required property int index
+                readonly property bool chosen: modelData.callId === win.mergeChoice
+                parent: mergeDialog.contentItem
+                x: 24.67; y: 60.67 + 52 * index; width: mergeDialog.width - 49.33; height: 48; radius: 4
+                color: chosen ? theme.brandFill : (mergeHover.hovered ? theme.rowHover : "transparent")
+                border.color: chosen ? theme.hc(theme.text, theme.hcHighlight) : theme.stroke; border.width: chosen ? 2 : 1
+                HoverHandler { id: mergeHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: win.mergeChoice = mergeRow.modelData.callId }
+                Rectangle {
+                    id: mergeIcon
+                    x: 10; anchors.verticalCenter: parent.verticalCenter
+                    width: 32; height: 32; radius: 16
+                    color: theme.pick("#E6E6E6", "#3D3D3D", "#000000")
+                    FluentIcon { anchors.centerIn: parent; name: "people-team-20"; size: 20; color: theme.textSecondary }
+                }
+                Column {
+                    x: 50; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 60
+                    Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: qsTr("Call with", "calling:k2xbdayse"); font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: mergeRow.chosen ? theme.textOnBrand : theme.text }
+                    Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: mergeRow.modelData.name || ""; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: mergeRow.chosen ? theme.textOnBrand : theme.textSecondary }
+                }
+                Accessible.role: Accessible.ListItem
+                Accessible.name: qsTr("Call with %1").arg(mergeRow.modelData.name || "")
+                Accessible.selected: mergeRow.chosen
+                Accessible.onPressAction: win.mergeChoice = mergeRow.modelData.callId
             }
-            Column {
-                x: 50; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 60
-                Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: qsTr("Call with", "calling:k2xbdayse"); font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.textOnBrand }
-                Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: win.heldCall ? win.heldCall.name : ""; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textOnBrand }
-            }
-            Accessible.role: Accessible.ListItem
-            Accessible.name: qsTr("Call with %1").arg(win.heldCall ? win.heldCall.name : "")
         }
     }
     Component { id: cDialpad; CallBarButton { icon: "dialpad"; label: qsTr("Dial pad"); tip: qsTr("Dial pad"); enabled: win.controlEnabled("DialpadButton"); checked: dialPad.visible; onClicked: win.runControl("DialpadButton") } }
