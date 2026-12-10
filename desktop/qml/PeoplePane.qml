@@ -118,6 +118,7 @@ Rectangle {
     /// The window's theme and call backend, typed for the rows.
     readonly property Theme th: theme
     readonly property var calls: callBackend
+    readonly property var core: backend
     /// Raised hands in the order they went up (ids): the rank Teams shows.
     property var handOrder: []
     // Teams' sort (978369): raised hands by rank, then you, then phone
@@ -1247,6 +1248,8 @@ Rectangle {
     // Test hooks.
     RenameMyselfDialog {
         id: renameDialog
+        th: root.th
+        core: root.core
         onConfirmed: name => root.participantAction("rename", "me", name, "")
     }
     function renameDialogForTest() { return renameDialog }

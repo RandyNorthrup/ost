@@ -1,9 +1,6 @@
 import QtQuick
 import QtQuick.Controls
 
-// theme and the other context objects Main.qml and Rust register are
-// invisible to qmllint.
-// qmllint disable unqualified
 
 // Teams' pre-meeting consent (calling-app "pre-meeting-consent" dialog,
 // TASK-0625): the meeting's own title and text (its preMeetingConsentInfo,
@@ -13,6 +10,9 @@ import QtQuick.Controls
 // tenant's meetings don't ask for consent).
 Popup {
     id: root
+    /// The window's theme and backend (its creator passes them in).
+    property Theme th
+    property var core: null
     parent: Overlay.overlay
     modal: true; focus: true
     padding: 0
@@ -20,7 +20,7 @@ Popup {
     height: Math.min(parent ? parent.height - 48 : 520, 24.67 + 31.33 + 16 + body.implicitHeight + 24 + 44 + 24.67)
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
     property string title: ""
     property string content: ""
@@ -39,16 +39,16 @@ Popup {
         elide: Text.ElideRight
         textFormat: Text.PlainText
         text: root.title
-        font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
-        color: theme.text
+        font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold
+        color: root.th.text
         Accessible.role: Accessible.Heading
         Accessible.name: text
     }
     Rectangle {
         id: hcFill1
         x: root.width - 56.67; y: 24.67; width: 32; height: 31.33; radius: 4
-        color: closeHover.hovered ? theme.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcFill1, theme.textStrong) }
+        color: closeHover.hovered ? root.th.menuHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill1, root.th.textStrong) }
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.close() }
         Accessible.role: Accessible.Button
@@ -71,10 +71,10 @@ Popup {
             textFormat: root.status === "" ? Text.MarkdownText : Text.PlainText
             text: root.status === "loading" ? qsTr("Loading consent…")
                 : root.status === "error" ? qsTr("The org that's hosting this meeting requires your consent before you can join.")
-                : theme.safeMarkdown(root.content)
-            font.family: theme.font; font.pixelSize: 14
-            color: theme.text
-            onLinkActivated: link => backend.openExternal(link)
+                : root.th.safeMarkdown(root.content)
+            font.family: root.th.font; font.pixelSize: 14
+            color: root.th.text
+            onLinkActivated: link => root.core.openExternal(link)
         }
     }
     Row {
@@ -84,9 +84,9 @@ Popup {
             id: hcFill3
             visible: root.status === ""
             width: Math.max(96, declineText.implicitWidth + 24); height: 32; radius: 4
-            color: declineHover.hovered ? theme.menuHover : theme.surface
-            border.color: theme.stroke; border.width: 0.67
-            Text { id: declineText; anchors.centerIn: parent; text: qsTr("Decline"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, theme.text) }
+            color: declineHover.hovered ? root.th.menuHover : root.th.surface
+            border.color: root.th.stroke; border.width: 0.67
+            Text { id: declineText; anchors.centerIn: parent; text: qsTr("Decline"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, root.th.text) }
             HoverHandler { id: declineHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.close() }
             Accessible.role: Accessible.Button
@@ -95,8 +95,8 @@ Popup {
         Rectangle {
             id: hcFill4
             width: Math.max(96, okText.implicitWidth + 24); height: 32; radius: 4
-            color: okHover.hovered ? theme.brandHover : theme.brandFill
-            Text { id: okText; anchors.centerIn: parent; text: root.status === "" ? qsTr("Accept") : qsTr("Close"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill4, theme.textOnBrand) }
+            color: okHover.hovered ? root.th.brandHover : root.th.brandFill
+            Text { id: okText; anchors.centerIn: parent; text: root.status === "" ? qsTr("Accept") : qsTr("Close"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill4, root.th.textOnBrand) }
             HoverHandler { id: okHover; cursorShape: Qt.PointingHandCursor }
             TapHandler {
                 onTapped: {
