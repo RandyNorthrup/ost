@@ -744,6 +744,12 @@ pub mod qobject {
         #[qsignal]
         fn activate_requested(self: Pin<&mut Backend>);
 
+        /// The shared window's frame (logical pixels, the desktop's
+        /// coordinates) and whether it shows; JSON {x, y, width, height,
+        /// shown}, or {} when it isn't known.
+        #[qsignal]
+        fn shared_window_moved(self: Pin<&mut Backend>, json: QString);
+
         /// Another account's hub asked this window to open a chat.
         #[qsignal]
         fn open_chat_requested(self: Pin<&mut Backend>, thread_id: QString, name: QString);
@@ -1171,6 +1177,13 @@ pub mod qobject {
         /// "window", or "" (not known).
         #[qinvokable]
         fn shared_source_type(self: &Backend) -> QString;
+        /// Follow the window being shared (named by the portal's restore
+        /// data, found and followed through KWin's scripting): its frame
+        /// comes as shared_window_moved, until untrack_shared_window.
+        #[qinvokable]
+        fn track_shared_window(self: Pin<&mut Backend>);
+        #[qinvokable]
+        fn untrack_shared_window(self: Pin<&mut Backend>);
         /// Keep OST's own caption-less surface at (x, y, width, height)
         /// out of screen shares (KWin's excludeFromCapture): a layer-shell
         /// surface has no title for exclude_window_from_capture to match.
@@ -15032,6 +15045,155 @@ async fn run_kwin_script_once(kind: &str, script: &str) -> anyhow::Result<()> {
     let _: Result<bool, _> = scripting.call("unloadScript", &(name.as_str(),)).await;
     let _ = std::fs::remove_file(&path);
     ran
+}
+
+/// The shared window's follower (Teams' sharer border on a window share):
+/// stop it by dropping or notifying.
+pub(crate) static SHARED_WINDOW_FOLLOW: std::sync::Mutex<
+    Option<std::sync::Arc<tokio::sync::Notify>>,
+> = std::sync::Mutex::new(None);
+
+/// What KWin's scripts tell OST over D-Bus (callDBus to this connection's
+/// unique name): the windows listed, then the followed window's frame.
+struct ShareBorderBus {
+    windows: std::sync::Arc<std::sync::Mutex<Vec<teams_cli::calling::shared_window::KWinWindow>>>,
+    listed: std::sync::Arc<tokio::sync::Notify>,
+    frames: tokio::sync::mpsc::UnboundedSender<serde_json::Value>,
+}
+
+#[zbus::interface(name = "org.ost.ShareBorder")]
+impl ShareBorderBus {
+    fn window(
+        &self,
+        id: String,
+        desktop_file_name: String,
+        resource_class: String,
+        caption: String,
+        active: bool,
+    ) {
+        if let Ok(mut w) = self.windows.lock() {
+            w.push(teams_cli::calling::shared_window::KWinWindow {
+                id,
+                desktop_file_name,
+                resource_class,
+                caption,
+                active,
+            });
+        }
+    }
+    fn listed(&self) {
+        self.listed.notify_one();
+    }
+    fn geometry(&self, x: f64, y: f64, width: f64, height: f64, shown: bool) {
+        let _ = self.frames.send(serde_json::json!({
+            "x": x, "y": y, "width": width, "height": height, "shown": shown,
+        }));
+    }
+}
+
+/// Load `script` into KWin as `name` and run it; KWin keeps it until it is
+/// unloaded. The file is OST's own (its private runtime folder).
+async fn kwin_run_script(conn: &zbus::Connection, name: &str, script: &str) -> anyhow::Result<()> {
+    let path = teams_cli::private_files::write_new(&format!("{name}.js"), script.as_bytes())?;
+    let scripting =
+        zbus::Proxy::new(conn, "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting").await?;
+    let _: Result<bool, _> = scripting.call("unloadScript", &(name,)).await;
+    // (KWin reads the file when the script runs, a moment after `run`
+    // returns: it goes only after that, error or not.)
+    let ran = async {
+        let id: i32 = scripting
+            .call("loadScript", &(path.to_string_lossy().as_ref(), name))
+            .await?;
+        anyhow::ensure!(id >= 0, "KWin didn't load the script");
+        let script_path = format!("/Scripting/Script{id}");
+        let s = zbus::Proxy::new(
+            conn,
+            "org.kde.KWin",
+            script_path.as_str(),
+            "org.kde.kwin.Script",
+        )
+        .await?;
+        let () = s.call("run", &()).await?;
+        anyhow::Ok(())
+    }
+    .await;
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    let _ = std::fs::remove_file(&path);
+    ran
+}
+
+async fn kwin_unload_script(conn: &zbus::Connection, name: &str) {
+    if let Ok(scripting) =
+        zbus::Proxy::new(conn, "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting").await
+    {
+        let _: Result<bool, _> = scripting.call("unloadScript", &(name,)).await;
+    }
+}
+
+/// Find the shared window among KWin's (choose_window: none rather than a
+/// wrong one) and report its frame as it moves until `stop`; each frame
+/// goes to `out`, and {} when there's none to frame.
+async fn follow_shared_window(
+    shared: teams_cli::calling::shared_window::SharedWindow,
+    stop: std::sync::Arc<tokio::sync::Notify>,
+    out: impl Fn(serde_json::Value) + Send + 'static,
+) -> anyhow::Result<()> {
+    let pid = std::process::id();
+    let conn = zbus::Connection::session().await?;
+    let windows = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let listed = std::sync::Arc::new(tokio::sync::Notify::new());
+    let (tx, mut frames) = tokio::sync::mpsc::unbounded_channel();
+    conn.object_server()
+        .at(
+            "/org/ost/ShareBorder",
+            ShareBorderBus {
+                windows: windows.clone(),
+                listed: listed.clone(),
+                frames: tx,
+            },
+        )
+        .await?;
+    let me = conn
+        .unique_name()
+        .map(|n| n.to_string())
+        .unwrap_or_default();
+    let me = api::app_host::script_json(&serde_json::Value::String(me));
+    let call = "callDBus(svc, \"/org/ost/ShareBorder\", \"org.ost.ShareBorder\"";
+    let list = format!(
+        "const svc = {me};\nfor (const w of workspace.windowList()) {{ if (!w.normalWindow) continue; {call}, \"Window\", String(w.internalId), w.desktopFileName || \"\", w.resourceClass || \"\", w.caption || \"\", w === workspace.activeWindow); }}\n{call}, \"Listed\");"
+    );
+    let list_name = format!("ost-share-list-{pid}");
+    kwin_run_script(&conn, &list_name, &list).await?;
+    tokio::time::timeout(std::time::Duration::from_secs(5), listed.notified())
+        .await
+        .ok();
+    kwin_unload_script(&conn, &list_name).await;
+    let all = windows.lock().map(|w| w.clone()).unwrap_or_default();
+    let Some(id) = teams_cli::calling::shared_window::choose_window(&all, &shared) else {
+        tracing::info!(
+            windows = all.len(),
+            "share border: the shared window isn't certain, no border"
+        );
+        out(serde_json::json!({}));
+        return Ok(());
+    };
+    let id = api::app_host::script_json(&serde_json::Value::String(id));
+    let follow = format!(
+        "const svc = {me};\nconst w = workspace.windowList().find(x => String(x.internalId) === {id});\nfunction report() {{ if (!w) {{ {call}, \"Geometry\", 0, 0, 0, 0, false); return; }} const g = w.frameGeometry; const here = w.onAllDesktops || (w.desktops || []).includes(workspace.currentDesktop); {call}, \"Geometry\", g.x, g.y, g.width, g.height, !w.minimized && here); }}\nif (w) {{ w.frameGeometryChanged.connect(report); w.minimizedChanged.connect(report); w.desktopsChanged.connect(report); workspace.currentDesktopChanged.connect(report); w.closed.connect(() => {call}, \"Geometry\", 0, 0, 0, 0, false)); }}\nreport();"
+    );
+    let follow_name = format!("ost-share-follow-{pid}");
+    kwin_run_script(&conn, &follow_name, &follow).await?;
+    loop {
+        tokio::select! {
+            () = stop.notified() => break,
+            f = frames.recv() => match f {
+                Some(f) => out(f),
+                None => break,
+            },
+        }
+    }
+    kwin_unload_script(&conn, &follow_name).await;
+    Ok(())
 }
 
 /// A pasted picture's BlurHash as Teams sends it (4 x 3 components), from
