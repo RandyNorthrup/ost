@@ -525,6 +525,13 @@ fn switch_blocked(slot: &CallSlot) -> Option<&'static str> {
     }
 }
 
+/// What keeps an accepted waiting call from switching now: what blocks
+/// any switch, or a merge still out (its outcome is the call shown's,
+/// which must stay shown until it comes). The waiting call rings on.
+fn accept_blocked(slot: &CallSlot) -> Option<&'static str> {
+    switch_blocked(slot).or_else(|| merge_pending(slot).then_some("a merge"))
+}
+
 /// The toast's text for the waiting call: who, whether it's a video
 /// call, and Teams' header and lines (`toast`).
 fn toast_json(name: &str, id: &str, video: bool, toast: &str) -> String {
@@ -1222,7 +1229,7 @@ impl calling::qobject::CallBackend {
                 let accepted = slot.waiting.as_ref().map(waiting_key);
                 let first_id = MediaCall::of(&mut slot).and_then(|c| media_call_id(&c));
                 (
-                    switch_blocked(&slot).is_none()
+                    accept_blocked(&slot).is_none()
                         && accepted.is_some()
                         && first_id.is_some()
                         && !ui.meeting,
@@ -1264,7 +1271,7 @@ impl calling::qobject::CallBackend {
             let mut slot = call_slot().lock().await;
             // Something began after it rang that the switch would break:
             // it goes on ringing.
-            if let Some(why) = switch_blocked(&slot) {
+            if let Some(why) = accept_blocked(&slot) {
                 undo_hold(&slot);
                 if let Some(c) = slot.waiting.as_ref() {
                     tracing::info!(why, "call waiting: not now");
