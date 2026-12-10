@@ -64,7 +64,7 @@ Window {
         connecting = false
         // (The last meeting's details go: the preheat brings this one's.)
         meetingType = ""; alertType = ""; presentCount = 0
-        joinChecks = ({}); consentGiven = false; captchaAnswered = false; captchaRequired = false
+        joinChecks = ({}); consentGiven = false; captchaAnswered = false; captchaRequired = false; attendeeAfterChecks = false
         prejoinPeople = { present: 0, organizers: 0, lobby: 0, people: [] }
         micOn = win.settings.setting("prejoinMicState") !== "false"
         // (Not while it's covered by the companion choice: no camera
@@ -477,6 +477,13 @@ Window {
     /// answered (calling-app vH). A CAPTCHA asked again after a failed
     /// one (isCaptchaEnabledOnRetry) counts too.
     property bool captchaRequired: false
+    /// The join the checks stopped was Preview as Attendee (else Join now).
+    property bool attendeeAfterChecks: false
+    /// The checks answered: on with the join they stopped.
+    function continueAfterChecks() {
+        if (win.attendeeAfterChecks) win.previewAsAttendee()
+        else win.joinNow()
+    }
     function checksPending() {
         if (win.joinChecks.consent && !win.consentGiven) {
             consentDialog.show(win.joinChecks.consentTitle || "", win.joinChecks.consentContent || "")
@@ -504,18 +511,18 @@ Window {
         id: consentDialog
         th: win.th
         core: win.core
-        onAccepted: { win.consentGiven = true; win.calls.setPrejoinAnswers("", true); win.joinNow() }
+        onAccepted: { win.consentGiven = true; win.calls.setPrejoinAnswers("", true); win.continueAfterChecks() }
         // (Declining or closing it leaves the pre-join as it was.)
     }
     CaptchaDialog {
         id: captchaDialog
         th: win.th
         calls: win.calls
-        onSubmit: solution => { win.captchaAnswered = true; win.calls.setPrejoinAnswers(solution, win.consentGiven); win.joinNow() }
+        onSubmit: solution => { win.captchaAnswered = true; win.calls.setPrejoinAnswers(solution, win.consentGiven); win.continueAfterChecks() }
     }
     function joinNow() {
         if (!win.canJoin) return
-        if (win.checksPending()) return
+        if (win.checksPending()) { win.attendeeAfterChecks = false; return }
         if (win.audio === "computer" || win.audio === "phone") settingsBackend.setSetting("prejoinAudio", win.audio)
         // Teams caches the camera's state, and the mic's when you switched it.
         win.settings.setSetting("prejoinVideoState", win.cameraOn ? "true" : "false")
@@ -541,6 +548,9 @@ Window {
     /// Preview as Attendee: Connecting too, until the call connects.
     function previewAsAttendee() {
         if (!win.canJoin) return
+        // (The meeting's checks first, then the preview: Teams' dialog
+        // manager stops either join.)
+        if (win.checksPending()) { win.attendeeAfterChecks = true; return }
         win.settings.setSetting("prejoinVideoState", win.cameraOn ? "true" : "false")
         autoMuteTip.hide()
         win.effectsOpen = false
