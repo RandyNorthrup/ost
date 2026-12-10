@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-09T12:01:00Z'
+updated_date: '2026-12-10T00:12:00Z'
 labels:
   - parity
   - desktop
@@ -41,7 +41,7 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - [x] #4 The new-items dot and aria label follow Teams' first-run rule
 - [x] #5 Adding people at once follows Teams 26304: it has no 200-at-once check or message, only the 250-member group limit, which OST already enforces (bundles and live config, 2026-12-09)
 - [x] #6 Compared side by side with Teams desktop on testpc1/testpc2
-- [ ] #7 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: tags aren't searched (result kinds person/chat/channel/team/dl, NewChat.qml:691-699)
+- [x] #7 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: tags aren't searched (result kinds person/chat/channel/team/dl, NewChat.qml:691-699)
 - [x] #8 New items ▾ has New community where Teams shows it (enableCreateEngageCommunityEntryPoint; check the live flag)
 <!-- AC:END -->
 
@@ -64,4 +64,6 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - 2026-12-09: AC #1 and #5 were reworded to match Teams 26304 as measured (the coordinator's rule for AC text that contradicts Teams). Teams keeps the sticky filter on the device (localStorage on the web, its local preferences on desktop), so a choice doesn't show in another client. Teams has no 200-at-once check, string or setting; only the 250-member roster limit exists (NewChat.qml already enforces it).
 - AC #8: on Teams desktop 26304 as OST Test 2 (2026-12-09), New items ▾ lists New message, New message in new window, New channel, New storyline post, Join team, New team, Join communities and New section, with no New community (enableCreateEngageCommunityEntryPoint is off here). OST shows none either.
 - AC #7 (tags in To) is still open: it needs Teams measured with a tag; both Teams PCs were busy.
+
+- AC #7: New message's To finds tags. Live on testpc1 as OST Test 3 (2026-12-10, --chat-sections-check): "OST test" lists "OST test tag (OST Test Team)" with "1 person will be added", and picking it puts OST Test 1 on the To line, as on Teams desktop 26304 (testpc2, OST Test 2, 2026-12-09).
 <!-- SECTION:NOTES:END -->
