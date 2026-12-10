@@ -89,7 +89,7 @@ Rectangle {
             .sort((a, b) => a.start - b.start || b.end - a.end)
         // Columns: each event takes the first free one of its cluster.
         const out = []; let cluster = [], clusterEnd = -1
-        const flush = () => { const n = cluster.reduce((a, c) => Math.max(a, c.col + 1), 1); for (const c of cluster) { c.cols = n; out.push(c) } cluster = [] }
+        const flush = () => { var n = cluster.reduce((a, c) => Math.max(a, c.col + 1), 1); for (var c of cluster) { c.cols = n; out.push(c) } cluster = [] }
         for (const ev of evs) {
             if (ev.start >= clusterEnd) { flush(); clusterEnd = -1 }
             const used = cluster.filter(c => c.end > ev.start).map(c => c.col)

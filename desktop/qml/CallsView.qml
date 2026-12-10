@@ -81,7 +81,7 @@ Item {
     property string nameFilter: ""
     property string filterType: ""
     readonly property var shown: calls.filter(c => {
-        const t = root.filtering ? root.filterType : root.filter
+        var t = root.filtering ? root.filterType : root.filter
         if (t === "missed" && !root.isMissed(c)) return false
         if (t === "incoming" && !(c.direction === "incoming" && !root.isMissed(c))) return false
         if (t === "outgoing" && c.direction !== "outgoing") return false
@@ -90,7 +90,7 @@ Item {
         if (root.filtering && root.nameFilter.trim()) {
             // Teams matches the person the call resolves to (not a group
             // call's chat name), ignoring spaces, brackets, - and +.
-            const strip = s => String(s || "").toLocaleLowerCase().replace(/[ ()\-+]/g, "")
+            var strip = s => String(s || "").toLocaleLowerCase().replace(/[ ()\-+]/g, "")
             if (!c.peer_name) return false
             if (strip(c.peer_name).indexOf(strip(root.nameFilter.trim())) < 0) return false
         }
@@ -159,8 +159,8 @@ Item {
         const limit = nameLimit(w)
         let display = "", title = "", over = 0
         ps.forEach((p, i) => {
-            const first = p.given || p.name || unknown, full = p.name || unknown
-            const last = i === ps.length - 1
+            var first = p.given || p.name || unknown, full = p.name || unknown
+            var last = i === ps.length - 1
             if (over || display.length > limit || (i && (display + ", " + first).length > limit)) {
                 title += (last ? " and " : ", ") + full; over += 1; return
             }

@@ -167,9 +167,9 @@ Popup {
             while (cw > mediaZoom) { n++; cw = (W - (n - 1) * g) / n }
             const cols = Array(n).fill(0)
             items.forEach((it, i) => {
-                let c = 0
-                for (let k = 1; k < n; k++) if (cols[k] < cols[c]) c = k
-                const h = Math.max(80, it.h > 0 ? Math.min(it.h, cw / aspect(it)) : cw * 0.75)
+                var c = 0
+                for (var k = 1; k < n; k++) if (cols[k] < cols[c]) c = k
+                var h = Math.max(80, it.h > 0 ? Math.min(it.h, cw / aspect(it)) : cw * 0.75)
                 out.push({ i: i, x: c * (cw + g), y: cols[c], w: cw, h: h, header: false })
                 cols[c] += h + extra + g
             })
@@ -181,7 +181,7 @@ Popup {
             let col = 0
             items.forEach((it, i) => {
                 if (col === n) { col = 0; y += cw + extra + g }
-                const hdr = newSection(i)
+                var hdr = newSection(i)
                 if (hdr && col === 0) y += mediaHeader
                 out.push({ i: i, x: col * (cw + g), y: y, w: cw, h: cw, header: hdr })
                 col++
@@ -191,12 +191,12 @@ Popup {
         // River.
         let row = [], sum = 0, last = mediaZoom
         const flush = isLast => {
-            let h = (W - (row.length - 1) * g) / sum
+            var h = (W - (row.length - 1) * g) / sum
             if (isLast && h > mediaZoom) h = Math.min(last, mediaZoom)
             last = h
             if (row.some(r => newSection(r))) y += mediaHeader
-            let x = 0
-            for (const r of row) { const w = aspect(items[r]) * h; out.push({ i: r, x: x, y: y, w: w, h: h, header: newSection(r) }); x += w + g }
+            var x = 0
+            for (var r of row) { var w = aspect(items[r]) * h; out.push({ i: r, x: x, y: y, w: w, h: h, header: newSection(r) }); x += w + g }
             y += h + extra + g
             row = []; sum = 0
         }

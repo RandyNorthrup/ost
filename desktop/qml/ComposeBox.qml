@@ -2312,9 +2312,9 @@ Item {
     function openPlusForTest() { plusFlyout.anchorItem = root.attachButton(); plusFlyout.open() }
     function toolForTest(id) {
         const find = it => {
-            for (const c of it.children) {
+            for (var c of it.children) {
                 if (c.visible && c.modelData && c.modelData.id === id) return c
-                const f = find(c)
+                var f = find(c)
                 if (f) return f
             }
             return null
@@ -2568,9 +2568,9 @@ Item {
     /// The Attach button on show (Alt+Shift+O opens the popover over it).
     function attachButton() {
         const find = it => {
-            for (const c of it.children) {
+            for (var c of it.children) {
                 if (c.visible && c.modelData && c.modelData.id === "FilePicker") return c
-                const f = find(c)
+                var f = find(c)
                 if (f) return f
             }
             return null
@@ -3780,9 +3780,9 @@ Item {
     function deliveryForTest() { deliveryPopup.anchorItem = sideTools; deliveryPopup.open() }
     function plusForTest() {
         const find = it => {
-            for (const c of it.children) {
+            for (var c of it.children) {
                 if (c.visible && c.modelData && c.modelData.id === "message-extension-flyout-command") return c
-                const f = find(c)
+                var f = find(c)
                 if (f) return f
             }
             return null

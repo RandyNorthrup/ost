@@ -129,7 +129,7 @@ Rectangle {
     function seeMoreForTest() {
         if (postsLayout) return { layout: "posts", items: channelPosts.seeMoreStateForTest() }
         return { layout: threadsLayout ? "threads" : "chat", items: (root.messages || []).filter(m => !m.event && m.kind === "message").map(m => {
-            const limit = seeMore.chatLimit(m, threadKind, !m.root_id || m.root_id === m.id), full = root.seeMoreFull[m.id] || 0
+            var limit = seeMore.chatLimit(m, threadKind, !m.root_id || m.root_id === m.id), full = root.seeMoreFull[m.id] || 0
             return { id: m.id, sender: m.sender, text: String(m.text || "").slice(0, 40), limit: limit, full: full, cut: limit > 0 && full > limit, open: root.seeMoreOpen[m.id] === true }
         }) }
     }
@@ -277,7 +277,7 @@ Rectangle {
         // (No reacting in an archived team: no bar to hold open.)
         if (!msgHost.canReact) return id
         forceBarId = id
-        Qt.callLater(() => { const it = list.itemAtIndex(i); if (it && it.focusReactions) it.focusReactions() })
+        Qt.callLater(() => { var it = list.itemAtIndex(i); if (it && it.focusReactions) it.focusReactions() })
         return id
     }
     // ---- The message list's keyboard (Teams: each message takes the
@@ -507,7 +507,7 @@ Rectangle {
             tabOrderPending = { channel: chatId, ids: ids }
             // The place among the channel's stored movable tabs (Teams'
             // stand-in Page isn't stored, so it doesn't count).
-            const stored = ids.filter(id => { const t = channelTabs.find(x => x.id === id); return !!t && !!t.draggable && !t.lie })
+            const stored = ids.filter(id => { var t = channelTabs.find(x => x.id === id); return !!t && !!t.draggable && !t.lie })
             appHostBackend.channelTabChange("to", teamId, chatId, moved, String(stored.indexOf(moved)))
         }
         tabDragFrom = -1; tabDragOver = -1
@@ -565,7 +565,7 @@ Rectangle {
     // the meeting as base64 "0#{thread}#0".
     readonly property string meetingIdB64: isMeetingChat ? Qt.btoa("0#" + chatId + "#0") : ""
     function newGuid() {
-        return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === "x" ? r : (r & 3 | 8)).toString(16) })
+        return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => { var r = Math.random() * 16 | 0; return (c === "x" ? r : (r & 3 | 8)).toString(16) })
     }
     function qnaUrl() {
         const tid = meeting && meeting.tenant_id ? meeting.tenant_id : backend.tenantId()
@@ -1554,7 +1554,7 @@ Rectangle {
         w.agentStoreRequested.connect(id => root.openAgentStore(id, true))
         w.joinMeeting.connect((url, title) => root.joinMeetingRequested(url, title))
         w.openMeetingDetails.connect((url, start) => root.openMeetingPage(url, start))
-        w.closing.connect(() => { const rest = Object.assign({}, root.threadWindows); delete rest[key]; root.threadWindows = rest; w.destroy() })
+        w.closing.connect(() => { var rest = Object.assign({}, root.threadWindows); delete rest[key]; root.threadWindows = rest; w.destroy() })
         w.show()
         return w
     }
@@ -2180,8 +2180,8 @@ Rectangle {
                     id: tabOverflowMenu
                     x: 5; y: parent.height + 5
                     items: tabsFit.hidden.map(i => {
-                        const t = tabOverflow.ownTab(i)
-                        const m = t && t.context_menu.length ? t.context_menu.map(e => e.key === "divider" ? { separator: true } : { label: e.label, icon: tabMenu.icons[e.key] || "", enabled: e.enabled }) : null
+                        var t = tabOverflow.ownTab(i)
+                        var m = t && t.context_menu.length ? t.context_menu.map(e => e.key === "divider" ? { separator: true } : { label: e.label, icon: tabMenu.icons[e.key] || "", enabled: e.enabled }) : null
                         return m ? { label: root.tabLabel(i), submenu: m } : { label: root.tabLabel(i) }
                     })
                     onPicked: k => root.openTabAt(tabsFit.hidden[k])
@@ -3084,7 +3084,7 @@ Rectangle {
         root.perfDelegates = 0
         // Keys: a message's id (a repeated one numbered, so keys stay unique).
         const seen = {}
-        const keys = next.map(m => { const k = String(m.id); seen[k] = (seen[k] || 0) + 1; return seen[k] > 1 ? k + "#" + seen[k] : k })
+        const keys = next.map(m => { var k = String(m.id); seen[k] = (seen[k] || 0) + 1; return seen[k] > 1 ? k + "#" + seen[k] : k })
         const json = next.map(m => JSON.stringify(m))
         const wasAtNewest = list.count === 0 || list.atYEnd
         let fresh = root.rowsChat !== root.chatId || root.rowKeys.length === 0 || next.length === 0
@@ -3230,10 +3230,10 @@ Rectangle {
             }
         }
         function rowsSynced() { if (keepId !== "") Qt.callLater(() => {
-            const i = root.listRows.findIndex(m => m.id === keepId)
+            var i = root.listRows.findIndex(m => m.id === keepId)
             if (i >= 0) {
                 positionViewAtIndex(i, ListView.Beginning)
-                const item = itemAtIndex(i)
+                var item = itemAtIndex(i)
                 if (item) contentY = item.y - keepOffset
             }
             keepId = ""
@@ -6714,7 +6714,7 @@ Rectangle {
         return out
     }
     onPendingFilesChanged: {
-        const keep = (m) => { const o = {}; for (const k in m) if (pendingFiles.indexOf(k) >= 0) o[k] = m[k]; return o }
+        const keep = (m) => { var o = {}; for (var k in m) if (pendingFiles.indexOf(k) >= 0) o[k] = m[k]; return o }
         if (Object.keys(fileConflicts).some(k => pendingFiles.indexOf(k) < 0)) fileConflicts = keep(fileConflicts)
         if (Object.keys(reshared).some(k => pendingFiles.indexOf(k) < 0)) reshared = keep(reshared)
         if (Object.keys(keptCopies).some(k => pendingFiles.indexOf(k) < 0)) keptCopies = keep(keptCopies)

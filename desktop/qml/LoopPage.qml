@@ -112,7 +112,7 @@ Item {
             + " while ((n = w.nextNode())) { const i = n.nodeValue.indexOf(t); if (i >= 0) { const r = d.createRange(); r.setStart(n, i); r.setEnd(n, i + t.length);"
             + " const b = r.getBoundingClientRect(), o = f.getBoundingClientRect(); return [o.left + b.left, o.top + b.top, b.width, b.height] } } return null })()", r => {
                 if (!r) { console.warn("LOOPHOST select: text not found"); return }
-                const z = web.zoomFactor, y = (r[1] + r[3] / 2) * z
+                var z = web.zoomFactor, y = (r[1] + r[3] / 2) * z
                 web.forceActiveFocus()
                 if (backwards) typer.drag((r[0] + r[2]) * z + 3, y, r[0] * z, y)
                 else typer.drag(r[0] * z + 1, y, (r[0] + r[2]) * z + 2, y)

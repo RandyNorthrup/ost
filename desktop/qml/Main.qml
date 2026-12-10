@@ -331,7 +331,7 @@ Window {
             window.newChatAsked = { people: w.pickedPeople(), topic: "" }
             window.popOutChatName = name; w.close()
             // (Someone on Teams free: their chat is made with the first message.)
-            const existing = Mri.isConsumer(oid) || backend.personalAccount ? needNewChat().chatWith(oid) : ""
+            var existing = Mri.isConsumer(oid) || backend.personalAccount ? needNewChat().chatWith(oid) : ""
             if ((Mri.isConsumer(oid) || backend.personalAccount) && !existing) { if (message) { window.newGroupMessage = message; chatBackend.startExternalChat(oid, name) }; return }
             if (existing) chatBackend.selectChat(existing, name); else chatBackend.openChatWith(oid, name)
             if (message) window.sendFirstMessages(message)
@@ -398,7 +398,7 @@ Window {
     function openHelp() {
         if (helpWindow) { helpWindow.raise(); helpWindow.requestActivate(); return helpWindow }
         helpWindow = Qt.createComponent("HelpWindow.qml").createObject(null)
-        helpWindow.closing.connect(() => { const w = helpWindow; helpWindow = null; if (w) w.destroy() })
+        helpWindow.closing.connect(() => { var w = helpWindow; helpWindow = null; if (w) w.destroy() })
         helpWindow.show()
         helpWindow.requestActivate()
         return helpWindow
@@ -415,7 +415,7 @@ Window {
         if (feedbackWindow) feedbackWindow.close()
         const c = Qt.createComponent("FeedbackWindow.qml")
         feedbackWindow = c.createObject(null, { kind: kind, area: area, context: context, initialText: initialText || "", captureTarget: window.contentItem })
-        feedbackWindow.closing.connect(() => { const w = feedbackWindow; feedbackWindow = null; if (w) w.destroy() })
+        feedbackWindow.closing.connect(() => { var w = feedbackWindow; feedbackWindow = null; if (w) w.destroy() })
         feedbackWindow.show()
         feedbackWindow.requestActivate()
         return feedbackWindow
@@ -1014,7 +1014,7 @@ Window {
         // "Channel" until they name it (linkNameFor).
         const toChat = id => {
             rail.current = "chat"
-            const known = nameOf(id)
+            var known = nameOf(id)
             window.linkNameFor = known ? "" : id
             chatList.chatSelected(id, known || (id.endsWith("@thread.tacv2") || id.endsWith("@thread.skype") ? qsTr("Channel") : id.indexOf("19:meeting_") === 0 ? qsTr("Meeting chat") : qsTr("Chat")))
             conversation.tab = ""
@@ -1032,7 +1032,7 @@ Window {
             // else the pre-join learns them from the meeting (preheat).
             // The event with this meeting's thread and message id (a
             // channel's meetings share its thread).
-            const key = u => { try { const m = /\/meetup-join\/([^/?#]+)\/([^/?#]+)/.exec(u); return m ? decodeURIComponent(m[1]) + "/" + m[2] : "" } catch (e) { return "" } }
+            const key = u => { try { var m = /\/meetup-join\/([^/?#]+)\/([^/?#]+)/.exec(u); return m ? decodeURIComponent(m[1]) + "/" + m[2] : "" } catch (e) { return "" } }
             const want = key(l.url)
             const thread = want.split("/")[0]
             const ev = (calendarBackend.calendarJson ? JSON.parse(calendarBackend.calendarJson) : []).find(e => e.join_url && want && key(e.join_url) === want)
@@ -3417,11 +3417,11 @@ Window {
             else if (kind === "call" || kind === "videoCall") { chatBackend.selectChat(d.id, d.name); if (kind === "call") callBackend.startCall(); else callBackend.startVideoCall() }
             else if (kind === "chatWith" || kind === "callBack") { if (kind === "callBack") window.callAfterOpen = true; chatBackend.openChatWith(d.oid, d.name) }
             else if (kind === "chatWithMri") {
-                const ch = chatList.chats.find(c => c.peerMri === d.mri)
+                var ch = chatList.chats.find(c => c.peerMri === d.mri)
                 if (ch) chatBackend.selectChat(ch.id, ch.name); else if ((d.mri || "").startsWith("8:orgid:")) chatBackend.openChatWith(d.mri.slice(8), d.name)
             }
         })
-        w.closing.connect(() => { const rest = Object.assign({}, window.appWindows); delete rest[key]; window.appWindows = rest; Qt.callLater(() => w.destroy()) })
+        w.closing.connect(() => { var rest = Object.assign({}, window.appWindows); delete rest[key]; window.appWindows = rest; Qt.callLater(() => w.destroy()) })
         w.show()
         return w
     }
@@ -3436,7 +3436,7 @@ Window {
         if (c.status !== Component.Ready) { console.warn("AppWindow", c.errorString()); return null }
         const w = c.createObject(null, { app: { key: key, name: m.name, appId: m.appId } })
         const all = Object.assign({}, window.appWindows); all[key] = w; window.appWindows = all
-        w.closing.connect(() => { const rest = Object.assign({}, window.appWindows); delete rest[key]; window.appWindows = rest; Qt.callLater(() => w.destroy()) })
+        w.closing.connect(() => { var rest = Object.assign({}, window.appWindows); delete rest[key]; window.appWindows = rest; Qt.callLater(() => w.destroy()) })
         w.show()
         return w
     }
@@ -3875,7 +3875,7 @@ Window {
         // Chat with participants: the meeting's conversation (a channel
         // meeting's is its post, which the window shows).
         w.openMeetingChat.connect(m => {
-            const j = /meetup-join\/([^/?]+)(?:\/([0-9]+))?/.exec(m.join_url || "")
+            var j = /meetup-join\/([^/?]+)(?:\/([0-9]+))?/.exec(m.join_url || "")
             if (!j) return
             // (A post older than the window's loaded page: its own window,
             // which loads it.)
@@ -3884,7 +3884,7 @@ Window {
             rail.current = "chat"
             chatBackend.selectChat(decodeURIComponent(j[1]), m.subject || "")
         })
-        w.closing.connect(() => { const rest = Object.assign({}, window.channelWindows); delete rest[channelId]; window.channelWindows = rest; w.destroy() })
+        w.closing.connect(() => { var rest = Object.assign({}, window.channelWindows); delete rest[channelId]; window.channelWindows = rest; w.destroy() })
         w.show()
         return w
     }
@@ -3916,7 +3916,7 @@ Window {
         w.startVideoCall.connect(id => { chatBackend.selectChat(id, name); callBackend.startVideoCall() })
         w.shareScreen.connect(id => { chatBackend.selectChat(id, name); window.callAndShare() })
         w.reportConcern.connect(id => chatList.reportMeetingChat(id))
-        w.closing.connect(() => { const rest = Object.assign({}, window.chatWindows); delete rest[chatId]; window.chatWindows = rest; w.destroy() })
+        w.closing.connect(() => { var rest = Object.assign({}, window.chatWindows); delete rest[chatId]; window.chatWindows = rest; w.destroy() })
         w.show()
         return w
     }
@@ -4491,7 +4491,7 @@ Window {
         // the Schedule path below sends it.
         if (op === "edit") { rail.current = "calendar"; needCalendar().newAgentMeeting(channel, c.subject, c.start, c.duration, c.body ? "<p>" + theme.esc(c.body) + "</p>" : ""); return }
         const s = new Date(c.start), end = new Date(s.getTime() + (c.duration || 30) * 60000)
-        const iso = d => { const z = -d.getTimezoneOffset(), p = n => (n < 10 ? "0" : "") + n; return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "T" + p(d.getHours()) + ":" + p(d.getMinutes()) + ":00" + (z >= 0 ? "+" : "-") + p(Math.floor(Math.abs(z) / 60)) + ":" + p(Math.abs(z) % 60) }
+        const iso = d => { var z = -d.getTimezoneOffset(), p = n => (n < 10 ? "0" : "") + n; return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "T" + p(d.getHours()) + ":" + p(d.getMinutes()) + ":00" + (z >= 0 ? "+" : "-") + p(Math.floor(Math.abs(z) / 60)) + ":" + p(Math.abs(z) % 60) }
         window.agentMeetingPending = { m: m, e: e }
         calendarBackend.calendarAction("schedule", JSON.stringify({ form: { subject: c.subject || "", start: iso(s), end: iso(end), allDay: false, attendees: [], location: c.location || "", bodyHtml: c.body ? "<p>" + theme.esc(c.body) + "</p>" : "", online: true, channel: channel, showAs: "Busy", editingId: "", sendPersonalInvites: false, timeZone: "", templateId: "", guests: [] } }))
     }
@@ -4690,8 +4690,8 @@ Window {
     Timer {
         interval: 20000; repeat: true
         running: backend.windowActive && chatBackend.currentChatId.length > 0 && rail.current === "chat" && (() => {
-            const msgs = chatBackend.messagesJson ? JSON.parse(chatBackend.messagesJson) : []
-            const mine = msgs.filter(m => m.mine && m.kind === "message")
+            var msgs = chatBackend.messagesJson ? JSON.parse(chatBackend.messagesJson) : []
+            var mine = msgs.filter(m => m.mine && m.kind === "message")
             return mine.length > 0 && !mine[mine.length - 1].seen
         })()
         onTriggered: chatBackend.refreshReceipts()

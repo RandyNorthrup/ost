@@ -128,23 +128,23 @@ Item {
         go(null, () => { perf.libs = o.libraries.slice(0, 2) })
         for (const pass of ["cold", "warm"])
             for (const k of [0, 1])
-                go("library-" + k + "-" + pass, () => { const l = libs[k] || libs[0]; o.trail = []; o.openFolder(l.site + " · " + l.name, l.drive_id, "") },
+                go("library-" + k + "-" + pass, () => { var l = libs[k] || libs[0]; o.trail = []; o.openFolder(l.site + " · " + l.name, l.drive_id, "") },
                    () => settled() && o.view === "folder" && o.here.drive_id === (libs[k] || libs[0]).drive_id, () => "items=" + items().length)
         // Preview and Copy link in the test folder.
         // (Back into the test folder: My files first, then the folder once
         // My files is in.)
         go(null, () => { o.open("myfiles") }, () => settled() && o.view === "folder" && o.trail.length === 1 && items().length > 0)
         go(null, () => o.openFolder(perfFolder.name, perfFolder.drive_id, perfFolder.id), () => folderShown())
-        go("preview-image", () => fa.actForTest(find("art-005.png"), "Preview"), () => { const p = o.previewForTest(); return p.item === "art-005.png" && !p.loading && !!(p.kind || p.error) }, () => JSON.stringify(o.previewForTest().kind || ""))
+        go("preview-image", () => fa.actForTest(find("art-005.png"), "Preview"), () => { var p = o.previewForTest(); return p.item === "art-005.png" && !p.loading && !!(p.kind || p.error) }, () => JSON.stringify(o.previewForTest().kind || ""))
         go(null, () => o.previewCloseForTest())
-        go("preview-text", () => fa.actForTest(find("note-001.txt"), "Preview"), () => { const p = o.previewForTest(); return p.item === "note-001.txt" && !p.loading && !!(p.kind || p.error) }, () => JSON.stringify(o.previewForTest().kind || ""))
+        go("preview-text", () => fa.actForTest(find("note-001.txt"), "Preview"), () => { var p = o.previewForTest(); return p.item === "note-001.txt" && !p.loading && !!(p.kind || p.error) }, () => JSON.stringify(o.previewForTest().kind || ""))
         go(null, () => o.previewCloseForTest())
         // (Its menu opens first, as you'd open it to pick Copy link.)
         go(null, () => fa.popupForTest(find("data-003.json")))
         go(null, () => fa.closeAllForTest())
         go("share-link", () => fa.actForTest(find("data-003.json"), "Copy link"), () => !!fa.linkForTest().share_id)
         go(null, () => {
-            const l = fa.linkForTest(); fa.closeAllForTest()
+            var l = fa.linkForTest(); fa.closeAllForTest()
             if (l.share_id) filesBackend.shareAction("unlink", JSON.stringify(l.ref), JSON.stringify({ kind: l.kind, share_id: l.share_id }))
         })
         // Uploads (deleted again) and the 100 MB download.
@@ -162,24 +162,24 @@ Item {
         // The attach picker: Home cold, My files, the test folder, Home warm.
         go(null, () => { rail.current = "chat" })
         go(null, () => { perf.channel = team(); if (channel) chatBackend.selectChat(channel.id, channel.name) }, () => !channel || chatBackend.currentChatId === channel.id)
-        go("picker-home-cold", () => { const p = picker(); p.entry = "home"; p.open() }, () => { const p = picker().stateForTest(); return !p.loading && p.rows.length > 0 }, () => "rows=" + picker().stateForTest().rows.length)
-        go("picker-myfiles", () => picker().openForTest("myfiles"), () => { const p = picker().stateForTest(); return !p.loading && p.rows.length > 0 }, () => "rows=" + picker().stateForTest().rows.length)
-        go("picker-folder", () => picker().pickForTest(folderName), () => { const p = picker().stateForTest(); return !p.loading && p.rows.length >= 200 }, () => "rows=" + picker().stateForTest().rows.length)
+        go("picker-home-cold", () => { var p = picker(); p.entry = "home"; p.open() }, () => { var p = picker().stateForTest(); return !p.loading && p.rows.length > 0 }, () => "rows=" + picker().stateForTest().rows.length)
+        go("picker-myfiles", () => picker().openForTest("myfiles"), () => { var p = picker().stateForTest(); return !p.loading && p.rows.length > 0 }, () => "rows=" + picker().stateForTest().rows.length)
+        go("picker-folder", () => picker().pickForTest(folderName), () => { var p = picker().stateForTest(); return !p.loading && p.rows.length >= 200 }, () => "rows=" + picker().stateForTest().rows.length)
         go(null, () => picker().close())
-        go("picker-home-warm", () => { const p = picker(); p.entry = "home"; p.open() }, () => { const p = picker().stateForTest(); return !p.loading && p.rows.length > 0 }, () => "rows=" + picker().stateForTest().rows.length)
+        go("picker-home-warm", () => { var p = picker(); p.entry = "home"; p.open() }, () => { var p = picker().stateForTest(); return !p.loading && p.rows.length > 0 }, () => "rows=" + picker().stateForTest().rows.length)
         go(null, () => picker().close())
         // Search: the Move / Copy picker's folder search.
         go(null, () => { rail.current = "onedrive"; o.open("myfiles") }, () => settled() && items().length > 0)
-        go(null, () => fa.actForTest(find(folderName), "Copy to"), () => { const p = fa.pickerStateForTest(); return !p.loading })
-        go("search", () => fa.pickerSearchForTest("Level", true), () => { const p = fa.pickerStateForTest(); return p.searching && !p.loading }, () => "hits=" + fa.pickerStateForTest().items.length)
+        go(null, () => fa.actForTest(find(folderName), "Copy to"), () => { var p = fa.pickerStateForTest(); return !p.loading })
+        go("search", () => fa.pickerSearchForTest("Level", true), () => { var p = fa.pickerStateForTest(); return p.searching && !p.loading }, () => "hits=" + fa.pickerStateForTest().items.length)
         go(null, () => fa.closeAllForTest())
         // The channel's Files tab cold, its test folder, the tab warm.
         go(null, () => { rail.current = "chat" })
         go("channel-files-cold", () => { if (channel) conversation.tab = "Shared" }, () => !channel || cfSettled(), () => "items=" + (cf() ? cf().items.length : 0))
-        go("channel-folder", () => { const c = cf(); const f = c && c.items.find(i => i.name === folderName); if (f) c.open(f) },
+        go("channel-folder", () => { var c = cf(); var f = c && c.items.find(i => i.name === folderName); if (f) c.open(f) },
            () => !channel || (cfSettled() && cf().items.length >= 200), () => "items=" + (cf() ? cf().items.length : 0))
         go(null, () => { if (channel) conversation.tab = conversation.tabNames[0] })
-        go(null, () => { const c = chatList().find(x => x.id !== (channel ? channel.id : "") && !x.id.startsWith("48:")); if (c) chatBackend.selectChat(c.id, c.name) })
+        go(null, () => { var c = chatList().find(x => x.id !== (channel ? channel.id : "") && !x.id.startsWith("48:")); if (c) chatBackend.selectChat(c.id, c.name) })
         go(null, () => { if (channel) chatBackend.selectChat(channel.id, channel.name) }, () => !channel || chatBackend.currentChatId === channel.id)
         go("channel-files-warm", () => { if (channel) conversation.tab = "Shared" }, () => !channel || (cfSettled() && cf().trail.length === 1), () => "items=" + (cf() ? cf().items.length : 0))
         steps = s

@@ -100,7 +100,7 @@ Popup {
         const seen = {}
         staged.forEach(s => {
             if (s.guest) return
-            const list = s.group ? (s.people || []) : [s]
+            var list = s.group ? (s.people || []) : [s]
             list.forEach(p => {
                 if (!p.mri || seen[p.mri] || members.indexOf(p.mri.toLowerCase()) >= 0) return
                 seen[p.mri] = true

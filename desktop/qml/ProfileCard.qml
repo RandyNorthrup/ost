@@ -123,7 +123,7 @@ Popup {
     function workHoursOf(sch) {
         const wh = (sch || {}).workingHours || {}
         if (!wh.startTime) return ""
-        const t = s => { const [h, m] = s.split(":").map(Number); return theme.time(new Date(2000, 0, 1, h, m)) }
+        const t = s => { var [h, m] = s.split(":").map(Number); return theme.time(new Date(2000, 0, 1, h, m)) }
         return qsTr("Work hours: %1 - %2").arg(t(wh.startTime)).arg(t(wh.endTime || "17:00"))
     }
     readonly property string localTime: localTimeOf(card.schedule)

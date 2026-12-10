@@ -218,9 +218,9 @@ Item {
         }
         if (row.length) rows.push(row)
         return rows.map((r, i) => {
-            const nat = r.reduce((t, c) => t + c.w, 0), gaps = r.length * 8.67
-            const full = i < rows.length - 1 || nat + gaps >= width * 0.8
-            const f = full ? (width - gaps) / nat : 1
+            var nat = r.reduce((t, c) => t + c.w, 0), gaps = r.length * 8.67
+            var full = i < rows.length - 1 || nat + gaps >= width * 0.8
+            var f = full ? (width - gaps) / nat : 1
             return r.map(c => ({ it: c.it, w: c.w * f }))
         })
     }

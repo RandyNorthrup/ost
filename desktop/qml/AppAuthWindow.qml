@@ -41,7 +41,7 @@ Window {
         if (visible) close()
     }
     readonly property var size_: {
-        const q = s => { const m = new RegExp("[?&]" + s + "=(\\d+)").exec(url); return m ? parseInt(m[1]) : 0 }
+        const q = s => { var m = new RegExp("[?&]" + s + "=(\\d+)").exec(url); return m ? parseInt(m[1]) : 0 }
         return [q("width") || 600, q("height") || 535]
     }
     width: size_[0]; height: size_[1]

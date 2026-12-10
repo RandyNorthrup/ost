@@ -204,7 +204,7 @@ Item {
             // A channel row's ··· (C-09, C-10, C-08).
             else if (s === 20) {
                 const lh = w.contentItem.height
-                const row = root.chanRow(r => { const p = root.rectOf(r); return p.y > 80 && p.y + p.h < lh - 20 })
+                const row = root.chanRow(r => { var p = root.rectOf(r); return p.y > 80 && p.y + p.h < lh - 20 })
                 if (!row) {
                     // (Scrolled again as the list fills in.)
                     if (++root.waits < 130) { if (root.waits % 10 === 0) root.listToEnd(); root.step--; return }
@@ -247,7 +247,7 @@ Item {
             else if (s === 27) {
                 if (root.refs.kRail.current !== "calendar") root.refs.kRail.current = "calendar"
                 const cv = root.refs.kCalendar
-                const tile = root.find(cv, it => it.visible && it.ev !== undefined && !!it.ev && !!it.ev.id && it.width > 20 && it.height > 10 && (() => { const p = root.rectOf(it); return p.y > 220 && p.y + 20 < w.contentItem.height && p.x > 0 })())
+                const tile = root.find(cv, it => it.visible && it.ev !== undefined && !!it.ev && !!it.ev.id && it.width > 20 && it.height > 10 && (() => { var p = root.rectOf(it); return p.y > 220 && p.y + 20 < w.contentItem.height && p.x > 0 })())
                 if (!tile) { if (++root.waits < 100) { root.step--; return } root.check("an event in view", false); root.step = 31; return }
                 root.tile = tile
                 console.warn("FLYOUTS tile", JSON.stringify(root.rectOf(tile)), tile.ev.subject)

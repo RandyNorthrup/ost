@@ -304,8 +304,8 @@ Item {
         viewingFound = true
         Qt.callLater(() => {
             if (id === rootId) { flick.contentY = 0; return }
-            const i = replies.findIndex(m => m.id === id)
-            const item = i >= 0 ? replyRepeater.itemAt(i) : null
+            var i = replies.findIndex(m => m.id === id)
+            var item = i >= 0 ? replyRepeater.itemAt(i) : null
             if (item) flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, item.mapToItem(card, 0, 0).y + card.y - flick.height / 3))
         })
     }
@@ -658,13 +658,13 @@ Item {
                  bannerShown: deeplinkBar.visible, contentY: Math.round(flick.contentY), centered: win.centeredId,
                  name: [postName.x, postName.y], time: [Math.round(postTime.x * 10) / 10, postTime.y],
                  lastReadBefore: win.lastReadBefore, readAtOpen: win.readAtOpen,
-                 rows: win.replies.map((m, i) => { const r = replyRepeater.itemAt(i); return [m.id, r ? Math.round(r.y * 10) / 10 : -1, r ? Math.round(r.height * 10) / 10 : -1, !!m.deleted, r ? r.lastRead : false, m.kind === "call" ? m.call_state : m.kind] }),
+                 rows: win.replies.map((m, i) => { var r = replyRepeater.itemAt(i); return [m.id, r ? Math.round(r.y * 10) / 10 : -1, r ? Math.round(r.height * 10) / 10 : -1, !!m.deleted, r ? r.lastRead : false, m.kind === "call" ? m.call_state : m.kind] }),
                  // Each file card: post or reply index, name, size, preview.
                  files: win.filesForTest() }
     }
     function filesForTest() {
         const out = []
-        const add = (where, f) => { for (const c of f.cardsForTest()) out.push([where, c.name, Math.round(c.width * 10) / 10, Math.round(c.height * 10) / 10, c.hasPreview, c.previewArea, c.thumbnail !== ""]) }
+        const add = (where, f) => { for (var c of f.cardsForTest()) out.push([where, c.name, Math.round(c.width * 10) / 10, Math.round(c.height * 10) / 10, c.hasPreview, c.previewArea, c.thumbnail !== ""]) }
         add("post", postFiles)
         for (let i = 0; i < win.replies.length; i++) { const r = replyRepeater.itemAt(i); if (r) add("reply " + i, r.filesForTest) }
         return out

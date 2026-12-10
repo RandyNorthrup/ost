@@ -59,7 +59,7 @@ Item {
         const out = []
         const re = /<(ul|ol)\b[^>]*>([\s\S]*?)<\/\1>|<p\b[^>]*>([\s\S]*?)<\/p>/gi
         let at = 0, m
-        const loose = t => { const x = restyle(t); if (x.replace(/<br\s*\/?>/gi, "").trim()) out.push({ para: x }) }
+        const loose = t => { var x = restyle(t); if (x.replace(/<br\s*\/?>/gi, "").trim()) out.push({ para: x }) }
         while ((m = re.exec(h)) !== null) {
             loose(h.slice(at, m.index))
             if (m[1]) {

@@ -68,7 +68,7 @@ Rectangle {
     function big(parts) {
         const small = t => t ? "<span style=\"font-size:20px\">" + t + "</span>" : ""
         return parts.map(p => {
-            const t = unitText(p[1]), i = t.indexOf("%1")
+            var t = unitText(p[1]), i = t.indexOf("%1")
             return small(t.slice(0, i)) + "<span style=\"font-size:32px\">" + p[0] + "</span>" + small(t.slice(i + 2))
         }).join("<span style=\"font-size:20px\">&nbsp;</span>")
     }

@@ -112,7 +112,7 @@ Item {
         // an href; refused links keep only their text.
         const links = []
         let s = String(t).replace(/[\u0001-\u0003]/g, "")
-            .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, label, url) => { const h = card.href(url); if (!h) return label; links.push(h); return "\u0001" + (links.length - 1) + "\u0002" + label + "\u0003" })
+            .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, label, url) => { var h = card.href(url); if (!h) return label; links.push(h); return "\u0001" + (links.length - 1) + "\u0002" + label + "\u0003" })
         s = theme.esc(s)
         s = s.replace(/\*\*([^*]+)\*\*/g, '<b style="font-weight:700">$1</b>')
         s = s.replace(/(^|[^\w*])\*([^*\n]+)\*(?!\*)/g, '$1<i>$2</i>')
@@ -303,8 +303,8 @@ Item {
             horizontalAlignment: card.lc(e.horizontalAlignment, "left") === "center" ? Text.AlignHCenter : card.lc(e.horizontalAlignment, "left") === "right" ? Text.AlignRight : Text.AlignLeft
             text: theme.linkCss(linkColor) + (e.inlines || []).map(r => {
                 if (typeof r === "string") return card.markdown(r)
-                let t = theme.esc(r.text || "")
-                const st = []
+                var t = theme.esc(r.text || "")
+                var st = []
                 st.push("font-size:" + (card.sizePx[card.lc(r.size, "default")] || 14) + "px")
                 st.push("color:" + card.colorOf(r.color, r.isSubtle === true))
                 if (card.lc(r.weight, "") === "bolder") st.push("font-weight:600")
@@ -314,7 +314,7 @@ Item {
                 if (r.highlight) st.push("background-color:" + theme.pick("#FFEDD6", "#4D2A00"))
                 if (card.lc(r.fontType, "") === "monospace") st.push("font-family:monospace")
                 t = '<span style="' + st.join(";") + '">' + t + "</span>"
-                const link = r.selectAction && card.lc(r.selectAction.type, "") === "action.openurl" ? card.href(r.selectAction.url) : ""
+                var link = r.selectAction && card.lc(r.selectAction.type, "") === "action.openurl" ? card.href(r.selectAction.url) : ""
                 if (link) t = '<a href="' + link + '">' + t + "</a>"
                 return t
             }).join("")
@@ -386,16 +386,16 @@ Item {
                 if (!name) return
                 const url = "https://res-1.cdn.office.net/assets/fluentui-react-icons/2.0.226/" + name + "/" + name + ".json"
                 const draw = json => {
-                    const set = json[ic.filled ? "filled" : "regular"] || json.regular || json.filled
+                    var set = json[ic.filled ? "filled" : "regular"] || json.regular || json.filled
                     if (!set) return
                     // Teams' choice: the nearest size, the smaller on a tie.
-                    const sizes = Object.keys(set).map(Number).sort((a, b) => a - b)
-                    let pick = sizes[sizes.length - 1]
-                    for (let i = 0; i < sizes.length; i++) if (ic.px <= sizes[i]) {
+                    var sizes = Object.keys(set).map(Number).sort((a, b) => a - b)
+                    var pick = sizes[sizes.length - 1]
+                    for (var i = 0; i < sizes.length; i++) if (ic.px <= sizes[i]) {
                         pick = i > 0 && ic.px - sizes[i - 1] < sizes[i] - ic.px ? sizes[i - 1] : sizes[i]
                         break
                     }
-                    const paths = set[String(pick)].map(d => '<path d="' + d + '" fill="' + ic.tint + '"/>').join("")
+                    var paths = set[String(pick)].map(d => '<path d="' + d + '" fill="' + ic.tint + '"/>').join("")
                     ic.svg = "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="' + pick + '" height="' + pick + '" viewBox="0 0 ' + pick + " " + pick + '">' + paths + "</svg>")
                 }
                 const cached = IconCache.get(url)
@@ -403,7 +403,7 @@ Item {
                 const xhr = new XMLHttpRequest()
                 xhr.onreadystatechange = function() {
                     if (xhr.readyState !== XMLHttpRequest.DONE || xhr.status !== 200) return
-                    try { const j = JSON.parse(xhr.responseText); IconCache.put(url, j); draw(j) } catch (err) {}
+                    try { var j = JSON.parse(xhr.responseText); IconCache.put(url, j); draw(j) } catch (err) {}
                 }
                 xhr.open("GET", url)
                 xhr.send()
@@ -569,10 +569,10 @@ Item {
             readonly property var widths: {
                 let fixed = 0, weights = 0
                 const out = cols.map((c, i) => {
-                    const w = c.width === undefined ? "stretch" : String(c.width).toLowerCase()
-                    if (/px$/.test(w)) { const v = parseFloat(w); fixed += v; return { px: v } }
-                    if (w === "auto") { const v = autoWidths[i] || 0; fixed += v; return { px: v } }
-                    const wt = w === "stretch" ? 1 : (parseFloat(w) || 1); weights += wt; return { wt: wt }
+                    var w = c.width === undefined ? "stretch" : String(c.width).toLowerCase()
+                    if (/px$/.test(w)) { var v = parseFloat(w); fixed += v; return { px: v } }
+                    if (w === "auto") { var v = autoWidths[i] || 0; fixed += v; return { px: v } }
+                    var wt = w === "stretch" ? 1 : (parseFloat(w) || 1); weights += wt; return { wt: wt }
                 })
                 const rest = Math.max(0, inner - gaps - fixed)
                 return out.map(o => o.px !== undefined ? o.px : rest * o.wt / Math.max(weights, 1))

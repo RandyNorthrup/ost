@@ -263,7 +263,7 @@ Item {
     property string channelJs: ""
     function newGuid() {
         return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
-            const r = Math.random() * 16 | 0
+            var r = Math.random() * 16 | 0
             return (c === "x" ? r : (r & 3 | 8)).toString(16)
         })
     }
@@ -927,7 +927,7 @@ Item {
         // apart.
         property real lastPrint: -1e15
         function printAllowed(frame) {
-            const origin = u => { const m = /^https:\/\/[^/?#]+/i.exec(String(u)); return m ? m[0].toLowerCase() : "" }
+            const origin = u => { var m = /^https:\/\/[^/?#]+/i.exec(String(u)); return m ? m[0].toLowerCase() : "" }
             const page = origin(web.url)
             if (!page || (frame && origin(frame.url) !== page)) return false
             const t = Date.now()

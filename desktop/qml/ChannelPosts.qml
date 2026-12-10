@@ -523,7 +523,7 @@ Item {
     function seeMoreStateForTest() {
         const out = []
         const item = (m, reply) => {
-            const limit = seeMore.postLimit(m, reply), full = root.seeMoreFull[m.id] || 0
+            var limit = seeMore.postLimit(m, reply), full = root.seeMoreFull[m.id] || 0
             out.push({ id: m.id, reply: reply, text: String(m.text || "").slice(0, 40), limit: limit, full: full, cut: limit > 0 && full > limit, open: root.seeMoreOpen[m.id] === true })
         }
         for (const g of root.posts) {
@@ -541,7 +541,7 @@ Item {
             const find = (o, depth) => {
                 if (!o || depth > 12) return
                 if (o.picRanges !== undefined && o.message && (o.message.images || []).length) out.push({ id: o.message.id, ranges: o.picRanges, height: o.height, sizes: (o.message.images || []).map(x => [x.width, x.height]) })
-                for (const c of o.children || []) find(c, depth + 1)
+                for (var c of o.children || []) find(c, depth + 1)
             }
             find(it, 0)
         }
@@ -726,7 +726,7 @@ Item {
             /// card's terms.
             function replyGeometry() {
                 const r = replyRow.mapToItem(card, 0, 0), b = replyRow.box
-                const g = it => { const p = it.mapToItem(card, 0, 0); return [p.x, p.y, it.width, it.height] }
+                const g = it => { var p = it.mapToItem(card, 0, 0); return [p.x, p.y, it.width, it.height] }
                 return { card: [card.x, card.width, card.height], row: [r.y, replyRow.height], open: card.open,
                     box: b ? g(b) : null, boxHeight: b ? b.boxHeight : 0, avatar: g(replyAvatar), formatting: b ? b.formatting : false }
             }

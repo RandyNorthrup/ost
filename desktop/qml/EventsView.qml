@@ -248,9 +248,9 @@ Rectangle {
         call("manage", {}, v => {
             if (v.error) { toast({ text: qsTr("Couldn't open the event.") + " " + v.error, intent: "error" }); return }
             manageData = v
-            const all = [].concat(v.past ? v.past.items : [], v.published ? v.published.items : [], v.drafts ? v.drafts.items : [])
-            const near = c => Math.abs(new Date(c.start).getTime() - startMs) < 36e5
-            const card = all.find(c => c.title === title && near(c)) || all.find(c => c.title === title)
+            var all = [].concat(v.past ? v.past.items : [], v.published ? v.published.items : [], v.drafts ? v.drafts.items : [])
+            var near = c => Math.abs(new Date(c.start).getTime() - startMs) < 36e5
+            var card = all.find(c => c.title === title && near(c)) || all.find(c => c.title === title)
             if (card) openEvent(card)
             else console.warn("EVENTS highlights: no event", title)
         })
@@ -264,7 +264,7 @@ Rectangle {
     readonly property string hlThread: current ? (current.thread_id || ((decodeURIComponent(current.join_url || "").match(/19:meeting_[^/]+@thread\.v2/) || [""])[0])) : ""
     /// "Nov 21, 2026 1:17 PM – 1:20 PM" from a recording's .NET ticks.
     function recordingLabel(r) {
-        const d = t => { const n = parseInt(t); return isNaN(n) || n < 621355968e9 ? null : new Date((n - 621355968e9) / 1e4) }
+        const d = t => { var n = parseInt(t); return isNaN(n) || n < 621355968e9 ? null : new Date((n - 621355968e9) / 1e4) }
         const a = d(r.start), b = d(r.end)
         if (!a) return r.id || ""
         const tm = x => x.toLocaleTimeString(Qt.locale("en_US"), "h:mm AP")
@@ -298,7 +298,7 @@ Rectangle {
             hl = v
             console.warn("EVENTS highlights", JSON.stringify({ recordings: (v.recordings || []).length, loop: !!v.loop, created: v.created, player: !!v.player, loopUrl: (v.loopUrl || "").split("?")[0],
                                                                session: v.sessionId || "", active: v.active ? (v.active.publishProgress || {}).status : "" }))
-            const recs = v.recordings || []
+            var recs = v.recordings || []
             if (!hlSel) hlSel = v.active ? hlFileFromActive(v.active) : null
             // Once per visit (Teams' ref): a failed draft doesn't pick again.
             if (!v.active && recs.length && !hlGenerating && !hlBusy && ev.state !== "Draft" && !hlAutoPicked && root.aiAllowed) { hlAutoPicked = true; hlSelectFile(hlFileFromRec(recs[0])) }
@@ -409,11 +409,11 @@ Rectangle {
     // Preview email (the publish dialog's link): the event's "Event
     // recording available" email.
     function hlPreviewEmail() {
-        const show = () => { const t = (emailTemplateList || []).find(x => x.templateType === "EventRecording"); if (t) emailEditor.openFor(t.templateId, t.templateType, true) }
+        const show = () => { var t = (emailTemplateList || []).find(x => x.templateType === "EventRecording"); if (t) emailEditor.openFor(t.templateId, t.templateType, true) }
         if (emailTemplateList) { show(); return }
         call("emailTemplates", { id: current.id }, v => {
             if (v.error) return
-            const list = Array.isArray(v) ? v : (v.emailTemplates || v.value || [])
+            var list = Array.isArray(v) ? v : (v.emailTemplates || v.value || [])
             emailTemplateList = emailOrder.map(k => list.find(t => t.templateType === k)).filter(t => !!t)
             show()
         })
@@ -517,19 +517,19 @@ Rectangle {
             if (v.error) { toast({ text: qsTr("Couldn't load the meeting options.") + " " + v.error, intent: "error" }); return }
             // A new event's options as the form sends them (api::events'
             // defaults), then the event's own, then All options' changes.
-            const defaults = { autoAdmittedUsers: "EveryoneInCompany", usersCanAdmitFromLobby: "OrganizersAndPresentersOnly", allowedUsersForMeetingDetails: "UsersAllowedToByPassTheLobby",
+            var defaults = { autoAdmittedUsers: "EveryoneInCompany", usersCanAdmitFromLobby: "OrganizersAndPresentersOnly", allowedUsersForMeetingDetails: "UsersAllowedToByPassTheLobby",
                                allowPstnUsersToBypassLobby: false, entryExitAnnouncementsEnabled: false, whoCanManageQna: "OrganizersAndCoorganizers", producerOption: "OrganizersAndPresentersOnly",
                                recorderOption: "OrganizersAndPresentersOnly", autoRecordAndTranscribeMode: "AutoRecordingAndTranscription", copilotMode: "EnabledWithTranscript",
                                meetingSpokenLanguage: "en-us", whoCanAccessTranscriptAndRecording: "Default", enableMultiLingualMeeting: false, attendanceReportEnabled: true }
-            const cur = Object.assign(defaults, form.eventOptions || {}, form.optionChanges)
+            var cur = Object.assign(defaults, form.eventOptions || {}, form.optionChanges)
             // The form's own choices win.
-            const restr = form.townHall && form.large ? "DisableAudio,DisableVideo" : form.mic && form.camera ? "UnRestricted" : !form.mic && !form.camera ? "DisableAudio,DisableVideo" : !form.mic ? "DisableAudio" : "DisableVideo"
+            var restr = form.townHall && form.large ? "DisableAudio,DisableVideo" : form.mic && form.camera ? "UnRestricted" : !form.mic && !form.camera ? "DisableAudio,DisableVideo" : !form.mic ? "DisableAudio" : "DisableVideo"
             Object.assign(cur, { attendeeRestrictions: restr, allowTeamsMeetingReactions: form.react, allowMeetingChat: form.chat ? (cur.allowMeetingChat && cur.allowMeetingChat !== "Disabled" ? cur.allowMeetingChat : "Enabled") : "Disabled",
                                  yammerQNAEnabled: form.qna, stagingRoomEnabled: form.greenRoom })
-            const opts = {}
-            for (const o of (v.options || [])) {
-                const key = o.name.charAt(0).toLowerCase() + o.name.slice(1)
-                const copy = Object.assign({}, o)
+            var opts = {}
+            for (var o of (v.options || [])) {
+                var key = o.name.charAt(0).toLowerCase() + o.name.slice(1)
+                var copy = Object.assign({}, o)
                 if (cur[key] !== undefined && copy.type !== "PeopleSelection" && copy.type !== "PresenterSelection") copy.currentValue = cur[key]
                 // An event's lobby, recording and Copilot rows are fixed (Teams
                 // shows them off); it has no Accessibility section.
@@ -1007,7 +1007,7 @@ Rectangle {
         // The harness: answer by question order ({index: value}) and press
         // Register.
         function answerForTest(answers, agree) {
-            Object.keys(answers).forEach(i => { const q = questions[parseInt(i)]; if (q) setValue(q.id, answers[i]) })
+            Object.keys(answers).forEach(i => { var q = questions[parseInt(i)]; if (q) setValue(q.id, answers[i]) })
             agreed = agree
             submit()
         }
@@ -1855,10 +1855,10 @@ Rectangle {
                               console.warn("EVENTS collection people added", JSON.stringify(v))
                               // Teams adds them to its cached lists (no refetch).
                               if (!v.error) {
-                                  const asRow = p => ({ id: p.object_id || p.objectId, displayName: p.name, jobTitle: null, userPrincipalName: p.upn || p.email })
-                                  const cur = root.collectionPeople || { owners: [], members: [] }
-                                  const owners = cur.owners.concat(collAdd.owners.map(asRow).filter(o => !cur.owners.some(x => x.id === o.id)))
-                                  const members = cur.members.concat(collAdd.members.map(asRow)).filter((m, i, a) => !owners.some(o => o.id === m.id) && a.findIndex(x => x.id === m.id) === i)
+                                  var asRow = p => ({ id: p.object_id || p.objectId, displayName: p.name, jobTitle: null, userPrincipalName: p.upn || p.email })
+                                  var cur = root.collectionPeople || { owners: [], members: [] }
+                                  var owners = cur.owners.concat(collAdd.owners.map(asRow).filter(o => !cur.owners.some(x => x.id === o.id)))
+                                  var members = cur.members.concat(collAdd.members.map(asRow)).filter((m, i, a) => !owners.some(o => o.id === m.id) && a.findIndex(x => x.id === m.id) === i)
                                   root.collectionPeople = { owners: owners, members: members }
                                   collAdd.close()
                               }
@@ -1908,7 +1908,7 @@ Rectangle {
                           root.call("deleteCollection", { id: root.collection.collection.id }, v => {
                               collDelete.busy = false; console.warn("EVENTS collection deleted", JSON.stringify(v)); collDelete.close()
                               // Teams drops it from its cached list (Graph lists it a while longer).
-                              if (!v.error) { const gone = root.collection.collection.id; root.page = "collections"; root.collections = (root.collections || []).filter(c => c.id !== gone)
+                              if (!v.error) { var gone = root.collection.collection.id; root.page = "collections"; root.collections = (root.collections || []).filter(c => c.id !== gone)
                                               root.call("collections", {}, l => { if (!l.error) root.collections = l.filter(c => c.id !== gone) }) } }) } } }
         }
     }
@@ -3068,7 +3068,7 @@ Rectangle {
                                 SettingsParts.Toggle { stateLabel: false; on: !eventPage.pd.disableAttendeeEmails; enabled: eventPage.draft; opacity: enabled ? 1 : 0.5
                                     accessibleName: eventPage.pd.disableAttendeeEmails ? qsTr("Turn on all attendee notifications") : qsTr("Turn off all attendee notifications")
                                     onToggled: v => root.call("theme", { id: eventPage.ev.id }, th => {
-                                        const cp = Object.assign({}, th.communicationProperties || {}, { disableAttendeeEmails: !v })
+                                        var cp = Object.assign({}, th.communicationProperties || {}, { disableAttendeeEmails: !v })
                                         root.call("patch", { id: eventPage.ev.id, body: { communicationProperties: cp } }, r => { if (!r.error) root.peopleData = Object.assign({}, root.peopleData, { disableAttendeeEmails: !v }) }) }) }
                                 Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Send attendee emails"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text } }
                         }
@@ -3429,7 +3429,7 @@ Rectangle {
         emailTemplateList = null
         call("emailTemplates", { id: current.id }, v => {
             if (v.error) { emailTemplateList = undefined; return }
-            const list = Array.isArray(v) ? v : (v.emailTemplates || v.value || [])
+            var list = Array.isArray(v) ? v : (v.emailTemplates || v.value || [])
             emailTemplateList = emailOrder.map(k => list.find(t => t.templateType === k)).filter(t => !!t)
         })
         call("policy", {}, v => { if (!v.error) eventsPolicy = v })
@@ -3814,7 +3814,7 @@ Rectangle {
             templateId = id; t = null; saving = false; open()
             root.call("emailTemplate", { id: root.current.id, templateId: id }, v => {
                 t = v
-                const iv = v.sendTimeInterval || {}
+                var iv = v.sendTimeInterval || {}
                 if ((iv.days || 0) > 0) { unit = "days"; amount = iv.days } else { unit = "hours"; amount = iv.hours || 1 }
             })
         }
@@ -3931,14 +3931,14 @@ Rectangle {
             if (logoFile) steps.push(["logo", qsTr("Logo successfully updated.")])
             const done = []
             const next = () => {
-                const s = steps.shift()
+                var s = steps.shift()
                 if (!s) {
                     saving = false
-                    for (const t of done) root.toast({ text: t })
+                    for (var t of done) root.toast({ text: t })
                     root.call("overview", { id: id }, v => { if (!v.error && v.card) root.current = Object.assign({}, root.current, v.card) })
                     branding.close(); return
                 }
-                const cb = v => {
+                var cb = v => {
                     console.warn("EVENTS branding", s[0], JSON.stringify(v).slice(0, 200))
                     if (v.error) { saving = false; error = qsTr("Something went wrong. Please try again."); return }
                     done.push(s[1]); next()
@@ -4236,9 +4236,9 @@ Rectangle {
         onApply: changes => {
             const o = Object.assign({}, form.optionChanges)
             Object.keys(changes).forEach(k => {
-                const key = k.charAt(0).toLowerCase() + k.slice(1)
+                var key = k.charAt(0).toLowerCase() + k.slice(1)
                 o[key] = changes[k]
-                if (k === "AttendeeRestrictions") { const r = String(changes[k]); form.mic = r.indexOf("DisableAudio") < 0; form.camera = r.indexOf("DisableVideo") < 0 }
+                if (k === "AttendeeRestrictions") { var r = String(changes[k]); form.mic = r.indexOf("DisableAudio") < 0; form.camera = r.indexOf("DisableVideo") < 0 }
                 else if (k === "AllowTeamsMeetingReactions") form.react = !!changes[k]
                 else if (k === "AllowMeetingChat") form.chat = changes[k] !== "Disabled"
                 else if (k === "YammerQNAEnabled") form.qna = !!changes[k]
@@ -4415,7 +4415,7 @@ Rectangle {
                         root.call("discoverable", { id: shareDialog.ev.id, on: v }, r => {
                             shareDialog.toggling = false
                             if (r.error) { root.toast({ text: qsTr("Couldn't change it.") + " " + r.error, intent: "error" }); shareDialog.discoverable = !v; return }
-                            const now = !!r.isDiscoverable
+                            var now = !!r.isDiscoverable
                             shareDialog.discoverable = now
                             shareDialog.ev = Object.assign({}, shareDialog.ev, { discoverable: now })
                             if (root.current && root.current.id === shareDialog.ev.id) root.current = Object.assign({}, root.current, { discoverable: now })

@@ -110,8 +110,8 @@ Rectangle {
         const out = []
         let last = ""
         pane.meetings.forEach((m, i) => {
-            const d = new Date(m.start)
-            const g = Qt.formatDate(d, "MMMM yyyy")
+            var d = new Date(m.start)
+            var g = Qt.formatDate(d, "MMMM yyyy")
             if (g !== last) { out.push({ heading: g }); last = g }
             if (i === pane.pastCount) out.push({ now: true })
             out.push(m)

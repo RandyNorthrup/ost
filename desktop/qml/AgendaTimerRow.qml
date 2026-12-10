@@ -386,7 +386,7 @@ Item {
                             if (to >= 0 && to < root.sections.length) {
                                 const s = root.sections.slice(); const m = s.splice(pill.index, 1)[0]; s.splice(to, 0, m)
                                 root.held = s; root.reorderTo = to
-                                Qt.callLater(() => { const it = pills.itemAt(to); if (it) it.focusPill() })
+                                Qt.callLater(() => { var it = pills.itemAt(to); if (it) it.focusPill() })
                             }
                             e.accepted = true
                         } else if (root.reorderFrom >= 0 && (e.key === Qt.Key_Return || e.key === Qt.Key_Enter)) {

@@ -512,11 +512,11 @@ Window {
         const stage = tiles
         if (!stage.visible || stage.width <= 0 || stage.height <= 0) return out
         const walk = item => {
-            for (let i = 0; i < item.children.length; i++) {
-                const c = item.children[i]
+            for (var i = 0; i < item.children.length; i++) {
+                var c = item.children[i]
                 if (!c.visible) continue
                 if (c.person !== undefined && c.call !== undefined && c.person && c.person.id && !c.person.self && c.width > 0) {
-                    const p = c.mapToItem(stage, c.width / 2, c.height / 2)
+                    var p = c.mapToItem(stage, c.width / 2, c.height / 2)
                     out.push({ id: c.person.id, x: Math.round(p.x / stage.width * 1000) / 10, y: Math.round(p.y / stage.height * 1000) / 10 })
                 } else walk(c)
             }
@@ -1030,7 +1030,7 @@ Window {
         callBackend.breakoutAction(action, JSON.stringify(a))
     }
     function nextRoomName() {
-        const used = breakoutRooms.map(r => { const m = /^Room (\d+)$/.exec(r.name); return m ? parseInt(m[1]) : 0 })
+        const used = breakoutRooms.map(r => { var m = /^Room (\d+)$/.exec(r.name); return m ? parseInt(m[1]) : 0 })
         return "Room " + (Math.max(0, ...used) + 1)
     }
     // Teams' Create rooms: "Room 1" … "Room n"; automatic assignment
@@ -1233,8 +1233,8 @@ Window {
         const real = lobby[0].name
         return msgs.map(m => {
             if (m.kind !== "event" || !m.event || m.event.kind !== "LobbyJoined" || (m.event.targets || []).length !== 1) return m
-            const shown = m.text.replace(/ is in the lobby\.$/, "")
-            const named = shown + " (" + real + ")"
+            var shown = m.text.replace(/ is in the lobby\.$/, "")
+            var named = shown + " (" + real + ")"
             return Object.assign({}, m, { text: qsTr("%1 is in the lobby.").arg(named), event: Object.assign({}, m.event, { unverified: (m.event.unverified || []).map(n => n === shown ? named : n) }) })
         })
     }
@@ -1471,7 +1471,7 @@ Window {
     function qnaUrl() {
         const mid = Qt.btoa("0#" + callBackend.callThreadId + "#0")
         const ref = Qt.btoa(JSON.stringify({ _type: "TeamsMeeting", id: mid })).replace(/=+$/, "")
-        const g = "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === "x" ? r : (r & 3 | 8)).toString(16) })
+        const g = "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => { var r = Math.random() * 16 | 0; return (c === "x" ? r : (r & 3 | 8)).toString(16) })
         const call = callBackend.currentCallId()
         return "https://web.yammer.com/teamsmeeting/teams-meeting/" + ref + "?client=teams&qnaAppType=native&meetingTenantId=" + encodeURIComponent(backend.tenantId() || "")
             + (call ? "&callId=" + encodeURIComponent(call) : "")
@@ -1860,7 +1860,7 @@ Window {
         if (out.length > 0 && sections.length > 0) out.push({ separator: true })
         sections.forEach((sec, i) => {
             sec.forEach(it => {
-                const row = Object.assign({ name: it.name }, moreLabel(it.name))
+                var row = Object.assign({ name: it.name }, moreLabel(it.name))
                 if (it.sections) row.submenu = submenuOf(it)
                 // Facilitator: the label part turns it on / off, the
                 // chevron part holds Enable voice (a split row).
@@ -5926,8 +5926,8 @@ Window {
         const out = []
         const secs = ubar.more.filter(sec => !sec.grid).map(sec => sec.items.filter(i => !!newLabel(i.name)))
         secs.forEach((sec, si) => {
-            for (const it of sec) {
-                const row = Object.assign({ name: it.name }, newLabel(it.name))
+            for (var it of sec) {
+                var row = Object.assign({ name: it.name }, newLabel(it.name))
                 if (it.sections && it.sections.length) {
                     row.submenu = newSubmenuOf(it)
                     if (row.submenu.length === 0) continue
@@ -6012,7 +6012,7 @@ Window {
         const find = it => {
             if (!it) return null
             if (it.cellName === name && it.chevronForTest) return it.chevronForTest
-            for (let i = 0; i < it.children.length; i++) { const f = find(it.children[i]); if (f) return f }
+            for (var i = 0; i < it.children.length; i++) { var f = find(it.children[i]); if (f) return f }
             return null
         }
         const chev = find(newMore.contentItem)

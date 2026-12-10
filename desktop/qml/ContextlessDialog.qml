@@ -711,8 +711,8 @@ Popup {
         let v = {}
         try { v = JSON.parse(powerReplyForTest) } catch (e) { return "" }
         const flags = c => ["hidden", "unlisted", "left", "bot", "external", "cfet", "empty", "isGroup"].filter(k => !!c[k]).join("+")
-        return (v.chats || []).map(id => { const c = chatsList.find(x => x.id === id); return id.slice(0, 12) + ":" + (c ? c.name + (powerOk(c) ? " ok " : " no ") + flags(c) : "unknown") })
-            .concat((v.people || []).map(m => { const c = chatsList.find(x => x.isGroup !== true && String(x.peerMri || "").toLowerCase() === String(m).toLowerCase()); return m.slice(-8) + ":" + (c ? c.name + (powerOk(c) ? " ok" : " no") : "no 1:1") }))
+        return (v.chats || []).map(id => { var c = chatsList.find(x => x.id === id); return id.slice(0, 12) + ":" + (c ? c.name + (powerOk(c) ? " ok " : " no ") + flags(c) : "unknown") })
+            .concat((v.people || []).map(m => { var c = chatsList.find(x => x.isGroup !== true && String(x.peerMri || "").toLowerCase() === String(m).toLowerCase()); return m.slice(-8) + ":" + (c ? c.name + (powerOk(c) ? " ok" : " no") : "no 1:1") }))
     }
     function pickForTest(kind, i) { const l = listOf(kind); if (l[i]) picked = l[i]; return picked ? picked.name : "" }
     function scrollForTest(y) { flick.contentY = Math.min(y, Math.max(0, flick.contentHeight - flick.height)) }

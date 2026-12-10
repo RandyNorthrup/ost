@@ -1130,13 +1130,13 @@ Rectangle {
         return true
     }
     readonly property var sections: folders.filter(f => folderInPane(f)).map(f => {
-        let rows = []
+        var rows = []
         if (f.kind === "QuickViews") {
             // In the folder's order (Mentions, Followed threads, Discover,
             // Drafts, Saved). Separate view's Chat has no Followed threads
             // (Teams' quickViewsSupportedSlicesForViewType SPLIT_CHAT;
             // seen on winpc 2026-11-21).
-            const all = []
+            var all = []
             if (root.hasMentions) all.push({ type: "slice", key: "mentions", label: qsTr("Mentions"), icon: "mention-20", unread: root.mentionsUnread, badge: root.mentionsUnread })
             if (pane !== "chats" && root.followedCount > 0) all.push({ type: "slice", key: "followed", label: qsTr("Followed threads"), icon: "followed-threads-20", unread: root.followedUnread, badge: root.followedUnread })
             // Discover: where the view shows channels (Teams' SPLIT_CHAT has
@@ -1148,14 +1148,14 @@ Rectangle {
             // the reminders due (the label then NeutralForeground1); "New"
             // until you first open it.
             if (root.reminders.length > 0) {
-                const due = root.reminders.filter(r => r.is_due).length
+                var due = root.reminders.filter(r => r.is_due).length
                 all.push({ type: "slice", key: "reminders", label: qsTr("Reminders"), icon: "clock-alarm-20", unread: 0, badge: due, strong: due > 0 })
             }
             if (root.savedCount > 0) all.push({ type: "slice", key: "saved", label: qsTr("Saved"), icon: "bookmark-20", unread: 0, badge: 0 })
             // Each as its Show choice has it (Hide; ShowIfUnread: only
             // while unread, Reminders while any is due), with Teams' New.
             rows = all.filter(s => {
-                const g = root.sliceGesture(s.key)
+                var g = root.sliceGesture(s.key)
                 return g !== "Hide" && (g !== "ShowIfUnread" || (s.key === "reminders" ? s.badge > 0 : s.unread > 0)) && root.sliceShown(s)
             }).map(s => Object.assign(s, { isNew: root.sliceIsNew(s.key) }))
         } else if (f.kind === "Favorites") {
@@ -1163,7 +1163,7 @@ Rectangle {
         } else if (root.isUsers(f)) {
             rows = heldRows(f)
         } else if (f.kind === "RecentChats") {
-            const pg = root.page(f.kind, root.unreadOnly(f) ? root.others.filter(c => root.viewKeeps(f, c.id)) : root.others)
+            var pg = root.page(f.kind, root.unreadOnly(f) ? root.others.filter(c => root.viewKeeps(f, c.id)) : root.others)
             rows = pg.shown.map(c => ({ type: "chat", chat: c }))
             if (pg.more > 0) rows.push({ type: "seeMore", kind: f.kind, count: pg.count })
             // Teams' new chat form: "New message" (compose icon) leads the
@@ -1174,10 +1174,10 @@ Rectangle {
             // "Channels", each shown channel a row of its own with its
             // team's picture (General named as the team), Most recent first
             // or A-Z, then "See all your teams and channels".
-            const flat = []
-            for (const t of root.shownTeams) for (const ch of t.channels) if (root.viewKeeps(f, ch.id)) flat.push({ type: "channel", channel: ch, team: t, flat: true })
+            var flat = []
+            for (var t of root.shownTeams) for (var ch of t.channels) if (root.viewKeeps(f, ch.id)) flat.push({ type: "channel", channel: ch, team: t, flat: true })
             // (By the name each row shows: General as its team.)
-            const name = r => root.channelTitle(r.channel, r.team, true, true)
+            var name = r => root.channelTitle(r.channel, r.team, true, true)
             if (f.sort === "NameAlphabetical") flat.sort((a, b) => name(a).localeCompare(name(b)))
             else flat.sort((a, b) => (Date.parse(b.channel.last_active || "") || 0) - (Date.parse(a.channel.last_active || "") || 0))
             rows = flat
@@ -1187,16 +1187,16 @@ Rectangle {
                 .filter(r => r.team.channels.length > 0)
             if (rows.length && !filtered) rows.push({ type: "seeAllTeams" })
         } else if (f.kind === "EngageCommunities") {
-            const shown = root.communities.filter(c => root.communityShown(c))
+            var shown = root.communities.filter(c => root.communityShown(c))
             // Sort ▸ A-Z (Most recent: Teams' order).
             if (f.sort === "NameAlphabetical") shown.sort((a, b) => (a.name || "").localeCompare(b.name || ""))
-            const pg = root.page(f.kind, shown)
+            var pg = root.page(f.kind, shown)
             rows = pg.shown.map(c => ({ type: "community", community: c }))
             if (pg.more > 0) rows.push({ type: "seeMore", kind: f.kind, count: 0 })
             if (!((category && category !== "communities") || unreadOn || nameFilter)) rows.push({ type: "joinCommunities" })
         }
         // Sections stay while unfiltered; filtered, only ones with items.
-        const keep = !filtered ? (f.kind !== "QuickViews" || rows.length > 0 || true) : rows.length > 0
+        var keep = !filtered ? (f.kind !== "QuickViews" || rows.length > 0 || true) : rows.length > 0
         return { folder: f, rows: rows, keep: keep }
     }).filter(s => s.keep)
     readonly property bool nothingShown: filtered && sections.every(s => s.rows.length === 0)

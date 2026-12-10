@@ -58,7 +58,7 @@ Item {
                 // (deleteShareToOutlookEmailDraft).
                 if (root.emailId) appHostBackend.appHostRequest("", "", "", "", "stoDiscard", root.requestId + ":discard", JSON.stringify({ emailId: root.emailId }))
                 root.emailId = ""
-                const d = root.dialog; root.dialog = null
+                var d = root.dialog; root.dialog = null
                 Qt.callLater(() => d.destroy())
             })
             root.dialog.open()

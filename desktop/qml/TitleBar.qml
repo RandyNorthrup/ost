@@ -348,7 +348,7 @@ Rectangle {
     readonly property string boxStyled: {
         if (!box.scopeToken && !box.active.length) return ""
         const t = field.text, marks = []
-        const add = tok => { const i = t.indexOf(tok); if (i >= 0) marks.push([i, i + tok.length]) }
+        const add = tok => { var i = t.indexOf(tok); if (i >= 0) marks.push([i, i + tok.length]) }
         if (box.scopeToken) add(box.scopeToken)
         for (const k of box.active) add(k.token)
         marks.sort((a, b) => a[0] - b[0])
@@ -467,7 +467,7 @@ Rectangle {
         if (!q) return null
         const words = q.split(" ")
         const parts = t => String(t || "").toLowerCase().split(/[\s@._\-]+/).filter(x => !!x)
-        const fits = t => { const p = parts(t); return words.every(w => p.some(x => x.startsWith(w))) }
+        const fits = t => { var p = parts(t); return words.every(w => p.some(x => x.startsWith(w))) }
         const store = gotoPeople.length ? gotoPeople : topPeople
         const hits = store.filter(p => fits(p.plain_name || p.name) || fits(p.mail || p.upn))
             .slice(0, 3).map(p => Object.assign({}, p, { kind: "person" }))
@@ -507,14 +507,14 @@ Rectangle {
         const q = field.text.toLowerCase().replace(/\s+/g, " ").trim()
         const words = q ? q.split(" ") : []
         const parts = t => String(t || "").toLowerCase().split(/[\s@._\-]+/).filter(x => !!x)
-        const fits = t => { const p = parts(t); return words.every(w => p.some(x => x.startsWith(w))) }
+        const fits = t => { var p = parts(t); return words.every(w => p.some(x => x.startsWith(w))) }
         const match = function () { return !words.length || fits([].slice.call(arguments).join(" ")) }
         // Teams' match buckets (its RANK values: 2 the name holds the words
         // as typed, 4 they only start its words), by the first title that
         // fits; -1 none does.
         const bucket = titles => {
             if (!words.length) return 1
-            for (const t of titles) if (t && fits(t)) return String(t).toLowerCase().indexOf(q) >= 0 ? 2 : 4
+            for (var t of titles) if (t && fits(t)) return String(t).toLowerCase().indexOf(q) >= 0 ? 2 : 4
             return -1
         }
         const key = m => String(m || "").toLowerCase()
@@ -524,7 +524,7 @@ Rectangle {
         // on the name and the address), the first two.
         const tops = store.filter(p => match(p.plain_name || p.name, p.sub, p.mail || p.upn))
         const chatOf = mri => chats.find(c => !c.isGroup && !c.meeting && key(c.peerMri) === key(mri))
-        const asPerson = p => { const c = chatOf(p.mri); return Object.assign({}, p, { kind: "person" }, c ? { chat: c.id } : {}) }
+        const asPerson = p => { var c = chatOf(p.mri); return Object.assign({}, p, { kind: "person" }, c ? { chat: c.id } : {}) }
         const people = tops.slice(0, 2).map(asPerson)
         const shown = {}
         for (const p of people) shown[key(p.mri)] = true
@@ -573,8 +573,8 @@ Rectangle {
         const ranks = cands.map(x => 7 - x.b)
         const lo = Math.min.apply(null, ranks), hi = Math.max.apply(null, ranks)
         cands.forEach((x, i) => {
-            const m = hi > lo ? (ranks[i] - lo) / (hi - lo) : 0
-            const r = x.horizon > 0 ? Math.pow(0.97, (now - x.horizon) / 3600000) : 0
+            var m = hi > lo ? (ranks[i] - lo) / (hi - lo) : 0
+            var r = x.horizon > 0 ? Math.pow(0.97, (now - x.horizon) / 3600000) : 0
             x.score = (33 * m + 33 * r + 34 * x.aff) / 100
             x.i = i
         })
@@ -588,7 +588,7 @@ Rectangle {
         for (let i = 0, j = 0; i < convs.length || j < more.length; i += 3, j += 2)
             out.push.apply(out, convs.slice(i, i + 3).concat(more.slice(j, j + 2)))
         const seen = {}
-        return out.filter(r => { const k = r.kind === "person" ? key(r.mri) : r.thread; if (seen[k]) return false; seen[k] = true; return true }).slice(0, 10)
+        return out.filter(r => { var k = r.kind === "person" ? key(r.mri) : r.thread; if (seen[k]) return false; seen[k] = true; return true }).slice(0, 10)
     }
     function gotoMode() {
         chatBackend.loadGotoAffinity()

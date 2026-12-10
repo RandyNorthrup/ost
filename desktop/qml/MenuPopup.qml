@@ -453,14 +453,14 @@ Popup {
                 fabricWidth: Qt.binding(() => root.darkCallout ? root.fabricWidth : 232),
                 minRowWidth: Qt.binding(() => root.submenuMinWidth >= 0 ? root.submenuMinWidth : root.width - 2 * root.padding) })
             subMenu.picked.connect(i => {
-                const s = root.subIndex, it = subMenu.items[i]
+                var s = root.subIndex, it = subMenu.items[i]
                 if (!(it && it.persist)) root.close()
                 root.subPicked(s, i)
             })
             // Left or Esc in the submenu: the keyboard is back on its row.
             subMenu.closed.connect(() => root.takeKeys())
             subMenu.subPicked.connect((i, j) => {
-                const s = root.subIndex, it = subMenu.items[i] && subMenu.items[i].submenu ? subMenu.items[i].submenu[j] : null
+                var s = root.subIndex, it = subMenu.items[i] && subMenu.items[i].submenu ? subMenu.items[i].submenu[j] : null
                 if (!(it && it.persist)) root.close()
                 root.subSubPicked(s, i, j)
             })
@@ -525,13 +525,13 @@ Popup {
         // to end above the window's bottom.
         Qt.callLater(() => {
             if (!sub.opened) return
-            const win = root.contentItem.Window.window
+            var win = root.contentItem.Window.window
             if (!win) return
             if (!root.submenuLeft) {
-                const right = root.contentItem.mapToItem(null, sub.x, 0).x + sub.width
+                var right = root.contentItem.mapToItem(null, sub.x, 0).x + sub.width
                 if (right > win.width) sub.x = -sub.width - root.padding
             }
-            const top = root.contentItem.mapToItem(null, 0, sub.y).y
+            var top = root.contentItem.mapToItem(null, 0, sub.y).y
             if (top + sub.height > win.height) sub.y = Math.max(-top + sub.y + 8, sub.y - (top + sub.height - win.height) - 8)
         })
     }

@@ -273,7 +273,7 @@ Flickable {
         ;(((redir || {}).favoriteTargets || {}).targets || []).concat(cf.target ? [cf.target] : []).forEach(t => {
             if (!t || seen[t] || t === me) return
             seen[t] = true
-            const phone = t.startsWith("4:")
+            var phone = t.startsWith("4:")
             if ((phone && policy.allowCallForwardingToPhone === true) || (!phone && policy.allowCallForwardingToUser === true))
                 out.push({ key: t, target: true, label: qsTr("Forward to %1").arg(root.targetName(t) || t.replace(/^[0-9]+:(orgid:)?/, "")) })
         })

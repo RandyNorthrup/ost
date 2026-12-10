@@ -36,7 +36,7 @@ Column {
         ;(message.suggested || []).forEach((a, ai) => {
             if (a.kind !== "odsl") return
             ;(a.statements || []).forEach((st, si) => {
-                const c = st.command
+                var c = st.command
                 if (c && ["plan", "tasks", "questionsList"].indexOf(c.kind) >= 0 && (c.kind !== "plan" || (c.tasks || []).length) && (c.kind !== "tasks" || (c.tasks || []).length))
                     out.push({ c: c, st: st, si: si, ai: ai })
             })

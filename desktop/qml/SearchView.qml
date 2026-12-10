@@ -84,7 +84,7 @@ Rectangle {
         preview = null
         copilotLaunch = null; copilotSent = false; copilotReady = false; copilotOpen = true
         copilotTag = "searchcopilot:" + Date.now()
-        const g = "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === "x" ? r : (r & 3 | 8)).toString(16) })
+        const g = "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => { var r = Math.random() * 16 | 0; return (c === "x" ? r : (r & 3 | 8)).toString(16) })
         backend.eventsRequest("searchCopilot", copilotTag, JSON.stringify({ session: g, query: q, theme: theme.highContrast ? "contrast" : theme.dark ? "dark" : "default" }))
     }
     // The app reports ChatReady, then success (its TeamsJS start): the

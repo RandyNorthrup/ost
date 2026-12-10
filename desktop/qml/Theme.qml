@@ -260,7 +260,7 @@ QtObject {
         const icon = Qt.resolvedUrl("../assets/icons/contact-card-inline-" + (dark ? "dark" : "light") + ".svg")
         return HtmlText.rewriteTags(html, tag => {
             if (/^<img\s/i.test(tag)) return tag.replace(/(\s)src="ost-contact-card"/, '$1style="vertical-align: middle" src="' + icon + '"')
-            const head = /^<(\/?)h([123])>$/i.exec(tag)
+            var head = /^<(\/?)h([123])>$/i.exec(tag)
             if (head) return head[1] ? "</p>" : '<p class="h' + head[2] + '">'
             // Table borders: 0.67 px, but at least one device pixel (a
             // thinner line falls between pixel rows and vanishes).

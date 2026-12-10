@@ -14,7 +14,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "ActivityView.qml", id: "3d6a2689f5", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // marks ? root.marked(it.modelData.channel || "") : (it.modelData.channe
   // AdaptiveCard.qml
   { file: "AdaptiveCard.qml", id: "1bd6e4871c", why: "card.markdown()/theme.esc() escape the card's text; links only through backend.linkHref" }, // theme.linkCss(linkColor) + card.markdown(e.text)
-  { file: "AdaptiveCard.qml", id: "7de1ab5e2a", why: "card.markdown()/theme.esc() escape the card's text; links only through backend.linkHref" }, // theme.linkCss(linkColor) + (e.inlines || []).map(r => { if (typeof r =
+  { file: "AdaptiveCard.qml", id: "bf3196f74d", why: "card.markdown()/theme.esc() escape the card's text; links only through backend.linkHref" }, // theme.linkCss(linkColor) + (e.inlines || []).map(r => { if (typeof r =
   { file: "AdaptiveCard.qml", id: "e6ac2df186", why: "card.markdown()/theme.esc() escape the card's text; links only through backend.linkHref" }, // card.markdown(modelData.title)
   { file: "AdaptiveCard.qml", id: "0c1deda4da", why: "card.markdown()/theme.esc() escape the card's text; links only through backend.linkHref" }, // theme.linkCss(linkColor) + card.markdown(modelData.value)
   // AddMembersDialog.qml
@@ -264,7 +264,7 @@ export const RICH_TEXT_ALLOW = [
   // TranscriptPane.qml
   { file: "TranscriptPane.qml", id: "3f7c315e84", why: "every outside string in it is escaped in QML first" }, // row.speech ? "<style>p { line-height: 20px; -qt-line-height-type: fixe
   // VideoClipRecorder.qml
-  { file: "VideoClipRecorder.qml", id: "71d7e0abe5", why: "your own teleprompter script, escaped" }, // { const esc = w => theme.esc(w) let k = 0 const lines = rec.script.spl
+  { file: "VideoClipRecorder.qml", id: "2068cacab4", why: "your own teleprompter script, escaped" }, // { const esc = w => theme.esc(w) let k = 0 const lines = rec.script.spl
   // VoicemailTransferPicker.qml
   { file: "VoicemailTransferPicker.qml", id: "4324a73e44", why: "every outside string in it is escaped in QML first" }, // row.modelData.kind === "pstn" ? theme.esc(row.modelData.name) : root.m
 ];

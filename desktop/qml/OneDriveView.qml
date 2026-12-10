@@ -218,8 +218,8 @@ Item {
                         : sharedSortField === "by" ? String(it.modified_by || "").toLowerCase() : String(it.shared || "")
         const out = list.map((it, i) => ({ it: it, i: i }))
         out.sort((a, b) => {
-            const x = key(a.it), y = key(b.it)
-            const c = x === y ? 0 : sharedSortField === "shared" ? (x < y ? -1 : 1) : x.localeCompare(y)
+            var x = key(a.it), y = key(b.it)
+            var c = x === y ? 0 : sharedSortField === "shared" ? (x < y ? -1 : 1) : x.localeCompare(y)
             return (sharedSortAsc ? c : -c) || a.i - b.i
         })
         return out.map(o => o.it)
@@ -269,8 +269,8 @@ Item {
         const out = base.slice()
         out.sort((a, b) => {
             if (a.is_folder !== b.is_folder) return a.is_folder ? -1 : 1
-            const x = key(a), y = key(b)
-            const c = typeof x === "number" ? x - y : x < y ? -1 : x > y ? 1 : 0
+            var x = key(a), y = key(b)
+            var c = typeof x === "number" ? x - y : x < y ? -1 : x > y ? 1 : 0
             return sortAsc ? c : -c
         })
         return out
@@ -1415,7 +1415,7 @@ Item {
         /// The Recent row as laid out (harness --onedrive-narrow-test):
         /// pills and the filter box in the view's coordinates.
         function layoutForTest() {
-            const at = it => { const p = it.mapToItem(root, 0, 0); return [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(it.width * 100) / 100] }
+            const at = it => { var p = it.mapToItem(root, 0, 0); return [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(it.width * 100) / 100] }
             const pills = []
             for (let i = 0; i < pillRow.children.length; i++) {
                 const c = pillRow.children[i]
@@ -2928,7 +2928,7 @@ Item {
     /// Home's layout (harness --onedrive-narrow-test): the pane, the card
     /// and the Recent row, in this view's coordinates.
     function homeLayoutForTest() {
-        const at = it => { const p = it.mapToItem(root, 0, 0); return [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(it.width * 100) / 100] }
+        const at = it => { var p = it.mapToItem(root, 0, 0); return [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(it.width * 100) / 100] }
         return Object.assign({ width: root.width, nav: pane.visible, card: at(card), shows: (driveData || {}).view || "", asked: asked ? asked.view : "",
                                token: placeToken, served: Place.owner() }, spartanHead.layoutForTest())
     }

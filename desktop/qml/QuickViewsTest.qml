@@ -97,8 +97,8 @@ Item {
                     const conv = root.refs.kConversation
                     const m = { id: "1795640936920", kind: "message", mine: false, text: "Great, thanks a lot.", html: "<p>Great, thanks a lot.</p>", sender: "OST Test 2" }
                     const secondary = (items, ctx) => {
-                        const l = root.labels(items)
-                        const from = l.indexOf("|"), to = l.indexOf(ctx === "post" ? "|" : "Translation", from + 1)
+                        var l = root.labels(items)
+                        var from = l.indexOf("|"), to = l.indexOf(ctx === "post" ? "|" : "Translation", from + 1)
                         return l.slice(from + 1, ctx === "post" ? to : to + 1)
                     }
                     chatBe.messageActionUsageJson = "[]"
@@ -141,9 +141,9 @@ Item {
                 const rs = root.rows(mv, "mentionRow")
                 root.check("Mentions rows shown (" + rs.length + ")", rs.length === mv.shown.length || rs.length > 0)
                 rs.forEach((r, i) => {
-                    const m = r.modelData, pic = root.child(r, "mentionPlacePicture"), prev = root.child(r, "mentionPreview")
-                    const dot = root.child(r, "mentionUnreadDot"), time = root.child(r, "mentionTime"), place = root.child(r, "mentionPlace")
-                    const tag = "row " + i + " (" + place.text + ")"
+                    var m = r.modelData, pic = root.child(r, "mentionPlacePicture"), prev = root.child(r, "mentionPreview")
+                    var dot = root.child(r, "mentionUnreadDot"), time = root.child(r, "mentionTime"), place = root.child(r, "mentionPlace")
+                    var tag = "row " + i + " (" + place.text + ")"
                     root.check(tag + ": unread dot and bold place as its record (" + m.unread + ")", dot.visible === m.unread && (place.font.weight === Font.Bold) === m.unread)
                     if (r.dm) root.check(tag + ": a 1:1 chat's row shows the person and no 'Name: '", pic.photoId.indexOf("8:") === 0 && prev.text.indexOf("<span>") < 0)
                     else if (!m.channel && !pic.meeting) root.check(tag + ": a group chat's row shows its merged picture and 'Name: '", pic.photoId === "chat:" + m.thread_id && prev.text.indexOf(": ") > 0)
@@ -166,8 +166,8 @@ Item {
             if (s === 4) {
                 const rs = root.rows(qv, "").filter(r => r.dm !== undefined && r.chat !== undefined)
                 rs.forEach((r, i) => {
-                    const m = r.modelData, pic = root.child(r, "quickPlacePicture"), time = root.child(r, "quickTime")
-                    const tag = "saved row " + i + " (" + qv.titleOf(m) + ")"
+                    var m = r.modelData, pic = root.child(r, "quickPlacePicture"), time = root.child(r, "quickTime")
+                    var tag = "saved row " + i + " (" + qv.titleOf(m) + ")"
                     if (!m.channel && !r.dm && !r.meetingChat) root.check(tag + ": a group chat's merged picture, as the chat list (C-14)", pic.photoId === "chat:" + m.thread_id)
                     if (r.dm) root.check(tag + ": a 1:1 chat's person", pic.photoId.indexOf("8:") === 0 && !pic.group)
                     if (i > 0 || !r.actions) root.check(tag + ": its time (" + time.text + ")", time.visible && time.text === theme.sliceStamp(m.time))
@@ -183,7 +183,7 @@ Item {
                 root.waits = 0
                 const rs = root.rows(qv, "").filter(r => r.dm !== undefined && r.chat !== undefined)
                 rs.forEach((r, i) => {
-                    const time = root.child(r, "quickTime")
+                    var time = root.child(r, "quickTime")
                     if (time.visible) root.check("followed row " + i + ": month/day, not a weekday (" + time.text + ") (C-13)", time.text === theme.sliceStamp(r.modelData.time) && root.weekdays.indexOf(time.text) < 0)
                 })
                 root.shot("followed")
@@ -271,7 +271,7 @@ Item {
             }
             // The record as 48:mentions last gave it (the action result: an
             // answer the same as the one before changes nothing in the view).
-            const rec = () => { const r = JSON.parse(chatBe.channelActionResult || "{}"); return r.op === "quick-mentions" && r.ok ? (r.data || []).find(x => root.target && x.record_id === root.target.record_id) : null }
+            const rec = () => { var r = JSON.parse(chatBe.channelActionResult || "{}"); return r.op === "quick-mentions" && r.ok ? (r.data || []).find(x => root.target && x.record_id === root.target.record_id) : null }
             if (s === 12) {
                 // (read back after the PUT)
                 if (root.waits++ < 8) return
