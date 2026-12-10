@@ -32,8 +32,8 @@ Window {
     color: "transparent"
     /// The screen the frame is on (its centre's).
     function screenOf(f) {
-        const cx = f.x + f.width / 2, cy = f.y + f.height / 2
-        const all = sb.screens
+        var cx = f.x + f.width / 2, cy = f.y + f.height / 2
+        var all = sb.screens
         return all.find(s => cx >= s.virtualX && cx < s.virtualX + s.width && cy >= s.virtualY && cy < s.virtualY + s.height) || all[0]
     }
     // (WindowTool is made at run time: qmllint can't see OST's own types.)
@@ -44,9 +44,9 @@ Window {
     property rect placed: Qt.rect(0, 0, 0, 0)
     /// Put the window over the screen or the frame.
     function place() {
-        const s = target || (frame ? screenOf(frame) : null)
+        var s = target || (frame ? screenOf(frame) : null)
         if (!s) return
-        const r = target ? { x: s.virtualX, y: s.virtualY, width: s.width, height: s.height } : frame
+        var r = target ? { x: s.virtualX, y: s.virtualY, width: s.width, height: s.height } : frame
         width = Math.max(1, Math.round(r.width)); height = Math.max(1, Math.round(r.height))
         placed = Qt.rect(Math.round(r.x), Math.round(r.y), width, height)
         // A screen's: anchored to every edge; a window's: top (1) and left
@@ -61,7 +61,7 @@ Window {
     onFrameChanged: if (visible) { place(); if (!settledOnce) settle.restart() }
     Timer { id: settle; interval: 1000; onTriggered: { sb.settledOnce = true; sb.exclude() } }
     Component.onCompleted: {
-        const s = target || (frame ? screenOf(frame) : null)
+        var s = target || (frame ? screenOf(frame) : null)
         if (!s) return
         screen = s
         tool = Qt.createQmlObject("import com.ost.desktop\nWindowTool {}", sb.contentItem, "shareBorderTool")
