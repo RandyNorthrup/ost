@@ -6549,6 +6549,9 @@ const RING_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 /// How long a silent merge keeps the held call before leaving it: the
 /// service moves the held person's leg into the group call first.
 const MERGE_LEAVE_DELAY: std::time::Duration = std::time::Duration::from_secs(15);
+/// How long Merge Calls waits for the service to move the held person
+/// before leaving the held call anyway (a move took 15 s live).
+const MERGE_MOVE_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// How many chats to load per request.
 const CHAT_LIMIT: usize = 50;
@@ -11626,6 +11629,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         match result {
             Ok(held) => {
                 tracing::info!(held, moved, "re-offer answered");
+                if moved {
+                    call_waiting::merge_moved(&*call_slot().lock().await);
+                }
                 let _ = qt.queue(move |mut this| {
                     if call_generation() != generation {
                         return;
