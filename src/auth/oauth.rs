@@ -99,7 +99,7 @@ fn forget_session_tokens() {
 pub(crate) fn forget_account_caches() {
     // Tests sign in and out on many threads at once, and these caches
     // aren't per thread: only a test that asks for it clears them.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if !CLEAR_ACCOUNT_CACHES.with(std::cell::Cell::get) {
         return;
     }
@@ -109,7 +109,7 @@ pub(crate) fn forget_account_caches() {
     crate::api::link_unfurl::forget_entitlements();
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     /// This test thread's sign-ins and sign-outs clear the account caches
     /// ([`forget_account_caches`]).
@@ -130,7 +130,7 @@ fn identity_key(config: &Config) -> String {
     );
     // Tests sign the same test account in on many threads at once, each
     // against its own server: each thread is its own "profile".
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     let key = format!("{key}\n{:?}", std::thread::current().id());
     key
 }

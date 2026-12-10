@@ -95,7 +95,7 @@ impl<T: Clone> TokenCache<T> {
 
     /// Forget every kept token (sign-out, a new sign-in).
     pub fn clear(&self) {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if self.clear_this_threads() {
             return;
         }
@@ -108,7 +108,7 @@ impl<T: Clone> TokenCache<T> {
     /// sign-in or sign-out forgets only its own thread's tokens, not those
     /// of tests running beside it. False (clear everything) for a cache
     /// whose keys name no thread.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     fn clear_this_threads(&self) -> bool {
         const MARK: &str = "\nThreadId(";
         let mine = format!("\n{:?}\n", std::thread::current().id());
