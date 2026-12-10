@@ -2520,15 +2520,14 @@ Item {
                         root.applyCaretFormat()
                         if (grew === 1) root.autoformatTyped()
                     }
-                    root.checkEmoji(grew === 1 && !root.untyped)
-                    root.checkSlash()
+                    // (A change that isn't typing opens no suggestions.)
+                    if (!root.untyped) { root.checkEmoji(grew === 1); root.checkSlash() }
                     root.checkMention(); root.refreshRichState(); root.checkSpelling(); linkWatch.restart()
                 }
                 onCursorPositionChanged: {
                     // Moving away drops a format waiting for the next text.
                     if (root.caretFmt && !root.applyingCaret && cursorPosition !== root.caretFmt.pos && length === root.caretFmt.len) root.caretFmt = null
-                    root.checkEmoji(false)
-                    root.checkSlash()
+                    if (!root.untyped) { root.checkEmoji(false); root.checkSlash() }
                     root.checkMention(); root.refreshRichState()
                 }
                 // The formatting bar's commands act on this text's document.
