@@ -183,6 +183,8 @@ export const RICH_TEXT_ALLOW = [
   // PostThread.qml
   { file: "PostThread.qml", id: "dee0551312", why: "every outside string in it is escaped in QML first" }, // win.postSubject ? theme.markText(win.postSubject, win.markFor(postItem
   { file: "PostThread.qml", id: "4738be4990", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // { if (!rep.callRow) return "" const m = rep.modelData, s = m.call_seco
+  // PreJoin.qml
+  { file: "PreJoin.qml", id: "05e9ebcf44", why: "only OST's own strings: escaped translations and a fixed Microsoft link" },
   // PremiumDialog.qml
   { file: "PremiumDialog.qml", id: "30d2e7b298", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("You’ve got %1 left to enjoy your free trial of Teams Premium").a
   // ProfileCard.qml
@@ -208,6 +210,8 @@ export const RICH_TEXT_ALLOW = [
   // RecordingConsent.qml
   { file: "RecordingConsent.qml", id: "42885699c7", why: "the notice's HTML is built in Rust (recording_consent::notice), which escapes the starters' names and the privacy link" }, // root.failure ? root.failure.text : theme.linkCss(theme.brandLink) + (root.info ? root.info.
   { file: "RecordingConsent.qml", id: "9d871569b0", why: "translations plus the privacy link, escaped with theme.esc" }, // theme.linkCss(theme.brandLink, true) + dlg.text
+  // RenameMyselfDialog.qml
+  { file: "RenameMyselfDialog.qml", id: "58e490dde1", why: "only OST's own strings: escaped translations and a fixed Microsoft link" },
   // ReportDialog.qml
   { file: "ReportDialog.qml", id: "9074292fcf", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("Information about this message will be shared with your IT admin
   // ReportUserDialog.qml

@@ -6508,7 +6508,7 @@ impl qobject::CallBackend {
     }
 
     pub fn join_meeting_from_prejoin(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         join_url: &QString,
         title: &QString,
         mic_on: bool,

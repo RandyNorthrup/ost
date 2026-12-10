@@ -4604,8 +4604,8 @@ Window {
             canManage: win.organizer
             canReport: win.scheduled || win.adhocMeeting
             canLowerHands: win.meeting && win.myRole !== "attendee"
-            // (callPresenterLimited: the meeting policies' hook, once it lands.)
-            presenterLimited: win.myRole === "presenter" && callBackend.callPresenterLimited === true
+            // (presenterLimited: set from the meeting policies' hook,
+            // callPresenterLimited, once it lands.)
             canRename: win.meeting && callBackend.callParticipantRenaming
             attendeeRestrictions: win.attendeeRestrictions
             meHidden: win.hideMe
