@@ -1064,15 +1064,28 @@ Item {
                     Accessible.role: Accessible.Heading; Accessible.name: text
                 }
                 Item { width: 1; height: 16 }
-                Text {
+                // A long transcript scrolls in its own space (Play and the
+                // timeline below it stay in view).
+                Flickable {
+                    id: vmTranscriptFlick
                     width: parent.width
-                    wrapMode: Text.Wrap
-                    textFormat: Text.PlainText
-                    text: vmCard.vmData && vmCard.vmData.transcript ? vmCard.vmData.transcript
-                          : qsTr("Voicemail transcript is unavailable because the audio quality was not clear enough to transcribe.")
-                    font.family: theme.font; font.pixelSize: 14; font.italic: !(vmCard.vmData && vmCard.vmData.transcript)
-                    lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    color: theme.text
+                    height: Math.min(vmTranscript.implicitHeight, 160)
+                    contentHeight: vmTranscript.implicitHeight
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    interactive: contentHeight > height
+                    ScrollBar.vertical: ScrollBar { policy: vmTranscriptFlick.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+                    Text {
+                        id: vmTranscript
+                        width: vmTranscriptFlick.width - (vmTranscriptFlick.interactive ? 10 : 0)
+                        wrapMode: Text.Wrap
+                        textFormat: Text.PlainText
+                        text: vmCard.vmData && vmCard.vmData.transcript ? vmCard.vmData.transcript
+                              : qsTr("Voicemail transcript is unavailable because the audio quality was not clear enough to transcribe.")
+                        font.family: theme.font; font.pixelSize: 14; font.italic: !(vmCard.vmData && vmCard.vmData.transcript)
+                        lineHeight: 20; lineHeightMode: Text.FixedHeight
+                        color: theme.text
+                    }
                 }
                 Item { width: 1; height: 16 }
                 Row {
