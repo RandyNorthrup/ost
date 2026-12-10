@@ -98,6 +98,7 @@ fn meeting_call() -> ActiveCall {
             "updateEndpointMetadata": cc("meta"),
             "addParticipant": cc("add"),
             "addParticipantAndModality": cc("addmod"),
+            "removeParticipant": cc("remove"),
             "evil": "https://evil.example/x",
         },
         "meetingInfo": { "organizerId": "org-1", "tenantId": "ten-1" },
@@ -910,6 +911,36 @@ async fn people_invited_into_the_call_are_tracked_until_the_call_answers() {
             .is_err()
     );
     assert_eq!(group.invited, before);
+}
+
+#[tokio::test]
+async fn cancelling_an_invite_removes_them_on_the_answered_call() {
+    let server = MockServer::start();
+    server.sign_in();
+    server.json("POST", &cc("remove"), 202, json!({}));
+    let call = meeting_call();
+    call.remove_request(&auth(), "8:orgid:x", "X")
+        .await
+        .unwrap();
+    let sent = server.requests_to(&cc("remove"));
+    assert_eq!(sent.len(), 1);
+    assert_eq!(
+        sent[0].json(),
+        json!({
+            "participants": { "from": me().json(), "to": [{ "id": "8:orgid:x", "displayName": "X" }] },
+            "links": {
+                "removeParticipantSuccess": cb("conversation/removeParticipantSuccess/"),
+                "removeParticipantFailure": cb("conversation/removeParticipantFailure/"),
+            },
+        })
+    );
+    // A call without the link (a plain 1:1 call) can't.
+    let bare = active(notification(legacy(None)), Some(me()));
+    let e = bare
+        .remove_request(&auth(), "8:orgid:x", "X")
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("can't remove people"), "{e}");
 }
 
 #[tokio::test]

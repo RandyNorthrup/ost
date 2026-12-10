@@ -3662,6 +3662,24 @@ async fn captions_add_recorder(
     request.await
 }
 
+/// Stop ringing someone we invited, on whichever call they were invited
+/// into: the call we placed or joined, else the one we answered.
+async fn cancel_invite(id: &str, name: &str) -> Option<anyhow::Result<()>> {
+    let auth = answered_call_auth().await;
+    let request = {
+        let slot = call_slot().lock().await;
+        match (&slot.outgoing, &slot.active) {
+            (Some(c), _) => c.remove_request(id, name),
+            (None, Some(a)) => match loaded_auth(&auth) {
+                Ok(auth) => a.remove_request(auth, id, name),
+                Err(e) => return Some(Err(e)),
+            },
+            _ => return None,
+        }
+    };
+    Some(request.await)
+}
+
 /// Say in our endpoint metadata whether we want live captions.
 async fn captions_pref(on: bool) -> anyhow::Result<()> {
     let auth = if call_slot().lock().await.outgoing.is_none() {
