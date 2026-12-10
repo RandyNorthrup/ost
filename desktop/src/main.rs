@@ -1326,8 +1326,12 @@ mod tests {
             "msteams:/l/meetup-join/19%3ameeting_abc%40thread.v2/0"
         ])));
         assert!(!single_instance(&args(&["https://example.com/"])));
-        // Auto-start's launch is a plain one.
-        assert!(single_instance(&args(&["--autostart"])));
+        // Auto-start's launch is a plain one (a test-harness build runs its
+        // own instance for any argument).
+        assert_eq!(
+            single_instance(&args(&["--autostart"])),
+            !cfg!(feature = "test-harness")
+        );
         assert!(!single_instance(&args(&[
             "--nav-test",
             "msteams:/l/chat/19:a@thread.v2/x"
