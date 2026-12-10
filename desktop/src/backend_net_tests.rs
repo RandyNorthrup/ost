@@ -882,7 +882,7 @@ async fn suggestions_name_their_teams_free_people() {
     ]}]});
     let names = suggest_names(&client, &reply).await;
     assert_eq!(names.get(free).map(String::as_str), Some("Fay Free"));
-    assert!(names.get(free2).is_none(), "a blank name isn't one");
+    assert!(!names.contains_key(free2), "a blank name isn't one");
     assert_eq!(names.len(), 1);
     let asked = server.requests_to(&format!("{MT}/beta/users/fetchTflProfiles"));
     assert_eq!(asked.len(), 1);
