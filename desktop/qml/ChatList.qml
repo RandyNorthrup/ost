@@ -511,13 +511,15 @@ Rectangle {
             // (a section that sorts itself, or Chats / Teams and channels,
             // takes it anywhere over it); over a section it can't go into,
             // the nearest place anywhere.
+            // (var inside the nested functions: qmllint stops at a nested
+            // let / const.)
             const span = f => {
-                const h = root.rowsForTest["sec:" + root.sectionKey(f)]
+                var h = root.rowsForTest["sec:" + root.sectionKey(f)]
                 if (!h || !h.parent) return null
-                const top = h.parent.mapToItem(listCol, 0, 0).y
+                var top = h.parent.mapToItem(listCol, 0, 0).y
                 return { top: top, bottom: top + h.parent.height }
             }
-            const under = drag.slots.filter(sl => { const sp = span(sl.folder); return !!sp && y >= sp.top && y < sp.bottom })
+            const under = drag.slots.filter(sl => { var sp = span(sl.folder); return !!sp && y >= sp.top && y < sp.bottom })
             const pool = under.length ? under : drag.slots
             let best = -1, bestD = 1e9, bestY = 0
             for (let i = 0; i < drag.slots.length; i++) {
