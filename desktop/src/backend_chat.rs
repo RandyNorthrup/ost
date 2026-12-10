@@ -8955,6 +8955,8 @@ impl qobject::ChatBackend {
                         folders::remove_item(&client, version, &a("item"), &a("from")).await
                     }
                     "reorder" => folders::reorder_items(&client, version, &a("id"), &order).await,
+                    // The sections' order (a section header dragged).
+                    "reorder-sections" => folders::reorder_folders(&client, version, &order).await,
                     "update" => {
                         let f = find(&a("id")).context("No such section")?;
                         folders::update_folder(

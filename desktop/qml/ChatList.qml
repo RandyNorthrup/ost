@@ -448,6 +448,7 @@ Rectangle {
     function unregisterDrag(group, key, item) { if (dragRows[group + "|" + key] === item) delete dragRows[group + "|" + key] }
     function groupOrder(group) {
         if (group === "teams") return root.teams.map(t => t.thread_id)
+        if (group === "sections") return root.folders.filter(f => !!f.id).map(f => f.id)
         const f = folders.find(f => f.id === group)
         return f ? f.items.slice() : []
     }
@@ -514,7 +515,15 @@ Rectangle {
         const at = idx < rows.length ? order.indexOf(rows[idx].key) : order.indexOf(rows[rows.length - 1].key) + 1
         order.splice(at, 0, drag.key)
         const same = JSON.stringify(order) === JSON.stringify(groupOrder(drag.group))
-        dropAt = same ? null : { order: order, lineY: idx === 0 ? rows[0].y : rows[idx - 1].y + rows[idx - 1].h - 2 }
+        // A section goes above the header it's dropped on (or after the
+        // last section), not under the header before it.
+        let lineY = idx === 0 ? rows[0].y : rows[idx - 1].y + rows[idx - 1].h - 2
+        if (drag.group === "sections") {
+            const last = dragRows["sections|" + rows[rows.length - 1].key]
+            const end = last && last.parent ? last.parent.mapToItem(listCol, 0, 0).y + last.parent.height - 2 : lineY
+            lineY = idx < rows.length ? rows[idx].y - 2 : end
+        }
+        dropAt = same ? null : { order: order, lineY: lineY }
     }
     function dragEnd() {
         if (drag && !dragCancelled && dropAt) {
@@ -526,6 +535,7 @@ Rectangle {
     function commitOrder(group, order) {
         console.warn("REORDER", group, JSON.stringify(order))
         if (group === "teams") chatBackend.reorderTeams(JSON.stringify(order))
+        else if (group === "sections") chatBackend.folderAction("reorder-sections", JSON.stringify({ order: order }))
         else chatBackend.folderAction("reorder", JSON.stringify({ id: group, order: order }))
     }
     Shortcut {
@@ -1779,6 +1789,7 @@ Rectangle {
                     // section 4 after it).
                     SectionHeader {
                         navId: "sec:" + root.sectionKey(sec.folder)
+                        folderId: sec.folder.id || ""
                         label: root.folderTitle(sec.folder)
                         open: sec.folder.expanded
                         hasMenu: root.sectionHasMenu(sec.folder)
@@ -3331,8 +3342,23 @@ Rectangle {
         /// Teams: the Quick views header is bold while a view is unread.
         property bool strong: false
         property string navId: ""
-        Component.onCompleted: if (navId) root.rowsForTest[navId] = sh
-        Component.onDestruction: if (navId && root.rowsForTest[navId] === sh) delete root.rowsForTest[navId]
+        /// Its section's id: a section moves by dragging its header (Teams
+        /// desktop 26304: every section's header is draggable, Copilot's row
+        /// isn't; the keyboard drag is for items only).
+        property string folderId: ""
+        readonly property real dragHeight: height
+        Component.onCompleted: { if (navId) root.rowsForTest[navId] = sh; if (folderId) root.registerDrag("sections", folderId, sh) }
+        Component.onDestruction: { if (navId && root.rowsForTest[navId] === sh) delete root.rowsForTest[navId]; if (folderId) root.unregisterDrag("sections", folderId, sh) }
+        opacity: !!root.drag && root.drag.group === "sections" && root.drag.key === folderId && !root.dragCancelled ? 0.5 : 1
+        DragHandler {
+            target: null
+            enabled: sh.folderId !== "" && !root.filtered && !root.reorderKey
+            dragThreshold: 4
+            grabPermissions: PointerHandler.CanTakeOverFromItems | PointerHandler.CanTakeOverFromHandlersOfDifferentType
+            cursorShape: Qt.ClosedHandCursor
+            onActiveChanged: active ? root.dragStart("sections", sh.folderId, { name: sh.label, kind: "section" }, sh, centroid.pressPosition) : root.dragEnd()
+            onCentroidChanged: if (active) root.dragMove(centroid.scenePosition)
+        }
         onNavIdChanged: if (navId) root.rowsForTest[navId] = sh
         signal toggled()
         signal menuRequested(real px, real py)
