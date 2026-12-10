@@ -2504,7 +2504,7 @@ Window {
     readonly property Item barForTest: bar
     /// The bar as the call-bar harness reads it (TASK-0600/0602/0619).
     function barDumpForTest() {
-        const b = n => { const i = barItems[n]; return i && ubar.bar.concat(ubar.end).indexOf(n) >= 0 ? { enabled: i.usable !== undefined ? i.usable : i.enabled, icon: i.icon, tip: i.shownTip, levelIcon: !!i.levelIcon, level: i.level } : null }
+        const b = n => { var i = barItems[n]; return i && ubar.bar.concat(ubar.end).indexOf(n) >= 0 ? { enabled: i.usable !== undefined ? i.usable : i.enabled, icon: i.icon, tip: i.shownTip, levelIcon: !!i.levelIcon, level: i.level } : null }
         return {
             state: state, mounted: barMounted, visible: middleSlot.visible, bar: ubar.bar, end: ubar.end,
             disabled: ubar.disabled, micReason: ubar.micReason || "", cameraReason: ubar.cameraReason || "",
