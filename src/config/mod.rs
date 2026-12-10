@@ -385,7 +385,7 @@ static CACHE: ConfigCache = ConfigCache::new();
 /// returns it and [`Config::save`] replaces it, on this thread only, so a
 /// test that signs in, refreshes or signs out never reads or writes the
 /// real profile.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) mod test_config {
     use super::Config;
     use std::cell::RefCell;
@@ -596,7 +596,7 @@ impl Config {
     /// keyring is read, so a keyring waiting on its unlock prompt doesn't
     /// hold up a caller that finds the config kept.
     pub fn shared() -> Result<Arc<Self>> {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if let Some(c) = test_config::get() {
             return Ok(c);
         }
@@ -737,7 +737,7 @@ impl Config {
     /// file (`OST_NO_KEYRING=1` or Settings), which is created owner-only
     /// (0600) and replaced atomically.
     pub fn save(&self) -> Result<()> {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if test_config::replace(self) {
             return Ok(());
         }

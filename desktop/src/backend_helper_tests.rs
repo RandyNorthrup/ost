@@ -1425,3 +1425,7 @@ fn a_failed_status_can_be_set_again() {
     // Failed (forgotten): sent again at once.
     assert!(!dropped(None, "DoNotDisturb", 0));
 }
+
+// backend.rs' network helpers against the engine's test server.
+#[path = "backend_net_tests.rs"]
+mod net_tests;

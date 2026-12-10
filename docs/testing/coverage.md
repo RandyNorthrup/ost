@@ -89,6 +89,14 @@ request code against a local HTTPS server instead
 Tests that use it run on one thread (plain `#[tokio::test]`). Nothing they
 do reaches the network, the keyring or the real configuration.
 
+The desktop's tests use the same server (`desktop/src/backend_net_tests.rs`,
+`work_location_net_tests.rs`): ost-desktop's dev-dependency on the engine
+turns on its `test-support` feature, which compiles `test_support` and the
+hooks above into test builds only (a release build never has them, and
+without a server started on the thread they do nothing). The engine's own
+`#[cfg(test)]` stand-ins for files on disk don't apply there, so desktop
+tests use it only for code that keeps nothing on disk.
+
 ## Left out of the measurement
 
 Only code that can't run in CI is left out: it needs hardware (cameras,
