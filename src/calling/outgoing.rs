@@ -2675,6 +2675,18 @@ impl OutgoingCall {
 
     /// [`Self::update_live_state`] as an operation.
     pub fn update_live_state_op(&mut self, live: bool) -> Op<Self, ()> {
+        self.live_phase_op(if live { "live" } else { "ended" })
+    }
+
+    /// Teams' Restart event (an event's organizer, from Leave ▾): the
+    /// live state to "restarting"; attendees rejoin as if for the first
+    /// time.
+    pub fn restart_event_op(&mut self) -> Op<Self, ()> {
+        self.live_phase_op(super::live_event::RESTARTING)
+    }
+
+    /// updateMeetingLiveState to `phase`.
+    fn live_phase_op(&mut self, phase: &str) -> Op<Self, ()> {
         let status = signaling::trouter_callback(
             &self.callbacks.0,
             &self.callbacks.1,
@@ -2682,10 +2694,10 @@ impl OutgoingCall {
         );
         let op = uuid::Uuid::new_v4().to_string();
         let from = super::meeting_options::state_from(&self.me.0);
-        let body = super::live_event::live_state_body(&from, live, self.event.seq, &status, &op);
+        let body = super::live_event::live_state_body(&from, phase, self.event.seq, &status, &op);
         let link = self.live_state_link.clone();
         if link.is_some() {
-            tracing::info!(live, seq = self.event.seq, "event live state: updating");
+            tracing::info!(phase, seq = self.event.seq, "event live state: updating");
         }
         self.state_request(
             link,
