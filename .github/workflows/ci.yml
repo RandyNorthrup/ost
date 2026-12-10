@@ -71,10 +71,10 @@ jobs:
              && ! git diff --no-renames --name-only "$BEFORE" "$AFTER" \
                   | sed -E -e 's#^(desktop/assets/NOTICE|desktop/THIRD-PARTY-NOTICES|THIRD-PARTY-NOTICES-teams-cli|desktop/vendor/fluid-loader/THIRD-PARTY-LICENSES)\.md$#&+notices#' \
                          -e 's#^docs/help/.*#help:&+code#' \
-                         -e 's#^docs/(security/(cbom\.cdx\.json|policy\.example\.json|keys/.*)|desktop\.md)$#built:&+code#' \
+                         -e 's#^docs/(security/(cbom\.cdx\.json|policy\.example\.json|keys/.*|vex/.*\.json)|desktop\.md)$#built:&+code#' \
                   | grep -qvE '^(backlog|docs)/|\.md$'; then
             # (Docs files that builds, tests or releases read count as code: the CBOM, the
-            # policy example, the release key, docs/desktop.md.)
+            # policy example, the release key, the VEX and its triage, docs/desktop.md.)
             # Only skip when the previous head's required checks finished and succeeded (a run
             # still going, failed or cancelled by this push's concurrency group runs everything).
             ok=$(gh api "repos/$REPO/commits/$BEFORE/check-runs?per_page=100" \

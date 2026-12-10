@@ -53,27 +53,34 @@ export function sourcePackages(sbom) {
 }
 
 // The vulnerability's name (its CVE where OSV has one, else OSV's id: a USN)
-// and aliases.
+// and aliases. A USN covers several CVEs, each with a statement of its own,
+// so they go in its description, not its aliases (a scanner applies a
+// statement to every alias).
 export function vulnName(record) {
   const m = /^UBUNTU-(CVE-\d+-\d+)$/.exec(record.id);
   if (m) return { name: m[1], aliases: [record.id] };
-  return { name: record.id, aliases: (record.upstream || []).filter((u) => u.startsWith("CVE-")) };
+  const cves = (record.upstream || []).filter((u) => u.startsWith("CVE-"));
+  return { name: record.id, aliases: [], ...(cves.length ? { description: `Ubuntu security notice covering ${cves.join(", ")}` } : {}) };
 }
 
 // What Ubuntu says about a fix for the source package, for an affected
-// statement's action.
+// statement's action. A fix in the public archive wins over one only in
+// Ubuntu Pro, whichever the record lists first.
 export function ubuntuFix(record, source) {
+  let pro;
   for (const a of record.affected || []) {
     if (a.package?.name !== source || !/(^|:)26\.04(:|$)/.test(a.package?.ecosystem || "")) continue;
     for (const r of a.ranges || []) {
       for (const e of r.events || []) {
         if (!e.fixed) continue;
-        return a.package.ecosystem.includes("Pro")
-          ? `Ubuntu fixes it only in Ubuntu Pro (ESM Apps), ${e.fixed}, which the release (built from the public archive) doesn't get.`
-          : `Fixed in Ubuntu ${e.fixed}; the next release bundles it (each release builds from the current archive).`;
+        if (!a.package.ecosystem.includes("Pro")) {
+          return `Fixed in Ubuntu ${e.fixed}; the next release bundles it (each release builds from the current archive).`;
+        }
+        pro ??= e.fixed;
       }
     }
   }
+  if (pro) return `Ubuntu fixes it only in Ubuntu Pro (ESM Apps), ${pro}, which the release (built from the public archive) doesn't get.`;
   return "No fixed Ubuntu 26.04 package yet.";
 }
 
@@ -81,7 +88,11 @@ export function ubuntuFix(record, source) {
 // own notes when the decision has them).
 export function statement(vuln, subcomponents, reason, { notes, fix } = {}) {
   const s = {
-    vulnerability: vuln.aliases.length ? vuln : { name: vuln.name },
+    vulnerability: {
+      name: vuln.name,
+      ...(vuln.description ? { description: vuln.description } : {}),
+      ...(vuln.aliases.length ? { aliases: vuln.aliases } : {}),
+    },
     products: [{ "@id": PRODUCT, subcomponents: subcomponents.map((id) => ({ "@id": id })) }],
     status: reason.status,
   };
