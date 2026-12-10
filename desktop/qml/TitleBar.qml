@@ -1762,7 +1762,7 @@ Rectangle {
                 DatePickerField {
                     visible: durationPage.custom
                     x: 16; y: 208; width: 170; height: 32
-                    filled: true; format: "ddd MMM dd yyyy"
+                    filled: true; format: "ddd MMM dd yyyy"; keepInWindow: true
                     date: durationPage.until
                     minDate: durationPage.today; maxDate: durationPage.yearAhead
                     onPicked: d => {

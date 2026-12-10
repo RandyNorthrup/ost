@@ -564,6 +564,7 @@ where
         .and_then(|c| c.self_mri());
     // (Beside the session: its retries never hold up the socket's own
     // start.)
+    crate::api::presence::pushes_started(&session.surl, &epid);
     let _pushes = {
         let (http, surl, epid) = (http.clone(), session.surl.clone(), epid.clone());
         PresencePushes(tokio::spawn(async move {
