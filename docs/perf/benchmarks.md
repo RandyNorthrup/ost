@@ -129,6 +129,31 @@ OST: b27 against base11, alternating cold launches on linuxlt, 2026-12-10 11:45�
 - **The first notification sound and ring**, b19 against base7 (5 each): sound 32, 34, 34, 34, 47 against 33, 34, 34, 37, 42 ms; ring 13, 13, 13, 25, 26 against 13, 14, 26, 26, 26. Both on the speaker chosen in Settings ▸ Devices before the launch (a PipeWire null sink).
 - **Settings, Devices and the camera preview**, b12 against base4 (3 each; a v4l2loopback camera fed by ffmpeg's `testsrc`): Settings' first open 289 against 291 ms, Devices 32 against 34, the preview's first frame 49 against 51.
 
+### #361: web pages' first opens, the silent renewal and the banner sound's speaker
+
+#339 stopped loading Qt WebEngine at start. #361 warms it ahead of every way a web page opens, preloads it off the UI thread before the silent renewal, and fixes TASK-0658. b29/b30 are #361's head (b30 adds keeping the speaker list between sounds; the other rows' code is the same in both) and base11 is main `0b8408df` with the same perf steps and hooks, release builds, 2026-12-10 on linuxlt as above. ms.
+
+**The silent renewal**, the UI thread's block while the first web profile is made (`renew_profile`, `--perf-renew-split`; #361 with the preload 3 s before; 9 runs each, rotated, 11:40–14:00 UTC): main 177, 183, 185, 192, 192, 194, 195, 197, 198 (median 192); #361 179, 180, 188, 190, 193, 193, 196, 197, 198 (median 193). The page after it (`renew_view`) is 0–1 ms in both.
+- Without the preload, an earlier build was 223–250 against main's 181–199. With the libraries opened ahead, 196–203.
+- `perf` (sampling OST's own process) put most of the rest in the fork that starts Qt WebEngine's processes: OST's page tables, `copy_present_ptes`, 10–15 ms more than main's. #361 runs a garbage collection and `malloc_trim` after the warm-up, before the renewal.
+
+**Immersive Reader** (`reader_block`, from the reader's token arriving to the frame showing its view; 3 runs each): with its row highlighted first, 248, 233, 248 against main's 242, 249, 239; with nothing before it (a tap), 244, 232, 245 against 237, 243, 228.
+
+**A web app's first open** (Whiteboard, 3 runs each):
+
+| Path | | main | #361 |
+|---|---|---|---|
+| From the app bar with nothing before it (a link, a command) | view made | 282, 289, 275 | 312, 312, 300 |
+| | its page shown | 743, 723, 746 | **521, 518, 658** |
+| As a Teams link | view made | 316, 271, 278 | 303, 304, 318 |
+| | its page shown | 756, 763, 676 | **546, 497, 546** |
+| Ctrl down 120 ms before (Ctrl+1 … 9) | view made | 282, 289, 275 (no lead) | 280, 266, 272 |
+
+- With nothing before the open, the view object is made about 30 ms later than on main (Qt WebEngine's import and its first profile), but the page shows about 210 ms sooner in every run: the app's tab and context requests go out while the view is being made.
+- The app's own load inside the page is network-bound and overlaps between the builds (main 1659–2218, #361 1899–2031, both paths).
+
+**The first banner sound and ring** on the same speaker (b30, 5 runs each): sound 48, 43, 47, 32, 36 against main's 51, 59, 34, 48, 36; ring 26, 25, 25, 27, 25 against 26, 13, 26, 26, 26. With a PipeWire null sink chosen in Settings ▸ Devices while OST runs, main played the banner on the previous speaker and #361 on the chosen one (TASK-0658).
+
 ## The Backend split (TASK-0589): 2026-12-08/09
 
 TASK-0589 split the desktop backend's one QObject into domain objects (docs/desktop-backend.md). This section checks the scoreboard rows the split touches against a build from before it, and records the link changes that keep it at or ahead of that build.
