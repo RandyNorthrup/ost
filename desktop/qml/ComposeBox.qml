@@ -893,13 +893,19 @@ Item {
     // changes or the cursor moves.
     property var caretFmt: null
     property bool applyingCaret: false
-    // Undo/redo on its way: a character it puts back isn't typed (no
-    // autoformat, no emoji suggestions).
-    property bool undoing: false
+    // A change on its way that isn't typing (undo/redo, a message or
+    // draft loaded): a character it puts in gets no autoformat and opens
+    // no emoji suggestions.
+    property bool untyped: false
+    function untypedChange(f) {
+        const was = untyped
+        untyped = true
+        try { f() } finally { untyped = was }
+    }
+    // (A caret format waiting goes: the text it was for has changed.)
     function undoRedo(redo) {
-        undoing = true
-        if (redo) input.redo(); else input.undo()
-        undoing = false
+        caretFmt = null
+        untypedChange(() => { if (redo) input.redo(); else input.undo() })
     }
     readonly property var inlineOps: ["bold", "italic", "underline", "strike", "code"]
     function inlineFormat(op) {
@@ -1036,8 +1042,8 @@ Item {
     }
     function escapeHtml(t) { return theme.esc(t).replace(/\n/g, "<br>") }
     // A value inside a double-quoted attribute of markup built here.
-    function setPlain(t) { emptyBox(); if (t) input.insert(0, escapeHtml(t)) }
-    function setHtml(h) { emptyBox(); if (h) input.insert(0, h); input.cursorPosition = input.length }
+    function setPlain(t) { untypedChange(() => { emptyBox(); if (t) input.insert(0, escapeHtml(t)) }) }
+    function setHtml(h) { untypedChange(() => { emptyBox(); if (h) input.insert(0, h); input.cursorPosition = input.length }) }
     /// The box emptied as Teams' editor empties: a plain paragraph again,
     /// no pending caret format (QTextEdit's clear keeps the first block's
     /// heading, quote, list or code format).
@@ -1056,7 +1062,8 @@ Item {
     }
     // A kept draft back in the box, as it was typed ({text, html, media};
     // a draft from before formatting was kept has only text).
-    function setDraftState(d) {
+    function setDraftState(d) { untypedChange(() => loadDraftState(d)) }
+    function loadDraftState(d) {
         // (Another chat's box: /goto's pill and the lists go.)
         if (slashGoto) closeGoto()
         closeSlash(); closeEmoji()
@@ -2509,11 +2516,11 @@ Item {
                     root.lastLength = length
                     if (length > 0) root.typed(); else root.grown = false
                     if (root.pastedPictures === "failed") root.pastedPictures = ""
-                    if (!root.applyingCaret && !root.undoing) {
+                    if (!root.applyingCaret && !root.untyped) {
                         root.applyCaretFormat()
                         if (grew === 1) root.autoformatTyped()
                     }
-                    root.checkEmoji(grew === 1 && !root.undoing)
+                    root.checkEmoji(grew === 1 && !root.untyped)
                     root.checkSlash()
                     root.checkMention(); root.refreshRichState(); root.checkSpelling(); linkWatch.restart()
                 }
