@@ -1827,6 +1827,36 @@ mod tests {
             "a 1:1 call has no consent"
         );
     }
+    /// Two calls with the same person (their Teams on two devices): a held
+    /// answered call with its own callback tag (TASK-0661) owns only its
+    /// tagged events, not the other call's; untagged ones (a non-forked
+    /// answer's) are still told by its other side.
+    #[test]
+    fn a_tagged_held_answered_call_owns_only_its_own_events() {
+        let held = Owner {
+            tag: Some("aaaaaaaaaaaa".into()),
+            call_id: Some("held-call".into()),
+            answered_peer: Some("8:orgid:AAA".into()),
+            ..Default::default()
+        };
+        let end = |sender: &str| {
+            ev(serde_json::json!({
+                "callAgentPath": "conversation/conversationEnd",
+                "body": {"code": 0, "callControllerTransactionEnd": {"sender": {"id": sender}}}
+            }))
+        };
+        let theirs = end("8:orgid:aaa");
+        assert!(owns(&held, &theirs, Some("aaaaaaaaaaaa"), false));
+        assert!(
+            !owns(&held, &theirs, Some("bbbbbbbbbbbb"), false),
+            "the other call with the same person"
+        );
+        assert!(
+            owns(&held, &theirs, None, false),
+            "untagged: by its other side"
+        );
+    }
+
     /// Merge Calls: the server ends the held call's old leg (sent by its
     /// other side) after the merge took it; that's not the merged call's
     /// end, for a while.
