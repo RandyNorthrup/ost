@@ -419,6 +419,8 @@ pub struct AppHostRust {
     agent_search_json: QString,
     app_added_json: QString,
     app_request_json: QString,
+    /// The newest app_request call: an older one's answer isn't published.
+    app_request_seq: u64,
     app_links_json: QString,
     /// Apps whose links were asked for already.
     app_links_asked: std::collections::HashSet<String>,
@@ -1628,6 +1630,11 @@ impl qobject::AppHostBackend {
     /// {app, request, sent} or {app, error} in app_request_json.
     fn app_request(mut self: Pin<&mut Self>, app: String, reason: Option<String>) {
         let sending = reason.is_some();
+        let seq = {
+            let mut r = self.as_mut().rust_mut();
+            r.app_request_seq += 1;
+            r.app_request_seq
+        };
         self.as_mut().set_app_request_json(QString::from(
             json!({ "app": app, "busy": true, "sending": sending })
                 .to_string()
@@ -1643,13 +1650,28 @@ impl qobject::AppHostBackend {
                 api::store_content::request_app(&client, &app, r).await?;
                 // Sent: the request is there even when reading it back fails
                 // or isn't visible yet, so it shows as pending.
+                // (An earlier, closed request read back is the new one not
+                // showing yet.)
+                let closed = |v: &serde_json::Value| {
+                    matches!(
+                        v["status"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_ascii_lowercase()
+                            .as_str(),
+                        "denied" | "failed" | "rejected"
+                    )
+                };
                 let read = api::store_content::app_request(&client, &app).await;
-                Ok(read.ok().flatten().or_else(|| {
+                Ok(read.ok().flatten().filter(|v| !closed(v)).or_else(|| {
                     Some(json!({ "id": app, "status": "Pending", "reasonForRequest": r }))
                 }))
             }
             .await;
             let _ = qt.queue(move |mut this| {
+                if this.rust().app_request_seq != seq {
+                    return;
+                }
                 let v = match result {
                     Ok(r) => json!({ "app": app, "request": r, "sent": sending }),
                     Err(e) => {

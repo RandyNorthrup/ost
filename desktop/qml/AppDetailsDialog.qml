@@ -74,7 +74,7 @@ Popup {
     /// The request was asked for since this app's details opened.
     property bool requestLoaded: false
     // A denied (or failed) request can be made again, as in Teams.
-    readonly property bool requested: !!request && !!request.request && ["denied", "failed", "rejected"].indexOf(String(request.request.status || "").toLowerCase()) < 0
+    readonly property bool requested: root.justRequested || !!request && !!request.request && ["denied", "failed", "rejected"].indexOf(String(request.request.status || "").toLowerCase()) < 0
     readonly property bool requestBusy: !!request && !!request.busy
     /// Sent from this dialog just now (the bar reads "Request sent").
     property bool justRequested: false
