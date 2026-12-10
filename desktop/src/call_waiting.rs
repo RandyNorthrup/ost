@@ -463,7 +463,44 @@ pub(super) fn keep_held(slot: &mut CallSlot) {
     }
 }
 
+/// A held call's re-offer answered with a new media session (its
+/// `call_health::begin_call` took the slot): that session's health is the
+/// held call's from now on (what it's watched on once it's back), and the
+/// call shown is watched on its own again. Shown again by now (its end
+/// brought the held call back meanwhile): the new session is read.
+async fn keep_held_health(
+    queue: &OpQueue,
+    shown: std::sync::Arc<teams_cli::calling::call_health::Media>,
+) {
+    use teams_cli::calling::call_health;
+    let new = call_health::current();
+    if std::sync::Arc::ptr_eq(&new, &shown) {
+        return;
+    }
+    let mut slot = call_slot().lock().await;
+    if let Some(held) = held_calls_mut(&mut slot).find(|h| h.uses_queue(queue)) {
+        held.health = new;
+        call_health::select(shown);
+    } else if slot.active.as_ref().is_some_and(|c| c.queue().same(queue))
+        || slot
+            .outgoing
+            .as_ref()
+            .is_some_and(|c| c.queue().same(queue))
+    {
+        call_health::select(new);
+    }
+}
+
 impl Held {
+    /// Whether its operations go through `queue`.
+    fn uses_queue(&self, queue: &OpQueue) -> bool {
+        self.active.as_ref().is_some_and(|c| c.queue().same(queue))
+            || self
+                .outgoing
+                .as_ref()
+                .is_some_and(|c| c.queue().same(queue))
+    }
+
     /// The held call (an operation that was out as it was put on hold
     /// applies its reply to it: [`super::outgoing_by_queue`]).
     pub(super) fn outgoing(&self) -> Option<&OutgoingCall> {
@@ -933,6 +970,9 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
             (None, Some(c)) => c.queue().clone(),
             (None, None) => return true,
         };
+        // (the call shown's media health, which a re-offer's new session
+        // for the held call takes the place of: [`keep_held_health`])
+        let shown_health = teams_cli::calling::call_health::current();
         drop(guard);
         let result = if answered {
             let auth = Some(CallAuth::load().await);
@@ -951,6 +991,9 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
             })
             .await
         };
+        if matches!(result, Some(Ok(_))) {
+            keep_held_health(&queue, shown_health).await;
+        }
         match result {
             Some(Ok(_)) => tracing::info!("call waiting: the held call's re-offer answered"),
             Some(Err(e)) => tracing::warn!(
