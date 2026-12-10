@@ -196,7 +196,7 @@ export function upstreamComponents(sbom) {
 function args(argv) {
   const a = { out: join(HERE, "../../docs/security/vex/ost.openvex.json") };
   for (let i = 0; i < argv.length; i += 2) a[argv[i].replace(/^--/, "")] = argv[i + 1];
-  if (!a.sbom) throw new Error("usage: build-vex.mjs --sbom <bundled-libraries.cdx.json> [--flatpak-qtwebengine <version>] [--cache <dir>] [--out <file>]");
+  if (!a.sbom) throw new Error("usage: build-vex.mjs --sbom <bundled-libraries.cdx.json> [--version <version>] [--flatpak-qtwebengine <version>] [--cache <dir>] [--out <file>]");
   return a;
 }
 
@@ -212,7 +212,10 @@ async function main() {
   if (a.cache) mkdirSync(a.cache, { recursive: true });
   const triage = JSON.parse(readFileSync(TRIAGE, "utf8"));
   const sbom = JSON.parse(readFileSync(a.sbom, "utf8"));
-  const version = sbom.metadata?.component?.version;
+  // --version: the version the statements are about (a release dry run's SBOM
+  // names its own, <version>-dryrun<n>; the VEX for the next release from
+  // main is about <Cargo.toml version>+main).
+  const version = a.version || sbom.metadata?.component?.version;
   const sources = sourcePackages(sbom);
   const statements = [];
   const untriaged = [];
