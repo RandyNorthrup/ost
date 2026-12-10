@@ -4656,7 +4656,7 @@ impl qobject::ChatBackend {
         });
         let qt = this.qt_thread();
         let changed = chat_id.clone();
-        let (shown_id, undo_key) = (message_id.clone(), key.clone());
+        let (shown_id, undo_key, replaced) = (message_id.clone(), key.clone(), replaces.clone());
         runtime().spawn(async move {
             // One reaction write at a time: the service rejects concurrent
             // changes to a message's emotions.
@@ -4688,9 +4688,21 @@ impl qobject::ChatBackend {
                     // a snapshot could hold another unconfirmed change), then
                     // ask the service for what it has (a tone it removed;
                     // agy on #359).
-                    this.as_mut().update_shown(&shown_id, |m| {
-                        m.reactions =
-                            api::messages::with_my_reaction(&m.reactions, &undo_key, !on, &me, now);
+                    // (In the chat it was made in, the open one or not; a
+                    // tone it replaced comes back.)
+                    this.as_mut().update_shown_in(&changed, &shown_id, |m| {
+                        m.reactions = match (&replaced, on) {
+                            (Some(old), true) => {
+                                api::messages::with_my_reaction(&m.reactions, old, true, &me, now)
+                            }
+                            _ => api::messages::with_my_reaction(
+                                &m.reactions,
+                                &undo_key,
+                                !on,
+                                &me,
+                                now,
+                            ),
+                        };
                     });
                     this.as_mut().reload_where(&changed);
                     // A message at the service's size limit takes no more
@@ -6848,11 +6860,23 @@ impl qobject::ChatBackend {
     /// Change a flag on a message in the open chat's last timeline, then
     /// redraw.
     pub(super) fn update_shown(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         message_id: &str,
         f: impl Fn(&mut api::messages::MessageView),
     ) {
         let chat_id = self.chat_of(message_id);
+        self.update_shown_in(&chat_id, message_id, f);
+    }
+
+    /// [`Self::update_shown`] in a given conversation (one that may no
+    /// longer be open).
+    pub(super) fn update_shown_in(
+        mut self: Pin<&mut Self>,
+        chat_id: &str,
+        message_id: &str,
+        f: impl Fn(&mut api::messages::MessageView),
+    ) {
+        let chat_id = chat_id.to_string();
         let channel = chat_id.split(';').next().unwrap_or_default().to_string();
         for (key, t) in server_timelines().lock().unwrap().iter_mut() {
             if *key == chat_id || window_channel(key) == channel.as_str() {
