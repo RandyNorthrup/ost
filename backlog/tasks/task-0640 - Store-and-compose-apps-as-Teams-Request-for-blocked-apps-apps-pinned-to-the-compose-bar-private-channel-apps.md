@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:05:00Z'
-updated_date: '2026-12-09T11:56:00Z'
+updated_date: '2026-12-10T00:55:00Z'
 labels:
   - parity
   - desktop
@@ -52,4 +52,8 @@ Teams 26304, 2026-12-09:
 - AC #2: Teams 26304 has no pin UI. Its code still carries PIN_MESSAGE_EXTENSION (POST {mt}/beta/users/apps/messageextensions/pinned [{appId,isFavorited,order}]), but Actions and apps (the + flyout) shows no menu on any app (right-click and hover tried on each, winpc) and the compose bar shows no app glyphs. OST matches: no pin option.
 - AC #3: Teams web's Manage channel for a private channel: Members, Analytics, Apps, Tags. Apps = GET channels/{id}/apps/entitlements filtered by apps/statuses; none: 'Apps are not available yet' / 'Go to app store to add apps to this channel' / Open app store. OST matches (live on testpc1 as ost-test3, channel 'OST TASK-0640 private').
 - AC #1 live capture waits on the Chrome Control browser for the approved admin window (coordinator).
+
+Tenant window 2026-12-10 (approved by the coordinator): Gainsight Sally (a65264c2-0747-4fd1-aea3-22dfd2ee2ad4; uninstalled, Installed for: No one, needs a paid Gainsight instance, so Brian has it neither installed nor pinned) restricted in the Teams admin center to Specific users ost-test1, ost-test2, Brian@briannorthrup.com and Randy at 00:38:14 UTC, restored to Everyone at 00:54:09 UTC (confirmed: Available to Everyone, Installed for No one).
+- The availability change hadn't reached ost-test3 by the restore: Teams web and OST both still read the app as not blocked (isBlocked false) after 13 minutes, so Teams' own blocked details page wasn't seen live. OST's blocked page is built from Teams 26304's code and en-us strings (docs/spec/store.md §10).
+- OST's Request (--app-details=<id> --app-request --app-request-send) as ost-test3 at 00:52:28 UTC: POST appAccessRequests with the reason, then GET read it back ({createdBy: test3's id, createdDateTime, reasonForRequest, requestId}). The admin center showed it under the app's User requests (OST Test 3, ost-test3@scnetsolutions.com, 'OST TASK-0640 request test'). It was denied there (Deny all, 1 request); the list then read 'No user requests'. No notification mail reached test3. Evidence screenshot kept in the agent's scratch (admin-user-requests.png).
 <!-- SECTION:NOTES:END -->
