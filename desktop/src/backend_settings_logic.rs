@@ -178,4 +178,66 @@ mod tests {
         let v = settings_shown(&before, "mt", "other", &json!(5));
         assert_eq!(v["mt"]["other"], json!(5));
     }
+
+    /// The calling settings Teams edits as a whole (ringtones, call
+    /// forwarding, the call group, delegates) and a personal account's own
+    /// settings are shown changed at once, each through its own rule.
+    #[test]
+    fn calling_and_personal_settings_shown() {
+        use teams_cli::api::call_forwarding as cf;
+        let rules = json!({"callForwardingSettings": {"isEnabled": false}});
+        let before = json!({
+            "props": {},
+            "mt": {
+                "voice": {
+                    "ringtoneSettings": {"assignments": {"ringToneAssignments": [
+                        {"type": "Regular", "value": "Pluck", "associatedEntityId": ""}]}},
+                    "callRedirectionSettings": rules,
+                },
+                "callingPolicy": {"allowVoicemail": "AlwaysDisabled"},
+            },
+            "personal": {"me": {"searchableByProfile": false}},
+        })
+        .to_string();
+        let v = settings_shown(
+            &before,
+            "mt",
+            "ringtone",
+            &json!({"type": "Delegate", "name": "Chime"}),
+        );
+        assert_eq!(
+            v["mt"]["voice"]["ringtoneSettings"]["assignments"]["ringToneAssignments"],
+            json!([
+                {"type": "Delegate", "value": "Chime", "associatedEntityId": ""},
+                {"type": "Regular", "value": "Pluck", "associatedEntityId": ""},
+            ])
+        );
+        let change = json!({"op": "unansweredDelay", "seconds": 30});
+        let v = settings_shown(&before, "mt", "forwarding", &change);
+        assert_eq!(
+            v["mt"]["voice"]["callRedirectionSettings"],
+            cf::unanswered_delay(&rules, 30)
+        );
+        let add = json!({"op": "add", "member": "8:orgid:a"});
+        let v = settings_shown(&before, "mt", "callGroup", &add);
+        assert_eq!(
+            Some(v["mt"]["voice"]["callRedirectionSettings"].clone()),
+            cf::call_group_add(&rules, "8:orgid:a").or(Some(rules.clone()))
+        );
+        // An unknown call group edit leaves the rules as they were.
+        let v = settings_shown(&before, "mt", "callGroup", &json!({"op": "x"}));
+        assert_eq!(v["mt"]["voice"]["callRedirectionSettings"], rules);
+        let v = settings_shown(
+            &before,
+            "mt",
+            "delegate",
+            &json!({"op": "add", "mri": "8:orgid:d"}),
+        );
+        assert_eq!(
+            v["mt"]["delegation"]["userDelegates"]["delegates"][0]["userMri"],
+            "8:orgid:d"
+        );
+        let v = settings_shown(&before, "personal", "nameSearchable", &json!({"on": true}));
+        assert_eq!(v["personal"]["me"]["searchableByProfile"], true);
+    }
 }
