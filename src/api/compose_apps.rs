@@ -113,7 +113,11 @@ pub fn message_entry(def: &Value) -> Option<Value> {
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter(|c| c.get("type").and_then(Value::as_str) == Some("action"))
+        .filter(|c| {
+            c.get("type")
+                .and_then(Value::as_str)
+                .is_some_and(|t| t.eq_ignore_ascii_case("action"))
+        })
         .filter(|c| {
             c.get("context").and_then(Value::as_array).is_some_and(|a| {
                 a.iter().any(|x| {
@@ -617,7 +621,7 @@ mod tests {
     #[test]
     fn message_actions_are_action_commands_for_messages() {
         let def = json!({ "id": "a", "name": "Tasks", "inputExtensions": [{ "botId": "b-1", "commands": [
-            { "id": "addTask", "type": "action", "context": ["message"], "title": "Create task", "fetchTask": true },
+            { "id": "addTask", "type": "Action", "context": ["Message"], "title": "Create task", "fetchTask": true },
             { "id": "find", "type": "query", "context": ["compose", "message"], "title": "Find" },
             { "id": "new", "type": "action", "context": ["compose"], "title": "New" }] }] });
         let e = message_entry(&def).unwrap();
