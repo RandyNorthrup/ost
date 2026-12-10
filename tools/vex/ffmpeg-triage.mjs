@@ -64,8 +64,16 @@ export function fixCommits(record, page) {
       /git\.ffmpeg\.org\/gitweb\/ffmpeg\.git\/commit\/([0-9a-f]{7,40})/i.exec(u);
     if (m) out.add(m[1].toLowerCase());
   }
-  // "... fixed in commit b506faf ..." in the record's own text.
-  for (const m of (record.details || record.summary || "").matchAll(/\bcommits?\s+([0-9a-f]{7,40})\b/gi)) out.add(m[1].toLowerCase());
+  // "... fixed in commit b506faf ..." in the record's own text: only a
+  // commit the text calls the fix ("introduced in commit ...", or a
+  // record that names the vulnerable commit, says nothing about a fix).
+  const text = record.details || record.summary || "";
+  for (const m of text.matchAll(/\bcommits?\s+([0-9a-f]{7,40})\b/gi)) {
+    const before = text.slice(Math.max(0, m.index - 60), m.index);
+    const clause = before.split(/[.;]\s/).pop();
+    if (/\b(fix(e[sd])?|patch(e[sd])?|resolv(e[sd])?|addressed|before|prior to)\b/i.test(clause) && !/\b(introduc|vulnerab|contains)/i.test(clause))
+      out.add(m[1].toLowerCase());
+  }
   return [...out];
 }
 
@@ -104,14 +112,16 @@ export function decide(record, version, commits, sources, treeFiles = new Set())
   const code = (f) => /^lib[a-z]+\/.*\.(c|S|asm|cpp)$/.test(f);
   const touched = [...new Set(commits.flatMap((c) => c.files || []))];
   const codeFiles = touched.filter(code);
-  if (codeFiles.length && codeFiles.every((f) => !sources.has(f))) {
+  // What a fix changes is known only when every fix commit was found.
+  const resolved = commits.every((c) => c.inRelease !== undefined);
+  if (resolved && codeFiles.length && codeFiles.every((f) => !sources.has(f))) {
     return {
       reason: "ffmpeg-upstream-not-built",
       notes: `Its fix changes ${codeFiles.join(", ")}, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).`,
     };
   }
   // A fix only to the command-line tools (fftools/), which aren't built.
-  if (touched.some((f) => f.startsWith("fftools/")) && touched.every((f) => !f.startsWith("lib"))) {
+  if (resolved && touched.some((f) => f.startsWith("fftools/")) && touched.every((f) => !f.startsWith("lib"))) {
     return { reason: "ffmpeg-cli-tool", notes: `Its fix changes only ${touched.filter((f) => f.startsWith("fftools/")).join(", ")}.` };
   }
   if (!codeFiles.length) {
@@ -172,9 +182,12 @@ async function main() {
     const [sha, body] = entry.trim().split("\x00");
     for (const m of (body || "").matchAll(/cherry picked from commit ([0-9a-f]{40})/g)) picked.set(m[1], sha);
   }
-  // Every subject in the release's history (a patch applied to it under
-  // another commit id).
-  const subjects = new Set(git(a.repo, "log", "--format=%s", tag).split("\n"));
+  // Every commit in the release's history by subject and author date: the
+  // same patch under another commit id (a backport, or master's original
+  // of a branch fix) keeps both. The subject alone isn't enough: an old
+  // commit with a generic one ("avformat/mov: fix memory leak") would
+  // match a newer fix the release doesn't have.
+  const patches = new Set(git(a.repo, "log", "--format=%s%x00%at", tag).split("\n").filter(Boolean));
   const page = a["security-page"] ? securityPageCommits(readFileSync(a["security-page"], "utf8")) : undefined;
   const facts = new Map();
   const fact = (short) => {
@@ -182,7 +195,7 @@ async function main() {
     let f;
     try {
       const sha = git(a.repo, "rev-parse", "--verify", `${short}^{commit}`);
-      let inRelease = picked.has(sha) || subjects.has(git(a.repo, "log", "-1", "--format=%s", sha));
+      let inRelease = picked.has(sha) || patches.has(git(a.repo, "log", "-1", "--format=%s%x00%at", sha));
       if (!inRelease) {
         try {
           git(a.repo, "merge-base", "--is-ancestor", sha, tag);

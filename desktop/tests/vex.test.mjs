@@ -170,6 +170,10 @@ test("the upstream FFmpeg's vulnerabilities are decided from its fix commits and
     ])),
     ["0cd2a70eacd510c2efed48b9fc177c7cb2bc549f", "57a2e704b4", "d377212904a19fc740d721cbda0ba58fa3805a29"],
   );
+  // A commit in the text counts only when the text calls it the fix.
+  assert.deepEqual(fixCommits(rec("A heap overflow in mov.c, fixed in commit b506faf1.")), ["b506faf1"]);
+  assert.deepEqual(fixCommits(rec("FFmpeg commit 1a2b3c4d contains a NULL pointer dereference.")), []);
+  assert.deepEqual(fixCommits(rec("A use after free, introduced in commit 1a2b3c4d. It was fixed later.")), []);
   assert.equal(fixedInBranch("FFmpeg before 8.1.3 and 9.x before 9.0.2 has a flaw", "8.1.4"), "8.1.3");
   assert.equal(fixedInBranch("FFmpeg 9.x before 9.0.2", "8.1.4"), undefined);
   const sources = new Set(["libavcodec/h264dec.c", "libavformat/mov.c"]);
@@ -185,6 +189,11 @@ test("the upstream FFmpeg's vulnerabilities are decided from its fix commits and
   // One of its fixes missing, or a commit the clone doesn't have: not decided.
   assert.equal(decide(rec("x"), "8.1.4", [{ sha: "d", inRelease: true, files: ["libavformat/mov.c"] }, { sha: "e", inRelease: false, files: [] }], sources), undefined);
   assert.equal(decide(rec("x"), "8.1.4", [{ sha: "f", inRelease: undefined, files: [] }], sources), undefined);
+  // Not "not built" from one commit's files while another fix commit is unknown.
+  assert.equal(
+    decide(rec("x"), "8.1.4", [{ sha: "a", inRelease: false, files: ["libavformat/tls_mbedtls.c"] }, { sha: "b", inRelease: undefined, files: [] }], sources),
+    undefined,
+  );
   // No commits: the record's own versions.
   assert.equal(decide(rec("FFmpeg before 8.1.3"), "8.1.4", [], sources).reason, "ffmpeg-upstream-fixed");
   assert.equal(decide(rec("FFmpeg before 8.1.5"), "8.1.4", [], sources), undefined);
