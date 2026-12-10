@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-people-pane'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-10T00:24:00Z'
+updated_date: '2026-12-10T00:29:00Z'
 labels:
   - parity
   - desktop
@@ -47,4 +47,6 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - Built so far: AC1-3. AC4's CAPTCHA, pre-meeting consent and email code (otpIdentity) flows follow in their own PR.
 
 Email-code (otpIdentity) path: N/A for OST (coordinator agreed 2026-12-09). Evidence, Teams 26304 calling-app: the roster's details.otpIdentity and the 403/5861 refusal (email not in the invite list) drive isEotpUser and _showAuthDialogOnDisconnect("eotp"), which re-opens the email one-time-passcode sign-in that only anonymous guests use when the meeting requires verified email; a signed-in user never gets that dialog. OST always joins signed in, so it shows 5861 as a plain refusal (RetryScreen emailNotInvited, Dismiss only) and never asks for a code.
+
+CAPTCHA, live (2026-12-10): can't be produced any more. Tried: (1) Teams PowerShell (Set-CsTeamsMeetingPolicy -CaptchaVerificationForMeetingJoin): the MicrosoftTeams module isn't installed on testpc1/testpc2 and its device sign-in needs Randy's Authenticator approval, so not used. (2) Teams admin center (scnetsolutions, the organizer ost-test3's tenant), Meetings > Meeting policies > Add, Meeting join & lobby: there is no 'Require a verification check from' setting any more; the section has 'Anonymous users can join a meeting after verifying' (By email code / No) and 'Manage external bots and their access to meetings' in its place. (3) Microsoft Learn's join-verification-check page (the CAPTCHA setting's documentation) now redirects to manage-external-bots (updated 2026-11-24), and a Message Center summary (handsontek, 'Retirement of CAPTCHA for meeting join') gives the setting locked from May 2026 and removed from PowerShell in July 2026. Nothing was changed for this attempt. Teams 26304 still carries the CAPTCHA dialog and its strings, so OST keeps its port for a service that still sends enableCaptcha; the strings stay matched by content with the calling_captcha_* locale keys (not seen live).
 <!-- SECTION:NOTES:END -->

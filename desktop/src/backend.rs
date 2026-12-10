@@ -3500,6 +3500,14 @@ async fn preheat_for_prejoin(
                                     call.endpoint_id(),
                                 );
                                 tracing::info!(present = %people["present"], organizers = %people["organizers"], "pre-join: people in the meeting");
+                                let c = call.join_checks();
+                                let checks = serde_json::json!({
+                                    "captcha": c.captcha,
+                                    "consent": c.consent,
+                                    "consentTitle": c.consent_info.as_ref().map(|i| i.title.clone()).unwrap_or_default(),
+                                    "consentContent": c.consent_info.as_ref().map(|i| i.content.clone()).unwrap_or_default(),
+                                    "otpIdentity": c.otp_identity.unwrap_or_default(),
+                                });
                                 let info = serde_json::json!({
                                     "title": i.title,
                                     "start": i.start.map(|t| t.to_string()).unwrap_or_default(),
@@ -3512,16 +3520,7 @@ async fn preheat_for_prejoin(
                                     // What the meeting asks before it lets
                                     // us in (TASK-0625): Teams' pre-join
                                     // stops Join now for each.
-                                    "checks": {
-                                        let c = call.join_checks();
-                                        serde_json::json!({
-                                            "captcha": c.captcha,
-                                            "consent": c.consent,
-                                            "consentTitle": c.consent_info.as_ref().map(|i| i.title.clone()).unwrap_or_default(),
-                                            "consentContent": c.consent_info.as_ref().map(|i| i.content.clone()).unwrap_or_default(),
-                                            "otpIdentity": c.otp_identity.unwrap_or_default(),
-                                        })
-                                    },
+                                    "checks": checks,
                                     // Teams' pre-join alert (TASK-0625): OST
                                     // signs in, so never as a guest.
                                     "alert": teams_cli::calling::meeting_options::meeting_capability(d)
