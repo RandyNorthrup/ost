@@ -8100,6 +8100,7 @@ impl qobject::CallBackend {
                     let names = format!("{first_name}, {}", target.name);
                     let _ = qt.queue(move |_| {
                         calling::set_call_held(false);
+                        calling::set_call_transfer("");
                         calling::set_call_peer(QString::from(names.as_str()));
                         calling::set_call_thread_id(QString::from(thread.as_str()));
                         core_status(QString::from(tr("Calls merged")));
