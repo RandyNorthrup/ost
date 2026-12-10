@@ -105,6 +105,8 @@ Window {
     }
     // The app's theme (call windows keep their own, see callsDark).
     readonly property QtObject appTheme: theme
+    /// The call backend (Rust registers it), for this window's new code.
+    readonly property var calls: callBackend
     /// Teams' "Always use dark theme for calls and meetings" (its
     /// isCallingWindowDarkTheme, kept on this device); only in Light.
     property bool darkCallSetting: settingsBackend.setting("darkCallTheme") === "true"
@@ -1360,7 +1362,6 @@ Window {
                 // A device flyout's More audio settings: Settings ▸ Devices.
                 // (The pre-join stays open.)
                 onMoreAudioSettings: { rail.current = "settings"; needSettings().pageForTest("devices"); window.raise(); window.requestActivate() }
-                onMoreVideoSettings: { rail.current = "settings"; needSettings().pageForTest("devices"); window.raise(); window.requestActivate() }
                 // Held in the lobby: Teams shows this screen again until we're let in.
                 lobby: callBackend.callState === "lobby"
                 presenterConnected: callBackend.callLobbyPresenter
@@ -1378,8 +1379,6 @@ Window {
                     // A tenant room (Teams' roomParticipantToAdd): added once in.
                     window.tenantRoomOnJoin = audio === "room" && !!room && !!room.mri ? room : null
                     window.phoneOnJoin = audio === "phone"
-                    // Teams' pre-join speaker switch off: the call plays nothing.
-                    window.speakerOffOnJoin = audio === "computer" && !speakerOn
                     window.transferOnJoin = transfer
                     // (A channel reply's Meet Now: in its post's thread.)
                     if (meetNow && !joinUrl && meetRoot) callBackend.channelMeetNowInThread(meetChannel, meetRoot, subject.trim() || "Meeting")
@@ -1402,10 +1401,6 @@ Window {
                 onMicOnChanged: if (lobby) window.muteOnJoin = !micOn
                 onCameraOnChanged: if (lobby) window.cameraOnJoin = cameraOn
                 onLeaveLobby: callBackend.hangUp()
-                // Cancel while connecting: Teams stops the call it's placing.
-                // (Also a join still promoting the preheated call, or
-                // waiting for it: stopJoining aborts those.)
-                onStopJoining: callBackend.stopJoining()
             }
         }
     }
@@ -1454,22 +1449,37 @@ Window {
     /// The speaker volume before the pre-join's speaker-off took it to 0:
     /// restored when that call ends (-1: nothing to restore).
     property int speakerVolumeBeforeJoin: -1
+    // The pre-join's camera flyout, Join now and Cancel while connecting
+    // (TASK-0605), handled here where qmllint sees the window.
+    Connections {
+        target: window.preJoin
+        // More video settings: Settings ▸ Devices (the pre-join stays open).
+        function onMoreVideoSettings() { rail.current = "settings"; window.needSettings().pageForTest("devices"); window.raise(); window.requestActivate() }
+        // Teams' pre-join speaker switch off: the call plays nothing.
+        function onJoin() { window.speakerOffOnJoin = window.preJoin.audio === "computer" && !window.preJoin.speakerOn }
+        // Cancel while connecting: Teams stops the call it's placing (also a
+        // join still promoting the preheated call, or waiting for it).
+        function onStopJoining() { window.calls.stopJoining() }
+    }
+    // The call window's state from this window.
+    Binding { target: window.callWindow; property: "inBreakoutRoom"; value: !!window.breakoutMain; when: !!window.callWindow }
+    Binding { target: window.callWindow; property: "prejoinConnecting"; value: window.prejoinConnecting; when: !!window.callWindow }
     Connections {
         target: callBackend
         function onCallStateChanged() {
             // The pre-join showed Connecting until now (TASK-0605): it goes
             // first, so its camera preview is closed before the call's
             // camera starts.
-            if (window.preJoin && window.preJoin.connecting && ["connected", "ended", ""].indexOf(callBackend.callState) >= 0)
+            if (window.preJoin && window.preJoin.connecting && ["connected", "ended", ""].indexOf(window.calls.callState) >= 0)
                 window.preJoin.finishConnecting()
             if (callBackend.callState === "connected" && window.muteOnJoin) {
                 window.muteOnJoin = false
                 if (!callBackend.callMuted) callBackend.toggleMute()
             }
-            if (callBackend.callState === "connected" && window.speakerOffOnJoin) {
+            if (window.calls.callState === "connected" && window.speakerOffOnJoin) {
                 window.speakerOffOnJoin = false
-                window.speakerVolumeBeforeJoin = callBackend.speakerVolume()
-                callBackend.setSpeakerVolume(0)
+                window.speakerVolumeBeforeJoin = window.calls.speakerVolume()
+                window.calls.setSpeakerVolume(0)
             }
             if (callBackend.callState === "connected" && window.cameraOnJoin) {
                 window.cameraOnJoin = false
@@ -1493,7 +1503,7 @@ Window {
                 window.speakerOffOnJoin = false
                 // (The speaker-off was that call's only.)
                 if (window.speakerVolumeBeforeJoin >= 0) {
-                    callBackend.setSpeakerVolume(window.speakerVolumeBeforeJoin)
+                    window.calls.setSpeakerVolume(window.speakerVolumeBeforeJoin)
                     window.speakerVolumeBeforeJoin = -1
                 }
                 needCallWindow().roomDeviceJoined = false
@@ -1548,7 +1558,7 @@ Window {
     }
     LazyView {
         id: callWindowHolder
-        shown: ["calling", "connecting", "connected", "ended", "parked"].indexOf(callBackend.callState) >= 0 && !window.prejoinConnecting
+        shown: ["calling", "connecting", "connected", "ended", "parked"].indexOf(window.calls.callState) >= 0 && !window.prejoinConnecting
         deferShow: true
         sourceComponent: Component {
             CallWindow {
@@ -1567,7 +1577,7 @@ Window {
                 onQualitySurveyDone: if (callBackend.callState === "ended") callBackend.callState = ""
                 // Teams' handoff screen closes the window once it's shown.
                 onHandoffDone: if (callBackend.callState === "ended") callBackend.callState = ""
-                visible: ["calling", "connecting", "connected", "ended", "parked"].indexOf(callBackend.callState) >= 0 && !window.prejoinConnecting || retryReason !== "" || handoff
+                visible: ["calling", "connecting", "connected", "ended", "parked"].indexOf(calls.callState) >= 0 && !prejoinConnecting || retryReason !== "" || handoff
                 onRejoin: window.rejoinMeeting()
                 controlsOptions: { const o = {}; (callBackend.callControlsJson ? JSON.parse(callBackend.callControlsJson).options : []).forEach(x => o[x.name] = x); return o }
                 controlsPeople: callBackend.callControlsJson ? JSON.parse(callBackend.callControlsJson) : ({})
@@ -1641,8 +1651,7 @@ Window {
                 onVideoWidthsChanged: callBackend.setVideoWidths(JSON.stringify(videoWidths))
                 onVideoFocusChanged: callBackend.setVideoFocus(JSON.stringify(videoFocus))
                 chatMembers: callBackend.callChatMembersJson ? JSON.parse(callBackend.callChatMembersJson) : []
-                rosterExtras: callBackend.callRosterExtrasJson ? JSON.parse(callBackend.callRosterExtrasJson) : ({})
-                inBreakoutRoom: !!window.breakoutMain
+                rosterExtras: calls.callRosterExtrasJson ? JSON.parse(calls.callRosterExtrasJson) : ({})
                 speakerId: callBackend.callSpeakerMri
                 speakerHistory: JSON.parse(callBackend.callSpeakersJson || "[]")
                 speakingIds: JSON.parse(callBackend.callSpeakingJson || "[]")
