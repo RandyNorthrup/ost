@@ -122,6 +122,13 @@ fn net_guard_roots() -> std::ffi::CString {
     std::ffi::CString::new(joined).unwrap_or_default()
 }
 
+/// Ctrl went down while watched (src/native.cpp's input watch, on the GUI
+/// thread): the window warms Qt WebEngine for a web app on Ctrl+1 … 9.
+#[unsafe(no_mangle)]
+pub extern "C" fn ost_ctrl_pressed() {
+    ffi::guard("ost_ctrl_pressed", (), backend::request_ctrl_pressed);
+}
+
 /// HTML pasted or dropped into a rich editor (src/netguard.cpp), as OST's
 /// sanitizer leaves it (`teams_cli::html_safe::sanitize`: no pictures
 /// from elsewhere, scripts, styles sheets, handlers or unsafe links),
@@ -130,13 +137,6 @@ fn net_guard_roots() -> std::ffi::CString {
 ///
 /// # Safety
 /// `html` is null or NUL-terminated; `out` has `cap` writable bytes.
-/// Ctrl went down while watched (src/native.cpp's input watch, on the GUI
-/// thread): the window warms Qt WebEngine for a web app on Ctrl+1 … 9.
-#[unsafe(no_mangle)]
-pub extern "C" fn ost_ctrl_pressed() {
-    ffi::guard("ost_ctrl_pressed", (), backend::request_ctrl_pressed);
-}
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ost_sanitize_pasted_html(
     html: *const core::ffi::c_char,

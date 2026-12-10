@@ -977,8 +977,8 @@ extern "C" void ost_install_qt_message_handler() noexcept
     qInstallMessageHandler(ostQtMessageHandler);
 }
 
-#include <QtGui/QKeyEvent>
 #include <QtCore/QElapsedTimer>
+#include <QtGui/QKeyEvent>
 #include <atomic>
 #include <cstdint>
 
