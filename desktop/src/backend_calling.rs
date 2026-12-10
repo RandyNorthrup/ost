@@ -8514,6 +8514,8 @@ impl qobject::CallBackend {
         }
         calling::set_call_held(false);
         calling::set_call_held_by_peer(false);
+        // The next call's media path starts afresh (the reconnect watch).
+        teams_cli::calling::call_health::forget_path();
         calling::set_call_e2ee(false);
         calling::set_call_e2ee_numbers(QString::default());
         calling::set_call_can_park(false);
