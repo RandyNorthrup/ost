@@ -98,6 +98,19 @@ fn dir() -> PathBuf {
     crate::backend::cache_base().join("backgrounds")
 }
 
+/// The catalog's text from its answer's bytes: Teams' CDN may send it
+/// gzip-encoded whatever was asked (seen on linuxlt 2026-12-10: "invalid
+/// utf-8 sequence of 1 bytes from index 1", gzip's 1f 8b), with or without
+/// saying so, and JSON never starts that way.
+fn catalog_text(bytes: Vec<u8>) -> anyhow::Result<String> {
+    let bytes = if teams_cli::net::looks_gzipped(&bytes) {
+        teams_cli::net::gunzip_capped(&bytes, CATALOG_MAX_BYTES)?
+    } else {
+        bytes
+    };
+    Ok(String::from_utf8(bytes)?)
+}
+
 /// Load the catalog: from Teams' CDN, or the copy kept from last time when
 /// it can't be reached.
 pub async fn load_catalog() -> Vec<Entry> {
@@ -108,8 +121,8 @@ pub async fn load_catalog() -> Vec<Entry> {
             .send()
             .await?
             .error_for_status()?;
-        let bytes = teams_cli::net::read_capped(r, CATALOG_MAX_BYTES).await?;
-        anyhow::Ok(String::from_utf8(bytes)?)
+        let bytes = teams_cli::net::read_capped_decoded(r, CATALOG_MAX_BYTES).await?;
+        catalog_text(bytes)
     }
     .await;
     let text = match fresh {
@@ -300,7 +313,7 @@ async fn download(e: &Entry) -> anyhow::Result<PathBuf> {
         .send()
         .await?
         .error_for_status()?;
-    let bytes = teams_cli::net::read_capped(r, BACKGROUND_MAX_BYTES).await?;
+    let bytes = teams_cli::net::read_capped_decoded(r, BACKGROUND_MAX_BYTES).await?;
     std::fs::create_dir_all(dir())?;
     let tmp = path.with_extension("part");
     std::fs::write(&tmp, &bytes)?;
@@ -678,6 +691,24 @@ fn play(path: &Path, generation: u64) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Teams' catalog as its CDN sent it gzip-encoded (animated.json?v=7,
+    /// 2026-12-10: 1848 bytes for 22005, 76 backgrounds, 6 animated).
+    const CATALOG_GZ: &[u8] = include_bytes!("testdata/background-catalog.json.gz");
+
+    #[test]
+    fn a_gzip_encoded_catalog_loads_fully() {
+        let text = catalog_text(CATALOG_GZ.to_vec()).unwrap();
+        let list = parse_catalog(&text);
+        assert_eq!(list.len(), 76);
+        assert_eq!(list.iter().filter(|e| e.animated).count(), 6);
+        assert_eq!(list[0].id, "Microsoft_feelingDreamy2Animated");
+        assert_eq!(list[75].name, "Obsidian Background Roseway 1");
+        // The same as it reads unencoded; and bytes that are neither aren't
+        // taken for it.
+        assert_eq!(catalog_text(text.clone().into_bytes()).unwrap(), text);
+        assert!(catalog_text(vec![b'{', 0x8b]).is_err());
+    }
 
     #[test]
     fn the_catalog_reads_as_teams_lists_it() {

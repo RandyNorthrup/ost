@@ -192,6 +192,46 @@ pub async fn read_capped(mut resp: reqwest::Response, max: usize) -> anyhow::Res
     Ok(out)
 }
 
+/// Whether a response says its body is gzip-encoded (`content-encoding:
+/// gzip`). OST's HTTP clients don't decompress, and don't ask for it, but
+/// Teams' CDN sends some files gzip-encoded whatever was asked (the
+/// reactions' sprite sheets, the backgrounds catalog).
+pub fn is_gzip_encoded(resp: &reqwest::Response) -> bool {
+    resp.headers()
+        .get(reqwest::header::CONTENT_ENCODING)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("gzip"))
+}
+
+/// Whether `bytes` start as gzip does (1f 8b).
+pub fn looks_gzipped(bytes: &[u8]) -> bool {
+    bytes.starts_with(&[0x1f, 0x8b])
+}
+
+/// A gzip body inflated, up to `max` bytes (more is refused).
+pub fn gunzip_capped(bytes: &[u8], max: usize) -> anyhow::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut out = Vec::new();
+    flate2::read::GzDecoder::new(bytes)
+        .take(max as u64 + 1)
+        .read_to_end(&mut out)
+        .map_err(|e| anyhow::anyhow!("A gzip answer that doesn't inflate: {e}"))?;
+    anyhow::ensure!(out.len() <= max, "The answer is larger than {max} bytes");
+    Ok(out)
+}
+
+/// [`read_capped`], inflated when the response says it's gzip-encoded
+/// (`max` capping what's read and what it inflates to).
+pub async fn read_capped_decoded(resp: reqwest::Response, max: usize) -> anyhow::Result<Vec<u8>> {
+    let gzipped = is_gzip_encoded(&resp);
+    let body = read_capped(resp, max).await?;
+    if gzipped {
+        gunzip_capped(&body, max)
+    } else {
+        Ok(body)
+    }
+}
+
 /// The first `max` bytes of a response's body (all of it when shorter);
 /// the rest isn't read.
 pub async fn read_head(mut resp: reqwest::Response, max: usize) -> anyhow::Result<Vec<u8>> {
@@ -332,6 +372,41 @@ pub(crate) mod mock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn gzip(b: &[u8]) -> Vec<u8> {
+        use std::io::Write;
+        let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        e.write_all(b).unwrap();
+        e.finish().unwrap()
+    }
+
+    #[tokio::test]
+    async fn gzip_encoded_bodies_are_inflated_within_the_cap() {
+        use mock::serve;
+        let ms = std::time::Duration::from_millis(1);
+        let json = br#"{"videoBackgroundImages":[{"id":"a","src":"/a.jpg"}]}"#.repeat(20);
+        let gz = gzip(&json);
+        let client = reqwest::Client::new();
+        // Said to be gzip (Teams' CDN, whatever was asked): inflated.
+        let url = serve(
+            "HTTP/1.1 200 OK\r\ncontent-encoding: gzip\r\nconnection: close",
+            vec![gz.clone()],
+            ms,
+        )
+        .await;
+        let r = client.get(&url).send().await.unwrap();
+        assert!(is_gzip_encoded(&r));
+        assert_eq!(read_capped_decoded(r, 4096).await.unwrap(), json);
+        // Inflating past the cap is refused.
+        let r = client.get(&url).send().await.unwrap();
+        assert!(read_capped_decoded(r, json.len() - 1).await.is_err());
+        // Not said to be: as it came.
+        let url = serve("HTTP/1.1 200 OK\r\nconnection: close", vec![gz.clone()], ms).await;
+        let r = client.get(&url).send().await.unwrap();
+        assert_eq!(read_capped_decoded(r, 4096).await.unwrap(), gz);
+        assert!(looks_gzipped(&gz) && !looks_gzipped(&json));
+        assert!(gunzip_capped(b"not gzip", 1024).is_err());
+    }
 
     #[tokio::test]
     async fn bodies_stop_at_the_cap() {
