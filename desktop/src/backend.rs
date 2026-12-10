@@ -1161,6 +1161,15 @@ pub mod qobject {
         /// isn't known (a window's share, or a portal that doesn't say).
         #[qinvokable]
         fn shared_screen_json(self: &Backend) -> QString;
+        /// What the portal says the running share shows: "screen",
+        /// "window", or "" (not known).
+        #[qinvokable]
+        fn shared_source_type(self: &Backend) -> QString;
+        /// Keep OST's own caption-less surface at (x, y, width, height)
+        /// out of screen shares (KWin's excludeFromCapture): a layer-shell
+        /// surface has no title for exclude_window_from_capture to match.
+        #[qinvokable]
+        fn exclude_surface_from_capture(self: &Backend, x: i32, y: i32, width: i32, height: i32);
         /// A notification was opened: its chat, where Settings ▸ General ▸
         /// Opening content says (a window of its own, or the main window).
         #[qinvokable]
@@ -14787,12 +14796,44 @@ async fn exclude_from_capture_once(title: &str) -> anyhow::Result<()> {
     let script = format!(
         "for (const w of workspace.windowList()) {{ if (w.pid === {pid} && w.caption === {esc}) {{ w.excludeFromCapture = true; }} }}"
     );
+    run_kwin_script_once("exclude", &script).await
+}
+
+/// Keep OST's caption-less surface at (x, y, width, height) out of screen
+/// shares: a layer-shell surface (the sharer border, Annotate) has no
+/// title, so it's matched by this process, an empty caption and its place
+/// (within 2 px).
+async fn exclude_surface_from_capture(
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+) -> anyhow::Result<()> {
+    let pid = std::process::id();
+    let script = format!(
+        "for (const w of workspace.windowList()) {{ const g = w.frameGeometry; if (w.pid === {pid} && !w.caption && Math.abs(g.x - {x}) <= 2 && Math.abs(g.y - {y}) <= 2 && Math.abs(g.width - {width}) <= 2 && Math.abs(g.height - {height}) <= 2) {{ w.excludeFromCapture = true; }} }}"
+    );
+    for wait in [1500u64, 3000] {
+        tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
+        run_kwin_script_once("exclude-surface", &script).await?;
+    }
+    Ok(())
+}
+
+/// Each KWin script run gets a name and file of its own, so two running at
+/// once (Annotate and the sharer border) don't take each other's.
+static KWIN_SCRIPT_RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Run `script` once in KWin and unload it.
+async fn run_kwin_script_once(kind: &str, script: &str) -> anyhow::Result<()> {
+    let pid = std::process::id();
+    let n = KWIN_SCRIPT_RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     // In OST's own runtime folder (0700), created new: never a shared /tmp
     // file someone else could have put there first for KWin to run.
     let path =
-        teams_cli::private_files::write_new(&format!("exclude-{pid}.js"), script.as_bytes())?;
+        teams_cli::private_files::write_new(&format!("{kind}-{pid}-{n}.js"), script.as_bytes())?;
     let conn = zbus::Connection::session().await?;
-    let name = format!("ost-exclude-{pid}");
+    let name = format!("ost-{kind}-{pid}-{n}");
     let scripting = zbus::Proxy::new(
         &conn,
         "org.kde.KWin",
@@ -14800,27 +14841,30 @@ async fn exclude_from_capture_once(title: &str) -> anyhow::Result<()> {
         "org.kde.kwin.Scripting",
     )
     .await?;
-    let _: Result<bool, _> = scripting.call("unloadScript", &(name.as_str(),)).await;
-    let id: i32 = scripting
-        .call(
-            "loadScript",
-            &(path.to_string_lossy().as_ref(), name.as_str()),
+    let ran = async {
+        let id: i32 = scripting
+            .call(
+                "loadScript",
+                &(path.to_string_lossy().as_ref(), name.as_str()),
+            )
+            .await?;
+        anyhow::ensure!(id >= 0, "KWin didn't load the script");
+        let script_path = format!("/Scripting/Script{id}");
+        let s = zbus::Proxy::new(
+            &conn,
+            "org.kde.KWin",
+            script_path.as_str(),
+            "org.kde.kwin.Script",
         )
         .await?;
-    anyhow::ensure!(id >= 0, "KWin didn't load the script");
-    let script_path = format!("/Scripting/Script{id}");
-    let s = zbus::Proxy::new(
-        &conn,
-        "org.kde.KWin",
-        script_path.as_str(),
-        "org.kde.kwin.Script",
-    )
-    .await?;
-    let () = s.call("run", &()).await?;
+        let () = s.call("run", &()).await?;
+        anyhow::Ok(())
+    }
+    .await;
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     let _: Result<bool, _> = scripting.call("unloadScript", &(name.as_str(),)).await;
     let _ = std::fs::remove_file(&path);
-    Ok(())
+    ran
 }
 
 /// A pasted picture's BlurHash as Teams sends it (4 x 3 components), from

@@ -4642,6 +4642,25 @@ impl qobject::Backend {
         unsafe { ost_window_input_region(t.as_ptr(), x, y, w, h) }
     }
 
+    pub fn shared_source_type(&self) -> QString {
+        QString::from(teams_cli::calling::screencast::shared_source().unwrap_or_default())
+    }
+
+    pub fn exclude_surface_from_capture(&self, x: i32, y: i32, width: i32, height: i32) {
+        if in_flatpak() {
+            return;
+        }
+        runtime().spawn(async move {
+            match super::exclude_surface_from_capture(x, y, width, height).await {
+                Ok(()) => tracing::info!(x, y, width, height, "surface kept out of screen shares"),
+                Err(e) => tracing::warn!(
+                    "keeping a surface out of screen shares: {}",
+                    short_error(&e)
+                ),
+            }
+        });
+    }
+
     pub fn shared_screen_json(&self) -> QString {
         let Some(g) = teams_cli::calling::screencast::shared_geometry() else {
             return QString::default();
