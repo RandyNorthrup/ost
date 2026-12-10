@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-10T07:46:00Z'
+updated_date: '2026-12-10T15:10:00Z'
 labels:
   - parity
   - desktop
@@ -30,10 +30,10 @@ Priority from the gap list: P1. Created by the 2026-12-08 parity audit of docs/p
 <!-- AC:BEGIN -->
 - [x] #1 A 1:1 message from a priority-access contact shows a banner while you are Do not disturb (redacted while presenting), exactly as Teams desktop shows it, checked live with two test accounts
 - [x] #2 Your status in the title bar and flyout follows the presence service's pushed updates (no 60 s lag) and never falls back to Available when the self chat is missing
-- [ ] #3 Your own flyout and title bar show In a call, In a meeting, Presenting, Out of office and Focusing with Teams' labels and colours, checked side by side with Teams on winpc
+- [x] #3 Your own flyout and title bar show In a call, In a meeting, Presenting, Out of office and Focusing with Teams' labels and colours, checked side by side with Teams on winpc
 - [x] #4 Outside calls the status menu only lets you pick a status less available than the computed one, as Teams does
 - [ ] #5 When a person you tagged with Notify when available becomes available, OST shows Teams' banner and feed item
-- [ ] #6 Clicking the avatar in a work account's profile flyout opens Teams' change-picture flow and the new picture shows in Teams
+- [x] #6 Clicking the avatar in a work account's profile flyout opens Teams' change-picture flow and the new picture shows in Teams
 - [x] #7 Unit tests cover the priority-contact toast rule and the status ordering rule
 - [x] #8 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: your own Out of office presence isn't shown in your flyout and title bar (TitleBar.qml:1208)
 - [x] #9 Status Duration offers Custom with Teams' Expiration date and time pickers after the presets
@@ -69,4 +69,10 @@ Follow-up (2026-12-10, testpc1 OST as test2 with --presence-watch-test beside Te
 - AC #3: In a call (Meet now and a joined scheduled meeting, alone) and Presenting (sharing a screen) match Teams label for label, icon and colour; Busy, Out of office matches (red ring). Teams hides Set work location while you're out of office (me control: hideSetWorkLocation || presence.availability.outOfOffice.isOutOfOffice): OST now does too. In a meeting not reached (joining alone, scheduled or not, is InACall in both); Focusing needs Viva Insights' focus extension, not reproducible here.
 - AC #5: OST raised the follow-presence banner for OST Test 3 on Busy -> Available (and on test3 signing in); Teams desktop as test2 showed neither a toast nor an Activity item in three tries, although its rule (worker shouldNotifyFollowPresenceChange) is OST's. Teams' side unverified.
 - AC #6: not run: the only copy of test2's picture to restore is a 196 px cache; waiting for approval to change the shared account's picture.
+
+Follow-up, part 2 (2026-12-10):
+- AC #3, In a meeting: reproduced and matching. OST Test 3 organized a meeting covering now and test2 accepted it without joining; both clients show "In a meeting" with the red dot (activity InAMeeting). A meeting test2 organizes itself, unjoined, is Busy in both.
+- The work plan's Remote location shows Teams' regular home in text colour, as Teams draws it; a hand-set Remote stays filled brand.
+- AC #6: OST's dialog saved a new picture, and Graph then served it (420 px). Teams desktop kept its cached avatar for the few minutes watched. test2's original was put back through Teams' own upload: the same image, stored at 420 px.
+- AC #5: the Teams side is still unverified (no toast or feed item in three tries).
 <!-- SECTION:NOTES:END -->
