@@ -107,8 +107,10 @@ pub(super) fn leave_held(slot: &mut CallSlot, call_id: &str) -> bool {
     forget_held_content(Some(call_id.to_string()));
     repair_second(slot, &held);
     slot.left_calls.push(call_id.to_string());
+    // Its late events (placed or answered: their callback tag) aren't
+    // the call shown's.
+    slot.left_tags.extend(held.tag());
     if let Some(c) = &held.outgoing {
-        slot.left_tags.push(c.call_tag().to_string());
         c.supersede_media();
     }
     if let Some(c) = &held.active {
@@ -352,8 +354,10 @@ fn merged(slot: &mut CallSlot, me: Option<String>, shown: (String, String), call
     if let Some(id) = held.call_id() {
         slot.left_calls.push(id);
     }
+    // Its late events (placed or answered: their callback tag) aren't
+    // the call shown's.
+    slot.left_tags.extend(held.tag());
     if let Some(c) = &held.outgoing {
-        slot.left_tags.push(c.call_tag().to_string());
         c.supersede_media();
     }
     if let Some(c) = &held.active {
@@ -455,6 +459,19 @@ impl Held {
 
     pub(super) fn active_mut(&mut self) -> Option<&mut ActiveCall> {
         self.active.as_mut()
+    }
+
+    /// Its callback tag: a placed call's, or an answered one's (TASK-0661).
+    pub(super) fn tag(&self) -> Option<String> {
+        self.outgoing
+            .as_ref()
+            .map(|c| c.call_tag().to_string())
+            .or_else(|| {
+                self.active
+                    .as_ref()
+                    .and_then(|c| c.call_tag())
+                    .map(str::to_string)
+            })
     }
 
     pub(super) fn call_id(&self) -> Option<String> {
@@ -781,7 +798,7 @@ struct Owner {
 impl Held {
     fn owner(&self) -> Owner {
         Owner {
-            tag: self.outgoing.as_ref().map(|c| c.call_tag().to_string()),
+            tag: self.tag(),
             call_id: self.call_id(),
             answered_peer: self
                 .active
@@ -937,9 +954,7 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
             if let Some(id) = held.call_id() {
                 slot.left_calls.push(id);
             }
-            if let Some(c) = &held.outgoing {
-                slot.left_tags.push(c.call_tag().to_string());
-            }
+            slot.left_tags.extend(held.tag());
             // The call on now keeps the echo canceller and send estimate.
             if let Some(c) = &held.active {
                 c.supersede_media();
