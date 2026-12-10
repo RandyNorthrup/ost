@@ -566,6 +566,7 @@ Item {
     function openVirtualAppointment(start) {
         openNew(start, [], null)
         virtualAppointment = true
+        targetCalendar = ""; targetCalendars = []
         recordAuto = "Off"
     }
     function openEvent(ev, asOrganizer, withScope) {

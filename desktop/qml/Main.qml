@@ -2979,6 +2979,12 @@ Window {
             // a window closed since, nowhere); any other answer is the main
             // window's calendar's (calendar_place.mjs, TASK-0414).
             const cw = window.appWindows["calendar"]
+            // A change made elsewhere (Teams' push) is every calendar's.
+            if (op === "pushed") {
+                if (cw) cw.calendarActionDone(op, result, error)
+                if (window.calendarView) window.calendarView.actionDone(op, result, error)
+                return
+            }
             const to = CalPlace.route(from, cw ? cw.calendarKey : "")
             if (to === "window") { cw.calendarActionDone(op, result, error); return }
             if (to === "none") return
