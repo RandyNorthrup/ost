@@ -293,6 +293,9 @@ pub mod qobject {
         /// merge or park retrieve replaced it without closing the window),
         /// so the call clock keeps running instead of restarting.
         #[qproperty(bool, call_continues)]
+        /// When the call shown connected (ms since the epoch; the window's
+        /// clock): kept with a held call and given back when it returns.
+        #[qproperty(f64, call_connected_at_ms)]
         /// The call is Teams' voicemail greeting call (Record a greeting):
         /// titled Voicemail, no Chat, People, hold, transfer or park.
         #[qproperty(bool, call_voicemail)]
@@ -1965,6 +1968,12 @@ pub(crate) fn set_call_muted(v: bool) {
 pub(crate) fn call_held() -> bool {
     CALL.with(|o| *o.call_held()).unwrap_or_default()
 }
+pub(crate) fn call_connected_at_ms() -> f64 {
+    CALL.with(|o| *o.call_connected_at_ms()).unwrap_or_default()
+}
+pub(crate) fn set_call_connected_at_ms(v: f64) {
+    CALL.with(|o| o.set_call_connected_at_ms(v));
+}
 pub(crate) fn set_call_held(v: bool) {
     CALL.with(|o| o.set_call_held(v));
 }
@@ -2236,6 +2245,7 @@ pub struct CallRust {
     call_held_call_json: QString,
     call_held_calls_json: QString,
     call_continues: bool,
+    call_connected_at_ms: f64,
     call_voicemail: bool,
     call_attendant_test: bool,
     call_can_park: bool,
@@ -3781,18 +3791,15 @@ impl qobject::CallBackend {
                     tracing::info!(silent = held_leg.is_some(), "held call merged");
                     // (a silent merge moves the held person's leg: the held
                     // call is left once they're added)
+                    // The window turns to the merged call once it's done.
+                    let names = format!("{shown_name}, {held_name}");
                     call_waiting::merge_requested(
                         &mut *call_slot().lock().await,
                         held_mri.clone(),
                         me,
                         held_leg.is_some(),
+                        (names, thread),
                     );
-                    let names = format!("{shown_name}, {held_name}");
-                    let _ = qt.queue(move |_| {
-                        calling::set_call_peer(QString::from(names.as_str()));
-                        calling::set_call_thread_id(QString::from(thread.as_str()));
-                        core_status(QString::from(tr("Calls merged")));
-                    });
                 }
                 Err(e) => {
                     tracing::warn!("merge held call: {}", short_error(&e));
