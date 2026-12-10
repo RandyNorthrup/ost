@@ -754,14 +754,14 @@ Item {
             log("sound_device", JSON.stringify(dev), "chosen", JSON.stringify(refs.kSettingsBackend.setting("speakerDevice") || ""))
             later(3000, () => {
                 b.dismiss("perf-sound")
-                if (!win.ringForTest) { log("ring_play none"); if (spk) sb.setSetting("speakerDevice", prev); done(); return }
+                if (!refs.ringForTest) { log("ring_play none"); if (spk) sb.setSetting("speakerDevice", prev); done(); return }
                 const t2 = Date.now()
-                const r = win.ringForTest(true)
+                const r = refs.ringForTest(true)
                 waitFor(() => !!r && r.playing, 10000, ok2 => {
                     log("ring_play", ok2 ? Date.now() - t2 : "timeout")
                     const rdev = r && r.audioOutput && r.audioOutput.device ? r.audioOutput.device.description : ""
                     log("ring_device", JSON.stringify(rdev))
-                    later(1500, () => { win.ringForTest(false); if (spk) sb.setSetting("speakerDevice", prev); done() })
+                    later(1500, () => { refs.ringForTest(false); if (spk) sb.setSetting("speakerDevice", prev); done() })
                 })
             })
         })
