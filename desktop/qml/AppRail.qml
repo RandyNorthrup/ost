@@ -373,9 +373,16 @@ Rectangle {
     function appAt(y) {
         for (let i = 0; i < railRepeater.count; i++) {
             const it = railRepeater.itemAt(i)
-            if (it && it.visible && y >= it.y && y < it.y + it.height) return (it.modelData.app || barApp(it.modelData.key)) ? i : -1
+            if (it && it.visible && y >= it.y && y < it.y + it.height) return movable(it.modelData) ? i : -1
         }
         return -1
+    }
+    /// A pinned app (not Store, not one shown only while it's open): what
+    /// Move up / Move down move.
+    function movable(entry) {
+        if (!entry || entry.divider || entry.store) return false
+        const a = entry.app || barApp(entry.key)
+        return !!a && isPinnedApp(a)
     }
     function dropAt(from, y) {
         dragFrom = -1
@@ -535,7 +542,7 @@ Rectangle {
                 // it's dropped on, as Move up / Move down do (reorderApp).
                 DragHandler {
                     id: reorderDrag
-                    enabled: !modelData.divider && !!(modelData.app || root.barApp(modelData.key))
+                    enabled: root.movable(modelData)
                     target: null
                     xAxis.enabled: false
                     onActiveChanged: {

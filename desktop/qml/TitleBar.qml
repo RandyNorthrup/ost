@@ -713,7 +713,7 @@ Rectangle {
         const parts = t => String(t || "").toLowerCase().split(/[\s@._\-]+/).filter(x => !!x)
         const fits = t => !words.length || (() => { const p = parts(t); return words.every(w => p.some(x => x.startsWith(w))) })()
         const me = String(backend.userMri || "").toLowerCase()
-        const store = (gotoPeople.length ? gotoPeople : topPeople).concat(q ? root.people.map(p => ({ name: p.displayName || p.name, plain_name: p.displayName || p.name, mri: p.mri || ("8:orgid:" + (p.id || p.oid || "")), sub: p.jobTitle || p.mail || "" })) : [])
+        const store = (gotoPeople.length ? gotoPeople : topPeople).concat(q ? root.people.map(p => ({ name: p.displayName || p.name, plain_name: p.displayName || p.name, mri: p.mri || ("8:orgid:" + (p.id || p.oid || "")), sub: p.jobTitle || p.mail || "", mail: p.mail || "", upn: p.userPrincipalName || p.upn || "" })) : [])
         const seen = {}
         return store.filter(p => p.mri && fits((p.plain_name || p.name) + " " + (p.mail || p.upn || "")))
             .filter(p => { const k = String(p.mri).toLowerCase(); if (seen[k]) return false; seen[k] = true; return true })
