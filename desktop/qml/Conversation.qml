@@ -1193,18 +1193,13 @@ Rectangle {
         case "unmute": chatBackend.setChatMuted(root.chatId, false); break
         case "participants": participants.visible = true; break
         case "removehistory": removeHistoryAsk.open(); break
-        case "leavechat": leaveAsk.open(); break
+        case "leavechat": leaveAsk.get().open(); break
         case "meetnow": if (!root.callsDisabled && callBackend.callState === "") callBackend.meetNow(); break
         case "workflows": if (root.isChannel || root.threadChannel) window.openWorkflows(root.threadChannel || root.chatId); else window.chatWorkflowsFor(root.chatId, root.chatName); break
         case "notifications": if (root.isChannel) channelMenu.needNotifyDialog().start(channelMenu.channel); break
         case "settings": window.launchSettingsGeneral(); break
         case "shortcuts": window.needShortcutsDialog().open(); break
         }
-    }
-    // /leavechat's "Leave chat?" (as the chat list's Leave).
-    LeaveChatDialog {
-        id: leaveAsk
-        onConfirmed: removeHistory => { chatBackend.leaveChat(root.chatId); if (removeHistory) chatBackend.removeChatHistory(root.chatId) }
     }
     // Go to a message (a quote card's target), if it is loaded.
     // The chat's call: one going on (a start with no end), whether we're in
