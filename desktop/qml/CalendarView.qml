@@ -3857,12 +3857,19 @@ Item {
                     background: FluentSurface { depth: 16; radius: 4; color: theme.menu }
                     contentItem: Item {
                         implicitHeight: footer.y + footer.height
-                        Avatar { x: 16; y: 10; size: 24; name: root.me.name || ""; photoId: "me" }
-                        Text { x: 48; y: 14; textFormat: Text.PlainText; text: root.planStatus(planCard.seg) || planCard.place; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
-                        NavButton { x: 296; y: 10; width: 24; height: 24; iconSize: 20; icon: "settings-20"; tip: qsTr("Work hours and location settings"); onClicked: { planCard.close(); root.openOutlookCommand(["Calendar settings", "Work hours and location"]) } }
+                        // (Today's card sits 6 lower; after the day's hours it
+                        // adds "No location / After working hours" under the
+                        // hours, joined by a #E0E0E0 line at 25 from 80 to 114,
+                        // and the office line moves to 187: Teams on the web,
+                        // OST Test 2, 2026-12-10 23:58 PT.)
+                        readonly property real top: liveDay ? 6 : 0
+                        readonly property real ruleY: afterHours ? 187 : 108 + top
+                        Avatar { x: 16; y: 10 + parent.top; size: 24; name: root.me.name || ""; photoId: "me" }
+                        Text { x: 48; y: 14 + parent.top; textFormat: Text.PlainText; text: root.planStatus(planCard.seg) || planCard.place; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                        NavButton { x: 296; y: 10 + parent.top; width: 24; height: 24; iconSize: 20; icon: "settings-20"; tip: qsTr("Work hours and location settings"); onClicked: { planCard.close(); root.openOutlookCommand(["Calendar settings", "Work hours and location"]) } }
                         Rectangle {
                             id: planPick
-                            x: 16; y: 42; height: 32; radius: 8
+                            x: 16; y: 42 + parent.top; height: 32; radius: 8
                             width: ppRow.implicitWidth + 8
                             color: ppH.hovered ? theme.rowHover : theme.menu
                             Row {
@@ -3881,9 +3888,39 @@ Item {
                             Accessible.name: theme.fmtDate(planCard.day, "ddd M/d/yyyy") + ", " + qsTr("work location %1").arg(planCard.place)
                         }
                         Text {
-                            x: 46; y: 74
+                            x: 46; y: parent.afterHours ? 87.5 : 74 + parent.top
                             textFormat: Text.PlainText
                             text: planCard.seg ? theme.time(new Date(planCard.seg.start)) + " - " + theme.time(new Date(planCard.seg.end)) : ""
+                            font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
+                        }
+                        Rectangle { visible: parent.afterHours; x: 25; y: 80; width: 1; height: 34; color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
+                        // After the day's hours: where you are now (its menu as
+                        // the day's; Office and Remote wait for its request).
+                        Rectangle {
+                            id: afterPick
+                            visible: parent.afterHours
+                            x: 16; y: 123; height: 32; radius: 8
+                            width: apRow.implicitWidth + 8
+                            color: apH.hovered ? theme.rowHover : theme.menu
+                            Row {
+                                id: apRow
+                                anchors.verticalCenter: parent.verticalCenter; spacing: 10
+                                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "location-off-20"; size: 20; color: theme.brand }
+                                Row {
+                                    spacing: 4
+                                    Text { textFormat: Text.PlainText; text: qsTr("No location"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
+                                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: theme.pick("#707070", "#ADADAD", "#FFFFFF") }
+                                }
+                            }
+                            HoverHandler { id: apH; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: afterMenu.openFor(afterPick) }
+                            Accessible.role: Accessible.ComboBox
+                            Accessible.name: qsTr("After working hours, work location %1").arg(qsTr("No location"))
+                        }
+                        Text {
+                            visible: parent.afterHours
+                            x: 46; y: 155
+                            textFormat: Text.PlainText; text: qsTr("After working hours")
                             font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
                         }
                         // Who's in the office, under a #F0F0F0 line at 108 (Teams
@@ -3903,7 +3940,7 @@ Item {
                         // their pictures (27 px with a 1 px white ring) end at
                         // 318, 10.5 under the line. The fold lasts while OST
                         // runs, as Teams keeps it.
-                        Rectangle { y: 108; width: 336; height: 1; color: theme.pick("#F0F0F0", "#333333", "#FFFFFF") }
+                        Rectangle { y: parent.ruleY; width: 336; height: 1; color: theme.pick("#F0F0F0", "#333333", "#FFFFFF") }
                         readonly property bool liveDay: root.sameDay(planCard.day, root.now)
                         readonly property bool afterHours: liveDay && !!planCard.seg && !!planCard.seg.end && root.now > new Date(planCard.seg.end)
                         readonly property var people: afterHours ? [] : (planCard.colleagues || [])
@@ -3916,7 +3953,7 @@ Item {
                         onPeopleChanged: if (liveDay && people.length) chatBackend.loadPresences(JSON.stringify(people.map(x => x.mri).filter(m => !!m)))
                         Row {
                             visible: parent.people.length === 0
-                            x: 16; y: 125; spacing: 12
+                            x: 16; y: parent.ruleY + 17; spacing: 12
                             FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "people-20"; size: 20; color: theme.pick("#707070", "#ADADAD", "#FFFFFF") }
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
@@ -3931,7 +3968,7 @@ Item {
                         Rectangle {
                             id: officeToggle
                             visible: parent.people.length > 0 && parent.liveDay
-                            x: 6; y: 111; width: 324; height: 44; radius: 4
+                            x: 6; y: parent.ruleY + 3; width: 324; height: 44; radius: 4
                             color: otH.hovered ? theme.rowHover : "transparent"
                             FluentIcon { x: 10; y: 12; name: root.officeOpen ? "chevron-down-20" : "chevron-right-20"; size: 20; color: theme.text }
                             Text {
@@ -3968,7 +4005,7 @@ Item {
                         }
                         Text {
                             visible: parent.people.length > 0 && (root.officeOpen || !parent.liveDay)
-                            x: parent.liveDay ? 18 : 16; y: parent.liveDay ? 155 : 121; height: 20; verticalAlignment: Text.AlignVCenter
+                            x: parent.liveDay ? 18 : 16; y: parent.ruleY + (parent.liveDay ? 47 : 13); height: 20; verticalAlignment: Text.AlignVCenter
                             textFormat: Text.PlainText; text: qsTr("Planned to be in office")
                             font.family: theme.font; font.pixelSize: 14; color: theme.text
                             Accessible.role: Accessible.Heading
@@ -3976,7 +4013,7 @@ Item {
                         Row {
                             id: officePeople
                             visible: parent.people.length > 0 && (root.officeOpen || !parent.liveDay)
-                            x: parent.liveDay ? 18 : 16; y: parent.liveDay ? 179 : 145; width: 300; spacing: 2
+                            x: parent.liveDay ? 18 : 16; y: parent.ruleY + (parent.liveDay ? 71 : 37); width: 300; spacing: 2
                             clip: true
                             Repeater {
                                 model: officePeople.visible ? officePeople.parent.people : []
@@ -3996,10 +4033,10 @@ Item {
                                 }
                             }
                         }
-                        Rectangle { y: 108 + parent.officeHeight; width: 336; height: 1; color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
+                        Rectangle { y: parent.ruleY + parent.officeHeight; width: 336; height: 1; color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
                         Item {
                             id: footer
-                            y: 109 + parent.officeHeight; width: 336; height: 44
+                            y: parent.ruleY + 1 + parent.officeHeight; width: 336; height: 44
                             Row {
                                 anchors.centerIn: parent; spacing: 4
                                 FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "building-20"; size: 16; color: theme.pick("#4F52B2", "#7F85F5", "#1AEBFF") }
@@ -4012,6 +4049,12 @@ Item {
                             Accessible.role: Accessible.Link; Accessible.name: qsTr("More in Places")
                         }
                     }
+                }
+                MenuPopup {
+                    id: afterMenu
+                    function openFor(item) { parent = item; x = 0; y = item.height + 2; open() }
+                    items: [{ label: qsTr("Office"), icon: "building-20", enabled: false }, { label: qsTr("Remote"), icon: "home-20", enabled: false }, { separator: true }, { label: qsTr("Set out of office"), icon: "location-off-20", iconColor: "#C239B3" }]
+                    onPicked: i => { planCard.close(); if (i === 3) root.openOutOfOffice(planCard.day, planCard.seg) }
                 }
                 MenuPopup {
                     id: planMenu
