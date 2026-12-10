@@ -96,7 +96,9 @@ Rectangle {
     /// Pin window on top (Ctrl+Shift+T).
     property bool pinned: false
     signal togglePin()
-    function focusSearch() { field.forceActiveFocus() }
+    // (Out of a slash command first: its rows hide the field, and a hidden
+    // field can't take the focus.)
+    function focusSearch() { if (root.slashCmd || root.slashDone || root.slashPerson) root.leaveSlash(); field.forceActiveFocus() }
     readonly property Item searchFieldItem: field
     function openProfileForTest() { menu.visible = true; statusMenu.open() }
     function profilePageForTest(page) { statusMenu.close(); if (page === "duration") durationPage.start(); if (page === "note") notePage.start(); menu.visible = true; menu.page = page }
@@ -893,7 +895,7 @@ Rectangle {
         return out.filter(r => { var k = r.kind === "person" ? key(r.mri) : r.thread; if (seen[k]) return false; seen[k] = true; return true }).slice(0, 10)
     }
     function gotoMode() {
-        if (root.slashCmd) root.leaveSlash()
+        if (root.slashCmd || root.slashDone || root.slashPerson) root.leaveSlash()
         chatBackend.loadGotoAffinity()
         chatBackend.loadGotoPeople()
         root.gotoOn = true
