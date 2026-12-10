@@ -152,7 +152,8 @@ Rectangle {
         target: chatBackend
         function onChannelActionResultChanged() {
             const r = JSON.parse(chatBackend.channelActionResult || "{}")
-            if (r.op !== "team-collapsed" || r.ok) return
+            // (Only this list's own: a popped-out list has its own.)
+            if (r.op !== "team-collapsed" || r.ok || !(r.channel in root.teamSaveSent)) return
             const collapsed = root.teamSaveSent[r.channel] === true
             backend.showToast(collapsed ? qsTr("We couldn't collapse the team.") : qsTr("We couldn't expand the team."), "error")
             // (Back as the server has it.)
@@ -962,12 +963,15 @@ Rectangle {
     /// A folded section's unread count (Teams' section badge): the unread,
     /// unmuted chats in it; Quick views its views' counts; Communities the
     /// unread ones.
+    /// Unread in Quick views as listed here (the Chat pane of Separate view
+    /// has no Followed threads).
+    readonly property int quickViewsUnread: root.mentionsUnread + (root.pane !== "chats" ? root.followedUnread : 0)
     function sectionBadge(f) {
         if (!f) return 0
         const n = c => c && c.unread && !c.muted && !c.hidden ? 1 : 0
         if (f.kind === "RecentChats") return root.others.reduce((a, c) => a + n(c), 0)
         if (f.kind === "Favorites" || root.isUsers(f)) return (f.id ? f.items.map(i => root.chatById(i)) : root.favorites).reduce((a, c) => a + n(c), 0)
-        if (f.kind === "QuickViews") return root.mentionsUnread + root.followedUnread
+        if (f.kind === "QuickViews") return root.quickViewsUnread
         if (f.kind === "EngageCommunities") return root.communities.filter(c => c.unread).length
         return 0
     }
@@ -1731,7 +1735,7 @@ Rectangle {
                         hasMenu: root.sectionHasMenu(sec.folder)
                         seeRead: root.unreadOnly(sec.folder)
                         badge: sec.folder.expanded ? 0 : root.sectionBadge(sec.folder)
-                        strong: sec.folder.kind === "QuickViews" && root.mentionsUnread + root.followedUnread > 0
+                        strong: sec.folder.kind === "QuickViews" && root.quickViewsUnread > 0
                         onSeeReadRequested: anchor => root.openSeeRead(sec.folder, anchor)
                         onToggled: chatBackend.folderAction(sec.folder.expanded ? "collapse" : "expand", JSON.stringify({ id: sec.folder.id }))
                         onMenuRequested: (px, py) => root.openSectionMenu(sec.folder, this, px, py)
