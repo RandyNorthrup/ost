@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-09T01:06:00Z'
-updated_date: '2026-12-10T07:59:00Z'
+updated_date: '2026-12-10T08:00:00Z'
 labels:
   - parity
   - desktop
@@ -78,6 +78,8 @@ Priority from the gap list: P2 (raised in the 2026-12-08 recheck: it now covers 
 - 2026-12-10, measured: on another day the section is a plain "Planned to be in office" list (97 tall, pictures every 50 from 16, no fold, no presence). On today: the fold and presence in working hours; "No colleagues in office" after hours, with a second "No location / After working hours" line under the day's hours. OST matches the list and both empty texts.
 
 - 2026-12-10: built today's after-hours line ("No location ▾ / After working hours" under the day's hours, the 6 px lower top, the office line at 187), measured on Teams on the web at 23:58 PT. Its Office and Remote are disabled until their request is captured. Picking one in Teams makes a new after-hours segment, so capture it in the next window, right after 17:00 PT (01:00 UTC). Teams' card before the day's hours is unmeasured. Check OST's after-hours card live in the same window.
+
+- Next step, same 2026-12-10 session: around 15:30–16:00 UTC, just before the accounts' day starts, capture Teams' work plan card before working hours (as OST Test 2) and match OST's. After capturing the after-hours request at 17:00 PT, enable Office and Remote on the after-hours line to match Teams. Until then #370 is partial on this point: don't merge it with them disabled unless it's marked partial with this step.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
