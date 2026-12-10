@@ -549,6 +549,15 @@ impl WsPeer {
             .map(|t| serde_json::from_str(&t).unwrap_or(serde_json::Value::Null))
     }
 
+    /// Closes the socket from the server's side, then reads (and drops)
+    /// whatever the client still sends until it closes too: a client in
+    /// the middle of sending sees the close when it next reads, not a
+    /// reset connection.
+    pub fn close_and_drain(mut self) {
+        let _ = self.ws.close(None);
+        while self.ws.read().is_ok() {}
+    }
+
     pub fn send_text(&mut self, text: &str) {
         let _ = self.ws.send(tokio_tungstenite::tungstenite::Message::Text(
             text.to_string().into(),
