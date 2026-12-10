@@ -439,6 +439,22 @@ fn item_label(i: &Item) -> String {
 /// Report a problem's details for "Had issues": the reasons ticked and
 /// the call's technical details (`metrics`: Call health's values by
 /// name), never anyone's name.
+/// A short-call prompt item's English label (the feedback report's).
+fn short_reason_label(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "short_duration_other" => "Have other feedback?",
+        "short_duration_checking_out_features" => "It wasn't a real meeting",
+        "short_duration_connecting_too_long" => "It took too long to connect",
+        "short_duration_thought_calling_everyone" => "I started an echo",
+        "short_duration_trying_out_calling" => {
+            "I didn't need to make a call. I was just trying it out."
+        }
+        "short_duration_called_by_mistake" => "I started the call by accident.",
+        "short_duration_start_video_by_mistake" => "I started a video call but only wanted audio.",
+        _ => return None,
+    })
+}
+
 pub fn report_details(
     kind: CallKind,
     duration_s: u64,
@@ -464,17 +480,32 @@ pub fn report_details(
         CallKind::Pstn => "Phone call",
         CallKind::Interop => "Interop call",
     };
+    // The short-call prompt's answers (its items and the "other: <text>"
+    // its box adds) say why the call was short, not what went wrong.
+    let short = !reasons.is_empty()
+        && reasons
+            .iter()
+            .all(|r| short_reason_label(r).is_some() || r.starts_with("other: "));
     let mut s = format!(
-        "Call quality survey: Had issues\nCall: {kind_name}, {}:{:02}\n",
+        "Call quality survey: {}\nCall: {kind_name}, {}:{:02}\n",
+        if short { "Short call" } else { "Had issues" },
         duration_s / 60,
         duration_s % 60
     );
     if !reasons.is_empty() {
-        s.push_str("What could've been better:\n");
+        s.push_str(if short {
+            "Why it was short:\n"
+        } else {
+            "What could've been better:\n"
+        });
         for r in reasons {
             let l = label(r);
             if !l.is_empty() {
                 s.push_str(&format!("- {l} ({r})\n"));
+            } else if let Some(l) = short_reason_label(r) {
+                s.push_str(&format!("- {l} ({r})\n"));
+            } else if let Some(text) = r.strip_prefix("other: ") {
+                s.push_str(&format!("- Other: {text}\n"));
             }
         }
     }
@@ -490,6 +521,29 @@ pub fn report_details(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_short_call_answer_reads_back_in_the_report() {
+        let r = report_details(
+            CallKind::OneToOne,
+            3,
+            &[
+                "short_duration_called_by_mistake".to_string(),
+                "other: wrong person".to_string(),
+            ],
+            &[],
+        );
+        assert!(r.starts_with("Call quality survey: Short call\n"), "{r}");
+        assert!(
+            r.contains("- I started the call by accident. (short_duration_called_by_mistake)\n"),
+            "{r}"
+        );
+        assert!(r.contains("- Other: wrong person\n"), "{r}");
+        assert!(
+            report_details(CallKind::OneToOne, 60, &[], &[])
+                .starts_with("Call quality survey: Had issues")
+        );
+    }
 
     #[test]
     fn a_short_call_asks_why_with_teams_items() {
