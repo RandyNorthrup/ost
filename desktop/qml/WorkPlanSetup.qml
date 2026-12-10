@@ -97,7 +97,17 @@ Popup {
         for (const d of weekDays) k[d.name] = !remote && picked[d.name] ? "Office" : "Remote"
         return k
     }
-    function save(k) { close(); setPlan(k) }
+    function save(k) { lastKinds = k; close(); setPlan(k) }
+    /// The places of the last Set plan or Confirm.
+    property var lastKinds: ({})
+    /// A save failed: the review again with those places, to confirm.
+    function retry(k, item) {
+        openFor(item)
+        kinds = Object.assign({}, k && Object.keys(k).length ? k : lastKinds)
+        review = true
+        x = Math.max(8, Math.min(x, parent.width - 350 - 8))
+        y = Math.max(8, Math.min(y, parent.height - 502 - 8))
+    }
     // (Test hooks: the building list, and Office picked from it.)
     function openBuildingsForTest() { buildings.open() }
     function chooseOfficeForTest() { placeChosen = true; buildings.close() }

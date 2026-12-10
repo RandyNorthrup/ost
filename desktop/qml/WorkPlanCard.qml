@@ -150,7 +150,9 @@ Item {
             readonly property bool liveDay: card.view.sameDay(planCard.day, card.view.now)
             readonly property bool afterHours: liveDay && !!planCard.seg && !!planCard.seg.end && card.view.now > new Date(planCard.seg.end)
             readonly property var people: afterHours ? [] : (planCard.colleagues || [])
-            readonly property real officeHeight: people.length === 0 ? 57 : !liveDay ? 97 : card.officeOpen ? 133 : 49
+            /// (Six pictures to a row; more wrap, 50 apart.)
+                readonly property int faceRows: Math.max(1, Math.ceil(people.length / 6))
+                readonly property real officeHeight: people.length === 0 ? 57 : (!liveDay ? 97 : card.officeOpen ? 133 : 49) + (liveDay && !card.officeOpen ? 0 : (faceRows - 1) * 50)
             readonly property var presences: {
                 const out = {}
                 try { const m = JSON.parse(card.chat.peoplePresenceJson || "{}"); for (const k in m) out[k.toLowerCase()] = m[k] } catch (e) {}
@@ -217,11 +219,10 @@ Item {
                 font.family: card.th.font; font.pixelSize: 14; color: card.th.text
                 Accessible.role: Accessible.Heading
             }
-            Row {
+            Flow {
                 id: officePeople
                 visible: body.people.length > 0 && (card.officeOpen || !body.liveDay)
                 x: body.liveDay ? 18 : 16; y: body.ruleY + (body.liveDay ? 71 : 37); width: 300; spacing: 2
-                clip: true
                 Repeater {
                     model: officePeople.visible ? body.people : []
                     delegate: Item {
