@@ -32,6 +32,9 @@ pub(super) struct Held {
     /// When it was put on hold (ms since the epoch): the held-call bar's
     /// "On hold" clock.
     since_ms: i64,
+    /// Its media session's health (its own, as the session keeps it): the
+    /// reconnect watch reads it again once the call is shown again.
+    health: std::sync::Arc<teams_cli::calling::call_health::Media>,
 }
 
 /// How many calls can be on hold at once (Teams desktop: up to three held
@@ -182,14 +185,32 @@ pub(super) fn begin_merge(
 ) -> MergeToken {
     let at = std::time::Instant::now();
     let call_id = call_id.or_else(|| slot.waiting_held.as_ref().and_then(Held::call_id));
+    let into = slot_call_id(slot);
     slot.merging = Some(PendingMerge {
         person,
         me,
         shown: (title, String::new()),
         call_id,
+        into,
         at,
     });
     MergeToken(at)
+}
+
+/// The id of the call shown (answered or placed).
+fn slot_call_id(slot: &CallSlot) -> Option<String> {
+    slot.active
+        .as_ref()
+        .and_then(|c| c.call_id())
+        .or_else(|| slot.outgoing.as_ref().map(|c| c.call_id().to_string()))
+}
+
+/// Whether the merge `token` names is still out and the call it merges
+/// into still the one shown (checked before the request goes out).
+pub(super) fn merge_still_for_shown(slot: &CallSlot, token: MergeToken) -> bool {
+    slot.merging
+        .as_ref()
+        .is_some_and(|m| m.at == token.0 && m.into == slot_call_id(slot))
 }
 
 /// Which merge a request's completion is for (a later merge, asked once
@@ -709,6 +730,10 @@ pub(super) struct PendingMerge {
     shown: (String, String),
     /// The held call being merged (left once its person is added).
     call_id: Option<String>,
+    /// The call shown it merges into: the request goes only to it (one
+    /// that ended while the chat was made, another held call shown in its
+    /// place, isn't merged into).
+    into: Option<String>,
     at: std::time::Instant,
 }
 
@@ -1065,6 +1090,11 @@ pub(super) fn restore(
     let Some(held) = slot.waiting_held.take() else {
         return false;
     };
+    // A merge into the call that ended is off (its request, if still to
+    // go, isn't sent to the call coming back: [`merge_still_for_shown`]).
+    if slot.merging.take().is_some() {
+        tracing::info!("call waiting: the call a merge was for ended; no merge");
+    }
     // (the others stay held; the newest of them comes on top)
     slot.waiting_held = slot.held_more.pop();
     bring_back(qt, slot, held, false);
@@ -1095,18 +1125,16 @@ fn bring_back(
     if teams_cli::calling::apm::current().is_none() {
         let _ = teams_cli::calling::apm::start();
     }
-    // The reconnect watch read the second call's media path: not this one's.
-    teams_cli::calling::call_health::forget_path();
+    // The reconnect watch read the other call's media path: it reads this
+    // one's again (the other's session, still running while it ends or
+    // waits on hold, keeps updating its own).
+    teams_cli::calling::call_health::select(held.health);
     // The second call's end (and its conversation's) still to come is not
     // the held call's (unless the second call is only held, not over).
     // Calls held for it are now held for the one coming back.
     if !swapped && let Some(id) = held.second.clone() {
         // (the call coming back is in the slot by now)
-        let back = slot
-            .active
-            .as_ref()
-            .and_then(|c| c.call_id())
-            .or_else(|| slot.outgoing.as_ref().map(|c| c.call_id().to_string()));
+        let back = slot_call_id(slot);
         for h in held_calls_mut(slot) {
             if h.second.as_deref() == Some(id.as_str()) {
                 h.second.clone_from(&back);
@@ -1116,11 +1144,7 @@ fn bring_back(
     }
     slot.waiting_restored = (!swapped).then(|| Restored {
         at: std::time::Instant::now(),
-        call: slot
-            .active
-            .as_ref()
-            .and_then(|c| c.call_id())
-            .or_else(|| slot.outgoing.as_ref().map(|c| c.call_id().to_string())),
+        call: slot_call_id(slot),
         peer: held.ui.peer_id.to_string().to_ascii_lowercase(),
     });
     // Invitations still on their way were for the second call.
@@ -1416,6 +1440,7 @@ impl calling::qobject::CallBackend {
                     second: id.clone(),
                     superseded_untagged: std::mem::take(&mut slot.superseded_untagged),
                     since_ms: now_ms(),
+                    health: teams_cli::calling::call_health::current(),
                 };
                 push_held(&mut slot, held);
                 publish_held(&qt, &slot);
@@ -1550,6 +1575,7 @@ impl calling::qobject::CallBackend {
                     second: Some(target.clone()),
                     superseded_untagged: std::mem::take(&mut slot.superseded_untagged),
                     since_ms: now_ms(),
+                    health: teams_cli::calling::call_health::current(),
                 };
                 push_held(&mut slot, held);
                 // Its content sharing waits with it (before the other's
@@ -1953,6 +1979,7 @@ mod tests {
             me: None,
             shown: Default::default(),
             call_id: None,
+            into: None,
             at: std::time::Instant::now(),
         };
         let ok = |id: &str| {
@@ -1985,6 +2012,29 @@ mod tests {
         assert!(slot.merging.is_none());
     }
 
+    /// A merge's request goes only to the call shown when it was asked:
+    /// not once that call ended and another came back in its place, nor
+    /// for a merge since abandoned (Codex on #382).
+    #[test]
+    fn a_merge_goes_only_to_the_call_it_was_asked_for() {
+        let mut slot = CallSlot::default();
+        let token = begin_merge(&mut slot, "8:orgid:aaa".into(), None, "B, A".into(), None);
+        assert!(merge_still_for_shown(&slot, token));
+        // (the call shown changed while the chat was made)
+        if let Some(m) = slot.merging.as_mut() {
+            m.into = Some("call-b".into());
+        }
+        assert!(!merge_still_for_shown(&slot, token));
+        merge_abandoned(&mut slot, token);
+        assert!(slot.merging.is_none());
+        assert!(!merge_still_for_shown(&slot, token));
+        // A later merge isn't the earlier one's.
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        let later = begin_merge(&mut slot, "8:orgid:aaa".into(), None, "B, A".into(), None);
+        assert!(merge_still_for_shown(&slot, later));
+        assert!(!merge_still_for_shown(&slot, token));
+    }
+
     /// Up to three held calls (Teams desktop): the newest on top, then
     /// the others newest first; a waiting call rings only while fewer are
     /// held.
@@ -2000,6 +2050,7 @@ mod tests {
             second: None,
             superseded_untagged: false,
             since_ms: 0,
+            health: Default::default(),
         };
         let names = |slot: &CallSlot| {
             held_calls(slot)
