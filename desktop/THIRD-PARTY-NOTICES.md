@@ -10859,6 +10859,7 @@ Paths are relative to desktop/assets.
 | `illustrations/followed-threads.png`, `illustrations/saved-items.png`, `illustrations/mentions.png` | Teams' Followed threads, Saved and Mentions pictures (shown until an item is picked), copied from the Teams client so those quick views look the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `icons/outlook-logo-20.svg` | The Outlook logo of Teams for personal use's Settings ▸ People ▸ Synced contacts, copied from the Teams client so the page looks the same. Outlook's logo is Microsoft's. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `illustrations/calendar-clock-l-standard.svg`, `illustrations/calendar-clock-d-standard.svg` | Teams' calendar-and-clock illustration (light and dark), shown by a channel's Meetings pane when it finds none, copied from the Teams client's illustration CDN so the pane looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
+| `illustrations/empty-calendar-l.svg`, `illustrations/empty-calendar-d.svg` | Outlook's empty-calendar illustration (light and dark; a calendar page with coloured dots and a check), shown at the top of the work plan's "Where are you in on office days?" page, copied from Outlook's illustration CDN (res.public.onecdn.static.microsoft, mail/illustrations/emptyCalendar/v1) so the page looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `illustrations/pending-requests.svg` | Teams' empty Pending requests illustration (a door and two people), copied from the Teams client so Manage team's Pending requests tab looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `illustrations/no-invites.svg` | Teams' empty Pending invites illustration (a bird and a service bell, its No_request_01 with the CSS classes written out as fills), copied from the Teams client so Your teams and channels ▸ Pending invites looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `illustrations/no-matches.svg` | Teams' "We didn't find any matches" illustration (its tag_not_found), copied from the Teams client so Your teams and channels' empty search looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
@@ -11059,6 +11060,7 @@ icons/breakout-assign-20.svg: 1.1.347 assets/People Add/SVG/ic_fluent_people_add
 icons/briefcase-20.svg: 1.1.347 assets/Briefcase/SVG/ic_fluent_briefcase_20_regular.svg
 icons/briefcase-medical-20.svg: 1.1.347 assets/Briefcase Medical/SVG/ic_fluent_briefcase_medical_20_regular.svg
 icons/bug-20.svg: 1.1.347 assets/Bug/SVG/ic_fluent_bug_20_regular.svg
+icons/building-16-filled.svg: 1.1.347 assets/Building/SVG/ic_fluent_building_16_filled.svg
 icons/building-20-filled.svg: 1.1.347 assets/Building/SVG/ic_fluent_building_20_filled.svg
 icons/building-20.svg: 1.1.347 assets/Building/SVG/ic_fluent_building_20_regular.svg
 icons/building-checkmark-20-filled.svg: 1.1.347 assets/Building Checkmark/SVG/ic_fluent_building_checkmark_20_filled.svg
@@ -11442,6 +11444,7 @@ icons/history-16.svg: 1.1.347 assets/History/SVG/ic_fluent_history_16_regular.sv
 icons/history-20-filled.svg: 1.1.347 assets/History/SVG/ic_fluent_history_20_filled.svg
 icons/history-20.svg: 1.1.347 assets/History/SVG/ic_fluent_history_20_regular.svg
 icons/history-copilot-20.svg: 1.1.347 assets/History/SVG/ic_fluent_history_20_regular.svg
+icons/home-16-filled.svg: 1.1.347 assets/Home/SVG/ic_fluent_home_16_filled.svg
 icons/home-20-filled.svg: 1.1.347 assets/Home/SVG/ic_fluent_home_20_filled.svg
 icons/home-20.svg: 1.1.347 assets/Home/SVG/ic_fluent_home_20_regular.svg
 icons/image-20.svg: 1.1.347 assets/Image/SVG/ic_fluent_image_20_regular.svg
@@ -11484,6 +11487,7 @@ icons/local-language-20.svg: 1.1.347 assets/Local Language/SVG/ic_fluent_local_l
 icons/location-20-filled.svg: 1.1.347 assets/Location/SVG/ic_fluent_location_20_filled.svg
 icons/location-20.svg: 1.1.272 assets/Location/SVG/ic_fluent_location_20_regular.svg
 icons/location-add-20.svg: 1.1.347 assets/Location Add/SVG/ic_fluent_location_add_20_regular.svg
+icons/location-add-20-filled.svg: 1.1.347 assets/Location Add/SVG/ic_fluent_location_add_20_filled.svg
 icons/location-live-20-filled.svg: 1.1.347 assets/Location Live/SVG/ic_fluent_location_live_20_filled.svg
 icons/location-settings-20.svg: 1.1.347 assets/Location Settings/SVG/ic_fluent_location_settings_20_regular.svg
 icons/lock-closed-16-filled.svg: 1.1.310 assets/Lock Closed/SVG/ic_fluent_lock_closed_16_filled.svg
