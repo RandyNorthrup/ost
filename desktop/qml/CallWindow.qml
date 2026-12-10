@@ -46,10 +46,13 @@ Window {
         target: callBackend
         function onCallConnectedAtMsChanged() {
             const at = callBackend.callConnectedAtMs
-            if (at > 0 && at !== win.connectedAt) {
-                win.connectedAt = at
-                win.seconds = Math.floor((Date.now() - at) / 1000)
-            }
+            if (at <= 0 || at === win.connectedAt) return
+            // Back to a held call after ours was left (the window went
+            // "ended" first): its "connected" picks it up. Still connected
+            // (the other side hung up): its clock carries on now.
+            if (win.state !== "connected") { win.nextConnectedAt = at; return }
+            win.connectedAt = at
+            win.seconds = Math.floor((Date.now() - at) / 1000)
         }
     }
     // The next "connected" is the same call carried on (a transfer, merge
