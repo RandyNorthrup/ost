@@ -7670,3 +7670,7 @@ pub fn weather_summary(v: &serde_json::Value, units: &str) -> serde_json::Value 
 #[cfg(test)]
 #[path = "calendar_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "calendar_groups_net_tests.rs"]
+mod groups_net_tests;
