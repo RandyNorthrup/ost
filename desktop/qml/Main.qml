@@ -416,7 +416,18 @@ Window {
             Shortcut { sequence: "Ctrl+" + (index + 1); onActivated: rail.pickAt(index) } }
     }
     // Open existing conversation in new window (Teams' PopoutConversation).
-    Shortcut { sequence: "Ctrl+O"; onActivated: if (rail.current === "chat" && conversation.visible && chatBackend.currentChatId) chatBackend.openChatWindow(chatBackend.currentChatId) }
+    // (As the conversation's own Open in new window: a channel in a channel
+    // window, a chat in a chat window.)
+    Shortcut {
+        sequence: "Ctrl+O"
+        onActivated: {
+            const id = chatBackend.currentChatId
+            if (rail.current !== "chat" || !conversation.visible || !id) return
+            if (String(id).endsWith("@thread.tacv2")) { window.openChannelWindow(id); return }
+            const c = chatList.chats.find(c => c.id === id) || {}
+            window.openChatWindow(id, chatBackend.currentChatName, c.peerMri || "", c.presence || "")
+        }
+    }
     Shortcut { sequence: "Ctrl+Shift+N"; onActivated: { chatList.draftsOpen = false; chatList.mentionsOpen = false; window.startNewChat(true) } }
     Shortcut { sequence: "Ctrl+,"; onActivated: window.launchSettingsGeneral() }
     Shortcut { sequence: "Ctrl+N"; onActivated: { chatList.draftsOpen = false; chatList.mentionsOpen = false; window.startNewChat() } }
