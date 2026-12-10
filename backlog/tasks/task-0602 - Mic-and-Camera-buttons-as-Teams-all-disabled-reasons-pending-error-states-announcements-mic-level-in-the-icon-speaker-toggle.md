@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-callbar'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-10T07:03:00Z'
+updated_date: '2026-12-10T12:42:00Z'
 labels:
   - parity
   - desktop
@@ -29,7 +29,7 @@ Priority from the gap list: P1. Created by the 2026-12-08 parity audit of docs/p
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 Camera and Mic show every one of Teams' disabled reasons in Teams' order when their condition holds (unit-tested reason ordering)
-- [ ] #2 Camera shows "Turning on camera…" while toggling and Teams' disabled/error icons
+- [x] #2 Camera shows "Turning on camera…" while toggling and Teams' disabled/error icons
 - [x] #3 Mic toggles announce Teams' strings, debounce 100 ms, and show "Mute mic (speaker is muted)" when the speaker is muted
 - [x] #4 The mic icon shows a live level meter as Teams does
 - [ ] #5 Hard-muted attendees see Teams' hints
@@ -61,4 +61,6 @@ Priority from the gap list: P1. Created by the 2026-12-08 parity audit of docs/p
 - agy (0a436d43): one volume to come back to for the speaker's mute (Ctrl+Shift+U, Mic ▾, Audio settings), never saved as 0; Ctrl+Shift+M with audio off, Ctrl+Space and the camera flyout honour the Mic/Camera disabled reasons; conversationStartTime and breakout managers apply from updates without the meeting capability.
 
 Built so far (2026-12-10, #330): every Mic and Camera disabled reason in Teams' order (unit-tested `mic_reason`/`camera_reason`) with Teams' tooltips, "Turning on camera…" while it turns, Teams' prohibited icons, mute/unmute announcements with the 100 ms debounce, the level-filled mic glyph, "Mute mic (speaker is muted)" behind Teams' enableSpeakerMutedIndicationInUbar (unset live, so off as in Teams), Ctrl+Shift+U and one speaker volume (default 50, saved, restored on unmute). Checked side by side with Teams desktop on testpc1 (Windows 11) rather than winpc: No Device Selected, No available camera found, chevrons. Left: Camera's error icon / InUse state (AC2) and the hard-mute hints (AC5: no caller shows them in Teams 26304).
+
+- AC2 in-use camera (2026-12-10, linuxlt): v4l2loopback /dev/video99 (max_openers=2) fed a test pattern and held by a second reader, so a third open gets EBUSY. In Teams' test call as OST Test 3 with OST_CAMERA_DEVICE=/dev/video99, each Camera press failed with "Couldn't turn on camera because it's being used by another app."; from the fifth failure (Teams' errorCount >= 5 for InUseByAnotherProcess) the Camera was disabled with the in-use reason and the Video Off glyph (Teams' VideoButton draws Video Off for every disabled reason but restricted video), and the sixth press did nothing. Module unloaded afterwards; no real camera opened.
 <!-- SECTION:NOTES:END -->
