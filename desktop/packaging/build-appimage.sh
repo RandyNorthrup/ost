@@ -260,7 +260,7 @@ install -Dm644 "$SRC/desktop/packaging/io.github.RandyNorthrup.ost.metainfo.xml"
 # BUNDLED-LIBRARIES.md, which names each library's package, version and
 # source package (bundled-libraries.sh; the release attaches that source as
 # ost-<version>-bundled-libraries-source.tar, fetch-bundled-sources.sh).
-# FFmpeg (GPL-2.0-or-later as built) isn't an Ubuntu package: its licence
+# FFmpeg (GPL-3.0-or-later as built) isn't an Ubuntu package: its licence
 # and BUILD-INFO are in usr/share/doc/ffmpeg, and its source release and
 # build script are in the same source archive.
 D=AppDir/usr/share/doc/ost
