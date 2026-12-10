@@ -31,6 +31,7 @@ Popup {
     onClosed: if (!acceptedNow) declined()
     property bool acceptedNow: false
     function show(t, c) { title = t; content = c; status = c ? "" : "error"; acceptedNow = false; open() }
+    function accept() { acceptedNow = true; close(); accepted() }
 
     Text {
         x: 24.67; y: 24.67; width: root.width - 89.33; height: 31.33
@@ -100,9 +101,7 @@ Popup {
             TapHandler {
                 onTapped: {
                     if (root.status !== "") { root.close(); return }
-                    root.acceptedNow = true
-                    root.close()
-                    root.accepted()
+                    root.accept()
                 }
             }
             Accessible.role: Accessible.Button
