@@ -397,6 +397,21 @@ impl OutgoingCall {
         self.joined_details.as_ref()
     }
 
+    /// What the meeting asks of us before it lets us in (its CAPTCHA, the
+    /// pre-meeting consent), from the join's answer.
+    pub fn join_checks(&self) -> super::join_checks::JoinChecks {
+        let me = self
+            .me
+            .0
+            .get("id")
+            .and_then(|i| i.as_str())
+            .unwrap_or_default();
+        self.joined_details
+            .as_ref()
+            .map(|d| super::join_checks::join_checks(d, me))
+            .unwrap_or_default()
+    }
+
     /// Join now on a preheated call, as Teams' joinPreheatedCall: our
     /// endpoint state with `preheatProperties: 0` (and `isMuted` when
     /// joining with the mic off) makes us visible (held in the lobby, the
@@ -405,6 +420,17 @@ impl OutgoingCall {
     /// Don't use audio, Phone audio). Nothing is renegotiated: the media is
     /// up already.
     pub async fn join_preheated(&mut self, muted: bool, with_audio: bool) -> Result<()> {
+        self.join_preheated_with(muted, with_audio, None).await
+    }
+
+    /// [`Self::join_preheated`] with the pre-join's answers to the
+    /// meeting's checks (its CAPTCHA, the pre-meeting consent).
+    pub async fn join_preheated_with(
+        &mut self,
+        muted: bool,
+        with_audio: bool,
+        answers: Option<&super::join_checks::JoinAnswers>,
+    ) -> Result<()> {
         if !self.preheated {
             return Ok(());
         }
@@ -413,11 +439,15 @@ impl OutgoingCall {
             .as_ref()
             .context("The preheated call has no endpoint state link")?;
         let n = seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        let mut body = preheat_join_body(&self.me.0, muted, n);
+        if let Some(a) = answers {
+            super::join_checks::apply_endpoint_state_answers(&mut body, a, 1);
+        }
         cc_post(
             &self.http,
             &self.skype_token(),
             link,
-            &preheat_join_body(&self.me.0, muted, n),
+            &body,
             "Join (preheated)",
         )
         .await?;
@@ -5299,6 +5329,9 @@ pub struct JoinHow<'a> {
     /// audio): the media is held from its start, so nothing is sent or
     /// played before the call shows as connected.
     pub without_audio: bool,
+    /// The pre-join's answers to the meeting's checks (its CAPTCHA, the
+    /// pre-meeting consent).
+    pub answers: Option<&'a super::join_checks::JoinAnswers>,
 }
 
 /// [`join_meeting`], the way `how` says.
@@ -5912,6 +5945,7 @@ async fn start_tagged(
                     .or_else(|| link.meeting_data.clone()),
                 conversation_url: how.kept.map(|k| k.controller.as_str()),
                 as_attendee: how.as_attendee,
+                answers: how.answers.cloned(),
             };
             signaling::join_meeting(
                 &http,

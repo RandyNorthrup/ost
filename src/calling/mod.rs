@@ -50,6 +50,7 @@ pub mod hfp;
 pub mod hid_telephony;
 pub mod ice;
 pub mod incoming;
+pub mod join_checks;
 pub mod live_event;
 pub mod live_roster;
 pub mod live_stream;

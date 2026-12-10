@@ -4706,11 +4706,14 @@ impl qobject::CallBackend {
                 tracing::info!("joining as an attendee (Preview as Attendee)");
             }
             let without_audio = JOIN_WITHOUT_AUDIO.swap(false, std::sync::atomic::Ordering::SeqCst);
+            // (A pre-join's answers to the meeting's checks, if it had any.)
+            let answers = if undo.is_none() { take_prejoin_answers() } else { None };
             let how = outgoing::JoinHow {
                 meeting_data_wait: moving.then_some(std::time::Duration::from_secs(2)),
                 kept: kept.as_ref(),
                 as_attendee,
                 without_audio,
+                answers: answers.as_ref(),
             };
             if kept.is_some() {
                 tracing::info!("back to the main meeting through its kept conversation");
@@ -4738,7 +4741,7 @@ impl qobject::CallBackend {
                 call_tag = outgoing::new_call_tag();
                 let (retry_tx, retry_rx) = tokio::sync::oneshot::channel();
                 placing_id = set_cancel_placing(retry_tx);
-                let how = outgoing::JoinHow { meeting_data_wait: how.meeting_data_wait, kept: kept.as_ref(), as_attendee: how.as_attendee, without_audio: how.without_audio };
+                let how = outgoing::JoinHow { meeting_data_wait: how.meeting_data_wait, kept: kept.as_ref(), as_attendee: how.as_attendee, without_audio: how.without_audio, answers: answers.as_ref() };
                 result = outgoing::join_meeting_with(&link, &call_tag, how, retry_rx).await;
             }
             let mut slot = call_slot().lock().await;

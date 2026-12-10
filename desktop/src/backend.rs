@@ -3196,6 +3196,23 @@ pub(crate) fn prejoin_stopped(join: u64) -> bool {
     join != 0 && PREJOIN_STOPPED_UP_TO.load(std::sync::atomic::Ordering::SeqCst) >= join
 }
 
+/// The pre-join's answers to the meeting's checks (its CAPTCHA, the
+/// pre-meeting consent, TASK-0625), for the join Join now starts next.
+pub(crate) static PREJOIN_ANSWERS: std::sync::Mutex<
+    Option<teams_cli::calling::join_checks::JoinAnswers>,
+> = std::sync::Mutex::new(None);
+
+pub(crate) fn set_prejoin_answers(a: Option<teams_cli::calling::join_checks::JoinAnswers>) {
+    *PREJOIN_ANSWERS.lock().unwrap_or_else(|e| e.into_inner()) = a;
+}
+
+pub(crate) fn take_prejoin_answers() -> Option<teams_cli::calling::join_checks::JoinAnswers> {
+    PREJOIN_ANSWERS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take()
+}
+
 /// The Edit display name waiting for its result (its operation id): Teams
 /// says "Couldn't update display name." when the result rejects it or
 /// none comes within its timeout (TASK-0623).
