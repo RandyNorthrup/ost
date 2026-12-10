@@ -144,17 +144,21 @@ Rectangle {
             const p = root.teamOpenPending
             root.teamOpenPending = ({})
             const sent = Object.assign({}, root.teamSaveSent)
-            for (const thread in p) if (thread) { sent[thread] = p[thread]; chatBackend.channelAction("team-collapsed", "", thread, p[thread] ? "true" : "false") }
+            for (const thread in p) if (thread) sent[thread] = p[thread]
             root.teamSaveSent = sent
+            for (const thread in p) if (thread) chatBackend.channelAction("team-collapsed", "", thread, p[thread] ? "true" : "false")
         }
     }
     Connections {
         target: chatBackend
         function onChannelActionResultChanged() {
             const r = JSON.parse(chatBackend.channelActionResult || "{}")
-            // (Only this list's own: a popped-out list has its own.)
-            if (r.op !== "team-collapsed" || r.ok || !(r.channel in root.teamSaveSent)) return
+            // (Only this list's own: a popped-out list has its own. Done
+            // with once its outcome is in.)
+            if (r.op !== "team-collapsed" || !(r.channel in root.teamSaveSent)) return
             const collapsed = root.teamSaveSent[r.channel] === true
+            const left = Object.assign({}, root.teamSaveSent); delete left[r.channel]; root.teamSaveSent = left
+            if (r.ok) return
             backend.showToast(collapsed ? qsTr("We couldn't collapse the team.") : qsTr("We couldn't expand the team."), "error")
             // (Back as the server has it.)
             const t = root.teams.find(x => x.thread_id === r.channel)
