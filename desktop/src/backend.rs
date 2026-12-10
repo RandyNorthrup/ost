@@ -3005,6 +3005,7 @@ fn channel_action_outcome(
             | "team-collapsed"
             | "channel-members"
             | "tag-members"
+            | "shared-with"
     ) {
         static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         outcome["seq"] = json!(SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
