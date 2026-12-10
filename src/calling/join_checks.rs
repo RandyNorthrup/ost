@@ -178,6 +178,22 @@ pub struct CaptchaChallenge {
     pub content: Vec<u8>,
 }
 
+impl CaptchaChallenge {
+    /// The picture (or recording) as a `data:` URL for the dialog.
+    pub fn data_url(&self) -> String {
+        use base64::Engine as _;
+        let ct = if self.content_type.is_empty() {
+            "application/octet-stream"
+        } else {
+            self.content_type.as_str()
+        };
+        format!(
+            "data:{ct};base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(&self.content)
+        )
+    }
+}
+
 /// The challenge from the service's reply: the body is the picture (or
 /// recording), the `challenge-id` and `azureregion` headers name it.
 pub fn captcha_challenge_from(

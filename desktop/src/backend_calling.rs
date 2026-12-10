@@ -191,6 +191,9 @@ pub mod qobject {
         /// details ({title, start, end}; "" until known): what Teams'
         /// pre-join shows for a meeting opened from a link.
         #[qproperty(QString, prejoin_info_json)]
+        /// The pre-join's CAPTCHA (TASK-0625): {loading, error, dataUrl,
+        /// kind ("Visual" / "Audio")}, "" when none was asked for.
+        #[qproperty(QString, prejoin_captcha_json)]
         /// The meeting's notes link the call shares (its
         /// collabResources.notes meeting state), "" until someone made them.
         #[qproperty(QString, call_notes_url)]
@@ -800,6 +803,19 @@ pub mod qobject {
         /// whether the meeting offers Phone audio (prejoin_phone_json).
         #[qinvokable]
         fn check_prejoin_phone(self: Pin<&mut CallBackend>, join_url: &QString);
+        /// Fetch a CAPTCHA for the pre-join (Teams' getChallenge, "Visual"
+        /// or "Audio") into prejoin_captcha_json.
+        #[qinvokable]
+        fn fetch_prejoin_captcha(self: Pin<&mut CallBackend>, kind: &QString);
+        /// The pre-join's answers for its next Join now: the CAPTCHA's
+        /// solution ("" for none) and whether the pre-meeting consent was
+        /// accepted.
+        #[qinvokable]
+        fn set_prejoin_answers(
+            self: Pin<&mut CallBackend>,
+            captcha_solution: &QString,
+            consent: bool,
+        );
         /// The pre-join window's Join now: the preheated call is joined
         /// for real (with the mic as chosen; `with_audio` false: Don't use
         /// audio or Phone audio), else the meeting is joined as before.
@@ -1738,6 +1754,9 @@ pub(crate) fn set_prejoin_event_json(v: QString) {
 pub(crate) fn set_prejoin_info_json(v: QString) {
     CALL.with(|o| o.set_prejoin_info_json(v));
 }
+pub(crate) fn set_prejoin_captcha_json(v: QString) {
+    CALL.with(|o| o.set_prejoin_captcha_json(v));
+}
 pub(crate) fn set_call_notes_url(v: QString) {
     CALL.with(|o| o.set_call_notes_url(v));
 }
@@ -2081,6 +2100,7 @@ pub struct CallRust {
     prejoin_phone_json: QString,
     prejoin_event_json: QString,
     prejoin_info_json: QString,
+    prejoin_captcha_json: QString,
     other_device_call_json: QString,
     call_notes_url: QString,
     call_end_reason: QString,
@@ -6448,6 +6468,56 @@ impl qobject::CallBackend {
         });
     }
 
+    pub fn fetch_prejoin_captcha(self: Pin<&mut Self>, kind: &QString) {
+        use teams_cli::calling::join_checks::{CaptchaKind, fetch_captcha_signed_in};
+        let kind = if kind.to_string() == "Audio" {
+            CaptchaKind::Audio
+        } else {
+            CaptchaKind::Visual
+        };
+        calling::set_prejoin_captcha_json(QString::from(
+            serde_json::json!({ "loading": true, "kind": kind.as_str() })
+                .to_string()
+                .as_str(),
+        ));
+        let qt = self.qt_thread();
+        // (Teams' X-Client-UI-Language: its locale, English when untranslated.)
+        let language = Some(teams_cli::i18n::locale())
+            .filter(|l| !l.is_empty())
+            .unwrap_or_else(|| "en-US".to_string());
+        runtime().spawn(async move {
+            let json = match fetch_captcha_signed_in(kind, &language).await {
+                Ok(ch) => {
+                    let json = serde_json::json!({ "loading": false, "kind": kind.as_str(), "dataUrl": ch.data_url() });
+                    *PREJOIN_CAPTCHA.lock().unwrap_or_else(|e| e.into_inner()) = Some(ch);
+                    json
+                }
+                Err(e) => {
+                    tracing::warn!("pre-join CAPTCHA: {}", short_error(&e));
+                    serde_json::json!({ "loading": false, "kind": kind.as_str(), "error": short_error(&e) })
+                }
+            };
+            let _ = qt.queue(move |_| calling::set_prejoin_captcha_json(QString::from(json.to_string().as_str())));
+        });
+    }
+
+    pub fn set_prejoin_answers(self: Pin<&mut Self>, captcha_solution: &QString, consent: bool) {
+        let solution = captcha_solution.to_string();
+        let captcha = (!solution.is_empty())
+            .then(|| {
+                PREJOIN_CAPTCHA
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .as_ref()
+                    .map(|ch| teams_cli::calling::join_checks::captcha_answer(ch, &solution))
+            })
+            .flatten();
+        set_prejoin_answers(Some(teams_cli::calling::join_checks::JoinAnswers {
+            captcha,
+            consent,
+        }));
+    }
+
     pub fn check_prejoin_phone(self: Pin<&mut Self>, join_url: &QString) {
         let url = join_url.to_string();
         calling::set_prejoin_phone_json(QString::from(r#"{"checked":false,"available":false}"#));
@@ -6720,7 +6790,12 @@ impl qobject::CallBackend {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let muted = !mic_on || !with_audio;
-            match call.join_preheated(muted, with_audio).await {
+            // (The pre-join's answers to the meeting's checks, if any.)
+            let answers = take_prejoin_answers();
+            match call
+                .join_preheated_with(muted, with_audio, answers.as_ref())
+                .await
+            {
                 // Cancel stopped it while it was being promoted: leave.
                 // (Cancel already ended the call view.)
                 Ok(()) if prejoin_stopped(join) => {

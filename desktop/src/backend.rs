@@ -3202,6 +3202,11 @@ pub(crate) static PREJOIN_ANSWERS: std::sync::Mutex<
     Option<teams_cli::calling::join_checks::JoinAnswers>,
 > = std::sync::Mutex::new(None);
 
+/// The pre-join's CAPTCHA as last fetched (what its answer names).
+pub(crate) static PREJOIN_CAPTCHA: std::sync::Mutex<
+    Option<teams_cli::calling::join_checks::CaptchaChallenge>,
+> = std::sync::Mutex::new(None);
+
 pub(crate) fn set_prejoin_answers(a: Option<teams_cli::calling::join_checks::JoinAnswers>) {
     *PREJOIN_ANSWERS.lock().unwrap_or_else(|e| e.into_inner()) = a;
 }
@@ -3504,6 +3509,19 @@ async fn preheat_for_prejoin(
                                     "lobby": people["lobby"],
                                     "people": people["people"],
                                     "meetingType": teams_cli::calling::meeting_options::meeting_type(d),
+                                    // What the meeting asks before it lets
+                                    // us in (TASK-0625): Teams' pre-join
+                                    // stops Join now for each.
+                                    "checks": {
+                                        let c = call.join_checks();
+                                        serde_json::json!({
+                                            "captcha": c.captcha,
+                                            "consent": c.consent,
+                                            "consentTitle": c.consent_info.as_ref().map(|i| i.title.clone()).unwrap_or_default(),
+                                            "consentContent": c.consent_info.as_ref().map(|i| i.content.clone()).unwrap_or_default(),
+                                            "otpIdentity": c.otp_identity.unwrap_or_default(),
+                                        })
+                                    },
                                     // Teams' pre-join alert (TASK-0625): OST
                                     // signs in, so never as a guest.
                                     "alert": teams_cli::calling::meeting_options::meeting_capability(d)
