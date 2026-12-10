@@ -2995,7 +2995,7 @@ Window {
                     onLoaded: { win.registerBarItem(modelData, item); if ("control" in item) item.control = modelData }
                 }
             }
-            BarButton {
+            CallBarButton {
                 id: leaveButton
                 // In a room joined over the held main meeting: Teams' "Leave
                 // room" with its exit arrow, and Leave meeting in its menu.
@@ -4797,7 +4797,7 @@ Window {
                     font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
                     Accessible.role: Accessible.Heading; Accessible.name: text
                 }
-                BarButton {
+                CallBarButton {
                     x: parent.width - 56; y: 6; width: 32; height: 31.3
                     icon: "dismiss-20"; label: ""; tip: ""
                     onClicked: win.side = ""
@@ -5523,21 +5523,21 @@ Window {
                         Accessible.name: qsTr("Resume")
                     }
                 }
-                BarButton { icon: "call-chat"; label: qsTr("Chat"); tip: qsTr("Chat"); onClicked: if (win.heldMeeting) chatBackend.openChatWindow(win.heldMeeting.thread) }
-                BarButton { icon: "call-people"; label: qsTr("People"); enabled: false }
-                BarButton { icon: "call-raise"; label: qsTr("Raise"); enabled: false }
-                BarButton { icon: "call-react"; label: qsTr("React"); enabled: false }
-                BarButton { icon: "call-view"; label: qsTr("View"); enabled: false }
-                BarButton { icon: "call-controls"; label: qsTr("Controls"); enabled: false }
-                BarButton { icon: "call-notes"; label: qsTr("Notes"); enabled: false }
-                BarButton { icon: "call-rooms"; label: qsTr("Rooms"); tip: qsTr("Breakout rooms"); checked: heldWindow.roomsShown; onClicked: heldWindow.roomsShown = !heldWindow.roomsShown }
-                BarButton { icon: "call-apps"; label: qsTr("Apps"); enabled: false }
+                CallBarButton { icon: "call-chat"; label: qsTr("Chat"); tip: qsTr("Chat"); onClicked: if (win.heldMeeting) chatBackend.openChatWindow(win.heldMeeting.thread) }
+                CallBarButton { icon: "call-people"; label: qsTr("People"); enabled: false }
+                CallBarButton { icon: "call-raise"; label: qsTr("Raise"); enabled: false }
+                CallBarButton { icon: "call-react"; label: qsTr("React"); enabled: false }
+                CallBarButton { icon: "call-view"; label: qsTr("View"); enabled: false }
+                CallBarButton { icon: "call-controls"; label: qsTr("Controls"); enabled: false }
+                CallBarButton { icon: "call-notes"; label: qsTr("Notes"); enabled: false }
+                CallBarButton { icon: "call-rooms"; label: qsTr("Rooms"); tip: qsTr("Breakout rooms"); checked: heldWindow.roomsShown; onClicked: heldWindow.roomsShown = !heldWindow.roomsShown }
+                CallBarButton { icon: "call-apps"; label: qsTr("Apps"); enabled: false }
                 Rectangle { width: 17; height: 60; color: "transparent"; Rectangle { anchors.centerIn: parent; width: 0.67; height: 32; color: theme.divider } }
-                BarButton { icon: "call-camera-off-filled"; label: qsTr("Camera"); strong: true; split: true; enabled: false }
-                BarButton { icon: "call-mic-off-filled"; label: qsTr("Mic"); strong: true; split: true; enabled: false }
-                BarButton { icon: "call-share-filled"; label: qsTr("Share"); strong: true; enabled: false }
+                CallBarButton { icon: "call-camera-off-filled"; label: qsTr("Camera"); strong: true; split: true; enabled: false }
+                CallBarButton { icon: "call-mic-off-filled"; label: qsTr("Mic"); strong: true; split: true; enabled: false }
+                CallBarButton { icon: "call-share-filled"; label: qsTr("Share"); strong: true; enabled: false }
                 Rectangle { width: 17; height: 60; color: "transparent"; Rectangle { anchors.centerIn: parent; width: 0.67; height: 32; color: theme.divider } }
-                BarButton { icon: "call-leave-filled"; label: qsTr("Leave"); strong: true; iconColor: theme.hc("#B10E1C", "#FFFFFF"); tip: qsTr("Leave"); onClicked: callBackend.leaveHeldMeeting() }
+                CallBarButton { icon: "call-leave-filled"; label: qsTr("Leave"); strong: true; iconColor: theme.hc("#B10E1C", "#FFFFFF"); tip: qsTr("Leave"); onClicked: callBackend.leaveHeldMeeting() }
             }
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
         }
@@ -7109,12 +7109,12 @@ Window {
     // tooltips (titles and shortcuts as Teams shows them).
     // Compact: 9 wide, the line 4 in and 21.6 tall.
     Component { id: barDivider; Item { width: win.ubarDivider; height: bar.height; Rectangle { x: win.compactBar ? 4 : 8; y: win.compactBar ? 8.9 : 13.5; width: 0.67; height: win.compactBar ? 21.6 : 33; color: theme.stroke } } }
-    Component { id: cPopout; BarButton { icon: "call-popout"; label: qsTr("Pop out"); tip: qsTr("Pop out"); onClicked: win.runControl("PopoutContentButton") } }
+    Component { id: cPopout; CallBarButton { icon: "call-popout"; label: qsTr("Pop out"); tip: qsTr("Pop out"); onClicked: win.runControl("PopoutContentButton") } }
     // Presenting a Whiteboard: Teams' whiteboard-sharing-controls, "Stop
     // sharing" (62 wide, measured 2026-11-18).
     Component {
         id: cContentStop
-        BarButton {
+        CallBarButton {
             icon: win.newControls ? "nmc-share-stop" : "call-share-stop-filled"; label: qsTr("Stop sharing"); strong: !win.newControls
             iconColor: theme.hc("#B10E1C", "#FFFFFF")
             tip: qsTr("Stop sharing")
@@ -7128,20 +7128,20 @@ Window {
         Row {
             // Viewing: Take control (ppt-sharing-viewer-controls'
             // takeControlPptBtn).
-            BarButton {
+            CallBarButton {
                 enabled: host.holdOk("PptControlsSection")
                 visible: host.pptViewed
                 icon: "take-control-20"; label: qsTr("Take control"); tip: qsTr("Take control")
                 onClicked: host.runControl("PptControlsSection")
             }
-            BarButton {
+            CallBarButton {
                 enabled: host.holdOk("PptControlsSection")
                 visible: !host.pptViewed
                 id: pptLayoutB
                 icon: "scb-layout"; label: qsTr("Layout"); tip: qsTr("Layout")
                 onClicked: { pptLayoutMenu.parent = pptLayoutB; pptLayoutMenu.open() }
             }
-            BarButton {
+            CallBarButton {
                 enabled: host.holdOk("PptControlsSection")
                 visible: !host.pptViewed
                 icon: host.newControls ? "nmc-share-stop" : "call-share-stop-filled"; label: qsTr("Stop sharing"); strong: !host.newControls
@@ -7192,11 +7192,11 @@ Window {
         confirmText: qsTr("Stop presenting")
         onConfirmed: callBackend.contentShareStop()
     }
-    Component { id: cTransfer; BarButton { icon: "call-transfer"; label: qsTr("Transfer"); tip: qsTr("Transfer"); enabled: win.controlEnabled("CallTransferButtonV2"); checked: picker.visible && picker.mode === "transfer"; onClicked: win.runControl("CallTransferButtonV2") } }
-    Component { id: cConsult; BarButton { icon: "consult"; label: qsTr("Consult"); tip: qsTr("Consult then transfer"); enabled: win.controlEnabled("CallConsultativeTransferButtonV2"); checked: picker.visible && picker.mode === "consult"; onClicked: win.runControl("CallConsultativeTransferButtonV2") } }
+    Component { id: cTransfer; CallBarButton { icon: "call-transfer"; label: qsTr("Transfer"); tip: qsTr("Transfer"); enabled: win.controlEnabled("CallTransferButtonV2"); checked: picker.visible && picker.mode === "transfer"; onClicked: win.runControl("CallTransferButtonV2") } }
+    Component { id: cConsult; CallBarButton { icon: "consult"; label: qsTr("Consult"); tip: qsTr("Consult then transfer"); enabled: win.controlEnabled("CallConsultativeTransferButtonV2"); checked: picker.visible && picker.mode === "consult"; onClicked: win.runControl("CallConsultativeTransferButtonV2") } }
     // Merge Calls (merge-calls): Teams desktop's bar while another call is
     // held, between Transfer and More (measured 2026-12-09: 59 wide).
-    Component { id: cMerge; BarButton { icon: "merge-calls"; label: qsTr("Merge Calls", "calling:kdbnmd3pi"); tip: qsTr("Merge Calls", "calling:kdbnmd3pi"); enabled: win.controlEnabled("MergeCallsButton"); checked: mergeDialog.visible; onClicked: win.runControl("MergeCallsButton") } }
+    Component { id: cMerge; CallBarButton { icon: "merge-calls"; label: qsTr("Merge Calls", "calling:kdbnmd3pi"); tip: qsTr("Merge Calls", "calling:kdbnmd3pi"); enabled: win.controlEnabled("MergeCallsButton"); checked: mergeDialog.visible; onClicked: win.runControl("MergeCallsButton") } }
     // Teams' "Choose a call to merge" (Teams desktop 26304, measured
     // 2026-12-09 with ost-test1 holding ost-test2 for ost-test3): 400 x 224,
     // padding 24, radius 8; the title 20/28 semibold; a row per held call,
@@ -7233,8 +7233,8 @@ Window {
             Accessible.name: qsTr("Call with %1").arg(win.heldCall ? win.heldCall.name : "")
         }
     }
-    Component { id: cDialpad; BarButton { icon: "dialpad"; label: qsTr("Dial pad"); tip: qsTr("Dial pad"); enabled: win.controlEnabled("DialpadButton"); checked: dialPad.visible; onClicked: win.runControl("DialpadButton") } }
-    Component { id: cHold; BarButton { icon: "pause"; label: qsTr("Hold"); tip: qsTr("Hold"); enabled: win.controlEnabled("HoldButton"); onClicked: win.runControl("HoldButton") } }
+    Component { id: cDialpad; CallBarButton { icon: "dialpad"; label: qsTr("Dial pad"); tip: qsTr("Dial pad"); enabled: win.controlEnabled("DialpadButton"); checked: dialPad.visible; onClicked: win.runControl("DialpadButton") } }
+    Component { id: cHold; CallBarButton { icon: "pause"; label: qsTr("Hold"); tip: qsTr("Hold"); enabled: win.controlEnabled("HoldButton"); onClicked: win.runControl("HoldButton") } }
     // Held: Teams' "Resume" text button in the contextual group.
     Component {
         id: cResume
@@ -7263,11 +7263,11 @@ Window {
     }
     // Copilot (meeting-collab-button): Teams' Copilot mark, filled while
     // its pane is open; "Open Copilot (Alt+C)" / "Close Copilot".
-    Component { id: cCopilot; BarButton { icon: win.side === "copilot" ? "copilot-filled-48" : "ai-copilot"; label: qsTr("Copilot"); checked: win.side === "copilot"; tip: win.side === "copilot" ? qsTr("Close Copilot") : qsTr("Open Copilot"); shortcut: win.side === "copilot" ? "" : "Alt+C"; enabled: win.controlEnabled("MeetingCollabButton"); onClicked: win.runControl("MeetingCollabButton") } }
-    Component { id: cChat; BarButton { icon: win.newControls ? "nmc-chat" : "call-chat"; label: qsTr("Chat"); checked: win.side === "chat"; tip: win.side === "chat" ? qsTr("Hide conversation") : qsTr("Show conversation"); enabled: win.controlEnabled("ChatButton"); onClicked: win.runControl("ChatButton") } }
+    Component { id: cCopilot; CallBarButton { icon: win.side === "copilot" ? "copilot-filled-48" : "ai-copilot"; label: qsTr("Copilot"); checked: win.side === "copilot"; tip: win.side === "copilot" ? qsTr("Close Copilot") : qsTr("Open Copilot"); shortcut: win.side === "copilot" ? "" : "Alt+C"; enabled: win.controlEnabled("MeetingCollabButton"); onClicked: win.runControl("MeetingCollabButton") } }
+    Component { id: cChat; CallBarButton { icon: win.newControls ? "nmc-chat" : "call-chat"; label: qsTr("Chat"); checked: win.side === "chat"; tip: win.side === "chat" ? qsTr("Hide conversation") : qsTr("Show conversation"); enabled: win.controlEnabled("ChatButton"); onClicked: win.runControl("ChatButton") } }
     Component {
         id: cPeople
-        BarButton {
+        CallBarButton {
             id: peopleButton
             icon: win.newControls ? "nmc-people" : "call-people"; label: qsTr("People"); checked: win.side === "people"
             readonly property int count: win.roster.length
@@ -7297,23 +7297,23 @@ Window {
     // label is always calling_raise_hand_icon_label ("Raise"), shown active
     // while your hand is up; only its tooltip (and aria label) says Lower.
     // Full screen is the same: one "Full screen" label, toggled.
-    Component { id: cRaise;BarButton { icon: "call-raise"; label: qsTr("Raise", "calling:k9th2ytq2"); checked: win.handRaised; tip: win.handRaised ? qsTr("Lower your hand") : qsTr("Raise your hand"); shortcut: "Ctrl+Shift+K"; enabled: win.controlEnabled("RaiseHandsButton"); onClicked: win.runControl("RaiseHandsButton") } }
+    Component { id: cRaise;CallBarButton { icon: "call-raise"; label: qsTr("Raise", "calling:k9th2ytq2"); checked: win.handRaised; tip: win.handRaised ? qsTr("Lower your hand") : qsTr("Raise your hand"); shortcut: "Ctrl+Shift+K"; enabled: win.controlEnabled("RaiseHandsButton"); onClicked: win.runControl("RaiseHandsButton") } }
     // The new controls: React holds Raise hand too; its glyph is the
     // emoji-hand, filled in brand while your hand is up.
-    Component { id: cReact; BarButton { icon: !win.newControls ? "call-react" : win.handRaised ? "nmc-react-filled" : "nmc-react"; label: qsTr("React"); checked: reactMenu.visible
+    Component { id: cReact; CallBarButton { icon: !win.newControls ? "call-react" : win.handRaised ? "nmc-react-filled" : "nmc-react"; label: qsTr("React"); checked: reactMenu.visible
             iconColor: win.newControls && win.handRaised ? theme.brand : hovered ? theme.text : theme.textStrong
             tip: !win.newControls ? qsTr("Send a reaction") : win.handRaised ? qsTr("React or lower your hand. Your hand is raised") : qsTr("React or raise your hand. Your hand is not raised"); enabled: win.controlEnabled("ReactionButton"); onClicked: win.runControl("ReactionButton") } }
-    Component { id: cView; BarButton { id: viewB; icon: "call-view"; label: qsTr("View"); tip: qsTr("Change your view"); checked: viewMenu.visible && viewMenu.parent === viewB; enabled: win.controlEnabled("ViewModeButton"); onClicked: win.runControl("ViewModeButton") } }
+    Component { id: cView; CallBarButton { id: viewB; icon: "call-view"; label: qsTr("View"); tip: qsTr("Change your view"); checked: viewMenu.visible && viewMenu.parent === viewB; enabled: win.controlEnabled("ViewModeButton"); onClicked: win.runControl("ViewModeButton") } }
     // Controls: the meeting options (organizers), as Teams opens them.
-    Component { id: cControls; BarButton { id: ctlB; icon: win.newControls ? "nmc-controls" : "call-controls"; label: qsTr("Controls"); checked: controlsMenu.visible; enabled: win.controlEnabled("OrganizerControlButton"); onClicked: win.runControl("OrganizerControlButton"); Component.onCompleted: win.controlsButton = ctlB } }
+    Component { id: cControls; CallBarButton { id: ctlB; icon: win.newControls ? "nmc-controls" : "call-controls"; label: qsTr("Controls"); checked: controlsMenu.visible; enabled: win.controlEnabled("OrganizerControlButton"); onClicked: win.runControl("OrganizerControlButton"); Component.onCompleted: win.controlsButton = ctlB } }
     // Notes: Teams keeps meeting notes in the meeting chat's Notes tab.
-    Component { id: cNotes; BarButton { icon: win.newControls ? "nmc-notes" : "call-notes"; label: qsTr("Notes"); tip: win.side === "notes" ? qsTr("Close notes") : qsTr("Open notes"); checked: win.side === "notes"; enabled: win.controlEnabled("MeetingDetailsButton"); onClicked: win.runControl("MeetingDetailsButton") } }
-    Component { id: cRooms; BarButton { icon: host.newControls ? "nmc-rooms" : "call-rooms"; label: qsTr("Rooms"); tip: host.ubarFacts.demotedManager ? qsTr("The organizer removed you from the list of people who can manage rooms.") : host.breakoutRooms.length ? qsTr("Breakout rooms") : qsTr("Create breakout rooms"); checked: host.side === "rooms"; enabled: host.controlEnabled("StartBreakoutRoomButton"); onClicked: host.runControl("StartBreakoutRoomButton") } }
+    Component { id: cNotes; CallBarButton { icon: win.newControls ? "nmc-notes" : "call-notes"; label: qsTr("Notes"); tip: win.side === "notes" ? qsTr("Close notes") : qsTr("Open notes"); checked: win.side === "notes"; enabled: win.controlEnabled("MeetingDetailsButton"); onClicked: win.runControl("MeetingDetailsButton") } }
+    Component { id: cRooms; CallBarButton { icon: host.newControls ? "nmc-rooms" : "call-rooms"; label: qsTr("Rooms"); tip: host.ubarFacts.demotedManager ? qsTr("The organizer removed you from the list of people who can manage rooms.") : host.breakoutRooms.length ? qsTr("Breakout rooms") : qsTr("Create breakout rooms"); checked: host.side === "rooms"; enabled: host.controlEnabled("StartBreakoutRoomButton"); onClicked: host.runControl("StartBreakoutRoomButton") } }
     // A More grid control the user pinned to the bar (new controls): its
     // grid label and glyph.
     Component {
         id: cPinned
-        BarButton {
+        CallBarButton {
             readonly property string ctl: parent ? parent.modelData : ""
             readonly property var entry: win.gridEntry(ctl) || ({ label: "", icon: "" })
             icon: entry.icon; label: entry.label; tip: entry.label
@@ -7372,16 +7372,16 @@ Window {
     // their glyph (PlayCircle filled, DismissCircle) and label, as wide as
     // the label (measured 2026-11-18: "Start event" 53.4, "End event"
     // 49.3), greyed while a presenter starts or ends it.
-    Component { id: cStartEvent; BarButton { icon: "play-circle-20-filled"; label: win.startLabel; labelPad: 1.33; enabled: !win.liveEvent.busy
+    Component { id: cStartEvent; CallBarButton { icon: "play-circle-20-filled"; label: win.startLabel; labelPad: 1.33; enabled: !win.liveEvent.busy
         tip: win.liveEvent.busy ? (win.liveEvent.streaming ? qsTr("A presenter already started the event") : qsTr("A presenter already started the meeting")) : win.startLabel
         onClicked: win.runControl("StagingRoomStartMeetingButton") } }
-    Component { id: cEndEvent; BarButton { icon: "dismiss-circle-20"; label: win.endLabel; labelPad: 1.33; enabled: !win.liveEvent.busy
+    Component { id: cEndEvent; CallBarButton { icon: "dismiss-circle-20"; label: win.endLabel; labelPad: 1.33; enabled: !win.liveEvent.busy
         tip: win.liveEvent.busy ? (win.isEvent ? qsTr("Someone already ended the event") : qsTr("Someone already ended the meeting")) : win.endLabel
         onClicked: win.runControl("StagingRoomEndMeetingButton") } }
-    Component { id: cQna; BarButton { icon: "chat-bubbles-question-20"; label: "Q&A"; tip: "Q&A"; checked: win.side === "qna"; onClicked: win.runControl("YammerQnaButton") } }
+    Component { id: cQna; CallBarButton { icon: "chat-bubbles-question-20"; label: "Q&A"; tip: "Q&A"; checked: win.side === "qna"; onClicked: win.runControl("YammerQnaButton") } }
     Component { id: cReturnMain; BarTextButton { label: qsTr("Return"); control: "BreakoutRoomReturnToMainButton" } }
-    Component { id: cApps; BarButton { id: appsB; icon: "call-apps"; label: qsTr("Apps"); tip: appsMenu.visible ? qsTr("Close apps") : qsTr("Find apps and more"); checked: appsMenu.visible && appsMenu.parent === appsB; enabled: win.transferState !== "transferring"; onClicked: win.runControl("MeetingAppsAddButton") } }
-    Component { id: cMore; BarButton { icon: win.newControls ? "nmc-more" : "call-more"; label: qsTr("More"); tip: qsTr("More actions"); checked: moreMenu.visible || newMore.visible; dropTarget: win.dragZone === "more"; enabled: win.transferState !== "transferring"; onClicked: win.runControl("MoreButton") } }
+    Component { id: cApps; CallBarButton { id: appsB; icon: "call-apps"; label: qsTr("Apps"); tip: appsMenu.visible ? qsTr("Close apps") : qsTr("Find apps and more"); checked: appsMenu.visible && appsMenu.parent === appsB; enabled: win.transferState !== "transferring"; onClicked: win.runControl("MeetingAppsAddButton") } }
+    Component { id: cMore; CallBarButton { icon: win.newControls ? "nmc-more" : "call-more"; label: qsTr("More"); tip: qsTr("More actions"); checked: moreMenu.visible || newMore.visible; dropTarget: win.dragZone === "more"; enabled: win.transferState !== "transferring"; onClicked: win.runControl("MoreButton") } }
     /// Teams' Camera disabled reasons as their tooltips (ubar
     /// CameraReason, first match wins).
     function cameraReasonText(r) {
@@ -7406,7 +7406,7 @@ Window {
     }
     Component {
         id: cCamera
-        BarButton {
+        CallBarButton {
             id: camB
             // Teams' VideoButton: the glyph of the state it's heading for
             // (on while it turns on), Video Prohibited when attendee video
@@ -7428,7 +7428,7 @@ Window {
     }
     Component {
         id: cMic
-        BarButton {
+        CallBarButton {
             id: micB
             // Teams' getIconTitle: "speaker-mute" while the audio is off,
             // Mic Prohibited for a restricted attendee, and while the mic
@@ -7453,7 +7453,7 @@ Window {
     // Stop control.
     Component {
         id: cTakeControl
-        BarButton {
+        CallBarButton {
             readonly property string st: win.controlState.state || "none"
             icon: "take-control-20"
             label: st === "controlling" ? qsTr("Stop control") : st === "requested" ? qsTr("Waiting for approval") : qsTr("Take control")
@@ -7466,7 +7466,7 @@ Window {
     }
     Component {
         id: cShare
-        BarButton {
+        CallBarButton {
             icon: win.newControls ? (win.sharing ? "nmc-share-stop" : "nmc-share") : win.sharing ? "call-share-stop-filled" : "call-share-filled"
             label: win.sharing ? qsTr("Stop sharing") : qsTr("Share"); strong: !win.newControls
             iconColor: win.sharing ? theme.hc("#B10E1C", "#FFFFFF") : win.newControls && !hovered ? theme.textStrong : theme.text
@@ -7510,7 +7510,7 @@ Window {
             }
         }
     }
-    component BarButton: Item {
+    component CallBarButton: Item {
         id: bb
         // The window and its theme, read once (the component's own scope
         // doesn't see the window's ids).
