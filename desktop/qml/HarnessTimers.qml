@@ -340,16 +340,16 @@ QtObject {
         property int step: 0
         property int wait: 0
         onTriggered: {
-            const dir = (args.find(a => a.startsWith("--shots=")) || "--shots=/tmp/calls").slice(8) + "/"
-            const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "voicemail-" + n + ".png"))
-            const v = callsView
+            var dir = (args.find(a => a.startsWith("--shots=")) || "--shots=/tmp/calls").slice(8) + "/"
+            var shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "voicemail-" + n + ".png"))
+            var v = callsView
             if (step === 0) rail.current = "calls"
             else if (step === 1 && (!v || v.calls.length === 0) && ++wait < 20) return
             else if (step === 2) { console.warn("VOICEMAIL calls", v.calls.length, "with voicemail", v.calls.filter(c => !!c.voicemail).length); v.rowsForTest().slice(0, 12).forEach(r => console.warn("VOICEMAIL row", r)); shot("all") }
             else if (step === 3) v.filterForTest("", "voicemail")
             else if (step === 4) { v.rowsForTest().forEach(r => console.warn("VOICEMAIL filtered", r)); shot("list") }
             else if (step === 5) { v.unfilterForTest(); v.filter = "voicemail"; if (v.shown.length) v.detailsForTest(0) }
-            else if (step === 6) { const j = callBackend.voicemailJson ? JSON.parse(callBackend.voicemailJson) : null; if (!j && ++wait < 30) return; if (j) { const c = Object.assign({}, j); c.audio = c.audio ? "(file)" : ""; console.warn("VOICEMAIL details", JSON.stringify(c)) } shot("details") }
+            else if (step === 6) { var j = callBackend.voicemailJson ? JSON.parse(callBackend.voicemailJson) : null; if (!j && ++wait < 30) return; if (j) { var c = Object.assign({}, j); c.audio = c.audio ? "(file)" : ""; console.warn("VOICEMAIL details", JSON.stringify(c)) } shot("details") }
             else if (step === 7) Qt.quit()
             step++
         }
@@ -8053,10 +8053,10 @@ QtObject {
         running: arg !== ""
         interval: 3000
         onTriggered: {
-            const [kind, size] = arg.split(",")
+            var [kind, size] = arg.split(",")
             if (size === "compact") settingsBackend.setSetting("notificationSize", "COMPACT")
-            const t2 = "8:orgid:9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5"
-            const ctx = ({
+            var t2 = "8:orgid:9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5"
+            var ctx = ({
                 forward: { headerTitle: qsTr("Forwarded by"), headerName: "OST Test 3", headerMri: "8:orgid:01c4860d-5776-4b16-8736-6a739fcc8b34", subtitle: qsTr("is calling you"), title: "OST Test 2" },
                 delegator: { headerTitle: qsTr("Call for"), headerName: "OST Test 3", headerMri: "8:orgid:01c4860d-5776-4b16-8736-6a739fcc8b34", subtitle: qsTr("is calling you"), title: "OST Test 2" },
                 transfer: { headerTitle: qsTr("Transferred by"), headerName: "OST Test 3", headerMri: "8:orgid:01c4860d-5776-4b16-8736-6a739fcc8b34", subtitle: qsTr("is calling you"), title: "OST Test 2" },
@@ -8068,7 +8068,7 @@ QtObject {
             })[kind] || {}
             banners.add(window.callToast({ id: "call", kind: "call", title: "OST Test 2", senderMri: t2, silent: true }, ctx))
             Qt.callLater(() => {
-                const card = banners.callCardItem()
+                var card = banners.callCardItem()
                 console.warn("CALLTOAST", kind, size || "comfy", card ? Math.round(card.width) + "x" + Math.round(card.height) : "none")
             })
         }
