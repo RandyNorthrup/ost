@@ -805,6 +805,9 @@ Window {
         // Your read receipts setting (Settings ▸ Privacy, which is made on
         // first use), as Teams reads it at start.
         settingsBackend.loadReadReceipts()
+        // The speaker volume as last set in a call (Teams' starts at 50).
+        const speaker = parseInt(settingsBackend.setting("speakerVolume"))
+        if (speaker > 0) callBackend.setSpeakerVolume(Math.min(100, speaker))
     }
     PlainToolTips {}
 
