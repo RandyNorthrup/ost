@@ -15,7 +15,7 @@ Item {
     // Contextual actions: [{key: "edit"|"reply", icon, tip}].
     property var acts: []
     // (Edit only where Teams offers it: host.canEdit, TASK-0645.)
-    readonly property var shownActs: acts.filter(a => a.key !== "edit" || !host.canEdit || host.canEdit(message))
+    readonly property var shownActs: acts.filter(a => a.key !== "edit" || !host.canEdit || host.canEdit(message) || !!(message && message.scheduled_at))
     /// A scheduled message has no reactions (Teams: Edit and More only).
     readonly property bool reactionsShown: !(message && message.scheduled_at) && host.canReact !== false
     /// "thread": Reply in thread (a Threads-layout channel).

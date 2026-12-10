@@ -19,6 +19,8 @@ QtObject {
     property bool selecting: false
     property var selectedIds: []
     readonly property int limit: 5
+    readonly property int imageLimit: 5
+    function imagesOf(m) { return ((m && m.images) || []).length + ((m && m.media) || []).length }
     /// "none" (no checkbox), "" (can be picked) or why it can't be.
     function reason(m) {
         if (!m || m.deleted) return "none"
@@ -27,6 +29,10 @@ QtObject {
         if (m.scheduled_at) return qsTr("Scheduled messages can't be forwarded until they're sent.")
         if (m.send_state) return qsTr("Undelivered messages can't be forwarded.")
         if (selectedIds.indexOf(m.id) < 0 && selectedIds.length >= limit) return qsTr("You can only forward up to %1 messages at a time.").arg(limit)
+        // Teams' combined picture limit (maxImageCount, 5; TASK-0645).
+        if (selectedIds.indexOf(m.id) < 0 && sel.imagesOf(m) > 0
+            && sel.messages.filter(x => sel.isSelected(x.id)).reduce((n, x) => n + sel.imagesOf(x), 0) + sel.imagesOf(m) > sel.imageLimit)
+            return qsTr("Messages with more than %1 images can't be forwarded.", "messaging:kakzls1mu").arg(sel.imageLimit)
         return ""
     }
     function isSelected(id) { return selectedIds.indexOf(id) >= 0 }

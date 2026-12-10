@@ -48,7 +48,9 @@ Popup {
     readonly property bool diverse: reaction ? reaction.variants.length > 1 : true
     // The overflow list can remove our own reactions (a Dismiss16 button at
     // the row's end, the emoji 14.7 before it; measured).
-    readonly property bool removable: !reaction
+    /// Whether your reactions can be taken off here (Teams' canReact).
+    property bool canRemove: true
+    readonly property bool removable: !reaction && canRemove
     readonly property string title: reaction ? backend.emoticonName(reaction.key) : qsTr("More reactions")
     // Rows size to the longest name, within Fluent's limits.
     property real nameWidth: 0
@@ -129,7 +131,7 @@ Popup {
         Keys.onPressed: event => {
             if (event.key !== Qt.Key_Delete && event.key !== Qt.Key_Backspace) return
             const u = root.users[currentIndex]
-            if (u && u.me) { root.removeMine(root.messageId, u.key); root.close() }
+            if (u && u.me && root.canRemove) { root.removeMine(root.messageId, u.key); root.close() }
             event.accepted = true
         }
     }
