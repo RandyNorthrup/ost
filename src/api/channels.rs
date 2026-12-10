@@ -4161,3 +4161,7 @@ mod tests {
 #[cfg(test)]
 #[path = "channels_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "channels_leave_net_tests.rs"]
+mod leave_net_tests;

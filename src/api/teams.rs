@@ -1333,3 +1333,7 @@ mod list_tests {
 #[cfg(test)]
 #[path = "teams_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "teams_tag_cards_tests.rs"]
+mod tag_cards_tests;
