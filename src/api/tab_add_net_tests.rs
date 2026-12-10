@@ -1397,7 +1397,8 @@ async fn a_channels_picker_adds_the_teams_apps_and_recent_ones_for_owners() {
 async fn a_chats_recent_unconsented_apps_join_once_its_apps_are_cached() {
     // Teams merges the apps you used lately into a chat's apps only when
     // they come from its cache: a brand-new Meet now's Apps pane first
-    // shows the meeting's own apps (Polls), the next time Polly as well.
+    // shows the meeting's own apps (Polls, from its chat entitlements), the
+    // next time Polly as well.
     let server = MockServer::start();
     let client = server.sign_in();
     server.mint_tokens();
@@ -1407,9 +1408,11 @@ async fn a_chats_recent_unconsented_apps_join_once_its_apps_are_cached() {
     let polly = "picker-polly-5f";
     // (The chat without apps of its own still lists Teams' Website.)
     for (thread, defs, entitled) in [
+        // (A new meeting chat's definitionsv2 has no state for its
+        // preinstalled Polls yet; its chat entitlements do.)
         (
             meeting,
-            json!([with_state(tab_app(polls, "Polls"), "Installed")]),
+            json!([tab_app(polls, "Polls")]),
             json!({
                 "entitlements": [{"id": polls, "state": "Installed"}],
                 "definitions": [tab_app(polls, "Polls")],

@@ -1570,11 +1570,51 @@ fn remember_chat(key: &str) {
     });
 }
 
-/// Whether the chat has app entitlements of its own (Teams' cache test,
-/// isEmptyAppResponse: `GET {mt}/beta/chats/{thread}/apps/chatentitlements`
-/// with some entitlements and definitions). A chat with no apps of its own
-/// has none, though its definitionsv2 lists Teams' own (Website, PDF…).
-async fn chat_has_entitlements(client: &TeamsClient, chat: &str) -> bool {
+/// A chat's own app entitlements as Teams' worker reads them
+/// (`GET {mt}/beta/chats/{thread}/apps/chatentitlements`, its
+/// ChatInstalledAppsManager): each app's id and state, and the
+/// definitions sent with them. A chat with no apps of its own has none,
+/// though its definitionsv2 lists Teams' own (Website, PDF…); a brand-new
+/// meeting chat has its preinstalled apps here (Polls Installed) before
+/// definitionsv2 gives them a state.
+#[derive(Debug, Default)]
+struct ChatEntitlements {
+    states: Vec<(String, String)>,
+    definitions: Vec<serde_json::Value>,
+}
+
+impl ChatEntitlements {
+    /// Teams' isEmptyAppResponse, inverted: what it caches.
+    fn cacheable(&self) -> bool {
+        !self.states.is_empty() && !self.definitions.is_empty()
+    }
+}
+
+fn chat_entitlements_from(v: &serde_json::Value) -> ChatEntitlements {
+    let v = v.get("value").filter(|x| x.is_object()).unwrap_or(v);
+    let states = v
+        .get("entitlements")
+        .and_then(|e| e.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|e| {
+            let id = e.get("id").or_else(|| e.get("appId"))?.as_str()?;
+            let state = e.get("state").and_then(|s| s.as_str()).unwrap_or_default();
+            Some((id.to_string(), state.to_string()))
+        })
+        .collect();
+    let definitions = match v.get("definitions") {
+        Some(serde_json::Value::Array(a)) => a.clone(),
+        Some(serde_json::Value::Object(o)) => o.values().cloned().collect(),
+        _ => Vec::new(),
+    };
+    ChatEntitlements {
+        states,
+        definitions,
+    }
+}
+
+async fn chat_entitlements(client: &TeamsClient, chat: &str) -> ChatEntitlements {
     let fetched = async {
         let (base, token) = tabs::middle_tier(client).await?;
         let v: serde_json::Value = client
@@ -1592,14 +1632,21 @@ async fn chat_has_entitlements(client: &TeamsClient, chat: &str) -> bool {
         anyhow::Ok(v)
     }
     .await;
-    let Ok(v) = fetched else { return false };
-    let v = v.get("value").filter(|x| x.is_object()).unwrap_or(&v);
-    let some = |k: &str| match v.get(k) {
-        Some(serde_json::Value::Array(a)) => !a.is_empty(),
-        Some(serde_json::Value::Object(o)) => !o.is_empty(),
-        _ => false,
-    };
-    some("entitlements") && some("definitions")
+    match fetched {
+        Ok(v) => {
+            let e = chat_entitlements_from(&v);
+            tracing::info!(
+                "chat entitlements: {} apps, {} definitions",
+                e.states.len(),
+                e.definitions.len()
+            );
+            e
+        }
+        Err(e) => {
+            tracing::info!("chat entitlements: {e:#}");
+            ChatEntitlements::default()
+        }
+    }
 }
 
 /// Whether Teams would have chat `chat`'s apps in its cache, and so merges
@@ -1607,21 +1654,18 @@ async fn chat_has_entitlements(client: &TeamsClient, chat: &str) -> bool {
 /// them (ChatInstalledAppsManager.getInstalledApps, module 37924 `N3`)
 /// only when the chat's apps come from its cache; the first fetch, from
 /// the network, returns the chat's own apps alone and caches them when
-/// the chat has some (`chat_has_entitlements`). So in a brand-new Meet
-/// now the Apps pane first shows the meeting's apps (Polls), and the next
-/// time also the apps you used lately (Polly); a chat with no apps of its
-/// own never gets them. Teams keeps the cache across runs: so does this.
-async fn chat_apps_cached(client: &TeamsClient, chat: &str) -> bool {
+/// the chat has some (`cacheable`). So in a brand-new Meet now the Apps
+/// pane first shows the meeting's apps (Polls), and the next time also
+/// the apps you used lately (Polly); a chat with no apps of its own never
+/// gets them. Teams keeps the cache across runs: so does this.
+fn chat_apps_cached(client: &TeamsClient, chat: &str, cacheable: bool) -> bool {
     let account = client.user_principal_name().unwrap_or_default();
     let key = format!("{}|{}", account.to_lowercase(), chat.to_lowercase());
-    if with_chats_seen(|seen| seen.contains(&key)).unwrap_or(false) {
-        remember_chat(&key);
-        return true;
-    }
-    if chat_has_entitlements(client, chat).await {
+    let cached = with_chats_seen(|seen| seen.contains(&key)).unwrap_or(false);
+    if cached || cacheable {
         remember_chat(&key);
     }
-    false
+    cached
 }
 
 /// Whether you may add apps where the picker opened (Teams'
@@ -1837,23 +1881,53 @@ pub async fn tab_store(
             }
         }
     }
+    // A chat's (or meeting chat's) own apps as Teams reads them: their
+    // states win over definitionsv2's (a new Meet now's Polls is Installed
+    // here first).
+    let own = if kind.scope() == "team" {
+        None
+    } else {
+        Some(
+            chat_entitlements(
+                client,
+                meeting_post(conversation).map_or(conversation, |(c, _)| c),
+            )
+            .await,
+        )
+    };
+    for (id, state) in own.iter().flat_map(|o| o.states.iter()) {
+        if state.is_empty() || state == "None" {
+            continue;
+        }
+        match apps.iter_mut().find(|(i, _)| i.eq_ignore_ascii_case(id)) {
+            Some(e) => e.1 = state.clone(),
+            None => apps.push((id.clone(), state.clone())),
+        }
+    }
     let mru = apps_usage(client).await;
     let mut defs: HashMap<String, serde_json::Value> = conv
         .iter()
         .filter_map(|d| Some((d.get("id")?.as_str()?.to_lowercase(), d.clone())))
         .collect();
+    for d in own.iter().flat_map(|o| o.definitions.iter()) {
+        if let Some(id) = d.get("id").and_then(|i| i.as_str()) {
+            defs.entry(id.to_lowercase()).or_insert_with(|| d.clone());
+        }
+    }
     // Apps you used lately that aren't here yet (Polly, Workflows): Teams
     // offers them too when you may add apps here (its unconsented MRU
     // apps, merged into the conversation's apps as RequireConsent), in a
     // chat once it has the chat's apps cached (`chat_apps_cached`). (A
     // team's apps Teams keeps cached as well: it syncs your favourite
     // teams' apps in the background.)
-    let cached = kind.scope() == "team"
-        || chat_apps_cached(
+    let cached = match &own {
+        None => true,
+        Some(own) => chat_apps_cached(
             client,
             meeting_post(conversation).map_or(conversation, |(c, _)| c),
-        )
-        .await;
+            own.cacheable(),
+        ),
+    };
     tracing::info!(
         "tab store: {} apps here, recent apps merged: {cached}",
         apps.len()
