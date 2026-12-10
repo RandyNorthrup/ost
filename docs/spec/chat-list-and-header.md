@@ -1092,20 +1092,26 @@ back. Under a team with hidden channels the last row is **See all
 channels** (`channel-list-item-seeall-{team}`, brand colour where a
 channel's name goes); it opens the same page.
 
-**Leave channel** (Teams 26304's bundles; `enableLeaveChannelV2` on, so the
-new flow): "Leave channel?"; with no team giving you the channel (a private
-channel, or a shared one you were added to) "You won't be able to access
-the channel unless you're added again.", else "The channel will no longer
-show in your list, but you can join again to bring it back."; **Leave
-channel** / **Cancel**. Its last owner gets "Assign a new channel owner
-before leaving" / "You're the only owner of the this channel. You'll need
-to assign an owner to replace you before you can leave." with **Close**; a
-failure "Something went wrong when you tried to leave." with **Try
-again**. The call (`removeThreadMembership`): a shared channel, or a
-private one with its own group (`enablePrivateChannelOnLWGT2Consumption`
-on), `DELETE {provisioning}/teams/{team group}/channels/OID:{channel
-group}@{tenant}/users/OID:{you}@{your tenant}?forceSync=false`; otherwise
-`DELETE {mt}/beta/teams/{team}/channels/{channel}/members/{your mri}`.
+**Leave channel**, as Teams desktop 26304 shows it (testpc2, OST Test 2
+in a private channel of OST Test Team, 2026-12-10; the row's ··· and the
+header's More channel options alike): 'Leave "{channel}" channel', 'Are
+you sure you want to leave the channel "{channel}"?', **Cancel** / **Leave
+channel**. (The bundles also hold a newer flow, "Leave channel?" with "You
+won't be able to access the channel unless you're added again." or "The
+channel will no longer show in your list, but you can join again to bring
+it back.", behind `enableLeaveChannelV2`; Teams desktop didn't show it.)
+The last owner: "Last owner cannot leave" / "You're the last owner of the
+{channel} channel. There has to be at least one other owner for you to
+leave the channel." with **OK**; a failure "Something went wrong when you
+tried to leave." with **Try again**. The call (`removeThreadMembership`): a
+shared channel, or a private one with its own group
+(`enablePrivateChannelOnLWGT2Consumption` on), `DELETE {provisioning}/teams/
+{team group}/channels/OID:{channel group}@{tenant}/users/OID:{you}@{your
+tenant}?forceSync=false`; otherwise `DELETE {mt}/beta/teams/{team}/channels/
+{channel}/members/{your mri}`. A member's private channel menu also has
+**Manage channel tags** (after Manage channel). The row shows a lock (13 px,
+NeutralForeground3, 4 after the name, before New, `private-lock-icon`,
+hidden from the screen reader) and is described only as "Has context menu".
 OST: ChannelMenu.qml `leaveDialog`, `api::channels::leave_channel`.
 
 ### 5.6 Team ··· menu (module 274871 `Xn`, classic)
