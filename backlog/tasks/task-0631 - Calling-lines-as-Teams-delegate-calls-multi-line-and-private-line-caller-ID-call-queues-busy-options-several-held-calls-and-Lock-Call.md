@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-10T03:39:00Z'
+updated_date: '2026-12-10T04:12:00Z'
 labels:
   - parity
   - desktop
@@ -62,4 +62,6 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 - Live Merge Calls (testpc1, 2026-12-10, OST ost-test3 receiving; Teams on the web ost-test1 then ost-test2 calling; accounts' locks held): the waiting call accepted holds the first; OST publishes the held call (Merge Calls' "Choose a call to merge" row). Merge: Teams' mergeCalls wire (group chat of the three, the held person added with ReplaceParticipant); both Teams clients then showed "Currently in this call (3)". Found and fixed: (1) the held call's old conversation ends after the move with no tag, call id or sender ("only one participant was remaining", subCode 5010) and OST took it as the merged call's end; (2) the move took 15 s once, and the fixed 15 s leave of the held call cut the person off; now the held call is left after the call shown's moved re-offer (or a minute), and our own leave's end is the old leg's; (3) the other-device banner showed for the held call ("You're in a call with OST Test 1 on another device"). Fix (2) still needs its live check.
 - Merge Calls' place: Teams' classic bar keeps it in More (callingOverflow, as OST draws it); the centered new controls put it on the bar after Transfer (the contextual group), as measured on Teams desktop.
 - Under WSLg the notifications window kept showing an answered call's card while OST's banner list was empty and the window hidden (a WSLg artifact; not seen elsewhere).
+
+- Merge Calls' leave of the held call now matches Teams' code (26304 CallMergeService.handleMergeCallInfo: mergeParticipants, then leaveCall of the call merged once it resolves; a failure shows the merge failed alert and keeps it): OST waits for the held person's conversation/addParticipantSuccess on the call shown and then leaves the held call; addParticipantFailure (or no answer in a minute) keeps it ("Couldn't merge calls"). This replaces the move/grace timers above; live 03:57 the timed leave caused addParticipantFailure 404/10202 "Replacement call was not found." while live 02:58 (success first) kept all three.
 <!-- SECTION:NOTES:END -->
