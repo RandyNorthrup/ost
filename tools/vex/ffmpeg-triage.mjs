@@ -56,18 +56,29 @@ export function fixCommits(record, page) {
   const out = new Set();
   const cve = /(CVE-\d+-\d+)$/.exec(record.id || "")?.[1];
   for (const group of (cve && page?.get(cve)) || []) for (const c of group) out.add(c.toLowerCase());
+  // Commits the record's text names as where the flaw was found or
+  // introduced ("git-master commit 722a217", "introduced in commit ...",
+  // "commit ... contains"): never its fix, even when also linked.
+  const text = record.details || record.summary || "";
+  const notFix = [];
+  for (const m of text.matchAll(/\bcommits?\s+([0-9a-f]{7,40})\b/gi)) {
+    const clause = text.slice(Math.max(0, m.index - 60), m.index).split(/[.;]\s/).pop();
+    const after = text.slice(m.index + m[0].length, m.index + m[0].length + 30);
+    if (/\b(introduc|vulnerab|contains|found|master|affected|as of|since|regress)/i.test(clause) || /^\s*(contains|is vulnerable|introduced)/i.test(after))
+      notFix.push(m[1].toLowerCase());
+  }
+  const named = (sha) => notFix.some((n) => n.startsWith(sha) || sha.startsWith(n));
   for (const r of record.references || []) {
     const u = r.url || "";
     const m =
       /(?:github\.com\/FFmpeg\/FFmpeg|code\.ffmpeg\.org\/FFmpeg\/FFmpeg)\/commit\/([0-9a-f]{7,40})/i.exec(u) ||
       /git\.(?:videolan\.org|ffmpeg\.org)\/.*[;?&](?:h|a=commit;h)=([0-9a-f]{7,40})/i.exec(u) ||
       /git\.ffmpeg\.org\/gitweb\/ffmpeg\.git\/commit\/([0-9a-f]{7,40})/i.exec(u);
-    if (m) out.add(m[1].toLowerCase());
+    if (m && !named(m[1].toLowerCase())) out.add(m[1].toLowerCase());
   }
   // "... fixed in commit b506faf ..." in the record's own text: only a
   // commit the text calls the fix ("introduced in commit ...", or a
   // record that names the vulnerable commit, says nothing about a fix).
-  const text = record.details || record.summary || "";
   for (const m of text.matchAll(/\bcommits?\s+([0-9a-f]{7,40})\b/gi)) {
     const before = text.slice(Math.max(0, m.index - 60), m.index);
     const clause = before.split(/[.;]\s/).pop();
@@ -82,7 +93,7 @@ export function fixCommits(record, page) {
 // to every path with that name), or [] when it names none or one the
 // tree doesn't have (then nothing is concluded from the text).
 export function namedFiles(details, treeFiles) {
-  const names = [...new Set([...(details || "").matchAll(/\b((?:lib[a-z]+\/)?(?:[a-z0-9_]+\/)*[a-z0-9_]+\.(?:c|S|asm))\b/gi)].map((m) => m[1]))];
+  const names = [...new Set([...(details || "").matchAll(/\b((?:lib[a-z]+\/)?(?:[a-z0-9_]+\/)*[a-z0-9_]+\.(?:c|S|asm|h))\b/gi)].map((m) => m[1]))];
   const out = [];
   for (const n of names) {
     const hits = n.includes("/") ? (treeFiles.has(n) ? [n] : []) : [...treeFiles].filter((f) => f.endsWith(`/${n}`));
@@ -109,11 +120,18 @@ export function fixedInBranch(details, version) {
 //   sources: Set of compiled source paths
 //   treeFiles: Set of the release's source paths (for files the text names)
 export function decide(record, version, commits, sources, treeFiles = new Set()) {
-  const code = (f) => /^lib[a-z]+\/.*\.(c|S|asm|cpp)$/.test(f);
+  // Sources and headers. SOURCES lists the headers the compiled files
+  // include too (from their dependency files), so a fix to a header an
+  // enabled decoder includes keeps the record from reading as not built.
+  // With a list that has no headers (an older build), a fix that changes
+  // one is never "not built".
+  const header = (f) => /^lib[a-z]+\/.*\.h$/.test(f);
+  const knowsHeaders = [...sources].some(header);
+  const code = (f) => /^lib[a-z]+\/.*\.(c|S|asm|cpp)$/.test(f) || (knowsHeaders && header(f));
   const touched = [...new Set(commits.flatMap((c) => c.files || []))];
   const codeFiles = touched.filter(code);
   // What a fix changes is known only when every fix commit was found.
-  const resolved = commits.every((c) => c.inRelease !== undefined);
+  const resolved = commits.every((c) => c.inRelease !== undefined) && (knowsHeaders || !touched.some(header));
   if (resolved && codeFiles.length && codeFiles.every((f) => !sources.has(f))) {
     return {
       reason: "ffmpeg-upstream-not-built",
