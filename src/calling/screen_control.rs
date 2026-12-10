@@ -1889,3 +1889,7 @@ mod tests {
         assert_eq!(key_for(0xe7), None, "VK_PACKET carries no key");
     }
 }
+
+#[cfg(test)]
+#[path = "screen_control_more_tests.rs"]
+mod more_tests;

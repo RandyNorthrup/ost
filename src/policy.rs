@@ -721,3 +721,7 @@ mod tests {
         assert!(t.contains("Warning: unknown key \"x\""));
     }
 }
+
+#[cfg(test)]
+#[path = "policy_more_tests.rs"]
+mod more_tests;

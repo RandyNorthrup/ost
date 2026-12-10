@@ -995,3 +995,7 @@ mod tests {
         assert_eq!(call_me_back_result(&ok, "4:+19999999999"), None);
     }
 }
+
+#[cfg(test)]
+#[path = "phone_audio_more_tests.rs"]
+mod more_tests;

@@ -10429,3 +10429,7 @@ mod review_m9_tests {
 #[cfg(test)]
 #[path = "messages_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "messages_event_text_tests.rs"]
+mod event_text_tests;

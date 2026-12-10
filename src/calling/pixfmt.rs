@@ -528,3 +528,7 @@ mod tests {
         assert!((f.data[16 * 8] as i32 - 128).abs() <= 2);
     }
 }
+
+#[cfg(test)]
+#[path = "pixfmt_more_tests.rs"]
+mod more_tests;

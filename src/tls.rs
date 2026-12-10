@@ -455,3 +455,7 @@ mod tests {
         assert_eq!(hs.to_string(), format!("TLSv1.3 secp384r1 {}", hs.cipher));
     }
 }
+
+#[cfg(test)]
+#[path = "tls_more_tests.rs"]
+mod more_tests;

@@ -805,3 +805,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "token_hosts_redirect_tests.rs"]
+mod redirect_tests;
