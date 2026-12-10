@@ -1816,7 +1816,8 @@ Window {
                 onRejoin: window.rejoinMeeting()
                 onRejoinCall: (thread, title) => callBackend.rejoinCall(thread, title)
                 // A dropped call's Call back (TASK-0628): a new call to them.
-                onCallBack: (mri, name) => needProfileCard().startCall(mri, name, false)
+                // (a phone number is dialled, as the Calls app does)
+                onCallBack: (mri, name) => String(mri).startsWith("4:") ? callBackend.callPhoneNumber(String(mri).slice(2)) : needProfileCard().startCall(mri, name, false)
                 controlsOptions: { const o = {}; (callBackend.callControlsJson ? JSON.parse(callBackend.callControlsJson).options : []).forEach(x => o[x.name] = x); return o }
                 controlsPeople: callBackend.callControlsJson ? JSON.parse(callBackend.callControlsJson) : ({})
                 onLoadControls: callBackend.loadMeetingControls()

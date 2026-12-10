@@ -3703,6 +3703,11 @@ impl qobject::CallBackend {
                 Ok(thread) => {
                     tracing::info!(people = oids.len(), "calling several people");
                     let _ = qt.queue(move |this| {
+                        // (another call may have started while the chat was
+                        // found: it stays)
+                        if !calling::call_state().is_empty() {
+                            return;
+                        }
                         this.start_group_call(
                             thread,
                             QString::from(title.as_str()),
