@@ -8957,12 +8957,18 @@ impl qobject::ChatBackend {
                     "reorder" => folders::reorder_items(&client, version, &a("id"), &order).await,
                     // The sections' order (a section header dragged).
                     "reorder-sections" => {
-                        let all: Vec<String> = current
-                            .folders
-                            .iter()
-                            .map(|f| f.id.clone())
-                            .filter(|id| !id.is_empty())
-                            .collect();
+                        // The server's whole order: folders OST doesn't show
+                        // (meeting chats, muted, …) too.
+                        let all: Vec<String> = if current.order.is_empty() {
+                            current
+                                .folders
+                                .iter()
+                                .map(|f| f.id.clone())
+                                .filter(|id| !id.is_empty())
+                                .collect()
+                        } else {
+                            current.order.clone()
+                        };
                         folders::reorder_folders(
                             &client,
                             version,

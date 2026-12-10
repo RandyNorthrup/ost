@@ -58,6 +58,9 @@ pub struct Folders {
     pub version: i64,
     /// The sections Teams shows, in the server's order.
     pub folders: Vec<Folder>,
+    /// Every folder in the server's order (`conversationFolderOrder`),
+    /// those not shown too: a new order must list them all.
+    pub order: Vec<String>,
 }
 
 /// A section's name: Teams' own sections (named by the server in English)
@@ -193,6 +196,7 @@ pub fn folders_from(v: &serde_json::Value) -> Folders {
             .and_then(|x| x.as_i64())
             .unwrap_or(0),
         folders,
+        order,
     }
 }
 
@@ -624,6 +628,9 @@ mod tests {
         });
         let f = folders_from(&v);
         assert_eq!(f.version, 1793898075182);
+        // The whole order is kept, folders not shown (MeetingChats) too.
+        assert_eq!(f.order.len(), 6);
+        assert!(f.order.iter().any(|o| o == "t~u~MeetingChats"));
         let titles: Vec<&str> = f.folders.iter().map(|x| x.title.as_str()).collect();
         assert_eq!(
             titles,
