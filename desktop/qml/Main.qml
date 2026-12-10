@@ -1,4 +1,3 @@
-pragma ComponentBehavior: Bound
 import QtQuick
 import QtMultimedia
 import QtQuick.Window
@@ -1797,6 +1796,14 @@ Window {
             if (mode === "minimized") { needCallWindow().smallView = true; needCallWindow().showMinimized() }
         }
     }
+    // A dropped call's Rejoin (a group chat's call, by its thread) and Call
+    // back (TASK-0628), from the call window once it's made.
+    Connections {
+        target: callWindowHolder.item
+        ignoreUnknownSignals: true
+        function onRejoinCall(thread, title) { callBackend.rejoinCall(thread, title) }
+        function onCallBack(mri, name) { window.callBackDropped(mri, name) }
+    }
     LazyView {
         id: callWindowHolder
         shown: ["calling", "connecting", "connected", "ended", "parked"].indexOf(window.calls.callState) >= 0 && !window.prejoinConnecting
@@ -1820,10 +1827,6 @@ Window {
                 onHandoffDone: if (callBackend.callState === "ended") callBackend.callState = ""
                 visible: ["calling", "connecting", "connected", "ended", "parked"].indexOf(calls.callState) >= 0 && !prejoinConnecting || retryReason !== "" || handoff
                 onRejoin: window.rejoinMeeting()
-                onRejoinCall: (thread, title) => callBackend.rejoinCall(thread, title)
-                // A dropped call's Call back (TASK-0628): a new call to them.
-                // (a phone number is dialled, as the Calls app does)
-                onCallBack: (mri, name) => String(mri).startsWith("4:") ? callBackend.callPhoneNumber(String(mri).slice(2)) : needProfileCard().startCall(mri, name, false)
                 controlsOptions: { const o = {}; (callBackend.callControlsJson ? JSON.parse(callBackend.callControlsJson).options : []).forEach(x => o[x.name] = x); return o }
                 controlsPeople: callBackend.callControlsJson ? JSON.parse(callBackend.callControlsJson) : ({})
                 onLoadControls: callBackend.loadMeetingControls()
@@ -3285,9 +3288,31 @@ Window {
     /// Activity's open item is a missed call or voicemail: Calls beside it.
     readonly property bool activityCalls: rail.current === "activity" && activityView.selectedId.length > 0
         && (activityView.selectedKind === "missedCall" || activityView.selectedKind === "voicemail")
+    /// A dropped call's Call back (TASK-0628): a new call to them (a phone
+    /// number is dialled, as the Calls app does).
+    function callBackDropped(mri, name) {
+        if (String(mri).startsWith("4:")) callBackend.callPhoneNumber(String(mri).slice(2))
+        else needProfileCard().startCall(mri, name, false)
+    }
+    // The Calls app's speed dial is your contacts' speed dial tag
+    // (TASK-0630): its contacts and its speed dial changes, wired from here.
+    Binding {
+        target: callsHolder.item
+        property: "contacts"
+        value: peopleApp.all || []
+        when: callsHolder.item !== null
+    }
+    Connections {
+        target: callsHolder.item
+        ignoreUnknownSignals: true
+        function onAddSpeedDial(p) { window.addSpeedDial(p) }
+        function onRemoveSpeedDial(c) { window.removeSpeedDial(c) }
+    }
     // The Calls app, made when first opened (TASK-0492).
     LazyView {
         id: callsHolder
+        // (its contacts, for speed dial, once it's made)
+        onLoaded: if (!backend.personalAccount && !chatBackend.contactsJson) chatBackend.contactsLoad()
         shown: rail.current === "calls" || window.activityCalls
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && (rail.current === "calls" || window.activityCalls)
@@ -3306,11 +3331,6 @@ Window {
                 onToastError: text => window.showToast({ text: text, intent: "error" })
                 onShowOrg: mri => { needProfileCard().show(mri); needProfileCard().tab = "organization" }
                 onAddContact: p => peopleApp.addContactFor(p)
-                // Speed dial is your contacts' speed dial tag (TASK-0630).
-                contacts: peopleApp.all || []
-                Component.onCompleted: if (!backend.personalAccount && !chatBackend.contactsJson) chatBackend.contactsLoad()
-                onAddSpeedDial: p => window.addSpeedDial(p)
-                onRemoveSpeedDial: c => window.removeSpeedDial(c)
                 // A group call's chat by its thread; a person's 1:1 chat.
                 onOpenChat: (mri, name, thread, people) => {
                     if (thread) { rail.current = "chat"; window.composing = false; chatBackend.selectChat(thread, name) }
