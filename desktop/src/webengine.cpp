@@ -47,7 +47,9 @@ extern "C" bool ost_webengine_preload() noexcept
              + QStringLiteral("/QtWebEngine/libqtwebenginequickplugin.so"))
 #endif
                     .toLocal8Bit();
-    if (dlopen(plugin.constData(), RTLD_LAZY | RTLD_LOCAL))
+    // (RTLD_NOW: their symbols bound here too, not one by one on the UI
+    // thread as the first view calls them.)
+    if (dlopen(plugin.constData(), RTLD_NOW | RTLD_LOCAL))
         loaded.store(true);
     return loaded.load();
 }
