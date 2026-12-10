@@ -737,10 +737,20 @@ Item {
     // that long first (a build without the warm-up ignores it; TASK-0492).
     function step_reader(done) {
         const host = refs.kConversation.messageHostForTest ? refs.kConversation.messageHostForTest() : null
-        let msgs = []
-        try { msgs = JSON.parse(chatBe.messagesJson || "[]") } catch (e) {}
-        const m = msgs.filter(x => x && (x.content || x.html || x.text)).pop()
-        if (!host || !m) { log("reader_view none"); done(); return }
+        const newest = () => {
+            let msgs = []
+            try { msgs = JSON.parse(chatBe.messagesJson || "[]") } catch (e) {}
+            return msgs.filter(x => x && (x.content || x.html || x.text)).pop()
+        }
+        if (!host) { log("reader_view none"); done(); return }
+        // (A chat with messages open first: --perf-chats' first, else the
+        // chat list's first.)
+        if (!newest()) {
+            const want = (arg("--perf-chats", "").split("|")[0] || "").replace(/~/g, " ")
+            const c = chats().find(x => x.name === want) || chats()[0]
+            if (c) chatBe.selectChat(c.id, c.name)
+        }
+        const run = m => {
         const go = () => {
             const start = Date.now()
             host.openImmersiveReader(m)
@@ -750,6 +760,12 @@ Item {
             })
         }
         if (hoverMs > 0 && host.warmWeb) { host.warmWeb(); later(hoverMs, go) } else go()
+        }
+        waitFor(() => !!newest(), 30000, () => later(1500, () => {
+            const m = newest()
+            if (!m) { log("reader_view none"); done(); return }
+            run(m)
+        }))
     }
 
     // sound: a notification banner's first sound, from the banner's
