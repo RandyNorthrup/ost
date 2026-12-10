@@ -112,7 +112,9 @@ Rectangle {
                 { key: "loop", label: qsTr("Open in Loop"), icon: "open-20" },
                 { separator: true },
                 { key: "workspace", label: qsTr("Add to Loop workspace"), icon: "add-square-20" }]
-                .concat(root.popped ? [] : [{ separator: true }, { key: "popout", label: qsTr("Open in new window"), icon: "window-new-20" }])
+                // (Only once the notes exist: a window opened while they're
+                // still being found or made would make its own page.)
+                .concat(root.popped || !(root.url || root.sharedUrl) ? [] : [{ separator: true }, { key: "popout", label: qsTr("Open in new window"), icon: "window-new-20" }])
         onPicked: i => {
             const k = items[i].key
             if (k === "popout") { root.popOut(); return }
