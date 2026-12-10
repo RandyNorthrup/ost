@@ -9516,8 +9516,28 @@ QtObject {
             step++
         }
     },
+    // --call-bar-test=busy: in Teams' test call, the Camera pressed six
+    // times 3 s apart (a camera another app holds: OST_CAMERA_DEVICE),
+    // the Camera's state logged after each; then left.
     Timer {
-        readonly property string arg: (Qt.application.arguments.find(a => a.startsWith("--call-bar-test")) || "").startsWith("--call-bar-test=watch:") ? "" : Qt.application.arguments.find(a => a.startsWith("--call-bar-test")) || ""
+        running: Qt.application.arguments.indexOf("--call-bar-test=busy") >= 0 && backend.signedIn
+        interval: 3000; repeat: true
+        property int step: 0
+        property int connectedAt: 0
+        function log(t) { console.warn("CALLBAR busy", t, step, callBackend.callCameraBusy, JSON.stringify(callBackend.callState ? needCallWindow().barDumpForTest() : { state: "" })) }
+        onTriggered: {
+            if (step === 0) callBackend.makeTestCall()
+            else if (!connectedAt && callBackend.callState === "connected") { connectedAt = step; log("connected") }
+            else if (connectedAt && step <= connectedAt + 6) { log("before press"); needCallWindow().pressCamera() }
+            else if (connectedAt && step === connectedAt + 7) { log("after six presses"); needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-busy.png"))) }
+            else if (connectedAt && step === connectedAt + 8) { needCallWindow().tipForTest("VideoButton") }
+            else if (connectedAt && step === connectedAt + 9) { needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-busy-tip.png"))); callBackend.hangUp() }
+            else if ((connectedAt && step >= connectedAt + 11) || step > 30) { Qt.quit(); return }
+            step++
+        }
+    },
+    Timer {
+        readonly property string arg: ["--call-bar-test=busy"].indexOf(Qt.application.arguments.find(a => a.startsWith("--call-bar-test")) || "") >= 0 || (Qt.application.arguments.find(a => a.startsWith("--call-bar-test")) || "").startsWith("--call-bar-test=watch:") ? "" : Qt.application.arguments.find(a => a.startsWith("--call-bar-test")) || ""
         readonly property bool meetNow: arg === "--call-bar-test=meetnow"
         running: arg !== "" && backend.signedIn && (!meetNow || chatList.chats.some(c => c.name === "OST group test"))
         interval: 2000; repeat: true
