@@ -4675,6 +4675,43 @@ impl qobject::Backend {
         )
     }
 
+    pub fn track_shared_window(self: Pin<&mut Self>) {
+        let Some(shared) = teams_cli::calling::screencast::shared_window() else {
+            tracing::info!("share border: the portal didn't name the shared window");
+            return;
+        };
+        if in_flatpak() {
+            return;
+        }
+        let stop = std::sync::Arc::new(tokio::sync::Notify::new());
+        if let Ok(mut f) = super::SHARED_WINDOW_FOLLOW.lock()
+            && let Some(old) = f.replace(stop.clone())
+        {
+            old.notify_one();
+        }
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let out = move |v: serde_json::Value| {
+                let json = v.to_string();
+                let _ = qt.queue(move |mut this| {
+                    this.as_mut()
+                        .shared_window_moved(QString::from(json.as_str()));
+                });
+            };
+            if let Err(e) = super::follow_shared_window(shared, stop, out).await {
+                tracing::warn!("share border: {}", short_error(&e));
+            }
+        });
+    }
+
+    pub fn untrack_shared_window(self: Pin<&mut Self>) {
+        if let Ok(mut f) = super::SHARED_WINDOW_FOLLOW.lock()
+            && let Some(stop) = f.take()
+        {
+            stop.notify_one();
+        }
+    }
+
     pub fn exclude_window_from_capture(&self, title: &QString) {
         let title = title.to_string();
         // Not from inside the Flatpak: it has no KWin access (no
