@@ -270,9 +270,10 @@ fn a_takeover_moves_the_presentation() {
     apply_presenter(&mut c, "theirs", "8:orgid:cy", "Cy".into(), false);
     assert_eq!(c.others[0].presenter_name, "Cy");
     assert!(c.mine.is_some());
-    // Not a takeover of ours: ours stays.
-    apply_presenter(&mut c, "other", "8:orgid:cy", "Cy".into(), true);
+    // A presenter update for a session we don't show changes nothing.
+    apply_presenter(&mut c, "unknown", "8:orgid:cy", "Cy".into(), false);
     assert!(c.mine.is_some());
+    assert_eq!(c.others.len(), 1);
     apply_presenter(&mut c, "ours", "8:orgid:bo", "Bo".into(), true);
     assert!(c.mine.is_none());
     let taken = c
