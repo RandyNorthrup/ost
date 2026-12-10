@@ -1188,13 +1188,20 @@ Item {
         emojiRecent = recent
         settingsBackend.setSetting("composeEmojiRecent", JSON.stringify(recent))
     }
+    /// An emoticon's 20 px picture on Teams' CDN; a skin tone is the base
+    /// emoticon's "_s{tone+1}" file ("yes-tone3": yes/default/20_f_s4.png).
+    function emoticonSrc(key) {
+        const m = /^(.+)-tone([1-5])$/.exec(String(key))
+        const base = m ? m[1] : String(key)
+        return "https://statics.teams.cdn.office.net/evergreen-assets/personal-expressions/v2/assets/emoticons/" + base + "/default/20_f" + (m ? "_s" + (Number(m[2]) + 1) : "") + ".png"
+    }
     function insertEmoticonAt(at, to, id) {
         emojiBusy = true
         rememberEmoji(String(id))
         const key = String(backend.emoticonToned(id))
         input.remove(at, to)
         input.cursorPosition = at
-        insertMedia({ src: "https://statics.teams.cdn.office.net/evergreen-assets/personal-expressions/v2/assets/emoticons/" + key + "/default/20_f.png",
+        insertMedia({ src: root.emoticonSrc(key),
                       kind: "emoji", id: key, title: backend.emoticonName(key), unicode: backend.emoticonUnicode(key) })
         emojiBusy = false
     }

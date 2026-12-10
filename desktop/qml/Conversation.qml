@@ -7370,7 +7370,7 @@ Rectangle {
             // Pinned's own view in the details pane (Teams web 2026-12-09:
             // rows 34 apart, See all at 79; not in a side chat).
             items: [{ key: "view", label: qsTr("View in chat"), icon: "open-20" }, { key: "unpin", label: qsTr("Unpin for everyone"), icon: "pin-off-20" }]
-                .concat(root.detailsPinned().length > 1 && !root.pane && !root.popout ? [{ separator: true }, { key: "all", label: qsTr("See all") }] : [])
+                .concat(root.detailsPinned().length > 1 && !root.isChannel && !root.pane && !root.popout ? [{ separator: true }, { key: "all", label: qsTr("See all") }] : [])
             onPicked: i => {
                 if (items[i].key === "view") root.showMessage(root.pinnedBanner.id)
                 else if (items[i].key === "all") { root.detailsPaneOpen = true; root.pinnedSeeAll() }

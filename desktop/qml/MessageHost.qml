@@ -843,7 +843,8 @@ Item {
                     return
                 }
                 root.insertPicked({
-                    src: "https://statics.teams.cdn.office.net/evergreen-assets/personal-expressions/v2/assets/emoticons/" + id + "/default/20_f.png",
+                    // (A skin tone is the base emoticon's "_s{tone+1}" file.)
+                    src: (m => "https://statics.teams.cdn.office.net/evergreen-assets/personal-expressions/v2/assets/emoticons/" + (m ? m[1] : id) + "/default/20_f" + (m ? "_s" + (Number(m[2]) + 1) : "") + ".png")(/^(.+)-tone([1-5])$/.exec(id)),
                     kind: "emoji", id: id, title: backend.emoticonName(id), unicode: backend.emoticonUnicode(id) })
             }
             onAddCustomEmoji: customEmojiAddNow().start()
