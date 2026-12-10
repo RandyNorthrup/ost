@@ -48,7 +48,11 @@ test("the VEX document is OpenVEX 0.2.0 and every statement follows its status r
     assert.match(p["@id"], /^pkg:github\/RandyNorthrup\/ost@v\d+\.\d+\.\d+/);
     assert.ok(p.subcomponents.length, `${name}: names the bundled library`);
     for (const c of p.subcomponents) {
-      assert.match(c["@id"], /^pkg:(deb\/ubuntu\/[^@]+@[^?]+\?distro=ubuntu-26\.04|generic\/qt\/qtwebengine@\d+\.\d+\.\d+\?)/, `${name}: ${c["@id"]}`);
+      assert.match(
+        c["@id"],
+        /^pkg:(deb\/ubuntu\/[^@]+@[^?]+\?distro=ubuntu-26\.04|generic\/qt\/qtwebengine@\d+\.\d+\.\d+\?|generic\/[a-z0-9]+@[^?]+\?download_url=https%3A%2F%2F[^&]+&checksum=sha256:[0-9a-f]{64}$)/,
+        `${name}: ${c["@id"]}`,
+      );
       // One status per vulnerability (by its name or any alias: scanners
       // apply a statement to every alias) and library.
       for (const id of [name, ...(s.vulnerability.aliases || [])]) {

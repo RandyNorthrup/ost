@@ -78,16 +78,23 @@ platform, a Chrome browser component QtWebEngine doesn't build, a malicious
 extension (OST loads none) or DevTools (OST never opens it) is
 `not_affected`; everything else is `affected`.
 
-## The state on 2026-12-10 (OST 0.5.0)
+## The state on 2026-12-10 (main after TASK-0655)
 
-- 432 OSV records for 41 of the 156 bundled Ubuntu source packages: 165
-  affected, 234 not affected, 20 fixed, 13 under investigation. Most of the
-  affected ones are FFmpeg's (135 of its 247): its demuxers and decoders
-  run on video clips other people send. TASK-0655 replaces it with a
-  patched build of only what OST uses.
-- 4,332 Chromium fixes QtWebEngine 6.10.2 lacks: 2,725 affect OST (142
-  critical); the Flatpak's 6.11.3 lacks 774 of them (40 critical).
-  TASK-0654 bundles a current Qt and QtWebEngine.
+Made from a release dry run's SBOM of main with TASK-0655 (`--version 0.5.0+main`):
+
+- **Ubuntu packages:** 101 OSV records for 27 of the bundled Ubuntu source
+  packages: 22 affected, 50 not affected, 20 fixed, 9 under investigation.
+  OST 0.5.0 had 432 records for 41 packages, 165 of them affected. Most of
+  those were FFmpeg's (135 of its 247), and the libraries only Ubuntu's
+  FFmpeg pulled in (libass, librist, mbedTLS, cJSON, libsrt, libbluray,
+  libdvdnav, libgme, libzvbi, librsvg and cairo, ...) are gone with it.
+- **FFmpeg 8.1.4, built from upstream source:** 254 records, 8 of them
+  affected: 197 are in code the build doesn't compile, 2 are for other
+  platforms, 4 more are otherwise not affected, and 43 are fixed in the
+  release.
+- **Chromium:** QtWebEngine 6.10.2 lacks 4,332 Chromium fixes, and 2,725 of
+  them affect OST (142 critical). The Flatpak's 6.11.3 lacks 774 of them
+  (40 critical). TASK-0654 bundles a current Qt and QtWebEngine.
 
 ## How it's made and kept current
 

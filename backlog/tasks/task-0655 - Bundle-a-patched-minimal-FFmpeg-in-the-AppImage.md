@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude-security'
 created_date: '2026-12-09T15:02:00Z'
-updated_date: '2026-12-10T06:45:00Z'
+updated_date: '2026-12-10T10:59:00Z'
 labels:
   - security
 dependencies: []
@@ -20,9 +20,9 @@ Found by the VEX triage (TASK-0653, docs/security/vex/ost.openvex.json). The App
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 build-appimage.sh bundles an FFmpeg built from a pinned, checksummed upstream release with a minimal configure
+- [x] #1 build-appimage.sh bundles an FFmpeg built from a pinned, checksummed upstream release with a minimal configure
 - [ ] #2 Video clips, live events, recap audio, ringtones and the clip editor still play and render (live check)
-- [ ] #3 docs/security/vex/ost.openvex.json is refreshed: the removed components' statements go, the remaining FFmpeg CVEs are re-triaged
+- [x] #3 docs/security/vex/ost.openvex.json is refreshed: the removed components' statements go, the remaining FFmpeg CVEs are re-triaged
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -42,4 +42,8 @@ Found by the VEX triage (TASK-0653, docs/security/vex/ost.openvex.json). The App
 - Licence: OpenSSL 3 with a GPL build needs --enable-version3, so GPL-3.0-or-later (coordinator agreed); TASK-0659 is the LGPL follow-up.
 - Found while building: Debian's dpkg-buildflags LTO breaks FFmpeg's x86 assembly (Debian builds without LTO); the OpenSSL TLS code needs udp.c's address helpers (a link check now catches any undefined symbol).
 - VEX: 254 records for upstream 8.1.4; 197 not built, 43 fixed (FFmpeg's git history plus security page), 8 affected (was 135 for Ubuntu's 8.0.1).
+
+- VEX refreshed from dry run 48509151438's SBOM (version 0.5.0+main): Ubuntu records 432 -> 101 (affected 165 -> 22, packages 41 -> 27); upstream FFmpeg 8.1.4: 254 records, 8 affected.
+- AppImage: 257.2 MB (0.5.0) -> 222.4 MB before the orphan prune (57 more libraries, 80 MB unpacked, removed after).
+- Live check (testpc1 WSL, dry-run AppImage, OST Test 3): Qt Multimedia reports FFmpeg 8.1.4 GPL v3; a message from OST Test 2 played the notification sound (MP3 demux+decode to end of stream). Decoder smoke tests on linuxlt for 8.1.4 and 9.1: H.264/HEVC/VP8/VP9/AV1, AAC/MP3/Opus/Vorbis/FLAC/WAV, JPEG/PNG/BMP/WebP, HLS AES-128 TS and fMP4, HTTPS via system OpenSSL; AVI/MPEG-4 refused.
 <!-- SECTION:NOTES:END -->
