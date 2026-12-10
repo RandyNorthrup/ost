@@ -455,7 +455,24 @@ Item {
             if (nc) nc.reset()
             root.win.composing = false
         }
-        else if (s === 40) { console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit() }
+        else if (s === 40) {
+            // A chat dragged from Chats over Favorites would go there (and
+            // is let go cancelled: nothing is saved).
+            const fav = root.folderOf("Favorites")
+            const c = L.others.find(x => !!L.rowsForTest[x.id])
+            const row = c ? L.rowsForTest[c.id] : null
+            const head = fav ? L.rowsForTest["sec:" + L.sectionKey(fav)] : null
+            if (row && head && fav.expanded) {
+                L.dragStart("", c.id, { name: c.name || "", kind: "chat", folder: null }, row, Qt.point(10, 10))
+                const p = head.mapToItem(null, 20, head.height + 2)
+                L.dragMove(p)
+                const at = L.drag ? L.drag.slots[L.drag.at] : null
+                root.check("a chat dragged from Chats can go into Favorites", !!L.dropAt && !!at && at.folder.kind === "Favorites")
+                L.dragCancelled = true
+                L.dragEnd()
+            } else root.log("no chat row or Favorites to drag into")
+        }
+        else if (s === 42) { console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit() }
     }
     property string favId: ""
     property string teamId: ""

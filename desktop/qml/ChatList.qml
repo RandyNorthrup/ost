@@ -476,6 +476,14 @@ Rectangle {
         dragCancelled = false
         dropAt = null
         drag = Object.assign({ group: group, key: key, h: item.dragHeight, grabY: press.y }, info)
+        // A chat or channel can go into any section that takes it (Teams:
+        // from Chats into Favorites, between your sections, out of one);
+        // where it can't go isn't offered.
+        if (info.kind === "chat" || info.kind === "channel") {
+            const slots = root.kbSlots(info.kind, key)
+            const from = root.kbSlotOf(slots, { kind: info.kind, cid: key, folder: info.folder || null })
+            drag = Object.assign({}, drag, { slots: slots, from: from, at: from })
+        }
     }
     function dragMove(scene) {
         if (!drag) return
@@ -487,6 +495,18 @@ Rectangle {
         else if (ly > list.height - 24) list.contentY = Math.min(Math.max(0, list.contentHeight - list.height), list.contentY + 12)
         if (dragCancelled) return
         const y = listCol.mapFromItem(null, scene.x, scene.y).y
+        if (drag.slots) {
+            // The nearest place it can go.
+            let best = -1, bestD = 1e9, bestY = 0
+            for (let i = 0; i < drag.slots.length; i++) {
+                const ly = root.slotLineY(drag.slots[i], drag.key)
+                const d = Math.abs(ly - y)
+                if (d < bestD) { bestD = d; best = i; bestY = ly }
+            }
+            if (best !== drag.at) drag = Object.assign({}, drag, { at: best })
+            dropAt = best < 0 || best === drag.from ? null : { order: [], lineY: bestY }
+            return
+        }
         const rows = shownRows(drag.group, drag.key)
         if (rows.length === 0) { dropAt = null; return }
         const idx = rows.filter(r => r.y + r.h / 2 < y).length
@@ -497,7 +517,10 @@ Rectangle {
         dropAt = same ? null : { order: order, lineY: idx === 0 ? rows[0].y : rows[idx - 1].y + rows[idx - 1].h - 2 }
     }
     function dragEnd() {
-        if (drag && !dragCancelled && dropAt) commitOrder(drag.group, dropAt.order)
+        if (drag && !dragCancelled && dropAt) {
+            if (drag.slots) root.dropToSlot(drag)
+            else commitOrder(drag.group, dropAt.order)
+        }
         drag = null; dropAt = null; dragCancelled = false
     }
     function commitOrder(group, order) {
@@ -619,19 +642,25 @@ Rectangle {
         root.drag = { group: s.group || "", key: k.key, name: k.name, kind: k.kind, photoId: k.photoId, groupChat: k.groupChat, h: k.h, grabY: k.h / 2, keyboard: true }
         Qt.callLater(root.kbPlace)
     }
-    function kbPlace() {
-        const k = root.kbDrag
-        if (!k) return
-        const s = k.slots[k.at]
+    /// Where a drop slot's line goes (the list's coordinates): between
+    /// its section's rows, else under the section's header.
+    function slotLineY(s, key) {
         let lineY = -1
         if (s.group) {
-            const rows = root.shownRows(s.group, k.key)
+            const rows = root.shownRows(s.group, key)
             if (rows.length) lineY = s.index === 0 ? rows[0].y : rows[Math.min(s.index, rows.length) - 1].y + rows[Math.min(s.index, rows.length) - 1].h - 2
         }
         if (lineY < 0) {
             const h = root.rowsForTest["sec:" + root.sectionKey(s.folder)]
             lineY = h ? h.mapToItem(listCol, 0, 0).y + h.height - 2 : 0
         }
+        return lineY
+    }
+    function kbPlace() {
+        const k = root.kbDrag
+        if (!k) return
+        const s = k.slots[k.at]
+        const lineY = root.slotLineY(s, k.key)
         root.dropAt = k.at === k.from ? null : { order: [], lineY: lineY }
         root.dragX = 16
         // (Scrolled to the place first, then the row put over it.)
@@ -645,7 +674,13 @@ Rectangle {
         root.announce(root.kbText(true))
         root.kbDrag = null
         root.drag = null; root.dropAt = null
-        if (k.at === k.from) return
+        root.dropToSlot(k)
+    }
+    /// A drag let go ({kind, key, slots, at, from}): saved where Teams
+    /// saves it (a section's order, an item moved between sections or out
+    /// of one, the teams' order).
+    function dropToSlot(k) {
+        if (k.at === k.from || k.at < 0) return
         const s = k.slots[k.at], from = k.slots[k.from]
         const fromId = from.folder && (from.folder.kind === "Favorites" || root.isUsers(from.folder)) ? from.folder.id : ""
         if (k.kind === "team") { const o = s.order.slice(); o.splice(s.index, 0, k.key); root.commitOrder("teams", o); return }
@@ -2408,12 +2443,12 @@ Rectangle {
         readonly property bool reorderingThis: root.reordering(dragGroup, chat.id)
         DragHandler {
             target: null
-            enabled: row.dragGroup !== "" && !root.reorderKey
+            enabled: !root.filtered && !root.reorderKey
             dragThreshold: 4
             grabPermissions: PointerHandler.CanTakeOverFromItems | PointerHandler.CanTakeOverFromHandlersOfDifferentType
             cursorShape: Qt.ClosedHandCursor
             onActiveChanged: {
-                if (active) root.dragStart(row.dragGroup, row.chat.id, { name: row.chat.name || "", kind: "chat",
+                if (active) root.dragStart(row.dragGroup, row.chat.id, { name: row.chat.name || "", kind: "chat", folder: row.section || null,
                     photoId: row.chat.peerMri || (row.chat.isGroup === true && !root.isMeeting(row.chat) ? "chat:" + row.chat.id : ""),
                     groupChat: row.chat.isGroup === true && !row.chat.peerMri }, row, centroid.pressPosition)
                 else root.dragEnd()
@@ -2985,11 +3020,11 @@ Rectangle {
         readonly property bool reorderingThis: root.reordering(dragGroup, channel.id)
         DragHandler {
             target: null
-            enabled: chRow.dragGroup !== "" && !root.reorderKey
+            enabled: !root.filtered && !root.reorderKey
             dragThreshold: 4
             grabPermissions: PointerHandler.CanTakeOverFromItems | PointerHandler.CanTakeOverFromHandlersOfDifferentType
             cursorShape: Qt.ClosedHandCursor
-            onActiveChanged: active ? root.dragStart(chRow.dragGroup, chRow.channel.id, { name: chRow.channel.name + " (" + chRow.team.name + ")", kind: "channel" }, chRow, centroid.pressPosition) : root.dragEnd()
+            onActiveChanged: active ? root.dragStart(chRow.dragGroup, chRow.channel.id, { name: chRow.channel.name + " (" + chRow.team.name + ")", kind: "channel", folder: chRow.section || null }, chRow, centroid.pressPosition) : root.dragEnd()
             onCentroidChanged: if (active) root.dragMove(centroid.scenePosition)
         }
         ReorderButtons { visible: chRow.reorderingThis; anchors.verticalCenter: parent.verticalCenter }
