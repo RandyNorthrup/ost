@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude-security'
 created_date: '2026-12-09T15:02:00Z'
-updated_date: '2026-12-10T05:00:00Z'
+updated_date: '2026-12-10T06:45:00Z'
 labels:
   - security
 dependencies: []
@@ -34,3 +34,12 @@ Found by the VEX triage (TASK-0653, docs/security/vex/ost.openvex.json). The App
 4. VEX: build-vex.mjs reads upstream components; tools/vex/ffmpeg-triage.mjs decides not-built / fixed from FFmpeg's git and the build's SOURCES; vex-release keeps upstream statements only at the bundled version.
 5. Release dry run on the branch; regenerate the VEX from its SBOM; live check video clips, live events, recap audio, ringtones, clip editor with the dry run's AppImage.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- 2026-12-10: build-ffmpeg.sh, FFmpeg 8.1.4 (same sonames as Ubuntu's 8.0). Component list taken from the code: QML MediaPlayer sources (mp3 sounds, CDN WebM/MP4 animations, HLS town halls, recap audio over https, clip music .aac), vfxplayer.cpp (jpeg/png/bmp/webp/mp4 backgrounds), clipedit.cpp (x264+aac into mp4, edit_graph filters), clipframes.cpp (QMediaRecorder H.264/AAC). Qt Multimedia uses only VAAPI and CUDA on Linux.
+- Licence: OpenSSL 3 with a GPL build needs --enable-version3, so GPL-3.0-or-later (coordinator agreed); TASK-0659 is the LGPL follow-up.
+- Found while building: Debian's dpkg-buildflags LTO breaks FFmpeg's x86 assembly (Debian builds without LTO); the OpenSSL TLS code needs udp.c's address helpers (a link check now catches any undefined symbol).
+- VEX: 254 records for upstream 8.1.4; 197 not built, 43 fixed (FFmpeg's git history plus security page), 8 affected (was 135 for Ubuntu's 8.0.1).
+<!-- SECTION:NOTES:END -->
