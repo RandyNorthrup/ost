@@ -1031,7 +1031,10 @@ Item {
                 const j = callBackend.voicemailJson ? JSON.parse(callBackend.voicemailJson) : null
                 return j && vm && j.key === vm.internet_message_id ? j : null
             }
-            onVmChanged: { vmPlayer.stop(); if (vm && vm.internet_message_id && !vmData) callBackend.loadVoicemail(vm.internet_message_id) }
+            // (asked each time: the one shown is the latest, so a load
+            // still out for another doesn't replace it; it isn't fetched
+            // again when it's the one loaded)
+            onVmChanged: { vmPlayer.stop(); if (vm && vm.internet_message_id) callBackend.loadVoicemail(vm.internet_message_id) }
             visible: !!vm
             x: 20; y: detDivider.y + 23; width: parent.width - 35
             height: vmCol.implicitHeight + 22

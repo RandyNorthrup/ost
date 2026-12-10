@@ -10362,6 +10362,14 @@ impl qobject::CallBackend {
         let latest = |k: &str| *LATEST.lock().unwrap_or_else(|e| e.into_inner()) == k;
         let key = internet_message_id.to_string();
         key.clone_into(&mut LATEST.lock().unwrap_or_else(|e| e.into_inner()));
+        // Back to the one already loaded (another may be loading): it's
+        // the latest again, kept as it is; one that failed loads again.
+        let loaded = serde_json::from_str::<serde_json::Value>(&self.voicemail_json().to_string())
+            .ok()
+            .is_some_and(|j| j["key"].as_str() == Some(key.as_str()) && j.get("error").is_none());
+        if loaded {
+            return;
+        }
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
