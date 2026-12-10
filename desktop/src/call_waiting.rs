@@ -181,13 +181,19 @@ pub(super) fn merge_requested(
     person: String,
     me: Option<String>,
     silent: bool,
+    shown: (String, String),
 ) {
     if !silent {
-        merged(slot, me);
+        merged(slot, me, shown);
         return;
     }
     let at = std::time::Instant::now();
-    slot.merging = Some(PendingMerge { person, me, at });
+    slot.merging = Some(PendingMerge {
+        person,
+        me,
+        shown,
+        at,
+    });
     runtime().spawn(async move {
         tokio::time::sleep(MERGE_OUTCOME_WAIT).await;
         let mut slot = call_slot().lock().await;
@@ -210,7 +216,7 @@ pub(super) fn merge_outcome(slot: &mut CallSlot, v: &serde_json::Value) -> Optio
     match outcome {
         Ok(()) => {
             tracing::info!("call waiting: the merge added the held call's person");
-            merged(slot, pending.me);
+            merged(slot, pending.me, pending.shown);
             Some(true)
         }
         Err(text) => {
@@ -229,8 +235,17 @@ fn merge_failed_status() {
 }
 
 /// The held person is in the call shown: leave the held call (Teams'
-/// leaveCall of the call merged), its ends from now on its own.
-fn merged(slot: &mut CallSlot, me: Option<String>) {
+/// leaveCall of the call merged), its ends from now on its own; the
+/// window shows the merged call (`shown`: its title and chat).
+fn merged(slot: &mut CallSlot, me: Option<String>, shown: (String, String)) {
+    if let Some(qt) = HELD_QT.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        let (names, thread) = shown;
+        let _ = qt.queue(move |_| {
+            calling::set_call_peer(QString::from(names.as_str()));
+            calling::set_call_thread_id(QString::from(thread.as_str()));
+            core_status(QString::from(tr("Calls merged")));
+        });
+    }
     let Some(held) = slot.waiting_held.take() else {
         return;
     };
@@ -433,6 +448,8 @@ pub(super) struct Ui {
     /// Its call id: the content sharing saved with it
     /// (`ContentShare::held_for`).
     held_for: String,
+    /// When it connected: its clock carries on when it comes back.
+    connected_at_ms: f64,
 }
 
 /// Whether a second call can wait: we're in a call or meeting (not placing
@@ -572,6 +589,8 @@ const MERGE_OUTCOME_WAIT: std::time::Duration = std::time::Duration::from_secs(6
 pub(super) struct PendingMerge {
     person: String,
     me: Option<String>,
+    /// The merged call's title and chat, shown once it's done.
+    shown: (String, String),
     at: std::time::Instant,
 }
 
@@ -1033,6 +1052,7 @@ fn shown_ui(r: &calling::CallRust) -> Ui {
         held_for: String::new(),
         share_meeting: calling::call_share_meeting().clone(),
         sharing_server_muted: calling::call_sharing_server_muted(),
+        connected_at_ms: calling::call_connected_at_ms(),
     }
 }
 
@@ -1436,6 +1456,10 @@ impl calling::qobject::CallBackend {
             QString::default()
         });
         calling::set_call_sharing_server_muted(ui.meeting && ui.sharing_server_muted);
+        // Its clock, from when it connected (the window stays "connected").
+        if ui.connected_at_ms > 0.0 {
+            calling::set_call_connected_at_ms(ui.connected_at_ms);
+        }
         // What was the second call's goes with it (its transfer too).
         teams_cli::calling::meeting_media::clear_control_role();
         calling::set_call_transfer("");
@@ -1734,6 +1758,7 @@ mod tests {
         let pending = || PendingMerge {
             person: "8:orgid:AAA".into(),
             me: None,
+            shown: Default::default(),
             at: std::time::Instant::now(),
         };
         let ok = |id: &str| {
