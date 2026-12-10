@@ -89,6 +89,9 @@ Popup {
         return k
     }
     function save(k) { close(); setPlan(k) }
+    // (Test hooks: the building list, and Office picked from it.)
+    function openBuildingsForTest() { buildings.open() }
+    function chooseOfficeForTest() { placeChosen = true; buildings.close() }
     function showReview() { kinds = plannedKinds(); review = true }
 
     width: review ? 350 : 330
