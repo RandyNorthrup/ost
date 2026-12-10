@@ -2047,7 +2047,7 @@
         },
         "CVE-2026-135716": {
           "reason": "ffmpeg-upstream-not-built",
-          "notes": "Its fix changes libavformat/nutdec.c, libavformat/nutenc.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "notes": "Its fix changes libavformat/nut.h, libavformat/nutdec.c, libavformat/nutenc.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
           "versions": [
             "8.1.4"
           ]
@@ -2617,7 +2617,7 @@
         },
         "CVE-2026-70632": {
           "reason": "ffmpeg-upstream-not-built",
-          "notes": "Its fix changes libavcodec/cfhd.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "notes": "Its fix changes libavcodec/cfhd.c, libavcodec/cfhd.h, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
           "versions": [
             "8.1.4"
           ]
@@ -2680,7 +2680,7 @@
         },
         "CVE-2026-90815": {
           "reason": "ffmpeg-upstream-not-built",
-          "notes": "Its fix changes libavfilter/vf_convolution.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "notes": "Its fix changes libavfilter/convolution.h, libavfilter/vf_convolution.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
           "versions": [
             "8.1.4"
           ]
