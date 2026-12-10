@@ -600,6 +600,8 @@ Item {
         needForm()
         formLayer.visible = true
         form.detail = ({})
+        // (A virtual appointment is made in your calendar: no picker.)
+        form.targetCalendars = []
         form.openVirtualAppointment(null)
     }
     function openNewMenuForTest() { newMenu.open() }

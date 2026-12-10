@@ -121,7 +121,7 @@ Window {
                 // (Split view's Chat window: chats only; Teams: teams and channels.)
                 pane: win.app === "teams" ? "teams" : win.splitView ? "chats" : "combined"
                 chats: win.chats
-                teams: chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
+                teams: JSON.parse(chatBackend.teamsJson || "[]")
                 currentId: win.chatId
                 windowWidth: win.contentItem.width
                 onChatSelected: (id, name) => win.showChat(id, name)
@@ -205,6 +205,12 @@ Window {
             // this window, as Teams' does.
             onOpenTabPicker: (id, kind, team) => tabPicker.showTabs(id, kind, team)
             onUpdateTabRequested: t => tabConfig.startUpdate(t, chat.chatId, chat.teamId, chat.isChannel)
+            // The channel's team (its Channel calendar tab and channel
+            // meetings need it), as the main window's conversation reads it.
+            readonly property var team: win.isChannel ? ((JSON.parse(chatBackend.teamsJson || "[]")).find(t => (t.channels || []).some(c => c.id === win.chatId)) || null) : null
+            teamId: team ? team.id : ""
+            teamName: team ? team.name : ""
+            onJoinMeetingRequested: (url, title) => win.openInMain("joinMeeting", { url: url, subject: title, events: win.calendarEvents })
             onOpenChannelMeeting: m => win.openInMain("channelMeeting", { meeting: m, team: chat.teamId })
             onScheduleMeeting: if (chat.isChannel) win.openInMain("channelSchedule", { team: chat.teamId, teamName: chat.teamName, channel: chat.chatId, channelName: win.chatName })
             onReact: (id, key, on) => chatBackend.toggleReaction(id, key, on)
@@ -252,7 +258,7 @@ Window {
             active: win.app === "calendar"
             sourceComponent: CalendarView {
                 events: win.calendarEvents
-                teams: chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
+                teams: JSON.parse(chatBackend.teamsJson || "[]")
                 people: chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson) : []
                 me: ({ name: backend.userName, mail: backend.userMail, mri: backend.userMri })
                 // Its actions are marked as this window's, so their answers
