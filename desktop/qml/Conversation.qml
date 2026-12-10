@@ -1289,10 +1289,11 @@ Rectangle {
     readonly property bool callsDisabled: root.chatMembers.length > 20 || root.externalChat
     /// The title area's width (text and badges) when it shares `avail` with
     /// tabs `tabsW` wide, as CSS flex-shrink shares the shortfall.
+    // (`tabsW` is the tabs' minimum, which doesn't shrink: the title gives
+    // way to it, down to 30; agy on #359.)
     function titleShare(titleW, avail, tabsW) {
         if (titleW + tabsW <= avail) return titleW
-        const missing = titleW + tabsW - avail
-        return Math.max(30, titleW - missing * titleW / (titleW + tabsW))
+        return Math.max(30, avail - tabsW)
     }
     // Teams leaves the call control out (944031 `jn`, TASK-0613) in a
     // disabled or write-locked thread, a blocked chat, a one-on-one with a

@@ -4992,6 +4992,7 @@ impl qobject::ChatBackend {
         });
         let qt = this.qt_thread();
         let changed = chat_id.clone();
+        let (shown_id, undo_key) = (message_id.clone(), key.clone());
         runtime().spawn(async move {
             // One reaction write at a time: the service rejects concurrent
             // changes to a message's emotions.
@@ -5019,9 +5020,14 @@ impl qobject::ChatBackend {
                 Ok(()) => this.as_mut().reload_where(&changed),
                 Err(e) => {
                     tracing::warn!("reaction not changed: {}", short_error(&e));
-                    // Put back as the service has it (a snapshot from before
-                    // this change could hold another unconfirmed one, or a
-                    // tone already removed; agy on #359).
+                    // Take this change back where it shows (only this one:
+                    // a snapshot could hold another unconfirmed change), then
+                    // ask the service for what it has (a tone it removed;
+                    // agy on #359).
+                    this.as_mut().update_shown(&shown_id, |m| {
+                        m.reactions =
+                            api::messages::with_my_reaction(&m.reactions, &undo_key, !on, &me, now);
+                    });
                     this.as_mut().reload_where(&changed);
                     // A message at the service's size limit takes no more
                     // reactions (413); Teams' words for it.
