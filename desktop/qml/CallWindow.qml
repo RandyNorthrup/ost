@@ -1414,6 +1414,9 @@ Window {
         // retrieved park) keeps the running clock too, since the window
         // never closed.
         if (state === "connected") {
+            // A dropped call's retry screen goes when a held call comes
+            // back in its place (call waiting).
+            if (retryReason === "networkReconnect" || retryReason === "networkReconnectMeeting") retryReason = ""
             // Teams' voicemail greeting call opens with its dial pad (the
             // voicemail's menu is driven by keys; winpc 2026-11-17).
             if (voicemail) Qt.callLater(() => { if (win.voicemail && win.live && !dialPad.visible && win.controlEnabled("DialpadButton")) win.runControl("DialpadButton") })
