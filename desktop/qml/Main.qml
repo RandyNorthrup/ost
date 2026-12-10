@@ -606,8 +606,8 @@ Window {
     }
     Shortcut { sequence: "Alt+N"; onActivated: { rail.current = "calendar"; needCalendar().newMeeting() } }
     // (a group chat's call asks first, as the header's: Conversation.groupCall)
-    Shortcut { sequence: "Alt+Shift+A"; onActivated: if (conversation.visible && !callBackend.callState && !conversation.callsDisabled) conversation.groupCall(false) }
-    Shortcut { sequence: "Alt+Shift+V"; onActivated: if (conversation.visible && !callBackend.callState && !conversation.callsDisabled) conversation.groupCall(true) }
+    Shortcut { sequence: "Alt+Shift+A"; onActivated: if (conversation.visible && !window.callBe.callState && !conversation.callsDisabled) conversation.groupCall(false) }
+    Shortcut { sequence: "Alt+Shift+V"; onActivated: if (conversation.visible && !window.callBe.callState && !conversation.callsDisabled) conversation.groupCall(true) }
     // Call keys work from the call window and the toast too.
     // (Without audio, Teams' Mic shortcut asks "Turn audio on?" as its button.)
     Shortcut { sequence: "Ctrl+Shift+M"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected") needCallWindow().pressMic(false) }
@@ -631,7 +631,7 @@ Window {
         const ringing = callBackend.callState === "ringing"
         if (id === "accept-audio") { if (ringing) callBackend.acceptCall(false) }
         // (with video only where the call's toast allows it)
-        else if (id === "accept-video") { if (ringing) callBackend.acceptCall(callBackend.callVideoOffered && (!window.ringingToast || window.ringingToast.videoAllowed !== false)) }
+        else if (id === "accept-video") { if (ringing) window.callBe.acceptCall(window.callBe.callVideoOffered && (!window.ringingToast || window.ringingToast.videoAllowed !== false)) }
         else if (id === "decline") { if (ringing) callBackend.declineCall() }
         else if (id === "sharing-toolbar") { if (callBackend.callSharing) needCallWindow().goToSharingToolbar() }
         // The in-app card, else one the system shows (GNOME, or without
@@ -1427,7 +1427,7 @@ Window {
         // A call waiting over the call you're in beeps instead (Teams'
         // getRingtoneAssetUrl: ECS enableCallWaitingRingtone, on by default,
         // and any call active: beep.mp3, its 5 s looped; TASK-0606).
-        if (window.waitingCall && backend.ecsSetting("calling", "enableCallWaitingRingtone") !== "false") return "Beep"
+        if (window.waitingCall && window.be.ecsSetting("calling", "enableCallWaitingRingtone") !== "false") return "Beep"
         let s = {}
         try { s = JSON.parse(settingsBackend.settingsJson || "{}") } catch (e) {}
         const list = (((s.mt || {}).voice || {}).ringtoneSettings || {}).assignments
@@ -1488,10 +1488,10 @@ Window {
         let name = c.headerName || ""
         if (!name && c.headerMri) {
             let names = {}
-            try { names = JSON.parse(backend.peopleNamesJson || "{}") } catch (e) {}
+            try { names = JSON.parse(window.be.peopleNamesJson || "{}") } catch (e) {}
             const key = Object.keys(names).find(k => k.toLowerCase() === c.headerMri.toLowerCase())
             name = key ? names[key] : ""
-            if (!name) backend.resolveNames(JSON.stringify([c.headerMri]))
+            if (!name) window.be.resolveNames(JSON.stringify([c.headerMri]))
         }
         base.header = c.headerTitle && name ? { title: c.headerTitle, name: name, mri: c.headerMri || "" } : null
         base.subtitle = c.subtitle || ""
@@ -1500,17 +1500,17 @@ Window {
         base.videoAllowed = c.videoAllowed !== false
         return base
     }
-    readonly property var ringingToast: callBackend.callToastJson ? JSON.parse(callBackend.callToastJson) : null
+    readonly property var ringingToast: window.callBe.callToastJson ? JSON.parse(window.callBe.callToastJson) : null
     function showRingingCall() {
         // (A Teams Rooms device rings on its home screen instead.)
-        if (ringing && !backend.roomMode) banners.add(callToast({ id: "call", kind: "call", title: callBackend.callPeer, senderMri: callBackend.callPeerId, video: callBackend.callVideoOffered, silent: true }, ringingToast))
+        if (ringing && !window.be.roomMode) banners.add(callToast({ id: "call", kind: "call", title: window.callBe.callPeer, senderMri: window.callBe.callPeerId, video: window.callBe.callVideoOffered, silent: true }, ringingToast))
     }
     onRingingChanged: {
         if (ringing) { showRingingCall(); return }
         // A queue's call someone else took: its toast says who for 4 s
         // (TASK-0628), with no buttons.
-        if (ringingToast && ringingToast.answered && !backend.roomMode) {
-            const t = callToast({ id: "call", kind: "call", title: callBackend.callPeer, senderMri: callBackend.callPeerId, silent: true }, ringingToast)
+        if (ringingToast && ringingToast.answered && !window.be.roomMode) {
+            const t = callToast({ id: "call", kind: "call", title: window.callBe.callPeer, senderMri: window.callBe.callPeerId, silent: true }, ringingToast)
             t.answered = ringingToast.answered
             banners.add(t)
             answeredToast.restart()
@@ -1801,7 +1801,7 @@ Window {
     Connections {
         target: callWindowHolder.item
         ignoreUnknownSignals: true
-        function onRejoinCall(thread, title) { callBackend.rejoinCall(thread, title) }
+        function onRejoinCall(thread, title) { window.callBe.rejoinCall(thread, title) }
         function onCallBack(mri, name) { window.callBackDropped(mri, name) }
     }
     LazyView {
@@ -3288,10 +3288,13 @@ Window {
     /// Activity's open item is a missed call or voicemail: Calls beside it.
     readonly property bool activityCalls: rail.current === "activity" && activityView.selectedId.length > 0
         && (activityView.selectedKind === "missedCall" || activityView.selectedKind === "voicemail")
+    // The call backend, untyped (qmllint 6.10 can't see its members until
+    // TASK-0664 describes the backends' types; goes away with it).
+    readonly property var callBe: callBackend
     /// A dropped call's Call back (TASK-0628): a new call to them (a phone
     /// number is dialled, as the Calls app does).
     function callBackDropped(mri, name) {
-        if (String(mri).startsWith("4:")) callBackend.callPhoneNumber(String(mri).slice(2))
+        if (String(mri).startsWith("4:")) window.callBe.callPhoneNumber(String(mri).slice(2))
         else needProfileCard().startCall(mri, name, false)
     }
     // The Calls app's speed dial is your contacts' speed dial tag
@@ -3312,7 +3315,7 @@ Window {
     LazyView {
         id: callsHolder
         // (its contacts, for speed dial, once it's made)
-        onLoaded: if (!backend.personalAccount && !chatBackend.contactsJson) chatBackend.contactsLoad()
+        onLoaded: if (!window.be.personalAccount && !window.cb.contactsJson) window.cb.contactsLoad()
         shown: rail.current === "calls" || window.activityCalls
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && (rail.current === "calls" || window.activityCalls)
