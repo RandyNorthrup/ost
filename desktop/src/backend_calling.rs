@@ -1758,6 +1758,10 @@ pub(crate) fn set_prejoin_event_json(v: QString) {
 pub(crate) fn set_prejoin_info_json(v: QString) {
     CALL.with(|o| o.set_prejoin_info_json(v));
 }
+pub(crate) fn prejoin_info_json() -> QString {
+    CALL.with(|o| o.prejoin_info_json().clone())
+        .unwrap_or_default()
+}
 pub(crate) fn set_prejoin_captcha_json(v: QString) {
     CALL.with(|o| o.set_prejoin_captcha_json(v));
 }
@@ -6545,6 +6549,8 @@ impl qobject::CallBackend {
 
     pub fn check_prejoin_phone(self: Pin<&mut Self>, join_url: &QString) {
         let url = join_url.to_string();
+        // (A new pre-join: nothing answered for another meeting carries over.)
+        clear_prejoin_answers();
         calling::set_prejoin_phone_json(QString::from(r#"{"checked":false,"available":false}"#));
         calling::set_prejoin_event_json(QString::default());
         calling::set_prejoin_info_json(QString::default());
@@ -6895,6 +6901,8 @@ impl qobject::CallBackend {
         if self.rust().prejoin_picking {
             return;
         }
+        // Abandoned: its answers (a consent, a CAPTCHA) go with it.
+        clear_prejoin_answers();
         runtime().spawn(async {
             let mut slot = call_slot().lock().await;
             // Join now is waiting for it: the window closing is the join.

@@ -3216,6 +3216,13 @@ pub(crate) fn set_prejoin_answers(a: Option<teams_cli::calling::join_checks::Joi
     *PREJOIN_ANSWERS.lock().unwrap_or_else(|e| e.into_inner()) = a;
 }
 
+/// A pre-join's answers and CAPTCHA belong to it: dropped when it's
+/// abandoned or another one opens.
+pub(crate) fn clear_prejoin_answers() {
+    *PREJOIN_ANSWERS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *PREJOIN_CAPTCHA.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
 pub(crate) fn take_prejoin_answers() -> Option<teams_cli::calling::join_checks::JoinAnswers> {
     PREJOIN_ANSWERS
         .lock()
@@ -3474,6 +3481,8 @@ async fn preheat_for_prejoin(
         }
     };
     let mut events = teams_cli::event_hub::subscribe();
+    // (Our MRI: the checks in a later update are ours.)
+    let me_mri = teams_cli::config::Config::load().ok().and_then(|c| c.self_mri()).unwrap_or_default();
     tracing::info!("pre-join: preheating the meeting's call");
     let start = outgoing::preheat_meeting(&link, &tag, cancel_rx);
     tokio::pin!(start);
@@ -3505,14 +3514,7 @@ async fn preheat_for_prejoin(
                                     call.endpoint_id(),
                                 );
                                 tracing::info!(present = %people["present"], organizers = %people["organizers"], "pre-join: people in the meeting");
-                                let c = call.join_checks();
-                                let checks = serde_json::json!({
-                                    "captcha": c.captcha,
-                                    "consent": c.consent,
-                                    "consentTitle": c.consent_info.as_ref().map(|i| i.title.clone()).unwrap_or_default(),
-                                    "consentContent": c.consent_info.as_ref().map(|i| i.content.clone()).unwrap_or_default(),
-                                    "otpIdentity": c.otp_identity.unwrap_or_default(),
-                                });
+                                let checks = call.join_checks().to_json();
                                 let info = serde_json::json!({
                                     "title": i.title,
                                     "start": i.start.map(|t| t.to_string()).unwrap_or_default(),
@@ -3602,6 +3604,21 @@ async fn preheat_for_prejoin(
                         return;
                     }
                     continue;
+                }
+                // Checks the meeting sets (or explains) in a later update:
+                // merged into what the pre-join shows, as Teams merges them.
+                let update = teams_cli::calling::join_checks::join_checks(&v, &me_mri);
+                if update != Default::default() {
+                    let _ = qt.queue(move |_| {
+                        let info = calling::prejoin_info_json().to_string();
+                        let Ok(mut i) = serde_json::from_str::<serde_json::Value>(&info) else { return };
+                        let mut c = teams_cli::calling::join_checks::JoinChecks::from_json(&i["checks"]);
+                        if c.merge(&update) {
+                            tracing::info!(captcha = c.captcha, consent = c.consent, "pre-join: the meeting's checks changed");
+                            i["checks"] = c.to_json();
+                            calling::set_prejoin_info_json(QString::from(i.to_string().as_str()));
+                        }
+                    });
                 }
                 if has_meeting_details(&v) {
                     latest = Some(v);

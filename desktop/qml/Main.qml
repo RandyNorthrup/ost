@@ -1504,10 +1504,11 @@ Window {
             if (r === "captchaRequired" || r === "consentRequired") {
                 // A join made without the pre-join (a chat's Join): its
                 // pre-join opens for that meeting to ask.
-                if (!window.preJoin) {
-                    const j = JSON.parse(window.calls.lastJoinJson() || "{}")
-                    if (j.url) window.needPreJoin().openFor(j.url, j.title || "", "", "")
-                }
+                // (Or a pre-join still open for another meeting: it turns
+                // to the refused one.)
+                const j = JSON.parse(window.calls.lastJoinJson() || "{}")
+                if (j.url && (!window.preJoin || window.preJoin.joinUrl !== j.url))
+                    window.needPreJoin().openFor(j.url, j.title || "", "", "")
                 if (window.preJoin) { window.preJoin.retryChecks(r); return }
             }
             if (preJoin && (preJoin.lobby || (preJoin.visible && r !== "removed"))) preJoin.retryReason = r
