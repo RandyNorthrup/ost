@@ -11993,6 +11993,8 @@ icons/weather-fog-20.svg: 1.1.347 assets/Weather Fog/SVG/ic_fluent_weather_fog_2
 icons/weather-thunderstorm-20.svg: 1.1.347 assets/Weather Thunderstorm/SVG/ic_fluent_weather_thunderstorm_20_regular.svg
 icons/weather-drizzle-20.svg: 1.1.347 assets/Weather Drizzle/SVG/ic_fluent_weather_drizzle_20_regular.svg
 icons/drop-16.svg: 1.1.347 assets/Drop/SVG/ic_fluent_drop_16_regular.svg
+icons/stack-20.svg: 1.1.347 assets/Stack/SVG/ic_fluent_stack_20_regular.svg
+icons/stack-off-20-filled.svg: 1.1.347 assets/Stack Off/SVG/ic_fluent_stack_off_20_filled.svg
 ````
 
 ### Fluent UI System Icons (icons/LICENSE)
