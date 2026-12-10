@@ -2983,7 +2983,7 @@ Rectangle {
         Text {
             id: chName
             x: chRow.flat ? 64 : chRow.indent; y: chRow.flat ? 6 : 4
-            width: Math.min(implicitWidth, parent.width - x - 24 - (newBadge.visible ? newBadge.width + 8 : 0))
+            width: Math.min(implicitWidth, parent.width - x - 24 - (newBadge.visible ? newBadge.width + 8 : 0) - (privateLock.visible ? privateLock.width + 4 : 0))
             textFormat: Text.PlainText
             text: root.channelTitle(chRow.channel, chRow.team, !!chRow.section || chRow.flat, chRow.flat)
             elide: Text.ElideRight
@@ -2994,7 +2994,17 @@ Rectangle {
             color: chRow.selected || chRow.unread ? theme.text : theme.textSecondary
             FilterMarks { query: root.nameFilter }
         }
-        NewBadge { id: newBadge; visible: !!chRow.channel.new; x: chName.x + chName.width + 8; anchors.verticalCenter: parent.verticalCenter }
+        // A private channel's lock after its name (Teams desktop 26304 on
+        // testpc2, 2026-12-10: private-lock-icon, 13 px, NeutralForeground3,
+        // 4 after the name, before New; hidden from the screen reader).
+        FluentIcon {
+            id: privateLock
+            visible: (chRow.channel.channel_type || 0) === 1
+            x: chName.x + chName.width + 4; anchors.verticalCenter: parent.verticalCenter
+            size: 13; name: "lock-closed-20-filled"; color: theme.textSecondary
+            Accessible.ignored: true
+        }
+        NewBadge { id: newBadge; visible: !!chRow.channel.new; x: (privateLock.visible ? privateLock.x + privateLock.width : chName.x + chName.width) + 8; anchors.verticalCenter: parent.verticalCenter }
         Text {
             visible: root.timestamps && !chHover.hovered && !chRow.menuOpen && !root.kbOn(chRow.navId) && text.length > 0
             anchors.right: parent.right; anchors.rightMargin: 28; anchors.verticalCenter: parent.verticalCenter
@@ -3063,11 +3073,9 @@ Rectangle {
         Accessible.role: Accessible.TreeItem
         // Teams' channel item: name, type name (Channel) and Unread.
         Accessible.name: [chName.text, qsTr("Channel", "simpleCollab:k3vac73tj")].concat(chRow.unread ? [qsTr("Unread", "simpleCollab:k213k6al8")] : []).join(", ")
-        // Teams 26304's row shows no channel type icon; its describedby
-        // spans (channel-team-type-private, channel-type-shared,
-        // channel-list-context-menu) give "Private" / "Shared" and "Has
-        // context menu" to the screen reader.
-        Accessible.description: [(chRow.channel.channel_type || 0) === 1 ? qsTr("Private") : (chRow.channel.channel_type || 0) === 2 ? qsTr("Shared") : "", qsTr("Has context menu")].filter(x => x).join(" ")
+        // (Teams' channel row: described as "Has context menu", Teams desktop
+        // 26304, a private channel's too.)
+        Accessible.description: qsTr("Has context menu")
     }
 
     // Start reordering's Move Up and Move Down (Teams' subtle 24 x 23.3
