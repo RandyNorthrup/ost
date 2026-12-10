@@ -15,6 +15,7 @@ QtObject {
 
     readonly property var kShortcuts: shortcutsDialogHolder.item
     readonly property var kRail: rail
+    readonly property var kBanners: banners
     readonly property var kChatList: chatList
     readonly property var kMentions: mentionsView
     readonly property var kQuickView: quickView

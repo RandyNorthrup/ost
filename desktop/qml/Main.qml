@@ -1451,6 +1451,13 @@ Window {
             }
         }
     }
+    /// Test hook: the ringers as a ring starts them (PerfTest's sound step),
+    /// or stopped.
+    function ringForTest(on) {
+        if (on) { ringers.active = true; ringers.item.ringer.play(); return ringers.item.ringer }
+        if (ringers.item) ringers.item.ringer.stop()
+        return null
+    }
     Connections {
         target: callBackend
         function onRingerOnChanged() {

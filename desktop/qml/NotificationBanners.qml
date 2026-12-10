@@ -169,6 +169,8 @@ Window {
         else openChat(t.chatId, t.chatName || "")
         return true
     }
+    /// Test hook: the sound player, once made.
+    function soundForTest() { return soundLoader.item }
     /// Take a banner away (its action ran, it was closed, or it timed out).
     function dismiss(id) {
         forget(id)
