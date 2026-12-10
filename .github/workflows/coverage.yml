@@ -33,7 +33,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: coverage-${{ github.event.pull_request.number || github.ref_name }}
+  # The nightly branch run has a group of its own, so a push to main and
+  # the nightly schedule don't cancel each other.
+  group: coverage-${{ github.event.pull_request.number || github.ref_name }}-${{ github.event.schedule == '23 1 * * *' && 'branch' || 'line' }}
   cancel-in-progress: true
 
 env:
@@ -189,7 +191,8 @@ jobs:
         run: |
           # Columns: regions, missed, cover, functions, missed, executed,
           # lines, missed, cover, branches, missed, cover.
-          read -r branches bmissed bcover lines < <(grep '^TOTAL' branch-summary.txt | awk '{print $11, $12, $13, $10}')
+          # (lines first: without branch columns, branches is left empty)
+          read -r lines branches bmissed bcover < <(grep '^TOTAL' branch-summary.txt | awk '{print $10, $11, $12, $13}')
           ball=$(grep '^TOTAL' branch-summary-all.txt | awk '{print $13}')
           if [ -z "$branches" ] || [ "$branches" = 0 ]; then
             echo "::error::The report counted no branches: was the nightly's -Zcoverage-options=branch applied?"
