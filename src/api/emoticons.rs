@@ -920,30 +920,8 @@ async fn fetch_capped_at(
     let landed = resp.url().clone();
     // Teams' CDN keeps some pictures gzip-encoded (the meeting reactions'
     // sprite sheets come with `content-encoding: gzip` whatever was asked).
-    let gzipped = resp
-        .headers()
-        .get(reqwest::header::CONTENT_ENCODING)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.trim().eq_ignore_ascii_case("gzip"));
-    let body = crate::net::read_capped(resp, max).await?;
-    let body = if gzipped {
-        gunzip_capped(&body, max)?
-    } else {
-        body
-    };
+    let body = crate::net::read_capped_decoded(resp, max).await?;
     Ok((body, landed))
-}
-
-/// A gzip body, inflated up to `max` bytes (more is refused).
-fn gunzip_capped(bytes: &[u8], max: usize) -> Result<Vec<u8>> {
-    use std::io::Read;
-    let mut out = Vec::new();
-    flate2::read::GzDecoder::new(bytes)
-        .take(max as u64 + 1)
-        .read_to_end(&mut out)
-        .context("A gzip picture that doesn't inflate")?;
-    anyhow::ensure!(out.len() <= max, "The picture is larger than {max} bytes");
-    Ok(out)
 }
 
 /// A client for third-party pictures: no cookies or credentials, TLS 1.2
@@ -1438,8 +1416,8 @@ mod gzip_picture_tests {
         let mut z = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
         z.write_all(png).unwrap();
         let gz = z.finish().unwrap();
-        assert_eq!(super::gunzip_capped(&gz, 1024).unwrap(), png);
-        assert!(super::gunzip_capped(&gz, 4).is_err());
-        assert!(super::gunzip_capped(b"not gzip", 1024).is_err());
+        assert_eq!(crate::net::gunzip_capped(&gz, 1024).unwrap(), png);
+        assert!(crate::net::gunzip_capped(&gz, 4).is_err());
+        assert!(crate::net::gunzip_capped(b"not gzip", 1024).is_err());
     }
 }
