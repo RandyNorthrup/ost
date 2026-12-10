@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-10T02:20:00Z'
-updated_date: '2026-12-10T11:36:00Z'
+updated_date: '2026-12-10T13:00:00Z'
 labels:
   - testing
   - openssf
@@ -48,4 +48,6 @@ Built so far: the nightly branch-coverage job (coverage.yml's branch-coverage, n
 Built so far (#371): content sharing's and other-device calls' decisions moved to tested content_share_logic.rs and other_device_logic.rs; content_share.rs and other_device.rs (960 lines, none covered: CallBackend QObject and Qt-thread glue) left out of coverage with the coordinator's approval.
 
 Built so far (#374): engine tests batch 2: Join with an ID and a breakout room's kept main-meeting conversation (outgoing), a custom summary from Copilot's hub (streamed, cleaned, refused), event highlights over AugLoop, a voice signature over the speech service's WebSocket, a phone number's Teams user lookup, failed sends (sorting, texts, tooltips, Retry), search suggestions' scopes and filter annotations, voicemail transfer targets and per-kind ringtones.
+
+Built so far (#376): MUCHv2 loss concealment per speaker (and packets OST can't use), search's People section and terms, activity kinds Teams words (team added, channel shared, voicemail, unknown), calling and personal settings shown at once, and a knowledge-agent plan the VM refuses or whose host went away.
 <!-- SECTION:NOTES:END -->
