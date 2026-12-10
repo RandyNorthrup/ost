@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-10T05:55:00Z'
+updated_date: '2026-12-10T08:32:00Z'
 labels:
   - parity
   - desktop
@@ -35,7 +35,7 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 - [ ] #3 Settings › Calls shows Call queues for a queue agent and opt-in/out saves where Teams saves it
 - [ ] #4 Busy options show and save when the calling policy allows it
 - [ ] #5 Emergency location shows and is sent with calls as Teams
-- [ ] #6 Up to three calls can be held at once, each in Teams' held-call bar with Resume
+- [x] #6 Up to three calls can be held at once, each in Teams' held-call bar with Resume
 - [ ] #7 A delegate consult can be transferred (CallTransferDuringConsult), and Lock Call / Unlock Call work on a shared-line call, as Teams
 - [ ] #8 Tests cover the policy and settings reads; live comparison with Teams desktop where licences allow
 - [ ] #9 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: the call queue (agent opt-in) setting and its notifications; the "Choose a call to merge" dialog: merging works only inside a consult (src/calling/ubar.rs:882), so a held call and an active one can't be merged; the More call options menu's delegate items and Audio call ‹mobile›/‹work› (Conversation.qml:2056)
@@ -67,4 +67,7 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 
 - Live (testpc1, 2026-12-10 05:52 UTC, the build with Teams' leave-after-add): Merge Calls with ost-test1 held and ost-test2 shown: the service's add of the held person took 35 s (conversation/addParticipantSuccess), the held call stayed until then and was left at once after; OST stayed in the merged call ("OST Test 2, OST Test 1"), and both Teams clients showed "Currently in this call (3)" with all three a minute and a half later.
 - Still open here: up to three held calls with the held-call bar (AC #6) aren't built; the PSTN parts (delegate lines, multi-line, private line caller ID, call queues, busy options, emergency location, Lock Call) are blocked on ost-test1's phone number (TASK-0354, KYC pending).
+
+- AC #6 live (testpc2, 2026-12-10, OST ost-test3; Teams on the web as ost-test1 and ost-test2, two profiles each; account locks held): four calls in, each later one accepted as a waiting call, so three were held at once. The held-call bar under the call bar listed all three, newest first, each "‹name› · On hold mm:ss" with Resume. Resume on the oldest put the call shown on hold (its Teams showed it held) and brought that one back, resumed (resumeCompletion); the bar again listed three. The call shown hung up: the newest held call came back on hold, the other two still held. Retest (08:30, two people): a call brought back keeps its own clock (03:34, not the other call's), and merging the held call (ost-test2) into the shown one (ost-test1) left the window's title until the add succeeded (addParticipantSuccess 4.5 s later), then "OST Test 1, OST Test 2" with both Teams clients at "Currently in this call (3)".
+- Merge with two calls from the same person (ost-test1 on two Teams web profiles) failed: 404/10202 "Replacement call was not found." The held call kept its other side's merge leg mixed with the other call's, as answered calls' events are untagged and told apart by that person. TASK-0661 gives answered calls their own callback tag, as Teams' calling stack has per-call callbacks.
 <!-- SECTION:NOTES:END -->
