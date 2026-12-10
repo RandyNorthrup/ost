@@ -568,8 +568,24 @@ Window {
         // The in-app card, else one the system shows (GNOME, or without
         // in-app banners).
         // (A system one's chat opens in Chat, whatever view is showing.)
-        else if (id === "join-from-toast") { if (!banners.meetingToastAction("join") && chatBackend.meetingToastAction("join")) rail.current = "chat" }
-        else if (id === "chat-from-toast") { if (!banners.meetingToastAction("chat") && chatBackend.meetingToastAction("chat")) rail.current = "chat" }
+        else if (id === "join-from-toast") { if (!banners.meetingToastAction("join") && chatBackend.meetingToastAction("join")) window.showChatView() }
+        else if (id === "chat-from-toast") { if (!banners.meetingToastAction("chat") && chatBackend.meetingToastAction("chat")) window.showChatView() }
+    }
+    /// Chat with its conversation showing, from whatever view or Chat
+    /// subview (New chat, Drafts, Copilot, a quick view, a team page) was
+    /// up, as picking a chat in the list.
+    function showChatView() {
+        rail.current = "chat"
+        window.composing = false; window.teamPage = ""; window.manage = null; window.manageTeamId = ""
+        chatList.copilotOpen = false; chatList.draftsOpen = false; chatList.mentionsOpen = false; chatList.quickOpen = ""
+        chatList.requestsOpen = false; chatList.yourTeamsOpen = false; chatList.communityOpen = ""
+    }
+    /// A notification's chat (a banner, a meeting card's Chat,
+    /// Ctrl+Shift+R): in a window of its own when Settings ▸ General says
+    /// so, else in Chat, whatever view is showing, as Teams.
+    function openNotifiedChat(id, name) {
+        if (id && settingsBackend.setting("openContentIn") !== "popout") window.showChatView()
+        backend.openFromNotification(id, name)
     }
     Connections {
         target: callBackend
@@ -1200,8 +1216,7 @@ Window {
     // test banner, and the incoming call, in the corner Settings picks.
     NotificationBanners {
         id: banners
-        // In Chat, whatever view is showing (Settings, Calendar…), as Teams.
-        onOpenChat: (chatId, chatName) => { rail.current = "chat"; backend.openFromNotification(chatId, chatName) }
+        onOpenChat: (chatId, chatName) => window.openNotifiedChat(chatId, chatName)
         onOpenView: view => {
             if (view !== "reminders") return
             window.show(); window.raise(); window.requestActivate()
