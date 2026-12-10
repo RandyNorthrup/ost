@@ -105,9 +105,9 @@ Window {
     /// else null.
     property var sharedScreen: null
     function findSharedScreen() {
-        let g = null
-        try { const j = backend.sharedScreenJson(); g = j ? JSON.parse(j) : null } catch (e) { g = null }
-        const all = Qt.application.screens
+        var g = null
+        try { var j = backend.sharedScreenJson(); g = j ? JSON.parse(j) : null } catch (e) { g = null }
+        var all = Qt.application.screens
         if (g) return all.find(s => s.virtualX === g.x && s.virtualY === g.y) || null
         return all.length === 1 ? all[0] : null
     }

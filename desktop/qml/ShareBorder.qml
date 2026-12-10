@@ -28,7 +28,7 @@ Window {
     property var tool: null
     property bool layered: false
     Component.onCompleted: {
-        const s = target
+        var s = target
         if (!s) return
         screen = s
         x = s.virtualX; y = s.virtualY; width = s.width; height = s.height
