@@ -9503,6 +9503,19 @@ impl qobject::ChatBackend {
             .any(|c| {
                 c["id"].as_str() == Some(channel.as_str()) && c["general"].as_bool() == Some(true)
             });
+        // Tags: a private or shared channel's own (Teams' tags in private and
+        // shared channels, enableTagsInPrivateChannels / ...SharedChannels:
+        // scoped to the channel's thread); a team's otherwise.
+        let tag_thread = team_entry["channels"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|c| {
+                c["id"].as_str() == Some(channel.as_str())
+                    && c["channel_type"].as_u64().unwrap_or(0) != 0
+            })
+            .map(|_| channel.clone())
+            .unwrap_or_else(|| team_thread.clone());
         if op == "copy-link" || op == "team-link" {
             let tenant = teams_cli::config::Config::load()
                 .ok()
@@ -10150,41 +10163,41 @@ impl qobject::ChatBackend {
                     }
                     // Manage team ▸ Tags.
                     "tags-load" => {
-                        let list = api::teams::tag_list(&client, &team_thread).await?;
+                        let list = api::teams::tag_list(&client, &tag_thread).await?;
                         Ok(json!(list))
                     }
                     // arg: the tag id → its people.
                     "tag-members" => {
-                        let mris = api::teams::tag_members(&client, &team_thread, arg.trim()).await?;
+                        let mris = api::teams::tag_members(&client, &tag_thread, arg.trim()).await?;
                         let people = api::teams::tag_people(&client, &mris).await;
                         Ok(json!({ "tag": arg, "people": people }))
                     }
                     "tag-member-search" => {
-                        let people = api::channels::search_team_members(&client, &team_thread, arg.trim()).await?;
+                        let people = api::channels::search_team_members(&client, &tag_thread, arg.trim()).await?;
                         Ok(json!({ "query": arg, "people": people }))
                     }
                     // arg {name, description, members}.
                     "tag-create" => {
                         let a: serde_json::Value = serde_json::from_str(&arg).context("Tag")?;
                         let members: Vec<String> = a["members"].as_array().into_iter().flatten().filter_map(|m| m.as_str().map(str::to_string)).collect();
-                        api::teams::create_tag(&client, &team_thread, a["name"].as_str().unwrap_or_default(), a["description"].as_str().unwrap_or_default(), &members).await?;
+                        api::teams::create_tag(&client, &tag_thread, a["name"].as_str().unwrap_or_default(), a["description"].as_str().unwrap_or_default(), &members).await?;
                         Ok(json!({ "name": a["name"] }))
                     }
                     // arg {id, version, name, description}.
                     "tag-update" => {
                         let a: serde_json::Value = serde_json::from_str(&arg).context("Tag")?;
-                        api::teams::update_tag(&client, &team_thread, a["id"].as_str().unwrap_or_default(), a["version"].as_u64().unwrap_or(0), a["name"].as_str().unwrap_or_default(), a["description"].as_str().unwrap_or_default()).await?;
+                        api::teams::update_tag(&client, &tag_thread, a["id"].as_str().unwrap_or_default(), a["version"].as_u64().unwrap_or(0), a["name"].as_str().unwrap_or_default(), a["description"].as_str().unwrap_or_default()).await?;
                         Ok(json!({ "id": a["id"] }))
                     }
                     "tag-delete" | "tag-restore" => {
-                        api::teams::delete_tag(&client, &team_thread, arg.trim(), op == "tag-restore").await?;
+                        api::teams::delete_tag(&client, &tag_thread, arg.trim(), op == "tag-restore").await?;
                         Ok(json!({ "id": arg }))
                     }
                     // arg {id, name, members}.
                     "tag-add-members" | "tag-remove-members" => {
                         let a: serde_json::Value = serde_json::from_str(&arg).context("Tag")?;
                         let members: Vec<String> = a["members"].as_array().into_iter().flatten().filter_map(|m| m.as_str().map(str::to_string)).collect();
-                        api::teams::change_tag_members(&client, &team_thread, a["id"].as_str().unwrap_or_default(), a["name"].as_str().unwrap_or_default(), &members, op == "tag-add-members").await?;
+                        api::teams::change_tag_members(&client, &tag_thread, a["id"].as_str().unwrap_or_default(), a["name"].as_str().unwrap_or_default(), &members, op == "tag-add-members").await?;
                         Ok(json!({ "id": a["id"] }))
                     }
                     // Add members to {team}: who is in it already.

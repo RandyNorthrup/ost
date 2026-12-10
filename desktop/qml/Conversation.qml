@@ -5897,6 +5897,7 @@ Rectangle {
     }
     signal openChannelWindow(string channelId)
     signal manageChannel(string channelId)
+    signal manageChannelTags(string channelId)
     signal channelWorkflows(string channelId)
     // Teams' channel card on the channel title (TASK-0613), made when
     // first hovered.
@@ -5931,6 +5932,7 @@ Rectangle {
         onOpenDetails: participants.visible = !participants.visible
         onOpenInNewWindow: root.openChannelWindow(root.chatId)
         onManageChannel: root.manageChannel(root.chatId)
+        onManageChannelTags: root.manageChannelTags(root.chatId)
         onWorkflows: root.channelWorkflows(root.chatId)
         header: true
         meetingsShown: !root.meetingsOpen

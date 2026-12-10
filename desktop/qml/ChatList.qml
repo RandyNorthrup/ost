@@ -2944,11 +2944,13 @@ Rectangle {
     // The channel menu, shared by every channel row.
     signal openChannelWindow(string channelId)
     signal manageChannel(string channelId, string channelName)
+    signal manageChannelTags(string channelId)
     signal channelWorkflows(string channelId)
     ChannelMenu {
         id: channelMenu
         onOpenInNewWindow: root.openChannelWindow(channel.id)
         onManageChannel: root.manageChannel(channel.id, channel.name)
+        onManageChannelTags: root.manageChannelTags(channel.id)
         onWorkflows: root.channelWorkflows(channel.id)
         onStartReordering: (group, id) => root.startReorder(group, id)
         onGoToTeam: root.manageTeam(teamId)

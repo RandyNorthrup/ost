@@ -537,6 +537,18 @@ Item {
             if (root.channelPhase === "setup") { B.channelAction("add-member-search", t.id, t.thread_id, "OST Test"); root.csGo("people") }
             else if (root.channelPhase === "leave") root.csGo("listed", 120)
             else if (root.channelPhase === "cleanup") root.csGo("delete")
+            else if (root.channelPhase === "tags") {
+                // Manage channel tags on a private channel of the team: the
+                // item, Manage channel on Tags, the channel's own tags read.
+                const pv = (t.channels || []).find(c => (c.channel_type || 0) === 1)
+                if (!pv) { root.check("a private channel in OST Test Team", false); finish(); return }
+                const a = root.menuLabels(pv)
+                root.log("private channel menu:", a)
+                root.check("Manage channel tags after Manage channel on a private channel", a.indexOf("Manage channel tags") > a.indexOf("Manage channel") && a.indexOf("Manage team tags") < 0)
+                root.csData = { ch: pv.id }
+                L.manageChannelTags(pv.id)
+                root.csGo("tagsRead", 60)
+            }
             return
         }
         if (root.cs === "people") {
@@ -637,6 +649,15 @@ Item {
         if (root.cs === "gone") {
             if (root.csData.have.some(n => !!root.testChannel(n))) { if (s % 10 === 0) B.reloadTeams(); return }
             root.check("left: the channels are gone from the list", true)
+            finish()
+            return
+        }
+        if (root.cs === "tagsRead") {
+            const r = root.csResult()
+            if (r.op !== "tags-load") return
+            root.check("Manage channel ▸ Tags reads the channel's own tags", r.channel === root.csData.ch && r.ok)
+            if (!r.ok) root.log(r.error)
+            root.shot("channel-tags")
             finish()
             return
         }

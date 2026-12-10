@@ -46,6 +46,9 @@ Item {
     /// tags: its Tags tab.
     signal goToTeam()
     signal manageTeamTags()
+    /// Manage channel tags: Manage channel on its Tags tab (a private or
+    /// shared channel's own tags).
+    signal manageChannelTags()
     /// The section the row is in, when it offers Start reordering ("").
     property string reorderGroup: ""
     signal startReordering(string group, string channelId)
@@ -107,6 +110,7 @@ Item {
          // shows a member's General row without it.)
          root.canEdit ? { key: "edit", label: qsTr("Edit channel"), icon: "edit-20" } : null,
          root.threads ? null : { key: "manage", label: qsTr("Manage channel"), icon: "settings-20" },
+         root.canChannelTags ? { key: "channelTags", label: qsTr("Manage channel tags"), icon: "tag-20" } : null,
          // (Teams' canShowManageTeamTags: a standard channel's only.)
          !root.fromHierarchy && root.teamMember && (root.channel.channel_type || 0) === 0 ? { key: "teamTags", label: qsTr("Manage team tags"), icon: "tag-20" } : null,
          { key: "link", label: qsTr("Copy link"), icon: "link-20" },
@@ -176,6 +180,11 @@ Item {
         && (root.channel.general === true ? root.teamOwner
             : (root.channel.channel_type || 0) !== 0 ? root.channel.owner === true
             : true)
+    /// Manage channel tags (Teams' canManageChannelTags, its tags in
+    /// private and shared channels on: a private or shared channel's
+    /// members; OST Test 2, a member of a private channel, had it on Teams
+    /// desktop 26304, 2026-12-10).
+    readonly property bool canChannelTags: (root.channel.channel_type || 0) !== 0 && root.channel.archived !== true
     readonly property bool canDelete: root.channel.general !== true && teamEntry.archived !== true
         && (root.teamOwner || root.channelAdmin
             || ((root.channel.channel_type || 0) === 0 && (teamEntry.role === "guest" ? (teamEntry.member_delete_channels === true && teamEntry.guest_delete_channels === true) : teamEntry.member_delete_channels === true)))
@@ -203,6 +212,7 @@ Item {
          // needs the channel's admin).
          root.canEdit ? { key: "edit", label: qsTr("Edit channel"), icon: "edit-20" } : null,
          root.channelAdmin && !root.threads ? { key: "manage", label: qsTr("Manage channel"), icon: "settings-20" } : null,
+         root.canChannelTags ? { key: "channelTags", label: qsTr("Manage channel tags"), icon: "tag-20" } : null,
          { key: "link", label: qsTr("Copy link"), icon: "link-20" },
          { key: "email", label: qsTr("Get email address"), icon: "mail-20" },
          { key: "workflows", label: qsTr("Workflows"), icon: "workflows-20" }],
@@ -271,6 +281,7 @@ Item {
             else if (k === "delete") deleteDialog.start(root.channel)
             else if (k === "removeFrom") root.backendRef.folderAction("remove", JSON.stringify({ item: root.channel.id, from: root.holder }))
             else if (k === "teamTags") root.manageTeamTags()
+            else if (k === "channelTags") root.manageChannelTags()
             else if (k === "goTeam") root.goToTeam()
             else if (k === "leave") leaveDialog.start(root.channel)
         }

@@ -4397,6 +4397,7 @@ Window {
         onOpenChannelWindow: id => window.openChannelWindow(id)
         onChannelWorkflows: id => window.openWorkflows(id)
         onManageChannel: (id, name) => window.openManageChannel(id)
+        onManageChannelTags: id => { window.openManageChannel(id); Qt.callLater(() => { window.needManageChannel().tab = "tags" }) }
         onManageTeam: id => window.openManageTeam(id, "channels")
         onManageTags: id => window.openManageTeam(id, "tags")
         // An expanded tab takes the list's place (Teams' Expand tab), as
@@ -5234,6 +5235,7 @@ Window {
         onOpenChannelWindow: id => window.openChannelWindow(id)
         onChannelWorkflows: id => window.openWorkflows(id)
         onManageChannel: id => window.openManageChannel(id)
+        onManageChannelTags: id => { window.openManageChannel(id); Qt.callLater(() => { window.needManageChannel().tab = "tags" }) }
         onManageTeamMembers: id => window.openManageTeam(id, "members")
         onManageTeamChannels: id => window.openManageTeam(id, "channels")
         myName: backend.userName
