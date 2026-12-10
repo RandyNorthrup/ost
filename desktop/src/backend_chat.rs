@@ -1139,6 +1139,11 @@ pub(crate) fn chats_json() -> QString {
 pub(crate) fn set_chats_json(v: QString) {
     CHAT.with(|o| o.set_chats_json(v));
 }
+/// The list's load failed with nothing to show (Teams' load error and
+/// Retry), or loaded again.
+pub(crate) fn set_chats_failed(v: bool) {
+    CHAT.with(|o| o.set_chats_failed(v));
+}
 pub(crate) fn set_messages_json(v: QString) {
     CHAT.with(|o| o.set_messages_json(v));
 }
