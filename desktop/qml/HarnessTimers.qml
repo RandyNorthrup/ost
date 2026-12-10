@@ -3056,24 +3056,24 @@ QtObject {
                 break
             case "organizer": {
                 // TASK-0603 #7 live, as the organizer: one person waiting in
-                // the lobby (LobbyToast's More info), held for a minute for
+                // the lobby (LobbyToast's More info), held two minutes for
                 // Teams desktop's capture; then admitted, a breakout room
-                // opened (the More menu without Lock the meeting), held a
-                // minute, closed and removed.
+                // opened (the More menu without Lock the meeting), held three
+                // minutes, closed and removed.
                 const cw = needCallWindow()
                 const lob = JSON.parse(callBackend.callLobbyJson || "[]")
                 if (mark > 0 && t === mark + 2 && mark2 < 0) pj.joinNow()
                 else if (mark2 === -1 && st === "connected") { mark2 = -2; log("connected; waiting for the lobby") }
                 else if (mark2 === -2 && lob.length === 1) { mark2 = t; log("lobby one", lob[0].name) }
                 else if (mark2 > 0 && t === mark2 + 8) { const lt = cw.lobbyToastForTest(); log("toast visible", lt.visible, "lobby", cw.lobby.length); grabCw("lobby-toast") }
-                else if (mark2 > 0 && t === mark2 + 240) { log("admit"); callBackend.admitFromLobby(lob.length ? lob[0].id : "", lob.length ? lob[0].name : "", false) }
-                else if (mark2 > 0 && t === mark2 + 280) { log("more before rooms", JSON.stringify(cw.moreItems.map(i => i.k))); cw.createBreakoutRooms(1, "manual", []) }
-                else if (mark2 > 0 && t === mark2 + 340) { log("rooms", JSON.stringify(cw.breakoutRooms.map(r => r.name))); cw.breakoutRun("open", { threads: cw.breakoutRooms.map(r => r.thread) }) }
-                else if (mark2 > 0 && t === mark2 + 400) { log("rooms open", JSON.stringify(cw.breakoutRooms.map(r => r.open)), "more", JSON.stringify(cw.moreItems.map(i => i.k))); grabCw("rooms-open") }
-                else if (mark2 > 0 && t === mark2 + 640) cw.breakoutRun("close", { threads: cw.breakoutRooms.map(r => r.thread) })
-                else if (mark2 > 0 && t === mark2 + 700) { log("closed; more", JSON.stringify(cw.moreItems.map(i => i.k))); cw.breakoutRun("delete_all", {}) }
-                else if (mark2 > 0 && t === mark2 + 740) callBackend.hangUp()
-                else if (mark2 > 0 && t === mark2 + 760) Qt.quit()
+                else if (mark2 > 0 && t === mark2 + 480) { log("admit"); callBackend.admitFromLobby(lob.length ? lob[0].id : "", lob.length ? lob[0].name : "", false) }
+                else if (mark2 > 0 && t === mark2 + 520) { log("more before rooms", JSON.stringify(cw.moreItems.map(i => i.k))); cw.createBreakoutRooms(1, "manual", []) }
+                else if (mark2 > 0 && t === mark2 + 580) { log("rooms", JSON.stringify(cw.breakoutRooms.map(r => r.name))); cw.breakoutRun("open", { threads: cw.breakoutRooms.map(r => r.thread) }) }
+                else if (mark2 > 0 && t === mark2 + 640) { log("rooms open", JSON.stringify(cw.breakoutRooms.map(r => r.open)), "more", JSON.stringify(cw.moreItems.map(i => i.k))); grabCw("rooms-open") }
+                else if (mark2 > 0 && t === mark2 + 1360) cw.breakoutRun("close", { threads: cw.breakoutRooms.map(r => r.thread) })
+                else if (mark2 > 0 && t === mark2 + 1420) { log("closed; more", JSON.stringify(cw.moreItems.map(i => i.k))); cw.breakoutRun("delete_all", {}) }
+                else if (mark2 > 0 && t === mark2 + 1460) callBackend.hangUp()
+                else if (mark2 > 0 && t === mark2 + 1480) Qt.quit()
                 else if (mark2 === -2 && t === 2400) { log("nobody came to the lobby"); callBackend.hangUp() }
                 else if (mark2 === -2 && t === 2420) Qt.quit()
                 break
