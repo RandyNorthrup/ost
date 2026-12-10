@@ -62,11 +62,16 @@ Popup {
 
     readonly property var dayNames: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
     /// The work days in week order: [{name, index}].
+    /// (A day with split hours has two segments: one chip.)
     readonly property var weekDays: (days || []).map(d => ({ name: d.day, index: dayNames.indexOf(d.day) }))
-        .filter(d => d.index >= 0)
+        .filter((d, i, all) => d.index >= 0 && all.findIndex(x => x.name === d.name) === i)
         .sort((a, b) => (a.index - weekStart + 7) % 7 - (b.index - weekStart + 7) % 7)
     readonly property bool anyPicked: Object.keys(picked).some(k => picked[k])
     readonly property bool blank: !anyPicked && !remote
+    /// The chips centred in 300 at 15, 12 apart (Teams' five: 41, 93…);
+    /// six or seven work days close the gaps to fit.
+    readonly property real chipGap: weekDays.length > 1 ? Math.min(12, (300 - weekDays.length * 40) / (weekDays.length - 1)) : 12
+    readonly property real chipX0: 15 + (300 - weekDays.length * 40 - Math.max(0, weekDays.length - 1) * chipGap) / 2
 
     function letter(name) { return Qt.locale().standaloneDayName(dayNames.indexOf(name), Locale.NarrowFormat) }
     function openFor(item) {
@@ -96,7 +101,12 @@ Popup {
     // (Test hooks: the building list, and Office picked from it.)
     function openBuildingsForTest() { buildings.open() }
     function chooseOfficeForTest() { placeChosen = true; buildings.close() }
-    function showReview() { kinds = plannedKinds(); review = true }
+    function showReview() {
+        kinds = plannedKinds(); review = true
+        // (The review is bigger: keep it inside the view.)
+        x = Math.max(8, Math.min(x, parent.width - 350 - 8))
+        y = Math.max(8, Math.min(y, parent.height - 502 - 8))
+    }
 
     width: review ? 350 : 330
     height: review ? 502 : blank ? 200 : remote ? 233 : !placeChosen ? 248 : 310
@@ -231,7 +241,7 @@ Popup {
                     required property var modelData
                     required property int index
                     readonly property bool on: !!root.picked[modelData.name]
-                    x: 41 + index * 52; y: root.blank ? 88.5 : 74
+                    x: root.chipX0 + index * (40 + root.chipGap); y: root.blank ? 88.5 : 74
                     width: 40; height: 38; radius: 20
                     color: on ? root.th.brand : chipH.hovered ? root.th.brandTint : root.th.menu
                     border.width: 1; border.color: root.th.brand

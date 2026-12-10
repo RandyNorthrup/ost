@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-09T01:05:00Z'
-updated_date: '2026-12-10T04:38:00Z'
+updated_date: '2026-12-10T13:10:00Z'
 labels:
   - parity
   - desktop
@@ -76,6 +76,8 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
   - OST now does the same in overlay mode: it opens the pane rather than toggling it, and focuses the Date selector, which shows a focus ring. Wide windows still toggle the pane.
 
 - 2026-12-10: OST on testpc1, 760 px wide: Alt+F1 opens the pane over the calendar with the focus (and ring) on the Date selector, and a second Alt+F1 leaves it open (--cal-keys logs {overlay: true, open: true, focus: "Date selector"}). F6 matches Teams, which does nothing in the page.
+
+- Correction (2026-12-10, agy on #370): the earlier "F6 matches Teams, which does nothing in the page" is wrong about OST. OST's F6 and Shift+F6 still cycle the calendar's regions (the pane, Today, the grid; #349), which is the F6 region navigation AC #4 asks for. Teams' page does nothing with F6 itself; any handling by the desktop host isn't visible over CDP. So Alt+F1 was matched to Teams, and F6 keeps OST's region cycling.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

@@ -706,7 +706,8 @@ Item {
         else if (op === "workPlan" && !error) { if (r.start === rangeStartIso) workPlan = r.segments || [] }
         // (A failed change shows the plan as it is again.)
         else if (op === "setWorkLocation" || op === "setTimeOff") loadWorkPlan()
-        else if (op === "recurringPlan" && !error) { planSetup = !!r.setup; recurringDays = r.days || [] }
+        // (A failed read is asked again with the next range.)
+        else if (op === "recurringPlan") { if (error) recurringAsked = false; else { planSetup = !!r.setup; recurringDays = r.days || [] } }
         // (The new plan's days, and the set-up's button gone; a failed save
         // shows the set-up again.)
         else if (op === "setRecurringPlan") { loadWorkPlan(); calendarAction("recurringPlan", "{}") }

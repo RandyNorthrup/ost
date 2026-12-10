@@ -5522,6 +5522,14 @@ mod tests {
     }
 
     #[test]
+    fn addresses_go_into_a_graph_path_encoded() {
+        assert_eq!(super::path_segment("a.b-c_d@x.com"), "a.b-c_d@x.com");
+        assert_eq!(super::path_segment("d.o'brien@x.com"), "d.o%27brien@x.com");
+        assert_eq!(super::path_segment("alice+ext@x.com"), "alice%2Bext@x.com");
+        assert_eq!(super::path_segment("a/b?c"), "a%2Fb%3Fc");
+    }
+
+    #[test]
     fn colleagues_in_the_office_get_their_names_and_ids() {
         let addrs = ["ost-test3@x.com".to_string(), "gone@x.com".to_string()];
         let users = [
@@ -7794,19 +7802,27 @@ pub async fn colleague_people(
     client: &TeamsClient,
     addresses: &[String],
 ) -> Vec<serde_json::Value> {
-    // (Plain addresses only: they go in the path as they are.)
-    let plain = |a: &&String| {
-        a.contains('@')
-            && a.chars()
-                .all(|c| c.is_ascii_alphanumeric() || "@.-_".contains(c))
-    };
-    let addresses: Vec<String> = addresses.iter().filter(plain).take(40).cloned().collect();
+    let addresses: Vec<String> = addresses.iter().take(40).cloned().collect();
     let paths: Vec<String> = addresses
         .iter()
-        .map(|a| format!("/users/{a}?$select=id,displayName"))
+        .map(|a| format!("/users/{}?$select=id,displayName", path_segment(a)))
         .collect();
     let users = super::drive_speed::graph_gets(client, &paths).await;
     people_of(&addresses, &users)
+}
+
+/// A URL path segment: anything but letters, digits and `-._~@` percent-encoded
+/// (an address may hold `'` or `+`).
+pub(crate) fn path_segment(s: &str) -> String {
+    s.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-._~@".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
 }
 
 /// Addresses and their Graph users (in the same order) as `{address, name, mri}`.
