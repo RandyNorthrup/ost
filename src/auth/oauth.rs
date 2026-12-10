@@ -1795,3 +1795,7 @@ mod login_tests {
 #[cfg(test)]
 #[path = "oauth_net_tests.rs"]
 pub(crate) mod net_tests;
+
+#[cfg(test)]
+#[path = "oauth_status_tests.rs"]
+mod status_tests;
