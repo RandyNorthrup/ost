@@ -997,6 +997,13 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
     }
     if let Some(delta) = teams_cli::calling::roster::roster_delta(json) {
         teams_cli::calling::roster::apply(&mut held.ui.roster, delta);
+        // Its people's merge legs, kept with it (Merge Calls of it later).
+        if let Some(c) = held.active.as_mut() {
+            c.note_roster_legs(json);
+        }
+        if let Some(c) = held.outgoing.as_mut() {
+            c.note_roster_legs(json);
+        }
         kept = true;
     }
     if json.contains("conversation/rosterUpdate") {
