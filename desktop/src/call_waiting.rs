@@ -169,7 +169,8 @@ pub(super) fn held_person(
 /// one on top) to the call shown (Teams' mergeParticipants): the call
 /// merged and the guard are set now, before the request, so nothing that
 /// changes the held calls (another merge, a Resume) runs while it's out.
-/// No answer within [`MERGE_OUTCOME_WAIT`] is a failed merge.
+/// The guard holds through the request ([`merge_requested`] then waits
+/// [`MERGE_OUTCOME_WAIT`] for the outcome; [`merge_abandoned`] if it fails).
 pub(super) fn begin_merge(
     slot: &mut CallSlot,
     person: String,
@@ -185,15 +186,6 @@ pub(super) fn begin_merge(
         shown: (title, String::new()),
         call_id,
         at,
-    });
-    runtime().spawn(async move {
-        tokio::time::sleep(MERGE_OUTCOME_WAIT).await;
-        let mut slot = call_slot().lock().await;
-        if slot.merging.as_ref().is_some_and(|m| m.at == at) {
-            slot.merging = None;
-            tracing::warn!("call waiting: the merge got no answer; the held call stays");
-            merge_failed_status();
-        }
     });
 }
 
@@ -216,9 +208,22 @@ pub(super) fn merge_abandoned(slot: &mut CallSlot) {
 /// ("Replacement call was not found", live 2026-12-10). A merge that
 /// doesn't move a leg (`silent` false) is done at once.
 pub(super) fn merge_requested(slot: &mut CallSlot, silent: bool, thread: String) {
-    if let Some(pending) = slot.merging.as_mut() {
-        pending.shown.1 = thread;
-    }
+    let Some(pending) = slot.merging.as_mut() else {
+        return;
+    };
+    pending.shown.1 = thread;
+    // Its outcome is waited for from now (the request was taken): no
+    // answer within MERGE_OUTCOME_WAIT is a failed merge.
+    let at = pending.at;
+    runtime().spawn(async move {
+        tokio::time::sleep(MERGE_OUTCOME_WAIT).await;
+        let mut slot = call_slot().lock().await;
+        if slot.merging.as_ref().is_some_and(|m| m.at == at) {
+            slot.merging = None;
+            tracing::warn!("call waiting: the merge got no answer; the held call stays");
+            merge_failed_status();
+        }
+    });
     if !silent && let Some(pending) = slot.merging.take() {
         merged(slot, pending.me, pending.shown, pending.call_id.as_deref());
     }
