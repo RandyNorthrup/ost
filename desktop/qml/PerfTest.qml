@@ -731,6 +731,34 @@ Item {
         }))
     }
 
+    // sound: a notification banner's first sound, from the banner's
+    // add() to its player playing (sound_play), and the device it plays
+    // on against Settings ▸ Devices' speaker (sound_device); then the
+    // ringtone's first start the same way (ring_play). Run it after the
+    // start has settled (TASK-0492: Qt Multimedia's backend timing).
+    function step_sound(done) {
+        const b = refs.kBanners
+        if (!b || !b.soundForTest) { log("sound_play none"); done(); return }
+        const t = Date.now()
+        b.add({ id: "perf-sound", kind: "message", title: "OST perf", text: "sound check", sound: "00_teams_basic_notification_r4_default", seconds: 3 })
+        const p = () => b.soundForTest()
+        waitFor(() => !!p() && p().playing, 10000, ok => {
+            log("sound_play", ok ? Date.now() - t : "timeout")
+            const dev = p() && p().audioOutput && p().audioOutput.device ? p().audioOutput.device.description : ""
+            log("sound_device", JSON.stringify(dev), "chosen", JSON.stringify(refs.kSettingsBackend.setting("speakerDevice") || ""))
+            later(3000, () => {
+                b.dismiss("perf-sound")
+                if (!win.ringForTest) { log("ring_play none"); done(); return }
+                const t2 = Date.now()
+                const r = win.ringForTest(true)
+                waitFor(() => !!r && r.playing, 10000, ok2 => {
+                    log("ring_play", ok2 ? Date.now() - t2 : "timeout")
+                    later(1500, () => { win.ringForTest(false); done() })
+                })
+            })
+        })
+    }
+
     function driveItems() { return ((refs.kOneDrive || {}).driveData || {}).items || [] }
     // webapp: the first web app opened (Whiteboard, as View more apps
     // opens it): its view made, with a frame (webapp_view: Qt WebEngine
