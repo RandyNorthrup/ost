@@ -10,6 +10,12 @@ import "title_nav.mjs" as TitleNav
 
 Window {
     id: window
+    // (The backends as plain properties: CI's qmllint checks members read
+    // through the typed context properties against a type description
+    // that lacks the newer ones.)
+    readonly property var be: backend
+    readonly property var cb: chatBackend
+    readonly property var sb: settingsBackend
     // --size=WxH (test harness): start at that size, e.g. to line up with a
     // reference capture of Teams.
     readonly property var startSize: {
@@ -26,10 +32,10 @@ Window {
     // (Auto-start OST's entry passes --autostart), OST stays in the tray
     // until you open it, once you're signed in.
     readonly property bool autostarted: Qt.application.arguments.indexOf("--autostart") >= 0
-    property bool startHidden: autostarted && settingsBackend.setting("openInBackground") === "true"
+    property bool startHidden: autostarted && window.sb.setting("openInBackground") === "true"
     visible: !startHidden
     // (Not signed in yet: the sign-in shows after all.)
-    Timer { interval: 15000; running: window.startHidden; onTriggered: if (!backend.signedIn) { window.startHidden = false; window.showRaised() } }
+    Timer { interval: 15000; running: window.startHidden; onTriggered: if (!window.be.signedIn) { window.startHidden = false; window.showRaised() } }
     // As Teams titles its window (and so its taskbar button): the app,
     // what's open in it, then the product: "Chat | OST group test | OST",
     // "Chat | OST Test Team | General | OST", "Calendar | OST".
@@ -259,7 +265,7 @@ Window {
     Shortcut { sequences: ["Ctrl+Shift+Return", "Ctrl+Shift+Enter"]; onActivated: if (rail.current === "chat") chatList.resetWidth() }
     // Teams' Download log files (Debug): OST's support logs, as the tray's
     // Collect Support Files.
-    Shortcut { sequence: "Ctrl+Alt+Shift+1"; onActivated: backend.collectSupportFiles() }
+    Shortcut { sequence: "Ctrl+Alt+Shift+1"; onActivated: window.be.collectSupportFiles() }
     // Teams' Toggle app bar.
     Shortcut { sequence: "Ctrl+\\"; onActivated: rail.collapsed = !rail.collapsed }
     Shortcut { sequence: "Alt+Left"; onActivated: window.goBack() }
@@ -421,11 +427,11 @@ Window {
     Shortcut {
         sequence: "Ctrl+O"
         onActivated: {
-            const id = chatBackend.currentChatId
+            const id = window.cb.currentChatId
             if (rail.current !== "chat" || !conversation.visible || !id) return
             if (String(id).endsWith("@thread.tacv2")) { window.openChannelWindow(id); return }
             const c = chatList.chats.find(c => c.id === id) || {}
-            window.openChatWindow(id, chatBackend.currentChatName, c.peerMri || "", c.presence || "")
+            window.openChatWindow(id, window.cb.currentChatName, c.peerMri || "", c.presence || "")
         }
     }
     Shortcut { sequence: "Ctrl+Shift+N"; onActivated: { chatList.draftsOpen = false; chatList.mentionsOpen = false; window.startNewChat(true) } }
@@ -836,7 +842,7 @@ Window {
     function trayStatusLabel() { return titleBar.selfLabel }
     // The tray (desktop/src/tray.rs): kept current from here; it calls
     // back for Show and Quit.
-    readonly property bool trayShown: backend.signedIn && (Qt.application.arguments.length <= 1 || Qt.application.arguments.indexOf("--tray") >= 0 || (autostarted && Qt.application.arguments.length === 2))
+    readonly property bool trayShown: window.be.signedIn && (Qt.application.arguments.length <= 1 || Qt.application.arguments.indexOf("--tray") >= 0 || (autostarted && Qt.application.arguments.length === 2))
     function refreshTray() {
         if (trayShown)
             backend.updateTray(trayKind, trayStatusLabel(), backend.userName + (backend.orgName ? " | " + backend.orgName : ""))
@@ -909,7 +915,7 @@ Window {
     property bool navApplying: false
     function navCurrent() {
         const e = { view: rail.current, chatId: "", chatName: "", page: "" }
-        if (e.view === "chat") { e.chatId = chatBackend.currentChatId; e.chatName = chatBackend.currentChatName; e.tab = conversation.tab || "" }
+        if (e.view === "chat") { e.chatId = window.cb.currentChatId; e.chatName = window.cb.currentChatName; e.tab = conversation.tab || "" }
         if (e.view === "settings" && settingsView) e.page = settingsView.page
         return e
     }
@@ -969,7 +975,7 @@ Window {
     function navPlace(e) {
         if (e.view === "chat" && e.chatId) {
             if (e.chatId.endsWith("@thread.tacv2")) {
-                const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
+                const teams = window.cb.teamsJson ? JSON.parse(window.cb.teamsJson) : []
                 const team = teams.find(t => (t.channels || []).some(c => c.id === e.chatId))
                 const ch = team ? team.channels.find(c => c.id === e.chatId) : null
                 const name = ch ? ch.name : e.chatName
@@ -2667,7 +2673,7 @@ Window {
         // The newest banner shows (Teams' shell keeps one at a time); a
         // meeting that started shows first.
         // Your call on another device first (OtherDeviceBanner).
-        readonly property string kind: otherDeviceBar.shown ? "device" : backend.networkOffline ? "offline" : window.liveMeetings.length ? "live" : window.wlBanner ? "wl" : window.dndBanner && (!window.noteBanner || window.bannerOrder === "dnd") ? "dnd" : window.noteBanner ? "note" : window.threadsBanner ? "threads" : ""
+        readonly property string kind: otherDeviceBar.shown ? "device" : window.be.networkOffline ? "offline" : window.liveMeetings.length ? "live" : window.wlBanner ? "wl" : window.dndBanner && (!window.noteBanner || window.bannerOrder === "dnd") ? "dnd" : window.noteBanner ? "note" : window.threadsBanner ? "threads" : ""
         readonly property bool shown: kind !== "" && backend.hasCredentials
         // A work location banner's text wraps (Teams' banner keeps
         // white-space normal over a 36 px minimum).
@@ -2699,7 +2705,7 @@ Window {
             onLinkActivated: url => {
                 if (url === "wl:link") window.wlBannerLink()
                 else if (url.indexOf("ost:help/") === 0) { rail.current = "help"; const id = url.slice(9); Qt.callLater(() => { var h = helpApp.item as HelpView; if (h) h.openArticle(id) }) }
-                else backend.openExternal(url)
+                else window.be.openExternal(url)
             }
             HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
         }
