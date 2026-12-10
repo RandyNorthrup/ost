@@ -1522,6 +1522,108 @@ pub fn unconsented_mru_app(def: &serde_json::Value, scope: &str) -> bool {
     !custom && !personal_only && has_scope(def, scope)
 }
 
+/// Chats whose apps OST has had before, newest first, as
+/// "<account>|<chat>" (kept across runs, as Teams keeps them).
+static CHATS_SEEN: Mutex<Option<Vec<String>>> = Mutex::new(None);
+
+/// How many chats are remembered.
+const CHATS_SEEN_KEEP: usize = 500;
+
+#[cfg(not(test))]
+fn chats_seen_path() -> Option<std::path::PathBuf> {
+    crate::private_fs::state_dir().map(|d| d.join("chat-apps-seen.json"))
+}
+
+/// (Tests remember in memory only, never in the user's file.)
+#[cfg(test)]
+fn chats_seen_path() -> Option<std::path::PathBuf> {
+    None
+}
+
+/// The remembered chats, loaded once.
+fn with_chats_seen<T>(f: impl FnOnce(&mut Vec<String>) -> T) -> Option<T> {
+    let mut guard = CHATS_SEEN.lock().ok()?;
+    let seen = guard.get_or_insert_with(|| {
+        chats_seen_path()
+            .and_then(|f| std::fs::read(f).ok())
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    });
+    Some(f(seen))
+}
+
+/// Put `key` first among the remembered chats, saved for the next run.
+fn remember_chat(key: &str) {
+    with_chats_seen(|seen| {
+        if seen.first().is_some_and(|k| k == key) {
+            return;
+        }
+        seen.retain(|k| k != key);
+        seen.insert(0, key.to_string());
+        seen.truncate(CHATS_SEEN_KEEP);
+        if let Some(file) = chats_seen_path()
+            && let Ok(bytes) = serde_json::to_vec(&*seen)
+            && let Err(e) = crate::private_fs::write_private(&file, &bytes)
+        {
+            tracing::warn!("chat apps cache: {e:#}");
+        }
+    });
+}
+
+/// Whether the chat has app entitlements of its own (Teams' cache test,
+/// isEmptyAppResponse: `GET {mt}/beta/chats/{thread}/apps/chatentitlements`
+/// with some entitlements and definitions). A chat with no apps of its own
+/// has none, though its definitionsv2 lists Teams' own (Website, PDF…).
+async fn chat_has_entitlements(client: &TeamsClient, chat: &str) -> bool {
+    let fetched = async {
+        let (base, token) = tabs::middle_tier(client).await?;
+        let v: serde_json::Value = client
+            .http()
+            .get(format!(
+                "{base}/beta/chats/{}/apps/chatentitlements",
+                super::path_segment(chat)
+            ))
+            .bearer_auth(token)
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        anyhow::Ok(v)
+    }
+    .await;
+    let Ok(v) = fetched else { return false };
+    let v = v.get("value").filter(|x| x.is_object()).unwrap_or(&v);
+    let some = |k: &str| match v.get(k) {
+        Some(serde_json::Value::Array(a)) => !a.is_empty(),
+        Some(serde_json::Value::Object(o)) => !o.is_empty(),
+        _ => false,
+    };
+    some("entitlements") && some("definitions")
+}
+
+/// Whether Teams would have chat `chat`'s apps in its cache, and so merges
+/// your unconsented recently used apps into them. Teams' worker merges
+/// them (ChatInstalledAppsManager.getInstalledApps, module 37924 `N3`)
+/// only when the chat's apps come from its cache; the first fetch, from
+/// the network, returns the chat's own apps alone and caches them when
+/// the chat has some (`chat_has_entitlements`). So in a brand-new Meet
+/// now the Apps pane first shows the meeting's apps (Polls), and the next
+/// time also the apps you used lately (Polly); a chat with no apps of its
+/// own never gets them. Teams keeps the cache across runs: so does this.
+async fn chat_apps_cached(client: &TeamsClient, chat: &str) -> bool {
+    let account = client.user_principal_name().unwrap_or_default();
+    let key = format!("{}|{}", account.to_lowercase(), chat.to_lowercase());
+    if with_chats_seen(|seen| seen.contains(&key)).unwrap_or(false) {
+        remember_chat(&key);
+        return true;
+    }
+    if chat_has_entitlements(client, chat).await {
+        remember_chat(&key);
+    }
+    false
+}
+
 /// Whether you may add apps where the picker opened (Teams'
 /// useIsUserAllowedToInstall): anywhere but a team; in a team as its
 /// owner, or as a member when its settings let members add apps.
@@ -1742,8 +1844,17 @@ pub async fn tab_store(
         .collect();
     // Apps you used lately that aren't here yet (Polly, Workflows): Teams
     // offers them too when you may add apps here (its unconsented MRU
-    // apps, merged into the conversation's apps as RequireConsent).
-    if may_add_apps(client, kind, team_thread).await {
+    // apps, merged into the conversation's apps as RequireConsent), in a
+    // chat once it has the chat's apps cached (`chat_apps_cached`). (A
+    // team's apps Teams keeps cached as well: it syncs your favourite
+    // teams' apps in the background.)
+    let cached = kind.scope() == "team"
+        || chat_apps_cached(
+            client,
+            meeting_post(conversation).map_or(conversation, |(c, _)| c),
+        )
+        .await;
+    if cached && may_add_apps(client, kind, team_thread).await {
         let candidates: Vec<String> = mru
             .iter()
             .filter(|m| {
