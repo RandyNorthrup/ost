@@ -3597,10 +3597,23 @@ pub fn with_my_reaction(
         push(key, me, now_ms);
     }
     let mut out = reactions_of(&serde_json::Value::Array(raw), me);
-    // (Who the message's emotions didn't list still count.)
+    // (Who the message's emotions didn't list still count, a pill they
+    // alone hold too: agy on #359.)
     for p in out.iter_mut() {
         if let Some(old) = pills.iter().find(|o| o.key == p.key) {
             p.count += old.count.saturating_sub(old.users.len());
+        }
+    }
+    for old in pills {
+        let hidden = old.count.saturating_sub(old.users.len());
+        if hidden > 0 && !out.iter().any(|p| p.key == old.key) {
+            out.push(Reaction {
+                count: hidden,
+                mine: false,
+                my_key: String::new(),
+                users: Vec::new(),
+                ..old.clone()
+            });
         }
     }
     for u in out.iter_mut().flat_map(|p| p.users.iter_mut()) {
@@ -8849,6 +8862,12 @@ mod tests {
         assert_eq!(after.iter().find(|p| p.key == "heart").unwrap().count, 151);
         // No summary: the listed users.
         assert_eq!(reactions_counted(&e, None, "me")[0].count, 1);
+        // Only you listed of 150: taking yours off leaves the other 149.
+        let mine = serde_json::json!([{"key": "heart", "users": [{"mri": "me", "time": 1}]}]);
+        let busy = reactions_counted(&mine, Some(&serde_json::json!({"heart": 150})), "me");
+        let off = with_my_reaction(&busy, "heart", false, "me", 2);
+        let heart = off.iter().find(|p| p.key == "heart").unwrap();
+        assert_eq!((heart.count, heart.mine), (149, false));
     }
 
     #[test]
