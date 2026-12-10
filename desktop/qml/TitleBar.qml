@@ -1799,9 +1799,12 @@ Rectangle {
                 // tall), Office (building) and Remote (home), icons 12 in and
                 // labels 38; once set, a divider and Clear work location
                 // (delete, 6 / 32 in). Picking sets it until the end of today.
+                // (Not while you're out of office: Teams 26304's me control,
+                // `hideSetWorkLocation || presence.availability.outOfOffice
+                // .isOutOfOffice`, live on testpc2 2026-12-10.)
                 FlyoutRow {
                     id: workRow
-                    visible: !root.personal
+                    visible: !root.personal && !root.presenceInfo.outOfOffice
                     readonly property string loc: root.workLocation
                     // A check-in's (or a building you picked) names its
                     // building: Teams' status string "In <building>", or

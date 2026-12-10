@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-09T11:55:00Z'
+updated_date: '2026-12-10T07:46:00Z'
 labels:
   - parity
   - desktop
@@ -64,4 +64,9 @@ Teams 26304 checked on testpc2 (OST Test 2) and in its bundles:
 - Picture: work flyout avatar opens 'Change your profile picture' (PATCH {mt}/beta/users/profilePicture); not saved live (shared account).
 - Duration ▸ Custom: Expiration date (170x32, 'Wed Dec 09 2026') and Expiration time (107x33, half hours), page 320x325, as measured.
 - Focusing: no test-account focus time to trigger it; In a meeting / Presenting labels from the bundle table.
+
+Follow-up (2026-12-10, testpc1 OST as test2 with --presence-watch-test beside Teams 26304 on testpc2, acct locks held):
+- AC #3: In a call (Meet now and a joined scheduled meeting, alone) and Presenting (sharing a screen) match Teams label for label, icon and colour; Busy, Out of office matches (red ring). Teams hides Set work location while you're out of office (me control: hideSetWorkLocation || presence.availability.outOfOffice.isOutOfOffice): OST now does too. In a meeting not reached (joining alone, scheduled or not, is InACall in both); Focusing needs Viva Insights' focus extension, not reproducible here.
+- AC #5: OST raised the follow-presence banner for OST Test 3 on Busy -> Available (and on test3 signing in); Teams desktop as test2 showed neither a toast nor an Activity item in three tries, although its rule (worker shouldNotifyFollowPresenceChange) is OST's. Teams' side unverified.
+- AC #6: not run: the only copy of test2's picture to restore is a 196 px cache; waiting for approval to change the shared account's picture.
 <!-- SECTION:NOTES:END -->
