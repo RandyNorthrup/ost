@@ -10,8 +10,14 @@ import "mention_query.mjs" as MentionQuery
 Rectangle {
     id: root
     property string userName
-    /// Your own availability (from the presence service).
-    property string presence: "Available"
+    /// Your own availability (from the presence service; "" until it
+    /// answers).
+    property string presence: ""
+    /// The rest of your presence as the service pushes it: {availability,
+    /// activity, outOfOffice, focus, lastActive} (Teams' me control words
+    /// your status from it: "In a call", "Focusing", "…, Out of office").
+    property var presenceInfo: ({})
+    readonly property string selfLabel: Presence.selfLabel(presenceInfo.availability ? presenceInfo : { availability: presence || "PresenceUnknown" })
     /// Suggestions while searching: chats from the list, people from the
     /// directory (set by Main).
     property var chats: []
@@ -94,13 +100,15 @@ Rectangle {
         else if (what === "edit") profileParts().editMenu.open()
         else if (what === "custom") { menu.visible = false; pauseDialog.start() }
         else if (what === "calendar") pauseDialog.datePickerForTest().openForTest()
-        else if (what === "close") { profileParts().pauseMenu.close(); profileParts().editMenu.close(); pauseDialog.close(); menu.visible = false }
+        else if (what === "close") { profileParts().pauseMenu.close(); profileParts().editMenu.close(); pauseDialog.close(); pictureDialog.close(); menu.visible = false }
+        else if (what === "picture") { menu.visible = false; pictureDialog.open() }
         else if (what === "resume") root.setStatusUntil("Reset", "Never")
         else if (what === "work") profileParts().workMenu.open()
         else if (what === "Office" || what === "Remote" || what === "clear") { menu.visible = false; root.setWorkLocation(what === "clear" ? "" : what) }
         else if (what === "dbg") return [profileParts().pauseMenu.implicitWidth, profileParts().pauseMenu.width, profileParts().pauseMenu.rowLabelX(pauseItems[6]), profileParts().pauseMenu.perItemIcons].join(",")
         else { const i = pauseItems.findIndex(x => x.label === what); if (i >= 0) pickPause(i) }
     }
+    function pictureDialogForTest() { return pictureDialog }
     function noteTypeForTest(t) { profileParts().noteText.insert(profileParts().noteText.cursorPosition, t); profileParts().noteText.cursorPosition = profileParts().noteText.length }
     /// The status note's @ list: its rows' names while open, else null.
     function notePickerForTest() { return profileParts().notePicker.opened ? profileParts().notePicker.people.map(p => p.name) : null }
@@ -1193,7 +1201,7 @@ Rectangle {
             color: "transparent"; border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
             visible: profile.activeFocus
         }
-        Accessible.name: multi ? qsTr("Your profile, status %1 for %2 in %3").arg(root.statusLabel(root.presence)).arg(root.userMail).arg(root.orgName) : qsTr("Your profile")
+        Accessible.name: multi ? qsTr("Your profile, status %1 for %2 in %3").arg(root.selfLabel).arg(root.userMail).arg(root.orgName) : qsTr("Your profile")
         Text {
             visible: profile.multi
             x: 6.7; anchors.verticalCenter: parent.verticalCenter
@@ -1212,6 +1220,7 @@ Rectangle {
             photoId: "me"
             size: 28
             presence: root.presence
+            outOfOffice: !!root.presenceInfo.outOfOffice
         }
     }
 
@@ -1329,6 +1338,7 @@ Rectangle {
         root.pauseUntil(end.toISOString())
     }
     PauseNotificationsDialog { id: pauseDialog; onSaved: d => root.pauseUntil(d.toISOString()) }
+    ProfilePictureDialog { id: pictureDialog; work: !root.personal }
     // Your status message (Set status message), as last saved here.
     property string statusNote: ""
     /// The same with mentions marked (from the presence service).
@@ -1401,7 +1411,27 @@ Rectangle {
                         }
                         Item {
                             width: parent.width; height: 80
-                            Avatar { x: 18; anchors.verticalCenter: parent.verticalCenter; name: root.userName || "?"; size: 56; photoId: "me" }
+                    // Your picture changes your picture (Teams' "Change profile
+                    // photo" item: on hover the picture dims under a camera and
+                    // says "Change or add profile picture").
+                    Item {
+                        id: meAvatar
+                        x: 18; anchors.verticalCenter: parent.verticalCenter; width: 56; height: 56
+                        Avatar { anchors.fill: parent; name: root.userName || "?"; size: 56; photoId: "me" }
+                        Rectangle {
+                            anchors.fill: parent; radius: width / 2
+                            visible: meAvatarHover.hovered || meAvatar.activeFocus
+                            color: Qt.rgba(0, 0, 0, 0.45)
+                            FluentIcon { anchors.centerIn: parent; name: "camera-20-filled"; size: 20; color: "white" }
+                        }
+                        activeFocusOnTab: true
+                        HoverHandler { id: meAvatarHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: { menu.visible = false; pictureDialog.open() } }
+                        Keys.onPressed: e => { if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) { menu.visible = false; pictureDialog.open(); e.accepted = true } }
+                        ToolTip.visible: meAvatarHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Change or add profile picture")
+                        Accessible.role: Accessible.MenuItem
+                        Accessible.name: qsTr("Change profile photo")
+                    }
                             Column {
                                 x: 88; anchors.verticalCenter: parent.verticalCenter
                                 width: parent.width - 100
@@ -1428,6 +1458,7 @@ Rectangle {
                             property string label
                             property bool chevron: true
                             property bool active: false
+                    property string accessibleName: label
                             property color iconColor: theme.textStrong
                             default property alias lead: frLead.data
                             signal clicked()
@@ -1440,14 +1471,16 @@ Rectangle {
                             HoverHandler { id: frh; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: fr.clicked() }
                             Accessible.role: Accessible.Button
-                            Accessible.name: fr.label
+                    Accessible.name: fr.accessibleName
                         }
                         // Your status: the Fluent status menu beside it.
                         FlyoutRow {
                             id: statusRow
-                            label: root.statusLabel(root.presence)
+                    label: root.selfLabel
+                    // (Teams' aria-label: "{{availability}}, change status".)
+                    accessibleName: qsTr("%1, change status").arg(root.selfLabel)
                             active: statusMenu.opened
-                            PresenceBadge { anchors.centerIn: parent; total: 16; presence: root.presence || "Available" }
+                    PresenceBadge { anchors.centerIn: parent; total: 16; presence: root.presence || "PresenceUnknown"; outOfOffice: !!root.presenceInfo.outOfOffice }
                             onClicked: statusMenu.opened ? statusMenu.close() : statusMenu.open()
                         }
                         // Pause notifications ▸ 10 minutes, 30 minutes, 1 hour, Today,
@@ -1770,18 +1803,40 @@ Rectangle {
                     // Duration, laid out as Teams' page (measured in the client, 320 x 273):
                     // "Back"; Status and "Reset status after" (default Today) as Fluent
                     // filled-darker Dropdowns; Done.
+            // Custom (Teams 26304, measured on testpc2 2026-12-09): the page
+            // grows to 320 x 325 with "Expiration date" (a 170 x 32 filled
+            // date picker, "Wed Dec 09 2026") and "Expiration time" (107 x 33,
+            // the day's half hours) under the dropdown, Done 52 px lower.
                     Item {
                         id: durationPage
                         visible: menu.page === "duration"
-                        width: 320; implicitHeight: 273 - 8
+                width: 320; implicitHeight: (custom ? 325 : 273) - 8
                         readonly property var durations: [
                             { key: "HalfHour", label: qsTr("30 minutes") }, { key: "OneHour", label: qsTr("1 hour") },
-                            { key: "TwoHours", label: qsTr("2 hours") }, { key: "Today", label: qsTr("Today") }, { key: "ThisWeek", label: qsTr("This week") }
+                    { key: "TwoHours", label: qsTr("2 hours") }, { key: "Today", label: qsTr("Today") }, { key: "ThisWeek", label: qsTr("This week") },
+                    { key: "Custom", label: qsTr("Custom") }
                         ]
+                readonly property bool custom: durations[durationPick.current].key === "Custom"
+                property date until: new Date()
+                function nextSlot(d) { const ms = 30 * 60000; return new Date(Math.ceil(d.getTime() / ms) * ms) }
+                readonly property date today: { const d = new Date(); d.setHours(0, 0, 0, 0); return d }
+                readonly property date yearAhead: { const d = new Date(); d.setFullYear(d.getFullYear() + 1); return d }
+                // The chosen day's half hours, those already past greyed.
+                readonly property var slots: {
+                    const day = new Date(until.getFullYear(), until.getMonth(), until.getDate())
+                    const now = Date.now()
+                    const out = []
+                    for (let i = 0; i < 48; i++) {
+                        const t = new Date(day.getTime()); t.setMinutes(i * 30)
+                        out.push({ label: theme.time(t), time: t, disabled: t.getTime() <= now })
+                    }
+                    return out
+                }
                         function start() {
                             const i = root.statuses.findIndex(s => s.key.toLowerCase() === (root.presence || "Available").toLowerCase())
                             statusPick.current = Math.max(0, i)
                             durationPick.current = 3
+                    until = nextSlot(new Date())
                             statusPick.forceActiveFocus()
                         }
                         Rectangle {
@@ -1806,10 +1861,36 @@ Rectangle {
                         }
                         Text { x: 16; y: 142; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Reset status after"); font.family: theme.font; font.pixelSize: theme.base; color: theme.textStrong }
                         FilledDropdown { id: durationPick; x: 16; y: 166; options: durationPage.durations }
+                DatePickerField {
+                    visible: durationPage.custom
+                    x: 16; y: 208; width: 170; height: 32
+                    filled: true; format: "ddd MMM dd yyyy"; keepInWindow: true
+                    date: durationPage.until
+                    minDate: durationPage.today; maxDate: durationPage.yearAhead
+                    onPicked: d => {
+                        const t = new Date(d.getFullYear(), d.getMonth(), d.getDate(), durationPage.until.getHours(), durationPage.until.getMinutes())
+                        durationPage.until = t.getTime() <= Date.now() ? durationPage.nextSlot(new Date()) : t
+                    }
+                    Accessible.name: qsTr("Expiration date")
+                }
+                OutlineDropdown {
+                    visible: durationPage.custom
+                    x: 196; y: 207; width: 107; height: 33
+                    filled: true; labelRight: 30
+                    accessibleName: qsTr("Expiration time")
+                    options: durationPage.slots
+                    current: durationPage.until.getHours() * 2 + Math.floor(durationPage.until.getMinutes() / 30)
+                    onPicked: i => durationPage.until = durationPage.slots[i].time
+                }
                         PrimaryButton {
-                            x: 208; y: 226; width: 96
+                    x: 208; y: durationPage.custom ? 278 : 226; width: 96
                             label: qsTr("Done")
-                            onClicked: { menu.visible = false; root.setStatusUntil(root.statuses[statusPick.current].key, durationPage.durations[durationPick.current].key) }
+                    onClicked: {
+                        menu.visible = false
+                        const st = root.statuses[statusPick.current].key
+                        if (durationPage.custom) root.setStatusAt(st, durationPage.until.toISOString())
+                        else root.setStatusUntil(st, durationPage.durations[durationPick.current].key)
+                    }
                         }
                     }
                     // Fluent's Dropdown, filled-darker (as Teams' Duration page uses it):
@@ -2110,6 +2191,8 @@ Rectangle {
         }
     }
     signal setStatusUntil(string status, string duration)
+    /// The status until a chosen time (Duration ▸ Custom).
+    signal setStatusAt(string status, string untilIso)
     signal setStatusNote(string message, bool pinned, string clearAfter)
     signal openOutOfOffice()
     // A status message save finished: close on success, as Teams does.
