@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-09T01:06:00Z'
-updated_date: '2026-12-10T04:38:00Z'
+updated_date: '2026-12-10T07:59:00Z'
 labels:
   - parity
   - desktop
@@ -73,6 +73,11 @@ Priority from the gap list: P2 (raised in the 2026-12-08 recheck: it now covers 
   - **OST** now matches this, with names and ids from Graph and hover / click cards. Checked as OST Test 2: Wednesday 12/16 listed OST Test 3, the fold works, and Thursday 12/17 listed nobody.
   - **Clearing a plan:** neither Teams nor Outlook can do it from the UI. Work hours and location offers only Office or Remote per day. I cleared test3's plan back to empty with the same mutation set to Unspecified, sent through Teams on the web's own request. Test3 now has no plan again.
   - **Not yet matched:** the presence badge on the pictures, and more than one person in the folded row (only one colleague was available to measure).
+
+- Next step (scheduled for 2026-12-10, Pacific working hours, about 16:00–01:00 UTC): set OST Test 1's and OST Test 3's office day to that day (Wednesday is the plan day; use the day itself if it isn't). Then, as OST Test 2, measure today's "People in office" fold with two people (the folded pictures' overlap and order) and the presence badges on the pictures, in Teams and in OST, and match OST. Clear both plans back to Unspecified afterwards and confirm on a fresh read. Hold each account's acct-ost-testN lock while its OST or Chrome runs.
+- 2026-12-10, measured: on another day the section is a plain "Planned to be in office" list (97 tall, pictures every 50 from 16, no fold, no presence). On today: the fold and presence in working hours; "No colleagues in office" after hours, with a second "No location / After working hours" line under the day's hours. OST matches the list and both empty texts.
+
+- 2026-12-10: built today's after-hours line ("No location ▾ / After working hours" under the day's hours, the 6 px lower top, the office line at 187), measured on Teams on the web at 23:58 PT. Its Office and Remote are disabled until their request is captured. Picking one in Teams makes a new after-hours segment, so capture it in the next window, right after 17:00 PT (01:00 UTC). Teams' card before the day's hours is unmeasured. Check OST's after-hours card live in the same window.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
