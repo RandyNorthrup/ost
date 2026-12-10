@@ -1221,3 +1221,7 @@ mod tests {
 #[cfg(test)]
 #[path = "activity_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "activity_kinds_tests.rs"]
+mod kinds_tests;
