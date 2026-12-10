@@ -166,12 +166,16 @@ export async function query(cache, pkg, ecosystem, version) {
 // upstream release (desktop/packaging/build-ffmpeg.sh): every record
 // Ubuntu 26.04's tracker has for its ffmpeg (all versions: the CVEs known
 // against FFmpeg 8), and every Debian record still open at that upstream
-// version; Ubuntu's record where both have one.
+// version; Ubuntu's record where both have one, and not Ubuntu's notices
+// (USN), which are about its package.
 export async function ffmpegRecordIds(cache, version) {
   const ubuntu = await query(cache, "ffmpeg", ECOSYSTEM, undefined);
   const debian = await query(cache, "ffmpeg", "Debian", `7:${version}-1`);
   const byCve = new Map();
   for (const { id } of [...ubuntu, ...debian]) {
+    // Ubuntu's security notices are about its own package (their CVEs each
+    // have a record of their own).
+    if (id.startsWith("USN-")) continue;
     const key = /(CVE-\d+-\d+)$/.exec(id)?.[1] || id;
     if (!byCve.has(key)) byCve.set(key, id);
   }
@@ -249,6 +253,9 @@ async function main() {
       const record = await vulnRecord(a.cache, id);
       const vuln = vulnName(record);
       let decision = t.ids?.[vuln.name];
+      // A decision made for other versions (a person's, "versions") needs a
+      // new look at this one.
+      if (decision?.versions && !decision.versions.includes(u.version)) decision = undefined;
       if (!decision && t.default) {
         decision = t.default;
         byDefault.push(`${u.name}@${u.version} ${vuln.name}`);

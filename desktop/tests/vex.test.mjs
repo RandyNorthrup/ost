@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { chromiumReason, cmpDotted, sourcePackages, statement, ubuntuFix, upstreamComponents, vulnName } from "../../tools/vex/build-vex.mjs";
-import { decide, fixCommits, fixedInBranch } from "../../tools/vex/ffmpeg-triage.mjs";
+import { decide, fixCommits, fixedInBranch, namedFiles, securityPageCommits } from "../../tools/vex/ffmpeg-triage.mjs";
 import { releaseVex } from "../packaging/vex-release.mjs";
 
 const root = new URL("../../", import.meta.url);
@@ -184,6 +184,22 @@ test("the upstream FFmpeg's vulnerabilities are decided from its fix commits and
   // No commits: the record's own versions.
   assert.equal(decide(rec("FFmpeg before 8.1.3"), "8.1.4", [], sources).reason, "ffmpeg-upstream-fixed");
   assert.equal(decide(rec("FFmpeg before 8.1.5"), "8.1.4", [], sources), undefined);
+  // No commits, but the text names the file.
+  const tree = new Set(["libavcodec/g726.c", "libavcodec/h264dec.c", "libavfilter/af_firequalizer.c"]);
+  assert.deepEqual(namedFiles("a flaw in g726_decode_frame() in libavcodec/g726.c", tree), ["libavcodec/g726.c"]);
+  assert.deepEqual(namedFiles("in the Firequalizer filter (af_firequalizer.c)", tree), ["libavfilter/af_firequalizer.c"]);
+  assert.deepEqual(namedFiles("in gone.c", tree), []);
+  assert.equal(decide(rec("NULL deref in libavcodec/g726.c"), "8.1.4", [], sources, tree).reason, "ffmpeg-upstream-not-built");
+  assert.equal(decide(rec("overflow in libavcodec/h264dec.c"), "8.1.4", [], sources, tree), undefined);
+  assert.deepEqual(fixCommits(rec("FFmpeg through 8.1.2, fixed in commit b506faf, has a flaw")), ["b506faf"]);
+  // FFmpeg's security page adds the commits it lists for the CVE.
+  const page = securityPageCommits("<li>CVE-2026-30999, 874cd67a3c560fcc2edbfc38940777610670b604 / 144af8f81abc1385631b4e1f4672cd415a9c6e05</li>");
+  assert.deepEqual(fixCommits({ id: "UBUNTU-CVE-2026-30999", details: "x" }, page), [
+    "874cd67a3c560fcc2edbfc38940777610670b604",
+    "144af8f81abc1385631b4e1f4672cd415a9c6e05",
+  ]);
+  // The command-line tools only.
+  assert.equal(decide(rec("x"), "8.1.4", [{ sha: "h", inRelease: false, files: ["fftools/ffmpeg_opt.c", "doc/ffmpeg.texi"] }], sources).reason, "ffmpeg-cli-tool");
   // Only a header changed: whether it's compiled in isn't known from the list.
   assert.equal(decide(rec("x"), "8.1.4", [{ sha: "g", inRelease: false, files: ["libavcodec/foo.h"] }], sources), undefined);
 });
