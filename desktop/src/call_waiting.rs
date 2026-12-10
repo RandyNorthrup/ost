@@ -101,16 +101,26 @@ pub(super) fn held_person(slot: &CallSlot) -> Option<(String, String, Option<ser
 
 /// Leave the call held for a waiting call once a merge moved its person:
 /// taken out of the slot now (its ends aren't the merged call's), hung up
-/// after `delay` (a silent move fails if the held call goes first:
-/// "Replacement call was not found").
-pub(super) fn leave_held_after_merge(slot: &mut CallSlot, delay: std::time::Duration) {
+/// once the service has moved the person (the call shown's moved re-offer:
+/// [`merge_moved`]), at most `wait` later, or at once for a merge that
+/// doesn't move a leg. Leaving first loses the person ("Replacement call
+/// was not found"; live 2026-12-10, a move that took 15 s).
+pub(super) fn leave_held_after_merge(
+    slot: &mut CallSlot,
+    wait: Option<std::time::Duration>,
+    me: Option<String>,
+) {
     let Some(held) = slot.waiting_held.take() else {
         return;
     };
     // The server ends its old leg once the merge takes it (untagged, with
-    // no call id, sent by its other side): that end isn't the call shown's.
+    // no call id, sent by its other side or by no one), and our leaving
+    // it ends it too: those ends aren't the call shown's.
+    let moved = std::sync::Arc::new(tokio::sync::Notify::new());
     slot.merged_away = Some(MergedAway {
         owner: held.owner(),
+        me,
+        moved: moved.clone(),
         at: std::time::Instant::now(),
     });
     if let Some(id) = held.call_id() {
@@ -128,7 +138,15 @@ pub(super) fn leave_held_after_merge(slot: &mut CallSlot, delay: std::time::Dura
         active, outgoing, ..
     } = held;
     runtime().spawn(async move {
-        tokio::time::sleep(delay).await;
+        if let Some(wait) = wait {
+            let moved_in_time = tokio::time::timeout(wait, moved.notified()).await.is_ok();
+            tracing::info!(
+                moved_in_time,
+                "call waiting: the merge moved the held call's person"
+            );
+            // (the service ends the old leg itself just after)
+            tokio::time::sleep(MERGE_LEAVE_GRACE).await;
+        }
         if let Some(call) = outgoing {
             let _ = call.hang_up().await;
         }
@@ -419,14 +437,31 @@ pub(super) fn ended(
     false
 }
 
-/// How long after a merge the held call's old leg may still end.
-const MERGED_LEG_ENDS: std::time::Duration = std::time::Duration::from_secs(60);
+/// How long after a merge the held call's old leg may still end (it's
+/// left at most a minute after the merge: [`leave_held_after_merge`]).
+const MERGED_LEG_ENDS: std::time::Duration = std::time::Duration::from_secs(120);
+/// After the move, before leaving the held call: the service usually ends
+/// its old leg itself within ~5 s (live 2026-12-10).
+const MERGE_LEAVE_GRACE: std::time::Duration = std::time::Duration::from_secs(8);
 
 /// The held call merged into the call shown (Merge Calls): what tells its
 /// events, and when.
 pub(super) struct MergedAway {
     owner: Owner,
+    /// Us (our leaving the old leg ends it, sent by us).
+    me: Option<String>,
+    /// Told when the service has moved the held person into the call shown.
+    moved: std::sync::Arc<tokio::sync::Notify>,
     at: std::time::Instant,
+}
+
+/// The call shown's media moved to a new session (its moved re-offer):
+/// after a merge, the held person's leg has been moved, so the held call
+/// can be left.
+pub(super) fn merge_moved(slot: &CallSlot) {
+    if let Some(m) = slot.merged_away.as_ref() {
+        m.moved.notify_one();
+    }
 }
 
 impl MergedAway {
@@ -463,10 +498,12 @@ fn merged_leg_ended(
     }
     // Live (2026-12-10): its conversation ends with no tag, call id or
     // sender ("only one participant was remaining", subCode 5010), then
-    // its call/end likewise. The call shown's own end names who ended it.
+    // its call/end likewise; our leaving it ends it sent by us. The call
+    // shown's own end names its other side.
     tag.is_none()
         && event_call_id(&v).is_none()
-        && teams_cli::calling::incoming::end_sender(json).is_none()
+        && teams_cli::calling::incoming::end_sender(json)
+            .is_none_or(|s| m.me.as_deref().is_some_and(|me| s.eq_ignore_ascii_case(me)))
 }
 
 /// An event's call id (`debugContent.callId`).
@@ -1349,6 +1386,8 @@ mod tests {
                 answered_peer: Some("8:orgid:AAA".into()),
                 ..Default::default()
             },
+            me: Some("8:orgid:me".into()),
+            moved: Default::default(),
             at: std::time::Instant::now(),
         });
         assert!(merged_leg_ended(
@@ -1375,6 +1414,10 @@ mod tests {
         .to_string();
         assert!(merged_leg_ended(&mut slot, &conversation_end, None, false));
         assert!(merged_leg_ended(&mut slot, &call_end, None, false));
+        assert!(
+            merged_leg_ended(&mut slot, &end("8:orgid:ME"), None, false),
+            "our leaving it"
+        );
         assert!(
             !merged_leg_ended(&mut slot, &call_end, Some("tag-of-another"), false),
             "a tagged end is its tag's"
