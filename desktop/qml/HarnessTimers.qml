@@ -9516,6 +9516,31 @@ QtObject {
             step++
         }
     },
+    // --call-bar-test=restart:<join URL>: an event's organizer joins its
+    // green room, starts it, opens Leave ▾ ▸ Restart event (its dialog
+    // pictured) and restarts it; the bar and the event's state logged
+    // every 5 s, then left.
+    Timer {
+        readonly property string arg: Qt.application.arguments.find(a => a.startsWith("--call-bar-test=restart:")) || ""
+        running: arg !== "" && backend.signedIn
+        interval: 5000; repeat: true
+        property int step: 0
+        property int connectedAt: 0
+        function log(t) { console.warn("CALLBAR restart", t, step, callBackend.callEventJson, JSON.stringify(callBackend.callState ? needCallWindow().barDumpForTest() : { state: "" })) }
+        function shot(n) { needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-restart-" + n + ".png"))) }
+        onTriggered: {
+            if (step === 0) callBackend.joinMeeting(arg.slice("--call-bar-test=restart:".length), "")
+            else if (!connectedAt && callBackend.callState === "connected") { connectedAt = step; log("connected"); shot("green-room") }
+            else if (connectedAt && step === connectedAt + 2) { needCallWindow().startEventForTest(); log("start asked") }
+            else if (connectedAt && step === connectedAt + 6) { log("live?"); console.warn("CALLBAR restart dialog", JSON.stringify(needCallWindow().restartEventForTest())) }
+            else if (connectedAt && step === connectedAt + 7) { shot("dialog"); needCallWindow().confirmRestartForTest(); log("restart asked") }
+            else if (connectedAt && step > connectedAt + 7 && step <= connectedAt + 16) log("after restart")
+            else if (connectedAt && step === connectedAt + 17) { shot("after"); callBackend.hangUp() }
+            else if ((connectedAt && step >= connectedAt + 19) || step > 60) { Qt.quit(); return }
+            else if (!connectedAt) log("joining")
+            step++
+        }
+    },
     // --call-bar-test=busy: in Teams' test call, the Camera pressed six
     // times 3 s apart (a camera another app holds: OST_CAMERA_DEVICE),
     // the Camera's state logged after each; then left.
@@ -9537,7 +9562,7 @@ QtObject {
         }
     },
     Timer {
-        readonly property string arg: ["--call-bar-test=busy"].indexOf(Qt.application.arguments.find(a => a.startsWith("--call-bar-test")) || "") >= 0 || (Qt.application.arguments.find(a => a.startsWith("--call-bar-test")) || "").startsWith("--call-bar-test=watch:") ? "" : Qt.application.arguments.find(a => a.startsWith("--call-bar-test")) || ""
+        readonly property string arg: ["--call-bar-test=busy"].indexOf(Qt.application.arguments.find(a => a.startsWith("--call-bar-test")) || "") >= 0 || /^--call-bar-test=(watch|restart):/.test(Qt.application.arguments.find(a => a.startsWith("--call-bar-test")) || "") ? "" : Qt.application.arguments.find(a => a.startsWith("--call-bar-test")) || ""
         readonly property bool meetNow: arg === "--call-bar-test=meetnow"
         running: arg !== "" && backend.signedIn && (!meetNow || chatList.chats.some(c => c.name === "OST group test"))
         interval: 2000; repeat: true
