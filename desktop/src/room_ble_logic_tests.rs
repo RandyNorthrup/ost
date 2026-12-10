@@ -80,6 +80,12 @@ fn adapter(
 /// An adapter's power is Teams' radio state; none is no Bluetooth.
 #[test]
 fn the_adapter_says_whether_bluetooth_is_there_and_on() {
+    // OST_BT_ADAPTER picks another adapter than the first: these
+    // fixtures have hci0 and hci1 only (pick_adapter_named is checked
+    // with each name below).
+    if std::env::var("OST_BT_ADAPTER").is_ok_and(|a| !a.trim().is_empty()) {
+        return;
+    }
     let mut objs: Objects = HashMap::new();
     let (p, s) = adapter_state(&objs);
     assert!(p.is_none() && !s.supported && !s.radio_on);
