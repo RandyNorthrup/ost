@@ -3771,6 +3771,12 @@ impl qobject::CallBackend {
                 };
                 let request = {
                     let slot = call_slot().lock().await;
+                    // (only into the call it was asked for: one that ended
+                    // meanwhile, a held call shown in its place, isn't)
+                    anyhow::ensure!(
+                        call_waiting::merge_still_for_shown(&slot, token),
+                        "The call shown changed"
+                    );
                     match (slot.active.as_ref(), slot.outgoing.as_ref()) {
                         (Some(call), _) => loaded_auth(&auth).map(|a| {
                             call.merge_in_request(a, &thread, std::slice::from_ref(&person))

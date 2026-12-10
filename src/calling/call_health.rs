@@ -285,8 +285,12 @@ pub fn current() -> Arc<Media> {
 /// A new call: forget the last one's counts. Its media session keeps the
 /// returned counts, so a held call's packets never count for the next one.
 pub fn begin_call() -> Arc<Media> {
+    begin_call_in(slot())
+}
+
+fn begin_call_in(slot: &Mutex<Arc<Media>>) -> Arc<Media> {
     let m = Arc::<Media>::default();
-    let mut slot = slot().lock().unwrap_or_else(|e| e.into_inner());
+    let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
     // A media session that replaces one of the same call (the peer's ICE
     // restart, a re-offer) goes on from its path's last sign of life, so
     // the reconnect watch keeps counting a silence the restarts don't end
@@ -303,6 +307,17 @@ pub fn begin_call() -> Arc<Media> {
 /// watch stops judging it rather than read a finished call's silence.
 pub fn forget_path() {
     current().path_ok_ms.store(0, Ordering::Relaxed);
+}
+
+/// The call shown is a held one taken back (call waiting): call health and
+/// the reconnect watch read its own media session's counts again (the one
+/// it was held for keeps its own, so its silence is never this call's).
+pub fn select(media: Arc<Media>) {
+    select_in(slot(), media);
+}
+
+fn select_in(slot: &Mutex<Arc<Media>>, media: Arc<Media>) {
+    *slot.lock().unwrap_or_else(|e| e.into_inner()) = media;
 }
 
 fn slot() -> &'static Mutex<Arc<Media>> {
@@ -760,6 +775,25 @@ pub fn processing_type(codec: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_held_call_taken_back_reads_its_own_media_again() {
+        // (a slot of its own: other tests' sessions use the shared one)
+        let slot = Mutex::<Arc<Media>>::default();
+        let shown = |slot: &Mutex<Arc<Media>>| slot.lock().unwrap().clone();
+        let held = begin_call_in(&slot);
+        held.path_alive();
+        let second = begin_call_in(&slot);
+        assert!(Arc::ptr_eq(&shown(&slot), &second));
+        select_in(&slot, held.clone());
+        assert!(Arc::ptr_eq(&shown(&slot), &held));
+        // The second call's media, silent a minute now, isn't the shown
+        // call's: the reconnect watch reads the held call's live path.
+        second
+            .path_ok_ms
+            .store(now_unix_ms() - 60_000, Ordering::Relaxed);
+        assert!(shown(&slot).path_age_ms().is_some_and(|a| a < 1000));
+    }
 
     #[test]
     fn the_media_path_age_starts_when_it_first_works() {
