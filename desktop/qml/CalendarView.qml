@@ -3885,24 +3885,34 @@ Item {
                             text: planCard.seg ? theme.time(new Date(planCard.seg.start)) + " - " + theme.time(new Date(planCard.seg.end)) : ""
                             font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
                         }
-                        // Who's planned in the office that day, under a #F0F0F0
-                        // line at 108. Nobody (or still asking): 57 tall, the
+                        // Who's in the office, under a #F0F0F0 line at 108 (Teams
+                        // on the web, OST Test 2 seeing OST Tests 1 and 3,
+                        // 2026-12-10). Nobody (or still asking): 57 tall, the
                         // people glyph (#707070) at 16 and the line (14 #707070)
-                        // at 48; "No colleagues in office" on a day you're in
-                        // today, "No colleagues planned in office" otherwise.
-                        // Someone (Teams on the web, OST Test 2 seeing OST Test
-                        // 3, 2026-12-10): a "People in office" toggle (324 x 44
-                        // at 6, 3 under the line: a chevron at 16, the label
-                        // 14/600 #242424 at 48), then "Planned to be in office"
-                        // (14 #242424) at 18, 47 under the line, and their 32 px
-                        // pictures in 48 px cells every 50 from 18, 71 under it
-                        // (133 tall). Folded (49 tall) the chevron points right
-                        // and their pictures (27 px with a 1 px white ring) end
-                        // at 318, 10.5 under the line. The fold lasts while OST
+                        // at 48: "No colleagues in office" today (also after
+                        // the day's hours), "No colleagues planned in office"
+                        // on other days. Another day: "Planned to be in office"
+                        // (14 #242424) at 16, 13 under the line, and their 32 px
+                        // pictures in 48 px cells every 50 from 16, 37 under it
+                        // (97 tall). Today: a "People in office" toggle (324 x
+                        // 44 at 6, 3 under the line: a chevron at 16, the label
+                        // 14/600 #242424 at 48), then the same at 18, 47 and 71
+                        // under the line, the pictures with their presence (133
+                        // tall); folded (49 tall) the chevron points right and
+                        // their pictures (27 px with a 1 px white ring) end at
+                        // 318, 10.5 under the line. The fold lasts while OST
                         // runs, as Teams keeps it.
                         Rectangle { y: 108; width: 336; height: 1; color: theme.pick("#F0F0F0", "#333333", "#FFFFFF") }
-                        readonly property var people: planCard.colleagues || []
-                        readonly property real officeHeight: people.length === 0 ? 57 : root.officeOpen ? 133 : 49
+                        readonly property bool liveDay: root.sameDay(planCard.day, root.now)
+                        readonly property bool afterHours: liveDay && !!planCard.seg && !!planCard.seg.end && root.now > new Date(planCard.seg.end)
+                        readonly property var people: afterHours ? [] : (planCard.colleagues || [])
+                        readonly property real officeHeight: people.length === 0 ? 57 : !liveDay ? 97 : root.officeOpen ? 133 : 49
+                        readonly property var presences: {
+                            const out = {}
+                            try { const m = JSON.parse(chatBackend.peoplePresenceJson || "{}"); for (const k in m) out[k.toLowerCase()] = m[k] } catch (e) {}
+                            return out
+                        }
+                        onPeopleChanged: if (liveDay && people.length) chatBackend.loadPresences(JSON.stringify(people.map(x => x.mri).filter(m => !!m)))
                         Row {
                             visible: parent.people.length === 0
                             x: 16; y: 125; spacing: 12
@@ -3912,14 +3922,14 @@ Item {
                                 width: 336 - 48 - 16; elide: Text.ElideRight
                                 textFormat: Text.PlainText
                                 text: planCard.colleagues === null ? qsTr("Loading…")
-                                    : planCard.seg && planCard.seg.type === "Office" && root.sameDay(planCard.day, root.now) ? qsTr("No colleagues in office")
+                                    : parent.parent.liveDay ? qsTr("No colleagues in office")
                                     : qsTr("No colleagues planned in office")
                                 font.family: theme.font; font.pixelSize: 14; color: theme.pick("#707070", "#ADADAD", "#FFFFFF")
                             }
                         }
                         Rectangle {
                             id: officeToggle
-                            visible: parent.people.length > 0
+                            visible: parent.people.length > 0 && parent.liveDay
                             x: 6; y: 111; width: 324; height: 44; radius: 4
                             color: otH.hovered ? theme.rowHover : "transparent"
                             FluentIcon { x: 10; y: 12; name: root.officeOpen ? "chevron-down-20" : "chevron-right-20"; size: 20; color: theme.text }
@@ -3935,7 +3945,7 @@ Item {
                                 spacing: -8
                                 layoutDirection: Qt.RightToLeft
                                 Repeater {
-                                    model: officeToggle.visible && !root.officeOpen ? planCard.colleagues.slice(0, 3) : []
+                                    model: officeToggle.visible && !root.officeOpen ? officeToggle.parent.people.slice(0, 3) : []
                                     delegate: Rectangle {
                                         required property var modelData
                                         width: 29; height: 29; radius: 14.5; color: theme.menu
@@ -3956,18 +3966,19 @@ Item {
                             Accessible.onPressAction: root.officeOpen = !root.officeOpen
                         }
                         Text {
-                            visible: parent.people.length > 0 && root.officeOpen
-                            x: 18; y: 155; height: 20; verticalAlignment: Text.AlignVCenter
+                            visible: parent.people.length > 0 && (root.officeOpen || !parent.liveDay)
+                            x: parent.liveDay ? 18 : 16; y: parent.liveDay ? 155 : 121; height: 20; verticalAlignment: Text.AlignVCenter
                             textFormat: Text.PlainText; text: qsTr("Planned to be in office")
                             font.family: theme.font; font.pixelSize: 14; color: theme.text
                             Accessible.role: Accessible.Heading
                         }
                         Row {
-                            visible: parent.people.length > 0 && root.officeOpen
-                            x: 18; y: 179; width: 300; spacing: 2
+                            id: officePeople
+                            visible: parent.people.length > 0 && (root.officeOpen || !parent.liveDay)
+                            x: parent.liveDay ? 18 : 16; y: parent.liveDay ? 179 : 145; width: 300; spacing: 2
                             clip: true
                             Repeater {
-                                model: visible ? planCard.colleagues : []
+                                model: officePeople.visible ? officePeople.parent.people : []
                                 delegate: Item {
                                     required property var modelData
                                     width: 48; height: 48
@@ -3976,6 +3987,7 @@ Item {
                                         anchors.centerIn: parent; size: 32; colorful: true
                                         name: parent.modelData.name || parent.modelData.address || ""
                                         photoId: parent.modelData.mri || ("mail:" + (parent.modelData.address || ""))
+                                        presence: officePeople.parent.liveDay ? (officePeople.parent.presences[String(parent.modelData.mri || "").toLowerCase()] || "") : ""
                                         opensProfile: true
                                         Accessible.role: Accessible.Button
                                         Accessible.name: qsTr("Opens card for %1").arg(name)
