@@ -450,7 +450,9 @@ Rectangle {
     function unregisterDrag(group, key, item) { if (dragRows[group + "|" + key] === item) delete dragRows[group + "|" + key] }
     function groupOrder(group) {
         if (group === "teams") return root.teams.map(t => t.thread_id)
-        if (group === "sections") return root.folders.filter(f => !!f.id).map(f => f.id)
+        // (The sections shown here, in the pane's order; the backend puts
+        // their new order into the server's whole list.)
+        if (group === "sections") return root.sections.filter(sec => !!sec.folder.id).map(sec => sec.folder.id)
         const f = folders.find(f => f.id === group)
         return f ? f.items.slice() : []
     }
@@ -522,7 +524,9 @@ Rectangle {
                 if (pool.indexOf(drag.slots[i]) < 0) continue
                 const ly = root.slotLineY(drag.slots[i], drag.key)
                 const d = Math.abs(ly - y)
-                if (d < bestD) { bestD = d; best = i; bestY = ly }
+                // (A tie goes to where it already is: a place among unshown
+                // items looks the same as its own.)
+                if (d < bestD || (d === bestD && i === drag.from)) { bestD = d; best = i; bestY = ly }
             }
             if (best !== drag.at) drag = Object.assign({}, drag, { at: best })
             dropAt = best < 0 || best === drag.from ? null : { order: [], lineY: bestY }
@@ -3072,7 +3076,7 @@ Rectangle {
             target: null
             // (A channel a section holds drags from there, not from under
             // its team, where letting go would take it out of the section.)
-            enabled: !root.filtered && !root.reorderKey && (chRow.dragGroup !== "" || (root.crossDrag && !(chRow.underTeam && chRow.channel.id in root.sectioned)))
+            enabled: !root.filtered && !root.reorderKey && (chRow.dragGroup !== "" || (root.crossDrag && !(!chRow.section && chRow.channel.id in root.sectioned)))
             dragThreshold: 4
             grabPermissions: PointerHandler.CanTakeOverFromItems | PointerHandler.CanTakeOverFromHandlersOfDifferentType
             cursorShape: Qt.ClosedHandCursor
