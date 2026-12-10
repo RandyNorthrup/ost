@@ -1553,16 +1553,39 @@ fn with_chats_seen<T>(f: impl FnOnce(&mut Vec<String>) -> T) -> Option<T> {
 }
 
 /// Put `key` first among the remembered chats, saved for the next run.
+/// `key` first, then this run's and the file's chats, once each, newest
+/// first as far as each knows, kept to the limit.
+fn merge_seen(key: &str, ours: &[String], disk: &[String]) -> Vec<String> {
+    let mut out = vec![key.to_string()];
+    for k in ours.iter().chain(disk) {
+        if !out.contains(k) {
+            out.push(k.clone());
+        }
+    }
+    out.truncate(CHATS_SEEN_KEEP);
+    out
+}
+
 fn remember_chat(key: &str) {
     with_chats_seen(|seen| {
         if seen.first().is_some_and(|k| k == key) {
             return;
         }
-        seen.retain(|k| k != key);
-        seen.insert(0, key.to_string());
-        seen.truncate(CHATS_SEEN_KEEP);
-        if let Some(file) = chats_seen_path()
-            && let Ok(bytes) = serde_json::to_vec(&*seen)
+        let Some(file) = chats_seen_path() else {
+            seen.retain(|k| k != key);
+            seen.insert(0, key.to_string());
+            seen.truncate(CHATS_SEEN_KEEP);
+            return;
+        };
+        // (Other OST instances, other accounts, share the file: merged
+        // under its lock with what they wrote since.)
+        let _lock = crate::private_fs::FileLock::exclusive(&file);
+        let on_disk: Vec<String> = std::fs::read(&file)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        *seen = merge_seen(key, seen, &on_disk);
+        if let Ok(bytes) = serde_json::to_vec(&*seen)
             && let Err(e) = crate::private_fs::write_private(&file, &bytes)
         {
             tracing::warn!("chat apps cache: {e:#}");
@@ -2114,6 +2137,17 @@ pub async fn tab_store_search(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remembered_chats_merge_with_other_instances() {
+        let ours = vec!["me|a".to_string(), "me|b".to_string()];
+        let disk = vec!["you|x".to_string(), "me|a".to_string()];
+        assert_eq!(
+            merge_seen("me|c", &ours, &disk),
+            ["me|c", "me|a", "me|b", "you|x"]
+        );
+        assert_eq!(merge_seen("me|a", &ours, &disk), ["me|a", "me|b", "you|x"]);
+    }
 
     #[test]
     fn a_channel_calendar_tab_is_teams_own() {
