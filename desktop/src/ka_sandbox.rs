@@ -1521,3 +1521,7 @@ mod tests {
 #[cfg(test)]
 #[path = "ka_sandbox_more_tests.rs"]
 mod more_tests;
+
+#[cfg(test)]
+#[path = "ka_sandbox_vm_tests.rs"]
+mod vm_tests;
