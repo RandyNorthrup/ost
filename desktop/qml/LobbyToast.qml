@@ -102,8 +102,12 @@ Item {
                 visible: root.lobby.length === 1
                 anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("More info")
+                // (theme, callBackend and the other context objects Main.qml and Rust
+                // register are invisible to qmllint.)
+                // qmllint disable unqualified
                 font.family: theme.font; font.pixelSize: 14; font.underline: true
                 color: moreInfoHover.hovered ? theme.brandHover : theme.brandForeground1
+                // qmllint enable unqualified
                 HoverHandler { id: moreInfoHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.viewLobby() }
                 Accessible.role: Accessible.Link

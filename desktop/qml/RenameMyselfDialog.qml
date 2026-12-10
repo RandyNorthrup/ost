@@ -2,6 +2,10 @@ import QtQuick
 import QtQuick.Controls
 import "roster_sections.mjs" as RosterSections
 
+// theme and the other context objects Main.qml and Rust register are
+// invisible to qmllint.
+// qmllint disable unqualified
+
 // Teams' Edit display name (roster-rename-myself-dialog, from the People
 // pane's ··· on yourself; TASK-0623): the title with Close, "Edit your
 // display name for this meeting" and a Learn more link, the "Display name"
@@ -52,8 +56,8 @@ Popup {
         x: 24.67; y: 68; width: root.width - 49.33
         wrapMode: Text.Wrap
         textFormat: Text.StyledText
-        text: qsTr("Edit your display name for this meeting").replace(/&/g, "&amp;").replace(/</g, "&lt;")
-              + " <a href=\"https://aka.ms/edit-participant-name-documentation\">" + qsTr("Learn more") + "</a>"
+        text: theme.esc(qsTr("Edit your display name for this meeting"))
+              + " <a href=\"https://aka.ms/edit-participant-name-documentation\">" + theme.esc(qsTr("Learn more")) + "</a>"
         linkColor: theme.brandForeground1
         font.family: theme.font; font.pixelSize: 12
         color: theme.textStrong
