@@ -1087,9 +1087,12 @@ Item {
                         width: parent.width - vmPlay.width - vmTime.width - vmRate.width
                         height: 20
                         from: 0; to: Math.max(1, vmPlayer.duration)
-                        value: vmPlayer.position
                         stepSize: 5000
                         onMoved: vmPlayer.position = value
+                        // (a Binding, not value's own: a seek sets value,
+                        // which would end a plain binding and freeze the
+                        // thumb while playback goes on)
+                        Binding on value { value: vmPlayer.position; when: !vmSlider.pressed }
                         Accessible.name: qsTr("Voicemail playback position slider")
                         background: Rectangle {
                             x: vmSlider.leftPadding; y: (vmSlider.height - height) / 2

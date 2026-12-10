@@ -3302,17 +3302,8 @@ Window {
                 // Speed dial is your contacts' speed dial tag (TASK-0630).
                 contacts: peopleApp.all || []
                 Component.onCompleted: if (!backend.personalAccount && !chatBackend.contactsJson) chatBackend.contactsLoad()
-                onAddSpeedDial: p => {
-                    // A phone number (a "4:" MRI) is a contact's phone, not
-                    // a directory person: the phone contact form.
-                    const mri = String(p.mri || "").toLowerCase()
-                    const phone = mri.indexOf("4:") === 0 ? mri.slice(2) : ""
-                    const c = window.contactFor(phone ? "tel:" + window.phoneDigits(phone) : mri)
-                    if (c) peopleApp.op("speedDial", c, { on: true })
-                    else if (phone) { window.speedDialPending = "tel:" + window.phoneDigits(phone); peopleApp.addPhoneContact(phone) }
-                    else { window.speedDialPending = mri; peopleApp.addContactFor(p) }
-                }
-                onRemoveSpeedDial: c => peopleApp.op("speedDial", c, { on: false })
+                onAddSpeedDial: p => window.addSpeedDial(p)
+                onRemoveSpeedDial: c => window.removeSpeedDial(c)
                 // A group call's chat by its thread; a person's 1:1 chat.
                 onOpenChat: (mri, name, thread, people) => {
                     if (thread) { rail.current = "chat"; window.composing = false; chatBackend.selectChat(thread, name) }
@@ -3356,6 +3347,19 @@ Window {
     // form first, then the tag once the contact is there (Teams' editor in
     // speed dial mode).
     property string speedDialPending: ""
+    // Speed dial is your contacts' speed dial tag (TASK-0630), from the
+    // Calls app here or popped out.
+    function addSpeedDial(p) {
+        // A phone number (a "4:" MRI) is a contact's phone, not a
+        // directory person: the phone contact form.
+        const mri = String(p.mri || "").toLowerCase()
+        const phone = mri.indexOf("4:") === 0 ? mri.slice(2) : ""
+        const c = window.contactFor(phone ? "tel:" + window.phoneDigits(phone) : mri)
+        if (c) peopleApp.op("speedDial", c, { on: true })
+        else if (phone) { window.speedDialPending = "tel:" + window.phoneDigits(phone); peopleApp.addPhoneContact(phone) }
+        else { window.speedDialPending = mri; peopleApp.addContactFor(p) }
+    }
+    function removeSpeedDial(c) { peopleApp.op("speedDial", c, { on: false }) }
     function phoneDigits(n) { return String(n || "").replace(/[^0-9]/g, "") }
     /// Your contact by MRI, or by phone number ("tel:<digits>").
     function contactFor(key) {
@@ -3738,6 +3742,8 @@ Window {
             // A missed call or voicemail from the Activity window: Calls,
             // its History on Missed / Voicemail.
             if (kind === "callsHistory") { rail.current = "calls"; needCalls().showFilter(d.filter); return }
+            if (kind === "addSpeedDial") { window.addSpeedDial(d.person); return }
+            if (kind === "removeSpeedDial") { window.removeSpeedDial(d.contact); return }
             if (kind === "joinEvent") { needPreJoin().openFor(d.url, d.title, d.start, d.end); return }
             if (kind === "chatWindow") { window.openChatWindow(d.id, d.name, d.photo, d.presence); return }
             if (kind === "tabPicker") { tabPicker.showTabs(d.id, d.kind, d.team); return }
