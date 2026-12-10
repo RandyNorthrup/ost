@@ -11742,8 +11742,13 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                     slot.consult_state = next;
                     publish_consult(qt, &slot);
                 }
-                // The call stays (held) with us; the window says so.
-                let _ = qt.queue(move |_| calling::set_call_transfer("failed"));
+                // The call stays (held) with us; the window says so (not
+                // once it's gone: left while the transfer was out).
+                let _ = qt.queue(move |_| {
+                    if calling::call_transfer() == "transferring" {
+                        calling::set_call_transfer("failed");
+                    }
+                });
             }
         }
         return;
