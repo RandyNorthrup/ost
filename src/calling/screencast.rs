@@ -56,6 +56,10 @@ pub struct ScreenCapture {
     _camera: Option<super::camera::CameraCapture>,
     /// Content from camera after its dialog: the processed camera.
     _content: Option<super::content_camera::ContentCamera>,
+    /// A window share's restore token (asked for only to name the window):
+    /// its restore data is forgotten again once the portal session has
+    /// closed, as closing it saves the data once more.
+    forget: Option<String>,
 }
 
 impl ScreenCapture {
@@ -113,10 +117,12 @@ impl ScreenCapture {
             file.keep(streams.restore_token());
         }
         set_shared_window(None);
+        let mut forget = None;
         if restore.is_none()
             && sources.contains(SourceType::WINDOW)
             && let Some(token) = streams.restore_token()
         {
+            forget = Some(token.to_string());
             let window = restored_window(token).await;
             tracing::info!(
                 named = window.is_some(),
@@ -158,6 +164,7 @@ impl ScreenCapture {
                 runtime: Some(tokio::runtime::Handle::current()),
                 _camera: None,
                 _content: None,
+                forget,
             },
             rx,
         ))
@@ -175,6 +182,7 @@ impl ScreenCapture {
                 runtime: None,
                 _camera: Some(camera),
                 _content: None,
+                forget: None,
             },
             frames,
         ))
@@ -189,6 +197,7 @@ impl ScreenCapture {
         let (frames, ended) = camera.share();
         tracing::info!(device = camera.device(), "content from camera shared");
         set_shared_source(None);
+        set_shared_window(None);
         (
             Self {
                 stop: ended,
@@ -196,6 +205,7 @@ impl ScreenCapture {
                 runtime: None,
                 _camera: None,
                 _content: Some(camera.clone()),
+                forget: None,
             },
             frames,
         )
@@ -322,10 +332,7 @@ async fn restored_window(token: &str) -> Option<super::shared_window::SharedWind
         ),
         _,
     > = store.call("Lookup", &("screencast", token)).await;
-    let deleted: Result<(), _> = store.call("Delete", &("screencast", token)).await;
-    if let Err(e) = deleted {
-        tracing::warn!("couldn't forget the share's restore data: {e}");
-    }
+    delete_restore_data(&store, token).await;
     let (_, data) = found.ok()?;
     // (Its payload is an opaque blob inside the variant: searched in the
     // variant's D-Bus encoding, which carries the blob's bytes as they are.)
@@ -334,6 +341,33 @@ async fn restored_window(token: &str) -> Option<super::shared_window::SharedWind
     super::shared_window::kde_restore_windows(&bytes)
         .into_iter()
         .next()
+}
+
+async fn delete_restore_data(store: &ashpd::zbus::Proxy<'_>, token: &str) {
+    let deleted: Result<(), _> = store.call("Delete", &("screencast", token)).await;
+    if let Err(e) = deleted {
+        tracing::debug!("forgetting the share's restore data: {e}");
+    }
+}
+
+/// Forget a share's restore data in the permission store (its "screencast"
+/// entry under `token`).
+async fn forget_restore_data(token: &str) {
+    use ashpd::zbus;
+    let Ok(conn) = zbus::Connection::session().await else {
+        return;
+    };
+    let Ok(store) = zbus::Proxy::new(
+        &conn,
+        "org.freedesktop.impl.portal.PermissionStore",
+        "/org/freedesktop/impl/portal/PermissionStore",
+        "org.freedesktop.impl.portal.PermissionStore",
+    )
+    .await
+    else {
+        return;
+    };
+    delete_restore_data(&store, token).await;
 }
 
 /// What the portal says the running share is: "screen" or "window".
@@ -357,11 +391,18 @@ impl Drop for ScreenCapture {
         if self.session.is_some() {
             set_shared_geometry(None);
             set_shared_source(None);
+            set_shared_window(None);
         }
+        let forget = self.forget.take();
         if let Some(session) = self.session.take() {
             close_on(self.runtime.as_ref(), async move {
                 if let Err(e) = session.close().await {
                     tracing::debug!("screen-share portal session close: {e}");
+                }
+                // (xdg-desktop-portal saves the restore data again as the
+                // session closes: forgotten after it.)
+                if let Some(token) = forget {
+                    forget_restore_data(&token).await;
                 }
             });
         }

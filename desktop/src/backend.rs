@@ -14917,11 +14917,23 @@ impl ShareBorderBus {
     fn listed(&self) {
         self.listed.notify_one();
     }
-    fn geometry(&self, x: f64, y: f64, width: f64, height: f64, shown: bool) {
-        let _ = self.frames.send(serde_json::json!({
-            "x": x, "y": y, "width": width, "height": height, "shown": shown,
-        }));
+    /// The frame as JSON {x, y, width, height, shown}: KWin's callDBus
+    /// sends a whole number as an int and a fraction as a double, so
+    /// numbers can't have a fixed D-Bus type.
+    fn geometry(&self, json: String) {
+        let _ = self.frames.send(share_border_frame(&json));
     }
+}
+
+/// A frame KWin's follower script reported, as the call window takes it
+/// ({x, y, width, height, shown}; not shown when it isn't one).
+fn share_border_frame(json: &str) -> serde_json::Value {
+    let v: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
+    let n = |k: &str| v.get(k).and_then(serde_json::Value::as_f64).unwrap_or(0.0);
+    serde_json::json!({
+        "x": n("x"), "y": n("y"), "width": n("width"), "height": n("height"),
+        "shown": v.get("shown").and_then(serde_json::Value::as_bool).unwrap_or(false),
+    })
 }
 
 /// Load `script` into KWin as `name` and run it; KWin keeps it until it is
@@ -14995,7 +15007,10 @@ async fn follow_shared_window(
     let list = format!(
         "const svc = {me};\nfor (const w of workspace.windowList()) {{ if (!w.normalWindow) continue; {call}, \"Window\", String(w.internalId), w.desktopFileName || \"\", w.resourceClass || \"\", w.caption || \"\", w === workspace.activeWindow); }}\n{call}, \"Listed\");"
     );
-    let list_name = format!("ost-share-list-{pid}");
+    // (Names of this follower's own: one stopping as another starts doesn't
+    // unload the new one's scripts.)
+    let n = KWIN_SCRIPT_RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let list_name = format!("ost-share-list-{pid}-{n}");
     kwin_run_script(&conn, &list_name, &list).await?;
     tokio::time::timeout(std::time::Duration::from_secs(5), listed.notified())
         .await
@@ -15012,9 +15027,9 @@ async fn follow_shared_window(
     };
     let id = api::app_host::script_json(&serde_json::Value::String(id));
     let follow = format!(
-        "const svc = {me};\nconst w = workspace.windowList().find(x => String(x.internalId) === {id});\nfunction report() {{ if (!w) {{ {call}, \"Geometry\", 0, 0, 0, 0, false); return; }} const g = w.frameGeometry; const here = w.onAllDesktops || (w.desktops || []).includes(workspace.currentDesktop); {call}, \"Geometry\", g.x, g.y, g.width, g.height, !w.minimized && here); }}\nif (w) {{ w.frameGeometryChanged.connect(report); w.minimizedChanged.connect(report); w.desktopsChanged.connect(report); workspace.currentDesktopChanged.connect(report); w.closed.connect(() => {call}, \"Geometry\", 0, 0, 0, 0, false)); }}\nreport();"
+        "const svc = {me};\nconst w = workspace.windowList().find(x => String(x.internalId) === {id});\nconst gone = JSON.stringify({{ shown: false }});\nfunction report() {{ if (!w) {{ {call}, \"Geometry\", gone); return; }} const g = w.frameGeometry; const here = w.onAllDesktops || (w.desktops || []).includes(workspace.currentDesktop); {call}, \"Geometry\", JSON.stringify({{ x: g.x, y: g.y, width: g.width, height: g.height, shown: !w.minimized && here }})); }}\nif (w) {{ w.frameGeometryChanged.connect(report); w.minimizedChanged.connect(report); w.desktopsChanged.connect(report); workspace.currentDesktopChanged.connect(report); w.closed.connect(() => {call}, \"Geometry\", gone)); }}\nreport();"
     );
-    let follow_name = format!("ost-share-follow-{pid}");
+    let follow_name = format!("ost-share-follow-{pid}-{n}");
     kwin_run_script(&conn, &follow_name, &follow).await?;
     loop {
         tokio::select! {
@@ -15062,6 +15077,29 @@ fn channel_agent_prompt() -> String {
         "Write a status report for [business stakeholders] that includes an [executive summary, progress update, blockers, risks, and next steps]. The report should be written from the perspective of a [project manager].",
         "messaging:kbmb490vo",
     )
+}
+
+#[cfg(test)]
+mod share_border_tests {
+    use serde_json::json;
+
+    // KWin sends whole numbers as ints and fractions as doubles: both read.
+    #[test]
+    fn share_border_frames_read_whatever_number_kwin_sends() {
+        assert_eq!(
+            super::share_border_frame(r#"{"x":100,"y":100,"width":800,"height":600,"shown":true}"#),
+            json!({"x": 100.0, "y": 100.0, "width": 800.0, "height": 600.0, "shown": true})
+        );
+        assert_eq!(
+            super::share_border_frame(
+                r#"{"x":-7.5,"y":0,"width":1280.25,"height":720,"shown":false}"#
+            )["x"],
+            json!(-7.5)
+        );
+        for gone in [r#"{"shown":false}"#, "", "not json"] {
+            assert_eq!(super::share_border_frame(gone)["shown"], json!(false));
+        }
+    }
 }
 
 #[cfg(test)]
