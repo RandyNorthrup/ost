@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-10T07:23:00Z'
-updated_date: '2026-12-10T10:26:00Z'
+updated_date: '2026-12-10T14:44:00Z'
 labels:
   - calling
 dependencies: []
@@ -28,7 +28,7 @@ Give answered calls a callback tag as placed calls have: forked answers build th
 - [ ] #1 Every answered call (forked or not) answers with its own callback tag, and its events carry it as callTag
 - [x] #2 Two calls with the same person at once (two endpoints of one account): each call's roster, merge leg, hold, re-offer and end events go to that call only; Merge Calls of one into the other's held call succeeds (live, test accounts only)
 - [x] #3 Transfer, consult transfer and consult merge of an answered call: the superseded call's late events don't end or change the call that replaced it (tests)
-- [ ] #4 Call waiting with answered calls: accept, restore after the second call ends, Resume of a held call and a held call's own end behave as before (tests and a live check)
+- [x] #4 Call waiting with answered calls: accept, restore after the second call ends, Resume of a held call and a held call's own end behave as before (tests and a live check)
 - [x] #5 Events still untagged (an unanswered ringing call's end, a group invitation's end, watched meetings) are handled as before (tests)
 <!-- AC:END -->
 
@@ -42,4 +42,6 @@ Give answered calls a callback tag as placed calls have: forked answers build th
 
 - AC #3: the transfer-to-us and consult-merge paths share CallSlot::supersede_answered (untagged flag plus the old call's tag in left_tags) and the dispatcher's CallSlot::is_left_call_event; backend.rs superseded_call_tests::a_superseded_answered_calls_late_events_are_its_own covers both (the old call's tagged events are its own, the new call's are not, a non-forked one falls back to the untagged flag). A call transferred away ends the window (end_call_ui), so its late events find no call.
 - AC #5: still-untagged events behave as before: an unanswered ringing call's end (ends_unanswered_call, unanswered_while_busy_tests), a group invitation's end (untagged, on the endpoint's own callbacks, unchanged), and a watched meeting takes only untagged events or its own tag (live_roster_tests: an untagged watch refuses a tagged event, now including an answered call's).
+
+- AC #4 live (testpc2, 2026-12-10 14:42 UTC, #382 at 8a5305613 + the held-call helper fix; OST ost-test3, Teams on the web ost-test1 and ost-test2; account locks held): test1 answered; test2 accepted as a waiting call (test1 held); Resume of test1 swapped them (test2 held); test2 hung up while held: only that held call went ("the held call ended"), test1 carried on; test2 called again and was accepted (test1 held); test2 hung up while shown: test1 came back on hold ("back to the held call"), and Resume (Hold) resumed it. Each call's events carried its own callTag (six tags in the log, one per answered or probed call).
 <!-- SECTION:NOTES:END -->
