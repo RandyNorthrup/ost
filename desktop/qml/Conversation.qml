@@ -435,9 +435,11 @@ Rectangle {
     /// and files (newest first).
     // (Your own row has your presence, as the participants list shows it.)
     function detailsMembers() { return participants.rosterMembers().map(m => m.me ? Object.assign({}, m, { presence: root.myPresence }) : m) }
+    // (The chat's pins as the backend gathered them, older than the loaded
+    // page too; the loaded page's own until it has.)
     function detailsPinned() {
-        return root.messages.filter(m => m.pinned && !m.deleted).slice().reverse().slice(0, 10)
-            .map(m => ({ id: m.id, text: m.text || "", sender: m.mine ? root.myName : (m.sender || ""), sender_mri: m.mine ? backend.userMri : (m.sender_mri || ""), time: m.time }))
+        const items = root.pinnedBanner && root.pinnedBanner.items ? root.pinnedBanner.items : root.messages.filter(m => m.pinned && !m.deleted).slice().reverse().slice(0, 10)
+        return items.map(m => ({ id: m.id, text: m.text || "", sender: m.mine ? root.myName : (m.sender || ""), sender_mri: m.mine ? backend.userMri : (m.sender_mri || ""), time: m.time }))
     }
     function detailsFiles() {
         return root.messages.reduce((a, m) => a.concat((m.files || []).map(f => Object.assign({ from: m.mine ? root.myName : m.sender, time: m.time, message_id: m.id }, f))), []).reverse()

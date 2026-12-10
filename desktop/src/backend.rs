@@ -8098,6 +8098,9 @@ fn pinned_banner_json(chat: &str) -> String {
     }
 }
 
+/// How many pins In this chat's Pinned shows (Teams: the newest 10).
+const PINNED_SHOWN: usize = 10;
+
 /// The open chat's pinned message ids, newest first.
 fn pinned_order() -> &'static std::sync::Mutex<(String, Vec<String>)> {
     static P: OnceLock<std::sync::Mutex<(String, Vec<String>)>> = OnceLock::new();
@@ -10042,27 +10045,54 @@ async fn load_messages(
         m.reminder_due = reminders.get(&m.id).copied().unwrap_or(0);
     }
     mark("load: merge pages", merge_watch.ms(), timeline.len() as i64);
-    // Teams' banner shows the newest pin; fetch it if it isn't loaded.
-    let banner = match pinned.first() {
-        None => serde_json::Value::Null,
-        Some(id) => {
-            let shown = timeline.iter().find(|m| &m.id == id).cloned();
-            let m = match shown {
-                Some(m) => Some(m),
-                None => timed(
-                    "req: pinned message",
-                    api::messages::read_message(&client, &chat_id, id),
-                )
-                .await
-                .ok(),
-            };
-            match m {
-                Some(m) => {
-                    json!({ "id": m.id, "sender": m.sender, "sender_mri": m.sender_mri, "text": m.text, "time": m.time, "count": pinned.len() })
+    // Teams' banner shows the newest pin, and In this chat's Pinned the
+    // newest 10 (TASK-0612): each from the timeline, else from the last
+    // load's list, else fetched (a pin can be older than the loaded page).
+    let known: Vec<serde_json::Value> = pinned_banner()
+        .lock()
+        .unwrap()
+        .get(&chat_id)
+        .and_then(|b| b["items"].as_array().cloned())
+        .unwrap_or_default();
+    let pin_json = |m: &api::messages::MessageView| json!({ "id": m.id, "sender": m.sender, "sender_mri": m.sender_mri, "mine": m.mine, "text": m.text, "time": m.time });
+    let items: Vec<serde_json::Value> =
+        futures::future::join_all(pinned.iter().take(PINNED_SHOWN).map(|id| {
+            let shown = timeline
+                .iter()
+                .find(|m| &m.id == id)
+                .map(|m| (m.deleted, pin_json(m)));
+            let kept = known
+                .iter()
+                .find(|k| k["id"].as_str() == Some(id.as_str()))
+                .cloned();
+            let (client, chat_id) = (&client, &chat_id);
+            async move {
+                match (shown, kept) {
+                    (Some((deleted, j)), _) => (!deleted).then_some(j),
+                    (None, Some(j)) => Some(j),
+                    (None, None) => timed(
+                        "req: pinned message",
+                        api::messages::read_message(client, chat_id, id),
+                    )
+                    .await
+                    .ok()
+                    .filter(|m| !m.deleted)
+                    .map(|m| pin_json(&m)),
                 }
-                None => serde_json::Value::Null,
             }
+        }))
+        .await
+        .into_iter()
+        .flatten()
+        .collect();
+    let banner = match (pinned.first(), items.first()) {
+        (Some(first), Some(m)) if m["id"].as_str() == Some(first.as_str()) => {
+            let mut b = m.clone();
+            b["count"] = json!(pinned.len());
+            b["items"] = json!(items.clone());
+            b
         }
+        _ => serde_json::Value::Null,
     };
     set_pinned_banner(&chat_id, banner);
     *pinned_order().lock().unwrap() = (chat_id.clone(), pinned);

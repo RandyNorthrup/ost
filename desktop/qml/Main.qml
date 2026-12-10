@@ -5490,7 +5490,8 @@ Window {
         onClosed: conversation.detailsPaneOpen = false
         onFindRequested: conversation.toggleFind()
         onSeeAllPeople: conversation.openParticipants()
-        onJumpTo: id => conversation.jumpToMessage(id)
+        // (A pin can be older than the loaded page: seek it, as the banner.)
+        onJumpTo: id => conversation.showMessage(id)
         onUnpin: id => chatBackend.setMessagePinned(id, false)
         onCopyMessageLink: id => conversation.copyLinkOf(id)
         onOpenFile: f => conversation.openFileRequested(f)

@@ -654,6 +654,9 @@
             // breaks as &#10;), as <pre><code class="language-…"> appended
             // through the component's ComponentEditable at a new range,
             // which Loop makes its code block.
+            // (The box drops its code block only once the page is made: a
+            // copy in a page that never got made would be lost.)
+            let codeHow = null;
             if (cfg.create.code) {
                 let how = "none";
                 try {
@@ -668,10 +671,16 @@
                         how = "appendContent";
                     }
                 } catch (x) { how = "failed: " + String(x && x.message || x).slice(0, 120) }
-                // ("Unable to insert code block into Loop" when not "appendContent".)
-                emit("codeInserted", { how });
+                codeHow = how;
             }
-            await container.attach(createRequest(cfg.create.fileName));
+            try {
+                await container.attach(createRequest(cfg.create.fileName));
+            } catch (x) {
+                if (codeHow !== null) emit("codeInserted", { how: "failed: not made: " + String(x && x.message || x).slice(0, 100) });
+                throw x;
+            }
+            // ("Unable to insert code block into Loop" when not "appendContent".)
+            if (codeHow !== null) emit("codeInserted", { how: codeHow });
             resolvedUrl = container.resolvedUrl;
             const url = await container.getAbsoluteUrl("/");
             emit("created", { componentUrl: url || "", itemId: resolvedUrl && resolvedUrl.itemId || "", driveId: resolvedUrl && resolvedUrl.driveId || "" });

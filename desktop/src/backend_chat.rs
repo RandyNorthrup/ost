@@ -11022,7 +11022,13 @@ impl qobject::ChatBackend {
             return;
         };
         publish_attach_uploads();
-        if let Some(t) = u.task {
+        // Stopped while its last request can't have started; else the
+        // file exists or is being made, and the task finishes, finds its
+        // entry gone and recycles it (an abort then would leave it there).
+        let size = std::fs::metadata(&key.1).map(|m| m.len()).unwrap_or(0);
+        if let Some(t) = u.task
+            && api::files::upload_can_stop(size, (u.progress * size as f64) as u64)
+        {
             t.abort();
         }
         if let Some(record) = u.record {

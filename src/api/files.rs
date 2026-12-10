@@ -501,6 +501,14 @@ tokio::task_local! {
 }
 
 /// Tell this task's progress watcher, if it has one.
+/// Whether an upload of `size` bytes, `done` of them sent, can still be
+/// stopped without leaving a file behind: only while its last request (the
+/// one that makes the file) can't have started, so a whole-file upload
+/// never, and a chunked one while more than one chunk is left.
+pub fn upload_can_stop(size: u64, done: u64) -> bool {
+    size > SIMPLE_UPLOAD_MAX as u64 && size.saturating_sub(done) > CHUNK as u64
+}
+
 pub(crate) fn report_progress(done: u64, total: u64) {
     let _ = UPLOAD_PROGRESS.try_with(|f| f(done, total));
 }
@@ -855,6 +863,20 @@ fn create_unique(dir: &Path, name: &str) -> Result<(std::fs::File, PathBuf)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn uploads_stop_only_before_their_last_request() {
+        let mb = 1024 * 1024;
+        // Whole-file uploads: the one request makes the file.
+        assert!(!upload_can_stop(3 * mb, 0));
+        assert!(!upload_can_stop(SIMPLE_UPLOAD_MAX as u64, 0));
+        // Chunked: while more than one chunk is left.
+        let big = 40 * mb;
+        assert!(upload_can_stop(big, 0));
+        assert!(upload_can_stop(big, big - CHUNK as u64 - 1));
+        assert!(!upload_can_stop(big, big - CHUNK as u64));
+        assert!(!upload_can_stop(big, big));
+    }
 
     #[test]
     fn member_emails_read_the_batch_in_order() {

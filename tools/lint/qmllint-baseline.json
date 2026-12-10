@@ -650,8 +650,8 @@
   "desktop/qml/Main.qml": {
    "import": 12,
    "incompatible-type": 68,
-   "missing-property": 600,
-   "unqualified": 855
+   "missing-property": 599,
+   "unqualified": 854
   },
   "desktop/qml/ManageAppsView.qml": {
    "unqualified": 85
