@@ -71,9 +71,9 @@ Popup {
             if (ce.type === "message") { root.error = ce.text || ""; return }
             const atts = ce.attachments || []
             root.results = atts.map(a => {
-                const p = a.preview || a
-                const c = p.content || {}
-                const img = (c.images && c.images[0] && c.images[0].url) || ""
+                var p = a.preview || a
+                var c = p.content || {}
+                var img = (c.images && c.images[0] && c.images[0].url) || ""
                 return { title: String(c.title || "").replace(/<[^>]+>/g, ""), text: String(c.text || c.subtitle || "").replace(/<[^>]+>/g, ""), image: /^https:/.test(img) ? img : "", attachment: a }
             })
             if (root.results.length === 0) root.error = qsTr("We didn't find any matches.")

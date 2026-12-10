@@ -385,7 +385,7 @@ Rectangle {
         onSaved: changes => {
             if (!changes.length) return
             const record = id => {
-                const p = root.people.find(x => x.id === id)
+                var p = root.people.find(x => x.id === id)
                 return p ? { mri: p.id, upn: p.upn, objectId: p.objectId, tenantId: p.tenantId, role: "admin" } : { mri: id }
             }
             root.act("assign", { total: root.people.length, rooms: changes.map(c => ({ thread: c.thread, participants: c.participants.map(record) })) })

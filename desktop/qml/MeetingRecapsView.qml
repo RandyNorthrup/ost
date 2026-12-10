@@ -193,8 +193,8 @@ Rectangle {
                 const glow = (cx, cy, rx, ry, stops) => {
                     ctx.save()
                     ctx.translate(cx, cy); ctx.scale(1, ry / rx)
-                    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx)
-                    for (const s of stops) g.addColorStop(s[0], s[1])
+                    var g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx)
+                    for (var s of stops) g.addColorStop(s[0], s[1])
                     ctx.fillStyle = g
                     ctx.fillRect(-cx, -cy * rx / ry, width, height * rx / ry)
                     ctx.restore()
@@ -431,7 +431,7 @@ Rectangle {
                                     /// name, once each).
                                     readonly property var speakers: {
                                         const seen = {}
-                                        return (m.speakers || []).filter(p => { const k = String(p.objectId || "").toLowerCase(); if (!k || !p.displayName || seen[k]) return false; seen[k] = true; return true })
+                                        return (m.speakers || []).filter(p => { var k = String(p.objectId || "").toLowerCase(); if (!k || !p.displayName || seen[k]) return false; seen[k] = true; return true })
                                     }
                                     // The chips (Teams' tagList: 20 tall pills on #F5F5F5, 0 6 padding,
                                     // a 16 px brand glyph and the count 12/20 #616161, 8 apart; brand
@@ -588,7 +588,7 @@ Rectangle {
                                 geometry: homeBar.visible ? [homeBar.x, homeBar.y, homeBar.width, homeBar.height] : null,
                                 generate: homeBar.visible ? [barGenerate.x, barGenerate.width, barGenerate.height] : null,
                                 clear: homeBar.visible ? [Math.round(barClear.x * 10) / 10, Math.round(barClear.width * 10) / 10] : null,
-                                rows: rows.map(r => { const b = findNamed(r, "homePick"); return [r.m.subject, r.picked, b ? Math.round(b.opacity * 100) / 100 : null, String(r.color)] }) })
+                                rows: rows.map(r => { var b = findNamed(r, "homePick"); return [r.m.subject, r.picked, b ? Math.round(b.opacity * 100) / 100 : null, String(r.color)] }) })
     }
     function homeGenerateForTest() { generatePicked() }
     function homeOpenForTest(prefix, what) {
@@ -604,7 +604,7 @@ Rectangle {
         const q = root.query.trim().toLowerCase()
         const has = s => String(s || "").toLowerCase().indexOf(q) >= 0
         return meetingList.filter(m => {
-            const reasons = m.reasons || []
+            var reasons = m.reasons || []
             if (root.filter === "missed" && reasons.indexOf("MISSED_MEETING") < 0) return false
             if (root.filter === "mentions" && !(m.mentionEventCount > 0)) return false
             if (root.filter === "followed" && m.attendanceStatus !== "Follow" && reasons.indexOf("FOLLOWED") < 0) return false
@@ -619,7 +619,7 @@ Rectangle {
     /// group, an older day its own: "Friday, November 6", with the year when
     /// it isn't this year's).
     function weekGroups(meetings) {
-        const weekStart = d => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - x.getDay()); return x }
+        const weekStart = d => { var x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - x.getDay()); return x }
         const thisWeek = weekStart(new Date()).getTime(), lastWeek = new Date(thisWeek - 3 * 86400000)
         const lastWeekStart = weekStart(lastWeek).getTime()
         const out = []
@@ -645,7 +645,7 @@ Rectangle {
     function wantThumb(r) {
         if (!r || !r.itemId || thumbs[r.itemId] !== undefined) return
         const t = Object.assign({}, thumbs); t[r.itemId] = ""; thumbs = t
-        call("recordingThumb", { driveId: r.driveId, itemId: r.itemId }, v => { if (v.path) { const u = Object.assign({}, root.thumbs); u[r.itemId] = "file://" + v.path; root.thumbs = u } })
+        call("recordingThumb", { driveId: r.driveId, itemId: r.itemId }, v => { if (v.path) { var u = Object.assign({}, root.thumbs); u[r.itemId] = "file://" + v.path; root.thumbs = u } })
     }
     /// What a meeting's recap opens with (api::recaps::RecapRef): the
     /// catch-up's file, else a transcript or recording you may open
@@ -1257,10 +1257,10 @@ Rectangle {
         let at = 0
         return (p && p.chapters ? p.chapters : []).map(c => {
             // Durations come in seconds (milliseconds when that's absurd).
-            const n = Math.max(0, Number(c.duration || 0))
-            const d = n > 36000 ? n : n * 1000
-            const m = c.meetings && c.meetings.length ? c.meetings[0] : null
-            const row = { title: c.title || "", description: c.description || "", startMs: at, endMs: at + d,
+            var n = Math.max(0, Number(c.duration || 0))
+            var d = n > 36000 ? n : n * 1000
+            var m = c.meetings && c.meetings.length ? c.meetings[0] : null
+            var row = { title: c.title || "", description: c.description || "", startMs: at, endMs: at + d,
                           meeting: m ? m.meetingName || "" : "", meetingKey: m ? m.meetingId || m.callId || m.threadId || "no-meeting" : "",
                           meetingInfo: m }
             at += d
@@ -1274,10 +1274,10 @@ Rectangle {
         const out = []
         let lastKey = null
         chapterRows.forEach((c, i) => {
-            const key = c.meetingKey || (i === 0 ? "intro" : i === chapterRows.length - 1 ? "outro" : "standalone-" + i)
+            var key = c.meetingKey || (i === 0 ? "intro" : i === chapterRows.length - 1 ? "outro" : "standalone-" + i)
             if (!c.meetingKey) { out.push({ kind: "standalone", idx: i, title: c.title, startMs: c.startMs, last: i === chapterRows.length - 1 }); lastKey = key; return }
             if (key !== lastKey) {
-                const m = c.meetingInfo || {}
+                var m = c.meetingInfo || {}
                 out.push({ kind: "meeting", idx: -1, first: i, title: m.meetingName || c.meeting, threadId: m.threadId || "", subtitle: meetingLine(m) })
                 lastKey = key
             }
@@ -1351,7 +1351,7 @@ Rectangle {
         })
     }
     function parseVtt(text) {
-        const ms = t => { const m = t.trim().match(/(?:(\d+):)?(\d+):(\d+)[.,](\d+)/); return m ? ((Number(m[1] || 0) * 60 + Number(m[2])) * 60 + Number(m[3])) * 1000 + Number(m[4]) : 0 }
+        const ms = t => { var m = t.trim().match(/(?:(\d+):)?(\d+):(\d+)[.,](\d+)/); return m ? ((Number(m[1] || 0) * 60 + Number(m[2])) * 60 + Number(m[3])) * 1000 + Number(m[4]) : 0 }
         // Teams names the voices "Speaker 1", "Speaker 2"… in the order they
         // first speak, and marks the speaker only where it changes; each
         // line of a cue is its own line.
@@ -1375,7 +1375,7 @@ Rectangle {
             const start = ms(a), end = ms(b.trim().split(/\s+/)[0])
             const parts = body.replace(/<[^>]+>/g, "").split("\n").map(l => l.trim()).filter(l => l)
             parts.forEach((t, i) => {
-                const show = i === 0 && label && label !== lastSpeaker
+                var show = i === 0 && label && label !== lastSpeaker
                 out.push({ start: start, end: end, speaker: show ? label : "", text: t })
             })
             if (label) lastSpeaker = label
@@ -1774,8 +1774,8 @@ Rectangle {
             root.lastGenerated = v
             // The new recap stays chosen; one not started yet plays once
             // made, unless another one was picked while it was being made.
-            const newId = v.podcast && v.podcast.id ? v.podcast.id : ""
-            const pickedOther = root.chosenPodcast !== temp.id && root.chosenPodcast !== made
+            var newId = v.podcast && v.podcast.id ? v.podcast.id : ""
+            var pickedOther = root.chosenPodcast !== temp.id && root.chosenPodcast !== made
             if (!pickedOther) root.chosenPodcast = newId
             if (pickedOther || v.status !== "COMPLETED") root.autoPlayId = ""
             else if (root.autoPlayId) root.autoPlayId = newId
@@ -1783,15 +1783,15 @@ Rectangle {
         }, v => {
             // The recap as it's made, in the new row's place (with its id,
             // its chapters and their audio as they come).
-            const pod = v.podcast || {}
+            var pod = v.podcast || {}
             if (!pod.id) return
-            const i = (root.podcasts || []).findIndex(x => x.id === made || x.id === pod.id)
+            var i = (root.podcasts || []).findIndex(x => x.id === made || x.id === pod.id)
             if (i < 0) return
             console.info("RECAPS progress", v.status || "", JSON.stringify((pod.chapters || []).map(c => [c.status, !!(c.audioFile && c.audioFile.fileUrl)])))
-            const chosen = root.chosenPodcast === made
+            var chosen = root.chosenPodcast === made
             if (root.autoPlayId === made) root.autoPlayId = pod.id
             made = pod.id
-            const list = root.podcasts.slice()
+            var list = root.podcasts.slice()
             list[i] = Object.assign({}, pod, { generating: true, createdDateTime: pod.createdDateTime || temp.createdDateTime })
             if (chosen) root.chosenPodcast = pod.id
             root.podcasts = list

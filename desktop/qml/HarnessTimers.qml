@@ -511,9 +511,9 @@ QtObject {
             const plan = {
                 0: () => { rail.current = "chat"; if (c) chatBackend.selectChat(c.id, c.name) },
                 3: () => { console.warn("MD meeting", chatBackend.chatMeetingJson.slice(0, 300), "shown", conversation.meetingDetailsShown, conversation.meetingDetailsInline); grab("header") },
-                4: () => { const m = JSON.parse(chatBackend.chatMeetingJson || "{}"); console.warn("MD start", m.start); conversation.openMeetingDetails("", m.ical_uid, m.start || "") },
+                4: () => { var m = JSON.parse(chatBackend.chatMeetingJson || "{}"); console.warn("MD start", m.start); conversation.openMeetingDetails("", m.ical_uid, m.start || "") },
                 8: () => { console.warn("MD calendar", rail.current, JSON.stringify(needCalendar().pendingMeeting)); grab("calendar") },
-                9: () => { rail.current = "chat"; const g = chatList.chats.find(x => x.name === "OST group test"); if (g) chatBackend.selectChat(g.id, g.name) },
+                9: () => { rail.current = "chat"; var g = chatList.chats.find(x => x.name === "OST group test"); if (g) chatBackend.selectChat(g.id, g.name) },
                 11: () => conversation.openChatMenuForTest(), 12: () => grab("chatmenu"),
                 13: () => { conversation.closeChatMenuForTest(); Qt.quit() }
             }
@@ -540,10 +540,10 @@ QtObject {
             const grab = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "/clp-" + n + ".png"))
             const log = (n, v) => console.warn("CLPARITY", n, JSON.stringify(v))
             const sec = kind => chatList.sections.find(s => s.folder.kind === kind)
-            const rowsOf = kind => { const s = sec(kind); return s ? s.rows.map(r => r.type === "chat" ? "chat" : r.type === "seeMore" ? "seeMore:" + r.count : r.type === "community" ? "community:" + r.community.name : r.type) : [] }
-            const tip = () => { const t = chatList.rowTipForTest(); return { opened: t.opened, x: Math.round(t.x), y: Math.round(t.y), w: Math.round(t.width), h: Math.round(t.height), title: chatList.tipData.title, sub: chatList.tipData.sub } }
+            const rowsOf = kind => { var s = sec(kind); return s ? s.rows.map(r => r.type === "chat" ? "chat" : r.type === "seeMore" ? "seeMore:" + r.count : r.type === "community" ? "community:" + r.community.name : r.type) : [] }
+            const tip = () => { var t = chatList.rowTipForTest(); return { opened: t.opened, x: Math.round(t.x), y: Math.round(t.y), w: Math.round(t.width), h: Math.round(t.height), title: chatList.tipData.title, sub: chatList.tipData.sub } }
             const hover = (r, on) => { if (r) chatList.rowHover(r, on, ...r.tipArgs()) }
-            const firstChannel = () => { for (const t of chatList.shownTeams) for (const c of t.channels) if (chatList.rowsForTest["ch:" + c.id]) return c; return null }
+            const firstChannel = () => { for (var t of chatList.shownTeams) for (var c of t.channels) if (chatList.rowsForTest["ch:" + c.id]) return c; return null }
             // Each step's grab finishes after it, so what it shows stays
             // until the next step.
             const steps = [
@@ -561,7 +561,7 @@ QtObject {
                 },
                 () => { chatList.moreFiltersOpen = true },
                 () => { log("pills-open", { rows: chatList.moreRows }); grab("pills") },
-                () => { chatList.moreFiltersOpen = false; const last = chatList.others[chatList.firstPage("RecentChats") - 1]; if (last) chatList.revealForTest(chatList.rowsForTest[last.id]) },
+                () => { chatList.moreFiltersOpen = false; var last = chatList.others[chatList.firstPage("RecentChats") - 1]; if (last) chatList.revealForTest(chatList.rowsForTest[last.id]) },
                 () => grab("see-more-row"),
                 () => chatList.seeMore("RecentChats"),
                 () => { log("see-more", { rows: rowsOf("RecentChats").length, tail: rowsOf("RecentChats").slice(-2) }); grab("see-more") },
@@ -570,9 +570,9 @@ QtObject {
                 // more, Enter shows the next page.
                 () => {
                     chatList.enterToOpen = true; chatList.forceActiveFocus()
-                    const last = chatList.others[chatList.firstPage("RecentChats") - 1]
+                    var last = chatList.others[chatList.firstPage("RecentChats") - 1]
                     if (last) { chatList.focusId = last.id; chatList.moveFocus(1) }
-                    const at = chatList.focusId
+                    var at = chatList.focusId
                     chatList.openFocused()
                     log("see-more-keys", { focus: at, rows: rowsOf("RecentChats").length })
                     chatList.enterToOpen = false; chatList.resetPages()
@@ -581,8 +581,8 @@ QtObject {
                 // search opens them: chatBackend.selectChat) stay under it, in
                 // the order opened, after a chat on the page is opened.
                 () => {
-                    const n = chatList.firstPage("RecentChats")
-                    const below = chatList.others.slice(n).filter(c => chatList.isMeeting(c)).concat(chatList.others.slice(n)).filter((c, i, a) => a.indexOf(c) === i)
+                    var n = chatList.firstPage("RecentChats")
+                    var below = chatList.others.slice(n).filter(c => chatList.isMeeting(c)).concat(chatList.others.slice(n)).filter((c, i, a) => a.indexOf(c) === i)
                     openedBelow = below.slice(0, 2).reverse().map(c => ({ id: c.id, name: c.name }))
                     if (openedBelow[0]) chatBackend.selectChat(openedBelow[0].id, openedBelow[0].name)
                 },
@@ -590,39 +590,39 @@ QtObject {
                 () => {
                     // Its senders' presence on their pictures (Teams shows it
                     // in group and meeting chats too).
-                    const seen = {}
+                    var seen = {}
                     log("sender-presence", { chat: chatBackend.currentChatName, senders: conversation.messages.filter(m => !m.mine && String(m.sender_mri || "").startsWith("8:orgid:") && !seen[m.sender_mri] && (seen[m.sender_mri] = true)).map(m => [m.sender, conversation.senderPresence(m)]) })
-                    const c = chatList.others[0]; if (c) chatBackend.selectChat(c.id, c.name)
+                    var c = chatList.others[0]; if (c) chatBackend.selectChat(c.id, c.name)
                 },
                 () => {
-                    const s = sec("RecentChats"), n = chatList.firstPage("RecentChats")
-                    const names = s ? s.rows.filter(r => r.type === "chat").map(r => r.chat.name) : []
+                    var s = sec("RecentChats"), n = chatList.firstPage("RecentChats")
+                    var names = s ? s.rows.filter(r => r.type === "chat").map(r => r.chat.name) : []
                     log("opened-below", { opened: openedBelow.map(c => c.name), current: chatBackend.currentChatName, page: n, afterPage: names.slice(n), held: chatList.openedBelow.length })
-                    const last = s && s.rows.length ? s.rows[s.rows.length - 1] : null
+                    var last = s && s.rows.length ? s.rows[s.rows.length - 1] : null
                     if (last && last.type === "seeMore" && names.length) chatList.revealForTest(chatList.rowsForTest[chatList.others.find(c => c.name === names[names.length - 1]).id])
                 },
                 () => grab("opened-below"),
                 // Tooltips: each row brought into view, then hovered (as its
                 // HoverHandler does), then read after Teams' 1250 ms.
-                () => { const c = chatList.others[1] || chatList.others[0]; tipAt = c ? chatList.rowsForTest[c.id] : null; chatList.revealForTest(tipAt) },
+                () => { var c = chatList.others[1] || chatList.others[0]; tipAt = c ? chatList.rowsForTest[c.id] : null; chatList.revealForTest(tipAt) },
                 () => hover(tipAt, true),
                 () => { log("tip-chat", tip()); grab("tip-chat") },
-                () => { hover(tipAt, false); const ch = firstChannel(); tipAt = ch ? chatList.rowsForTest["ch:" + ch.id] : null; chatList.revealForTest(tipAt) },
+                () => { hover(tipAt, false); var ch = firstChannel(); tipAt = ch ? chatList.rowsForTest["ch:" + ch.id] : null; chatList.revealForTest(tipAt) },
                 () => hover(tipAt, true),
                 () => { log("tip-channel", tip()); grab("tip-channel") },
-                () => { hover(tipAt, false); const t = chatList.shownTeams[0]; tipAt = t ? chatList.rowsForTest["team:" + t.id] : null; chatList.revealForTest(tipAt) },
+                () => { hover(tipAt, false); var t = chatList.shownTeams[0]; tipAt = t ? chatList.rowsForTest["team:" + t.id] : null; chatList.revealForTest(tipAt) },
                 () => hover(tipAt, true),
                 () => { log("tip-team", tip()); grab("tip-team") },
-                () => { hover(tipAt, false); const c = chatList.communities[0]; tipAt = c ? chatList.rowsForTest[c.id] : null; chatList.revealForTest(tipAt) },
+                () => { hover(tipAt, false); var c = chatList.communities[0]; tipAt = c ? chatList.rowsForTest[c.id] : null; chatList.revealForTest(tipAt) },
                 () => hover(tipAt, true),
                 () => { log("tip-community", tip()); grab("tip-community") },
                 // The community opened from the keyboard: Down from the row
                 // above it, then Enter.
                 () => {
                     hover(tipAt, false)
-                    const c = chatList.communities[0]
+                    var c = chatList.communities[0]
                     if (!c) return
-                    const nav = chatList.navItems, i = nav.findIndex(x => x.id === c.id)
+                    var nav = chatList.navItems, i = nav.findIndex(x => x.id === c.id)
                     chatList.enterToOpen = true; chatList.forceActiveFocus()
                     chatList.focusId = i > 0 ? nav[i - 1].id : ""
                     chatList.moveFocus(1)
@@ -657,7 +657,7 @@ QtObject {
             const test = () => folders().find(f => (f.kind === "UserCreated" || f.kind === "UserDefined") && (f.title === "OST test section" || f.title === "OST renamed section"))
             const plan = {
                 // Clean up test sections a failed run left (ost-test1's own).
-                0: () => { rail.current = "chat"; for (const f of folders()) if ((f.kind === "UserCreated" || f.kind === "UserDefined") && /^(OST (test|renamed) section|UserCreated)$/.test(f.title)) chatBackend.folderAction("delete", JSON.stringify({ id: f.id })) },
+                0: () => { rail.current = "chat"; for (var f of folders()) if ((f.kind === "UserCreated" || f.kind === "UserDefined") && /^(OST (test|renamed) section|UserCreated)$/.test(f.title)) chatBackend.folderAction("delete", JSON.stringify({ id: f.id })) },
                 1: () => { log("start"); grab("list") },
                 2: () => { chatList.setChip("unread"); log("unread") }, 3: () => grab("unread"),
                 4: () => { chatList.setChip("unread"); chatList.setChip("channels"); log("channels") }, 5: () => grab("channels"),
@@ -667,10 +667,10 @@ QtObject {
                 11: () => chatList.openRowMenuForTest(g), 12: () => grab("menu"), 13: () => chatList.closeRowMenuForTest(),
                 14: () => { if (!test()) chatBackend.folderAction("create", JSON.stringify({ name: "OST test section", item: g, from: "" })) },
                 18: () => { log("created"); console.warn("CHATLIST section", JSON.stringify(test())); grab("section") },
-                19: () => { const t = test(); if (t) chatBackend.folderAction("rename", JSON.stringify({ id: t.id, name: "OST renamed section" })) },
+                19: () => { var t = test(); if (t) chatBackend.folderAction("rename", JSON.stringify({ id: t.id, name: "OST renamed section" })) },
                 22: () => { log("renamed"); console.warn("CHATLIST renamed", JSON.stringify(test())); grab("renamed") },
-                23: () => { const t = test(); if (t) chatBackend.folderAction("collapse", JSON.stringify({ id: t.id })) },
-                25: () => { console.warn("CHATLIST collapsed", JSON.stringify(test())); const t = test(); if (t) chatBackend.folderAction("delete", JSON.stringify({ id: t.id })) },
+                23: () => { var t = test(); if (t) chatBackend.folderAction("collapse", JSON.stringify({ id: t.id })) },
+                25: () => { console.warn("CHATLIST collapsed", JSON.stringify(test())); var t = test(); if (t) chatBackend.folderAction("delete", JSON.stringify({ id: t.id })) },
                 28: () => { log("removed"); console.warn("CHATLIST gone", !test()) },
                 29: () => chatBackend.setChatHidden(g, true), 32: () => { log("hidden"); grab("hidden"); console.warn("CHATLIST hidden", JSON.stringify(chatList.chats.find(c => c.id === g))) },
                 33: () => chatBackend.setChatHidden(g, false), 36: () => { log("unhidden"); console.warn("CHATLIST unhidden", JSON.stringify(chatList.chats.find(c => c.id === g))) },
@@ -1019,7 +1019,7 @@ QtObject {
             const poll = Qt.application.arguments.indexOf("--discover-poll-test") >= 0
             const st = step++
             const i0 = () => needDiscover().itemsForTest()[0]
-            const replies = () => { const i = i0(); return i ? (needDiscover().threads[i.channel_id + ";messageid=" + i.post_id] || []).filter(m => m.id !== i.post_id) : [] }
+            const replies = () => { var i = i0(); return i ? (needDiscover().threads[i.channel_id + ";messageid=" + i.post_id] || []).filter(m => m.id !== i.post_id) : [] }
             if (st === 0) { rail.current = "chat"; chatList.openQuick("discover") }
             else if (st === 5) {
                 console.warn("DISCOVER poll interval", needDiscover().pollInterval, "state", JSON.stringify(needDiscover().newUpdatesForTest()))
@@ -1171,8 +1171,8 @@ QtObject {
         repeat: true
         onTriggered: {
             const cap = (item, tag) => item.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
-            const details = () => { const x = new XMLHttpRequest(); x.open("GET", "file://" + fw.folder() + "/OST report details.txt", false); x.send(); return x.responseText }
-            const clipboard = () => { const t = Qt.createQmlObject("import QtQuick; TextEdit {}", window); t.paste(); const v = t.text; t.destroy(); return v }
+            const details = () => { var x = new XMLHttpRequest(); x.open("GET", "file://" + fw.folder() + "/OST report details.txt", false); x.send(); return x.responseText }
+            const clipboard = () => { var t = Qt.createQmlObject("import QtQuick; TextEdit {}", window); t.paste(); var v = t.text; t.destroy(); return v }
             // (Captures are taken a step before the next change: a grab
             // finishes after the step.)
             if (step === 0) titleBar.feedbackMenuForTest()
@@ -1244,7 +1244,7 @@ QtObject {
         onTriggered: {
             const arg = (Qt.application.arguments.find(a => a.startsWith("--search-page-test=")) || "").slice(19) || "OST test"
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
-            const log = tag => { const p = needSearch().page; console.warn("SEARCH", tag, JSON.stringify({ rows: needSearch().rowsForTest().map(r => r.t), loading: needSearch().result ? needSearch().result.loading : null, error: needSearch().result ? needSearch().result.error : null,
+            const log = tag => { var p = needSearch().page; console.warn("SEARCH", tag, JSON.stringify({ rows: needSearch().rowsForTest().map(r => r.t), loading: needSearch().result ? needSearch().result.loading : null, error: needSearch().result ? needSearch().result.error : null,
                                    order: p ? p.order : null, n: p ? { m: p.messages.hits.length, mt: p.messages.total, f: p.files.hits.length, c: p.chats.length, ch: p.channels.length, e: p.events.length, i: p.images.hits.length, pe: p.people.length } : null })) }
             const tabs = ["messages", "files", "people", "channels", "groupchats", "meetings", "images"]
             if (step === 0) window.openSearch(arg)
@@ -2511,7 +2511,7 @@ QtObject {
         onTriggered: {
             if (Date.now() < holdUntil) return
             const shot = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-rooms-" + n + ".png")))
-            const heldShot = n => { const w = needCallWindow().heldWindowForTest(); if (w) w.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-rooms-" + n + ".png"))) }
+            const heldShot = n => { var w = needCallWindow().heldWindowForTest(); if (w) w.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-rooms-" + n + ".png"))) }
             const joinTest = Qt.application.arguments.indexOf("--breakout-join") >= 0
             const log = t => console.warn("BREAKOUTTEST", t, JSON.stringify(needCallWindow().breakoutRooms))
             const lobby = JSON.parse(callBackend.callLobbyJson || "[]")
@@ -2539,7 +2539,7 @@ QtObject {
                 12: () => needCallWindow().breakoutRun("open", { threads: needCallWindow().breakoutRooms.map(r => r.thread) }),
                 20: () => {
                     log("opened"); shot("open")
-                    const wait = parseInt((Qt.application.arguments.find(a => a.startsWith("--breakout-wait=")) || "").slice(16)) || 0
+                    var wait = parseInt((Qt.application.arguments.find(a => a.startsWith("--breakout-wait=")) || "").slice(16)) || 0
                     if (wait > 0) { console.warn("BREAKOUTTEST waiting", wait); holdUntil = Date.now() + wait * 1000 }
                 },
                 21: () => t("announce"),
@@ -2565,12 +2565,12 @@ QtObject {
                 // and stay that long, for someone else to try it.
                 50: () => { if (Qt.application.arguments.indexOf("--breakout-join-unopened") >= 0 || Qt.application.arguments.some(a => a.startsWith("--breakout-unopened-wait="))) needCallWindow().breakoutRun("add", { name: "Room 2" }) },
                 52: () => {
-                    const wait = parseInt((Qt.application.arguments.find(a => a.startsWith("--breakout-unopened-wait=")) || "").slice(25)) || 0
-                    const room = needCallWindow().breakoutRooms.find(r => r.name === "Room 2")
+                    var wait = parseInt((Qt.application.arguments.find(a => a.startsWith("--breakout-unopened-wait=")) || "").slice(25)) || 0
+                    var room = needCallWindow().breakoutRooms.find(r => r.name === "Room 2")
                     if (wait > 0) { console.warn("BREAKOUTTEST unopened room", room ? room.join_url : "none", "waiting", wait); holdUntil = Date.now() + wait * 1000 }
                 },
                 53: () => {
-                    const room = needCallWindow().breakoutRooms.find(r => r.name === "Room 2")
+                    var room = needCallWindow().breakoutRooms.find(r => r.name === "Room 2")
                     if (Qt.application.arguments.indexOf("--breakout-join-unopened") >= 0 && room) { console.warn("BREAKOUTTEST joining the unopened room", room.open); needCallWindow().joinRoomAsOrganizer(room) }
                 },
                 55: () => { if (Qt.application.arguments.indexOf("--breakout-join-unopened") >= 0) { console.warn("BREAKOUTTEST soon after the unopened room", callBackend.callHeldMeetingJson || "none", callBackend.callState, callBackend.callPeer, "alert", needCallWindow().breakoutAlert ? needCallWindow().breakoutAlert.text : ""); shot("unopened-join-alert") } },
@@ -3233,7 +3233,7 @@ QtObject {
                 // <mode>), then Stop sharing. Logs JOIN present lines;
                 // pictures -present-*.png.
                 const shot = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-present-" + n + ".png")))
-                const barShot = n => { const b = needCallWindow().sharingBarForTest(); if (b) b.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-present-" + n + ".png"))) }
+                const barShot = n => { var b = needCallWindow().sharingBarForTest(); if (b) b.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-present-" + n + ".png"))) }
                 const arg = k => (Qt.application.arguments.find(a => a.startsWith(k + "=")) || "").slice(k.length + 1)
                 const mode = arg("--join-present-mode")
                 const log = t => console.warn("JOIN present", t, "sharing", callBackend.callSharing, "camera", callBackend.callCameraOn, "state", callBackend.callPresentingJson,
@@ -3516,7 +3516,7 @@ QtObject {
                 else if (step === 28) { log("escaped"); shot("escaped") }
                 else if (step === 30) { needCallWindow().arrangeForTest("reset", ""); log("reset") }
                 else if (step === 32) {
-                    const g = n => { const c = at(n); const s = needCallWindow().contentItem.mapToGlobal(c.x, c.y); return Math.round(s.x) + "," + Math.round(s.y) }
+                    const g = n => { var c = at(n); var s = needCallWindow().contentItem.mapToGlobal(c.x, c.y); return Math.round(s.x) + "," + Math.round(s.y) }
                     console.warn("JOIN drag screen", "chat", g("ChatButton"), "people", g("RosterButton"), "more", g("MoreButton"), "copilot", g("MeetingCollabButton"))
                 }
                 else if (step >= 34 && step <= 70 && step % 4 === 0) log("real")
@@ -3631,7 +3631,7 @@ QtObject {
                 // then again after live speech, scrolled up (Go to current),
                 // and the menu with Hide transcript checked.
                 const grab = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-tr-" + n + ".png")))
-                const rows = () => { const t = callBackend.callTranscriptJson ? JSON.parse(callBackend.callTranscriptJson) : []
+                const rows = () => { var t = callBackend.callTranscriptJson ? JSON.parse(callBackend.callTranscriptJson) : []
                     console.warn("JOIN transcript", step, "rows", t.length, "speech", t.filter(e => e.kind === "speech").length,
                                  "last", JSON.stringify(t.slice(-2))) }
                 const plan = {
@@ -3688,7 +3688,7 @@ QtObject {
                     9: () => needCallWindow().moreSubmenuForTest("LanguageSpeechMenuControl"), 10: () => grab("menu"),
                     11: () => { needCallWindow().closeMoreForTest(); needCallWindow().recordControl("RealTimeTextButton") },
                     12: () => grab("dialog"),
-                    13: () => { const d = needCallWindow().rttAskForTest(); d.close(); d.confirmed() },
+                    13: () => { var d = needCallWindow().rttAskForTest(); d.close(); d.confirmed() },
                     15: () => { grab("card"); rows() },
                     16: () => box().typeForTest("Hello from OST"),
                     17: () => { grab("typing"); rows() },
@@ -4003,7 +4003,7 @@ QtObject {
                 // sections; with --join-controls-toggle, turn "Enable lobby"
                 // off and back on through the menu, logging the options.
                 const shot = n => needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-controls-" + n + ".png")))
-                const opt = n => { const o = needCallWindow().controlsOptions[n]; return o ? o.currentValue : "?" }
+                const opt = n => { var o = needCallWindow().controlsOptions[n]; return o ? o.currentValue : "?" }
                 if (step === 8) needCallWindow().runControl("OrganizerControlButton")
                 else if (step === 10) { shot("menu"); console.warn("JOIN controls items", JSON.stringify(needCallWindow().controlsItems.map(i => [i.label || i.heading || "-", i.checked, i.enabled]))) }
                 else if (step === 11) { needCallWindow().closeMenusForTest(); needCallWindow().openMeetingOptions() }
@@ -4512,19 +4512,19 @@ QtObject {
                 if (mode === "menus") seq = [
                     () => cap("more-start"),
                     () => cv.moreMenuForTest.open(), () => { console.warn("CALTEST more", JSON.stringify(cv.moreMenuItems.map(x => x.label))); cap("more-menu") },
-                    () => { const i = cv.moreMenuItems.findIndex(x => x.label === "Filter" || x.label === "Filter applied"); if (i >= 0) cv.moreMenuForTest.openSubmenuForTest(i) },
-                    () => { cap("more-filter"); const m = cv.moreMenuForTest.subMenu; if (m) m.openSubmenuForTest(3) }, () => cap("more-filter-meetings"),
-                    () => { cv.moreMenuForTest.close(); const e = cv.eventBySubject(arg("cal-peek")); if (e) cv.tileMenuForTest(e); else console.warn("CALTEST no event", arg("cal-peek")) },
+                    () => { var i = cv.moreMenuItems.findIndex(x => x.label === "Filter" || x.label === "Filter applied"); if (i >= 0) cv.moreMenuForTest.openSubmenuForTest(i) },
+                    () => { cap("more-filter"); var m = cv.moreMenuForTest.subMenu; if (m) m.openSubmenuForTest(3) }, () => cap("more-filter-meetings"),
+                    () => { cv.moreMenuForTest.close(); var e = cv.eventBySubject(arg("cal-peek")); if (e) cv.tileMenuForTest(e); else console.warn("CALTEST no event", arg("cal-peek")) },
                     () => { console.warn("CALTEST tile", JSON.stringify(cv.tileMenuForTest(cv.eventBySubject(arg("cal-peek")) || {}).items.map(x => x.label || "-"))); cap("tile-menu") },
-                    () => { const m = cv.tileMenuForTest(cv.eventBySubject(arg("cal-peek")) || {}); const i = m.items.findIndex(x => x.label === "Charm"); if (i >= 0) m.openSubmenuForTest(i) }, () => cap("tile-charm"),
-                    () => { const m = cv.tileMenuForTest(cv.eventBySubject(arg("cal-peek")) || {}); const i = m.items.findIndex(x => x.label === "Show as"); if (i >= 0) m.openSubmenuForTest(i) }, () => cap("tile-showas"),
+                    () => { var m = cv.tileMenuForTest(cv.eventBySubject(arg("cal-peek")) || {}); var i = m.items.findIndex(x => x.label === "Charm"); if (i >= 0) m.openSubmenuForTest(i) }, () => cap("tile-charm"),
+                    () => { var m = cv.tileMenuForTest(cv.eventBySubject(arg("cal-peek")) || {}); var i = m.items.findIndex(x => x.label === "Show as"); if (i >= 0) m.openSubmenuForTest(i) }, () => cap("tile-showas"),
                     () => Qt.quit()
                 ]
                 // =instr: the tile menu's Instructions ▸ Create instruction (a
                 // draft in Copilot's pane) and Manage instructions (Outlook's
                 // settings) on --cal-peek.
                 else if (mode === "instr") seq = [
-                    () => { const e = cv.eventBySubject(arg("cal-peek")); const m = cv.tileMenuForTest(e || {}); const i = m.items.findIndex(x => x.label === "Instructions"); if (i >= 0) m.openSubmenuForTest(i) },
+                    () => { var e = cv.eventBySubject(arg("cal-peek")); var m = cv.tileMenuForTest(e || {}); var i = m.items.findIndex(x => x.label === "Instructions"); if (i >= 0) m.openSubmenuForTest(i) },
                     () => { console.warn("CALTEST instructions", JSON.stringify((cv.tileMenuForTest(cv.eventBySubject(arg("cal-peek")) || {}).items.find(x => x.label === "Instructions") || {}).submenu || [])); cap("instr-menu") },
                     () => { cv.tileMenuForTest(cv.eventBySubject(arg("cal-peek")) || {}).close(); cv.tileAct(cv.eventBySubject(arg("cal-instr-invite")) || { organizer: "OST Test 3", response: "tentativelyAccepted" }, "instr:create") },
                     () => {}, () => {}, () => {}, () => {}, () => {}, () => cap("instr-create"),
@@ -4536,10 +4536,10 @@ QtObject {
                     if (!calTest.splitSaved) calTest.splitSaved = JSON.stringify({ sel: cv.otherSelected, split: cv.splitView })
                     seq = [
                         () => { console.warn("CALTEST calendars", JSON.stringify(cv.calendarList.map(c => [c.section, c.name]))); cv.showAllCalendars = true }, () => cap("calendars-all"),
-                        () => { for (const c of cv.otherCalendars) if (cv.otherSelected.indexOf(c.id) < 0 && (!arg("cal-split-only") || c.name.indexOf(arg("cal-split-only")) >= 0)) cv.toggleCalendar(c.id) },
+                        () => { for (var c of cv.otherCalendars) if (cv.otherSelected.indexOf(c.id) < 0 && (!arg("cal-split-only") || c.name.indexOf(arg("cal-split-only")) >= 0)) cv.toggleCalendar(c.id) },
                         () => {}, () => { console.warn("CALTEST extra", cv.extraEvents.length, "canSplit", cv.canSplit); cap("calendars-ticked") },
                         () => { cv.splitView = true }, () => {}, () => { console.warn("CALTEST split", cv.splitActive, cv.nCols, JSON.stringify(cv.splitPieces.map(p => [p.col, p.ev.subject]))); cap("split-view") },
-                        () => { const o = JSON.parse(calTest.splitSaved); cv.splitView = o.split; for (const c of cv.otherCalendars) if ((cv.otherSelected.indexOf(c.id) >= 0) !== (o.sel.indexOf(c.id) >= 0)) cv.toggleCalendar(c.id); cv.showAllCalendars = false },
+                        () => { var o = JSON.parse(calTest.splitSaved); cv.splitView = o.split; for (var c of cv.otherCalendars) if ((cv.otherSelected.indexOf(c.id) >= 0) !== (o.sel.indexOf(c.id) >= 0)) cv.toggleCalendar(c.id); cv.showAllCalendars = false },
                         () => { console.warn("CALTEST restored", JSON.stringify(cv.otherSelected), cv.splitView); cap("split-restored"); Qt.quit() }
                     ]
                 }
@@ -4613,7 +4613,7 @@ QtObject {
                     () => cv.viewAct(["saveView"]), () => cap("save-view"),
                     () => cv.charmPickerForTest.open(), () => cap("save-view-charms"),
                     () => { cv.charmPickerForTest.close(); cv.saveViewForTest.close(); cv.saveView(null, "OST TEST 220 view", 3) }, () => {}, () => { st(); cv.viewMenuForTest.open(); cv.viewMenuForTest.openSubmenuForTest(8) }, () => cap("view-saved-one"),
-                    () => { cv.viewMenuForTest.close(); const v = cv.savedViews.find(x => x.viewName === "OST TEST 220 view"); if (v) cv.calendarAction("deleteView", JSON.stringify({ id: v.id })) }, () => {}, () => { st(); cv.loadPrefs() }, () => st(),
+                    () => { cv.viewMenuForTest.close(); var v = cv.savedViews.find(x => x.viewName === "OST TEST 220 view"); if (v) cv.calendarAction("deleteView", JSON.stringify({ id: v.id })) }, () => {}, () => { st(); cv.loadPrefs() }, () => st(),
                     () => { cv.dabChipsForTest.visible = true }, () => cap("copilot-chips"),
                     () => { cv.dabChipsForTest.visible = false; cv.copilotOpen = true }, () => {}, () => {}, () => {}, () => {}, () => {}, () => { st(); cap("copilot-pane") },
                     () => { cv.copilotOpen = false; cv.openEventForm() }, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => cap("event-form"),
@@ -4633,7 +4633,7 @@ QtObject {
                     () => console.warn("CALTEST peek", peek, needCalendar().cardForTest(peek)), () => { console.warn("CALTEST peek layout", JSON.stringify(needCalendar().cardLayoutForTest())); cap("peek") },
                     () => { needCalendar().detailsForTest.close(); console.warn("CALTEST page", needCalendar().pageForTest(peek)) }, () => { console.warn("CALTEST page layout", JSON.stringify(needCalendar().layoutForTest(needCalendar().pageFormForTest(), needCalendar().pageFormForTest()))); cap("page") },
                     // RSVP with note only on an invitation's page that opened.
-                    () => { const e = needCalendar().eventBySubject(peek); if (needCalendar().formOpen && e && !e.is_organizer) needCalendar().pageFormForTest().openRsvpNoteForTest(); else console.warn("CALTEST rsvp-note skipped: no invitation", peek) },
+                    () => { var e = needCalendar().eventBySubject(peek); if (needCalendar().formOpen && e && !e.is_organizer) needCalendar().pageFormForTest().openRsvpNoteForTest(); else console.warn("CALTEST rsvp-note skipped: no invitation", peek) },
                     () => { if (needCalendar().pageFormForTest().rsvpNoteOpen) cap("rsvp-note") },
                     () => { needCalendar().pageFormForTest().closeRsvpNoteForTest(); needCalendar().formOpen = false; needCalendar().newMeeting() }, () => cap("form"),
                     () => { needCalendar().formOpen = false; needCalendar().meetNowForTest.openFresh() }, () => cap("meetnow"),
@@ -4732,7 +4732,7 @@ QtObject {
             const chan = Qt.application.arguments.indexOf("--copilot-channel") >= 0
             const box = conversation.composeForTest()
             const pop = box ? box.copilotForTest() : null
-            const settle = () => { const st = pop.stateForTest(); if (st.busy && waited++ < 40) return false; waited = 0; return true }
+            const settle = () => { var st = pop.stateForTest(); if (st.busy && waited++ < 40) return false; waited = 0; return true }
             switch (step) {
             case 0:
                 if (chan) {
@@ -4902,7 +4902,7 @@ QtObject {
             const log = (...a) => console.warn("LOOPCOMPOSE", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const c = conversation.composeForTest()
             const args = Qt.application.arguments
-            const page = () => { const lc = c.loopCardForTest(); return lc ? lc.page : null }
+            const page = () => { var lc = c.loopCardForTest(); return lc ? lc.page : null }
             switch (step) {
             case 0: {
                 const open = args.find(a => a.startsWith("--open-chat="))
@@ -5132,7 +5132,7 @@ QtObject {
             case 80: case 81: case 82: case 83: case 84: {
                 const w = conversation.lastRecapWindow
                 if (!w) { Qt.quit(); return }
-                const shotPlayer = n => { const p = w.audioPlayerForTest(); if (p) p.contentItem.grabToImage(r => { r.saveToFile(window.shotPath.replace(".png", "-recap-audio-" + n + ".png")); log("shot", n) }) }
+                const shotPlayer = n => { var p = w.audioPlayerForTest(); if (p) p.contentItem.grabToImage(r => { r.saveToFile(window.shotPath.replace(".png", "-recap-audio-" + n + ".png")); log("shot", n) }) }
                 if (step === 80) { log("audio pressed", w.audioForTest()); break }
                 if (step === 81) { log("audio", w.audioStateForTest()); shotPlayer("generating"); break }
                 if (step === 82) { const st = w.audioStateForTest(); if (st.indexOf("generating") >= 0 && waited++ < 150) return; waited = 0; log("audio done", st); break }
@@ -5491,7 +5491,7 @@ QtObject {
             const v = conversation
             const cap = tag => (window.contentItem.parent || window.contentItem).grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const log = (...a) => console.warn("PFILES2", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
-            const videos = () => Object.keys(v.videoCardsForTest).filter(k => { const c = v.videoCardsForTest[k]; return c && c.visible })
+            const videos = () => Object.keys(v.videoCardsForTest).filter(k => { var c = v.videoCardsForTest[k]; return c && c.visible })
             const tab = () => v.personalFilesForTest()
             switch (step) {
             case 0: { const c = chatList.chats.find(c => c.name === who); chatBackend.selectChat(c.id, c.name); break }
@@ -5864,7 +5864,7 @@ QtObject {
                 () => { rec.closeMenusForTest(); rec.openEffect("backdrop") },
                 () => { if (!p.bdImages.length && waited++ < 20) return false; log("backdrops", { images: p.bdImages.length, videos: p.bdVideos.length, first: p.bdImages.slice(0, 3).map(i => i.name) }) },
                 () => cap("backdrops"),
-                () => { const it = p.bdImages.find(i => /stones/i.test(i.name)) || p.bdImages[0]; if (it) p.applyBackdrop(it); fx.drawer = "" },
+                () => { var it = p.bdImages.find(i => /stones/i.test(i.name)) || p.bdImages[0]; if (it) p.applyBackdrop(it); fx.drawer = "" },
                 null, null,
                 () => { log("backdrop image", rec.effectsForTest()); cap("backdrop-image") },
                 () => fx.backdrop = { kind: "blur" },
@@ -5877,7 +5877,7 @@ QtObject {
                 () => { if (!Object.keys(p.stickers).length && waited++ < 20) return false; log("stickers", Object.keys(p.stickers).map(k => k + ":" + p.stickers[k].length)) },
                 null,
                 () => cap("stickers"),
-                () => { const s = (p.stickers["Smilies"] || [])[0]; if (s) p.addSticker(s) },
+                () => { var s = (p.stickers["Smilies"] || [])[0]; if (s) p.addSticker(s) },
                 null,
                 () => { log("sticker", rec.effectsForTest()); cap("sticker") },
                 () => rec.openEffect("filter"),
@@ -6142,7 +6142,7 @@ QtObject {
         property var targets: []
         property var popout: null
         onTriggered: {
-            const arg = k => { const a = Qt.application.arguments.find(a => a.startsWith("--post-files-" + k + "=")); return a ? a.slice(a.indexOf("=") + 1) : "" }
+            const arg = k => { var a = Qt.application.arguments.find(a => a.startsWith("--post-files-" + k + "=")); return a ? a.slice(a.indexOf("=") + 1) : "" }
             const cap = (item, tag) => item.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const log = (...a) => console.warn("POSTFILES", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const send = arg("send").split("|").filter(x => x)
@@ -6254,7 +6254,7 @@ QtObject {
         property string rootId: ""
         property var popout: null
         onTriggered: {
-            const arg = k => { const a = Qt.application.arguments.find(a => a.startsWith("--post-view-" + k + "=")); return a ? a.slice(a.indexOf("=") + 1) : "" }
+            const arg = k => { var a = Qt.application.arguments.find(a => a.startsWith("--post-view-" + k + "=")); return a ? a.slice(a.indexOf("=") + 1) : "" }
             const cap = (item, tag) => item.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const log = (...a) => console.warn("POSTVIEW", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const send = arg("send"), postText = "OST TEST 433 post with a file from OST"
@@ -6262,7 +6262,7 @@ QtObject {
             const delFiles = Qt.application.arguments.indexOf("--post-view-delete-files") >= 0
             const listToo = Qt.application.arguments.indexOf("--post-view-list") >= 0
             const view = () => conversation.postViewForTest()
-            const filesOf = () => { const p = conversation.messages.find(m => m.id === rootId); return ((p && p.files) || []).map(f => f.name) }
+            const filesOf = () => { var p = conversation.messages.find(m => m.id === rootId); return ((p && p.files) || []).map(f => f.name) }
             if (step === 0) {
                 team = JSON.parse(chatBackend.teamsJson).find(t => t.name === "OST Test Team") || null
                 chan = team ? team.channels.find(c => c.name === (arg("channel") || "OST test channel")) || null : null
@@ -6360,12 +6360,12 @@ QtObject {
             const arg = Qt.application.arguments.find(a => a.startsWith("--popout-width-channel="))
             const log = (...a) => console.warn("POPOUTW", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const r1 = v => Math.round(v * 10) / 10
-            const find = (it, ok) => { if (ok(it)) return it; for (const c of it.children || []) { const f = find(c, ok); if (f) return f } return null }
+            const find = (it, ok) => { if (ok(it)) return it; for (var c of it.children || []) { var f = find(c, ok); if (f) return f } return null }
             // The visible texts in an item, in its terms, top to bottom.
             const texts = (it, rel, maxY) => {
-                const out = []
-                const walk = n => { for (const c of n.children || []) { if (!c.visible) continue
-                    if (typeof c.text === "string" && c.text && c.font !== undefined && c.width > 0) { const p = c.mapToItem(rel, 0, 0); if (p.y < maxY) out.push([c.text.replace(/<[^>]*>/g, "").slice(0, 22), r1(p.x), r1(p.y)]) }
+                var out = []
+                var walk = n => { for (var c of n.children || []) { if (!c.visible) continue
+                    if (typeof c.text === "string" && c.text && c.font !== undefined && c.width > 0) { var p = c.mapToItem(rel, 0, 0); if (p.y < maxY) out.push([c.text.replace(/<[^>]*>/g, "").slice(0, 22), r1(p.x), r1(p.y)]) }
                     walk(c) } }
                 walk(it)
                 return out.sort((a, b) => a[2] - b[2] || a[1] - b[1]).slice(0, 12)
@@ -6402,7 +6402,7 @@ QtObject {
                     popout.grabForTest(window.shotPath.replace(".png", "-channel-" + sizes[i][0] + ".png"))
                 } else {
                     popout.posting = true
-                    Qt.callLater(() => { const c = popout.composeForTest(); const p = c.mapToItem(popout.contentItem, 0, 0); log("channel compose", sizes[i], [r1(p.x), r1(c.width), r1(popout.width - p.x - c.width)]); popout.posting = false })
+                    Qt.callLater(() => { var c = popout.composeForTest(); var p = c.mapToItem(popout.contentItem, 0, 0); log("channel compose", sizes[i], [r1(p.x), r1(c.width), r1(popout.width - p.x - c.width)]); popout.posting = false })
                 }
             } else if (step === 2 + 4 * n) {
                 popout.close()
@@ -6930,7 +6930,7 @@ QtObject {
             if (st === 1) {
                 const m = titleBar.moreMenuForTest(true)
                 const rows = []
-                const walk = it => { for (let i = 0; i < it.children.length; i++) { const c = it.children[i]; if (!c.visible) continue; if (c.label !== undefined && c.label) { const p = c.mapToItem(m, 0, 0); rows.push([c.label, Math.round(p.y * 100) / 100, Math.round(c.height * 100) / 100]) } walk(c) } }
+                const walk = it => { for (var i = 0; i < it.children.length; i++) { var c = it.children[i]; if (!c.visible) continue; if (c.label !== undefined && c.label) { var p = c.mapToItem(m, 0, 0); rows.push([c.label, Math.round(p.y * 100) / 100, Math.round(c.height * 100) / 100]) } walk(c) } }
                 walk(m)
                 const mp = m.mapToItem(null, 0, 0)
                 console.warn("MENU box", Math.round(mp.x * 100) / 100, Math.round(mp.y * 100) / 100, m.width, m.height, "premium", backend.premiumJson, "rows", JSON.stringify(rows))
@@ -6967,8 +6967,8 @@ QtObject {
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "chatlist-" + n + ".png"))
             const r2 = v => Math.round(v * 100) / 100
             const rowsOf = m => {
-                const out = []
-                const walk = it => { for (let i = 0; i < it.children.length; i++) { const c = it.children[i]; if (!c.visible) continue; if (c.modelData !== undefined && c.modelData && (c.modelData.label || c.modelData.separator)) { const q = c.mapToItem(m.contentItem, 0, 0); out.push([c.modelData.separator ? "|" : c.modelData.label, r2(q.y), r2(c.height), c.modelData.keys || "", c.modelData.split ? "split" : ""]) } else walk(c) } }
+                var out = []
+                var walk = it => { for (var i = 0; i < it.children.length; i++) { var c = it.children[i]; if (!c.visible) continue; if (c.modelData !== undefined && c.modelData && (c.modelData.label || c.modelData.separator)) { var q = c.mapToItem(m.contentItem, 0, 0); out.push([c.modelData.separator ? "|" : c.modelData.label, r2(q.y), r2(c.height), c.modelData.keys || "", c.modelData.split ? "split" : ""]) } else walk(c) } }
                 walk(m.contentItem)
                 return out
             }
@@ -7200,13 +7200,13 @@ QtObject {
         property var start: []
         onTriggered: {
             const st = step++
-            const arg = k => { const a = Qt.application.arguments.find(a => a.startsWith(k + "=")); return a ? a.slice(k.length + 1) : "" }
+            const arg = k => { var a = Qt.application.arguments.find(a => a.startsWith(k + "=")); return a ? a.slice(k.length + 1) : "" }
             const dir = (arg("--shots") || "/tmp/act") + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "reorder-" + n + ".png"))
             const log = (...a) => console.warn("REORDER", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const names = () => {
                 if (group === "teams") return chatList.teams.map(t => t.name)
-                const f = chatList.folders.find(f => f.id === group)
+                var f = chatList.folders.find(f => f.id === group)
                 return f ? f.items.map(id => (chatList.chats.find(c => c.id === id) || { name: id }).name) : []
             }
             const rowOf = k => chatList.dragRows[group + "|" + k]
@@ -7289,21 +7289,21 @@ QtObject {
         property string key: ""
         onTriggered: {
             const st = step++
-            const arg = k => { const a = Qt.application.arguments.find(a => a.startsWith(k + "=")); return a ? a.slice(k.length + 1) : "" }
+            const arg = k => { var a = Qt.application.arguments.find(a => a.startsWith(k + "=")); return a ? a.slice(k.length + 1) : "" }
             const dir = (arg("--shots") || "/tmp/act") + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "reorder-drag-" + n + ".png"))
             const log = (...a) => console.warn("REORDER", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
-            const nameOf = id => { const c = chatList.chats.find(c => c.id === id); if (c) return c.name; for (const t of chatList.teams) { const ch = (t.channels || []).find(ch => ch.id === id); if (ch) return ch.name + " (" + t.name + ")" } return id }
+            const nameOf = id => { var c = chatList.chats.find(c => c.id === id); if (c) return c.name; for (var t of chatList.teams) { var ch = (t.channels || []).find(ch => ch.id === id); if (ch) return ch.name + " (" + t.name + ")" } return id }
             const names = () => chatList.groupOrder(group).map(nameOf)
             const rowOf = k => chatList.dragRows[group + "|" + k]
             const [from, to] = arg("--reorder-drag").split(":").map(n => parseInt(n))
             // Press on row a's middle, release over row b (above its middle
             // when moving up, below it when moving down).
             const drag = (a, b, up) => {
-                const ra = rowOf(a), rb = rowOf(b)
+                var ra = rowOf(a), rb = rowOf(b)
                 if (!ra || !rb) { log("rows not shown", a, b); return false }
-                const p = ra.mapToItem(reorderTyper, ra.width / 2, ra.dragHeight / 2)
-                const q = rb.mapToItem(reorderTyper, rb.width / 2, rb.dragHeight * (up ? 0.25 : 0.75))
+                var p = ra.mapToItem(reorderTyper, ra.width / 2, ra.dragHeight / 2)
+                var q = rb.mapToItem(reorderTyper, rb.width / 2, rb.dragHeight * (up ? 0.25 : 0.75))
                 log("mouse drag", nameOf(a), "from", Math.round(p.x), Math.round(p.y), "to", nameOf(b), Math.round(q.x), Math.round(q.y))
                 reorderTyper.drag(p.x, p.y, q.x, q.y)
                 return true
@@ -7426,7 +7426,7 @@ QtObject {
         property var want: []
         onTriggered: {
             const st = step++
-            const arg = k => { const a = Qt.application.arguments.find(a => a.startsWith(k + "=")); return a ? a.slice(k.length + 1) : "" }
+            const arg = k => { var a = Qt.application.arguments.find(a => a.startsWith(k + "=")); return a ? a.slice(k.length + 1) : "" }
             const dir = (arg("--shots") || "/tmp/act") + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "newchat-compose-" + n + ".png"))
             const box = needNewChat().composeBox()
@@ -7488,9 +7488,9 @@ QtObject {
             else if (st === 4) {
                 const m = conversation.tabDropdownForTest()
                 const rows = []
-                const walk = it => { for (let i = 0; i < it.children.length; i++) { const c = it.children[i]; if (!c.visible) continue; if (c.modelData !== undefined && c.modelData && (c.modelData.label || c.modelData.separator)) { const q = c.mapToItem(m.contentItem, 0, 0); rows.push([c.modelData.separator ? "|" : c.modelData.label, r2(q.y), c.modelData.checked ? "checked" : "", c.modelData.split ? "split" : "", c.modelData.enabled === false ? "disabled" : ""]) } else walk(c) } }
+                const walk = it => { for (var i = 0; i < it.children.length; i++) { var c = it.children[i]; if (!c.visible) continue; if (c.modelData !== undefined && c.modelData && (c.modelData.label || c.modelData.separator)) { var q = c.mapToItem(m.contentItem, 0, 0); rows.push([c.modelData.separator ? "|" : c.modelData.label, r2(q.y), c.modelData.checked ? "checked" : "", c.modelData.split ? "split" : "", c.modelData.enabled === false ? "disabled" : ""]) } else walk(c) } }
                 walk(m.contentItem)
-                Qt.callLater(() => { const p = m.contentItem.mapToItem(null, 0, 0); console.warn("TABDROPDOWN menu", r2(p.x), r2(p.y), r2(m.width), r2(m.height), JSON.stringify(rows)) })
+                Qt.callLater(() => { var p = m.contentItem.mapToItem(null, 0, 0); console.warn("TABDROPDOWN menu", r2(p.x), r2(p.y), r2(m.width), r2(m.height), JSON.stringify(rows)) })
             }
             else if (st === 5) shot("menu")
             else if (st === 6) Qt.quit()
@@ -7599,9 +7599,9 @@ QtObject {
         onTriggered: {
             const st = step++
             const card = () => {
-                const col = needPreJoin().contentItem.children
-                const out = []
-                const walk = it => { for (let i = 0; i < it.children.length; i++) { const c = it.children[i]; if (c.Accessible && (c.Accessible.role === Accessible.RadioButton) && c.visible) { const p = c.mapToItem(null, 0, 0); out.push([c.Accessible.name, Math.round(p.y * 10) / 10, Math.round(c.height * 10) / 10]) } walk(c) } }
+                var col = needPreJoin().contentItem.children
+                var out = []
+                var walk = it => { for (var i = 0; i < it.children.length; i++) { var c = it.children[i]; if (c.Accessible && (c.Accessible.role === Accessible.RadioButton) && c.visible) { var p = c.mapToItem(null, 0, 0); out.push([c.Accessible.name, Math.round(p.y * 10) / 10, Math.round(c.height * 10) / 10]) } walk(c) } }
                 walk(needPreJoin().contentItem)
                 return out
             }
@@ -7801,7 +7801,7 @@ QtObject {
         }
         onTriggered: {
             const st = step++
-            const clear = () => { for (const id of Object.keys(banners.toasts)) banners.dismiss(id) }
+            const clear = () => { for (var id of Object.keys(banners.toasts)) banners.dismiss(id) }
             // --notif-banner-test=hold: show them (BR, Comfy) and report every
             // 3 s for 45 s, for clicking at them.
             if (Qt.application.arguments.indexOf("--notif-banner-test=hold") >= 0 && st > 0) {
@@ -8097,7 +8097,7 @@ QtObject {
         property string sentAt: ""
         onTriggered: {
             const args = Qt.application.arguments
-            const arg = k => { const a = args.find(a => a.startsWith(k + "=")); return a ? a.slice(k.length + 1) : "" }
+            const arg = k => { var a = args.find(a => a.startsWith(k + "=")); return a ? a.slice(k.length + 1) : "" }
             const dir = (arg("--shots") || "/tmp") + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "reply-" + n + ".png"))
             const team = JSON.parse(chatBackend.teamsJson).find(t => t.name === "OST Test Team")
@@ -8106,7 +8106,7 @@ QtObject {
             const cp = conversation.channelPostsForTest()
             const box = id => cp.replyBoxForTest(id)
             const log = (tag, id) => {
-                const b = box(id)
+                var b = box(id)
                 console.warn("REPLY", tag, JSON.stringify(Object.assign({ post: id, geometry: cp.replyGeometryForTest(id), focus: cp.replyFocus,
                     text: b ? b.plainText() : null, hint: b ? !b.empty : null,
                     tools: b ? b.toolModel.map(t => t.id).concat(b.endModel.map(t => t.id)) : null })))
@@ -8146,16 +8146,16 @@ QtObject {
                 // A click beside the posts closes the focused empty box.
                 () => { log("reopened", post); cp.gutterTapForTest() },
                 () => { log("gutter", post); if (args.indexOf("--reply-send") < 0) Qt.quit() },
-                () => { const b = cp.openReplyForTest(post); b.setHtml("<b>OST TEST 417</b> <i>L1 reply from OST</i> to "); b.mentionForTest("@") },
+                () => { var b = cp.openReplyForTest(post); b.setHtml("<b>OST TEST 417</b> <i>L1 reply from OST</i> to "); b.mentionForTest("@") },
                 () => box(post).mentionForTest("OST Test 2"),
                 () => {
-                    const b = box(post)
+                    var b = box(post)
                     console.warn("REPLY send rows", JSON.stringify(b.mentionRowsForTest()))
                     b.pickMentionForTest(0)
-                    const f = arg("--reply-file")
+                    var f = arg("--reply-file")
                     if (f) b.files = [f]
                     // A pasted picture (uploaded to the media store first).
-                    const pic = arg("--reply-picture")
+                    var pic = arg("--reply-picture")
                     if (pic) b.pictureForTest(pic, 64, 64)
                 },
                 () => { log("before-send", post); shot("before-send") },
@@ -8340,7 +8340,7 @@ QtObject {
             const type = t => () => c().mentionForTest(t)
             const log = (tag, name) => () => { console.warn(tag, name, "width", c().mentionPickerForTest().width, rows()); shot(tag.toLowerCase() + "-" + name) }
             const pickRow = starts => () => {
-                const i = c().mentionRowsForTest().findIndex(r => r.indexOf(starts) === 0)
+                var i = c().mentionRowsForTest().findIndex(r => r.indexOf(starts) === 0)
                 console.warn("PICK", starts, i)
                 if (i >= 0) c().pickMentionForTest(i)
             }
@@ -8374,7 +8374,7 @@ QtObject {
                     // to the team's bots; its menu ends with Teams'
                     // Settings, kept whatever is typed, and picking it puts
                     // nothing in the box (BOTCONFIG open ... none).
-                    () => { const tb = c().teamBots; c().teamBots = { thread: tb.thread, at: Date.now(), bots: (tb.bots || []).concat([{ appId: "ost-task-0436", botId: "ost-task-0436-bot",
+                    () => { var tb = c().teamBots; c().teamBots = { thread: tb.thread, at: Date.now(), bots: (tb.bots || []).concat([{ appId: "ost-task-0436", botId: "ost-task-0436-bot",
                             name: "OST Settings test bot", description: "A synthetic bot with a configuration", icon: "", state: "Installed",
                             commands: [{ title: "help", description: "Tips" }], configuration: { fetchTask: false } }]) } },
                     at("@ost settings"), () => {}, pickRow("bot: OST Settings test bot"), log("CMD", "configurable"),
@@ -8413,7 +8413,7 @@ QtObject {
         property var tw: null
         onTriggered: {
             const args = Qt.application.arguments
-            const arg = k => { const a = args.find(a => a.startsWith(k + "=")); return a ? a.slice(k.length + 1) : "" }
+            const arg = k => { var a = args.find(a => a.startsWith(k + "=")); return a ? a.slice(k.length + 1) : "" }
             const dir = (arg("--shots") || "/tmp") + "/"
             const team = JSON.parse(chatBackend.teamsJson).find(t => t.name === "OST Test Team")
             const channel = team ? team.channels.find(c => c.name === "OST test channel") : null
@@ -8448,7 +8448,7 @@ QtObject {
                 // TASK-0447: Open Copilot in the window's header, and why.
                 const cs = JSON.parse(chatBackend.composeCopilotJson || "{}")
                 const heads = []
-                const walk = it => { for (const k of it.children) { if (k.visible && k.Accessible && k.Accessible.name && k.width > 0 && k.width < 140 && k.height > 20 && k.height < 40 && k.mapToItem(tw.contentItem, 0, 0).y < 100) heads.push(k.Accessible.name); walk(k) } }
+                const walk = it => { for (var k of it.children) { if (k.visible && k.Accessible && k.Accessible.name && k.width > 0 && k.width < 140 && k.height > 20 && k.height < 40 && k.mapToItem(tw.contentItem, 0, 0).y < 100) heads.push(k.Accessible.name); walk(k) } }
                 walk(tw.contentItem)
                 console.warn("PVCHECK copilot", JSON.stringify({ licensed: cs.licensed, channel: cs.channel, channelPost: cs.channelPost,
                     licensedFlag: backend.ecsSetting("copilot", "enableBizChatCopilotInChannelLicensed"), unlicensedFlag: backend.ecsSetting("copilot", "enableBizChatCopilotInChannelUnlicensed"),
@@ -8501,14 +8501,16 @@ QtObject {
             const rows = () => JSON.stringify(c().mentionRowsForTest())
             const at = q => () => { c().clearForTest(); c().focusEditor(); c().mentionForTest(q) }
             const pickRow = starts => () => {
-                const i = c().mentionRowsForTest().findIndex(r => r.indexOf(starts) === 0)
+                var i = c().mentionRowsForTest().findIndex(r => r.indexOf(starts) === 0)
                 console.warn("MEDIT pick", JSON.stringify(starts), i)
                 if (i >= 0) c().pickMentionForTest(i)
             }
             const key = t => () => { c().focusEditor(); draftTyper.typeText(t) }
             const bs = (tag, n) => {
-                const out = []
-                for (let i = 0; i < n; i++) out.push(key("\u0008"), () => console.warn(tag, "after bs", i + 1, "menu", rows(), "|", codes(), "|", JSON.stringify(links())))
+                var out = []
+                // (An argument, so each step logs its own count.)
+                var after = k => () => console.warn(tag, "after bs", k + 1, "menu", rows(), "|", codes(), "|", JSON.stringify(links()))
+                for (var i = 0; i < n; i++) out.push(key("\u0008"), after(i))
                 return out
             }
             if (!plan) {
@@ -8548,12 +8550,12 @@ QtObject {
                 }
                 // A caret inside a word takes the whole word.
                 p.push(at("x "), () => c().mentionForTest("@OST Test Team"), () => {}, pickRow("team: OST Test Team"),
-                       () => { const t = plain(); c().cursorForTest(t.indexOf("Team") + 2); console.warn("MENTIONBS inside at", t.indexOf("Team") + 2) },
+                       () => { var t = plain(); c().cursorForTest(t.indexOf("Team") + 2); console.warn("MENTIONBS inside at", t.indexOf("Team") + 2) },
                        key("\u0008"), () => console.warn("MENTIONBS inside after", codes(), "|", JSON.stringify(links())))
                 // A name kept whole in one link (a suggested action's bot),
                 // the caret after a space inside it: one word goes.
                 p.push(at("x "), () => c().mentionForTest('<a href="mention:28:t442">Forms for Microsoft Teams</a>&nbsp;'),
-                       () => { const t = plain(); c().cursorForTest(t.indexOf("Microsoft")); console.warn("MENTIONBS whole at", t.indexOf("Microsoft")) },
+                       () => { var t = plain(); c().cursorForTest(t.indexOf("Microsoft")); console.warn("MENTIONBS whole at", t.indexOf("Microsoft")) },
                        key("\u0008"), () => console.warn("MENTIONBS whole after", codes(), "|", JSON.stringify(links())))
                 p.push(() => { c().clearForTest(); conversation.posting = false; console.warn("MEDIT done"); Qt.quit() })
                 plan = p
@@ -8584,12 +8586,12 @@ QtObject {
             const log = tag => () => console.warn("SPACE", tag, cp(c().plainText()), "|", html())
             const at = q => () => { c().clearForTest(); c().focusEditor(); c().mentionForTest(q) }
             const pickRow = starts => () => {
-                const i = c().mentionRowsForTest().findIndex(r => r.indexOf(starts) === 0)
+                var i = c().mentionRowsForTest().findIndex(r => r.indexOf(starts) === 0)
                 console.warn("SPACE pick", JSON.stringify(starts), i)
                 if (i >= 0) c().pickMentionForTest(i)
             }
             const key = t => () => { c().focusEditor(); draftTyper.typeText(t) }
-            const note = tag => () => { const n = titleBar.noteTextForTest(); console.warn("NOTESPACE", tag, cp(n.text), "count", n.count, "|", titleBar.noteHtmlForTest().replace(/\n/g, " ").replace(/^.*<body[^>]*>/, "").replace(/<\/body>.*$/, "")) }
+            const note = tag => () => { var n = titleBar.noteTextForTest(); console.warn("NOTESPACE", tag, cp(n.text), "count", n.count, "|", titleBar.noteHtmlForTest().replace(/\n/g, " ").replace(/^.*<body[^>]*>/, "").replace(/<\/body>.*$/, "")) }
             if (!plan) {
                 const team = JSON.parse(chatBackend.teamsJson).find(t => t.name === "OST Test Team")
                 const ch = team ? team.channels.find(c => c.name === "OST test channel") : null
@@ -8600,15 +8602,15 @@ QtObject {
                 const each = (q, row, tag, n) => {
                     p.push(at("r "), () => c().mentionForTest(q), () => {}, pickRow(row), log(tag + " picked"), () => shot(tag),
                            key(" y"), log(tag + " typed"), key("\u0008\u0008"), log(tag + " bs2"))
-                    for (let i = 0; i < n; i++) p.push(key("\u0008"), log(tag + " bs" + (i + 3)))
+                    for (var i = 0; i < n; i++) p.push(key("\u0008"), log(tag + " bs" + (i + 3)))
                 }
                 each("@" + person, "person: " + person, "person", person.split(" ").length + 1)
                 each("@OST test tag", "tag: OST test tag", "tag", 4)
                 if (chatName) {
                     p.push(() => {
                         // (auto: the first group chat that isn't a meeting's.)
-                        const chats = JSON.parse(chatBackend.chatsJson || "[]")
-                        const chat = chatName === "auto" ? chats.find(x => /^19:(?!meeting_).*@thread\.v2$/.test(x.id || ""))
+                        var chats = JSON.parse(chatBackend.chatsJson || "[]")
+                        var chat = chatName === "auto" ? chats.find(x => /^19:(?!meeting_).*@thread\.v2$/.test(x.id || ""))
                             : chats.find(x => x.name === chatName || x.topic === chatName)
                         console.warn("SPACE chat", chat ? chat.id + " " + chat.name : "none", JSON.stringify(chats.filter(x => /@thread\.v2$/.test(x.id || "")).slice(0, 12).map(x => [x.name, (x.members || []).length, Object.keys(x).join(",")])))
                         conversation.posting = false
@@ -8697,11 +8699,11 @@ QtObject {
         function undoButtons(rootItem) {
             const out = []
             const walk = it => {
-                for (const c of it.children) {
+                for (var c of it.children) {
                     if (c.visible && c.tombX !== undefined && c.messageId !== undefined) {
-                        let card = c.parent
+                        var card = c.parent
                         while (card && card.objectName !== "postCard") card = card.parent
-                        const p = card ? c.mapToItem(card, 0, 0) : Qt.point(c.x, c.y)
+                        var p = card ? c.mapToItem(card, 0, 0) : Qt.point(c.x, c.y)
                         out.push({ id: c.messageId, x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, w: Math.round(c.width * 10) / 10, h: c.height, tombX: c.tombX, text: c.text, underline: c.font.underline, weight: c.font.weight, color: String(c.color), item: c })
                     }
                     if (c.visible) walk(c)
@@ -8720,10 +8722,10 @@ QtObject {
             const p = t => "<p>" + t + "</p>"
             // (Sent: its server id, not the client id it shows under until then.)
             const mine = t => JSON.parse(chatBackend.messagesJson || "[]").filter(m => m.mine && (m.text || "").indexOf(t) >= 0 && /^[0-9]+$/.test(String(m.id)) && m.id !== m.client_message_id && !m.send_state).pop() || null
-            const report = (tag, buttons) => console.warn("UNDO", tag, JSON.stringify(buttons.map(b => { const o = Object.assign({}, b); delete o.item; return o })))
+            const report = (tag, buttons) => console.warn("UNDO", tag, JSON.stringify(buttons.map(b => { var o = Object.assign({}, b); delete o.item; return o })))
             // Each query: typed, then its rows and a picture, then cleared.
             const ask = (base, queries, c, where) => {
-                const i = Math.floor((step - base) / 2)
+                var i = Math.floor((step - base) / 2)
                 if (i >= queries.length) { c.clearForTest(); return false }
                 if ((step - base) % 2 === 0) { c.clearForTest(); c.focusEditor(); c.mentionForTest("@" + queries[i]) }
                 else { console.warn("MENTION", where, JSON.stringify("@" + queries[i]), JSON.stringify(c.mentionRowsForTest())); shot("at-" + where + "-" + (queries[i] || "bare")) }
@@ -8871,7 +8873,7 @@ QtObject {
         property var rec: null
         onTriggered: {
             const args = Qt.application.arguments
-            const arg = k => { const a = args.find(a => a.startsWith(k + "=")); return a ? a.slice(k.length + 1) : "" }
+            const arg = k => { var a = args.find(a => a.startsWith(k + "=")); return a ? a.slice(k.length + 1) : "" }
             const dir = (arg("--shots") || "/tmp") + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + "replyx-" + n + ".png"))
             const log = (...a) => console.warn("REPLYX", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
@@ -8922,9 +8924,9 @@ QtObject {
             // (pictures replyx-cards-*); CARDS lines with what each draws.
             if (mode === "cards") {
                 const parts = m => {
-                    const out = []
-                    for (const p of m.flow || []) if (p.video !== undefined) out.push("clip " + JSON.stringify(((m.videos || [])[p.video] || {}).duration))
-                    for (const c of m.cards || []) if (c.content_type === "application/vnd.microsoft.card.fluidEmbedCard") out.push("loop " + String((c.content || {}).componentUrl || "").slice(0, 60))
+                    var out = []
+                    for (var p of m.flow || []) if (p.video !== undefined) out.push("clip " + JSON.stringify(((m.videos || [])[p.video] || {}).duration))
+                    for (var c of m.cards || []) if (c.content_type === "application/vnd.microsoft.card.fluidEmbedCard") out.push("loop " + String((c.content || {}).componentUrl || "").slice(0, 60))
                     return out
                 }
                 if (step === 2) {
@@ -9006,12 +9008,12 @@ QtObject {
                 () => cp.openReplyForTest(post),
                 () => { log("tools", box().toolModel.map(t => t.id + (t.disabled ? " (disabled)" : "")), "loopAllowed", box().loopAllowed, "channels fluid", backend.ecsSetting("channels", "fluid")); box().plusForTest() },
                 () => {
-                    const f = box().plusFlyoutForTest(), pb = box().toolForTest("message-extension-flyout-command"), p = pb.mapToItem(null, 0, 0)
+                    var f = box().plusFlyoutForTest(), pb = box().toolForTest("message-extension-flyout-command"), p = pb.mapToItem(null, 0, 0)
                     log("plus", f.items.map(i => i.label), "flyout", [f.x, f.y, f.width, f.height], "button", [p.x, p.y, pb.width, pb.height], "window", window.width)
                     shot("plus")
                 },
-                () => { box().closePlusForTest(); const d = box().deliveryPopupForTest(); d.anchorItem = box().toolForTest("message-extension-flyout-command"); d.open() },
-                () => { const d = box().deliveryPopupForTest(); log("delivery", [d.x, d.y, d.width, d.height]); shot("delivery") },
+                () => { box().closePlusForTest(); var d = box().deliveryPopupForTest(); d.anchorItem = box().toolForTest("message-extension-flyout-command"); d.open() },
+                () => { var d = box().deliveryPopupForTest(); log("delivery", [d.x, d.y, d.width, d.height]); shot("delivery") },
                 () => { box().deliveryPopupForTest().close(); if (mode === "menu") Qt.quit() }
             ]
             if (step - 2 < acts.length) { acts[step - 2](); step++; return }
@@ -9549,7 +9551,7 @@ QtObject {
                 if (t === 4) callShot("vm-call")
                 keys.filter(k => k.at === t).forEach(k => {
                     console.warn("VOICEMAIL keys", k.keys, "at", t)
-                    for (let i = 0; i < k.keys.length; i++) callBackend.sendDtmf(k.keys[i])
+                    for (var i = 0; i < k.keys.length; i++) callBackend.sendDtmf(k.keys[i])
                 })
                 if (t === stay && callBackend.callState === "connected") { console.warn("VOICEMAIL leaving"); callBackend.hangUp() }
             }
@@ -9695,7 +9697,7 @@ QtObject {
             const log = (...a) => console.warn("NOTIF", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
             const props = () => JSON.parse(settingsBackend.settingsJson).props || {}
-            const cal = () => { const g = props().userGraphSettings || {}; const a = g["ef56c0de-36fc-4ef8-b417-3d82ba9d073c"] || {}; return [(a.toastSettings || {}).privateMeetingCreated, (a.activityGenerationSettings || {}).privateMeetingCreated] }
+            const cal = () => { var g = props().userGraphSettings || {}; var a = g["ef56c0de-36fc-4ef8-b417-3d82ba9d073c"] || {}; return [(a.toastSettings || {}).privateMeetingCreated, (a.activityGenerationSettings || {}).privateMeetingCreated] }
             switch (step) {
             case 0: rail.current = "settings"; needSettings().pageForTest("notifications"); break
             case 1: { const u = props().userPersonalSettings || {}; log("chat", u.chatSettings, "posts", (u.activityGenerationSettings || {}).Visible_ChannelNewMessage_v2, "calendar", cal()); needSettings().scrollForTest(); break }
@@ -10886,7 +10888,7 @@ QtObject {
             const d = needOneDrive().driveData, fa = needOneDrive().fileActions
             const it = (d.items || []).find(i => i.name === "ost-share-test.txt")
             const log = (tag, x) => console.warn("BELL", tag, JSON.stringify(x))
-            const st = () => { const s = needOneDrive().detailsForTest(); return { loading: s.loading, notify: s.notify, error: s.notifyError } }
+            const st = () => { var s = needOneDrive().detailsForTest(); return { loading: s.loading, notify: s.notify, error: s.notifyError } }
             if (step === 0) { rail.current = "onedrive"; needOneDrive().open("myfiles") }
             else if (step === 2 && !it) return
             else if (step === 2) { needOneDrive().selectForTest([it.name]); fa.actForTest(it, "Details") }
@@ -11518,7 +11520,7 @@ QtObject {
             const v = personalPeople.item
             const st = tag => console.warn("TFLPEOPLE", tag, JSON.stringify(v ? v.stateForTest() : null))
             const ready = () => v && !v.busy && !!v.data_.personal
-            const mriOf = () => { const c = v && v.find(target); return c ? c.mri : "" }
+            const mriOf = () => { var c = v && v.find(target); return c ? c.mri : "" }
             // (Only the target's block: anyone else on the list stays blocked.)
             const isBlocked = () => (v.data_.blocked || []).some(b => String(b.mri).toLowerCase() === harness.tflTarget.toLowerCase())
             const addArg = Qt.application.arguments.find(a => a.startsWith("--tfl-add="))
@@ -11584,7 +11586,7 @@ QtObject {
         property int step: 0
         property int wait: 0
         onTriggered: {
-            const arg = k => { const a = Qt.application.arguments.find(x => x.startsWith(k + "=")); return a ? a.slice(k.length + 1) : "" }
+            const arg = k => { var a = Qt.application.arguments.find(x => x.startsWith(k + "=")); return a ? a.slice(k.length + 1) : "" }
             const shots = arg("--shots") || "/tmp"
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(shots + "/tflprofile-" + tag + ".png"))
             const log = (tag, v) => console.warn("TFLPROFILE", tag, JSON.stringify(v))
@@ -12339,8 +12341,8 @@ QtObject {
             const [verb, name, arg] = op.split(":")
             // (The open flyout stays for flyoutstate, clear and instore.)
             if (["flyoutstate", "clear", "instore"].indexOf(verb) < 0) rail.closeMenusForTest()
-            const flyKey = n => { const e = rail.flyoutEntries.concat(rail.overflowEntries).find(f => f.label === n); return e ? e.key : "" }
-            const pickIn = (n, label) => { const t = tile(n); if (t) return t.menuForTest() && t.pickForTest(label); const k = flyKey(n); return k ? rail.flyoutPickForTest(k, label) : false }
+            const flyKey = n => { var e = rail.flyoutEntries.concat(rail.overflowEntries).find(f => f.label === n); return e ? e.key : "" }
+            const pickIn = (n, label) => { var t = tile(n); if (t) return t.menuForTest() && t.pickForTest(label); var k = flyKey(n); return k ? rail.flyoutPickForTest(k, label) : false }
             let r = ""
             if (verb === "menus") {
                 const out = {}
@@ -12673,7 +12675,7 @@ QtObject {
             // --embed-message=<text>: the newest message with that text (a
             // card's message for the reader's card text), else your newest.
             const want = (Qt.application.arguments.find(a => a.startsWith("--embed-message=")) || "").slice(16)
-            const newest = () => { const ms = conversation.messageHostForTest().messages || []; for (let i = ms.length - 1; i >= 0; i--) if (ms[i].id && !ms[i].deleted && (want ? (ms[i].text || "").indexOf(want) >= 0 : ms[i].mine)) return ms[i]; return null }
+            const newest = () => { var ms = conversation.messageHostForTest().messages || []; for (var i = ms.length - 1; i >= 0; i--) if (ms[i].id && !ms[i].deleted && (want ? (ms[i].text || "").indexOf(want) >= 0 : ms[i].mine)) return ms[i]; return null }
             if (hosted >= 0) {
                 if (tick === 0) rail.openApp(item)
                 else if (tick === 8) {
@@ -12825,7 +12827,7 @@ QtObject {
             const ev = eventsView.item
             const cap = n => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-events-hl-" + n + ".png")))
             const st = () => console.warn("EVHL", step, ev ? ev.highlightsForTest() : "no view")
-            const arg = k => { const a = Qt.application.arguments.find(x => x === k || x.startsWith(k + "=")); return a === undefined ? null : a.indexOf("=") > 0 ? a.slice(a.indexOf("=") + 1) : "" }
+            const arg = k => { var a = Qt.application.arguments.find(x => x === k || x.startsWith(k + "=")); return a === undefined ? null : a.indexOf("=") > 0 ? a.slice(a.indexOf("=") + 1) : "" }
             if (step === 0) { rail.current = "events"; step++; return }
             if (!ev) return
             if (step === 2) ev.openEventByTitle(title, 0)
@@ -13027,7 +13029,7 @@ QtObject {
         property string last: ""
         onTriggered: {
             const w = needCallWindow()
-            const now = JSON.stringify(w.hands.map((id, i) => { const p = w.roster.find(r => r.id === id) || {}; return [i + 1, p.name, p.hand_rank] }))
+            const now = JSON.stringify(w.hands.map((id, i) => { var p = w.roster.find(r => r.id === id) || {}; return [i + 1, p.name, p.hand_rank] }))
             if (now !== last) { last = now; console.warn("HANDS", now) }
         }
     },
@@ -13342,7 +13344,7 @@ QtObject {
             }
             // A Loop component in a compose box: made, then sent with a line.
             const loopStep = (c, w, n, tag) => {
-                const box = c.composeForTest()
+                var box = c.composeForTest()
                 if (n === 0) { log(tag, "loop allowed", box.loopAllowed); box.insertLoop() }
                 else if (n === 4) { log(tag, "loop", JSON.stringify(box.loop)); shot(w, tag + "-loop") }
                 else if (n === 5) { c.insertTextForTest("OST TEST 400 Loop from the " + tag); c.sendForTest() }
@@ -13388,7 +13390,7 @@ QtObject {
             const log = (...a) => console.warn("MEETINGWINDOW", ...a)
             const shot = (w, tag) => w.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-meetingwindow-" + tag + ".png")))
             const r2 = v => Math.round(v * 100) / 100
-            const box = (it, to) => { const p = it.mapToItem(to || null, 0, 0); return [r2(p.x), r2(p.y), r2(it.width), r2(it.height)] }
+            const box = (it, to) => { var p = it.mapToItem(to || null, 0, 0); return [r2(p.x), r2(p.y), r2(it.width), r2(it.height)] }
             const menuRows = m => m.items.map(i => i.separator ? "|" : i.zoom ? "Zoom(" + i.percent + ")" : i.label + (i.keys ? " " + i.keys : ""))
             if (step === 0) {
                 controlsBefore = settingsBackend.setting("newMeetingControls")
@@ -13525,7 +13527,7 @@ QtObject {
             const log = (...a) => console.warn("COMPANION", ...a)
             if (step >= 100) { Qt.quit(); return }
             const shot = (w, tag) => w.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-companion" + (tag ? "-" + tag : "") + ".png")))
-            const rect = it => { const p = it.mapToItem(null, 0, 0); return [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(it.width * 100) / 100, Math.round(it.height * 100) / 100].join(",") }
+            const rect = it => { var p = it.mapToItem(null, 0, 0); return [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(it.width * 100) / 100, Math.round(it.height * 100) / 100].join(",") }
             if (step === 0 && !callBackend.otherDeviceCallJson && waited < 60) { waited++; return }
             if (step === 0) {
                 log("banner", otherDeviceBar.shown, JSON.stringify(otherDeviceBar.text), "after", waited * 3, "s")
@@ -15364,7 +15366,7 @@ QtObject {
             const mt = () => JSON.parse(settingsBackend.settingsJson).mt || {}
             const pa = () => mt().attendant || {}
             const dec = v => { try { return v ? JSON.parse(decodeURIComponent(escape(Qt.atob(v)))) : {} } catch (e) { return { bad: String(v) } } }
-            const log = tag => { const a = pa(); console.warn("SETIPA", tag, JSON.stringify({ on: a.isEnabled, lang: a.defaultLanguage, booking: a.enableBookingCalendar, custom: dec(a.calleeName), bookings: mt().bookings, policy: mt().attendantPolicy, call: callBackend.callState, peer: callBackend.callPeer, test: callBackend.callAttendantTest })) }
+            const log = tag => { var a = pa(); console.warn("SETIPA", tag, JSON.stringify({ on: a.isEnabled, lang: a.defaultLanguage, booking: a.enableBookingCalendar, custom: dec(a.calleeName), bookings: mt().bookings, policy: mt().attendantPolicy, call: callBackend.callState, peer: callBackend.callPeer, test: callBackend.callAttendantTest })) }
             const call = Qt.application.arguments.indexOf("--seti-pa-call") >= 0
             const sv = needSettings()
             // --seti-pa-lang=<code>: only sets the default language (and quits).
@@ -15688,7 +15690,7 @@ QtObject {
             const s = () => JSON.parse(settingsBackend.settingsJson)
             // --seth-member=<mri>: who is added and removed (default OST Test 2).
             const two = (Qt.application.arguments.find(a => a.startsWith("--seth-member=")) || "--seth-member=8:orgid:9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5").slice(14)
-            const log = tag => { const v = s(), mt = v.mt || {}, r = (mt.voice || {}).callRedirectionSettings || {}
+            const log = tag => { var v = s(), mt = v.mt || {}, r = (mt.voice || {}).callRedirectionSettings || {}
                 console.warn("SETH", tag, JSON.stringify({ group: r.callGroupDetails, unanswered: r.unansweredCallSettings, delegation: mt.delegation, view: (v.props || {}).callViewMode,
                     ringtones: (((mt.voice || {}).ringtoneSettings || {}).assignments || {}).ringToneAssignments, attendant: (mt.attendant || {}).isEnabled, policy: mt.attendantPolicy,
                     apps: (mt.appNotifications || []).map(a => a.name + ":" + a.rows.length), graph: firstApp ? ((v.props || {}).userGraphSettings || {})[firstApp.id] : null })) }
@@ -16417,7 +16419,7 @@ QtObject {
         property string sentId: ""
         onTriggered: {
             const args = Qt.application.arguments
-            const arg = k => { const a = args.find(a => a.startsWith(k + "=")); return a ? a.slice(k.length + 1) : "" }
+            const arg = k => { var a = args.find(a => a.startsWith(k + "=")); return a ? a.slice(k.length + 1) : "" }
             const dir = (arg("--shots") || "/tmp") + "/"
             const log = (...a) => console.warn("CWCLIP", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const shot = n => { if (w) w.grabForTest(dir + "cwclip-" + n + ".png") }
@@ -16437,7 +16439,7 @@ QtObject {
                 if (step === 1) {
                     if (w.messages.filter(m => ids.indexOf(String(m.id)) >= 0).length < ids.length && waited++ < 30) return
                     const all = ids.concat(w.messages.filter(ours).map(m => String(m.id)).filter(id => ids.indexOf(id) < 0))
-                    const isReply = id => { const m = w.messages.find(m => String(m.id) === id); return !!m && !!m.root_id && m.root_id !== m.id }
+                    const isReply = id => { var m = w.messages.find(m => String(m.id) === id); return !!m && !!m.root_id && m.root_id !== m.id }
                     all.sort((a, b) => (isReply(b) ? 1 : 0) - (isReply(a) ? 1 : 0))
                     log("to delete", all, shown().map(m => ({ id: m.id, root: m.root_id || "", deleted: !!m.deleted, videos: (m.videos || []).length, text: (m.text || "").slice(0, 80) })))
                     for (const id of all) chatBackend.deleteMessage(id)
@@ -16619,7 +16621,7 @@ QtObject {
                 const spec = arg("move-meeting-tab"), name = spec.slice(0, spec.lastIndexOf(":")), moves = spec.slice(spec.lastIndexOf(":") + 1)
                 const t = form.addedTabs.find(x => x.name === name)
                 const items = l => l.map(m => m.separator ? "-" : m.label + (m.enabled ? "" : " (off)"))
-                const row = () => { const s = form.pageStateForTest(); return { tabs: s.tabs, more: s.moreTabs, open: s.tab } }
+                const row = () => { var s = form.pageStateForTest(); return { tabs: s.tabs, more: s.moreTabs, open: s.tab } }
                 const k = step - 12
                 if (step === 10) { log("added", form.addedTabs.map(x => [x.id, x.name, x.order])); if (!t) { log("no tab", name); step = 21; return } form.openTabForTest(t.id) }
                 else if (step === 11) { log("row", row()); log("menus", { chevron: items(form.addedTabChevronItems(t)), rightClick: items(form.addedTabMenuItems(t)), overflow: items(form.addedTabOverflowItems(t)) }); shot("cmp-move-0") }
@@ -16794,7 +16796,7 @@ QtObject {
             } else {
                 const cp = conversation.channelPostsForTest()
                 const lines = (cp.posts || []).filter(g => g.replies.length > 3).map(g => {
-                    const r = cp.repliesForTest(g.id)
+                    var r = cp.repliesForTest(g.id)
                     return { post: g.id, line: r.line, bold: r.bold, hidden: g.replies[g.replies.length - 4].id, readTo: r.post ? r.post.thread_read_to : 0, bookmark: r.post ? r.post.thread_bookmark : 0 }
                 }).slice(-4)
                 const now = JSON.stringify(lines.map(l => [l.post, l.line, l.bold, l.readTo]))
@@ -17853,7 +17855,7 @@ QtObject {
                 chatBackend.selectChat(id, ch ? ch.name : "OST chcal test"); return
             }
             const cal = () => conversation.channelCalendarForTest()
-            const log = n => { const c = cal(); console.warn("CHCAL", n, c ? JSON.stringify({ view: c.view, days: c.days.map(d => d.toDateString()), meetings: c.meetingsForTest().map(m => [m.subject, m.start, m.end]), failed: c.failed }) : "no tab") }
+            const log = n => { var c = cal(); console.warn("CHCAL", n, c ? JSON.stringify({ view: c.view, days: c.days.map(d => d.toDateString()), meetings: c.meetingsForTest().map(m => [m.subject, m.start, m.end]), failed: c.failed }) : "no tab") }
             const adding = Qt.application.arguments.indexOf("--chcal-add") >= 0
             if (step === 1) {
                 console.warn("CHCAL tabs", JSON.stringify(conversation.channelTabs.map(t => ({ name: t.name, kind: t.kind, app: t.app_id }))))
@@ -18786,7 +18788,7 @@ QtObject {
         onTriggered: {
             const log = (...a) => console.warn("EDITTOOLS", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const box = conversation.editBoxForTest()
-            const geo = it => { if (!it) return null; const p = it.mapToItem(window.contentItem, 0, 0); return { x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, w: Math.round(it.width * 10) / 10, h: Math.round(it.height * 10) / 10 } }
+            const geo = it => { if (!it) return null; var p = it.mapToItem(window.contentItem, 0, 0); return { x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, w: Math.round(it.width * 10) / 10, h: Math.round(it.height * 10) / 10 } }
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-edit-tools-" + n + ".png")))
             const now = () => (conversation.messages || []).find(m => target && m.id === target.id) || {}
             const show = m => ({ text: m.text, importance: m.importance, files: (m.files || []).map(f => f.name), cards: (m.cards || []).map(c => c.content_type), videos: (m.videos || []).map(v => v.id), edited: !!m.edited })
@@ -18894,10 +18896,10 @@ QtObject {
         onTriggered: {
             const log = (...a) => console.warn("POSTCOPILOT", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const view = win ? null : conversation.postViewForTest()
-            const geo = (it, root_) => { if (!it) return null; const p = it.mapToItem(root_ || window.contentItem, 0, 0); return { x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, w: Math.round(it.width * 10) / 10, h: Math.round(it.height * 10) / 10, visible: it.visible } }
+            const geo = (it, root_) => { if (!it) return null; var p = it.mapToItem(root_ || window.contentItem, 0, 0); return { x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, w: Math.round(it.width * 10) / 10, h: Math.round(it.height * 10) / 10, visible: it.visible } }
             const header = v => {
-                const out = []
-                const walk = it => { for (const c of it.children) { if (c.Accessible && c.Accessible.name && c.visible && c.width > 0 && c.width < 140 && c.height > 20 && c.height < 40) out.push([c.Accessible.name, geo(c, v)]); walk(c) } }
+                var out = []
+                var walk = it => { for (var c of it.children) { if (c.Accessible && c.Accessible.name && c.visible && c.width > 0 && c.width < 140 && c.height > 20 && c.height < 40) out.push([c.Accessible.name, geo(c, v)]); walk(c) } }
                 walk(v)
                 return out.filter(o => o[1].y < 61)
             }
@@ -18974,10 +18976,10 @@ QtObject {
         property Item box: null
         onTriggered: {
             const log = (...a) => console.warn("POSTEDIT", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
-            const geo = (it, r) => { if (!it) return null; const p = it.mapToItem(r || window.contentItem, 0, 0); return { x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, w: Math.round(it.width * 10) / 10, h: Math.round(it.height * 10) / 10, visible: it.visible } }
+            const geo = (it, r) => { if (!it) return null; var p = it.mapToItem(r || window.contentItem, 0, 0); return { x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, w: Math.round(it.width * 10) / 10, h: Math.round(it.height * 10) / 10, visible: it.visible } }
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-post-edit-" + n + ".png")))
-            const find = (it, pred) => { for (const c of it.children) { if (pred(c)) return c; const f = find(c, pred); if (f) return f } return null }
-            const named = (it, out) => { for (const c of it.children) { if (c.visible && c.Accessible && c.Accessible.name && c.width > 0 && c.width < 200 && c.height > 15 && c.height < 45) out.push([c.Accessible.name, geo(c)]); named(c, out) } return out }
+            const find = (it, pred) => { for (var c of it.children) { if (pred(c)) return c; var f = find(c, pred); if (f) return f } return null }
+            const named = (it, out) => { for (var c of it.children) { if (c.visible && c.Accessible && c.Accessible.name && c.width > 0 && c.width < 200 && c.height > 15 && c.height < 45) out.push([c.Accessible.name, geo(c)]); named(c, out) } return out }
             const show = m => m ? ({ id: m.id, subject: m.subject, text: m.text, reply_permission: m.reply_permission, cross_post_id: m.cross_post_id, edited: !!m.edited, cards: (m.cards || []).map(c => c.content_type), videos: (m.videos || []).map(v => v.id) }) : null
             const teams = JSON.parse(chatBackend.teamsJson || "[]")
             const team = teams.find(t => t.name === "OST Test Team")
@@ -19206,10 +19208,10 @@ QtObject {
         }
         onTriggered: {
             const log = (...a) => console.warn("MEETPOST", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
-            const geo = (it, r) => { if (!it) return null; const p = it.mapToItem(r || window.contentItem, 0, 0); return { x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, w: Math.round(it.width * 10) / 10, h: Math.round(it.height * 10) / 10, visible: it.visible } }
+            const geo = (it, r) => { if (!it) return null; var p = it.mapToItem(r || window.contentItem, 0, 0); return { x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, w: Math.round(it.width * 10) / 10, h: Math.round(it.height * 10) / 10, visible: it.visible } }
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-meeting-post-" + n + ".png")))
-            const findAll = (it, pred, out) => { for (const c of it.children) { if (pred(c)) out.push(c); findAll(c, pred, out) } return out }
-            const named = (it, out) => { for (const c of it.children) { if (c.visible && c.Accessible && c.Accessible.name && c.width > 0 && c.width < 300 && c.height > 15 && c.height < 75) out.push([c.Accessible.name, geo(c)]); named(c, out) } return out }
+            const findAll = (it, pred, out) => { for (var c of it.children) { if (pred(c)) out.push(c); findAll(c, pred, out) } return out }
+            const named = (it, out) => { for (var c of it.children) { if (c.visible && c.Accessible && c.Accessible.name && c.width > 0 && c.width < 300 && c.height > 15 && c.height < 75) out.push([c.Accessible.name, geo(c)]); named(c, out) } return out }
             const cards = it => findAll(it, c => c.visible && c.meeting !== undefined && c.organizer !== undefined && c.openDetails !== undefined, [])
             const teams = JSON.parse(chatBackend.teamsJson || "[]")
             const team = teams.find(t => t.name === "OST Test Team")
@@ -19874,7 +19876,7 @@ QtObject {
                     else console.warn("TL canedit", h.canEdit(m), "forwardBlocked", h.forwardBlocked(m), "canReact", h.canReact, "member", conversation.userMember, conversation.chatMembers.length)
                 }
                 else if (cmd === "msgapps") console.warn("TL msgapps", JSON.stringify(conversation.msgHostForTest().messageApps.map(a => [a.name, (a.commands || []).map(c => c.title)])))
-                else if (cmd === "callaria") { const out = []; const walk = it => { if (it.objectName === "callRow" && it.visible) out.push(it.Accessible.name); for (const c of it.children) walk(c) }; walk(conversation); console.warn("TL callaria", JSON.stringify(out)) }
+                else if (cmd === "callaria") { const out = []; const walk = it => { if (it.objectName === "callRow" && it.visible) out.push(it.Accessible.name); for (var c of it.children) walk(c) }; walk(conversation); console.warn("TL callaria", JSON.stringify(out)) }
                 else if (cmd === "find") { const m = (conversation.messages || []).filter(m => (m.text || "").indexOf(arg) >= 0).pop(); console.warn("TL find", arg, m ? m.id : "none", m ? m.mine : "") }
                 else console.warn("TL unknown", cmd)
             }
@@ -20088,15 +20090,15 @@ QtObject {
         property var queue: []
         onTriggered: {
             const st = step++
-            const arg = k => { const a = Qt.application.arguments.find(a => a.startsWith(k + "=")); return a ? a.slice(k.length + 1).replace(/~/g, " ") : "" }
+            const arg = k => { var a = Qt.application.arguments.find(a => a.startsWith(k + "=")); return a ? a.slice(k.length + 1).replace(/~/g, " ") : "" }
             const log = (...a) => console.warn("SECTIONS", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             const idOf = n => {
-                const c = chatList.chats.find(c => c.name === n)
+                var c = chatList.chats.find(c => c.name === n)
                 if (c) return c.id
-                for (const t of chatList.teams) for (const ch of (t.channels || [])) if (ch.name + " (" + t.name + ")" === n) return ch.id
+                for (var t of chatList.teams) for (var ch of (t.channels || [])) if (ch.name + " (" + t.name + ")" === n) return ch.id
                 return ""
             }
-            const nameOf = id => { const c = chatList.chats.find(c => c.id === id); if (c) return c.name; for (const t of chatList.teams) { const ch = (t.channels || []).find(ch => ch.id === id); if (ch) return ch.name + " (" + t.name + ")" } return id }
+            const nameOf = id => { var c = chatList.chats.find(c => c.id === id); if (c) return c.name; for (var t of chatList.teams) { var ch = (t.channels || []).find(ch => ch.id === id); if (ch) return ch.name + " (" + t.name + ")" } return id }
             const dump = () => log("now", chatList.folders.filter(f => f.kind === "Favorites" || chatList.isUsers(f)).map(f => ({ title: f.title, kind: f.kind, sort: f.sort, items: f.items.map(nameOf) })))
             const fav = chatList.folders.find(f => f.kind === "Favorites")
             const setup = arg("--sections-setup"), teardown = arg("--sections-teardown")
@@ -20583,7 +20585,7 @@ QtObject {
                 [() => { log("calendar window toolbar", JSON.parse(cv().narrowStateForTest())); cap("calendar-window", cw) }, () => !!cv() && cw.calendarEvents.length > 0],
                 [() => { log("main before", { start: needCalendar().rangeStartIso, events: JSON.parse(calendarBackend.calendarJson || "[]").length }); snapshot = JSON.stringify(cw.calendarEvents); cv().shift(-1) }, null],
                 [() => {
-                    const keys = Object.keys(JSON.parse(calendarBackend.calendarWindowsJson || "{}"))
+                    var keys = Object.keys(JSON.parse(calendarBackend.calendarWindowsJson || "{}"))
                     log("apart", { main: needCalendar().rangeStartIso, window: cv().rangeStartIso, mainEvents: needCalendar().events.length, windowEvents: cv().events.length, windows: keys,
                                    mainShown: JSON.parse(calendarBackend.calendarJson || "[]").map(e => e.start_utc.slice(0, 10)).filter((x, i, a) => a.indexOf(x) === i).sort(),
                                    windowShown: cw.calendarEvents.map(e => e.start_utc.slice(0, 10)).filter((x, i, a) => a.indexOf(x) === i).sort() })
@@ -20591,7 +20593,7 @@ QtObject {
                 }, () => JSON.stringify(cw.calendarEvents) !== snapshot && cv().rangeStartIso !== needCalendar().rangeStartIso],
                 [() => { cv().shift(1); cv().openForm(null, [], null) }, null],
                 [() => { log("form", { window: cv().formLayerForTest.visible, main: needCalendar().formLayerForTest.visible }); cap("calendar-window-new", cw) }, null],
-                [() => { cv().formLayerForTest.visible = false; const e = cw.calendarEvents.find(x => !x.is_all_day && x.join_url); log("card", e ? { subject: e.subject, shown: cv().cardForTest(e.subject) } : "no meeting this week") }, null],
+                [() => { cv().formLayerForTest.visible = false; var e = cw.calendarEvents.find(x => !x.is_all_day && x.join_url); log("card", e ? { subject: e.subject, shown: cv().cardForTest(e.subject) } : "no meeting this week") }, null],
                 [() => { cap("calendar-window-card", cw); cv().detailsForTest.close() }, null],
                 [() => { log("prefs", { window: cv().prefsLoaded, timeScale: cv().timeScale }); cw.close() }, null],
                 [() => log("closed", { windows: Object.keys(JSON.parse(calendarBackend.calendarWindowsJson || "{}")), main: needCalendar().rangeStartIso }), null]

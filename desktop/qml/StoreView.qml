@@ -801,7 +801,7 @@ Item {
         function start(c) {
             const now = new Date().toISOString()
             teamsCart = {
-                cartInfo: { market: "US", intent: "TACAdminUserCheckout", locale: "en-us", id: "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, ch => { const r = Math.random() * 16 | 0; return (ch === "x" ? r : (r & 3 | 8)).toString(16) }),
+                cartInfo: { market: "US", intent: "TACAdminUserCheckout", locale: "en-us", id: "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, ch => { var r = Math.random() * 16 | 0; return (ch === "x" ? r : (r & 3 | 8)).toString(16) }),
                             version: { majorVersion: 1, minorVersion: 0 }, status: "Open", createdAt: c.createdAt || now, updatedAt: now },
                 cartItems: c.items.map(x => ({ id: String(x.id), name: x.name, quantity: x.quantity, price: x.price, thumbnailImageUrl: x.image || "" }))
             }

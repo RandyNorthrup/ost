@@ -712,7 +712,7 @@ Item {
         // Graph writes "monday"; any case is read, and a date with a time
         // after it ("2026-11-27T00:00:00") by its date.
         const days = (p.daysOfWeek || []).map(d => dayNames.map(n => n.toLowerCase()).indexOf(String(d).toLowerCase())).filter(i => i >= 0)
-        const parse = t => { if (!t || t.startsWith("0001")) return null; const a = String(t).slice(0, 10).split("-"); return new Date(+a[0], +a[1] - 1, +a[2]) }
+        const parse = t => { if (!t || t.startsWith("0001")) return null; var a = String(t).slice(0, 10).split("-"); return new Date(+a[0], +a[1] - 1, +a[2]) }
         return makeRecurrence(unit, p.interval || 1, days.length ? days : [s.getDay()], parse(rg.startDate) || dayStart(s), rg.type === "endDate" ? parse(rg.endDate) : null)
     }
     function makeRecurrence(unit, interval, days, start, end) {
@@ -1085,8 +1085,8 @@ Item {
                     id: tabMoreMenu
                     x: 5; y: parent.height + 5
                     items: tabRow.hidden.map(i => {
-                        const t = root.addedTab(root.tabNames[i][0])
-                        const m = t ? root.addedTabOverflowItems(t) : []
+                        var t = root.addedTab(root.tabNames[i][0])
+                        var m = t ? root.addedTabOverflowItems(t) : []
                         return m.length ? { label: root.tabNames[i][1], submenu: m, split: true } : { label: root.tabNames[i][1] }
                     })
                     onPicked: k => root.openTab(root.tabNames[tabRow.hidden[k]][0])
@@ -3077,7 +3077,7 @@ Item {
     /// Teams' meeting id for apps: base64 "0#<thread>#<post>".
     readonly property string meetingIdB64: meetingThread ? Qt.btoa("0#" + meetingThread + "#" + (meetingMessage || "0")) : ""
     function newGuid() {
-        return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === "x" ? r : (r & 3 | 8)).toString(16) })
+        return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => { var r = Math.random() * 16 | 0; return (c === "x" ? r : (r & 3 | 8)).toString(16) })
     }
     function qnaUrl() {
         return "https://web.yammer.com/teamsmeeting/teams-meeting/" + Qt.btoa(JSON.stringify({ _type: "TeamsMeeting", id: meetingIdB64 }))
@@ -3458,7 +3458,7 @@ Item {
     /// The rooms Tracking lists (Teams': the rooms among the places), with
     /// their answers.
     readonly property var trackRooms: places.filter(p => p.room).map(p => {
-        const a = ((detail && detail.attendees) || event.attendees || []).find(x => (x.address || "").toLowerCase() === p.address.toLowerCase())
+        var a = ((detail && detail.attendees) || event.attendees || []).find(x => (x.address || "").toLowerCase() === p.address.toLowerCase())
         return { name: p.name, address: p.address, response: a ? a.response : "", kind: "resource" }
     })
     /// Teams' Tracking order: accepted, tentative, declined, no response,
@@ -3612,8 +3612,8 @@ Item {
         id: channelPicker
         readonly property string q: channelInput.text.trim().toLowerCase()
         readonly property var groups: (root.teams || []).map(t => {
-            const teamHit = !q || (t.name || "").toLowerCase().indexOf(q) >= 0
-            const chans = (t.channels || []).filter(c => teamHit || (c.name || "").toLowerCase().indexOf(q) >= 0)
+            var teamHit = !q || (t.name || "").toLowerCase().indexOf(q) >= 0
+            var chans = (t.channels || []).filter(c => teamHit || (c.name || "").toLowerCase().indexOf(q) >= 0)
             return { team: t, channels: chans }
         }).filter(g => g.channels.length > 0)
         readonly property var rows: {
@@ -4315,9 +4315,9 @@ Item {
     /// the heading's parts and each row with its texts.
     function suggestionsLayoutForTest() {
         const box = timePanel.suggestItem, out = []
-        const g = (it, tag) => { const p = it.mapToItem(timePanel, 0, 0); return [tag, Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(it.width * 100) / 100, Math.round(it.height * 100) / 100] }
+        const g = (it, tag) => { var p = it.mapToItem(timePanel, 0, 0); return [tag, Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(it.width * 100) / 100, Math.round(it.height * 100) / 100] }
         const walk = (it, depth) => {
-            for (const c of it.children) {
+            for (var c of it.children) {
                 if (!c.visible) continue
                 if (c.text !== undefined) out.push(g(c, "text:" + c.text).concat([Math.round(c.implicitWidth * 100) / 100]))
                 else if (c.name !== undefined && c.size !== undefined) out.push(g(c, "icon:" + c.name))
@@ -4470,7 +4470,7 @@ Item {
             const seen = []
             for (const d of seriesWeekdays.concat(acceptWeekdays)) if (seen.indexOf(d) < 0) { seen.push(d); runs.push({ FilterType: "DayOfWeek", FilterValue: dayNames[d] }) }
         }
-        const next = s => { const d = new Date(s + "T00:00:00"); d.setDate(d.getDate() + 1); return isoDay(d) }
+        const next = s => { var d = new Date(s + "T00:00:00"); d.setDate(d.getDate() + 1); return isoDay(d) }
         for (let i = 0; i < days.length;) {
             let j = i
             while (j + 1 < days.length && days[j + 1] === next(days[j])) j++

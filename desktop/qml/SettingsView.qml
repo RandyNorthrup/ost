@@ -131,13 +131,13 @@ Rectangle {
     function itemTitled(scope, text, cardsOnly) {
         if (!scope || !text) return null
         const walk = it => {
-            for (let i = 0; i < it.children.length; i++) {
-                const c = it.children[i]
+            for (var i = 0; i < it.children.length; i++) {
+                var c = it.children[i]
                 if (!c.visible) continue
-                const hit = cardsOnly ? (c.radius === 8 && c.title === text)
+                var hit = cardsOnly ? (c.radius === 8 && c.title === text)
                     : (c.title === text || c.label === text || (typeof c.text === "string" && c.text === text))
                 if (hit) return c
-                const deeper = walk(c)
+                var deeper = walk(c)
                 if (deeper) return deeper
             }
             return null
@@ -2160,7 +2160,7 @@ Rectangle {
                             // switch_patch, as Teams' worker does them.
                             function level(types) {
                                 const g = t => ((saved.activityGenerationSettings || {})[t]) !== false
-                                const b = t => { const v = (saved.toastSettings || {})[t]; return v === undefined ? modelData.toastDefault : v === true }
+                                const b = t => { var v = (saved.toastSettings || {})[t]; return v === undefined ? modelData.toastDefault : v === true }
                                 return !types.some(g) ? 2 : types.some(b) ? 0 : 1
                             }
                             function levelPatch(types, lv) {
@@ -5204,7 +5204,7 @@ Rectangle {
                 readonly property var hours: {
                     const bh = ((b.bookingServiceWindows || [])[0] || {}).bookableHours || []
                     if (!bh.length) return days.map(d => ({ day: d, enabled: days.indexOf(d) < 5, timeSlots: days.indexOf(d) < 5 ? [{ start: 540, end: 1020 }] : [] }))
-                    return days.map(d => { const e = bh.find(x => x && x.day === d); const s = (e && e.timeSlots || []).map(t => ({ start: t.start || 0, end: t.end || 0 })); return { day: d, enabled: s.length > 0, timeSlots: s } })
+                    return days.map(d => { var e = bh.find(x => x && x.day === d); var s = (e && e.timeSlots || []).map(t => ({ start: t.start || 0, end: t.end || 0 })); return { day: d, enabled: s.length > 0, timeSlots: s } })
                 }
                 readonly property bool custom: b.hasCustomServiceWindows === true || (((b.bookingServiceWindows || [])[0] || {}).bookableHours || []).length > 0
                 function saveHours(list) { save({ hasCustomServiceWindows: true, bookingServiceWindows: [{ bookableHours: list.map(d => ({ day: d.day, timeSlots: d.enabled ? d.timeSlots : [] })) }] }) }
@@ -5998,9 +5998,9 @@ Rectangle {
         if (what === "list") { buildingList.open(); return "" }
         if (what === "on" || what === "off") { workLocationCard.setAuto(what === "on"); return "" }
         const c = workLocationCard
-        const at = it => { const p = it.mapToItem(c, 0, 0); return [Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10, Math.round(it.width * 10) / 10, Math.round(it.height * 10) / 10] }
+        const at = it => { var p = it.mapToItem(c, 0, 0); return [Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10, Math.round(it.width * 10) / 10, Math.round(it.height * 10) / 10] }
         const kids = []
-        const walk = it => { for (let i = 0; i < it.children.length; i++) { const k = it.children[i]; if (!k.visible) continue; if (k.text !== undefined && k.text) kids.push([String(k.text).replace(/<[^>]+>/g, "").slice(0, 40)].concat(at(k))); else if (k.label !== undefined && k.label) kids.push([k.label].concat(at(k))); walk(k) } }
+        const walk = it => { for (var i = 0; i < it.children.length; i++) { var k = it.children[i]; if (!k.visible) continue; if (k.text !== undefined && k.text) kids.push([String(k.text).replace(/<[^>]+>/g, "").slice(0, 40)].concat(at(k))); else if (k.label !== undefined && k.label) kids.push([k.label].concat(at(k))); walk(k) } }
         walk(c)
         return JSON.stringify({ policy: c.policy, detection: c.detection, stationary: c.stationary, autoOn: c.autoOn, outlookLink: c.outlookLink, card: [c.width, c.height], trailingY: c.trailingY, items: kids, buildings: stationaryPage.buildings, chosen: stationaryPage.chosen })
     }
@@ -6022,10 +6022,10 @@ Rectangle {
         }
         if (what === "delete") { if (deleteButton.visible) stationaryPage.remove(); return "" }
         const r1 = v => Math.round(v * 10) / 10
-        const at = (it, rel) => { const p = it.mapToItem(rel, 0, 0); return [r1(p.x), r1(p.y), r1(it.width), r1(it.height)] }
+        const at = (it, rel) => { var p = it.mapToItem(rel, 0, 0); return [r1(p.x), r1(p.y), r1(it.width), r1(it.height)] }
         const collect = (top, rel) => {
-            const out = []
-            const walk = it => { for (let i = 0; i < it.children.length; i++) { const k = it.children[i]; if (!k.visible) continue; if (k.text !== undefined && k.text) out.push([String(k.text).slice(0, 40)].concat(at(k, rel))); else if (k.name !== undefined && typeof k.name === "string" && k.name && k.sourceSize !== undefined) out.push(["icon:" + k.name].concat(at(k, rel))); else if (k.radius !== undefined && k.height === 1) out.push(["line"].concat(at(k, rel))); walk(k) } }
+            var out = []
+            var walk = it => { for (var i = 0; i < it.children.length; i++) { var k = it.children[i]; if (!k.visible) continue; if (k.text !== undefined && k.text) out.push([String(k.text).slice(0, 40)].concat(at(k, rel))); else if (k.name !== undefined && typeof k.name === "string" && k.name && k.sourceSize !== undefined) out.push(["icon:" + k.name].concat(at(k, rel))); else if (k.radius !== undefined && k.height === 1) out.push(["line"].concat(at(k, rel))); walk(k) } }
             walk(top)
             return out
         }
@@ -6233,7 +6233,7 @@ Rectangle {
         if (!card) return []
         const out = []
         const walk = it => {
-            for (const ch of it.children) {
+            for (var ch of it.children) {
                 if (!ch.visible) continue
                 if (ch.text !== undefined && typeof ch.text === "string" && ch.text.length && ch.width > 0)
                     out.push([Math.round(ch.mapToItem(card, 0, 0).y * 10) / 10, Math.round(ch.height * 10) / 10, ch.text.slice(0, 40)])
@@ -6249,7 +6249,7 @@ Rectangle {
     function appLevelForTest(id, types, toastDefault) {
         const sv = prop("userGraphSettings", [id], {})
         const g = t => ((sv.activityGenerationSettings || {})[t]) !== false
-        const b = t => { const v = (sv.toastSettings || {})[t]; return v === undefined ? toastDefault : v === true }
+        const b = t => { var v = (sv.toastSettings || {})[t]; return v === undefined ? toastDefault : v === true }
         return !types.some(g) ? 2 : types.some(b) ? 0 : 1
     }
     function setAppLevelForTest(id, types, lv) {
@@ -6268,7 +6268,7 @@ Rectangle {
         else if (what === "pick") calls.pickTarget(a, b)
         else if (what === "remove") transferPicker.removed()
         else if (what === "raw") setMt("voicemail", JSON.parse(a))
-        const at = it => { const p = it.mapToItem(null, 0, 0); return [Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10, Math.round(it.width * 10) / 10, Math.round(it.height * 10) / 10] }
+        const at = it => { var p = it.mapToItem(null, 0, 0); return [Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10, Math.round(it.width * 10) / 10, Math.round(it.height * 10) / 10] }
         return JSON.stringify({ rule: calls.rule, pending: calls.pendingRule, saved: calls.vm, targetMri: calls.targetMri, cleared: calls.targetCleared,
             picker: transferPicker.visible ? at(transferPicker) : null, rows: transferPicker.visible ? transferPicker.rowsForTest() : [] })
     }

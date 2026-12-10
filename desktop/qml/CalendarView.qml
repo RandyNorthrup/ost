@@ -501,10 +501,10 @@ Item {
     function layoutForTest(item, base) {
         const out = []
         function walk(it) {
-            for (const c of it.children) {
+            for (var c of it.children) {
                 if (!c.visible || c.opacity === 0) continue
-                const p = c.mapToItem(base, 0, 0)
-                const g = [Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10, Math.round(c.width * 10) / 10, Math.round(c.height * 10) / 10].join(" ")
+                var p = c.mapToItem(base, 0, 0)
+                var g = [Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10, Math.round(c.width * 10) / 10, Math.round(c.height * 10) / 10].join(" ")
                 if (typeof c.text === "string" && c.text) out.push("text " + JSON.stringify(c.text.slice(0, 50)) + " " + g + (c.font ? " " + c.font.pixelSize + "/" + c.font.weight : ""))
                 else if (typeof c.name === "string" && c.name && c.size !== undefined) out.push("icon " + c.name + " " + g)
                 else if (c.height <= 1.5 && c.width > 20 && c.color !== undefined) out.push("line " + g)
@@ -545,7 +545,7 @@ Item {
     /// --cal-narrow: the toolbar, the pane, the week shown and the tiles'
     /// lines, as Teams lays them out at this width (TASK-0407).
     function narrowStateForTest() {
-        const r = it => { if (!it || !it.visible) return null; const p = it.mapToItem(root, 0, 0); return [Math.round(p.x), Math.round(it.width)] }
+        const r = it => { if (!it || !it.visible) return null; var p = it.mapToItem(root, 0, 0); return [Math.round(p.x), Math.round(it.width)] }
         const range = r(rangeBtn), viewB = r(viewButton)
         const tiles = [], bars = []
         for (let i = 0; i < eventRepeater.count; i++) {
@@ -1130,7 +1130,7 @@ Item {
         }
         list.sort((x, y) => x.s - y.s || x.e - y.e)
         let cluster = [], laneEnds = [], clusterEnd = -1
-        const close = () => { for (const p of cluster) p.lanes = laneEnds.length; cluster = []; laneEnds = [] }
+        const close = () => { for (var p of cluster) p.lanes = laneEnds.length; cluster = []; laneEnds = [] }
         for (const p of list) {
             if (p.s >= clusterEnd) { close(); clusterEnd = -1 }
             let lane = laneEnds.findIndex(t => t <= p.s)
@@ -1215,7 +1215,7 @@ Item {
     readonly property real splitHead: splitActive ? 56.67 : 0
     readonly property real gridWidth: gutter + colWidths.reduce((a, b) => a + b, 0)
     readonly property var splitStripBars: splitActive
-        ? stripBars.map(b => { const k = Math.max(0, splitCalendars.findIndex(c => c.id === (b.ev.calendar_id || ""))); return Object.assign({}, b, { c0: b.c0 + k * days, c1: b.c1 + k * days }) })
+        ? stripBars.map(b => { var k = Math.max(0, splitCalendars.findIndex(c => c.id === (b.ev.calendar_id || ""))); return Object.assign({}, b, { c0: b.c0 + k * days, c1: b.c1 + k * days }) })
         : stripBars
     function colX(i) { let x = gutter; for (let k = 0; k < i; k++) x += colWidths[k] || 0; return x }
     function colW(i) { return colWidths[i] || 0 }
@@ -1294,7 +1294,7 @@ Item {
     }
     /// The extra categories' colours (the second on), for their marks.
     function moreCategoryColors(e) {
-        return (e && e.categories ? e.categories.slice(1) : []).map(n => { const c = categories.find(x => x.name === n); return c ? CalLayout.categoryColor(c.color) : "" }).filter(c => !!c)
+        return (e && e.categories ? e.categories.slice(1) : []).map(n => { var c = categories.find(x => x.name === n); return c ? CalLayout.categoryColor(c.color) : "" }).filter(c => !!c)
     }
     /// One of an event's shades (by name, as shade()).
     function shadeFor(e, name) {
@@ -2878,7 +2878,7 @@ Item {
                     const lastRow = used[c].length - 1
                     if (lastRow >= R) hidden[c] = bars.filter(b => b.c0 <= c && b.c1 >= c && b.row >= R - 1).length
                 }
-                out.push({ bars: bars.filter(b => { for (let c = b.c0; c <= b.c1; c++) if (hidden[c] > 0 ? b.row >= R - 1 : b.row >= R) return false; return true }), hidden: hidden })
+                out.push({ bars: bars.filter(b => { for (var c = b.c0; c <= b.c1; c++) if (hidden[c] > 0 ? b.row >= R - 1 : b.row >= R) return false; return true }), hidden: hidden })
             }
             return out
         }
@@ -4929,7 +4929,7 @@ Item {
     }
     property string objectId: ""
     property string tenantId: ""
-    function guid() { return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === "x" ? r : (r & 3 | 8)).toString(16) }) }
+    function guid() { return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => { var r = Math.random() * 16 | 0; return (c === "x" ? r : (r & 3 | 8)).toString(16) }) }
     function copilotUrl() {
         const q = ["hostApp=hub", "isanonymous=true", "culture=en-us", "mysite={mySiteDomain}", "hostName=TeamsModern", "hostClientType=desktop",
                    "sessionId=" + root.guid(), "renderingSurface=copilotSidePanel", "theme=" + (theme.dark ? "dark" : "default"), "includeAgents=true",

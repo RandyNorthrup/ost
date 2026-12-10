@@ -431,7 +431,7 @@ Item {
             }
             // See all channels under each open team with hidden channels.
             const hid = L.shownTeams.filter(x => x.someHidden && L.teamOpen(x))
-            root.check("See all channels under a team with hidden channels", hid.every(x => { const r = L.rowsForTest["seeAllChannels:" + x.id]; return !!r && r.visible }))
+            root.check("See all channels under a team with hidden channels", hid.every(x => { var r = L.rowsForTest["seeAllChannels:" + x.id]; return !!r && r.visible }))
             root.log("teams with hidden channels:", hid.length)
             // New message's To: a tag.
             L.openComposing()

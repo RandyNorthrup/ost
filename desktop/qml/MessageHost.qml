@@ -222,7 +222,7 @@ Item {
     function pillLabel(r) {
         const name = backend.emoticonName(r.key)
         const n = r.count
-        const tones = (r.variants || [r.key]).map(k => { const m = /-tone(\d)$/.exec(k); return m ? Number(m[1]) : 0 })
+        const tones = (r.variants || [r.key]).map(k => { var m = /-tone(\d)$/.exec(k); return m ? Number(m[1]) : 0 })
         if (tones.length === 1 && tones[0] === 0) return qsTr("%n %1 reactions.", "", n).arg(name)
         if (tones.length === 1) return qsTr("%n %1 reactions with %2 skin tone.", "", n).arg(name).arg(toneWords[tones[0]])
         const words = tones.map(t => t === 0 ? qsTr("no") : toneWords[t])
@@ -416,7 +416,7 @@ Item {
     function sortByUsage(list) {
         let usage = []
         try { usage = JSON.parse(chatBackend.messageActionUsageJson || "[]") } catch (e) { usage = [] }
-        const at = it => { const i = usage.indexOf(root.teamsActionIds[it.key] || it.key); return i < 0 ? Infinity : i }
+        const at = it => { var i = usage.indexOf(root.teamsActionIds[it.key] || it.key); return i < 0 ? Infinity : i }
         return list.map((it, n) => ({ it: it, n: n, u: at(it) }))
             .sort((a, b) => a.u === b.u ? a.n - b.n : a.u < b.u ? -1 : 1)
             .map(x => x.it)

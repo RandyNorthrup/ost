@@ -400,7 +400,7 @@ FluentSurface {
     property var errors: []
     function contrast(a, b) {
         const lum = c => {
-            const ch = [c.r, c.g, c.b].map(v => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))
+            var ch = [c.r, c.g, c.b].map(v => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))
             return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2]
         }
         const l1 = lum(a), l2 = lum(b)
@@ -419,13 +419,13 @@ FluentSurface {
         // Text color contrast is too low (4.5:1 under 14 pt bold / 18 pt, 3:1 above).
         const spans = html.match(/<span\b[^>]*style="[^"]*"[^>]*>/gi) || []
         const low = spans.some(s => {
-            const c = /(?:^|[\s;"])color:\s*(#[0-9a-f]{6})/i.exec(s)
+            var c = /(?:^|[\s;"])color:\s*(#[0-9a-f]{6})/i.exec(s)
             if (!c) return false
-            const bg = /background-color:\s*(#[0-9a-f]{6})/i.exec(s)
-            const size = /font-size:\s*(\d+)(pt|px)/i.exec(s)
-            const pt = size ? (size[2] === "px" ? 0.75 * +size[1] : +size[1]) : 12
-            const bold = /font-weight:\s*(600|700|800|900|bold)/i.test(s)
-            const need = (bold ? pt >= 14 : pt >= 18) ? 3 : 4.5
+            var bg = /background-color:\s*(#[0-9a-f]{6})/i.exec(s)
+            var size = /font-size:\s*(\d+)(pt|px)/i.exec(s)
+            var pt = size ? (size[2] === "px" ? 0.75 * +size[1] : +size[1]) : 12
+            var bold = /font-weight:\s*(600|700|800|900|bold)/i.test(s)
+            var need = (bold ? pt >= 14 : pt >= 18) ? 3 : 4.5
             return pane.contrast(Qt.color(c[1]), Qt.color(bg ? bg[1] : "#ffffff")) < need
         })
         if (low) out.push(2)

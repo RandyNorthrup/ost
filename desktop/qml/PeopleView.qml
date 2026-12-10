@@ -791,7 +791,7 @@ Item {
         const words = String(q || "").trim().toLowerCase().split(/\s+/).filter(w => !!w)
         if (!words.length) return esc(t)
         return String(t).split(/(\s+|-)/).map(part => {
-            const w = words.find(x => part.toLowerCase().indexOf(x) === 0)
+            var w = words.find(x => part.toLowerCase().indexOf(x) === 0)
             return w ? "<b>" + esc(part.slice(0, w.length)) + "</b>" + esc(part.slice(w.length)) : esc(part)
         }).join("")
     }

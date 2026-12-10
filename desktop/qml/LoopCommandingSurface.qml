@@ -555,7 +555,7 @@ Popup {
     // component's FFXCCreateLoopComponent.)
     function pickForTest(id) {
         const hit = c => id.indexOf("icon:") === 0 ? c.icon === id.slice(5) : c.id === id
-        const find = l => { for (const c of l || []) { if (hit(c) && !c.sub) return c; const f = c.sub ? find(c.sub) : null; if (f) return f } return null }
+        const find = l => { for (var c of l || []) { if (hit(c) && !c.sub) return c; var f = c.sub ? find(c.sub) : null; if (f) return f } return null }
         const c = surface ? find(surface.top) || find(surface.main) : null
         if (c) pick(c)
         return !!c

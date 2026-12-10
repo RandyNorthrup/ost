@@ -1095,7 +1095,7 @@ Popup {
                     const esc = w => theme.esc(w)
                     let k = 0
                     const lines = rec.script.split("\n").map(line => line.split(" ").map(w => {
-                        const html = k === teleprompter.word ? "<span style=\"background-color:#242424; color:#FFFFFF\">" + esc(w) + "</span>" : esc(w)
+                        var html = k === teleprompter.word ? "<span style=\"background-color:#242424; color:#FFFFFF\">" + esc(w) + "</span>" : esc(w)
                         k++
                         return html
                     }).join(" "))
@@ -1467,7 +1467,7 @@ Popup {
                         required property var modelData
                         required property int index
                         width: musicCol.width
-                        Component.onCompleted: Qt.callLater(() => { const ys = musicList.sectionY.slice(); ys[index] = catCol.y; musicList.sectionY = ys })
+                        Component.onCompleted: Qt.callLater(() => { var ys = musicList.sectionY.slice(); ys[index] = catCol.y; musicList.sectionY = ys })
                         onYChanged: { const ys = musicList.sectionY.slice(); ys[index] = y; musicList.sectionY = ys }
                         Text { x: 2; height: 32; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: catCol.modelData.name; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
                         Flow {

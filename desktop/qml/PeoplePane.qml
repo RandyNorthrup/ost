@@ -98,9 +98,9 @@ Rectangle {
     property var handOrder: []
     // Teams' sort (978369): raised hands by rank, then you, then by name.
     function sorted(list) {
-        const rank = p => { const i = handOrder.indexOf(p.id === "me" ? root.selfKey : p.id); return p.hand ? (i < 0 ? 999 : i) : -1 }
+        const rank = p => { var i = handOrder.indexOf(p.id === "me" ? root.selfKey : p.id); return p.hand ? (i < 0 ? 999 : i) : -1 }
         return list.slice().sort((a, b) => {
-            const ra = rank(a), rb = rank(b)
+            var ra = rank(a), rb = rank(b)
             if (ra >= 0 || rb >= 0) {
                 if (ra < 0) return 1
                 if (rb < 0) return -1
@@ -120,7 +120,7 @@ Rectangle {
         const subOf = p => !p.room && !!p.meetingRoom && rooms.indexOf(p.meetingRoom) >= 0
         const out = []
         sorted(list.filter(p => !subOf(p))).forEach(p => {
-            const subs = p.room ? sorted(list.filter(s => subOf(s) && s.meetingRoom === p.id)) : []
+            var subs = p.room ? sorted(list.filter(s => subOf(s) && s.meetingRoom === p.id)) : []
             out.push({ kind: "person", p: p, level: 1, parentWithSub: subs.length > 0 })
             subs.forEach((s, i) => out.push({ kind: "person", p: s, level: 1, sub: true, lastSub: i === subs.length - 1 }))
         })

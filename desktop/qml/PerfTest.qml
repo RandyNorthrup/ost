@@ -232,11 +232,11 @@ Item {
         let i = 0
         const one = () => {
             if (i >= targets.length) { done(); return }
-            const c = targets[i]
+            var c = targets[i]
             if (!c) { log("chat", i, "missing"); i++; one(); return }
             // A chat open already is first left for another one.
             if (chatBe.currentChatId === c.id) {
-                const other = chats().find(x => targets.indexOf(x) < 0 && !x.id.startsWith("48:"))
+                var other = chats().find(x => targets.indexOf(x) < 0 && !x.id.startsWith("48:"))
                 if (other) { chatBe.selectChat(other.id, other.name); later(3000, one); return }
             }
             openTimed(c.id, c.name, (ms, ok) => {
@@ -250,7 +250,7 @@ Item {
 
     function step_channel(done) {
         waitFor(() => !!pickChannel(), 30000, ok => {
-            const ch = pickChannel()
+            var ch = pickChannel()
             if (!ch) { log("channel none"); done(); return }
             openTimed(ch.id, ch.name, (ms, ok2) => {
                 log("channel", JSON.stringify(ch.name), ok2 ? "open" : "timeout", ms, "since_t0", since())
@@ -269,14 +269,14 @@ Item {
         frameLog = []
         lastFrame = 0
         const tick = () => {
-            const now = Date.now(), dt = now - last
+            var now = Date.now(), dt = now - last
             last = now
-            let y = fl.contentY + dir * speed * dt
+            var y = fl.contentY + dir * speed * dt
             if (y >= bottom) { y = bottom; dir = -1; passes++ }
             else if (y <= top) { y = top; dir = 1; passes++ }
             fl.contentY = y
             if (passes >= 10) {
-                const f = frameLog
+                var f = frameLog
                 frameLog = null
                 // No frames (an unexposed window): nothing was measured.
                 if (f.length < 2) {
@@ -311,7 +311,7 @@ Item {
                 done()
                 return
             }
-            const c = targets[i % targets.length]
+            var c = targets[i % targets.length]
             openTimed(c.id, c.name, (ms, ok) => {
                 if (ok) times.push(ms)
                 log("switch", JSON.stringify(c.name), ok ? "open" : "timeout", ms, "i", i)
@@ -331,32 +331,26 @@ Item {
         openTimed(c.id, c.name, (openMs, opened) => {
             if (!opened) { log("convscroll timeout"); done(); return }
             later(1500, () => {
-                const list = flickables(refs.kConversation, []).filter(l => l.positionViewAtEnd !== undefined)
+                var list = flickables(refs.kConversation, []).filter(l => l.positionViewAtEnd !== undefined)
                     .sort((a, b) => b.count - a.count)[0]
                 if (!list) { log("convscroll nolist"); done(); return }
-                const start = Date.now()
-                const loadAll = () => {
-                    if (!chatBe.messagesHasOlder && !chatBe.messagesLoadingOlder) { later(1500, scroll); return }
-                    if (Date.now() - start > 120000) { log("convscroll older_timeout"); scroll(); return }
-                    if (!chatBe.messagesLoadingOlder) list.positionViewAtEnd()
-                    later(100, loadAll)
-                }
-                const scroll = () => {
-                    const speed = 4.0
-                    let dir = -1, passes = 0, last = Date.now()
+                var start = Date.now()
+                var scroll = () => {
+                    var speed = 4.0
+                    var dir = -1, passes = 0, last = Date.now()
                     list.positionViewAtBeginning()
                     frameLog = []
                     lastFrame = 0
-                    const tick = () => {
-                        const now = Date.now(), dt = now - last
+                    var tick = () => {
+                        var now = Date.now(), dt = now - last
                         last = now
-                        const top = list.originY, bottom = list.originY + list.contentHeight - list.height
-                        let y = list.contentY + dir * speed * dt
+                        var top = list.originY, bottom = list.originY + list.contentHeight - list.height
+                        var y = list.contentY + dir * speed * dt
                         if (y >= bottom) { y = bottom; dir = -1; passes++ }
                         else if (y <= top) { y = top; dir = 1; passes++ }
                         list.contentY = y
                         if (passes >= 10) {
-                            const f = frameLog
+                            var f = frameLog
                             frameLog = null
                             if (f.length < 2) log("convscroll_p50 noframes")
                             else {
@@ -372,6 +366,12 @@ Item {
                     }
                     afterFrame(tick)
                 }
+                var loadAll = () => {
+                    if (!chatBe.messagesHasOlder && !chatBe.messagesLoadingOlder) { later(1500, scroll); return }
+                    if (Date.now() - start > 120000) { log("convscroll older_timeout"); scroll(); return }
+                    if (!chatBe.messagesLoadingOlder) list.positionViewAtEnd()
+                    later(100, loadAll)
+                }
                 loadAll()
             })
         })
@@ -384,16 +384,16 @@ Item {
             // A chat whose messages never loaded has nothing to scroll back.
             if (!opened) { log("scrollback_200 timeout", "open failed"); done(); return }
             later(1500, () => {
-                const lists = flickables(refs.kConversation, []).filter(l => l.positionViewAtEnd !== undefined)
+                var lists = flickables(refs.kConversation, []).filter(l => l.positionViewAtEnd !== undefined)
                     .sort((a, b) => b.count - a.count)
-                const list = lists[0]
+                var list = lists[0]
                 if (!list) { log("scrollback_200 nolist"); done(); return }
-                const n0 = messages().length
-                const start = Date.now()
-                const push = () => list.positionViewAtEnd()
+                var n0 = messages().length
+                var start = Date.now()
+                var push = () => list.positionViewAtEnd()
                 push()
-                const poll = () => {
-                    const n = messages().length
+                var poll = () => {
+                    var n = messages().length
                     // The 200th message behind the newest loaded, and the
                     // view at the top (OST's first page may hold them all).
                     if (n > 200 || (!chatBe.messagesHasOlder && !chatBe.messagesLoadingOlder)) {
@@ -425,14 +425,14 @@ Item {
         const sentOf = nonce => messages().find(m => (m.text || "").indexOf(nonce) >= 0 && m.mine && !m.send_state && /^\d+$/.test(m.id))
         const sweep = () => {
             pending = pending.filter(nonce => {
-                const m = sentOf(nonce)
+                var m = sentOf(nonce)
                 if (m) chatBe.deleteMessage(m.id)
                 return !m
             })
         }
         const cleanup = () => {
-            const until = Date.now() + 300000
-            const poll = () => {
+            var until = Date.now() + 300000
+            var poll = () => {
                 sweep()
                 if (!pending.length) { done(); return }
                 if (Date.now() > until) { log("send_cleanup_left", pending.length, "nonces", pending.join(",")); done(); return }
@@ -441,12 +441,12 @@ Item {
             poll()
         }
         openTimed(c.id, c.name, () => {
-            const one = () => {
+            var one = () => {
                 if (i >= runs) { cleanup(); return }
-                const nonce = Math.random().toString(36).slice(2, 10)
-                const text = "OST perf " + nonce
+                var nonce = Math.random().toString(36).slice(2, 10)
+                var text = "OST perf " + nonce
                 pending.push(nonce)
-                const start = Date.now()
+                var start = Date.now()
                 chatBe.sendMessage(text)
                 timed(start, () => !!sentOf(nonce), 30000, (ms, ok) => {
                     log("send_delivered", ok ? ms : "timeout", "run", i)
@@ -468,32 +468,33 @@ Item {
         const secs = Number(arg("--perf-receive-secs", "120"))
         openTimed(c.id, c.name, () => {
             log("receive_chat", JSON.stringify(c.id))
-            const end = Date.now() + secs * 1000
+            var end = Date.now() + secs * 1000
             // Each new "OST perf ping <epoch ms>" from someone else, timed
             // when the timeline that has it is set (one parse a change,
             // not a poll), to the frame that shows it, as Teams' side is
             // timed (teams_cdp.mjs receive).
-            const check = () => {
+            var check = () => {
                 if (chatBe.currentChatId !== c.id) return
                 if ((chatBe.messagesJson || "").indexOf("OST perf ping ") < 0) return
-                const inModel = Date.now()
-                for (const m of messages()) {
-                    const g = /OST perf ping (\d{13})/.exec(m.text || "")
+                var inModel = Date.now()
+                for (var m of messages()) {
+                    var g = /OST perf ping (\d{13})/.exec(m.text || "")
                     if (!g || seen[m.id] || m.mine) continue
                     seen[m.id] = true
                     pings.push(m.id)
-                    const sentAt = Number(g[1]), id = m.id
                     // (No frame presented, an unexposed window: no number,
-                    // as the other frame-timed steps.)
-                    afterFrame(presented => presented
+                    // as the other frame-timed steps. Arguments, so each
+                    // ping's callback keeps its own sentAt and id.)
+                    var timed = (sentAt, id) => afterFrame(presented => presented
                         ? log("receive_latency", Math.round(Date.now() - sentAt), "id", id, "model", Math.round(inModel - sentAt))
                         : log("receive_latency", "noframe", "id", id, "model", Math.round(inModel - sentAt)))
+                    timed(Number(g[1]), m.id)
                 }
             }
             // The pings already there aren't measured.
-            for (const m of messages()) seen[m.id] = true
+            for (var m of messages()) seen[m.id] = true
             receiveWatch.check = check
-            const stop = () => {
+            var stop = () => {
                 if (Date.now() < end) { later(1000, stop); return }
                 receiveWatch.check = null
                 log("receive_ids", pings.join(","))
@@ -541,7 +542,7 @@ Item {
             if (i++ >= runs) { rows.userOpen = wasOpen; done(); return }
             rows.userOpen = false
             later(1500, () => {
-                const start = Date.now()
+                var start = Date.now()
                 rows.userOpen = true
                 timed(start, shown, 30000, (ms, ok) => {
                     log("switch_teams", ok ? ms : "timeout", "unified", JSON.stringify(team.name), "channels", team.channels.length)
@@ -557,17 +558,17 @@ Item {
         if (!ch) { log("open_thread none"); done(); return }
         openTimed(ch.id, ch.name, () => {
             later(1500, () => {
-                const ms = messages(), counts = {}
-                for (const m of ms) if (m.root_id && m.root_id !== m.id) counts[m.root_id] = (counts[m.root_id] || 0) + 1
-                const root = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0]
+                var ms = messages(), counts = {}
+                for (var m of ms) if (m.root_id && m.root_id !== m.id) counts[m.root_id] = (counts[m.root_id] || 0) + 1
+                var root = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0]
                 if (!root) { log("open_thread noreplies"); done(); return }
-                const has = () => {
-                    let all = {}
+                var has = () => {
+                    var all = {}
                     try { all = JSON.parse(chatBe.threadWindowsJson || "{}") } catch (e) {}
-                    const k = Object.keys(all).find(k => k.endsWith("messageid=" + root))
+                    var k = Object.keys(all).find(k => k.endsWith("messageid=" + root))
                     return k && all[k].length > 1
                 }
-                const start = Date.now()
+                var start = Date.now()
                 refs.kConversation.openPostView(root)
                 timed(start, has, 30000, (t, ok) => {
                     log("open_thread", ok ? t : "timeout", "replies", counts[root])
@@ -584,23 +585,23 @@ Item {
         tb.searchStepForTest("esc")
         tb.searchStepForTest("focus")
         later(1500, () => {
-            const people = () => {
-                const s = JSON.parse(tb.searchStateForTest())
+            var people = () => {
+                var s = JSON.parse(tb.searchStateForTest())
                 return s.text === q && s.groups.some(g => g[2].some(r => /person|people|contact/.test(r)))
             }
-            const start = Date.now()
+            var start = Date.now()
             tb.searchStepForTest("type:" + q)
             timed(start, people, 30000, (ms, ok) => {
                 log("search_people", ok ? ms : "timeout")
-                const before = chatBe.searchPageJson
-                const hits = () => {
+                var before = chatBe.searchPageJson
+                var hits = () => {
                     if (chatBe.searchPageJson === before) return false
                     return /"hits":\s*\[\s*\{/.test(chatBe.searchPageJson)
                 }
                 tb.searchStepForTest("esc")
                 tb.searchStepForTest("focus")
                 tb.searchStepForTest("type:" + arg("--perf-search-messages", "perf"))
-                const s2 = Date.now()
+                var s2 = Date.now()
                 tb.searchStepForTest("enter")
                 timed(s2, hits, 30000, (ms2, ok2) => {
                     log("search_messages", ok2 ? ms2 : "timeout")
@@ -633,10 +634,10 @@ Item {
         od.open("myfiles")
         timed(start, () => !files.driveBusy && driveItems().length > 0, 30000, (ms, ok) => {
             log("onedrive_root", ok ? ms : "timeout", "items", driveItems().length)
-            const f = driveItems().find(i => i.name === "OST perf 300")
+            var f = driveItems().find(i => i.name === "OST perf 300")
             if (!f) { log("onedrive_folder300 nofolder"); refs.kRail.pickNow("chat"); done(); return }
             later(1500, () => {
-                const s2 = Date.now()
+                var s2 = Date.now()
                 od.openFolder(f.name, f.drive_id, f.id)
                 // Its first screen (OST lists 200 a page, Teams fewer).
                 timed(s2, () => !files.driveBusy && driveItems().some(i => (i.name || "").startsWith("perf-")), 60000, (ms2, ok2) => {
@@ -660,7 +661,7 @@ Item {
         const one = () => {
             while (k <= n && chats().some(c => c.name === "OST perf chat " + k)) k++
             if (k > n) { log("seedchats_done", "made", made); done(); return }
-            const topic = "OST perf chat " + k
+            var topic = "OST perf chat " + k
             chatBe.createGroupChat(oids, topic, topic + ": one of the chats the RAM after 20 chats benchmark opens")
             k++
             waitFor(() => chats().some(c => c.name === topic), 60000, ok => {
@@ -677,24 +678,24 @@ Item {
         const od = refs.kOneDrive
         od.open("myfiles")
         waitFor(() => !files.driveBusy && driveItems().length > 0, 30000, () => {
-            const make = () => {
-                const f = driveItems().find(i => i.name === "OST perf 300")
+            var make = () => {
+                var f = driveItems().find(i => i.name === "OST perf 300")
                 if (!f) { od.newFolderForTest("OST perf 300"); waitFor(() => driveItems().some(i => i.name === "OST perf 300"), 30000, make); return }
                 od.openFolder(f.name, f.drive_id, f.id)
                 waitFor(() => !files.driveBusy, 30000, () => {
                     // One at a time: each create (drive_busy until the
                     // folder's reload, or its error in the status text)
                     // finishes before the next, and failures are counted.
-                    let n = 1, made = 0, failed = 0
-                    const one = () => {
-                        const have = driveItems().map(i => i.name)
+                    var n = 1, made = 0, failed = 0
+                    var one = () => {
+                        var have = driveItems().map(i => i.name)
                         while (n <= 300 && have.indexOf("perf-" + ("00" + n).slice(-3)) >= 0) n++
                         if (n > 300) {
                             log(failed ? "seed300_failed" : "seed300_done", "made", made, "failed", failed)
                             done()
                             return
                         }
-                        const status = be.statusText
+                        var status = be.statusText
                         od.newFolderForTest("perf-" + ("00" + n).slice(-3))
                         n++
                         waitFor(() => files.driveBusy, 2000, () => waitFor(() => !files.driveBusy, 60000, ok => {
@@ -719,7 +720,7 @@ Item {
             later(5000, () => {
                 od.open("recycle")
                 waitFor(() => !files.driveBusy && !!(od.driveData || {}).deleted, 30000, () => {
-                    const ids = ((od.driveData || {}).deleted || []).filter(d => d.name === "OST perf 300").map(d => d.id)
+                    var ids = ((od.driveData || {}).deleted || []).filter(d => d.name === "OST perf 300").map(d => d.id)
                     if (ids.length) od.purge(ids.join(","))
                     log("unseed300_purged", ids.length)
                     later(5000, () => { refs.kRail.pickNow("chat"); done() })
@@ -733,7 +734,7 @@ Item {
     function step_meeting(done) {
         const subject = arg("--perf-meeting-subject", "OST perf meeting")
         const find = () => {
-            let evs = []
+            var evs = []
             try { evs = JSON.parse(cal.calendarJson || "[]") } catch (e) {}
             return evs.find(e => e.subject === subject && e.join_url) || null
         }
@@ -741,7 +742,7 @@ Item {
         refs.kRail.pickNow("calendar")
         waitFor(() => (cal.calendarJson || "").length > 2, 30000, () => {
             if (find()) { finish(find()); return }
-            const start = new Date(Date.now() + 5 * 60000)
+            var start = new Date(Date.now() + 5 * 60000)
             be.createEvent(subject, start.toISOString(), new Date(start.getTime() + 3600000).toISOString(), "", true)
             // (The calendar reloads once it's scheduled.)
             waitFor(() => !!find(), 60000, () => finish(find()))
@@ -754,10 +755,10 @@ Item {
         const subject = arg("--perf-meeting-subject", "OST perf meeting")
         refs.kRail.pickNow("calendar")
         waitFor(() => (cal.calendarJson || "").length > 2, 30000, () => {
-            let evs = []
+            var evs = []
             try { evs = JSON.parse(cal.calendarJson) } catch (e) {}
-            const mine = evs.filter(e => e.subject === subject)
-            for (const e of mine) be.deleteEvent(e.id)
+            var mine = evs.filter(e => e.subject === subject)
+            for (var e of mine) be.deleteEvent(e.id)
             log("unmeeting_deleted", mine.length)
             later(5000, () => { refs.kRail.pickNow("chat"); done() })
         })
@@ -781,7 +782,7 @@ Item {
         // On the pre-join screen as a user would be (it preheats there).
         later(8000, () => {
             win.needPreJoin().cameraOn = false
-            const start = Date.now()
+            var start = Date.now()
             win.needPreJoin().joinNow()
             timed(start, () => callBe.callState === "connected", 60000, (ms, ok) => {
                 log("join_meeting", ok ? ms : "timeout", "state", callBe.callState)
@@ -825,7 +826,7 @@ Item {
                 later(5000, done)
                 return
             }
-            const c = list[i++]
+            var c = list[i++]
             openTimed(c.id, c.name, (ms, ok) => { if (ok) opened++; later(1500, one) })
         }
         one()
@@ -843,14 +844,14 @@ Item {
         openTimed(c.id, c.name, (openMs, opened) => {
             if (!opened) { log("gifs timeout"); done(); return }
             later(1500, () => {
-                const list = flickables(refs.kConversation, []).filter(l => l.positionViewAtEnd !== undefined)
+                var list = flickables(refs.kConversation, []).filter(l => l.positionViewAtEnd !== undefined)
                     .sort((a, b) => b.count - a.count)[0]
                 if (!list) { log("gifs nolist"); done(); return }
-                const seen = new Set()
-                let n = 0, looped = 0, kept = 0, decoded = 0
+                var seen = new Set()
+                var n = 0, looped = 0, kept = 0, decoded = 0
                 // The fun pictures' AnimatedImages built under an item.
-                const anims = (item, out) => {
-                    for (const ch of item.children) {
+                var anims = (item, out) => {
+                    for (var ch of item.children) {
                         if (ch.frameCount !== undefined && ch.currentFrame !== undefined && ch.paused !== undefined
                                 && ch.parent && ch.parent.fun === true && ch.visible)
                             out.push(ch)
@@ -858,21 +859,21 @@ Item {
                     }
                     return out
                 }
-                const playOne = (img, cb) => {
+                var playOne = (img, cb) => {
                     seen.add(img)
                     gc()
-                    const before = be.heapInUseMb()
-                    const start = Date.now()
-                    let last = img.currentFrame, wrapped = false, frames = 0
+                    var before = be.heapInUseMb()
+                    var start = Date.now()
+                    var last = img.currentFrame, wrapped = false, frames = 0
                     img.parent.playing = true
                     waitFor(() => {
-                        const f = img.currentFrame
+                        var f = img.currentFrame
                         if (f !== last) { frames++; if (f < last) wrapped = true; last = f }
                         return wrapped
                     }, 30000, () => {
-                        const after = be.heapInUseMb()
-                        const s = img.sourceSize
-                        const all = img.frameCount * s.width * s.height * 4 / 1048576
+                        var after = be.heapInUseMb()
+                        var s = img.sourceSize
+                        var all = img.frameCount * s.width * s.height * 4 / 1048576
                         img.parent.playing = false
                         n++; if (wrapped) looped++
                         kept += after - before; decoded += all
@@ -882,12 +883,12 @@ Item {
                     })
                 }
                 // Each stop: wait for its pictures to load, play the new ones.
-                const stop = () => {
+                var stop = () => {
                     waitFor(() => anims(list.contentItem, []).every(a => a.status !== AnimatedImage.Loading && a.status !== AnimatedImage.Null), 15000, () => {
-                        const todo = anims(list.contentItem, []).filter(a => !seen.has(a) && a.status === AnimatedImage.Ready)
-                        const each = () => {
+                        var todo = anims(list.contentItem, []).filter(a => !seen.has(a) && a.status === AnimatedImage.Ready)
+                        var each = () => {
                             if (todo.length) { playOne(todo.shift(), each); return }
-                            const bottom = list.originY + list.contentHeight - list.height
+                            var bottom = list.originY + list.contentHeight - list.height
                             if (list.contentY >= bottom - 1) {
                                 log("gif_kept_mb", kept.toFixed(1), "gifs", n, "decoded_mb", decoded.toFixed(1), "looped", looped)
                                 done()
@@ -900,9 +901,9 @@ Item {
                     })
                 }
                 // Every message loaded (as convscroll), then from the top.
-                const start = Date.now()
-                const top = () => { list.contentY = list.originY; later(1500, stop) }
-                const loadAll = () => {
+                var start = Date.now()
+                var top = () => { list.contentY = list.originY; later(1500, stop) }
+                var loadAll = () => {
                     if (!chatBe.messagesHasOlder && !chatBe.messagesLoadingOlder) { later(1500, top); return }
                     if (Date.now() - start > 120000) { log("gifs older_timeout"); top(); return }
                     if (!chatBe.messagesLoadingOlder) list.positionViewAtEnd()
@@ -939,7 +940,7 @@ Item {
                 perf.log("chatlist", presented ? perf.since() : "noframe", "chats", perf.refs.kChatList.chats.length)
                 // (Which of the views made on first use exist by now: none.)
                 if (w.lazyViewsMade) perf.log("lazy_made", JSON.stringify(w.lazyViewsMade()))
-                const open = perf.refs.kChatBackend.currentChatId
+                var open = perf.refs.kChatBackend.currentChatId
                 perf.timed(perf.t0, () => !open || perf.refs.kChatBackend.currentChatId !== open || (perf.refs.kChatBackend.messagesJson || "[]").length > 2, 60000, (ms, ok) => {
                     perf.log("interactive", ok ? perf.since() : "timeout", "open_at_start", open ? 1 : 0)
                     // (The steps pick their chats from the service's list, not

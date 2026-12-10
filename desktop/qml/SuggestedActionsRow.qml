@@ -49,7 +49,7 @@ Column {
         all.forEach((a, ai) => {
             if (a.kind !== "odsl") { out[out.length - 1].push({ type: "action", a: a, ai: ai }); return }
             (a.statements || []).forEach((st, si) => {
-                const c = st.command
+                var c = st.command
                 if (!c || ["genericBotMention", "createMeeting", "agendaTimer"].indexOf(c.kind) < 0) return
                 // The agenda timer only in its own call (Teams renders null
                 // otherwise).

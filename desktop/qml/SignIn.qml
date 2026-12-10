@@ -33,7 +33,7 @@ Rectangle {
             // #usernameError box beside the address) is reported, and OST
             // goes on with the personal sign-in when it is a Microsoft
             // account's address.
-            const watch = WebEngine.script()
+            var watch = WebEngine.script()
             watch.name = "ost-sign-in-address"
             watch.injectionPoint = WebEngineScript.DocumentReady
             watch.worldId = WebEngineScript.ApplicationWorld

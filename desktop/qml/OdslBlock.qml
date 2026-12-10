@@ -51,10 +51,10 @@ Column {
         const all = message.suggested || []
         all.forEach((a, i) => {
             if (a.kind !== "odsl") return
-            const note = facilitator ? qsTr("Some content isn't showing because your Teams setup doesn't support it. If you reply to this message, Facilitator won't be able take any action.", "messaging:k49yd8toa")
+            var note = facilitator ? qsTr("Some content isn't showing because your Teams setup doesn't support it. If you reply to this message, Facilitator won't be able take any action.", "messaging:k49yd8toa")
                 : i === 0 ? qsTr("Some interactions may not be available because of your Teams setup.", "messaging:kc7lkaja3") : ""
             if (!processing || !Array.isArray(commandNames) || !agent) { if (note) out.push({ kind: "note", text: note }); return }
-            for (const st of (a.statements || [])) {
+            for (var st of (a.statements || [])) {
                 // Commands OST draws (OdslCards, SuggestedActionsRow) were drawn by
                 // Teams live (plan, genericBotMention: winpc 2026-11-22).
                 if (enabledNames.indexOf(st.name) < 0 && !st.command) { if (note) out.push({ kind: "note", text: note }); continue }

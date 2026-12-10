@@ -246,7 +246,7 @@ Item {
                 opener: pillMenuButton
                 checkColumn: true
                 readonly property var order: ["recent", "files", "media", "links"]
-                items: order.map(k => { const p = root.pills.find(x => x.key === k); return { label: p.label, icon: p.icon, checked: root.pill === k } })
+                items: order.map(k => { var p = root.pills.find(x => x.key === k); return { label: p.label, icon: p.icon, checked: root.pill === k } })
                 onPicked: i => root.pill = order[i]
             }
         }

@@ -560,7 +560,7 @@ Rectangle {
         { key: "avatars", label: qsTr("Avatars"), icon: "person-20" }
     ]
     readonly property var flyoutEntries: barApps.length
-        ? flyoutApps.map(a => { const e = entryFor(a); return Object.assign(e, { tile: AppTile.flyoutTile(a, glyphs[e.key]) }) })
+        ? flyoutApps.map(a => { var e = entryFor(a); return Object.assign(e, { tile: AppTile.flyoutTile(a, glyphs[e.key]) }) })
         : fallbackFlyout
     /// A bar tile as a View more apps row (its colour icon, as the
     /// flyout draws a platform app).

@@ -194,7 +194,7 @@ Window {
         onTriggered: {
             const now = Date.now()
             const due = Object.keys(root.toasts).filter(id => {
-                const t = root.toasts[id]
+                var t = root.toasts[id]
                 return t && !t.pinned && t.expires && now >= t.expires
             })
             if (due.length) { due.forEach(id => root.forget(id)); root.regenerate("") }

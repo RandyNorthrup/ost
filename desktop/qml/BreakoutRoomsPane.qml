@@ -605,7 +605,7 @@ Rectangle {
                             y: parent.height + 4
                             height: Math.min(implicitHeight, 300)
                             items: Array.from({ length: (modelData.unit === "hours" ? 24 : 12) }, (_, i) => {
-                                const v = modelData.unit === "hours" ? i : i * 5
+                                var v = modelData.unit === "hours" ? i : i * 5
                                 return { label: v + " " + (modelData.unit === "hours" ? (v === 1 ? "hour" : "hours") : (v === 1 ? "minute" : "minutes")) }
                             })
                             onPicked: i => { if (modelData.unit === "hours") settingsForm.hours = i; else settingsForm.minutes = i * 5 }

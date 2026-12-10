@@ -1040,7 +1040,7 @@ Rectangle {
                                                 const id = pref.modelData.id
                                                 const r = Object.assign({}, settings.removed); r[id] = true; settings.removed = r
                                                 root.sendPref("discover-include", { kind: pref.modelData.kind, id: id, name: pref.modelData.name || "" },
-                                                              () => { const b = Object.assign({}, settings.removed); delete b[id]; settings.removed = b })
+                                                              () => { var b = Object.assign({}, settings.removed); delete b[id]; settings.removed = b })
                                             }
                                         }
                                         Accessible.role: Accessible.Button
