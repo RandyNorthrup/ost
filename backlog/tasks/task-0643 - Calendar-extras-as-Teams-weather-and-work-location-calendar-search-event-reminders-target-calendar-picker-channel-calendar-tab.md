@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-09T01:06:00Z'
-updated_date: '2026-12-09T11:57:00Z'
+updated_date: '2026-12-10T04:38:00Z'
 labels:
   - parity
   - desktop
@@ -29,7 +29,7 @@ Priority from the gap list: P2 (raised in the 2026-12-08 recheck: it now covers 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 The calendar toolbar shows Teams' weather, work-location indicator and search, and they work as in Teams desktop
-- [ ] #2 Work plans: setting a day's work location and seeing who's in the building work as in Teams
+- [x] #2 Work plans: setting a day's work location and seeing who's in the building work as in Teams
 - [x] #3 Event reminders appear (or are confirmed absent in Teams 26304 and dropped) with Teams' snooze and dismiss
 - [x] #4 The scheduling form offers Teams' target calendar picker
 - [x] #5 A channel's Channel calendar tab draws and adds events as in Teams
@@ -65,6 +65,14 @@ Priority from the gap list: P2 (raised in the 2026-12-08 recheck: it now covers 
   - #2: a day with colleagues in the office isn't checked, because the tenant's collaborators have no office days.
   - Not in this PR: a calendar's own More options (Show this only, Sharing and permissions, Rename, Remove, Color, Charm, Move, Move to).
 - PR #349.
+
+- 2026-12-10, work plans (AC #2):
+  - **Teams (on the web, OST Test 3 with no plan):** while every recurring day is unset, only today's header shows the work plan button (a brand location-add glyph). It opens "Which days do you usually go to the office?": day chips, "I work fully remotely", the building box (No buildings found, then Other Locations ▸ Office), Set plan, and an Add more locations review with Confirm. Teams' own test is RecurringFlexibleWorkingHoursQuery: every segment Unspecified. Set plan sends one UpdateFlexibleWorkingHours per day: picked days Office, the rest Remote.
+  - **OST:** WorkPlanSetup.qml (created on first open) and the recurringPlan / setRecurringPlan actions. Checked on testpc1 as OST Test 3: OST saw the empty plan, showed every state at Teams' sizes (200, 248, 310, 350 x 502) beside today's button, and its Set plan saved Wednesday Office and the rest Remote.
+  - **Who's in the office (Teams, OST Test 2 seeing OST Test 3):** a "People in office" fold over "Planned to be in office" and 32 px pictures; folded, small pictures at the right. "No colleagues in office" appears on today when you're in, otherwise "No colleagues planned in office". The card's top line says Planned in office, Working remotely or No location.
+  - **OST** now matches this, with names and ids from Graph and hover / click cards. Checked as OST Test 2: Wednesday 12/16 listed OST Test 3, the fold works, and Thursday 12/17 listed nobody.
+  - **Clearing a plan:** neither Teams nor Outlook can do it from the UI. Work hours and location offers only Office or Remote per day. I cleared test3's plan back to empty with the same mutation set to Unspecified, sent through Teams on the web's own request. Test3 now has no plan again.
+  - **Not yet matched:** the presence badge on the pictures, and more than one person in the folded row (only one colleague was available to measure).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
