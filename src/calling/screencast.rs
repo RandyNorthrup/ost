@@ -168,6 +168,7 @@ impl ScreenCapture {
     ) -> (Self, mpsc::Receiver<YuvFrame>) {
         let (frames, ended) = camera.share();
         tracing::info!(device = camera.device(), "content from camera shared");
+        set_shared_source(None);
         (
             Self {
                 stop: ended,
@@ -278,8 +279,11 @@ pub fn shared_source() -> Option<&'static str> {
 impl Drop for ScreenCapture {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+        // (What the portal said goes with its capture: a Content from
+        // camera share after it isn't a screen.)
         if self.session.is_some() {
             set_shared_geometry(None);
+            set_shared_source(None);
         }
         if let Some(session) = self.session.take() {
             close_on(self.runtime.as_ref(), async move {
