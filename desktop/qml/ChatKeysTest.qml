@@ -643,7 +643,7 @@ Item {
         if (root.cs === "delete") {
             const left = root.testChannelNames.map(n => root.testChannel(n)).filter(c => !!c)
             if (!left.length) { root.check("both test channels deleted", true); finish(); return }
-            if (!root.csData.sent) { for (const c of left) B.channelAction("delete-channel", t.id, t.thread_id, c.id); root.csData = { sent: true }; return }
+            if (!root.csData.sent) { for (const c of left) B.channelAction("delete-channel", t.id, c.id, ""); root.csData = { sent: true }; return }
             if (s % 10 === 0) B.reloadTeams()
             return
         }
