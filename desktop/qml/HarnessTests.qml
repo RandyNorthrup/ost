@@ -23,6 +23,9 @@ QtObject {
         if (ringers.item) ringers.item.ringer.stop()
         return null
     }
+    /// The web profile every page shares, made now if it isn't (PerfTest's
+    /// renew step, --perf-renew-split).
+    function webProfileForTest() { return webAppsProfile.shared() }
     readonly property var kChatList: chatList
     readonly property var kMentions: mentionsView
     readonly property var kQuickView: quickView
