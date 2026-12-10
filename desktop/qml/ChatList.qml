@@ -736,7 +736,7 @@ Rectangle {
                 const m = {}
                 for (const x of r.data.mris || []) m[String(x).toLowerCase()] = true
                 root.blockedMris = m
-            } else if ((r.op === "people-list-add" || r.op === "people-list-remove") && r.data && r.data.list === "blocked") {
+            } else if ((r.op === "people-list-add" || r.op === "people-list-remove") && r.list === "blocked") {
                 if (r.ok) root.loadBlocked()
                 else backend.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
             }
@@ -1007,7 +1007,7 @@ Rectangle {
         if (f.kind === "RecentChats") return root.others.filter(c => !c.unread && c.id !== root.keptId && c.id !== root.currentId).map(c => ({ type: "chat", chat: c }))
         if (f.kind === "TeamsAndChannels") {
             const out = []
-            for (const t of root.teams) for (const ch of (t.channels || [])) if (ch.shown !== false && !ch.unread && root.channelShown(t, ch)) out.push({ type: "channel", channel: ch, team: t })
+            for (const t of root.teams) for (const ch of (t.channels || [])) if (ch.shown !== false && !ch.unread && ch.id !== root.keptId && ch.id !== root.currentId && root.channelShown(t, ch)) out.push({ type: "channel", channel: ch, team: t })
             return out
         }
         const out = []
@@ -1093,6 +1093,9 @@ Rectangle {
     onYourTeamsOpenChanged: if (yourTeamsOpen) communityOpen = ""
     onComposingChanged: if (composing) communityOpen = ""
     Connections { target: root; function onChatSelected() { root.communityOpen = "" } }
+    /// Retry after a failed load: the whole start again if it failed
+    /// before signing in finished, else the list.
+    function retryLoad() { if (!backend.signedIn) backend.refresh(); else chatBackend.retryChats() }
     function communityShown(c) {
         if (category && category !== "communities") return false
         if (unreadOn && !c.unread) return false
@@ -1162,7 +1165,8 @@ Rectangle {
             // or A-Z, then "See all your teams and channels".
             const flat = []
             for (const t of root.shownTeams) for (const ch of t.channels) if (root.viewKeeps(f, ch.id)) flat.push({ type: "channel", channel: ch, team: t, flat: true })
-            const name = r => root.channelTitle(r.channel, r.team)
+            // (By the name each row shows: General as its team.)
+            const name = r => root.channelTitle(r.channel, r.team, true, true)
             if (f.sort === "NameAlphabetical") flat.sort((a, b) => name(a).localeCompare(name(b)))
             else flat.sort((a, b) => (Date.parse(b.channel.last_active || "") || 0) - (Date.parse(a.channel.last_active || "") || 0))
             rows = flat
@@ -1777,9 +1781,9 @@ Rectangle {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: qsTr("Retry"); font.family: theme.font; font.pixelSize: 14; color: theme.brand
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: chatBackend.retryChats() }
+                    TapHandler { onTapped: root.retryLoad() }
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Retry")
-                    Accessible.onPressAction: chatBackend.retryChats()
+                    Accessible.onPressAction: root.retryLoad()
                 }
             }
             // Teams' empty filter result: with Unread alone "You're all
@@ -2275,7 +2279,9 @@ Rectangle {
                 }
                 Text { x: 48; anchors.verticalCenter: parent.verticalCenter; width: parent.width - x - 12; elide: Text.ElideRight; textFormat: Text.PlainText; text: sr.itemName; font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
                 HoverHandler { id: srHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: { seeReadPopup.close(); root.rowClicked(sr.itemId, sr.itemName) } }
+                // (Opened by its own name: a channel's shown title can be its
+                // team's, or carry the team.)
+                TapHandler { onTapped: { seeReadPopup.close(); root.rowClicked(sr.itemId, sr.modelData.type === "chat" ? sr.itemName : sr.modelData.channel.name || "") } }
                 Accessible.role: Accessible.TreeItem
                 Accessible.name: sr.itemName
             }
@@ -2464,15 +2470,30 @@ Rectangle {
         // The last message (Show message previews), then "(External)" for
         // a chat with someone outside your org (Teams' federation tag after
         // the preview, chat-list-federation-tag).
+        // (The tag is its own text after the preview, so a long preview
+        // elides before it and the tag stays.)
         Text {
+            id: previewText
             visible: row.twoLine && !row.typingHere
-            x: 80; y: 26; width: parent.width - x - 28 - (liveIcon.visible || unreadDot.visible ? 22 : 0)
+            readonly property real room: parent.width - x - 28 - (liveIcon.visible || unreadDot.visible ? 22 : 0)
+            x: 80; y: 26
+            width: Math.min(implicitWidth, room - (externalTag.visible ? externalTag.implicitWidth + (text ? 4 : 0) : 0))
             // One line, as Teams (a message's line breaks read as spaces).
             textFormat: Text.PlainText
-            text: (root.previewOf(row.chat) || "").replace(/\s*\n\s*/g, " ") + (row.chat.external ? " " + qsTr("(External)") : "")
+            text: (root.previewOf(row.chat) || "").replace(/\s*\n\s*/g, " ")
             elide: Text.ElideRight; maximumLineCount: 1; wrapMode: Text.NoWrap
             font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
             font.italic: !!row.chat.previewSystem
+            font.weight: row.unread ? Font.DemiBold : Font.Normal
+            color: theme.onFill(hcFill2, row.unread ? theme.text : theme.textSecondary)
+        }
+        Text {
+            id: externalTag
+            visible: previewText.visible && row.chat.external === true
+            x: previewText.x + previewText.width + (previewText.text ? 4 : 0); y: 26
+            textFormat: Text.PlainText
+            text: qsTr("(External)")
+            font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
             font.weight: row.unread ? Font.DemiBold : Font.Normal
             color: theme.onFill(hcFill2, row.unread ? theme.text : theme.textSecondary)
         }

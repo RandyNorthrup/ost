@@ -2994,6 +2994,13 @@ fn channel_action_outcome(
         let a: serde_json::Value = serde_json::from_str(arg).unwrap_or_default();
         outcome["mri"] = json!(a["mri"].as_str().unwrap_or_default());
         outcome["list"] = a["list"].clone();
+    }
+    // Each outcome of these is told, though the same as the last (a second
+    // failed Leave channel or team fold must show again).
+    if matches!(
+        op,
+        "people-list-add" | "people-list-remove" | "leave-channel" | "team-collapsed"
+    ) {
         static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         outcome["seq"] = json!(SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     }
@@ -14664,6 +14671,30 @@ fn channel_agent_prompt() -> String {
 #[cfg(test)]
 mod channel_action_outcome_tests {
     use serde_json::json;
+
+    // A second identical failure of Leave channel or a team fold is told
+    // again (its outcome differs from the last).
+    #[test]
+    fn repeated_failures_are_told_again() {
+        let fail = || {
+            super::channel_action_outcome(
+                "leave-channel",
+                "19:c@thread.tacv2",
+                "",
+                &Err(anyhow::anyhow!("HTTP 500")),
+            )
+        };
+        assert_ne!(fail(), fail());
+        let fold = || {
+            super::channel_action_outcome(
+                "team-collapsed",
+                "",
+                "true",
+                &Err(anyhow::anyhow!("HTTP 500")),
+            )
+        };
+        assert_ne!(fold(), fold());
+    }
 
     // Each VIP edit's result names its person, failed or not, so the
     // delegation onboarding knows which edits were saved.

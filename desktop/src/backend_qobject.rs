@@ -1398,6 +1398,7 @@ impl qobject::Backend {
                             return;
                         }
                         this.as_mut().set_signed_in(true);
+                        chat::set_chats_failed(false);
                         let personal = teams_cli::config::Config::load()
                             .ok()
                             .and_then(|c| c.identity().map(|i| i.is_personal()))
@@ -1558,6 +1559,12 @@ impl qobject::Backend {
                         }
                         this.as_mut()
                             .set_status_text(QString::from(short_error(&e).as_str()));
+                        // Nothing to show (no list kept from the last run):
+                        // Teams' "We ran into a problem getting your chats
+                        // and channels." with Retry, which loads again.
+                        if CHAT.with(|c| c.rust().chats.is_empty()).unwrap_or(true) {
+                            chat::set_chats_failed(true);
+                        }
                     }
                 }
             });
