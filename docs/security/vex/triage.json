@@ -140,13 +140,13 @@
     },
     "gnutls-client": {
       "status": "affected",
-      "status_notes": "GnuTLS is the TLS client of FFmpeg's https input (Microsoft media URLs) and of libcurl in libproxy (PAC files).",
-      "action": "None from GnuTLS yet (its maintainers dispute some of these). TASK-0655's FFmpeg build is the place to revisit the TLS backend."
+      "status_notes": "GnuTLS is the TLS client of libcurl in libproxy (PAC files). OST's FFmpeg uses OpenSSL (TASK-0655), so FFmpeg's https input no longer reaches GnuTLS.",
+      "action": "None from GnuTLS yet (its maintainers dispute some of these)."
     },
     "gnutls-server-only": {
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
-      "impact": "The flaw is in GnuTLS's server side (the RSA-PSK ClientKeyExchange handler); the bundled GnuTLS is only ever a client (FFmpeg's https input, libcurl's PAC fetches)."
+      "impact": "The flaw is in GnuTLS's server side (the RSA-PSK ClientKeyExchange handler); the bundled GnuTLS is only ever a client (libcurl's PAC fetches in libproxy)."
     },
     "rejected": {
       "status": "not_affected",
@@ -208,7 +208,7 @@
     "qtwebengine-libaom-version": {
       "status": "not_affected",
       "justification": "vulnerable_code_not_present",
-      "impact": "Only libaom 3.0.0 to 3.5.0 (2022) is affected. QtWebEngine 6.10.2's Chromium 134 (2025) carries a newer libaom, and FFmpeg links Ubuntu's libaom 3.13.1."
+      "impact": "Only libaom 3.0.0 to 3.5.0 (2022) is affected. QtWebEngine 6.10.2's Chromium 134 (2025) carries a newer libaom, and OST's FFmpeg doesn't use libaom (AV1 goes through dav1d)."
     },
     "qt-fixed": {
       "status": "fixed",
@@ -274,8 +274,8 @@
     },
     "vorbisfile-via-openmpt": {
       "status": "not_affected",
-      "justification": "vulnerable_code_not_in_execute_path",
-      "impact": "libvorbisfile is used only by libopenmpt, which imports ov_open_callbacks, ov_read_float, ov_info, ov_streams and ov_clear: not ov_time_tell or the lapping functions that reach _ov_getlap. FFmpeg decodes Vorbis itself."
+      "justification": "vulnerable_code_not_present",
+      "impact": "The flaw is in libvorbisfile (_ov_getlap), which isn't bundled: the AppImage has only libvorbis.so.0 and libvorbisenc.so.2. Ubuntu's FFmpeg brought it in through libopenmpt; OST's FFmpeg (TASK-0655) decodes Vorbis itself."
     },
     "libxtst-xserver": {
       "status": "not_affected",
@@ -294,7 +294,7 @@
     },
     "libxml2-open": {
       "status": "under_investigation",
-      "status_notes": "libxml2 parses web content in QtWebEngine and DASH/IMF manifests in FFmpeg; whether these parser-context paths are reachable isn't settled yet."
+      "status_notes": "libxml2 parses web content in QtWebEngine; whether these parser-context paths are reachable there isn't settled yet. OST's FFmpeg is built without libxml2 (no DASH or IMF)."
     },
     "libxslt-web": {
       "status": "affected",
@@ -2394,11 +2394,12 @@
           "manual": true
         },
         "CVE-2026-38347": {
-          "reason": "ffmpeg-upstream-not-built",
-          "notes": "Its fix changes libavfilter/vf_curves.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "reason": "ffmpeg-upstream-fixed",
+          "notes": "The record names the master commit it was found at (722a2170e8, 2025-07-19), not a fix. The only later change to libswscale/alphablend.c, b7946098b1 \"swscale/alphablend: don't overread alpha plane on subsampled odd size\" (2025-07-30), fixes this read and is in FFmpeg 8.1.4.",
           "versions": [
             "8.1.4"
-          ]
+          ],
+          "manual": true
         },
         "CVE-2026-38348": {
           "reason": "ffmpeg-upstream-affected",
