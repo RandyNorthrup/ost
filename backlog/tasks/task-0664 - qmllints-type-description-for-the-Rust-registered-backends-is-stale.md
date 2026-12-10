@@ -4,7 +4,7 @@ title: qmllint's type description for the Rust-registered backends is stale
 status: To Do
 assignee: []
 created_date: '2026-12-10T12:18:00Z'
-updated_date: '2026-12-10T12:18:00Z'
+updated_date: '2026-12-10T12:26:00Z'
 labels:
   - qml
   - lint
@@ -24,10 +24,13 @@ CI's qmllint (6.10) reports "Member X not found on type Backend/ChatBackend/Sett
 - [ ] #2 A check fails when the description and the Rust declarations disagree
 - [ ] #3 Main.qml's window.be / cb / sb aliases (from #350 and #351) are removed and the lint still passes with no baseline increase
 - [ ] #4 qmllint flags a read of a member that doesn't exist on a backend
+- [ ] #5 The generated description covers every Rust-registered QObject QML uses (Backend, ChatBackend, SettingsBackend, CallBackend and the rest)
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 Start (2026-12-10): the backends' types come from qt-build-utils' qmltyperegistrar output (OUT_DIR/qt-build-utils/qml_modules/com/ost/desktop/plugin.qmltypes, desktop/build.rs:528). To find: which copy CI's Lint job hands qmllint (it can't be this build's, since Lint doesn't build) — likely a stale cached or checked-in import path. Queued after #350, #351 and #384 land.
+
+The calls agent uses the same stopgap (the be/cb/sb block plus a callBe alias): remove those too once the description is generated.
 <!-- SECTION:NOTES:END -->
