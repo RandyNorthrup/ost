@@ -51,7 +51,10 @@ Window {
     /// The title bar's Minimize: Teams counts the click towards "Don't
     /// need the floating window?" (call_monitor.rs), then minimizes.
     function minimizeClicked() {
-        if (backend.callMonitorMinimized(cw.call.sharing, true)) cw.call.showMonitorSuggestion()
+        if (backend.callMonitorMinimized(cw.call.sharing, true)) {
+            cw.call.showMonitorSuggestion()
+            backend.callMonitorSuggestionHandled()
+        }
         if (cw.layered) cw.putAway = true; else cw.showMinimized()
     }
     function moveBy(dx, dy) {

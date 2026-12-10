@@ -1030,7 +1030,7 @@ Window {
     onLiveChanged: {
         if (live && meeting && iSign && myInterpreters.length === 0 && !signAlertShown) { signAlertShown = true; signAlert.show() }
         // The notes' own window closes with the call.
-        if (!live) notesWindow.active = false
+        if (!live) closeNotesWindow()
     }
     // Leaving the mode leaves its view.
     onSignModeChanged: if (!signMode && layout === "accessibility") layout = "gallery"
@@ -5308,65 +5308,73 @@ Window {
     // Teams' "Don't need the floating window?" after the compact view's
     // Minimize was clicked 4 times (call_monitor.rs): a window of its own,
     // made only when it shows; it goes with the compact view.
-    Loader {
-        id: monitorSuggestion
-        active: false
-        sourceComponent: CallMonitorSuggestion {
-            onHideWindow: win.updateAccessibility(JSON.stringify({ hideCallMonitorOnMinimize: true }))
-            onClosing: monitorSuggestion.active = false
-        }
+    // (Made here, from a component that reads nothing outside.)
+    Component { id: monitorSuggestionComponent; CallMonitorSuggestion {} }
+    property var monitorSuggestion: null
+    function closeMonitorSuggestion() {
+        if (monitorSuggestion) monitorSuggestion.destroy()
+        monitorSuggestion = null
     }
     function showMonitorSuggestion() {
-        monitorSuggestion.active = true
-        if (monitorSuggestion.item) monitorSuggestion.item.show()
-        backend.callMonitorSuggestionHandled()
+        if (!monitorSuggestion) {
+            var m = monitorSuggestionComponent.createObject(win)
+            m.hideWindow.connect(() => win.updateAccessibility(JSON.stringify({ hideCallMonitorOnMinimize: true })))
+            m.closing.connect(() => win.closeMonitorSuggestion())
+            monitorSuggestion = m
+        }
+        monitorSuggestion.show()
     }
-    function monitorSuggestionForTest() { return monitorSuggestion.item }
+    function monitorSuggestionForTest() { return monitorSuggestion }
     // (Put away counts only while the call lasts: it ends with the call.)
     readonly property bool monitorShown: compactView.visible || (compactView.putAway && win.state === "connected")
-    onMonitorShownChanged: if (!monitorShown) monitorSuggestion.active = false
+    onMonitorShownChanged: if (!monitorShown) closeMonitorSuggestion()
     // The meeting's notes in a window of their own (Teams desktop's notes
     // popout): the pane's page, made only while it's open; it closes with
     // the call.
-    Loader {
-        id: notesWindow
-        active: false
-        sourceComponent: Window {
+    // (Made here, from a component that reads nothing outside.)
+    Component {
+        id: notesWindowComponent
+        Window {
             id: nw
+            property alias pane: poppedNotes
             minimumWidth: 320; minimumHeight: 400
-            title: qsTr("Notes") + " | " + win.peer + " | OST"
-            color: theme.pane
             MeetingNotesPane {
                 id: poppedNotes
                 anchors.fill: parent
                 popped: true
-                meetingTitle: win.peer
             }
-            Component.onCompleted: {
-                // Teams opens it over the pane, the pane's size (set once:
-                // the window is then yours to resize).
-                width = Math.max(minimumWidth, meetingNotesPane.width > 0 ? meetingNotesPane.width : 324)
-                height = Math.max(minimumHeight, meetingNotesPane.height > 0 ? meetingNotesPane.height : win.height - 82)
-                var u = meetingNotesPane.url || meetingNotesPane.sharedUrl
-                poppedNotes.adopt(u, meetingNotesPane.title)
-                var at = win.notesPopAt.x >= 0 ? win.notesPopAt : meetingNotesPane.visible ? meetingNotesPane.mapToGlobal(0, 0) : Qt.point(win.x + win.width - width, win.y + win.height - height)
-                x = at.x; y = at.y
-                show(); raise(); requestActivate()
-            }
-            onClosing: notesWindow.active = false
         }
+    }
+    property var notesWindow: null
+    function closeNotesWindow() {
+        if (notesWindow) notesWindow.destroy()
+        notesWindow = null
     }
     /// Where the popped-out notes open (the pane's place when popped from it).
     property point notesPopAt: Qt.point(-1, -1)
     function popOutNotes(at) {
-        if (notesWindow.item) { notesWindow.item.raise(); notesWindow.item.requestActivate(); return }
+        if (notesWindow) { notesWindow.raise(); notesWindow.requestActivate(); return }
         // The window shows the pane's notes; with none yet there's nothing
         // to show (and making a page of its own would duplicate them).
-        if (!(meetingNotesPane.url || meetingNotesPane.sharedUrl)) return
-        win.notesPopAt = at === undefined ? Qt.point(-1, -1) : at
-        notesWindow.active = true
+        var u = meetingNotesPane.url || meetingNotesPane.sharedUrl
+        if (!u) return
+        notesPopAt = at === undefined ? Qt.point(-1, -1) : at
+        var w = notesWindowComponent.createObject(win)
+        w.title = Qt.binding(() => qsTr("Notes") + " | " + win.peer + " | OST")
+        w.color = Qt.binding(() => theme.pane)
+        w.pane.meetingTitle = Qt.binding(() => win.peer)
+        // Teams opens it over the pane, the pane's size (set once: the
+        // window is then yours to resize).
+        w.width = Math.max(w.minimumWidth, meetingNotesPane.width > 0 ? meetingNotesPane.width : 324)
+        w.height = Math.max(w.minimumHeight, meetingNotesPane.height > 0 ? meetingNotesPane.height : win.height - 82)
+        w.pane.adopt(u, meetingNotesPane.title)
+        var p = notesPopAt.x >= 0 ? notesPopAt : meetingNotesPane.visible ? meetingNotesPane.mapToGlobal(0, 0) : Qt.point(win.x + win.width - w.width, win.y + win.height - w.height)
+        w.x = p.x; w.y = p.y
+        w.closing.connect(() => win.closeNotesWindow())
+        notesWindow = w
+        w.show(); w.raise(); w.requestActivate()
     }
-    function notesWindowForTest() { return notesWindow.item }
+    function notesWindowForTest() { return notesWindow }
     function minimizeForTest() { win.showMinimized() }
     function compactViewForTest() { return compactView }
     function closeParticipantMenuForTest() { peoplePane.closeMenusForTest() }
