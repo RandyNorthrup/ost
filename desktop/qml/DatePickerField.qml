@@ -37,6 +37,9 @@ Item {
     property bool bare: false
     /// The month picker beside the days (Teams' custom reminder has none).
     property bool monthPicker: true
+    /// The calendar stays inside the window (Duration ▸ Custom, at the
+    /// window's right edge).
+    property bool keepInWindow: false
     function openPicker() { popup.open() }
     implicitWidth: 277.3; implicitHeight: 32
 
@@ -70,6 +73,8 @@ Item {
     Popup {
         id: popup
         y: root.height + 0.67
+        // (Shifted to stay in the window when asked: a field near its edge.)
+        margins: root.keepInWindow ? 8 : -1
         padding: 0
         width: root.monthPicker ? 441.3 : 221.3; height: 242.3
         // What the pickers show (not the chosen date until a day is picked).

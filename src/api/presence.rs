@@ -558,11 +558,22 @@ fn subscriptions_turn() -> &'static tokio::sync::Mutex<()> {
 /// Tries of the first subscription, and the waits between them.
 const SUBSCRIBE_RETRIES: [u64; 2] = [5, 15];
 
+/// A socket is up at `surl` as `epid`: pushes go there from now on (set
+/// before the subscription runs beside it, so the socket's end always
+/// clears it after).
+pub fn pushes_started(surl: &str, epid: &str) {
+    *push_target().lock().unwrap_or_else(|e| e.into_inner()) =
+        Some((push_uri(surl), epid.to_string()));
+}
+
 pub async fn subscribe_pushes(http: &reqwest::Client, surl: &str, epid: &str, me: Option<&str>) {
     let _turn = subscriptions_turn().lock().await;
     let uri = push_uri(surl);
     let target = Some((uri.clone(), epid.to_string()));
-    *push_target().lock().unwrap_or_else(|e| e.into_inner()) = target.clone();
+    // (The socket went before this ran: nothing to subscribe.)
+    if *push_target().lock().unwrap_or_else(|e| e.into_inner()) != target {
+        return;
+    }
     let mut add: Vec<String> = me.map(str::to_ascii_lowercase).into_iter().collect();
     for m in followed().lock().unwrap_or_else(|e| e.into_inner()).iter() {
         if !add.contains(m) {
@@ -603,21 +614,26 @@ pub async fn follow(http: &reqwest::Client, mris: Vec<String>) {
     let _turn = subscriptions_turn().lock().await;
     let mris: Vec<String> = mris.into_iter().map(|m| m.to_ascii_lowercase()).collect();
     let (add, remove) = {
-        let mut f = followed().lock().unwrap_or_else(|e| e.into_inner());
+        let f = followed().lock().unwrap_or_else(|e| e.into_inner());
         let add: Vec<String> = mris.iter().filter(|m| !f.contains(m)).cloned().collect();
         let remove: Vec<String> = f.iter().filter(|m| !mris.contains(m)).cloned().collect();
-        *f = mris;
         (add, remove)
     };
     let target = push_target()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clone();
+    let commit = || *followed().lock().unwrap_or_else(|e| e.into_inner()) = mris.clone();
     let (Some((uri, epid)), false) = (target, add.is_empty() && remove.is_empty()) else {
+        // (No socket: the next one subscribes the whole list.)
+        commit();
         return;
     };
-    if let Err(e) = subscribe(http, &epid, &subscription_body(&uri, false, &add, &remove)).await {
-        tracing::warn!("presence subscription change failed: {e:#}");
+    // The list changes only once the service took it: a failed change is
+    // tried again on the next refresh.
+    match subscribe(http, &epid, &subscription_body(&uri, false, &add, &remove)).await {
+        Ok(()) => commit(),
+        Err(e) => tracing::warn!("presence subscription change failed: {e:#}"),
     }
 }
 
