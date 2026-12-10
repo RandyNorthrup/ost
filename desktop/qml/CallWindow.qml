@@ -4640,7 +4640,8 @@ Window {
             anchors.fill: parent
             onClosed: win.side = ""
             // Teams: the pane closes and the notes open in their own window.
-            onPopOut: { win.side = ""; win.popOutNotes() }
+            // (Where the pane is, taken before it hides: the window opens there.)
+            onPopOut: { const at = meetingNotesPane.mapToGlobal(0, 0); win.side = ""; win.popOutNotes(at) }
         }
         MeetingInfoPane {
             id: meetingInfoPane
@@ -5345,16 +5346,22 @@ Window {
             }
             Component.onCompleted: {
                 const u = meetingNotesPane.url || meetingNotesPane.sharedUrl
-                if (u) poppedNotes.adopt(u, meetingNotesPane.title); else poppedNotes.open()
-                const at = meetingNotesPane.visible ? meetingNotesPane.mapToGlobal(0, 0) : Qt.point(win.x + win.width - width, win.y + 82)
+                poppedNotes.adopt(u, meetingNotesPane.title)
+                const at = win.notesPopAt.x >= 0 ? win.notesPopAt : meetingNotesPane.visible ? meetingNotesPane.mapToGlobal(0, 0) : Qt.point(win.x + win.width - width, win.y + win.height - height)
                 x = at.x; y = at.y
                 show(); raise(); requestActivate()
             }
             onClosing: notesWindow.active = false
         }
     }
-    function popOutNotes() {
+    /// Where the popped-out notes open (the pane's place when popped from it).
+    property point notesPopAt: Qt.point(-1, -1)
+    function popOutNotes(at) {
         if (notesWindow.item) { notesWindow.item.raise(); notesWindow.item.requestActivate(); return }
+        // The window shows the pane's notes; with none yet there's nothing
+        // to show (and making a page of its own would duplicate them).
+        if (!(meetingNotesPane.url || meetingNotesPane.sharedUrl)) return
+        win.notesPopAt = at === undefined ? Qt.point(-1, -1) : at
         notesWindow.active = true
     }
     function notesWindowForTest() { return notesWindow.item }
