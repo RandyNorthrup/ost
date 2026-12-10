@@ -324,7 +324,6 @@
 "More calls options"		CallsView.qml:106	
 "More join options"		CalendarView.qml:1819	
 "More new options"		CalendarView.qml:1184	
-"More video settings"		PreJoin.qml:2211	
 "More ways to share"		ManageChannel.qml:284	
 "Morning (before 12:00 PM)"		OutlookAcceptableTimes.qml:164	
 "Moved %1 item"		FileActions.qml:297	
