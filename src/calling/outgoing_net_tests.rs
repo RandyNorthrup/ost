@@ -2021,6 +2021,17 @@ async fn an_events_live_state_and_layout_are_kept_and_sent() {
     // A live state update without a layout keeps the layout.
     assert!(!c.apply_event(&live));
     assert_eq!(c.event().layout.kind, "SPEAKER");
+    // The start time and breakout managers come on updates of their own
+    // (no meeting capability) and keep the rest.
+    assert!(c.apply_event(&json!({ "body": { "conversationStartTime": "2026-12-08T10:00:01Z" } })));
+    assert_eq!(c.event().conversation_start, "2026-12-08T10:00:01Z");
+    let managers = json!({ "meetingDetails": { "breakoutDetails": { "mainMeetingProperties":
+        { "breakoutRoomManagers": [{ "id": "8:orgid:m" }] } } } });
+    assert!(c.apply_event(&managers));
+    assert_eq!(c.event().breakout_managers, ["8:orgid:m"]);
+    assert_eq!(c.event().conversation_start, "2026-12-08T10:00:01Z");
+    assert_eq!(c.event().phase, "staging");
+    assert_eq!(c.event().layout.kind, "SPEAKER");
 
     c.update_live_state(true).await.unwrap();
     let body = only(&server, &l("updateMeetingLiveState")).json();

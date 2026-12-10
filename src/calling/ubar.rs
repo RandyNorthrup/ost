@@ -1344,29 +1344,46 @@ pub fn arrange(
         facts.personal,
         layout_for(facts.p2p, facts.pstn, facts.consult, facts.streaming),
     );
-    let mut names: Vec<&str> = layout
+    let reason = |n: &str| facts.force_disabled(flags.get(n).copied().unwrap_or_default());
+    let mut disabled: std::collections::BTreeMap<String, ForceDisabled> = layout
         .middle
         .iter()
         .flat_map(|g| &g.controls)
         .chain(&layout.end)
-        .map(|c| c.name.as_str())
+        .filter_map(|c| reason(&c.name).map(|r| (c.name.clone(), r)))
         .collect();
-    fn menu_names<'a>(sections: &'a [MenuSection], out: &mut Vec<&'a str>) {
-        for s in sections {
-            for i in &s.items {
-                out.push(&i.name);
-                menu_names(&i.sections, out);
+    /// More's rows; a menu control (Language and speech, Settings, Join
+    /// info) stays open while anything in it is usable (its own preset
+    /// lacks the flags its items carry). Whether every row was disabled.
+    fn menu_disabled(
+        sections: &[MenuSection],
+        reason: &dyn Fn(&str) -> Option<ForceDisabled>,
+        out: &mut std::collections::BTreeMap<String, ForceDisabled>,
+    ) -> bool {
+        let mut all = true;
+        for i in sections.iter().flat_map(|s| &s.items) {
+            let off = if i.sections.is_empty() || menu_disabled(&i.sections, reason, out) {
+                reason(&i.name)
+            } else {
+                None
+            };
+            all &= off.is_some();
+            if let Some(r) = off {
+                out.insert(i.name.clone(), r);
+            }
+        }
+        all
+    }
+    menu_disabled(&layout.more, &reason, &mut disabled);
+    // The green room also disables View's isGreenRoomDisabled options
+    // (Speaker, Sign language…), which View's own menu shows.
+    if facts.green_room {
+        for (n, f) in flags.iter().filter(|(_, f)| f.green_room_disabled) {
+            if let Some(r) = facts.force_disabled(*f) {
+                disabled.entry(n.clone()).or_insert(r);
             }
         }
     }
-    menu_names(&layout.more, &mut names);
-    let disabled = names
-        .into_iter()
-        .filter_map(|n| {
-            let f = flags.get(n).copied().unwrap_or_default();
-            facts.force_disabled(f).map(|r| (n.to_string(), r))
-        })
-        .collect();
     let movable = layout
         .middle
         .iter()
@@ -2581,6 +2598,37 @@ mod tests {
         ] {
             assert_eq!(reason(&staging, ok), None, "{ok}");
         }
+        // More's menu controls stay open while something in them is usable
+        // (Live captions, Device settings, Meeting info, Call me).
+        fn open_menus(
+            sections: &[MenuSection],
+            disabled: &std::collections::BTreeMap<String, ForceDisabled>,
+            seen: &mut Vec<String>,
+        ) {
+            for i in sections.iter().flat_map(|s| &s.items) {
+                if i.sections.is_empty() {
+                    continue;
+                }
+                let usable = i
+                    .sections
+                    .iter()
+                    .flat_map(|s| &s.items)
+                    .any(|c| !disabled.contains_key(&c.name));
+                if usable {
+                    assert!(!disabled.contains_key(&i.name), "{}", i.name);
+                    seen.push(i.name.clone());
+                }
+                open_menus(&i.sections, disabled, seen);
+            }
+        }
+        let a = arrange(&staging, &w, 17.0, 5000.0);
+        let mut seen = Vec::new();
+        open_menus(&a.more, &a.disabled, &mut seen);
+        assert!(
+            seen.iter().any(|n| n == "LanguageSpeechMenuControl"),
+            "{seen:?}"
+        );
+        assert_eq!(reason(&staging, "ClosedCaptionsButton"), None);
         for off in [
             "RosterButton",
             "ReactionButton",
@@ -2603,6 +2651,16 @@ mod tests {
             reason(&green, "ReactionButton"),
             Some(ForceDisabled::GreenRoom)
         );
+        // View's options marked isGreenRoomDisabled, but not Gallery.
+        assert_eq!(
+            reason(&green, "SpeakerViewButton"),
+            Some(ForceDisabled::GreenRoom)
+        );
+        assert_eq!(
+            reason(&green, "AccessibilityButton"),
+            Some(ForceDisabled::GreenRoom)
+        );
+        assert_eq!(reason(&green, "GridButton"), None);
         assert_eq!(
             reason(&green, "RecordingButton"),
             Some(ForceDisabled::GreenRoom)

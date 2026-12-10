@@ -68,9 +68,10 @@ Window {
     /// A mute change we asked for, to announce (onMutedChanged).
     property bool announceMute: false
     function pressMic(direct) {
-        // Not while Teams disables the Mic (its shortcut and the flyout's
-        // mute button do nothing then, as the button).
-        if (hasAudio && !micUsable()) return
+        // Not while Teams disables or hides the Mic (its shortcut and the
+        // flyout's mute button do nothing then, as the button), with
+        // audio on or off.
+        if (!micUsable()) return
         const now = Date.now()
         if (hasAudio && now - lastMicToggle < 100) return
         lastMicToggle = now
@@ -1406,7 +1407,9 @@ Window {
         // The in-call speaker volume as last set (Teams' starts at 50).
         if (state === "calling" || state === "connecting") {
             const v = parseInt(settingsBackend.setting("speakerVolume"))
-            callBackend.setSpeakerVolume(isNaN(v) ? 50 : Math.max(0, Math.min(100, v)))
+            const kept = isNaN(v) || v <= 0 ? 50 : Math.min(100, v)
+            speakerVolumeBefore = kept; speakerMuted = false
+            callBackend.setSpeakerVolume(kept)
         }
     }
 
@@ -1581,11 +1584,17 @@ Window {
         if (v > 0) { speakerVolumeBefore = v; callBackend.setSpeakerVolume(0) }
         else callBackend.setSpeakerVolume(speakerVolumeBefore > 0 ? speakerVolumeBefore : 50)
         keepSpeakerVolume(callBackend.speakerVolume())
-        speakerMuted = callBackend.speakerVolume() === 0
     }
     property bool speakerMuted: false
-    /// Teams remembers the in-call speaker volume.
-    function keepSpeakerVolume(v) { settingsBackend.setSetting("speakerVolume", String(v)) }
+    /// Teams remembers the in-call speaker volume: the one muting comes
+    /// back to (a muted speaker keeps the volume it had, for unmuting and
+    /// for the next call).
+    function keepSpeakerVolume(v) {
+        speakerMuted = v === 0
+        if (v <= 0) return
+        speakerVolumeBefore = v
+        settingsBackend.setSetting("speakerVolume", String(v))
+    }
     /// Teams' enableSpeakerMutedIndicationInUbar (off in the live config):
     /// "Mute mic (speaker is muted)".
     readonly property bool speakerMutedIndication: backend.ecsSetting("calling", "enableSpeakerMutedIndicationInUbar") === "true"
@@ -4684,8 +4693,8 @@ Window {
             anchors.fill: parent
             cameraOn: win.cameraOn
             onClosed: win.side = ""
-            onTurnOnVideo: if (!win.cameraOn) win.runControl("VideoButton")
-            onTurnOffVideo: if (win.cameraOn) win.runControl("VideoButton")
+            onTurnOnVideo: if (!win.cameraOn) win.pressCamera()
+            onTurnOffVideo: if (win.cameraOn) win.pressCamera()
             onGreenScreenSettings: win.greenScreenSettings()
         }
         // Copilot (Teams' copilot side pane: 320 wide; a 44 tall header
@@ -4741,6 +4750,7 @@ Window {
         }
         AudioSettingsPane {
             onVolumeKept: v => win.keepSpeakerVolume(v)
+            onSpeakerMuteToggled: { win.toggleSpeaker(); audioSettingsPane.volume = callBackend.speakerVolume() }
             id: audioSettingsPane
             visible: win.side === "audio"
             roomAudio: win.roomDeviceJoined
@@ -5732,6 +5742,8 @@ Window {
     AudioFlyout {
         id: audioFlyout
         onVolumeKept: v => win.keepSpeakerVolume(v)
+        callMutesSpeaker: true
+        onSpeakerMuteToggled: { win.toggleSpeaker(); audioFlyout.volume = callBackend.speakerVolume() }
         muted: win.muted || !win.hasAudio
         roomAudio: win.roomDeviceJoined
         // Teams' Spatial audio row is off and disabled in a 1:1 call
@@ -5908,8 +5920,8 @@ Window {
         // Teams opens its Video effects and settings pane.
         onMoreVideoSettings: { videoEffectsPane.tab = "effects"; win.side = "video" }
         onMoreAvatarSettings: { videoEffectsPane.tab = "avatars"; win.side = "video" }
-        onTurnOnVideo: if (!win.cameraOn) win.runControl("VideoButton")
-        onTurnOffVideo: if (win.cameraOn) win.runControl("VideoButton")
+        onTurnOnVideo: if (!win.cameraOn) win.pressCamera()
+        onTurnOffVideo: if (win.cameraOn) win.pressCamera()
     }
     function videoOptionsForTest() { videoFlyout.parent = barItem("VideoButton"); videoFlyout.open() }
     function videoFlyoutForTest() { return videoFlyout }
@@ -6018,7 +6030,7 @@ Window {
             { k: "fullscreen", label: qsTr("Full screen"), keys: "F11", checked: win.visibility === Window.FullScreen }]
         items: win.meeting
             ? [{ k: "gallery", label: qsTr("Gallery"), icon: "view-gallery-20", checked: win.layout === "gallery" },
-               { k: "speaker", label: qsTr("Speaker", "calling:k26t72ax"), icon: "view-speaker-20", checked: win.layout === "speaker" }].concat(win.signMode ? [{ k: "sign", label: qsTr("Sign language"), icon: "hand-wave-20", checked: win.layout === "accessibility" }] : []).concat([
+               { k: "speaker", label: qsTr("Speaker", "calling:k26t72ax"), icon: "view-speaker-20", checked: win.layout === "speaker", enabled: win.holdOk("SpeakerViewButton") }].concat(win.signMode ? [{ k: "sign", label: qsTr("Sign language"), icon: "hand-wave-20", checked: win.layout === "accessibility", enabled: win.holdOk("AccessibilityButton") }] : []).concat([
                { k: "focus", label: qsTr("Focus on content"), icon: "view-focus-20", checked: win.layout === "focus", enabled: win.shareShown || win.layout === "focus" },
                { separator: true }])
               .concat(win.layout === "gallery" ? [
@@ -6028,7 +6040,7 @@ Window {
             // A 1:1 Teams call has Gallery and Speaker too (Teams hides
             // them only for 1:1 PSTN calls).
             : (win.pstnCall ? [] : [{ k: "gallery", label: qsTr("Gallery"), icon: "view-gallery-20", checked: win.layout === "gallery" },
-                                    { k: "speaker", label: qsTr("Speaker", "calling:k26t72ax"), icon: "view-speaker-20", checked: win.layout === "speaker" },
+                                    { k: "speaker", label: qsTr("Speaker", "calling:k26t72ax"), icon: "view-speaker-20", checked: win.layout === "speaker", enabled: win.holdOk("SpeakerViewButton") },
                                     { separator: true }])
               .concat([{ k: "fullscreen", label: qsTr("Full screen", "calling:k5hqewcjf"), icon: "full-screen-maximize-20", checked: win.visibility === Window.FullScreen },
                { k: "incoming", label: win.incomingVideoOff ? qsTr("Turn on other videos") : qsTr("Turn off other videos"), icon: "video-off-20" }])
@@ -6183,7 +6195,8 @@ Window {
     property Item talkFocusBefore: null
     Shortcut {
         sequence: "Ctrl+Space"; autoRepeat: false
-        enabled: win.pushToTalkOn && win.live && win.hasAudio && win.muted && !win.talkHeld
+        // Not while the Mic is disabled (a hard mute, policy): as its button.
+        enabled: win.pushToTalkOn && win.live && win.hasAudio && win.muted && !win.talkHeld && win.micUsable()
         onActivated: {
             win.talkHeld = true; win.talkFocusBefore = win.activeFocusItem
             win.toggleMute(); talkCatcher.forceActiveFocus()
@@ -6349,7 +6362,7 @@ Window {
     // PSTN call has no Gallery or Speaker.
     readonly property var newViewItems: (pstnCall ? [] : [
         { action: "gallery", label: qsTr("Gallery"), icon: "nmc-view", checked: layout === "gallery" },
-        { action: "speaker", label: qsTr("Speaker", "calling:k26t72ax"), icon: "nmc-speaker", checked: layout === "speaker" }]).concat(signMode ? [{ action: "signLanguage", label: qsTr("Sign language"), icon: "hand-wave-20", checked: layout === "accessibility" }] : []).concat([
+        { action: "speaker", label: qsTr("Speaker", "calling:k26t72ax"), icon: "nmc-speaker", checked: layout === "speaker", enabled: holdOk("SpeakerViewButton") }]).concat(signMode ? [{ action: "signLanguage", label: qsTr("Sign language"), icon: "hand-wave-20", checked: layout === "accessibility", enabled: holdOk("AccessibilityButton") }] : []).concat([
         { separator: true },
         { action: "fullscreen", label: qsTr("Full screen"), icon: "nmc-fullscreen", keys: "F11", checked: visibility === Window.FullScreen },
         { action: "focus", label: qsTr("Focus on content"), icon: "nmc-focus", checked: layout === "focus", enabled: shareShown || layout === "focus" },
@@ -6558,6 +6571,9 @@ Window {
                     color: theme.onFill(hcFillApps, appsHover.hovered ? theme.text : theme.textStrong)
                 }
                 HoverHandler { id: appsHover; cursorShape: Qt.PointingHandCursor }
+                // Disabled with the call's state, as More's other rows.
+                enabled: win.holdOk("MeetingAppsAddButton")
+                opacity: enabled ? 1 : 0.4
                 TapHandler { onTapped: { newMore.close(); win.runControl("MeetingAppsAddButton") } }
                 Accessible.role: Accessible.MenuItem
                 Accessible.name: qsTr("Apps")
@@ -7075,17 +7091,20 @@ Window {
             // Viewing: Take control (ppt-sharing-viewer-controls'
             // takeControlPptBtn).
             BarButton {
+                control: "PptControlsSection"
                 visible: win.pptViewed
                 icon: "take-control-20"; label: qsTr("Take control"); tip: qsTr("Take control")
                 onClicked: win.runControl("PptControlsSection")
             }
             BarButton {
+                control: "PptControlsSection"
                 visible: !win.pptViewed
                 id: pptLayoutB
                 icon: "scb-layout"; label: qsTr("Layout"); tip: qsTr("Layout")
                 onClicked: { pptLayoutMenu.parent = pptLayoutB; pptLayoutMenu.open() }
             }
             BarButton {
+                control: "PptControlsSection"
                 visible: !win.pptViewed
                 icon: win.newControls ? "nmc-share-stop" : "call-share-stop-filled"; label: qsTr("Stop sharing"); strong: !win.newControls
                 iconColor: theme.hc("#B10E1C", "#FFFFFF")
@@ -7238,12 +7257,15 @@ Window {
         property bool primary: false
         property bool usable: true
         property string tip: ""
+        // Usable, and not disabled by the call's state (ubar.disabled).
+        readonly property bool live: usable && (control === "" || win.holdOk(control))
+        readonly property string shownTip: tip !== "" ? tip : control !== "" ? win.forcedTip(control) : ""
         width: btbText.implicitWidth + 24.67 + 16; height: bar.height
         Rectangle {
             id: hcFill13
             anchors.centerIn: parent
             width: btbText.implicitWidth + 24.67; height: 31.33; radius: 4
-            color: btb.primary ? (!btb.usable ? theme.pick("#F0F0F0", "#333333", "#000000") : btbHover.hovered ? theme.brandHover : theme.brandFill)
+            color: btb.primary ? (!btb.live ? theme.pick("#F0F0F0", "#333333", "#000000") : btbHover.hovered ? theme.brandHover : theme.brandFill)
                 : btbHover.hovered ? theme.menuHover : theme.surface
             border.color: btb.primary ? "transparent" : theme.stroke; border.width: 0.67
             Text {
@@ -7252,11 +7274,11 @@ Window {
                 textFormat: Text.PlainText
                 text: btb.label
                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                color: !btb.usable ? theme.disabled : btb.primary ? theme.textOnBrand : theme.onFill(hcFill13, theme.text)
+                color: !btb.live ? theme.disabled : btb.primary ? theme.textOnBrand : theme.onFill(hcFill13, theme.text)
             }
-            HoverHandler { id: btbHover; cursorShape: btb.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
-            TapHandler { enabled: btb.usable; onTapped: win.runControl(btb.control) }
-            ToolTip.visible: btb.tip !== "" && btbHover.hovered; ToolTip.text: btb.tip
+            HoverHandler { id: btbHover; cursorShape: btb.live ? Qt.PointingHandCursor : Qt.ArrowCursor }
+            TapHandler { enabled: btb.live; onTapped: win.runControl(btb.control) }
+            ToolTip.visible: btb.shownTip !== "" && btbHover.hovered; ToolTip.text: btb.shownTip
         }
         Accessible.role: Accessible.Button
         Accessible.name: btb.label
