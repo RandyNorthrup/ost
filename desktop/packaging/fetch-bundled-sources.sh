@@ -22,10 +22,10 @@
 # (cat them together). Fails, writing nothing, if any source package can't
 # be fetched or checked: the release must not go out without it.
 #
-# It also holds the source of the libraries built from an upstream release
-# (BUNDLED-LIBRARIES.md's "Built from upstream source", such as FFmpeg):
-# the release tarball, checked against its listed SHA-256, and the script
-# that built it, in upstream/<name>-<version>/.
+# It also holds the source of the libraries from an upstream release
+# (BUNDLED-LIBRARIES.md's "From upstream releases", such as FFmpeg): the
+# source release, checked against its listed SHA-256, and the script that
+# built (or fetched) it, in upstream/<name>-<version>/.
 #
 # And the source of the AppImage runtime (the start of the
 # AppImage file, build-appimage.sh's RUNTIME_URL), which statically links
@@ -39,6 +39,7 @@
 # them, everything comes from the snapshots).
 set -eu
 LIST=$(readlink -f "$1")
+SRC_DIR=$(cd "$(dirname "$0")/../.." && pwd)
 V=$2
 mkdir -p "$3"
 OUT=$(cd "$3" && pwd)
@@ -174,29 +175,31 @@ f5fec23be76e50e2445ed2d018bac49b367490fc483c62c4637e99ec705d27ba type2-runtime-$
 db0238c5981dabbd80ee09ae15387f390091668ca060a7bc38047912491443d3 squashfuse-0.5.2.tar.gz https://github.com/vasi/squashfuse/archive/0.5.2.tar.gz
 EOF
 
-# Libraries built from an upstream release (BUNDLED-LIBRARIES.md's "Built
-# from upstream source": FFmpeg, build-ffmpeg.sh): the release tarball,
-# checked against the SHA-256 listed there, and the script that configured
-# and built it, in upstream/<name>-<version>/.
-upstream=$(awk -F' [|] ' '/^## / { on = ($0 ~ /^## Built from upstream source/) } on && NF >= 6 && $1 ~ /^[|] [A-Z]/ && $1 != "| Component" { sub(/^[|] /, "", $1); print $1, $2, $4, $5 }' "$LIST")
-printf '%s\n' "$upstream" | while read -r name ver url sum; do
-  [ -n "$name" ] || continue
+# Libraries from an upstream release (BUNDLED-LIBRARIES.md's "From
+# upstream releases": FFmpeg, built by build-ffmpeg.sh): the source
+# release, checked against the SHA-256 listed there, and the script its
+# "Built by" names (which built it, or fetched the project's binaries), in
+# upstream/<name>-<version>/. The script must pin that same SHA-256: this
+# checkout is the release's.
+awk -F' [|] ' '/^## / { on = ($0 ~ /^## From upstream releases/) } on && NF >= 7 && $1 ~ /^[|] [A-Z]/ && $1 != "| Component" { sub(/^[|] /, "", $1); print $1 "|" $2 "|" $4 "|" $5 "|" $6 }' "$LIST" > "$S/.uprows"
+while IFS='|' read -r name ver url sum by; do
   lc=$(echo "$name" | tr '[:upper:]' '[:lower:]')
   ud="$S/upstream/$lc-$ver"
-  script="$(dirname "$0")/build-$lc.sh"
+  script=$(echo "$by" | grep -o 'desktop/packaging/[a-z0-9-]*\.sh' | head -n 1)
   mkdir -p "$ud"
-  if [ "$(sh "$script" --version 2>/dev/null)" != "$ver" ]; then
-    echo "error: $script doesn't build $name $ver (this checkout isn't the release's)" >&2
+  if [ -z "$script" ] || ! grep -qF "$sum" "$SRC_DIR/$script"; then
+    echo "error: $name $ver: \"$by\" names no script here that pins $sum (this checkout isn't the release's)" >&2
     echo "$name" >> "$S/.upfailed"
   elif curl -fsSL --retry 3 -o "$ud/${url##*/}" "$url" && printf '%s  %s\n' "$sum" "$ud/${url##*/}" | sha256sum -c --quiet -; then
-    cp "$script" "$ud/"
-    echo "$name $ver: ${url##*/}, build-$lc.sh"
-    echo "$name|$ver|$url|${url##*/} build-$lc.sh" >> "$S/.upstream"
+    cp "$SRC_DIR/$script" "$ud/"
+    echo "$name $ver: ${url##*/}, ${script##*/}"
+    echo "$name|$ver|$url|${url##*/} ${script##*/}" >> "$S/.upstream"
   else
     echo "error: no checked $name $ver source ($url)" >&2
     echo "$name" >> "$S/.upfailed"
   fi
-done
+done < "$S/.uprows"
+rm -f "$S/.uprows"
 if [ -f "$S/.upfailed" ]; then failed="$failed $(tr '\n' ' ' < "$S/.upfailed")"; rm -f "$S/.upfailed"; fi
 
 if [ -n "$failed" ]; then
@@ -233,15 +236,16 @@ cp "$LIST" "$S/BUNDLED-LIBRARIES.md"
   done
   if [ -s "$S/.upstream" ]; then
     echo
-    echo "## Built from upstream source"
+    echo "## From upstream releases"
     echo
     echo "upstream/<name>-<version>/ holds the source of each library the"
-    echo "AppImage bundles that was built from an upstream release rather than"
-    echo "taken from Ubuntu: the release tarball as its project publishes it"
-    echo "(checked against the SHA-256 BUNDLED-LIBRARIES.md lists) and the"
-    echo "script that configured and built it (its configure line is also in"
-    echo "the AppImage's usr/share/doc/<name>/BUILD-INFO). Run the script with"
-    echo "an install folder to build the same libraries:"
+    echo "AppImage bundles from an upstream release rather than from Ubuntu:"
+    echo "the source release as its project publishes it (checked against the"
+    echo "SHA-256 BUNDLED-LIBRARIES.md lists) and the script that built it here"
+    echo "(its configure line is also in the AppImage's"
+    echo "usr/share/doc/<name>/BUILD-INFO), or that fetched the project's own"
+    echo "binaries. Run a build script with an install folder to build the same"
+    echo "libraries:"
     echo
     echo "    sh build-ffmpeg.sh <install folder>"
     echo

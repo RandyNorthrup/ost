@@ -16,13 +16,13 @@ copyright and licence terms are in usr/share/doc/<package>/copyright
 | libssl3t64 | 3.5.3-1ubuntu2 | openssl | 3.5.3-1ubuntu2 | lib/libssl.so.3, lib/libcrypto.so.3 |
 | libzstd1 | 1.5.7+dfsg-2 | libzstd | 1.5.7+dfsg-2 | lib/libzstd.so.1 |
 
-## Built from upstream source
+## From upstream releases
 
-Built while the AppImage was built.
+Not Ubuntu's.
 
-| Component | Version | Licence | Source | SHA-256 | Files |
-|---|---|---|---|---|---|
-| FFmpeg | 8.1.4 | GPL-2.0-or-later | https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz | 8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac | lib/libavcodec.so.62, lib/libavutil.so.60 |
+| Component | Version | Licence | Source | SHA-256 | Built by | Files |
+|---|---|---|---|---|---|---|
+| FFmpeg | 8.1.4 | GPL-2.0-or-later | https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz | 8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac | OST's release build (desktop/packaging/build-ffmpeg.sh) | lib/libavcodec.so.62, lib/libavutil.so.60 |
 
 ## The AppImage runtime
 
@@ -118,6 +118,7 @@ test("a library built from an upstream release is a generic purl with its tarbal
   assert.deepEqual(ff.licenses, [{ license: { id: "GPL-2.0-or-later" } }]);
   assert.deepEqual(ff.hashes, [{ alg: "SHA-256", content: "8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac" }]);
   assert.equal(ff.properties.find((p) => p.name === "ost:bundled-files").value, "lib/libavcodec.so.62, lib/libavutil.so.60");
+  assert.equal(ff.properties.find((p) => p.name === "ost:built-by").value, "OST's release build (desktop/packaging/build-ffmpeg.sh)");
   // No Ubuntu source package: the VEX takes it apart from the Ubuntu ones.
   assert.equal(ff.properties.find((p) => p.name === "ost:source-package"), undefined);
   assert.throws(

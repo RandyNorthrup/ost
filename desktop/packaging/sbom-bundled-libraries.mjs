@@ -3,7 +3,7 @@
 // tarball and AUR ost-bin, made from it) bundles, from the AppImage's own
 // BUNDLED-LIBRARIES.md (desktop/packaging/bundled-libraries.sh): every
 // Ubuntu package a bundled file came from, at its exact version and source
-// package, the libraries built from an upstream release (FFmpeg:
+// package, the libraries from an upstream release (FFmpeg, built by
 // build-ffmpeg.sh), and the components of the AppImage runtime. The crates compiled
 // into ost-desktop and teams-cli are in their own SBOMs (cargo-cyclonedx),
 // which the root component points to. The release workflow attaches all
@@ -63,17 +63,18 @@ export function parseBundledLibraries(md) {
     if (c.length < 4 || !c[0]) throw new Error(`malformed runtime row: | ${c.join(" | ")} |`);
     return { name: c[0], version: c[1], licence: c[2], upstream: c[3] };
   });
-  const upstream = tableRows(md, "Built from upstream source").map((c) => {
-    if (c.length < 6 || !c[0] || !c[1] || !/^https:\/\//.test(c[3]) || !/^[0-9a-f]{64}$/.test(c[4])) {
+  const upstream = tableRows(md, "From upstream releases").map((c) => {
+    if (c.length < 7 || !/^[A-Z]/.test(c[0]) || !c[1] || !/^https:\/\//.test(c[3]) || !/^[0-9a-f]{64}$/.test(c[4]) || !c[5]) {
       throw new Error(`malformed upstream row: | ${c.join(" | ")} |`);
     }
-    return { name: c[0], version: c[1], licence: c[2], source: c[3], sha256: c[4], files: c[5] };
+    return { name: c[0], version: c[1], licence: c[2], source: c[3], sha256: c[4], builtBy: c[5], files: c[6] };
   });
   return { packages, runtime, upstream };
 }
 
-// A Package URL for a library built from an upstream release tarball:
-// pkg:generic/<name>@<version> with the tarball's address and SHA-256.
+// A Package URL for a library from an upstream release (built here from its
+// tarball, or the project's own binaries): pkg:generic/<name>@<version> with
+// the source tarball's address and SHA-256.
 export function upstreamPurl(name, version, source, sha256) {
   return `pkg:generic/${encodeURIComponent(name.toLowerCase())}@${encodeURIComponent(version)}` +
     `?download_url=${encodeURIComponent(source)}&checksum=sha256:${sha256}`;
@@ -125,6 +126,7 @@ export function buildSbom(md, version, { epochSeconds } = {}) {
       externalReferences: [{ type: "distribution", url: u.source }],
       properties: [
         { name: "ost:upstream-component", value: u.name.toLowerCase() },
+        { name: "ost:built-by", value: u.builtBy },
         { name: "ost:bundled-files", value: u.files },
         { name: "ost:licence-file", value: `usr/share/doc/${u.name.toLowerCase()}/` },
         { name: "ost:build-info", value: `usr/share/doc/${u.name.toLowerCase()}/BUILD-INFO` },
@@ -203,7 +205,7 @@ function main(argv) {
   writeFileSync(out, `${JSON.stringify(bom, null, 2)}\n`);
   const runtime = bom.components.filter((c) => c["bom-ref"].startsWith("appimage-runtime:")).length;
   const upstream = bom.components.filter((c) => c["bom-ref"].startsWith("upstream:")).length;
-  console.log(`${out}: ${bom.components.length - runtime - upstream} Ubuntu packages, ${upstream} built from upstream source, ${runtime} runtime components`);
+  console.log(`${out}: ${bom.components.length - runtime - upstream} Ubuntu packages, ${upstream} from upstream releases, ${runtime} runtime components`);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || "").href) main(process.argv.slice(2));

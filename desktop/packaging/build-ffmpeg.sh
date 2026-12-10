@@ -162,7 +162,7 @@ cp "$S/COPYING.GPLv2" "$S/COPYING.LGPLv2.1" "$S/LICENSE.md" "$D/"
   echo "licence: GPL-2.0-or-later"
   echo "source: $FFMPEG_URL"
   echo "sha256: $FFMPEG_SHA256"
-  echo "built-by: desktop/packaging/build-ffmpeg.sh"
+  echo "built-by: OST's release build (desktop/packaging/build-ffmpeg.sh)"
   # The libraries by soname, as they're bundled.
   printf 'files:'
   for f in "$P"/lib/lib*.so.*; do
