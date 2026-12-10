@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@idle-private-agent'
 created_date: '2026-12-03T12:07:00Z'
-updated_date: '2026-12-10T03:26:00Z'
+updated_date: '2026-12-10T16:59:00Z'
 labels:
   - perf
 dependencies: []
@@ -130,6 +130,8 @@ Built so far (#301, the native side): the working set goes back to the system wh
 Built so far (part 5: #337, #338, #339, merged together as #339): FFmpeg opened with dlopen on first use instead of linked; Qt Multimedia's backend still loads at start as on main (loading it on first use delayed the first ring and other media by about 90 ms, so that was reverted), now just after the first frame; Settings' sound preview and video clips' players made on first use; the English catalogue keeps only its plural rows; popups and People made when first opened, with the profile flyout, Settings and more and the event card made when the pointer or keyboard comes onto them; the title bar's buttons in the Tab order with Enter/Space, as Teams'; Qt WebEngine loaded when a web page is first shown, and on hover of a web app. Every first open measured (pointer and keyboard) is equal to main or faster, start-up about 450 ms faster; idle numbers in docs/perf/benchmarks.md.
 
 - 2026-12-10 02:00–03:25 UTC, quiet linuxlt: b19 (#339 at 4cb23f3a) against base7 (the same main), 3 idle runs each with every log kept. b19's first run was discarded because a sign-in renewal ran at its start, and an extra run replaced it. Medians: PSS 229.8 against 249.0 MB, private 221.9 against 242.2, RSS 253.1 against 269.4, committed 426.4 against 449.6. The b10 numbers above came from a build that kept Qt Multimedia's backend out of the start, which was reverted.
+
+2026-12-10, part 5 as merged (#339 head 34eeca39, b27) against main 0b8408df (base11), linuxlt, release builds: idle PSS median 210.8 (198.2-233.7) against 241.4; private 207.2 against 235.9; RSS 223.4 against 259.1; committed 419.2 against 448.6; CPU 0.05% both. Teams desktop 26304 on testpc1 the same day (16:54-16:59 UTC): private working set median 215.1 (201.4-606.7), working set 360.7, private bytes 1113.0, CPU 2.91%. OST wins every measure, private and PSS narrowly (4-8 MB); Teams was 302.7 on 2026-12-09 (build 26334). Start-up interactive 1679-1714 against 1921-1963 ms. First opens with a 100 ms lead: event card and profile flyout faster, Settings and more and the status menu 3-4 ms slower at the median; with no lead (an accessibility press on an unfocused control) +5-12 ms once: the follow-up task-0492-popup-pages closes both (Randy, 2026-12-10). docs/perf/benchmarks.md has the tables.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

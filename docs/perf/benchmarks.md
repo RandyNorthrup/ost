@@ -60,84 +60,74 @@ Each metric starts at a **start** event and ends at a **stop** event. "Shown" me
 
 Lower is better for every metric.
 
-## Idle memory against Teams desktop: 2026-12-09 (TASK-0492, part 5)
+## Idle memory against Teams desktop: 2026-12-10 (TASK-0492, part 5)
 
-On 2026-12-07 OST won working set and committed memory but still lost private memory and PSS to Teams desktop's private working set, by 10 and 15 MB. Part 5 (#337, #338, #339) removes what idle OST held for nothing (closed popups' contents, Qt WebEngine, the English catalogue's full index) without making any measured path slower than main. Everything was measured again the same day against Teams.
+On 2026-12-07 OST won working set and committed memory but still lost private memory and PSS to Teams desktop's private working set, by 10 and 15 MB. Part 5 (#337, #338, #339, merged as #339) removes what idle OST held for nothing (closed popups' contents, Qt WebEngine, the English catalogue's full index) and measures every path it touches against main.
 
 **Builds and clients:**
-- **OST main:** main `ca1ca45c` with only the perf steps added (PerfTest's `popups`, `webapp` and `settings` steps): base3, then base4 with the same code and the later steps. Both are release + `test-harness` builds.
-- **OST after:** b19, which is #339's head (all three PRs, 4cb23f3a) on main `e3838d47`, with base7 being that same main plus the perf steps and test hooks, both release + `test-harness`. The first-open tables below are from b15, which had the same code on those paths; b15 is the PRs' code before the last review fixes, which don't touch them. The binaries were checked for their QML (each build's new identifiers in its compiled units) after a stale-build problem in the build script was found.
-- Both ran on linuxlt as ost-test1 in profile `spatest`: cold launches, alternating builds, `tools/perf/ost_bench.py`, `OST_CAMERA_DEVICE=/dev/video99` (no camera) unless stated. Runs were in quiet windows with no other agent's process on linuxlt; each run notes the processes running.
-- **Teams desktop:** 26334.1702.5446.5646 (WebView2 158.0.4370.61) on testpc1, signed in as ost-test1 (checked with `ost-signin status`). It was restarted at 06:06 UTC, then `tools/perf/teams_desktop.sh idle` ran: its neutral chat, 10 min idle, five 60 s samples, 06:19–06:23 UTC. testpc1's Teams lock and build lock were held throughout, nothing ran in its WSL, and Windows CPU was 2.7% with 9.5 GB free. (A run at 05:04 UTC, while Teams was still in another agent's test meeting and testpc1 had 1.3 GB free, gave 1.1–1.3 GB and was discarded.)
+- **OST after:** b27, #339's head `34eeca39` on main `0b8408df`. **OST main:** base11, that main with only the same perf steps and test hooks (PerfTest, HarnessTests). Both are release + `test-harness` builds made on the test PCs' WSL (Ubuntu 26.04, Ubuntu's Qt 6.10.2). Each binary was checked for its QML (each build's own identifiers in its compiled units).
+- Rows marked with another build were measured on an earlier build of the same PRs, named where it's used: b22 (#339 on main `bd899d9a`, against base9, that main), b19, b15, b12, b10 and b9 (on main `e3838d47` or `ca1ca45c`, against base3, base4 and base7).
+- All on linuxlt as ost-test1 in profile `spatest`: cold launches, alternating or rotated builds, `tools/perf/ost_bench.py`, `OST_CAMERA_DEVICE=/dev/video99` (no camera) unless stated. Runs were in quiet windows with no other agent's process on linuxlt. Each run's log is kept and was checked for a sign-in renewal, a token refresh, 401s it doesn't also get on main, or an incoming call. A run another process touched is discarded and said so.
+- **Teams desktop:** Teams desktop 26304.1215.5447.8183 (WebView2 158.0.4370.61) on testpc1, signed in as ost-test1 (`ost-signin status`). It was restarted at 16:41 UTC, then `tools/perf/teams_desktop.sh idle` ran: its neutral chat, 10 min idle, five 60 s samples, 16:54–16:59 UTC. testpc1's Teams lock, build lock and the ost-test1 account lock were held throughout, and nothing ran in its WSL; Windows CPU was 1.9% with 10.6 GB free. (A first attempt at 16:26 recorded one sample, 226.9 MB, before its results file failed to write. Windows' "You're almost done setting up your PC" prompt was on testpc1's screen throughout and was left alone.)
 
 ### What changed
 
 - **#337, libraries and media:**
-  - FFmpeg is no longer linked. It is opened with `dlopen` the first time a clip renders or a video background plays (`desktop/src/ffmpeg_lazy.cpp`). Linked, it and the ~140 libraries it pulls in held 6.4 MB of private relocated data and took about 56 ms at every start.
+  - FFmpeg is no longer linked. It is opened with `dlopen` the first time a clip renders or a video background plays (`desktop/src/ffmpeg_lazy.cpp`). Linked, it and the ~140 libraries it pulls in held 6.4 MB of private relocated data and took about 56 ms at every start. The AppImage bundles the five libraries and its build fails if one is missing.
   - Qt Multimedia's backend (its FFmpeg plugin, which links the same libraries) still loads at start, as on main. Loading it on first use was tried and reverted. The first media object costs about 90 ms (88–94 ms with Qt 6.11's `qml`; the second costs 0), so the first ring, notification sound and media view would each have waited for it. What moved is when the start loads it: Main.qml has the notification banners read the audio devices just after its first frame instead of before it.
   - Settings' sound-preview player and video clips' players are made on first use.
   - The English string catalogue keeps only the rows with plural forms (about 1.4 MB less).
 - **#338, popups:**
   - At idle, 9,249 of 18,182 QML objects (51%) were inside 264 closed popups (19.6 MB of heap, by `memprobe`'s `MEMPROBE_KILLPOPUPS`). Each popup's content is now made when it first opens.
-  - The profile flyout, Settings and more, and Calendar's event card are made when the pointer comes onto their button or event, or the keyboard does. The title bar's buttons are now in the Tab order, as Teams', and Enter or Space presses them. So their first open isn't slower.
+  - The profile flyout, Settings and more, and Calendar's event card are made when the pointer comes onto their button or event, the keyboard does, or a touch presses it. The title bar's buttons are now in the Tab order, as Teams', and Enter or Space presses them.
   - People is made when first opened. The title bar and Calendar do no timed work while hidden.
 - **#339, Qt WebEngine:**
   - It is no longer linked, and nothing Main.qml loads at start imports it. Every web view lives in a file loaded by its address when first needed. That was 6.3 MB of relocated data and about 28 ms of loading.
-  - The pointer on a web app's tile or row loads Qt WebEngine ahead of the click.
+  - The pointer on a web app's tile or row loads Qt WebEngine ahead of the click (#361 does the same for every other way a page opens).
 
 ### Result: idle after 10 minutes
 
-OST: b19 against base7, alternating cold launches on linuxlt, 2026-12-10 02:00–03:25 UTC, nothing else running. Every run's log was kept and checked for a sign-in renewal, a token refresh, 401s or an incoming event inside the 10 idle minutes. b19's first run (02:00) is discarded: its start found spatest's refresh token refused overnight, and the silent renewal loaded Qt WebEngine and its processes (PSS 312.2, committed 865.9 MB). One more b19 run at 03:13 replaced it. MB = 2^20 bytes, median (min–max) of 3 each.
+OST: b27 against base11, alternating cold launches on linuxlt, 2026-12-10 11:45–16:46 UTC, nothing else running. Every run's log was kept and checked: no sign-in renewal, call or 401 inside the 10 idle minutes. One base11 run (14:38–14:49) is discarded: another agent read a 320 MB file on linuxlt at 14:47 (its log is kept, renamed DISCARDED). MB = 2^20 bytes, median (min–max).
 
-| Idle, 10 min | OST main (base7) | OST after (b19) | Teams desktop (2026-12-09) | OST after against Teams |
+| Idle, 10 min | OST main (base11, 4 runs) | OST after (b27, 3 runs) | Teams desktop (2026-12-10, 5 samples) | OST after against Teams |
 |---|---|---|---|---|
-| Working set (OST: RSS) | 269.4 (269.0–298.6) | **253.1** (247.4–257.8) | 475.5 (357.7–496.1) | −222 MB (−47%): **OST** |
-| Private (OST: Private_Clean + Private_Dirty; Teams: private working set) | 242.2 (241.8–265.0) | **221.9** (215.4–226.6) | 302.7 (217.1–309.3) | −81 MB (−27%): **OST** |
-| PSS (the scoreboard's `idle_ram_mb`, against Teams' private working set) | 249.0 (248.5–273.6) | **229.8** (223.6–234.5) | 302.7 | −73 MB (−24%): **OST** |
-| Committed (Teams: private bytes) | 449.6 (444.3–452.1) | **426.4** (413.5–429.1) | 1065.3 (1051.8–1076.5) | −639 MB (−60%): **OST** |
-| Anonymous, touched (+ swap) | 213.5 (209.8–223.6) | 186.8 (179.9–189.7) | – | |
-| `idle_cpu_pct` | 0.05% (0.05–0.05) | 0.03% (0.02–0.05) | 1.77% (0.88–2.81) | **OST** |
+| Working set (OST: RSS) | 259.1 (253.5–273.3) | **223.4** (208.7–257.7) | 360.7 (346.7–756.9) | −137 MB (−38%): **OST** |
+| Private (OST: Private_Clean + Private_Dirty; Teams: private working set) | 235.9 (231.4–249.0) | **207.2** (195.4–226.4) | 215.1 (201.4–606.7) | −8 MB (−4%): **OST** |
+| PSS (the scoreboard's `idle_ram_mb`, against Teams' private working set) | 241.4 (236.6–254.7) | **210.8** (198.2–233.7) | 215.1 | −4 MB (−2%): **OST** |
+| Committed (Teams: private bytes) | 448.6 (446.0–451.7) | **419.2** (418.1–432.2) | 1113.0 (1110.6–1114.3) | −694 MB (−62%): **OST** |
+| `idle_cpu_pct` | 0.05% (0.05–0.07) | 0.05% (0.03–0.12) | 2.91% (2.13–15.44) | **OST** |
 
-- **OST wins every measure against Teams desktop's same-day medians.** Teams' lowest sample (217.1 MB private working set at 10 minutes, before its work brought it back to 293–309 MB) is under OST's PSS. So is 2026-12-07's 216 MB, which was measured another day.
-- Against main, the three PRs take off about 20 MB of private memory and PSS, 16 MB of working set and 23 MB of committed memory. That's less than an earlier build (b10: about 50 MB) that also left Qt Multimedia's backend out of the start. That build delayed the first ring, sound and media view (above), so the backend loads at start as on main.
+- **OST wins every measure against Teams desktop's same-day medians, but private memory and PSS only narrowly.** Teams today (build 26304) sat 90 MB lower than on 2026-12-09 (302.7 MB, build 26334). One of b27's three runs (233.7) was above Teams' median, and Teams' lowest sample (201.4) is below OST's median.
+- Against main, #339 takes off about 30 MB of PSS and private memory, 36 MB of working set and 29 MB of committed memory.
+- Earlier the same day, b22 (#339 on main `bd899d9a`) against base9 (that main): PSS 206.4 and 208.8 against 244.3, 247.1 and 247.6; private 200.2 and 203.5 against 237.5–241.7.
 
 ### Speed
 
-**The scoreboard's suite** (`scroll,chats,older,teams,channel,thread,search,calendar,onedrive,call,join`): base3 against b9, an earlier build of the PRs with Qt Multimedia's backend still loading on first use. Alternating, 3 launches each, 04:40–04:51 UTC (6 for the start-up rows). Medians:
+**Start-up** (b27 against base11, 3 cold launches each, 2026-12-10 13:58–14:12 UTC): `startup_cold_interactive` 1702, 1714, 1679 against 1921, 1963, 1963 ms; `startup_cold_chatlist` 1686, 1697, 1662 against 1854, 1897, 1897; `first_frame` 1496, 1503, 1470 against 1726, 1754, 1783.
 
-| Metric | main (base3) | after (b9) | Teams desktop (2026-12-05 scoreboard) |
-|---|---|---|---|
-| `startup_cold_chatlist` | 2004 ms | **1591 ms** | 6.16 s |
-| `startup_cold_interactive` | 2069 ms | **1606 ms** | 6.63 s |
-| `chatlist_scroll_p50` / `p90` | 17 / 18 ms | 17 / 17 ms | 32 / 33 ms |
-| `chatlist_scroll_jank` | 0.7% | 0.0% | 73.9% |
-| `switch_teams` | 17 ms (n=15) | 17 ms (n=15) | 95 ms |
-| `search_people` | 39 ms | 38 ms | 477 ms |
-| `search_messages` | 666 ms | 547 ms | 732 ms |
-| `onedrive_root` | 177 ms | 165 ms | 445 ms |
-| `call_connect` | 2474 ms | 2136 ms | 2.68 s |
-| `join_meeting` | 507 ms | 493 ms | 1.24 s |
+**First opens** (ms, first open). "Lead" is the 100 ms between the pointer reaching a button, the keyboard focusing it or a touch pressing it, and the click (`--perf-hover-ms=100`). b27 or b27c (the same build with Calendar's clock as main's, which no popup reads) against base11, 6 launches each, 2026-12-10 11:20–14:12 UTC:
 
-- **The opens with each build's own timeline cache** (the scoreboard's conditions; alternating launches make both builds miss the cache). Blocks of launches in a row per build, 06:54–07:06 UTC, each block's first launch left out, b10 against base3: `open_chat_1to1` 78 against 87 ms, `open_chat_group` 107 against 113, `open_channel` 140 against 148 (n=7), `open_thread` 157 against 190. `scrollback_all` is network-bound, 966 (848–1193) against 899 (787–1320) ms. `calendar_week` 46 against 48 ms. (Calendar's clock had been set again in Calendar's first frame, which cost 10 ms in b9: 30 against 19. It's now set 50 ms later.)
-- **Start-up with the PRs as they stand** (b19 against base7, 4 cold launches each, 03:09–03:13 UTC): `startup_cold_interactive` 1672–1696 against 2024–2081 ms, `first_frame` 1458–1477 against 1811–1870 ms.
-- **The first notification sound and ring** (b19 against base7; from the banner's add() or the ring's start to the player playing). Sound: 32, 34, 34, 34 and 47 ms against 33, 34, 34, 37 and 42. Ring: 13, 13, 13, 25 and 26 ms against 13, 14, 26, 26 and 26. Both play on the speaker chosen in Settings ▸ Devices. Checked with a PipeWire null sink set as `speakerDevice` before the launch, both builds played the banner sound and the ring on it. As on main, a speaker chosen while OST runs reaches the banner sound only after a restart (TASK-0658).
+| Popup | main, lead | after, lead | main, no lead | after, no lead |
+|---|---|---|---|---|
+| Calendar's event card | 22, 23, 25, 20, 22, 25 | 16, 15, 18, 22, 30, 19 | 25, 19, 24 | 36, 38, 26 |
+| Profile flyout | 30, 27, 23, 30, 19, 34 | 37, 23, 23, 25, 26, 22 | 32, 35, 27 | 40, 39, 45 |
+| Its status menu | 36, 33, 36, 33, 32, 37 | 38, 42, 62, 38, 33, 36 | 34, 36, 32 | 38, 51, 36 |
+| Settings and more | 15, 13, 15, 15, 14, 14 | 28, 13, 22, 16, 12, 21 | 14, 16, 15 | 18, 20, 30 |
+| The emoji picker | 494, 555, 508, 486, 433, 344 | 440, 351, 412, 555, 467, 483 | 497, 452, 472 | 607, 575, 335 |
+| A chat's More options | 27, 25, 26, 26, 25, 25 | 28, 28, 31, 31, 25, 26 | 26, 26, 47 | 27, 27, 25 |
+| A chat row's More | 11, 12, 12, 11, 11, 11 | 12, 12, 12, 12, 12, 12 | 12, 12, 12 | 12, 11, 13 |
+| The chat list's filter menu | 23, 22, 22, 21, 22, 22 | 25, 24, 23, 21, 22, 21 | 23, 22, 23 | 22, 23, 22 |
+| New items | 27, 29, 26, 25, 26, 26 | 27, 28, 31, 26, 33, 27 | 27, 27, 36 | 36, 29, 28 |
 
-**First opens** (b15 against base4, 12:46–13:03 UTC, nothing else running, 2 launches each; ms, first open):
+- With a lead, the event card and the profile flyout open faster than on main. Settings and more and the status menu are 3–4 ms slower at the median (18.5 against 14.5, 38 against 34.5), with a wide spread on this side.
+- "No lead" is a click with nothing before it (3 launches each): what an accessibility press on an unfocused control does (voice control and the like). There the popup's content is made inside the open: +5 to +12 ms, once per run.
+- `calendar_week` with the week's data there (b27, base11, 3 each, 13:58–14:12 UTC): 27, 23, 24 against 26, 25, 20 ms.
 
-| Popup | main, pointer | after, pointer | main, keyboard | after, keyboard | Teams desktop (CDP click, 2026-12-08) |
-|---|---|---|---|---|---|
-| Profile flyout | 22, 31 | 21, 25 | 21, 33 | 19, 23 | 53–251 |
-| Its status menu | 44, 51 | 45, 47 | 48, 50 | 41, 48 | – |
-| Settings and more | 14, 19 | 13, 14 | 13, 25 | 13, 14 | 55–331 |
-| Calendar's event card | 24, 24 | 17, 20 | – | – | – |
-| The first web app's view (Whiteboard) | 324, 329 | 287, 293 | – | – | – |
-
-- "Pointer" rests on the button 150 ms before the click (`--perf-hover-ms=150`), "keyboard" puts the focus on it first (`--perf-focus`, as Tab or a screen reader does).
-- Made in the background on hover, the status menu inside the profile flyout was 10 ms slower than main (50 against 40), because its menus finished their making at their own first open. It's made at once now.
-- The event card's keyboard path (Tab and Enter on an event) comes with the calendar's keyboard work (#349) and will be measured then.
-- An earlier run of these opens (06:26–06:54 UTC) overlapped another agent's headless Chromes on linuxlt and doesn't count.
-
-**Settings, Devices and the camera preview** (b12 against base4, 3 launches each, 11:29–11:31 UTC; the camera is a v4l2loopback device fed by ffmpeg's `testsrc`, loaded for the runs and unloaded after): Settings' first open 289 against 291 ms, its Devices page 32 against 34, the camera preview's first frame 49 against 51.
+**Earlier builds of the PRs** (the code on these paths unchanged since):
+- **The scoreboard's suite** (`scroll,chats,older,teams,channel,thread,search,calendar,onedrive,call,join`), b9 against base3, 3 launches each, 2026-12-09 (medians): `chatlist_scroll_p50` 17 against 17 ms, `switch_teams` 17 against 17, `search_people` 38 against 39, `search_messages` 547 against 666, `onedrive_root` 165 against 177, `call_connect` 2136 against 2474, `join_meeting` 493 against 507.
+- **The opens with each build's own timeline cache**, b10 against base3: `open_chat_1to1` 78 against 87 ms, `open_chat_group` 107 against 113, `open_channel` 140 against 148, `open_thread` 157 against 190.
+- **The first notification sound and ring**, b19 against base7 (5 each): sound 32, 34, 34, 34, 47 against 33, 34, 34, 37, 42 ms; ring 13, 13, 13, 25, 26 against 13, 14, 26, 26, 26. Both on the speaker chosen in Settings ▸ Devices before the launch (a PipeWire null sink).
+- **Settings, Devices and the camera preview**, b12 against base4 (3 each; a v4l2loopback camera fed by ffmpeg's `testsrc`): Settings' first open 289 against 291 ms, Devices 32 against 34, the preview's first frame 49 against 51.
 
 ## The Backend split (TASK-0589): 2026-12-08/09
 
