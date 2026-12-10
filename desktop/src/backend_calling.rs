@@ -9608,7 +9608,7 @@ impl qobject::CallBackend {
                             this.invite_ended(&gone)
                         }
                     });
-                    outgoing_request(|c| c.remove_request(&id, &name)).await
+                    cancel_invite(&id, &name).await
                 }
                 _ => Some(Ok(())),
             };

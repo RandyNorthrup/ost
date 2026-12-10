@@ -1551,6 +1551,32 @@ impl ActiveCall {
         Some((self.invited.remove(i), r))
     }
 
+    /// Remove someone from the call, or stop ringing someone we invited
+    /// (Teams' removeParticipant with `to`, as
+    /// [`super::outgoing::OutgoingCall::remove_request`]).
+    pub fn remove_request(&self, auth: &CallAuth, id: &str, name: &str) -> Request<()> {
+        let prepared = (|| {
+            let link = self
+                .conversation_link("removeParticipant")
+                .context("This call can't remove people")?;
+            let me = self.me.as_ref().context("Not in the call's conversation")?;
+            let body = serde_json::json!({
+                "participants": { "from": me.json(), "to": [{ "id": id, "displayName": name }] },
+                "links": {
+                    "removeParticipantSuccess": me.callback("conversation/removeParticipantSuccess/"),
+                    "removeParticipantFailure": me.callback("conversation/removeParticipantFailure/"),
+                },
+            });
+            anyhow::Ok((link, body))
+        })();
+        let (http, token) = (auth.http.clone(), auth.skype_token.clone());
+        Box::pin(async move {
+            let (link, body) = prepared?;
+            cc_request(&http, &token, reqwest::Method::POST, &link, &body, "Remove").await?;
+            Ok(())
+        })
+    }
+
     /// Tell the meeting whether we want live captions (`PUT
     /// updateEndpointMetadata` with our `transcriptionPrefs`), as a joined
     /// meeting does.
