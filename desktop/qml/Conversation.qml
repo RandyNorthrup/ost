@@ -2186,6 +2186,8 @@ Rectangle {
                         color: root.liveBand ? theme.hc("#FFFFFF", "#000000") : theme.brand
                     }
                     HoverHandler { cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered && tabItem.channelTab) root.warmWeb() }
+                    // (A touch has no hover: the press, before the tap.)
+                    PointHandler { onActiveChanged: if (active && tabItem.channelTab) root.warmWeb() }
                     TapHandler {
                         onTapped: {
                             const t = tabItem.channelTab

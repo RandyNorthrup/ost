@@ -463,6 +463,11 @@ impl qobject::Backend {
         }
     }
 
+    pub fn watch_ctrl(self: Pin<&mut Self>, on: bool) {
+        // SAFETY: an atomic store (src/native.cpp).
+        unsafe { crate::ost_watch_ctrl(on) };
+    }
+
     pub fn preload_web_engine(self: Pin<&mut Self>) {
         if !WEBENGINE_PRELOADED.swap(true, std::sync::atomic::Ordering::SeqCst) {
             let qt = self.qt_thread();

@@ -539,9 +539,9 @@ Rectangle {
                 // The pointer on a web app's tile: Qt WebEngine loads (Main).
                 HoverHandler { id: hover; onHoveredChanged: if (hovered) railItem.rail.appHovered(railItem.modelData.key) }
                 // (One path for a click and an assistive technology's press:
-                // TASK-0662.)
+                // TASK-0662. A touch has no hover: the press, before the tap.)
                 function activate() { if (!railItem.modelData.divider) railItem.rail.activate(railItem.modelData.key) }
-                TapHandler { onTapped: railItem.activate() }
+                TapHandler { onPressedChanged: if (pressed) railItem.rail.appHovered(railItem.modelData.key); onTapped: railItem.activate() }
                 // Keyboard (Teams' app bar: Ctrl+F6 lands on its first app;
                 // Up / Down move, Enter or Space opens, the 2 px ring).
                 Rectangle {
@@ -907,11 +907,12 @@ Rectangle {
             font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(row, theme.text)
         }
         HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) row.warmUp() }
+        PointHandler { onActiveChanged: if (active) row.warmUp() }
         // (Its user opens the entry, and loads Qt WebEngine ahead of a web
         // app's open: an inline component can't reach this file's root;
         // TASK-0662.)
         signal activated()
-        /// The pointer on the row (TASK-0492).
+        /// The pointer on the row, or a press on it (TASK-0492).
         signal warmUp()
         function activate() { row.activated() }
         TapHandler { onTapped: row.activate() }

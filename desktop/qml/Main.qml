@@ -99,7 +99,14 @@ Window {
     Connections {
         target: backend
         function onWebEnginePreloaded(due) { webAppsProfile.warmRenewal(() => { if (due) backend.renewSignIn() }) }
+        // Ctrl down with a web app at Ctrl+1 … 9: it may be about to open.
+        function onCtrlPressed() { webAppsProfile.warm() }
     }
+    // A web app pinned where Ctrl+1 … 9 opens it: Ctrl's press warms Qt
+    // WebEngine (once), as the pointer on its tile does (TASK-0492).
+    readonly property bool webAppOnCtrl: { hostedModel.count; return !webAppsProfile.impl && !webAppsProfile.warming.length && rail.barEntries.slice(0, 9).some(e => window.hostedAppKey(e.key)) }
+    onWebAppOnCtrlChanged: backend.watchCtrl(webAppOnCtrl)
+    QtObject { Component.onCompleted: backend.watchCtrl(window.webAppOnCtrl) }
     Theme {
         id: theme
         readonly property string forced: (Qt.application.arguments.find(a => a.startsWith("--theme=")) || "").slice(8)

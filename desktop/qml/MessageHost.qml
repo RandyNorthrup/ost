@@ -629,6 +629,10 @@ Item {
     // then the message's HTML; a message with cards gives its raw HTML with
     // each card as text (reader_html, app-host.md "Immersive Reader").
     function openImmersiveReader(m) {
+        // (Its page is compiled while the reader's token comes over the
+        // network, for an open with no highlight first: a tap on a touch
+        // screen; TASK-0492.)
+        root.warmWeb()
         const d = new Date(m.time || m.timestamp || Date.now())
         const chunks = [{ content: (m.sender || "") + " " + d.toLocaleDateString(Qt.locale("en_US"), "M/d/yyyy") + " " + d.toLocaleTimeString(Qt.locale("en_US"), "h:mm:ss AP") + " <br/>", mimeType: "text/html" }]
         if (m.subject) chunks.push({ content: "<br/>" + m.subject + "<br/>", mimeType: "text/html" })

@@ -90,6 +90,8 @@ unsafe extern "C" {
     /// Note the time of each user input, for mem_trim's working-set trim
     /// (src/native.cpp).
     fn ost_install_input_watch();
+    /// Report Ctrl's next press once, or stop (src/native.cpp).
+    pub(crate) fn ost_watch_ctrl(on: bool);
     /// The QML engine's network allowlist and rich text's file guard,
     /// with OST's own folders (newline-separated; src/netguard.cpp).
     fn ost_install_net_guard(engine: *mut core::ffi::c_void, roots: *const core::ffi::c_char);
@@ -128,6 +130,13 @@ fn net_guard_roots() -> std::ffi::CString {
 ///
 /// # Safety
 /// `html` is null or NUL-terminated; `out` has `cap` writable bytes.
+/// Ctrl went down while watched (src/native.cpp's input watch, on the GUI
+/// thread): the window warms Qt WebEngine for a web app on Ctrl+1 … 9.
+#[unsafe(no_mangle)]
+pub extern "C" fn ost_ctrl_pressed() {
+    ffi::guard("ost_ctrl_pressed", (), backend::request_ctrl_pressed);
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ost_sanitize_pasted_html(
     html: *const core::ffi::c_char,

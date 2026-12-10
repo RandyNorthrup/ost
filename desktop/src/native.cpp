@@ -977,6 +977,7 @@ extern "C" void ost_install_qt_message_handler() noexcept
     qInstallMessageHandler(ostQtMessageHandler);
 }
 
+#include <QtGui/QKeyEvent>
 #include <QtCore/QElapsedTimer>
 #include <atomic>
 #include <cstdint>
@@ -984,6 +985,9 @@ extern "C" void ost_install_qt_message_handler() noexcept
 // When the user last used OST: a key, a click, a turn of the wheel, a
 // touch, the pointer moving over one of its windows. The working set goes
 // back to the system once nobody has for a while (mem_trim.rs, TASK-0492).
+// (main.rs: Ctrl went down while watched.)
+extern "C" void ost_ctrl_pressed() noexcept;
+
 namespace {
 QElapsedTimer &inputClock()
 {
@@ -991,12 +995,20 @@ QElapsedTimer &inputClock()
     return clock;
 }
 std::atomic<qint64> lastInputMs {0};
+// Ctrl going down, reported once (ost_watch_ctrl): Ctrl+1 … 9 may be
+// about to open a web app pinned there (TASK-0492).
+std::atomic<bool> ctrlWatch {false};
 
 class InputWatch : public QObject
 {
 public:
     bool eventFilter(QObject *, QEvent *event) override
     {
+        if (event->type() == QEvent::KeyPress && ctrlWatch.load(std::memory_order_relaxed)) {
+            const auto *key = static_cast<QKeyEvent *>(event);
+            if (key->key() == Qt::Key_Control && !key->isAutoRepeat() && ctrlWatch.exchange(false))
+                ost_ctrl_pressed();
+        }
         switch (event->type()) {
         case QEvent::KeyPress:
         case QEvent::MouseButtonPress:
@@ -1013,6 +1025,12 @@ public:
     }
 };
 } // namespace
+
+// Report Ctrl's next press (once) to ost_ctrl_pressed, or stop.
+extern "C" void ost_watch_ctrl(bool on) noexcept
+{
+    ctrlWatch.store(on, std::memory_order_relaxed);
+}
 
 // Start watching (once, on the GUI thread, with the application made).
 extern "C" void ost_install_input_watch() noexcept

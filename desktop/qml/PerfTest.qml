@@ -842,9 +842,13 @@ Item {
     // success).
     function step_webapp(done) {
         var view = () => { var v = win.hostedAppView("whiteboard"); return v ? v.view : null }
+        // --perf-webapp-via=link: as a Teams link to the app opens it
+        // (openAppById), with nothing before it.
+        var viaLink = arg("--perf-webapp-via", "") === "link"
         var click = () => {
             var start = Date.now()
-            refs.kRail.openAppNow("whiteboard")
+            if (viaLink) win.openAppById("", "Whiteboard")
+            else refs.kRail.openAppNow("whiteboard")
             timed(start, () => !!view(), 30000, (ms, ok) => {
                 log("webapp_view", ok ? ms : "timeout")
                 // OST's host page (a local page), then the app in its frame
@@ -863,7 +867,12 @@ Item {
         // (--perf-hover-ms=<ms>: the pointer on the app's row that long
         // before the click.)
         var hoverMs = Number(arg("--perf-hover-ms", "0"))
-        if (hoverMs > 0 && refs.kRail.appHovered) { refs.kRail.appHovered("whiteboard"); later(hoverMs, click) } else click()
+        // (--perf-ctrl-ms=<ms>: Ctrl down that long before, as for Ctrl+1 …
+        // 9 on a pinned web app; the press as the input watch reports it.)
+        var ctrlMs = Number(arg("--perf-ctrl-ms", "0"))
+        if (hoverMs > 0 && refs.kRail.appHovered) { refs.kRail.appHovered("whiteboard"); later(hoverMs, click) }
+        else if (ctrlMs > 0 && be.ctrlPressed) { be.ctrlPressed(); later(ctrlMs, click) }
+        else click()
     }
 
     function step_onedrive(done) {

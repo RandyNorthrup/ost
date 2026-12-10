@@ -295,6 +295,8 @@ Item {
     /// outside the app, e.g. a tab made with Graph) and a stage view's.
     property bool validFirst: false
     function loadHostPage(ctx) {
+        // (The view not made yet: when it is.)
+        if (!root.web) { root.pendingCtx = ctx; return }
         // A personal app's context: its tab's entity, full screen or not;
         // the server-rendering host feature for Copilot (measured).
         const personal = root.personalTab ? { entityId: root.personalTab.entity_id, subEntityId: root.personalSubEntity, isFullScreen: root.personalFullScreen } : {}
@@ -690,11 +692,27 @@ Item {
         + " const d = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'contentWindow');"
         + " if (d && d.get) Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', { configurable: true, enumerable: d.enumerable, get() { const w = d.get.call(this);"
         + "  try { if (w && w.__ostPrint !== w.print) { w.__ostPrint = () => send(w.document); w.print = w.__ostPrint } } catch (e) {} return w } }); })()"
-    Component.onCompleted: {
+    // The view and the web profile's files, compiled in the background when
+    // this is the first web page (Qt WebEngine loads with them); a hosted
+    // app reads its tab and context over the network meanwhile, which its
+    // page waits for anyway (TASK-0492: a link or command opens an app
+    // with no pointer on it first).
+    property var viewFiles: []
+    property var pendingCtx: null
+    function makeView() {
         webLoader.setSource("WebAppWeb.qml", { app: root, webProfile: webAppsProfile, appHost: appHostBackend, hostChannel: hostChannel })
         if (root.teamsHost) web.addScript("ost-print-hook", root.printHookScript)
         markMedia()
         if (root.frameScript) web.addScript("ost-app-frame", root.frameScript)
+        if (!root.teamsHost) whenMediaReady(() => web.url = root.home)
+        ready = true
+        if (root.pendingCtx) { const ctx = root.pendingCtx; root.pendingCtx = null; root.loadHostPage(ctx) }
+    }
+    Component.onCompleted: {
+        root.viewFiles = ["WebProfile.qml", "WebAppWeb.qml"].map(f => Qt.createComponent(f, Component.Asynchronous))
+        const settled = () => root.viewFiles.every(c => c.status !== Component.Loading)
+        if (settled()) root.makeView()
+        else for (const c of root.viewFiles) c.statusChanged.connect(() => { if (!root.ready && settled()) root.makeView() })
         if (root.teamsHost) {
             // Qt's web channel client, from Qt's own resources.
             const x = new XMLHttpRequest()
@@ -705,8 +723,7 @@ Item {
             }
             x.open("GET", "qrc:///qtwebchannel/qwebchannel.js")
             x.send()
-        } else whenMediaReady(() => web.url = root.home)
-        ready = true
+        }
     }
     // Another page for the same view (a different channel's Page).
     onHomeChanged: if (ready) { if (root.teamsHost) { if (root.channelJs && !root.homeTemplate) root.startHost() } else whenMediaReady(() => web.url = root.home) }
