@@ -40,6 +40,18 @@ Window {
     property bool muted
     property bool hasAudio: true
     property real connectedAt: 0
+    // (kept with a call put on hold for another and given back with it)
+    onConnectedAtChanged: if (callBackend.callConnectedAtMs !== connectedAt) callBackend.callConnectedAtMs = connectedAt
+    Connections {
+        target: callBackend
+        function onCallConnectedAtMsChanged() {
+            const at = callBackend.callConnectedAtMs
+            if (at > 0 && at !== win.connectedAt) {
+                win.connectedAt = at
+                win.seconds = Math.floor((Date.now() - at) / 1000)
+            }
+        }
+    }
     // The next "connected" is the same call carried on (a transfer, merge
     // or park retrieve replaced it without closing the window), so the
     // clock keeps running instead of restarting.
