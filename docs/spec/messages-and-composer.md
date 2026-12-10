@@ -1037,7 +1037,7 @@ Groups are separated by dividers; empty groups are skipped.
 - **Attach menu** (916609):
   - "Search cloud files" box, then a "Recent cloud files" list.
   - Items: "Attach cloud files", "Browse Teams and Channels" (channels), "Upload from this device", "Upload from your mobile device" (conditional).
-  - Disabled offline. OST: Attach (and Alt+Shift+O) is off while Qt's network information says there is no network (`backend.networkOffline`; Teams goes by the browser's onLine).
+  - Disabled offline. OST: Attach (and Alt+Shift+O) is off while the machine is offline (`backend.networkOffline`, NetworkManager's state, TASK-0633; Teams goes by the browser's onLine).
 - **Attach menu, measured** (winpc 2026-11-12, OST group test):
   - A popover centred on the Attach button, its bottom at the button's top: 306.3 x 438.3, white, radius 4, shadow 16.
   - The search box (padding 7 10 5): 285 x 32, #F5F5F5, radius 4, a 14 px #616161 search glyph at 13.7, "Search cloud files" (14 px) at 42.7.
