@@ -39,6 +39,7 @@ Item {
             if (root.filters) { root.filterStep(s); return }
             if (root.sectionsCheck) { root.sectionStep(s); return }
             if (root.channelPhase) { root.channelStep(s); return }
+            if (root.meetingPhase) { root.meetingStep(s); return }
             switch (s) {
             case 0: {
                 root.refs.kRail.current = "chat"
@@ -644,6 +645,110 @@ Item {
             if (!left.length) { root.check("both test channels deleted", true); finish(); return }
             if (!root.csData.sent) { for (const c of left) B.channelAction("delete-channel", t.id, t.thread_id, c.id); root.csData = { sent: true }; return }
             if (s % 10 === 0) B.reloadTeams()
+            return
+        }
+    }
+    // --chat-meeting-check=<phase> (TASK-0610 #8): a meeting chat you
+    // declined leaves the list, as Teams. schedule (ost-test1): a Teams
+    // meeting in 3 hours with OST Test 2 and 3, and a message in its chat.
+    // decline (OST Test 2 or 3): the chat is listed, then the meeting is
+    // declined and the chat leaves the list. cancel (ost-test1): cancels it.
+    readonly property string meetingPhase: { const a = Qt.application.arguments.find(x => x.startsWith("--chat-meeting-check=")); return a ? a.split("=")[1] : "" }
+    readonly property string meetingSubject: "OST declined meeting check"
+    property var md: ({})
+    property string ms: "start"
+    property int msDeadline: 0
+    function msGo(next, steps) { root.ms = next; root.msDeadline = root.step + (steps || 75) }
+    function calEvents() { try { return JSON.parse(root.refs.kCalendarBackend.calendarJson || "[]") } catch (e) { return [] } }
+    function testMeeting() { return root.calEvents().find(e => e.subject === root.meetingSubject && !e.is_cancelled) || null }
+    function loadCal() {
+        const from = new Date(Date.now() - 3600 * 1000), to = new Date(Date.now() + 2 * 86400 * 1000)
+        root.refs.kCalendarBackend.loadCalendar(from.toISOString(), to.toISOString())
+    }
+    Connections {
+        target: root.meetingPhase && root.refs ? root.refs.kCalendarBackend : null
+        function onCalendarActionDone(op, result, error) { root.md = Object.assign({}, root.md, { ["done_" + op]: error ? "error: " + error : "ok" }) }
+    }
+    function meetingStep(s) {
+        const L = root.list, B = root.refs.kChatBackend, Cal = root.refs.kCalendarBackend
+        const finish = () => { console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit() }
+        if (s > 2 && root.ms !== "start" && root.step > root.msDeadline) { root.check("meeting check step " + root.ms + " in time", false); finish(); return }
+        if (root.ms === "start") {
+            if (s === 0) { root.refs.kRail.current = "chat"; return }
+            if (s < 4) return
+            root.loadCal()
+            root.msGo(root.meetingPhase === "schedule" ? "made?" : root.meetingPhase === "decline" ? "find" : "cancel")
+            return
+        }
+        if (root.ms === "made?") {
+            if (s % 8 === 0) root.loadCal()
+            if (root.step < root.msDeadline - 70) return
+            const ev = root.testMeeting()
+            if (ev) { root.log("already scheduled:", ev.id); root.msGo("post", 120); return }
+            const start = new Date(Date.now() + 3 * 3600 * 1000), end = new Date(start.getTime() + 30 * 60 * 1000)
+            const form = { subject: root.meetingSubject, start: start.toISOString(), end: end.toISOString(), online: true, showAs: "busy",
+                           attendees: [{ address: "ost-test2@scnetsolutions.com", name: "OST Test 2", type: "Required" },
+                                       { address: "ost-test3@scnetsolutions.com", name: "OST Test 3", type: "Required" }],
+                           bodyHtml: "", location: "" }
+            Cal.calendarAction("schedule", JSON.stringify({ form: form }))
+            root.msGo("scheduled", 120)
+            return
+        }
+        if (root.ms === "scheduled") {
+            if (!root.md.done_schedule) return
+            root.check("meeting scheduled", root.md.done_schedule === "ok")
+            if (root.md.done_schedule !== "ok") { root.log(root.md.done_schedule); finish(); return }
+            root.msGo("post", 120)
+            return
+        }
+        if (root.ms === "post") {
+            if (s % 6 === 0) root.loadCal()
+            const ev = root.testMeeting()
+            if (!ev || !ev.chat_id) return
+            root.log("meeting chat:", ev.chat_id)
+            B.sendChatWindowMessage(ev.chat_id, "OST declined meeting check: a message so the chat would be listed", "[]", "")
+            root.msGo("posted", 20)
+            return
+        }
+        if (root.ms === "posted") { if (root.step >= root.msDeadline - 2) { root.check("a message posted in the meeting chat", true); finish() } return }
+        if (root.ms === "find") {
+            if (s % 6 === 0) { root.loadCal(); B.retryChats() }
+            const ev = root.testMeeting()
+            if (!ev || !ev.chat_id) return
+            const listed = L.chats.some(c => c.id === ev.chat_id && !c.hidden)
+            if (!listed) return
+            root.md = Object.assign({}, root.md, { ev: ev })
+            root.check("the meeting chat is listed before declining", true)
+            root.shot("meeting-before")
+            Cal.calendarAction("respond", JSON.stringify({ id: ev.id, event: { id: ev.id, ical_uid: ev.ical_uid, event_type: ev.event_type, start_utc: ev.start_utc, series_master_id: ev.series_master_id }, series: false, response: "decline", send: true, note: "" }))
+            root.msGo("declined", 200)
+            return
+        }
+        if (root.ms === "declined") {
+            if (!root.md.done_respond) return
+            if (root.md.done_respond !== "ok") { root.check("declined", false); root.log(root.md.done_respond); finish(); return }
+            if (s % 8 === 0) B.retryChats()
+            const id = root.md.ev.chat_id
+            const c = L.chats.find(x => x.id === id)
+            if (c && !c.hidden) return
+            root.check("a declined meeting's chat leaves the list (Teams' rsvpStatus rule)", true)
+            root.shot("meeting-after")
+            finish()
+            return
+        }
+        if (root.ms === "cancel") {
+            if (s % 8 === 0) root.loadCal()
+            if (!root.md.sent) {
+                if (root.step < root.msDeadline - 70) return
+                const ev = root.testMeeting()
+                if (!ev) { root.check("no test meeting left", true); finish(); return }
+                Cal.calendarAction("cancel", JSON.stringify({ event: ev, teamId: "", note: "", scope: "" }))
+                root.md = { sent: true }
+                return
+            }
+            if (!root.md.done_cancel) return
+            root.check("the test meeting cancelled", root.md.done_cancel === "ok")
+            finish()
             return
         }
     }
