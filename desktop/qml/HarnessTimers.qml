@@ -9493,8 +9493,31 @@ QtObject {
     // the Mic and Camera tooltips pictured, the mic unmuted for its level
     // glyph, then left: the bar must be gone once the call ends. CALLBAR
     // lines; pictures -bar-*.png.
+    // --call-bar-test=watch:<join URL>: join that meeting and log the bar
+    // (and picture it) every 10 s until the meeting ends (or an hour), for
+    // a side-by-side with Teams desktop (roles changed by the organizer
+    // meanwhile; stop OST to end it sooner).
     Timer {
-        readonly property string arg: Qt.application.arguments.find(a => a.startsWith("--call-bar-test")) || ""
+        readonly property string arg: Qt.application.arguments.find(a => a.startsWith("--call-bar-test=watch:")) || ""
+        running: arg !== "" && backend.signedIn
+        interval: 10000; repeat: true
+        property int step: 0
+        property bool joined: false
+        onTriggered: {
+            if (step === 0) callBackend.joinMeeting(arg.slice("--call-bar-test=watch:".length), "")
+            const live = callBackend.callState !== ""
+            if (live) joined = true
+            console.warn("CALLBAR watch", step, JSON.stringify(live ? needCallWindow().barDumpForTest() : { state: "" }))
+            if (callBackend.callState === "connected") needCallWindow().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-watch-" + step + ".png")))
+            if ((joined && !live) || step > 360) {
+                if (live) callBackend.hangUp()
+                Qt.quit(); return
+            }
+            step++
+        }
+    },
+    Timer {
+        readonly property string arg: (Qt.application.arguments.find(a => a.startsWith("--call-bar-test")) || "").startsWith("--call-bar-test=watch:") ? "" : Qt.application.arguments.find(a => a.startsWith("--call-bar-test")) || ""
         readonly property bool meetNow: arg === "--call-bar-test=meetnow"
         running: arg !== "" && backend.signedIn && (!meetNow || chatList.chats.some(c => c.name === "OST group test"))
         interval: 2000; repeat: true
