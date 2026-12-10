@@ -45,11 +45,19 @@ packages and features as the line job with a dated nightly
 fuzzing's) and that nightly's own `llvm-cov` and `llvm-profdata`. It runs
 every night, by hand, and on pull requests that change the workflow; the
 run's summary has the branch figure with the files below left out and with
-nothing left out, and the `coverage-branch` artifact has its `lcov.info`
-and per-file summaries. A branch is each way out of a condition (`if`,
+nothing left out, and the `coverage-branch` artifact has its
+`branch-lcov.info` and per-file summaries. A branch is each way out of a condition (`if`,
 `match` arms, `&&`/`||`) that llvm-cov instruments; a line can be covered
 while one of its branches never runs, so the branch figure sits below the
 line figure. It has no floor yet.
+
+First measured on 2026-12-10 (the Coverage run 48456006372 of PR #366, on
+main 860e977): **72.02%** of branches with the files below left out (7,104
+of 25,388 missed), **60.19%** with nothing left out (12,421 of 31,203). That
+is below gold's 80%; the largest gaps are the call engine's handlers in
+`backend.rs` (1,429 branches missed), `src/api/messages.rs` (341),
+`src/calling/webrtc_audio.rs` (290), `call_waiting.rs` (218) and
+`room_remote.rs` (186).
 
 Run it locally with a nightly that has the `llvm-tools` component:
 
@@ -135,6 +143,7 @@ Line counts are llvm-cov's (lines with code) when the file was left out.
 | 2026-12-05 (#222, #226, #227, #228, #236 merged, the files above left out (#234); CI run 47451514406) | 72.53% (52,997 of 192,932 lines missed) | 84.37% (25,310 of 161,976 lines missed) | 84% |
 | 2026-12-05 (TASK-0536 and TASK-0537's tests (#244), six more desktop files left out; CI run 47480550148) | 75.28% (47,717 of 193,015 lines missed) | 87.93% (19,498 of 161,527 lines missed) | 87% |
 | 2026-12-05 (main after #244 merged, head c68981dc; CI run 47500796279) | 75.27% (47,726 of 193,019 lines missed) | 87.92% (19,509 of 161,531 lines missed) | 87% |
+| 2026-12-10 (main 860e977 after TASK-0589's split, with PR #366's workflow; CI run 48456006372) | 75.01% (51,114 of 204,568 lines missed) | 87.55% (21,337 of 171,365 lines missed) | 87% |
 
 The files left out hold 31,488 of the 193,019 measured lines (16%), of
 which `backend_qobject.rs` is 23,005. Quote the two figures together, as in
