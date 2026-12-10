@@ -98,7 +98,10 @@ Window {
     }
     Connections {
         target: backend
-        function onWebEnginePreloaded(due) { webAppsProfile.warmRenewal(() => { if (due) backend.renewSignIn() }) }
+        // (Then the freed memory goes back: the renewal's first web profile
+        // forks Qt WebEngine's processes from OST, and a fork copies the
+        // page tables of every page OST holds; TASK-0492.)
+        function onWebEnginePreloaded(due) { webAppsProfile.warmRenewal(() => { gc(); backend.trimMemory("renewal"); if (due) Qt.callLater(() => backend.renewSignIn()) }) }
         // Ctrl down with a web app at Ctrl+1 … 9: it may be about to open.
         function onCtrlPressed() { webAppsProfile.warm() }
     }
