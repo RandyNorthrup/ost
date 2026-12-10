@@ -998,3 +998,7 @@ mod tests {
 #[cfg(test)]
 #[path = "preferences_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "preferences_more_tests.rs"]
+mod more_tests;
