@@ -20363,7 +20363,7 @@ QtObject {
         running: harness.rcCommands !== ""
         interval: 1000; repeat: true
         onTriggered: {
-            const state = callBackend.callState + " peer=" + callBackend.callPeer + " sharing=" + callBackend.callSharing + " held=" + callBackend.callHeld + " waiting=" + callBackend.callWaitingJson + " presenting=" + callBackend.callPresentingJson + " heldcall=" + callBackend.callHeldCallJson + " toasts=" + banners.onScreen.join(",") + " otherdevice=" + (callBackend.otherDeviceCallJson ? "yes" : "")
+            var state = callBackend.callState + " peer=" + callBackend.callPeer + " sharing=" + callBackend.callSharing + " held=" + callBackend.callHeld + " waiting=" + callBackend.callWaitingJson + " presenting=" + callBackend.callPresentingJson + " heldcall=" + callBackend.callHeldCallJson + " toasts=" + banners.onScreen.join(",") + " otherdevice=" + (callBackend.otherDeviceCallJson ? "yes" : "")
             if (state !== harness.rcLastState) { harness.rcLastState = state; console.warn("RC state", state) }
             const x = new XMLHttpRequest()
             x.open("GET", "file://" + harness.rcCommands, false)
