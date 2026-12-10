@@ -65,18 +65,26 @@ Popup {
     // code and en-us strings; docs/spec/store.md §10): an info bar, Request
     // access, and a page in the dialog for the reason (200 characters at
     // most) and Submit request. Once sent: Requested, and the bar says so;
-    // a request still open shows Request in review.
+    // a request already open when the details opened: Request in review.
     readonly property bool blocked: !!d && !!d.blocked && !d.installed
-    readonly property var request: { const r = root.host.appRequestJson ? JSON.parse(root.host.appRequestJson) : null; return r && r.app === appId ? r : null }
-    readonly property bool requested: !!request && !!request.request
+    /// This app's request state, as last answered for it ({busy} while one
+    /// goes; {request: {status, …} | null, sent} or {error}). Kept here, so
+    /// a late answer for another app can't replace it.
+    property var request: null
+    /// The request was asked for since this app's details opened.
+    property bool requestLoaded: false
+    // A denied (or failed) request can be made again, as in Teams.
+    readonly property bool requested: !!request && !!request.request && ["denied", "failed", "rejected"].indexOf(String(request.request.status || "").toLowerCase()) < 0
     readonly property bool requestBusy: !!request && !!request.busy
     /// Sent from this dialog just now (the bar reads "Request sent").
     property bool justRequested: false
     property bool requestFailed: false
     /// A request from the page is on its way.
     property bool submitting: false
-    function requestLabel() { return root.requested ? qsTr("Requested") : qsTr("Request access") }
-    function openRequest() { if (root.requested) return; requestReason.text = ""; root.requestFailed = false; root.view = "request"; requestReason.forceActiveFocus() }
+    // Teams: Requested once sent from here, Request in review for one
+    // already open.
+    function requestLabel() { return root.justRequested ? qsTr("Requested") : root.requested ? qsTr("Request in review") : qsTr("Request access") }
+    function openRequest() { if (root.requested || root.requestBusy) return; requestReason.text = ""; root.requestFailed = false; root.view = "request"; requestReason.forceActiveFocus() }
     function submitRequest() {
         if (root.requestBusy) return
         root.requestFailed = false
@@ -86,19 +94,22 @@ Popup {
     Connections {
         target: root.host
         function onAppRequestJsonChanged() {
-            const r = root.request
-            if (!r || r.busy || !root.submitting) return
+            let r = null
+            try { r = JSON.parse(root.host.appRequestJson) } catch (e) { return }
+            if (!r || r.app !== root.appId) return
+            root.request = r
+            if (r.busy || !root.submitting) return
             root.submitting = false
             if (r.error || !r.sent) { root.requestFailed = true; return }
             root.justRequested = true
             if (root.view === "request") root.view = "main"
         }
-        function onAppDetailsJsonChanged() { if (root.blocked && !root.request) root.host.loadAppRequest(root.appId) }
+        function onAppDetailsJsonChanged() { if (root.blocked && !root.requestLoaded) { root.requestLoaded = true; root.host.loadAppRequest(root.appId) } }
     }
 
     function show(id, target) { history = []; addTo = target || null; load(id); open() }
     function load(id) {
-        appId = id; view = "main"; languagesOpen = false; rating = 0; justRequested = false; requestFailed = false; submitting = false
+        appId = id; view = "main"; languagesOpen = false; rating = 0; justRequested = false; requestFailed = false; submitting = false; request = null; requestLoaded = false
         appHostBackend.appDetailsLoad(id)
         appHostBackend.appReviewsLoad(id, "highest", 2, false)
         appHostBackend.appSimilarLoad(id)
@@ -995,7 +1006,7 @@ Popup {
                 Text { textFormat: Text.PlainText; text: qsTr("Reason for requesting access (optional)"); font.family: root.ui.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.ui.text }
                 Rectangle {
                     width: parent.width; height: 96; radius: 4
-                    color: root.ui.input
+                    color: root.ui.inputFilled
                     border.width: requestReason.activeFocus ? 2 : 0.67; border.color: requestReason.activeFocus ? root.ui.brand : root.ui.transparentStroke
                     ScrollView {
                         anchors.fill: parent

@@ -1637,10 +1637,16 @@ impl qobject::AppHostBackend {
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
-                if let Some(r) = &reason {
-                    api::store_content::request_app(&client, &app, r).await?;
-                }
-                api::store_content::app_request(&client, &app).await
+                let Some(r) = &reason else {
+                    return api::store_content::app_request(&client, &app).await;
+                };
+                api::store_content::request_app(&client, &app, r).await?;
+                // Sent: the request is there even when reading it back fails
+                // or isn't visible yet, so it shows as pending.
+                let read = api::store_content::app_request(&client, &app).await;
+                Ok(read.ok().flatten().or_else(|| {
+                    Some(json!({ "id": app, "status": "Pending", "reasonForRequest": r }))
+                }))
             }
             .await;
             let _ = qt.queue(move |mut this| {

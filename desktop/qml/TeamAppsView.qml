@@ -69,6 +69,7 @@ Item {
     }
 
     Rectangle {
+        visible: !view.channelEmpty
         id: hcFill1
         x: view.chatMode ? 24 : 44; y: view.chatMode ? 13.3 : 28.6; width: 140.8; height: view.chatMode ? 21.3 : 31.3; radius: 4
         color: moreHover.hovered ? theme.menuHover : theme.surface
@@ -85,18 +86,20 @@ Item {
         Accessible.name: qsTr("Get more apps")
     }
     Plain {
-        visible: view.owner && !view.chatMode
+        visible: !view.channelEmpty && (view.owner && !view.chatMode)
         x: 199.8; y: 28.6
         icon: "webhook-20"; text: qsTr("Create an outgoing webhook")
         onClicked: webhook.start()
     }
     Plain {
+        visible: !view.channelEmpty
         x: view.chatMode ? 551 : 531; y: view.chatMode ? 8 : 28.3
         icon: "arrow-sort-20"; text: qsTr("Sort")
         active: view.sorted
         onClicked: { if (view.sorted) view.descending = !view.descending; view.sorted = true }
     }
     Rectangle {
+        visible: !view.channelEmpty
         x: view.chatMode ? 662 : parent.width - 40 - width; y: view.chatMode ? 8 : 28.3; width: 210; height: 32; radius: 4
         color: theme.inputFilled; border.color: theme.transparentStroke
         Rectangle { visible: find.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: theme.brand }
@@ -115,6 +118,7 @@ Item {
     }
 
     Flickable {
+        visible: !view.channelEmpty
         x: view.chatMode ? 1 : 21; y: view.chatMode ? 49 : 68.3
         width: view.chatMode ? Math.min(890, parent.width - 2) : Math.min(836, parent.width - 56); height: parent.height - y
         contentHeight: list.implicitHeight
@@ -174,6 +178,8 @@ Item {
         visible: view.channelEmpty
         anchors.fill: parent
         color: view.ui.pick("#FFFFFF", "#292929", "#000000")
+        // (Over the hidden list and toolbar: nothing passes through.)
+        MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: w => w.accepted = true }
         Column {
             anchors.centerIn: parent
             Image {
