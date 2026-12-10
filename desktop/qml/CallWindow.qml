@@ -2501,7 +2501,7 @@ Window {
     readonly property Item barForTest: bar
     /// The bar as the call-bar harness reads it (TASK-0600/0602/0619).
     function barDumpForTest() {
-        const b = n => { const i = barItems[n]; return i && ubar.bar.concat(ubar.end).indexOf(n) >= 0 ? { enabled: i.enabled, icon: i.icon, tip: i.shownTip, levelIcon: !!i.levelIcon, level: i.level } : null }
+        const b = n => { const i = barItems[n]; return i && ubar.bar.concat(ubar.end).indexOf(n) >= 0 ? { enabled: i.usable !== undefined ? i.usable : i.enabled, icon: i.icon, tip: i.shownTip, levelIcon: !!i.levelIcon, level: i.level } : null }
         return {
             state: state, mounted: barMounted, visible: middleSlot.visible, bar: ubar.bar, end: ubar.end,
             disabled: ubar.disabled, micReason: ubar.micReason || "", cameraReason: ubar.cameraReason || "",
@@ -7202,7 +7202,7 @@ Window {
             tip: win.cameraPending ? qsTr("Turning on camera…") : win.cameraOn ? qsTr("Turn camera off") : qsTr("Turn camera on")
             shortcut: "Ctrl+Shift+O"
             // Disabled while it turns (Teams' isTogglingVideo).
-            enabled: win.controlEnabled("VideoButton") && disabledReason.length === 0 && !win.cameraPending
+            mainEnabled: win.controlEnabled("VideoButton") && disabledReason.length === 0 && !win.cameraPending
             // Teams' Camera ▾ (video-button-configure, "Open video options").
             split: true; chevronLabel: qsTr("Open video options")
             chevronChecked: videoFlyout.visible && videoFlyout.parent === camB
@@ -7226,7 +7226,7 @@ Window {
                 : win.muted ? qsTr("Unmute mic")
                 : win.speakerMutedIndication && win.speakerMuted ? qsTr("Mute mic (speaker is muted)") : qsTr("Mute mic")
             shortcut: "Ctrl+Shift+M"
-            enabled: win.controlEnabled("MicrophoneButton") && disabledReason.length === 0
+            mainEnabled: win.controlEnabled("MicrophoneButton") && disabledReason.length === 0
             split: true; chevronLabel: qsTr("Open audio options")
             chevronChecked: audioFlyout.visible && audioFlyout.parent === micB
             onClicked: win.runControl("MicrophoneButton")
@@ -7324,7 +7324,7 @@ Window {
         /// The chevron is usable with the button (Teams' split buttons),
         /// except where a control says otherwise (the Mic's stays usable
         /// while there is any audio device: subControlDisabled).
-        property bool chevronEnabled: bb.control === "MicrophoneButton" ? win.ubar.micReason !== "NoDevices" && win.holdOk("MicrophoneButton") : bb.enabled
+        property bool chevronEnabled: bb.control === "MicrophoneButton" ? win.ubar.micReason !== "NoDevices" && win.holdOk("MicrophoneButton") : bb.usable
         /// The Mic's glyph with the voice's level in it (MicLevelIcon)
         /// while the mic is on (Teams' volume renderer).
         readonly property bool levelIcon: control === "MicrophoneButton" && win.hasAudio && !win.muted
@@ -7336,12 +7336,19 @@ Window {
         property string control: ""
         // Controls that don't set their own: off where Teams forces them off.
         enabled: control.length === 0 || win.holdOk(control)
+        /// The button itself is usable. A split button whose chevron stays
+        /// usable without it (Mic with no mic selected: Teams' Audio
+        /// settings ▾) sets this rather than enabled, which would take the
+        /// pointer from the chevron too (a disabled item's children get no
+        /// taps).
+        property bool mainEnabled: true
+        readonly property bool usable: enabled && mainEnabled
         /// Disabled: the reason in place of the tooltip, without the
         /// shortcut (Teams' disabledTooltip; the shortcut only shows on an
         /// enabled control). Teams' forced reasons by default.
         property string disabledTip: control.length > 0 ? win.disabledTipFor(control) : ""
-        readonly property string shownTip: !bb.enabled && disabledTip.length > 0 ? disabledTip
-            : tip + (shortcut.length > 0 && bb.enabled ? " (" + shortcut + ")" : "")
+        readonly property string shownTip: !bb.usable && disabledTip.length > 0 ? disabledTip
+            : tip + (shortcut.length > 0 && bb.usable ? " (" + shortcut + ")" : "")
         signal clicked()
         signal chevronClicked()
         /// Right-click (the new controls' Move / Pin / Unpin menu), at the
@@ -7406,7 +7413,7 @@ Window {
             // other half a shade lighter (Leave in its red tints).
             color: !win.newControls ? ((chevHover.hovered && bb.chevronEnabled || bb.chevronChecked) ? theme.rowHover : "transparent")
                  : (chevHover.hovered && bb.chevronEnabled || bb.chevronChecked) ? (bb.danger ? theme.nmcLeaveHover : theme.nmcHover)
-                 : bbHover.hovered && bb.enabled ? (bb.danger ? theme.nmcLeaveHoverOther : theme.nmcHoverOther) : "transparent"
+                 : bbHover.hovered && bb.usable ? (bb.danger ? theme.nmcLeaveHoverOther : theme.nmcHoverOther) : "transparent"
             // Disabled together with the button (Teams' split buttons).
             opacity: bb.chevronEnabled ? 1 : 0.45
             FluentIcon { x: bb.compact ? 4 : 3; y: bb.compact ? 10 : 16; name: "call-chevron"; size: bb.compact ? 12 : 16
@@ -7421,11 +7428,11 @@ Window {
             x: bb.bx; y: bb.by; width: bb.bw; height: bb.compact ? 32 : 48
             radius: 4
             topRightRadius: bb.split ? 0 : 4; bottomRightRadius: bb.split ? 0 : 4
-            color: !win.newControls ? (bbHover.hovered && bb.enabled ? theme.rowHover : "transparent")
+            color: !win.newControls ? (bbHover.hovered && bb.usable ? theme.rowHover : "transparent")
                  : bb.dropTarget ? theme.nmcDropTarget
-                 : bbHover.hovered && bb.enabled ? (bb.danger ? theme.nmcLeaveHover : theme.nmcHover)
-                 : bb.split && chevHover.hovered && bb.enabled ? (bb.danger ? theme.nmcLeaveHoverOther : theme.nmcHoverOther) : "transparent"
-            opacity: bb.enabled ? 1 : 0.45
+                 : bbHover.hovered && bb.usable ? (bb.danger ? theme.nmcLeaveHover : theme.nmcHover)
+                 : bb.split && chevHover.hovered && bb.usable ? (bb.danger ? theme.nmcLeaveHoverOther : theme.nmcHoverOther) : "transparent"
+            opacity: bb.usable ? 1 : 0.45
             MicLevelIcon {
                 visible: bb.levelIcon
                 x: bb.compact ? 6 : (bb.bw - 25) / 2; y: bb.compact ? 6 : 3.5
@@ -7493,8 +7500,8 @@ Window {
                 width: bb.compact ? bb.bw - 1.3 : bb.bw * 0.66; height: 2; radius: 1
                 color: win.newControls ? theme.nmcChecked : theme.brand
             }
-            HoverHandler { id: bbHover; cursorShape: bb.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
-            TapHandler { onTapped: if (bb.enabled && !win.barClickSuppressed()) bb.clicked() }
+            HoverHandler { id: bbHover; cursorShape: bb.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
+            TapHandler { onTapped: if (bb.usable && !win.barClickSuppressed()) bb.clicked() }
             TapHandler {
                 acceptedButtons: Qt.RightButton
                 onTapped: (ev) => bb.contextMenu(hcFill15.mapToItem(bb, ev.position.x, ev.position.y))
