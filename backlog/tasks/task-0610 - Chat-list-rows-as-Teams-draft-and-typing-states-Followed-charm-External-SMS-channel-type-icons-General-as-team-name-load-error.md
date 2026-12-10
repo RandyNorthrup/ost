@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-10T04:25:00Z'
+updated_date: '2026-12-10T06:24:00Z'
 labels:
   - parity
   - desktop
@@ -67,4 +67,9 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 
 - #8 (follow-up PR, 2026-12-10): declined meeting chats are hidden by Teams' rule (meetingInfo rsvpStatus "Declined", unless shown again after the last activity), covered by Rust tests. No declined meeting chat was at hand to see live. channelTempHoistThresholdInSeconds (30) marks a channel you created in the last 30 s as new; it doesn't hoist hidden channels. A hidden channel stays while it's open, as in OST already. AC #8 waits for a live declined chat.
 - #4: Teams 26304's channel rows show no type icon. Their describedby spans give "Private" / "Shared" to the screen reader, and OST's row now does the same. Archived channels weren't seen in a list. AC #4 is open until they are.
+
+- #4, 2026-12-10 (Teams desktop 26304, testpc2): a private channel's row shows a 13 px lock after its name (private-lock-icon, NeutralForeground3, hidden from the screen reader), and the row is described only as "Has context menu". OST now draws the lock, and the "Private"/"Shared" description is taken back. The shared and archived rows weren't seen (the shared channel couldn't be joined), so #4 stays open.
+- #8, 2026-12-10, under the account locks for ost-test1/2/3:
+  - ost-test1 scheduled "OST declined meeting check" with OST Test 2 and 3, and cancelled it afterwards.
+  - The meeting chat never reached anyone's list, in OST or Teams desktop. Posting from OST didn't take: ost-test1's chat service was throttled (429), and OST Test 2's post didn't surface the chat either. So the decline couldn't be seen live; the rule stays covered by Rust tests only.
 <!-- SECTION:NOTES:END -->

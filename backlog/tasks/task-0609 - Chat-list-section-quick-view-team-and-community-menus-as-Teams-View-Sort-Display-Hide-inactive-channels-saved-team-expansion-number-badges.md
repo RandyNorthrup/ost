@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-10T04:25:00Z'
+updated_date: '2026-12-10T06:24:00Z'
 labels:
   - parity
   - desktop
@@ -45,7 +45,7 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 - [x] #8 Sections can be dragged to a new place, and chats can be dragged from one section into another, saved where Teams saves them; invalid drops are refused
 - [ ] #9 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: the section emoji icon (Add icon / Change / Remove) and the 50 sections × 50 items limits (SectionDialog.qml:82 limits only the name); the "See all channels" row per team
 - [ ] #10 The channel ··· menu has Share channel (shared-channel owners), Leave channel (private/shared), Manage tags, Go to team and Remove from section, with Teams' permission rules
-- [ ] #11 The channel header's More channel options has Leave channel for private and shared channels
+- [x] #11 The channel header's More channel options has Leave channel for private and shared channels
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -77,4 +77,11 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 
 - AC #8 (follow-up PR, 2026-12-10): sections move by dragging their header (Teams desktop 26304: every section but Copilot's row is draggable; the keyboard drag is for items only). The order is saved with ReorderFolders over the server's whole conversationFolderOrder, which the service requires (InvalidReorderFolderList otherwise). Chats and channels drag into any section that takes them, or back out, saved as the keyboard drag saves them; places they can't go aren't offered. Live on testpc1 as OST Test 3 (--chat-sections-check): Favorites moved past Chats, saved, put back.
 - #9, part: the 50-section and 50-item limit messages show when the service refuses (MaxFolderThreshold / MaxItemsPerFolderThreshold). Not triggered live (it would take 50 sections). The section emoji icon is still open.
+
+- Live, 2026-12-10. ost-test1 made "OST leave check private" and "OST leave check shared" in OST Test Team (--chat-channel-check=setup); both were deleted afterwards (Teams desktop on testpc1).
+  - Owner's menus in OST: Leave channel on both, and Share channel ▸ With people / With team / With a team you own on the shared one.
+  - Teams desktop 26304, OST Test 2 as a member of the private channel: the row's ··· and the header's More channel options both end with Leave channel. Their dialog is 'Leave "{channel}" channel' / 'Are you sure you want to leave the channel "{channel}"?' / Cancel, Leave channel (the old flow, not the bundles' newer one), and OST now matches. The member's menu has no Edit channel (OST fixed: Teams' canEdit) and has "Manage channel tags" after Manage channel, which OST lacks (no channel tag management yet). So AC #10 stays open on Manage tags.
+  - OST Test 3 left the private channel through OST's dialog, and it left the list a few minutes later.
+  - Not done: adding OST Test 2/3 to the shared channel failed. ost-test1's chat-service thread read kept returning HTTP 429, so the shared channel's member side and its Teams comparison are unchecked.
+  - Found: OST's Delete channel got 403 for these new private/shared channels. They lack what private_channel_group expects, so the call went to the middle tier instead of the provisioning service. Left for the channel-management task.
 <!-- SECTION:NOTES:END -->
