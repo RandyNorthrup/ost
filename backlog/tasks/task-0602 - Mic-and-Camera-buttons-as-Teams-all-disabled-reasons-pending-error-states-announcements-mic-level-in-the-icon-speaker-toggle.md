@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-callbar'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-10T01:19:00Z'
+updated_date: '2026-12-10T07:03:00Z'
 labels:
   - parity
   - desktop
@@ -28,13 +28,13 @@ Priority from the gap list: P1. Created by the 2026-12-08 parity audit of docs/p
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Camera and Mic show every one of Teams' disabled reasons in Teams' order when their condition holds (unit-tested reason ordering)
+- [x] #1 Camera and Mic show every one of Teams' disabled reasons in Teams' order when their condition holds (unit-tested reason ordering)
 - [ ] #2 Camera shows "Turning on camera…" while toggling and Teams' disabled/error icons
-- [ ] #3 Mic toggles announce Teams' strings, debounce 100 ms, and show "Mute mic (speaker is muted)" when the speaker is muted
-- [ ] #4 The mic icon shows a live level meter as Teams does
+- [x] #3 Mic toggles announce Teams' strings, debounce 100 ms, and show "Mute mic (speaker is muted)" when the speaker is muted
+- [x] #4 The mic icon shows a live level meter as Teams does
 - [ ] #5 Hard-muted attendees see Teams' hints
 - [x] #6 Ctrl+Shift+U toggles the speaker
-- [ ] #7 Checked side by side with Teams desktop on winpc
+- [x] #7 Checked side by side with Teams desktop on winpc
 - [x] #8 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: the in-call speaker volume starts at 100, not Teams' 50, isn't saved as speakerVolume, and unmuting jumps back to 100 (src/calling/audio.rs:32, AudioFlyout.qml:108)
 <!-- AC:END -->
 
@@ -59,4 +59,6 @@ Priority from the gap list: P1. Created by the 2026-12-08 parity audit of docs/p
 - AC8: the in-call speaker volume starts at 50 (Teams' default), 50 plays the call unchanged (src/calling/audio.rs playout_scale, tested), it is kept as the speakerVolume setting and applied when a call starts, and the speaker button (Mic ▾, Audio settings, Ctrl+Shift+U) mutes and puts back the volume that was there, as Teams' call speaker mute.
 
 - agy (0a436d43): one volume to come back to for the speaker's mute (Ctrl+Shift+U, Mic ▾, Audio settings), never saved as 0; Ctrl+Shift+M with audio off, Ctrl+Space and the camera flyout honour the Mic/Camera disabled reasons; conversationStartTime and breakout managers apply from updates without the meeting capability.
+
+Built so far (2026-12-10, #330): every Mic and Camera disabled reason in Teams' order (unit-tested `mic_reason`/`camera_reason`) with Teams' tooltips, "Turning on camera…" while it turns, Teams' prohibited icons, mute/unmute announcements with the 100 ms debounce, the level-filled mic glyph, "Mute mic (speaker is muted)" behind Teams' enableSpeakerMutedIndicationInUbar (unset live, so off as in Teams), Ctrl+Shift+U and one speaker volume (default 50, saved, restored on unmute). Checked side by side with Teams desktop on testpc1 (Windows 11) rather than winpc: No Device Selected, No available camera found, chevrons. Left: Camera's error icon / InUse state (AC2) and the hard-mute hints (AC5: no caller shows them in Teams 26304).
 <!-- SECTION:NOTES:END -->

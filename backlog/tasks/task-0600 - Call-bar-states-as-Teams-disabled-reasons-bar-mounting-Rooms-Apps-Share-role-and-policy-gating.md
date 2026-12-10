@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-callbar'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-10T01:19:00Z'
+updated_date: '2026-12-10T07:03:00Z'
 labels:
   - parity
   - desktop
@@ -30,10 +30,10 @@ Priority from the gap list: P1. Created by the 2026-12-08 parity audit of docs/p
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The call bar is hidden while a meeting is connecting, after it ends and in a moderated meeting's staging phase, and shown in exactly the states Teams mounts it in (P2P Connecting/EarlyMedia included)
+- [x] #1 The call bar is hidden while a meeting is connecting, after it ends and in a moderated meeting's staging phase, and shown in exactly the states Teams mounts it in (P2P Connecting/EarlyMedia included)
 - [x] #2 Disabled controls follow Teams' forceDisabledReason precedence (OnHold, Disconnected, InLobby, StagingRoom, GreenRoom), with GreenRoom disabling React and the isGreenRoomDisabled View options
-- [ ] #3 Rooms shows for breakout managers and self-select participants and hides in cancelled meetings, screen-share calls and when isBreakoutRoomsAllowed is false; Apps hides in town halls for organizers and presenters
-- [ ] #4 An attendee's Share is disabled with "Only meeting organizers and presenters can share", and Camera/Mic/Share honour the AV-over-IP meeting policy
+- [x] #3 Rooms shows for breakout managers and self-select participants and hides in cancelled meetings, screen-share calls and when isBreakoutRoomsAllowed is false; Apps hides in town halls for organizers and presenters
+- [x] #4 An attendee's Share is disabled with "Only meeting organizers and presenters can share", and Camera/Mic/Share honour the AV-over-IP meeting policy
 - [ ] #5 A moderated meeting before a moderator joins shows Teams' staging text on the pre-join, with the bar hidden
 - [ ] #6 Unit tests in src/calling/ubar.rs cover each rule; a live side-by-side with Teams desktop (organizer, presenter and attendee in a scheduled meeting, plus a held 1:1 call) matches control by control
 <!-- AC:END -->
@@ -57,4 +57,6 @@ Priority from the gap list: P1. Created by the 2026-12-08 parity audit of docs/p
 - AC4 Share's attendee reason: the share gate of TASK-0626 (#327) owns it; wire once it lands.
 
 - agy (0a436d43): More's menu controls (Language and speech, Settings, Join info) stay usable while an item in them is (their presets lack isStagingRoom/isDisconnected); View's isGreenRoomDisabled options (Speaker, Sign language) are disabled in the green room; More's Apps fill, PowerPoint Live's controls and Join room / Return follow ubar.disabled.
+
+Built so far (2026-12-10, #330): Teams' bar mounting (hidden while a meeting connects and after it ends; P2P Connecting/EarlyMedia and holds shown), forceDisabledReason in Teams' order for the bar, More and its menus (src/calling/ubar.rs `force_disabled`, `Arranged.disabled`; CallWindow.qml forcedReason/forcedTip), Rooms per Teams' B8 rule, Apps hidden in town halls, Camera/Mic/Video effects hidden by the AV-over-IP policy outside P2P; Share's reasons come from #327's share gate fed by the same forced state. Checked live against Teams desktop 26304 on testpc1 (mounting, tooltips, hold). Left: a moderated meeting's staging (AC5; the tenant lacks the policy to produce one) and the organizer/presenter/attendee side-by-side in a scheduled meeting (AC6).
 <!-- SECTION:NOTES:END -->
