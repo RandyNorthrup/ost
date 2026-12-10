@@ -28,6 +28,11 @@ Rectangle {
     property string teamName: ""
     property string channelId: ""
     property string tab: "settings"
+    /// Apps and Tags load when first shown, then stay loaded while this
+    /// channel is open (switching tabs doesn't clear them).
+    property bool appsSeen: false
+    property bool tagsSeen: false
+    onTabChanged: { if (tab === "apps") appsSeen = true; if (tab === "tags") tagsSeen = true }
     property string myPresence: ""
     readonly property var team: {
         const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
@@ -49,7 +54,7 @@ Rectangle {
         if (general) chatBackend.channelAction("moderation-load", teamId, channelId, "")
     }
     readonly property int channelType: channel.channel_type || 0
-    onChannelIdChanged: { tab = channelType > 0 ? "members" : "settings"; loadModeration(); detailsOpen = true; moderationOpen = true; loadMembers() }
+    onChannelIdChanged: { appsSeen = false; tagsSeen = false; tab = channelType > 0 ? "members" : "settings"; loadModeration(); detailsOpen = true; moderationOpen = true; loadMembers() }
     onChannelTypeChanged: if (channelType > 0 && tab === "settings") { tab = "members"; loadMembers() }
     // Members (private and shared channels): the channel's people (Graph)
     // and, shared, the teams it's shared with and its sent invites.
@@ -176,7 +181,7 @@ Rectangle {
         anchors { top: header.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
         teamId: page.teamId
         owner: !!page.team && !!page.team.owner
-        channelThread: page.tab === "apps" ? page.channelId : ""
+        channelThread: page.appsSeen ? page.channelId : ""
         onGetMoreApps: page.getMoreApps()
     }
     // Tags: the team's tags (Teams' Manage channel ▸ Tags).
@@ -187,7 +192,7 @@ Rectangle {
         z: 1
         anchors { top: header.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
         teamId: page.teamId
-        teamThread: page.tab === "tags" && page.team ? (page.team.thread_id || "") : ""
+        teamThread: page.tagsSeen && page.team ? (page.team.thread_id || "") : ""
         owner: !!page.team && !!page.team.owner
         myPresence: page.myPresence
         onChatWithGroup: people => page.chatWithPeople(people)
