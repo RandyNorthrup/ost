@@ -1578,9 +1578,8 @@ Window {
         onTriggered: win.micLevelNow = win.calls.micLevel()
         onRunningChanged: if (!running) win.micLevelNow = 0
     }
-    // The call bar's own code reaches the backends through these (each
-    // read once here rather than from every function).
-    readonly property var calls: callBackend
+    // The call bar's own code reaches the settings and core backends
+    // through these (as it does the call backend through calls).
     readonly property var settingsApi: settingsBackend
     readonly property var mainApi: backend
     /// The speaker's volume, put back when it's unmuted (Ctrl+Shift+U).
