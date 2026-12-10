@@ -1404,12 +1404,15 @@ Window {
         // A new call: lobby notifications are on again.
         if (state === "calling") lobbyToast.resetForCall()
         if (state === "calling" || state === "connecting") { transcriptRan = false; openTranscriptWhenStarted = false }
-        // The in-call speaker volume as last set (Teams' starts at 50).
+        // The speaker's mute is the call's (Teams' toggleMuteSpeaker): a
+        // call that ends muted gives the volume back. The volume itself
+        // (as last set, loaded at start; Teams' starts at 50) carries into
+        // the next call with any pre-join change.
+        if (state === "" && speakerMuted) { callBackend.setSpeakerVolume(speakerVolumeBefore > 0 ? speakerVolumeBefore : 50); speakerMuted = false }
         if (state === "calling" || state === "connecting") {
-            const v = parseInt(settingsBackend.setting("speakerVolume"))
-            const kept = isNaN(v) || v <= 0 ? 50 : Math.min(100, v)
-            speakerVolumeBefore = kept; speakerMuted = false
-            callBackend.setSpeakerVolume(kept)
+            const v = callBackend.speakerVolume()
+            speakerMuted = v === 0
+            if (v > 0) speakerVolumeBefore = v
         }
     }
 
