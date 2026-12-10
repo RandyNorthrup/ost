@@ -1692,6 +1692,20 @@ impl CallSlot {
     /// tag) is that of a call that rang while we were busy. By its id; or
     /// an untagged end while no answered call is on and none rings: a
     /// placed call's or meeting's own events carry their tag.
+    /// An answered call replaced by another (a transfer to us, a consult
+    /// merge): its late events aren't the new call's. Its untagged ones
+    /// (a non-forked answer's) are told by `superseded_untagged`, its
+    /// tagged ones (TASK-0661) by its tag in `left_tags`.
+    fn supersede_answered(&mut self, tag: Option<&str>) {
+        self.superseded_untagged = true;
+        self.left_tags.extend(tag.map(str::to_string));
+    }
+
+    /// Whether an event (by its callback tag) is a call's we left.
+    fn is_left_call_event(&self, tag: Option<&str>) -> bool {
+        tag.is_some_and(|t| self.left_tags.iter().any(|l| l == t))
+    }
+
     fn ends_unanswered_call(&self, call_id: Option<&str>, tagged: bool) -> bool {
         if let Some(id) = call_id {
             if self.is_current_call(id) {
@@ -4740,9 +4754,7 @@ async fn take_transfer(
             let tell = call.take_over_mute(muted);
             // The call we leave ends on its own; its events aren't ours.
             if let Some(c) = slot.active.take() {
-                slot.superseded_untagged = true;
-                // (an answered one's own tag, TASK-0661)
-                slot.left_tags.extend(c.call_tag().map(str::to_string));
+                slot.supersede_answered(c.call_tag());
             }
             // Nothing of a share in it carries over to the new call.
             shared_call_gone(&qt);
@@ -4990,6 +5002,38 @@ pub(crate) enum FactsLookup {
     Known(teams_cli::api::app_host::AppFacts),
     Pending,
     Failed,
+}
+
+#[cfg(test)]
+mod superseded_call_tests {
+    use super::*;
+
+    /// A transfer to us or a consult merge replaces an answered call: its
+    /// late events (tagged, TASK-0661, or untagged from a non-forked
+    /// answer) aren't the new call's, whose own tagged events still are.
+    #[test]
+    fn a_superseded_answered_calls_late_events_are_its_own() {
+        let mut slot = CallSlot::default();
+        assert!(!slot.is_left_call_event(Some("aaaaaaaaaaaa")));
+        slot.supersede_answered(Some("aaaaaaaaaaaa"));
+        assert!(slot.superseded_untagged);
+        assert!(
+            slot.is_left_call_event(Some("aaaaaaaaaaaa")),
+            "the old call's"
+        );
+        assert!(
+            !slot.is_left_call_event(Some("bbbbbbbbbbbb")),
+            "the new call's"
+        );
+        assert!(
+            !slot.is_left_call_event(None),
+            "untagged: superseded_untagged"
+        );
+        // A non-forked answer has no tag: only the untagged flag.
+        let mut slot = CallSlot::default();
+        slot.supersede_answered(None);
+        assert!(slot.superseded_untagged && slot.left_tags.is_empty());
+    }
 }
 
 #[cfg(test)]
@@ -10370,8 +10414,10 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     }
     // An event for a call we moved out of (a meeting left for a breakout
     // room, or the room left for the meeting) is that call's, not ours.
-    if let Some(tag) = call_tag.clone()
-        && call_slot().lock().await.left_tags.contains(&tag)
+    if call_slot()
+        .lock()
+        .await
+        .is_left_call_event(call_tag.as_deref())
     {
         tracing::debug!(event = %json.chars().take(300).collect::<String>(), "event of a call we moved out of");
         return;
