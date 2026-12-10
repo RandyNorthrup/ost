@@ -1854,6 +1854,10 @@ pub async fn tab_store(
             meeting_post(conversation).map_or(conversation, |(c, _)| c),
         )
         .await;
+    tracing::info!(
+        "tab store: {} apps here, recent apps merged: {cached}",
+        apps.len()
+    );
     if cached && may_add_apps(client, kind, team_thread).await {
         let candidates: Vec<String> = mru
             .iter()
