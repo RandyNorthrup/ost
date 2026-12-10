@@ -153,6 +153,13 @@ linuxdeploy-x86_64.AppImage --appdir AppDir "$@" \
   -i "$SRC/desktop/packaging/io.github.RandyNorthrup.ost.png" \
   -l "$LIB/libLayerShellQtInterface.so.6" \
   --plugin qt
+# Every library ffmpeg_lazy opens must be in the bundle: without one of
+# them it opens none, and video backgrounds and the clip editor stop
+# working in the AppImage only.
+for so in $FFMPEG_LIBS; do
+  [ "$so" = "-l" ] && continue
+  [ -f "AppDir/usr/lib/$(basename "$so")" ] || { echo "error: $(basename "$so") isn't in the AppImage's libraries" >&2; exit 1; }
+done
 
 # EGL on Wayland, which the Qt plugin doesn't pick, and LayerShellQt's
 # shell (Teams-style banners on Wayland).
