@@ -500,6 +500,12 @@ mod tests {
             assert_eq!(v["result"]["pos"], 0, "{text}: {v}");
             assert_eq!(v["undone"][0], text, "{text}: {v}");
         }
+        // ``` before a paragraph's text: a code block after it, the cursor
+        // in that block.
+        let v = autoformat("\\```hello", 3);
+        assert_eq!(v["blocks"][0]["text"], "hello", "{v}");
+        assert_eq!(v["blocks"][1]["code"], true, "{v}");
+        assert_eq!(v["result"]["pos"], 6, "{v}");
         // A quote that ends the box gets a paragraph after it.
         let v = autoformat(">", 1);
         assert_eq!(v["blocks"].as_array().unwrap().len(), 2, "{v}");

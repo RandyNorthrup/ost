@@ -1632,6 +1632,11 @@ QJsonObject autoformat(QTextDocument *doc, int pos)
             del.removeSelectedText();
             applyOp(doc, start, start, op, arg);
             edit.endEditBlock();
+            // (``` before text: the code block comes after that text, and
+            // the cursor goes into it.)
+            const QTextBlock made = doc->findBlock(start);
+            if (op == u"codeblock" && !made.blockFormat().boolProperty(CodeBlockP) && made.next().isValid())
+                return done(made.next().position(), QString());
             return done(start, QString());
         }
     }

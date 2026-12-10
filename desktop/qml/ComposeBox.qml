@@ -893,6 +893,14 @@ Item {
     // changes or the cursor moves.
     property var caretFmt: null
     property bool applyingCaret: false
+    // Undo/redo on its way: a character it puts back isn't typed (no
+    // autoformat, no emoji suggestions).
+    property bool undoing: false
+    function undoRedo(redo) {
+        undoing = true
+        if (redo) input.redo(); else input.undo()
+        undoing = false
+    }
     readonly property var inlineOps: ["bold", "italic", "underline", "strike", "code"]
     function inlineFormat(op) {
         if (input.selectionStart !== input.selectionEnd) { format(op, ""); return }
@@ -2048,8 +2056,8 @@ Item {
             selectedText: input.selectedText
             onCommand: (op, arg) => { if (root.inlineOps.indexOf(op) >= 0 && !arg) root.inlineFormat(op); else if (op === "quote") root.quoteShortcut(); else root.format(op, arg) }
             onDiscardRequested: root.requestCancel()
-            onUndoRequested: { input.undo(); input.forceActiveFocus() }
-            onRedoRequested: { input.redo(); input.forceActiveFocus() }
+            onUndoRequested: { root.undoRedo(false); input.forceActiveFocus() }
+            onRedoRequested: { root.undoRedo(true); input.forceActiveFocus() }
         }
 
         // /goto's command pill (Teams web 2026-12-09): "/goto" (14 semibold,
@@ -2501,11 +2509,11 @@ Item {
                     root.lastLength = length
                     if (length > 0) root.typed(); else root.grown = false
                     if (root.pastedPictures === "failed") root.pastedPictures = ""
-                    if (!root.applyingCaret) {
+                    if (!root.applyingCaret && !root.undoing) {
                         root.applyCaretFormat()
                         if (grew === 1) root.autoformatTyped()
                     }
-                    root.checkEmoji(grew === 1)
+                    root.checkEmoji(grew === 1 && !root.undoing)
                     root.checkSlash()
                     root.checkMention(); root.refreshRichState(); root.checkSpelling(); linkWatch.restart()
                 }
@@ -2586,6 +2594,7 @@ Item {
                     // (moving and selecting aside: readOnly allows those).
                     if (root.blockedText && (event.modifiers & (Qt.ControlModifier | Qt.AltModifier) || event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
                         && !((event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.ShiftModifier)) === Qt.ControlModifier && (event.key === Qt.Key_C || event.key === Qt.Key_A))) { event.accepted = true; return }
+                    if (event.matches(StandardKey.Undo) || event.matches(StandardKey.Redo)) { root.undoRedo(event.matches(StandardKey.Redo)); event.accepted = true; return }
                     if (event.key === Qt.Key_Space && !(event.modifiers & Qt.ControlModifier)) { root.autoLinkBeforeCursor(); return }
                     if (event.key === Qt.Key_Backspace && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier)) && root.backspaceMention()) { event.accepted = true; return }
                     if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_V) {
