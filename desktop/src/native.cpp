@@ -773,6 +773,40 @@ extern "C" void ost_dev_qml_dir(void *engine, const char *dir) noexcept
     static_cast<QQmlEngine *>(engine)->addUrlInterceptor(new QmlDirInterceptor(QString::fromUtf8(dir)));
 }
 
+// QQmlApplicationEngine's file selector, dropped (TASK-0667). Its URL
+// interceptor sends every URL the QML type loader resolves through
+// QFileSelector, which looks in the resources for "+<selector>/" variants
+// of each file. OST has none, and under Qt 6.12 the lookups were 5% of
+// start-up (TASK-0654's profile, on the type loader's thread). Deleting the
+// selector removes its interceptor (its destructor does); other
+// interceptors (ost_dev_qml_dir's) are kept.
+//
+// The engine makes its selector on its first load (Qt 6.10 to 6.12), so
+// a one-line object is loaded first, and dropped, to have it made.
+#include <QtQml/QQmlApplicationEngine>
+#include <QtQml/QQmlFileSelector>
+
+extern "C" void ost_drop_file_selector(void *engine) noexcept
+{
+    if (!engine)
+        return;
+    auto *e = static_cast<QQmlApplicationEngine *>(engine);
+    auto selectors = e->findChildren<QQmlFileSelector *>(Qt::FindDirectChildrenOnly);
+    if (selectors.isEmpty()) {
+        e->loadData(QByteArrayLiteral("import QtQml\nQtObject {}"));
+        const auto made = e->rootObjects();
+        for (QObject *o : made)
+            delete o;
+        selectors = e->findChildren<QQmlFileSelector *>(Qt::FindDirectChildrenOnly);
+    }
+    const qsizetype before = e->urlInterceptors().size();
+    for (QQmlFileSelector *s : selectors)
+        delete s;
+    if (selectors.isEmpty() || e->urlInterceptors().size() >= before)
+        qWarning("QML file selector not removed (%d found); type loading keeps checking for +selector files",
+                 int(selectors.size()));
+}
+
 // Development (test-harness builds): a crash (SIGSEGV, SIGBUS, SIGFPE,
 // SIGILL, SIGABRT) writes the native stack and the QML/JavaScript stack to
 // stderr before the process dies as it would have (TASK-0518: two harness

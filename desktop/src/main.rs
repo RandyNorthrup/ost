@@ -78,6 +78,9 @@ unsafe extern "C" {
     fn ost_install_crash_trace(engine: *mut core::ffi::c_void);
     /// FluentIcon's pictures, "image://fluent/…" (src/native.cpp).
     fn ost_add_icon_provider(engine: *mut core::ffi::c_void);
+    /// Drop QQmlApplicationEngine's file selector, whose URL interceptor
+    /// checks every QML file for "+selector" variants (src/native.cpp).
+    fn ost_drop_file_selector(engine: *mut core::ffi::c_void);
     /// Note the time of each user input, for mem_trim's working-set trim
     /// (src/native.cpp).
     fn ost_install_input_watch();
@@ -977,6 +980,19 @@ fn main() {
                 engine.as_mut().get_unchecked_mut() as *mut QQmlApplicationEngine
                     as *mut core::ffi::c_void,
                 roots.as_ptr(),
+            )
+        };
+        // No file selector: OST has no "+selector" files, and its lookups
+        // slowed every QML type load (TASK-0667). After the net guard, as
+        // this loads one object to have the engine make its selector.
+        // SAFETY: the engine as above, on the GUI thread before OST's QML
+        // loads; native.cpp loads one QtObject (and deletes it) so the
+        // engine makes its QQmlFileSelector, deletes that, and keeps no
+        // pointer.
+        unsafe {
+            ost_drop_file_selector(
+                engine.as_mut().get_unchecked_mut() as *mut QQmlApplicationEngine
+                    as *mut core::ffi::c_void,
             )
         };
         // SAFETY: no arguments; on the GUI thread with the application
