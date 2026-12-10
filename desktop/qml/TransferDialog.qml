@@ -71,7 +71,11 @@ Popup {
     }
     onOpened: who.forceActiveFocus()
     // (the directory's matches come in after the search)
-    onRowsChanged: if (who.activeFocus && rows.length > 0 && !chosen) list.open()
+    // (nothing found: no empty list left open)
+    onRowsChanged: {
+        if (!rows.length) list.close()
+        else if (who.activeFocus && !chosen) list.open()
+    }
 
     // The person taken off: their destination and options go too.
     function unpick() { chosen = null; to = "audio"; withTopic = false; ringBack = false }
