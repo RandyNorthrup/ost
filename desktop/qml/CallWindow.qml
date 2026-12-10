@@ -1270,7 +1270,8 @@ Window {
         target: callBackend
         // Call waiting went back to the held call: the pane and private
         // chats were the other call's.
-        function onCallSwitched() { win.side = ""; win.closeAllPrivateTabs(); win.pendingPrivateChat = null }
+        // (The popped-out Notes are the other call's: they close too.)
+        function onCallSwitched() { win.side = ""; win.closeAllPrivateTabs(); win.pendingPrivateChat = null; win.closeNotesWindow() }
     }
     function privateTabMessages(threadId) {
         const all = chatBackend.threadWindowsJson ? JSON.parse(chatBackend.threadWindowsJson) : {}
