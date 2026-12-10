@@ -1140,3 +1140,7 @@ pub async fn short_profiles(
 #[cfg(test)]
 #[path = "directory_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "directory_phone_tests.rs"]
+mod phone_tests;
