@@ -3908,6 +3908,12 @@ impl qobject::CallBackend {
         // A video call: the camera goes on once connected.
         video: bool,
     ) {
+        // A channel's Meet now from its pre-join: Cancel can stop it.
+        let prejoin_join = if kind.is_none() && !test {
+            PREJOIN_FRESH_JOIN.swap(0, std::sync::atomic::Ordering::SeqCst)
+        } else {
+            0
+        };
         calling::set_call_test(test);
         calling::set_call_test_report(QString::default());
         calling::set_call_share_meeting(QString::default());
@@ -3984,6 +3990,15 @@ impl qobject::CallBackend {
             let mut slot = call_slot().lock().await;
             clear_cancel_placing(placing_id);
             match result {
+                // The pre-join's Cancel came as it started (its hang-up
+                // found no call yet): leave it.
+                Ok(call) if prejoin_stopped(prejoin_join) => {
+                    drop(slot);
+                    tracing::info!("group call: stopped; leaving the started call");
+                    if let Err(e) = call.hang_up().await {
+                        tracing::warn!("leaving the stopped call: {}", short_error(&e));
+                    }
+                }
                 Ok(call) => {
                     let has_audio = call.has_audio();
                     let can_dtmf = call.can_dtmf();
@@ -4010,6 +4025,10 @@ impl qobject::CallBackend {
                     drop(slot);
                     spawn_call_stats_logger(qt.clone());
                     let _ = qt.queue(move |mut this| {
+                        // Cancelled after that: Cancel hangs it up.
+                        if prejoin_stopped(prejoin_join) {
+                            return;
+                        }
                         calling::set_call_phone_json(QString::from(phone.as_str()));
                         calling::set_call_has_audio(has_audio);
                         calling::set_call_can_dtmf(can_dtmf);
@@ -4050,6 +4069,11 @@ impl qobject::CallBackend {
                     let cancelled = format!("{e:#}").contains("Call cancelled");
                     let failed_chat = chat_id.clone();
                     let _ = qt.queue(move |mut this| {
+                        // Cancelled from the pre-join (Cancel ended the
+                        // call view): no error.
+                        if prejoin_stopped(prejoin_join) {
+                            return;
+                        }
                         // Teams for personal use's failed call screen (a
                         // two-person group chat's later Audio calls end so,
                         // 409/5704, research §16.4); else the status line.
@@ -9366,6 +9390,8 @@ impl qobject::CallBackend {
         if !calling::call_state().is_empty() || !channel.ends_with("@thread.tacv2") {
             return;
         }
+        // (The pre-join's Meet now: its Cancel can stop it.)
+        PREJOIN_FRESH_JOIN.store(new_prejoin_join(), std::sync::atomic::Ordering::SeqCst);
         self.start_group_call(channel, title.clone(), None);
     }
 
@@ -9384,6 +9410,7 @@ impl qobject::CallBackend {
             return;
         }
         self.as_mut().rust_mut().meet_now_root = root;
+        PREJOIN_FRESH_JOIN.store(new_prejoin_join(), std::sync::atomic::Ordering::SeqCst);
         self.start_group_call(channel, title.clone(), None);
     }
 
