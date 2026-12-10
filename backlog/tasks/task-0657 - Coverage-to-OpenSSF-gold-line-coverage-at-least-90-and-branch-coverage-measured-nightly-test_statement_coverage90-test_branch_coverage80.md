@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-10T02:20:00Z'
-updated_date: '2026-12-10T06:59:00Z'
+updated_date: '2026-12-10T09:00:00Z'
 labels:
   - testing
   - openssf
@@ -44,4 +44,6 @@ Measured base: main's Coverage run 48437631193 (head d81806d9, 2026-12-10 00:12 
 First branch figure (PR #366's Coverage run 48456006372, main 860e977): 72.02% of branches with the listed files left out (7,104 of 25,388 missed), 60.19% with nothing left out. Lines on the same run: 87.55% (21,337 of 171,365 missed) / 75.01%.
 
 Built so far: the nightly branch-coverage job (coverage.yml's branch-coverage, nightly-2026-11-20, -Zcoverage-options=branch) with its figure in coverage.md: 72.02% of branches / 87.55% of lines on 2026-12-10 (PR #366). Test PRs: engine tests batch 1 (#368: remote control keys and session, chat system rows, policy, pixel formats, dial-in, TLS groups, token redirects); the teams-cli test-support feature and the desktop's network tests (#367); content sharing's and other-device calls' logic in tested files, those two files excluded (#371); engine tests batch 2 (#374).
+
+Built so far (#371): content sharing's and other-device calls' decisions moved to tested content_share_logic.rs and other_device_logic.rs; content_share.rs and other_device.rs (960 lines, none covered: CallBackend QObject and Qt-thread glue) left out of coverage with the coordinator's approval.
 <!-- SECTION:NOTES:END -->
