@@ -30,7 +30,7 @@ Priority from the gap list: P1. Created by the 2026-12-08 parity audit of docs/p
 <!-- AC:BEGIN -->
 - [x] #1 A 1:1 message from a priority-access contact shows a banner while you are Do not disturb (redacted while presenting), exactly as Teams desktop shows it, checked live with two test accounts
 - [x] #2 Your status in the title bar and flyout follows the presence service's pushed updates (no 60 s lag) and never falls back to Available when the self chat is missing
-- [x] #3 Your own flyout and title bar show In a call, In a meeting, Presenting, Out of office and Focusing with Teams' labels and colours, checked side by side with Teams on winpc
+- [ ] #3 Your own flyout and title bar show In a call, In a meeting, Presenting, Out of office and Focusing with Teams' labels and colours, checked side by side with Teams on winpc
 - [x] #4 Outside calls the status menu only lets you pick a status less available than the computed one, as Teams does
 - [ ] #5 When a person you tagged with Notify when available becomes available, OST shows Teams' banner and feed item
 - [x] #6 Clicking the avatar in a work account's profile flyout opens Teams' change-picture flow and the new picture shows in Teams
@@ -75,4 +75,6 @@ Follow-up, part 2 (2026-12-10):
 - The work plan's Remote location shows Teams' regular home in text colour, as Teams draws it; a hand-set Remote stays filled brand.
 - AC #6: OST's dialog saved a new picture, and Graph then served it (420 px). Teams desktop kept its cached avatar for the few minutes watched. test2's original was put back through Teams' own upload: the same image, stored at 420 px.
 - AC #5: the Teams side is still unverified (no toast or feed item in three tries).
+
+AC #3 stays open only for Focusing, which needs Viva Insights' focus extension and can't be produced here; the other four states match.
 <!-- SECTION:NOTES:END -->
