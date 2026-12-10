@@ -3,11 +3,11 @@ id: TASK-0625
 title: >-
   Pre-join extras as Teams: participant summary and series icon, narrow layout,
   alert banners, anonymous/consent/OTP flows
-status: In Progress
+status: Done
 assignee:
   - '@claude-people-pane'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-10T09:29:00Z'
+updated_date: '2026-12-10T14:22:00Z'
 labels:
   - parity
   - desktop
