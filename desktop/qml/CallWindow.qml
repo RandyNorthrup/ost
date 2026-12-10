@@ -109,13 +109,18 @@ Window {
     property var roster: []
     /// The call's chat members (People added to the chat).
     property var chatMembers: []
+    /// The call backend, for this window's new code (Rust registers it).
+    readonly property var calls: callBackend
     /// The People pane's invitees and suggestions ({invited, suggestions};
     /// callBackend.loadRosterExtras fills them as the pane opens).
     property var rosterExtras: ({})
     /// We're in a breakout room (Teams' People pane has no Suggestions there).
     property bool inBreakoutRoom: false
+    /// The pre-join shows Connecting for this call (Main binds it): the
+    /// window waits until then.
+    property bool prejoinConnecting: false
     // Teams' People pane reads its invitees and suggestions as it opens.
-    onSideChanged: if (side === "people" && meeting) callBackend.loadRosterExtras()
+    onSideChanged: if (side === "people" && meeting) win.calls.loadRosterExtras()
     // Teams' camera-off tile backgrounds: four soft radial gradients,
     // random per tile but kept for the call (its gradientKey).
     // Written in place: not an object literal (TASK-0518, qml_maps.test.mjs).
@@ -4612,7 +4617,7 @@ Window {
             canLowerHands: win.meeting && win.myRole !== "attendee"
             // (presenterLimited: set from the meeting policies' hook,
             // callPresenterLimited, once it lands.)
-            canRename: win.meeting && callBackend.callParticipantRenaming
+            canRename: win.meeting && win.calls.callParticipantRenaming
             attendeeRestrictions: win.attendeeRestrictions
             meHidden: win.hideMe
             meInGallery: win.layout === "speaker" ? win.speakerMeInGallery : win.meInGallery
@@ -4621,7 +4626,7 @@ Window {
             roomRemote: win.roomRemoteOn
             onParticipantAction: (action, id, name, stateId) => {
                 // Edit display name: your name for this meeting.
-                if (id === "me" && action === "rename") { callBackend.participantAction(action, win.selfId, name, ""); return }
+                if (id === "me" && action === "rename") { win.calls.participantAction(action, win.selfId, name, ""); return }
                 // Include / Remove me from gallery: the current view's flag,
                 // as the View menu toggles it.
                 if (id === "me" && action === "meInGallery" && win.layout === "speaker") { win.speakerMeInGallery = !win.speakerMeInGallery; return }
@@ -6812,6 +6817,7 @@ Window {
     Component {
         id: cPeople
         BarButton {
+            id: peopleButton
             icon: win.newControls ? "nmc-people" : "call-people"; label: qsTr("People"); checked: win.side === "people"
             readonly property int count: win.roster.length
             // Teams' people needing attention (calculateParticipantsNeedAttention):
@@ -6821,13 +6827,17 @@ Window {
             // "{n} people with new activity. Show participants" with that
             // count; else the count tile's "{n} participants." (the new
             // controls' tooltip has no count there).
-            tip: attention > 0
-                ? (win.side === "people" ? qsTr("%n people with new activity. Hide participants", "", attention) : qsTr("%n people with new activity. Show participants", "", attention))
-                : (count === 0 || win.newControls ? "" : (qsTr("%n participants.", "", count) + " ")) + (win.side === "people" ? qsTr("Hide participants") : qsTr("Show participants"))
+            tip: peopleButton.attention > 0
+                ? (win.side === "people" ? qsTr("%n people with new activity. Hide participants", "", peopleButton.attention) : qsTr("%n people with new activity. Show participants", "", peopleButton.attention))
+                : (peopleButton.count === 0 || win.newControls ? "" : (qsTr("%n participants.", "", peopleButton.count) + " ")) + (win.side === "people" ? qsTr("Hide participants") : qsTr("Show participants"))
             // Teams: that count as a red badge; else how many are here
             // (meetings, from 2).
-            badge: !win.meeting ? 0 : attention > 0 ? attention : win.roster.length > 1 ? win.roster.length : 0
-            badgeAlert: attention > 0
+            // (badge and badgeAlert are BarButton's, an inline component
+            // declared further down, whose members qmllint doesn't resolve.)
+            // qmllint disable missing-property
+            badge: !win.meeting ? 0 : peopleButton.attention > 0 ? peopleButton.attention : win.roster.length > 1 ? win.roster.length : 0
+            badgeAlert: peopleButton.attention > 0
+            // qmllint enable missing-property
             enabled: win.controlEnabled("RosterButton")
             onClicked: win.runControl("RosterButton")
         }

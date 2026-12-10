@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import "people_picker.mjs" as PeoplePicker
@@ -114,6 +115,9 @@ Rectangle {
     function toggle(key) { const c = Object.assign({}, collapsed); c[key] = !c[key]; collapsed = c }
     function matches(name) { return query.length === 0 || (name || "").toLowerCase().indexOf(query.toLowerCase()) >= 0 }
 
+    /// The window's theme and call backend, typed for the rows.
+    readonly property Theme th: theme
+    readonly property var calls: callBackend
     /// Raised hands in the order they went up (ids): the rank Teams shows.
     property var handOrder: []
     // Teams' sort (978369): raised hands by rank, then you, then phone
@@ -161,8 +165,8 @@ Rectangle {
     onPeopleChanged: if (people.length > 100) xl = true
     // (A new call starts small again: the pane outlives calls.)
     Connections {
-        target: callBackend
-        function onCallStateChanged() { if (callBackend.callState === "" || callBackend.callState === "ended") root.xl = false }
+        target: root.calls
+        function onCallStateChanged() { if (root.calls.callState === "" || root.calls.callState === "ended") root.xl = false }
     }
 
     /// Teams' sections, in Teams' order (roster_sections.mjs).
@@ -319,8 +323,8 @@ Rectangle {
             id: backButton
             visible: root.drill !== ""
             x: 15.67; y: 13.67; width: 32; height: 30; radius: 4
-            color: backHover.hovered ? theme.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "arrow-left-20"; size: 20; color: theme.onFill(backButton, theme.textStrong) }
+            color: backHover.hovered ? root.th.menuHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "arrow-left-20"; size: 20; color: root.th.onFill(backButton, root.th.textStrong) }
             HoverHandler { id: backHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.drill = "" }
             ToolTip.visible: backHover.hovered
@@ -664,6 +668,7 @@ Rectangle {
     Component {
         id: sectionRow
         Item {
+            id: sectionItem
             property var entry: ({})
             height: 38
             readonly property real indent: 16 * (entry.level || 0)
@@ -681,7 +686,7 @@ Rectangle {
             }
             TapHandler { onTapped: root.toggle(entry.key) }
             Accessible.role: Accessible.Button
-            Accessible.name: entry.aria || entry.title || ""
+            Accessible.name: sectionItem.entry.aria || sectionItem.entry.title || ""
             Rectangle {
                 id: hcFill2
                 visible: !!entry.action
@@ -707,7 +712,7 @@ Rectangle {
                 HoverHandler { id: actionHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler {
                     onTapped: {
-                        if (entry.key === "here" || entry.key === "presenters") root.muteAll()
+                        if (sectionItem.entry.key === "here" || sectionItem.entry.key === "presenters") root.muteAll()
                         else if (entry.key === "lobby" && entry.action === qsTr("Chat")) root.chatLobby()
                         else if (entry.key === "lobby") root.admitAll()
                         else if (entry.key === "waiting") root.admitEach(entry.list.map(p => ({ id: p.id, name: p.name })))
@@ -724,6 +729,7 @@ Rectangle {
     Component {
         id: lobbyRow
         Item {
+            id: lobbyItem
             property var entry: ({ p: {} })
             readonly property var p: entry.p || ({})
             height: 48
@@ -763,6 +769,7 @@ Rectangle {
     Component {
         id: personRow
         Item {
+            id: personItem
             property var entry: ({ p: {} })
             readonly property var p: entry.p || ({})
             height: 48
@@ -790,9 +797,9 @@ Rectangle {
             // A raised hand rings their picture: Teams' 2 px marigold
             // (#EAA300) ring 2 out from it (measured on testpc2 2026-12-09).
             Rectangle {
-                visible: !!p.hand && !p.chatOnly
+                visible: !!personItem.p.hand && !personItem.p.chatOnly
                 x: 21.7 + parent.indent - 4; y: 4; width: 40; height: 40; radius: 20
-                color: "transparent"; border.width: 2; border.color: theme.pick("#EAA300", "#F2C661", "#FFFFFF")
+                color: "transparent"; border.width: 2; border.color: root.th.pick("#EAA300", "#F2C661", "#FFFFFF")
             }
             Column {
                 x: 65.7 + parent.indent; anchors.verticalCenter: parent.verticalCenter
@@ -817,13 +824,13 @@ Rectangle {
                 // An invitee not here: their answer (Teams' "Accepted",
                 // "No response"…).
                 Text {
-                    visible: !!p.line
+                    visible: !!personItem.p.line
                     height: 16; verticalAlignment: Text.AlignVCenter
                     width: personRowColumn.width; elide: Text.ElideRight
                     textFormat: Text.PlainText
-                    text: p.line || ""
-                    font.family: theme.font; font.pixelSize: 12
-                    color: theme.textStrong
+                    text: personItem.p.line || ""
+                    font.family: root.th.font; font.pixelSize: 12
+                    color: root.th.textStrong
                 }
                 Text {
                     readonly property bool organizer: (p.role || "").toLowerCase() === "organizer"
@@ -842,20 +849,20 @@ Rectangle {
             // unmute", "Muted", "Unmuted"). An attendee's mic and camera
             // follow the meeting's attendee restrictions and their own
             // (TASK-0623).
-            readonly property bool attendee: (p.role || "").toLowerCase() === "attendee"
-            readonly property bool audioRestricted: attendee && RosterSections.restricted(false, root.attendeeRestrictions, p.restrictions)
-            readonly property bool videoRestricted: attendee && RosterSections.restricted(true, root.attendeeRestrictions, p.restrictions)
+            readonly property bool attendee: (personItem.p.role || "").toLowerCase() === "attendee"
+            readonly property bool audioRestricted: attendee && RosterSections.restricted(false, root.attendeeRestrictions, personItem.p.restrictions)
+            readonly property bool videoRestricted: attendee && RosterSections.restricted(true, root.attendeeRestrictions, personItem.p.restrictions)
             // (Cannot share video takes 24 before the mic.)
-            readonly property real shift: videoRestricted && !p.chatOnly && !p.calling ? 24 : 0
+            readonly property real shift: videoRestricted && !personItem.p.chatOnly && !personItem.p.calling ? 24 : 0
             // A raised hand: its place in the queue (14 px) and Teams'
             // raised-hand emoji (32 px, raisehandV3-3D), 5 before the mic.
             readonly property int handRank: p.hand ? RaisedHands.handNumber(root.handOrder.indexOf(p.you ? root.selfKey : p.id)) : 0
             // The rank and the emoji sit on a grey pill (38 x 26, radius 4,
             // #E6E6E6) ending 11 before the mic (testpc2 2026-12-09).
             Rectangle {
-                visible: !!p.hand && !p.chatOnly
+                visible: !!personItem.p.hand && !personItem.p.chatOnly
                 x: parent.width - 88 - parent.shift; y: 11; width: 38; height: 26; radius: 4
-                color: theme.pick("#E6E6E6", "#3D3D3D", "transparent")
+                color: root.th.pick("#E6E6E6", "#3D3D3D", "transparent")
             }
             Text {
                 id: handRankText
@@ -879,20 +886,20 @@ Rectangle {
             // Pinned (Pin for me): Teams' 20 px pin, 8 before the mic, or
             // 12 before a raised hand's rank; Spotlighted in its place
             // (Teams shows one of the two).
-            readonly property bool pinned: !p.chatOnly && root.pinnedIds.indexOf(p.you ? root.selfKey : p.id) >= 0
-            readonly property bool spotlighted: !p.chatOnly && !!p.spotlight
+            readonly property bool pinned: !personItem.p.chatOnly && root.pinnedIds.indexOf(personItem.p.you ? root.selfKey : personItem.p.id) >= 0
+            readonly property bool spotlighted: !personItem.p.chatOnly && !!personItem.p.spotlight
             FluentIcon {
                 visible: parent.pinned || parent.spotlighted
-                x: p.hand ? parent.width - 88 - parent.shift - 12 - 20 : parent.width - 68 - parent.shift
+                x: personItem.p.hand ? parent.width - 88 - parent.shift - 12 - 20 : parent.width - 68 - parent.shift
                 anchors.verticalCenter: parent.verticalCenter
-                name: parent.spotlighted ? "spotlight-20" : "pin-20"; size: 20; color: theme.textStrong
+                name: parent.spotlighted ? "spotlight-20" : "pin-20"; size: 20; color: root.th.textStrong
                 Accessible.role: Accessible.Graphic
                 Accessible.name: parent.spotlighted ? qsTr("Spotlighted") : qsTr("Pinned")
             }
             FluentIcon {
                 visible: parent.shift > 0
                 x: parent.width - 64; anchors.verticalCenter: parent.verticalCenter
-                name: "video-prohibited-20"; size: 20; color: theme.textStrong
+                name: "video-prohibited-20"; size: 20; color: root.th.textStrong
                 Accessible.role: Accessible.Graphic
                 Accessible.name: qsTr("Cannot share video")
             }
@@ -900,40 +907,40 @@ Rectangle {
             // Right-click opens the same menu (Teams' context menu on the row).
             TapHandler {
                 acceptedButtons: Qt.RightButton
-                enabled: !p.chatOnly && !p.calling && !p.failed && root.meeting
-                onTapped: ev => participantMenu.openAt(parent, ev.position.x, ev.position.y, p)
+                enabled: !personItem.p.chatOnly && !personItem.p.calling && !personItem.p.failed && root.meeting
+                onTapped: ev => participantMenu.openAt(parent, ev.position.x, ev.position.y, personItem.p)
             }
             // Someone invited who wasn't added: Teams' leaving row says why
             // ("Declined", "No response", "Adding failed") with a Retry
             // button that rings them again (calling-roster Hd; TASK-0623).
             Row {
-                visible: !!p.failed
+                visible: !!personItem.p.failed
                 anchors.right: parent.right; anchors.rightMargin: 14
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 4
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: p.failed === "declined" ? qsTr("Declined", "calling:kahfev5lc") : p.failed === "addingFailed" ? qsTr("Adding failed") : qsTr("No response", "calling:k2s2pwbo7")
-                    font.family: theme.font; font.pixelSize: 12
-                    color: theme.textSecondary
+                    text: personItem.p.failed === "declined" ? qsTr("Declined", "calling:kahfev5lc") : personItem.p.failed === "addingFailed" ? qsTr("Adding failed") : qsTr("No response", "calling:k2s2pwbo7")
+                    font.family: root.th.font; font.pixelSize: 12
+                    color: root.th.textSecondary
                 }
                 Rectangle {
                     id: retryButton
                     width: 32; height: 32; radius: 4
-                    color: retryHover.hovered ? theme.hover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: "arrow-clockwise-20"; size: 20; color: theme.onFill(retryButton, theme.textStrong) }
+                    color: retryHover.hovered ? root.th.hover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; name: "arrow-clockwise-20"; size: 20; color: root.th.onFill(retryButton, root.th.textStrong) }
                     HoverHandler { id: retryHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: root.invite(p.id || "", p.name || "") }
+                    TapHandler { onTapped: root.invite(personItem.p.id || "", personItem.p.name || "") }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Retry", "calling:kacnl7fw9")
-                    Accessible.onPressAction: root.invite(p.id || "", p.name || "")
+                    Accessible.onPressAction: root.invite(personItem.p.id || "", personItem.p.name || "")
                 }
             }
             // Someone invited and still being rung: Teams' "Calling..."
             // where the mic would be, no menu, and an inline Cancel
             // (CancelNudge) while the row is hovered (TASK-0623).
             Text {
-                visible: !!p.calling && !cancelRing.visible
+                visible: !!personItem.p.calling && !cancelRing.visible
                 anchors.right: parent.right; anchors.rightMargin: 22
                 anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("Calling...")
@@ -942,45 +949,45 @@ Rectangle {
             }
             Rectangle {
                 id: cancelRing
-                visible: !!p.calling && (rowHover.hovered || cancelRing.activeFocus)
+                visible: !!personItem.p.calling && (rowHover.hovered || cancelRing.activeFocus)
                 anchors.right: parent.right; anchors.rightMargin: 22
                 anchors.verticalCenter: parent.verticalCenter
                 height: 24; radius: 4
                 width: cancelText.implicitWidth + 16
-                color: cancelHover.hovered ? theme.menuHover : theme.surface
-                border.color: theme.stroke; border.width: 0.67
+                color: cancelHover.hovered ? root.th.menuHover : root.th.surface
+                border.color: root.th.stroke; border.width: 0.67
                 Text {
                     id: cancelText
                     anchors.centerIn: parent
                     textFormat: Text.PlainText
                     text: qsTr("Cancel")
-                    font.family: theme.font; font.pixelSize: 12
-                    color: theme.onFill(cancelRing, theme.text)
+                    font.family: root.th.font; font.pixelSize: 12
+                    color: root.th.onFill(cancelRing, root.th.text)
                 }
                 HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: root.participantAction("cancelInvite", p.id || "", p.name || "", "") }
+                TapHandler { onTapped: root.participantAction("cancelInvite", personItem.p.id || "", personItem.p.name || "", "") }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Cancel")
-                Accessible.onPressAction: root.participantAction("cancelInvite", p.id || "", p.name || "", "")
+                Accessible.onPressAction: root.participantAction("cancelInvite", personItem.p.id || "", personItem.p.name || "", "")
             }
             FluentIcon {
-                visible: !p.chatOnly && !p.calling && !p.failed && !(moreButton.visible)
+                visible: !personItem.p.chatOnly && !personItem.p.calling && !personItem.p.failed && !(moreButton.visible)
                 x: parent.width - 40; anchors.verticalCenter: parent.verticalCenter
-                name: parent.audioRestricted && p.mutedNow ? "mic-prohibited-20" : p.mutedNow ? "mic-off-20" : "roster-mic-20"; size: 20
+                name: parent.audioRestricted && personItem.p.mutedNow ? "mic-prohibited-20" : personItem.p.mutedNow ? "mic-off-20" : "roster-mic-20"; size: 20
                 color: theme.text
                 Accessible.role: Accessible.Graphic
-                Accessible.name: parent.audioRestricted && p.mutedNow ? qsTr("Cannot unmute") : p.mutedNow ? qsTr("Muted", "calling:k2e8rkx1e") : qsTr("Unmuted", "calling:k8xcnn501")
+                Accessible.name: parent.audioRestricted && personItem.p.mutedNow ? qsTr("Cannot unmute") : personItem.p.mutedNow ? qsTr("Muted", "calling:k2e8rkx1e") : qsTr("Unmuted", "calling:k8xcnn501")
             }
             // Hovering someone else: Teams' ··· (24 x 23.33) in the mic's
             // place opens their menu.
             Rectangle {
                 id: moreButton
-                visible: !p.chatOnly && !p.calling && !p.failed && root.meeting && (rowHover.hovered || participantMenu.forId === (p.id || ""))
+                visible: !personItem.p.chatOnly && !personItem.p.calling && !personItem.p.failed && root.meeting && (rowHover.hovered || participantMenu.forId === (personItem.p.id || ""))
                 x: parent.width - 42; anchors.verticalCenter: parent.verticalCenter
                 width: 24; height: 23.33; radius: 4
-                color: moreHover.hovered ? theme.hover : "transparent"
+                color: rowMoreHover.hovered ? root.th.hover : "transparent"
                 FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: theme.onFill(moreButton, participantMenu.forId === (p.id || "") ? theme.brand : theme.textStrong) }
-                HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
+                HoverHandler { id: rowMoreHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: participantMenu.openFor(moreButton, p) }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("More options")
@@ -990,29 +997,29 @@ Rectangle {
             // not for attendees or in a breakout room).
             Rectangle {
                 id: requestJoin
-                visible: !!p.chatOnly && root.canRequestJoin && (rowHover.hovered || requestJoin.activeFocus)
+                visible: !!personItem.p.chatOnly && root.canRequestJoin && (rowHover.hovered || requestJoin.activeFocus)
                 anchors.right: parent.right; anchors.rightMargin: 22
                 anchors.verticalCenter: parent.verticalCenter
                 height: 24; radius: 4
                 width: requestText.implicitWidth + 16
-                color: requestHover.hovered ? theme.menuHover : theme.surface
-                border.color: theme.stroke; border.width: 0.67
+                color: requestHover.hovered ? root.th.menuHover : root.th.surface
+                border.color: root.th.stroke; border.width: 0.67
                 Text {
                     id: requestText
                     anchors.centerIn: parent
                     textFormat: Text.PlainText
                     text: qsTr("Request to join", "calling:k5qpguido")
-                    font.family: theme.font; font.pixelSize: 12
-                    color: theme.onFill(requestJoin, theme.text)
+                    font.family: root.th.font; font.pixelSize: 12
+                    color: root.th.onFill(requestJoin, root.th.text)
                 }
                 HoverHandler { id: requestHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: root.invite(p.id || "", p.name || "") }
+                TapHandler { onTapped: root.invite(personItem.p.id || "", personItem.p.name || "") }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Request to join", "calling:k5qpguido")
-                Accessible.onPressAction: root.invite(p.id || "", p.name || "")
+                Accessible.onPressAction: root.invite(personItem.p.id || "", personItem.p.name || "")
             }
             Accessible.role: Accessible.ListItem
-            Accessible.name: (p.name || "") + (p.line ? ", " + p.line : "") + (p.hand ? ", " + qsTr("hand raised") : "") + (p.mutedNow ? ", " + qsTr("muted") : "")
+            Accessible.name: (personItem.p.name || "") + (personItem.p.line ? ", " + personItem.p.line : "") + (personItem.p.hand ? ", " + qsTr("hand raised") : "") + (personItem.p.mutedNow ? ", " + qsTr("muted") : "")
         }
     }
 
@@ -1021,21 +1028,22 @@ Rectangle {
     Component {
         id: seeMoreRow
         Rectangle {
+            id: seeMoreItem
             property var entry: ({})
             height: 36
-            color: seeHover.hovered ? theme.menuHover : "transparent"
+            color: seeHover.hovered ? root.th.menuHover : "transparent"
             Text {
-                x: 21.7 + 17 * ((entry.level || 1) - 1); anchors.verticalCenter: parent.verticalCenter
+                x: 21.7 + 17 * ((seeMoreItem.entry.level || 1) - 1); anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
                 text: qsTr("See more", "calling:k3lp0tjps")
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: 14
+                color: root.th.text
             }
             HoverHandler { id: seeHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.drill = entry.key }
+            TapHandler { onTapped: root.drill = seeMoreItem.entry.key }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("See more", "calling:k3lp0tjps")
-            Accessible.onPressAction: root.drill = entry.key
+            Accessible.onPressAction: root.drill = seeMoreItem.entry.key
         }
     }
 
