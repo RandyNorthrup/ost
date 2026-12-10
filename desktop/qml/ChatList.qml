@@ -1896,7 +1896,8 @@ Rectangle {
                 width: Math.min(implicitWidth, parent.width - x - 36)
                 elide: Text.ElideRight
                 textFormat: Text.PlainText
-                text: root.folderTitle({ kind: "TeamsAndChannels" })
+                // ("Channels" with Display ▸ Channels only, as its header.)
+                text: root.folderTitle(root.folders.find(f => f.kind === "TeamsAndChannels") || { kind: "TeamsAndChannels" })
                 font.family: theme.font; font.pixelSize: theme.base
                 font.weight: root.teamsUnread ? Font.DemiBold : Font.Normal
                 color: jumpHover.hovered ? theme.brand : root.teamsUnread ? theme.text : theme.textSecondary
