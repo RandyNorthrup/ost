@@ -138,6 +138,27 @@ pub fn names_breakout_managers(json: &Value) -> bool {
     details(json).is_some_and(|d| d.get("breakoutDetails").is_some_and(Value::is_object))
 }
 
+/// The breakout room managers an update names (their MRIs), if it names
+/// them (`breakoutDetails`), with or without the meeting's capability.
+pub fn breakout_managers(json: &Value) -> Option<Vec<String>> {
+    if !names_breakout_managers(json) {
+        return None;
+    }
+    let d = details(json)?;
+    Some(
+        [
+            "/breakoutDetails/mainMeetingProperties/breakoutRoomManagers",
+            "/breakoutDetails/breakoutRoomProperties/breakoutRoomManagers",
+        ]
+        .iter()
+        .find_map(|p| d.pointer(p).and_then(Value::as_array))
+        .into_iter()
+        .flatten()
+        .filter_map(|m| m.get("id").and_then(Value::as_str).map(str::to_string))
+        .collect(),
+    )
+}
+
 /// The event facts in a conversation response or update (None when it
 /// carries no meeting capability).
 pub fn live_event(json: &Value) -> Option<LiveEvent> {
@@ -185,16 +206,7 @@ pub fn live_event(json: &Value) -> Option<LiveEvent> {
             == Some(false),
         ip_video_blocked: cap.get("allowIPVideo").and_then(Value::as_bool) == Some(false),
         conversation_start: conversation_start(json).unwrap_or_default(),
-        breakout_managers: [
-            "/breakoutDetails/mainMeetingProperties/breakoutRoomManagers",
-            "/breakoutDetails/breakoutRoomProperties/breakoutRoomManagers",
-        ]
-        .iter()
-        .find_map(|p| d.pointer(p).and_then(Value::as_array))
-        .into_iter()
-        .flatten()
-        .filter_map(|m| m.get("id").and_then(Value::as_str).map(str::to_string))
-        .collect(),
+        breakout_managers: breakout_managers(json).unwrap_or_default(),
     })
 }
 

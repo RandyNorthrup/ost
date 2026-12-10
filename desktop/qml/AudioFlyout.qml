@@ -28,11 +28,16 @@ Popup {
     property string mic: ""
     property string speaker: ""
     property int volume: 50
-    /// What unmuting the speaker goes back to.
-    property int volumeBeforeMute: 50
     /// The speaker volume was set (kept as the speakerVolume setting by
     /// the call window).
     signal volumeKept(int volume)
+    /// The speaker's mute was pressed: the call window mutes it, or puts
+    /// back the volume it had (one volume to come back to for every
+    /// control), and sets volume to what the speaker has now. Elsewhere
+    /// (the pre-join) the flyout mutes it itself.
+    signal speakerMuteToggled()
+    property bool callMutesSpeaker: false
+    property int volumeBeforeMute: 50
     property int level: 0
     property bool noiseSuppression: true
     /// Joined with Room audio (voice isolation is then unavailable).
@@ -112,7 +117,15 @@ Popup {
                     HoverHandler { id: spkHover; cursorShape: Qt.PointingHandCursor }
                     // Muting keeps the volume to come back to (Teams mutes
                     // the call's speaker; its slider stays where it was).
-                    TapHandler { onTapped: { if (root.volume > 0) { root.volumeBeforeMute = root.volume; root.volume = 0 } else root.volume = root.volumeBeforeMute > 0 ? root.volumeBeforeMute : 50; callBackend.setSpeakerVolume(root.volume); root.volumeKept(root.volume) } }
+                    TapHandler {
+                        onTapped: {
+                            // (The call window sets volume to what it put.)
+                            if (root.callMutesSpeaker) { root.speakerMuteToggled(); return }
+                            if (root.volume > 0) { root.volumeBeforeMute = root.volume; root.volume = 0 }
+                            else root.volume = root.volumeBeforeMute > 0 ? root.volumeBeforeMute : 50
+                            callBackend.setSpeakerVolume(root.volume)
+                        }
+                    }
                     Accessible.role: Accessible.Button
                     Accessible.name: root.volume > 0 ? qsTr("Mute speaker") : qsTr("Unmute speaker")
                 }

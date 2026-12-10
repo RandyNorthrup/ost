@@ -2535,9 +2535,18 @@ impl OutgoingCall {
             }
             e
         });
+        // An update without the meeting's capability still carries a new
+        // layout, start time or breakout managers on its own.
         let parsed = parsed.or_else(|| {
-            layout.map(|l| super::live_event::LiveEvent {
-                layout: l,
+            let start = super::live_event::conversation_start(json);
+            let managers = super::live_event::breakout_managers(json);
+            if layout.is_none() && start.is_none() && managers.is_none() {
+                return None;
+            }
+            Some(super::live_event::LiveEvent {
+                layout: layout.unwrap_or_else(|| self.event.layout.clone()),
+                conversation_start: start.unwrap_or_else(|| self.event.conversation_start.clone()),
+                breakout_managers: managers.unwrap_or_else(|| self.event.breakout_managers.clone()),
                 ..self.event.clone()
             })
         });

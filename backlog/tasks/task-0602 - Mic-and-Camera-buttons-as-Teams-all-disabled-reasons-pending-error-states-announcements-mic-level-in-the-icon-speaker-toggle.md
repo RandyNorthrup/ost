@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-callbar'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-09T13:03:00Z'
+updated_date: '2026-12-10T01:19:00Z'
 labels:
   - parity
   - desktop
@@ -57,4 +57,6 @@ Priority from the gap list: P1. Created by the 2026-12-08 parity audit of docs/p
 - Not built: Teams' camera error icon and "in use by another application" (OST's camera start doesn't report the device error kind yet).
 
 - AC8: the in-call speaker volume starts at 50 (Teams' default), 50 plays the call unchanged (src/calling/audio.rs playout_scale, tested), it is kept as the speakerVolume setting and applied when a call starts, and the speaker button (Mic ▾, Audio settings, Ctrl+Shift+U) mutes and puts back the volume that was there, as Teams' call speaker mute.
+
+- agy (0a436d43): one volume to come back to for the speaker's mute (Ctrl+Shift+U, Mic ▾, Audio settings), never saved as 0; Ctrl+Shift+M with audio off, Ctrl+Space and the camera flyout honour the Mic/Camera disabled reasons; conversationStartTime and breakout managers apply from updates without the meeting capability.
 <!-- SECTION:NOTES:END -->
