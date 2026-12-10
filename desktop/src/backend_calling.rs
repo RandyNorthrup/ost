@@ -36,6 +36,9 @@ pub mod qobject {
         #[qproperty(QString, global_shortcuts_bound)]
         /// The camera is being turned on (Teams' "Turning on camera…").
         #[qproperty(bool, call_camera_pending)]
+        /// Another app has the camera (Teams' "in use by another app" reason,
+        /// after its fifth failed start in this call).
+        #[qproperty(bool, call_camera_busy)]
         /// The call is a Teams meeting (joined from its link).
         #[qproperty(bool, call_meeting)]
         /// The meeting's participants: [{id, name, role, active, server_muted, muted, …}].
@@ -2029,6 +2032,7 @@ pub struct CallRust {
     call_meeting: bool,
     call_can_video: bool,
     call_camera_pending: bool,
+    call_camera_busy: bool,
     call_camera_on: bool,
     global_shortcuts_bound: QString,
     call_roster_json: QString,
@@ -2566,12 +2570,15 @@ impl qobject::CallBackend {
         )
     }
 
-    pub fn set_camera_device(self: Pin<&mut Self>, path: &QString) {
+    pub fn set_camera_device(mut self: Pin<&mut Self>, path: &QString) {
         let path = path.to_string();
         settings::set_setting(
             &QString::from("cameraDevice"),
             &QString::from(path.as_str()),
         );
+        // Another camera: the busy one's failures were its own.
+        note_camera_start(call_generation(), false);
+        self.as_mut().set_call_camera_busy(false);
         if !*self.call_camera_on() {
             return;
         }
@@ -6958,11 +6965,29 @@ impl qobject::CallBackend {
                 match result {
                     // Shown only for the call it was asked in.
                     _ if call_generation() != generation || !latest() => {}
-                    Ok(Some(c)) => this.as_mut().show_call_camera(c),
+                    Ok(Some(c)) => {
+                        if c {
+                            this.as_mut().set_call_camera_busy(note_camera_start(generation, false));
+                        }
+                        this.as_mut().show_call_camera(c)
+                    }
                     Ok(None) => {}
                     Err(e) => {
                         tracing::info!("camera: {}", short_error(&e));
-                        core_status(QString::from(tr("Your camera failed").as_str()));
+                        let busy = on && teams_cli::calling::camera::in_use_by_another_app(&e);
+                        if busy {
+                            let shown = note_camera_start(generation, true);
+                            this.as_mut().set_call_camera_busy(shown);
+                        }
+                        // Teams' toast for a busy camera, else OST's own.
+                        core_status(QString::from(
+                            if busy {
+                                tr("Couldn't turn on camera because it's being used by another app.")
+                            } else {
+                                tr("Your camera failed")
+                            }
+                            .as_str(),
+                        ));
                     }
                 }
             });
@@ -8196,6 +8221,8 @@ impl qobject::CallBackend {
         self.as_mut().rust_mut().queued_invites.clear();
         // Invitations still on their way were for this call.
         CALL_GENERATION.fetch_add(1, Ordering::SeqCst);
+        // So was a busy camera's count (note_camera_start, by generation).
+        self.as_mut().set_call_camera_busy(false);
     }
 
     /// Show the call as over; the UI fades it out from "ended".
