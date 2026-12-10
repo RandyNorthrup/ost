@@ -187,6 +187,12 @@ Window {
     }
     onHeightChanged: if (visible) backend.placeBannerWindow(corner)
     onCornerChanged: if (visible) backend.placeBannerWindow(corner)
+    onScreenChanged: {
+        if (!visible) return
+        // The Wayland layer surface chooses its output when shown.
+        visible = false
+        Qt.callLater(() => { if (onScreen.length && !visible) reveal() })
+    }
 
     Timer {
         interval: 100; repeat: true

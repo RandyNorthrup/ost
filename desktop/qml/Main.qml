@@ -1218,6 +1218,7 @@ Window {
     // test banner, and the incoming call, in the corner Settings picks.
     NotificationBanners {
         id: banners
+        screen: window.screen
         onOpenChat: (chatId, chatName) => window.openNotifiedChat(chatId, chatName)
         onOpenView: view => {
             if (view !== "reminders") return
