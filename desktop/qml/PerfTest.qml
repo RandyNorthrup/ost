@@ -817,10 +817,18 @@ Item {
     // the UI thread 3 s before (--perf-preload) or not (TASK-0492).
     function step_renew(done) {
         const pre = Qt.application.arguments.indexOf("--perf-preload") >= 0
+        // --perf-renew-split: the web profile made first on its own
+        // (renew_profile), then the renewal with it there (renew_view).
+        const split = Qt.application.arguments.indexOf("--perf-renew-split") >= 0 && !!refs.webProfileForTest
         const go = () => {
+            if (split) {
+                const t0 = Date.now()
+                refs.webProfileForTest()
+                log("renew_profile", Date.now() - t0, "preloaded", pre ? 1 : 0)
+            }
             const t = Date.now()
             be.renewSignIn()
-            log("renew_block", Date.now() - t, "preloaded", pre ? 1 : 0)
+            log(split ? "renew_view" : "renew_block", Date.now() - t, "preloaded", pre ? 1 : 0)
             later(10000, done)
         }
         if (pre && be.preloadWebEngine) { be.preloadWebEngine(); later(3000, go) } else go()
