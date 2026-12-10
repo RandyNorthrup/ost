@@ -4507,7 +4507,7 @@ QtObject {
                 needCalendar().keyForTest(name, parts.indexOf("Alt") >= 0, parts.indexOf("Ctrl") >= 0, parts.indexOf("Shift") >= 0)
                 Qt.callLater(() => { weekState(k); console.warn("CALTEST focus", needCalendar().focusForTest()) })
                 // (The pane over a narrow calendar, and the focused item's name, once it settles.)
-                Qt.callLater(() => Qt.callLater(() => { const c = needCalendar(), f = window.activeFocusItem
+                Qt.callLater(() => Qt.callLater(() => { var c = needCalendar(), f = window.activeFocusItem
                     console.warn("CALTEST pane", JSON.stringify({ overlay: c.paneOverlay, open: c.paneOverlayOpen, focus: f ? String(f.Accessible.name) : "" })) }))
             } else if (args.indexOf("--cal-week") >= 0 && step >= 2 && step <= 9) {
                 const c = needCalendar()
