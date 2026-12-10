@@ -1126,7 +1126,7 @@ fn hold_shown(
         let saved = std::mem::take(&mut *interp().lock().unwrap_or_else(|e| e.into_inner()));
         ui.interp = Some((saved, teams_cli::calling::ai_interpreter::listening_state()));
         teams_cli::calling::ai_interpreter::set_listening(None);
-        emit_interpreter(&qt);
+        emit_interpreter(qt);
     }
     ui
 }
@@ -1369,7 +1369,7 @@ impl calling::qobject::CallBackend {
                 return;
             };
             if let Some(Err(e)) = &first_held {
-                tracing::warn!("call waiting: hold: {}", short_error(&e));
+                tracing::warn!("call waiting: hold: {}", short_error(e));
             }
             if first
                 && ui.meeting
