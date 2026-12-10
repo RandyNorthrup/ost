@@ -1342,9 +1342,9 @@ Window {
         // call that ends muted gives the volume back. The volume itself
         // (as last set, loaded at start; Teams' starts at 50) carries into
         // the next call with any pre-join change.
-        if (state === "" && speakerMuted) { callBackend.setSpeakerVolume(speakerVolumeBefore > 0 ? speakerVolumeBefore : 50); speakerMuted = false }
+        if (state === "" && speakerMuted) { calls.setSpeakerVolume(speakerVolumeBefore > 0 ? speakerVolumeBefore : 50); speakerMuted = false }
         if (state === "calling" || state === "connecting") {
-            const v = callBackend.speakerVolume()
+            const v = calls.speakerVolume()
             speakerMuted = v === 0
             if (v > 0) speakerVolumeBefore = v
         }
@@ -1474,18 +1474,18 @@ Window {
         // Teams' SelfAssigningParticipant: open rooms in the call's
         // allBreakoutRooms (openBreakoutRoomsCount), which a participant
         // gets when they may pick their own.
-        selfSelect: !organizer && !!callBackend.callBreakoutAllJson && breakoutRooms.some(r => r.open),
+        selfSelect: !organizer && !!calls.callBreakoutAllJson && breakoutRooms.some(r => r.open),
         // The meeting policy's IP audio off (Teams' isAVOverIPBlocked).
         avOverIpBlocked: !!callingPolicy.avOverIpBlocked,
         // Mic and Camera's disabled reasons (ubar MicReason, CameraReason).
         muted: muted, cameraOn: cameraOn || cameraPending,
         micRestricted: micRestricted, videoRestricted: videoRestricted,
         noMic: micDeviceCount === 0, noAudioDevices: micDeviceCount === 0 && speakerDeviceCount === 0, noCamera: !canVideo || cameraDeviceCount === 0,
-        // Video off by the meeting's capability, or by your meeting policy
-        // (Teams' isVideoAllowedByPolicy: meetingPolicy.videoAllowed, from
-        // TASK-0642's meetingPolicy once it lands).
+        // Video off by the meeting's capability (Teams' isVideoAllowedByPolicy
+        // also reads meetingPolicy.videoAllowed: wired when TASK-0642's
+        // meetingPolicy lands).
         ipVideoBlocked: !!callingPolicy.ipVideoBlocked,
-        meetingVideoBlocked: !!liveEvent.ipVideoBlocked || (win["meetingPolicy"] || {}).videoAllowed === false
+        meetingVideoBlocked: !!liveEvent.ipVideoBlocked
     })
     /// Microphones and cameras connected (read as the bar appears and
     /// whenever a device menu closes; -1 before).
@@ -1494,7 +1494,7 @@ Window {
     property int cameraDeviceCount: -1
     function readDeviceCounts() {
         try {
-            const d = JSON.parse(callBackend.audioDevices())
+            const d = JSON.parse(calls.audioDevices())
             micDeviceCount = d.micNamed ? Math.max(1, (d.inputs || []).length) : (d.inputs || []).length
             speakerDeviceCount = (d.outputs || []).length
         } catch (e) { micDeviceCount = -1; speakerDeviceCount = -1 }
@@ -1502,25 +1502,30 @@ Window {
     }
     onBarMountedChanged: if (barMounted) readDeviceCounts()
     /// The camera is being turned on (Teams' "Turning on camera…").
-    readonly property bool cameraPending: callBackend.callCameraPending && !cameraOn && live
+    readonly property bool cameraPending: calls.callCameraPending && !cameraOn && live
     /// Your voice's level for the Mic glyph while the mic is on (Teams'
     /// normalizedMicVolumeLevel, read every 100 ms).
     property int micLevelNow: 0
     Timer {
         interval: 100; repeat: true
         running: win.visible && win.barMounted && win.hasAudio && !win.muted
-        onTriggered: win.micLevelNow = callBackend.micLevel()
+        onTriggered: win.micLevelNow = win.calls.micLevel()
         onRunningChanged: if (!running) win.micLevelNow = 0
     }
+    // The call bar's own code reaches the backends through these (each
+    // read once here rather than from every function).
+    readonly property var calls: callBackend
+    readonly property var settingsApi: settingsBackend
+    readonly property var mainApi: backend
     /// The speaker's volume, put back when it's unmuted (Ctrl+Shift+U).
     property int speakerVolumeBefore: 50
     /// Teams' Toggle speaker (Ctrl+Shift+U): the speaker's mute, as the
     /// Mic ▾ flyout's speaker button.
     function toggleSpeaker() {
-        const v = callBackend.speakerVolume()
-        if (v > 0) { speakerVolumeBefore = v; callBackend.setSpeakerVolume(0) }
-        else callBackend.setSpeakerVolume(speakerVolumeBefore > 0 ? speakerVolumeBefore : 50)
-        keepSpeakerVolume(callBackend.speakerVolume())
+        const v = calls.speakerVolume()
+        if (v > 0) { speakerVolumeBefore = v; calls.setSpeakerVolume(0) }
+        else calls.setSpeakerVolume(speakerVolumeBefore > 0 ? speakerVolumeBefore : 50)
+        keepSpeakerVolume(calls.speakerVolume())
     }
     property bool speakerMuted: false
     /// Teams remembers the in-call speaker volume: the one muting comes
@@ -1530,11 +1535,11 @@ Window {
         speakerMuted = v === 0
         if (v <= 0) return
         speakerVolumeBefore = v
-        settingsBackend.setSetting("speakerVolume", String(v))
+        settingsApi.setSetting("speakerVolume", String(v))
     }
     /// Teams' enableSpeakerMutedIndicationInUbar (off in the live config):
     /// "Mute mic (speaker is muted)".
-    readonly property bool speakerMutedIndication: backend.ecsSetting("calling", "enableSpeakerMutedIndicationInUbar") === "true"
+    readonly property bool speakerMutedIndication: mainApi.ecsSetting("calling", "enableSpeakerMutedIndicationInUbar") === "true"
     /// Who manages breakout rooms besides the organizer (their MRIs).
     readonly property var breakoutManagers: liveEvent.breakoutManagers || []
     /// Your calling and meeting policy (Settings' mt.callingPolicy).
@@ -2509,7 +2514,7 @@ Window {
             state: state, mounted: barMounted, visible: middleSlot.visible, bar: ubar.bar, end: ubar.end,
             disabled: ubar.disabled, micReason: ubar.micReason || "", cameraReason: ubar.cameraReason || "",
             mic: b("MicrophoneButton"), camera: b("VideoButton"), rooms: b("StartBreakoutRoomButton"),
-            leave: { enabled: leaveButton.enabled, tip: leaveButton.shownTip, label: leaveButton.label },
+            leave: { enabled: leaveButton.enabled },
             timer: { text: timerText.text, aria: timerText.Accessible.name, visible: timerText.visible },
             roles: { indicators: indicatorSlot.Accessible.role, middle: middleSlot.Accessible.role, end: leaveGroup.Accessible.role },
             devices: { mics: micDeviceCount, cameras: cameraDeviceCount }, speakerMuted: speakerMuted
@@ -4687,7 +4692,7 @@ Window {
         }
         AudioSettingsPane {
             onVolumeKept: v => win.keepSpeakerVolume(v)
-            onSpeakerMuteToggled: { win.toggleSpeaker(); audioSettingsPane.volume = callBackend.speakerVolume() }
+            onSpeakerMuteToggled: { win.toggleSpeaker(); audioSettingsPane.volume = win.calls.speakerVolume() }
             id: audioSettingsPane
             visible: win.side === "audio"
             roomAudio: win.roomDeviceJoined
@@ -5610,7 +5615,7 @@ Window {
         id: audioFlyout
         onVolumeKept: v => win.keepSpeakerVolume(v)
         callMutesSpeaker: true
-        onSpeakerMuteToggled: { win.toggleSpeaker(); audioFlyout.volume = callBackend.speakerVolume() }
+        onSpeakerMuteToggled: { win.toggleSpeaker(); audioFlyout.volume = win.calls.speakerVolume() }
         muted: win.muted || !win.hasAudio
         roomAudio: win.roomDeviceJoined
         // Teams' Spatial audio row is off and disabled in a 1:1 call
@@ -5618,7 +5623,7 @@ Window {
         oneToOne: !win.meeting && !win.testCall
         onToggleMute: win.pressMic(false)
         // The speaker's mute and the devices may have changed in it.
-        onClosed: { win.speakerMuted = callBackend.speakerVolume() === 0; win.readDeviceCounts() }
+        onClosed: { win.speakerMuted = win.calls.speakerVolume() === 0; win.readDeviceCounts() }
         // Teams opens its Audio settings pane (TASK-0062); OST's device settings for now.
         onMoreAudioSettings: win.side = "audio"
         // Right-aligned to the chevron; start-aligned to the button when
@@ -6958,25 +6963,25 @@ Window {
             // Viewing: Take control (ppt-sharing-viewer-controls'
             // takeControlPptBtn).
             BarButton {
-                control: "PptControlsSection"
-                visible: win.pptViewed
+                enabled: host.holdOk("PptControlsSection")
+                visible: host.pptViewed
                 icon: "take-control-20"; label: qsTr("Take control"); tip: qsTr("Take control")
-                onClicked: win.runControl("PptControlsSection")
+                onClicked: host.runControl("PptControlsSection")
             }
             BarButton {
-                control: "PptControlsSection"
-                visible: !win.pptViewed
+                enabled: host.holdOk("PptControlsSection")
+                visible: !host.pptViewed
                 id: pptLayoutB
                 icon: "scb-layout"; label: qsTr("Layout"); tip: qsTr("Layout")
                 onClicked: { pptLayoutMenu.parent = pptLayoutB; pptLayoutMenu.open() }
             }
             BarButton {
-                control: "PptControlsSection"
-                visible: !win.pptViewed
-                icon: win.newControls ? "nmc-share-stop" : "call-share-stop-filled"; label: qsTr("Stop sharing"); strong: !win.newControls
+                enabled: host.holdOk("PptControlsSection")
+                visible: !host.pptViewed
+                icon: host.newControls ? "nmc-share-stop" : "call-share-stop-filled"; label: qsTr("Stop sharing"); strong: !host.newControls
                 iconColor: theme.hc("#B10E1C", "#FFFFFF")
                 tip: qsTr("Stop sharing")
-                onClicked: win.runControl("PptControlsSection")
+                onClicked: host.runControl("PptControlsSection")
             }
         }
     }
@@ -7095,7 +7100,7 @@ Window {
     Component { id: cControls; BarButton { id: ctlB; icon: win.newControls ? "nmc-controls" : "call-controls"; label: qsTr("Controls"); checked: controlsMenu.visible; enabled: win.controlEnabled("OrganizerControlButton"); onClicked: win.runControl("OrganizerControlButton"); Component.onCompleted: win.controlsButton = ctlB } }
     // Notes: Teams keeps meeting notes in the meeting chat's Notes tab.
     Component { id: cNotes; BarButton { icon: win.newControls ? "nmc-notes" : "call-notes"; label: qsTr("Notes"); tip: win.side === "notes" ? qsTr("Close notes") : qsTr("Open notes"); checked: win.side === "notes"; enabled: win.controlEnabled("MeetingDetailsButton"); onClicked: win.runControl("MeetingDetailsButton") } }
-    Component { id: cRooms; BarButton { icon: win.newControls ? "nmc-rooms" : "call-rooms"; label: qsTr("Rooms"); tip: win.ubarFacts.demotedManager ? qsTr("The organizer removed you from the list of people who can manage rooms.") : win.breakoutRooms.length ? qsTr("Breakout rooms") : qsTr("Create breakout rooms"); checked: win.side === "rooms"; enabled: win.controlEnabled("StartBreakoutRoomButton"); onClicked: win.runControl("StartBreakoutRoomButton") } }
+    Component { id: cRooms; BarButton { icon: host.newControls ? "nmc-rooms" : "call-rooms"; label: qsTr("Rooms"); tip: host.ubarFacts.demotedManager ? qsTr("The organizer removed you from the list of people who can manage rooms.") : host.breakoutRooms.length ? qsTr("Breakout rooms") : qsTr("Create breakout rooms"); checked: host.side === "rooms"; enabled: host.controlEnabled("StartBreakoutRoomButton"); onClicked: host.runControl("StartBreakoutRoomButton") } }
     // A More grid control the user pinned to the bar (new controls): its
     // grid label and glyph.
     Component {
@@ -7119,32 +7124,34 @@ Window {
     // bordered 31.33 tall button, 14/600, padded 12, in an 8 wider slot.
     component BarTextButton: Item {
         id: btb
+        readonly property var host: win
+        readonly property var skin: theme
         property string label
         property string control
         property bool primary: false
         property bool usable: true
         property string tip: ""
         // Usable, and not disabled by the call's state (ubar.disabled).
-        readonly property bool live: usable && (control === "" || win.holdOk(control))
-        readonly property string shownTip: tip !== "" ? tip : control !== "" ? win.forcedTip(control) : ""
+        readonly property bool live: usable && (control === "" || btb.host.holdOk(control))
+        readonly property string shownTip: tip !== "" ? tip : control !== "" ? btb.host.forcedTip(control) : ""
         width: btbText.implicitWidth + 24.67 + 16; height: bar.height
         Rectangle {
             id: hcFill13
             anchors.centerIn: parent
             width: btbText.implicitWidth + 24.67; height: 31.33; radius: 4
-            color: btb.primary ? (!btb.live ? theme.pick("#F0F0F0", "#333333", "#000000") : btbHover.hovered ? theme.brandHover : theme.brandFill)
-                : btbHover.hovered ? theme.menuHover : theme.surface
-            border.color: btb.primary ? "transparent" : theme.stroke; border.width: 0.67
+            color: btb.primary ? (!btb.live ? btb.skin.pick("#F0F0F0", "#333333", "#000000") : btbHover.hovered ? btb.skin.brandHover : btb.skin.brandFill)
+                : btbHover.hovered ? btb.skin.menuHover : btb.skin.surface
+            border.color: btb.primary ? "transparent" : btb.skin.stroke; border.width: 0.67
             Text {
                 id: btbText
                 anchors.centerIn: parent
                 textFormat: Text.PlainText
                 text: btb.label
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                color: !btb.live ? theme.disabled : btb.primary ? theme.textOnBrand : theme.onFill(hcFill13, theme.text)
+                font.family: btb.skin.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                color: !btb.live ? btb.skin.disabled : btb.primary ? btb.skin.textOnBrand : btb.skin.onFill(hcFill13, btb.skin.text)
             }
             HoverHandler { id: btbHover; cursorShape: btb.live ? Qt.PointingHandCursor : Qt.ArrowCursor }
-            TapHandler { enabled: btb.live; onTapped: win.runControl(btb.control) }
+            TapHandler { enabled: btb.live; onTapped: btb.host.runControl(btb.control) }
             ToolTip.visible: btb.shownTip !== "" && btbHover.hovered; ToolTip.text: btb.shownTip
         }
         Accessible.role: Accessible.Button
@@ -7196,20 +7203,18 @@ Window {
             // Teams' VideoButton: the glyph of the state it's heading for
             // (on while it turns on), Video Prohibited when attendee video
             // is off; the new controls draw the regular glyphs in #424242.
-            readonly property bool on: win.cameraOn || win.cameraPending
-            icon: win.videoRestricted ? (win.newControls ? "video-prohibited-20" : "video-prohibited-20-filled")
-                : win.newControls ? (on ? "nmc-camera" : "nmc-camera-off") : on ? "call-camera-filled" : "call-camera-off-filled"
-            label: qsTr("Camera"); strong: !win.newControls
+            readonly property bool on: host.cameraOn || host.cameraPending
+            icon: host.videoRestricted ? (host.newControls ? "video-prohibited-20" : "video-prohibited-20-filled")
+                : host.newControls ? (on ? "nmc-camera" : "nmc-camera-off") : on ? "call-camera-filled" : "call-camera-off-filled"
+            label: qsTr("Camera"); strong: !host.newControls
             // Teams' disabled reasons, first match wins (§3).
-            readonly property string disabledReason: win.cameraReasonText(win.ubar.cameraReason || "")
-            tip: win.cameraPending ? qsTr("Turning on camera…") : win.cameraOn ? qsTr("Turn camera off") : qsTr("Turn camera on")
+            readonly property string disabledReason: host.cameraReasonText(host.ubar.cameraReason || "")
+            tip: host.cameraPending ? qsTr("Turning on camera…") : host.cameraOn ? qsTr("Turn camera off") : qsTr("Turn camera on")
             shortcut: "Ctrl+Shift+O"
-            // Disabled while it turns (Teams' isTogglingVideo).
-            mainEnabled: win.controlEnabled("VideoButton") && disabledReason.length === 0 && !win.cameraPending
             // Teams' Camera ▾ (video-button-configure, "Open video options").
             split: true; chevronLabel: qsTr("Open video options")
             chevronChecked: videoFlyout.visible && videoFlyout.parent === camB
-            onClicked: win.runControl("VideoButton")
+            onClicked: host.runControl("VideoButton")
             onChevronClicked: { videoFlyout.parent = camB; videoFlyout.open() }
         }
     }
@@ -7220,20 +7225,19 @@ Window {
             // Teams' getIconTitle: "speaker-mute" while the audio is off,
             // Mic Prohibited for a restricted attendee, and while the mic
             // is on its level in the glyph (enableMicVolumeIndicatorInUbarMicIcon).
-            icon: !win.hasAudio ? (win.newControls ? "speaker-mute-20" : "speaker-mute-20-filled")
-                : win.muted && win.micRestricted ? (win.newControls ? "mic-prohibited-20" : "mic-prohibited-20-filled")
-                : win.newControls ? (win.muted ? "nmc-mic-off" : "nmc-mic") : win.muted ? "call-mic-off-filled" : "call-mic-filled"
-            label: qsTr("Mic"); strong: !win.newControls
-            readonly property string disabledReason: win.micReasonText(win.ubar.micReason || "")
-            tip: !win.hasAudio ? qsTr("Turn audio on")
-                : win.muted ? qsTr("Unmute mic")
-                : win.speakerMutedIndication && win.speakerMuted ? qsTr("Mute mic (speaker is muted)") : qsTr("Mute mic")
+            icon: !host.hasAudio ? (host.newControls ? "speaker-mute-20" : "speaker-mute-20-filled")
+                : host.muted && host.micRestricted ? (host.newControls ? "mic-prohibited-20" : "mic-prohibited-20-filled")
+                : host.newControls ? (host.muted ? "nmc-mic-off" : "nmc-mic") : host.muted ? "call-mic-off-filled" : "call-mic-filled"
+            label: qsTr("Mic"); strong: !host.newControls
+            readonly property string disabledReason: host.micReasonText(host.ubar.micReason || "")
+            tip: !host.hasAudio ? qsTr("Turn audio on")
+                : host.muted ? qsTr("Unmute mic")
+                : host.speakerMutedIndication && host.speakerMuted ? qsTr("Mute mic (speaker is muted)") : qsTr("Mute mic")
             shortcut: "Ctrl+Shift+M"
-            mainEnabled: win.controlEnabled("MicrophoneButton") && disabledReason.length === 0
             split: true; chevronLabel: qsTr("Open audio options")
             chevronChecked: audioFlyout.visible && audioFlyout.parent === micB
-            onClicked: win.runControl("MicrophoneButton")
-            onChevronClicked: win.openAudioOptions(micB)
+            onClicked: host.runControl("MicrophoneButton")
+            onChevronClicked: host.openAudioOptions(micB)
         }
     }
     // Teams' ScreensharingControlButton (someone else presents and their
@@ -7300,6 +7304,10 @@ Window {
     }
     component BarButton: Item {
         id: bb
+        // The window and its theme, read once (the component's own scope
+        // doesn't see the window's ids).
+        readonly property var host: win
+        readonly property var skin: theme
         property string icon
         property string label
         property bool checked: false
@@ -7310,7 +7318,7 @@ Window {
         /// More while a dragged control would be unpinned into it.
         property bool dropTarget: false
         readonly property bool hovered: bbHover.hovered
-        property color iconColor: bb.strong || bbHover.hovered ? theme.text : theme.textStrong
+        property color iconColor: bb.strong || bbHover.hovered ? bb.skin.text : bb.skin.textStrong
         /// A count beside the icon (People: how many are in the meeting).
         property int badge: 0
         /// Show the count as Teams' red alert badge (raised hands, lobby).
@@ -7327,29 +7335,29 @@ Window {
         /// The chevron is usable with the button (Teams' split buttons),
         /// except where a control says otherwise (the Mic's stays usable
         /// while there is any audio device: subControlDisabled).
-        property bool chevronEnabled: bb.control === "MicrophoneButton" ? win.ubar.micReason !== "NoDevices" && win.holdOk("MicrophoneButton") : bb.usable
+        property bool chevronEnabled: bb.control === "MicrophoneButton" ? bb.host.ubar.micReason !== "NoDevices" && bb.host.holdOk("MicrophoneButton") : bb.usable
         /// The Mic's glyph with the voice's level in it (MicLevelIcon)
         /// while the mic is on (Teams' volume renderer).
-        readonly property bool levelIcon: control === "MicrophoneButton" && win.hasAudio && !win.muted
-        readonly property int level: levelIcon ? win.micLevelNow : 0
+        readonly property bool levelIcon: control === "MicrophoneButton" && bb.host.hasAudio && !bb.host.muted
+        readonly property int level: levelIcon ? bb.host.micLevelNow : 0
         /// Teams' tooltip and its keyboard shortcut ("{tip} ({shortcut})").
         property string tip: ""
         property string shortcut: ""
         /// The control's name in Teams' layout (set where the bar loads it).
         property string control: ""
         // Controls that don't set their own: off where Teams forces them off.
-        enabled: control.length === 0 || win.holdOk(control)
+        enabled: control.length === 0 || bb.host.holdOk(control)
         /// The button itself is usable. A split button whose chevron stays
         /// usable without it (Mic with no mic selected: Teams' Audio
         /// settings ▾) sets this rather than enabled, which would take the
         /// pointer from the chevron too (a disabled item's children get no
         /// taps).
-        property bool mainEnabled: true
+        readonly property bool mainEnabled: !split || control.length === 0 || bb.host.controlEnabled(control) && bb.disabledTip.length === 0
         readonly property bool usable: enabled && mainEnabled
         /// Disabled: the reason in place of the tooltip, without the
         /// shortcut (Teams' disabledTooltip; the shortcut only shows on an
         /// enabled control). Teams' forced reasons by default.
-        property string disabledTip: control.length > 0 ? win.disabledTipFor(control) : ""
+        property string disabledTip: control.length > 0 ? bb.host.disabledTipFor(control) : ""
         readonly property string shownTip: !bb.usable && disabledTip.length > 0 ? disabledTip
             : tip + (shortcut.length > 0 && bb.usable ? " (" + shortcut + ")" : "")
         signal clicked()
@@ -7359,14 +7367,14 @@ Window {
         signal contextMenu(point p)
         /// The new controls' compact bar (under 480 px): a 32 px button in
         /// a 36 px slot without its label, the chevron 20 wide (slot 54).
-        readonly property bool compact: win.compactBar
+        readonly property bool compact: bb.host.compactBar
         // 48 wide, or wider for a long label (Teams' "Leave room").
         property real labelPad: 8
         readonly property real bw: compact ? 32 : Math.max(48, Math.ceil(bbLabelMetrics.advanceWidth) + labelPad)
         readonly property real bx: compact ? 2 : 4
         readonly property real by: compact ? 3.7 : 6
         readonly property real cw: compact ? 20 : 22
-        TextMetrics { id: bbLabelMetrics; font.family: theme.font; font.pixelSize: 11; text: bb.label }
+        TextMetrics { id: bbLabelMetrics; font.family: bb.skin.font; font.pixelSize: 11; text: bb.label }
         width: split ? bx + bw + cw : bw + 2 * bx; height: compact ? 40 : 60
         // Teams' bar tooltip (Fluent Tooltip, measured on winpc): 10 below
         // the button, its left edge on the button's (or its right edge on
@@ -7379,7 +7387,7 @@ Window {
             parent: bb
             // Not over the screens that replace the bar once the call ends
             // (the test call's results, the call quality survey).
-            visible: bb.shownTip.length > 0 && bbHover.hovered && !win.barCovered
+            visible: bb.shownTip.length > 0 && bbHover.hovered && !bb.host.barCovered
             delay: 250
             topPadding: 4; bottomPadding: 6; leftPadding: 11; rightPadding: 11
             // Fluent's tooltip is at most 240 wide; longer text wraps
@@ -7391,17 +7399,17 @@ Window {
             contentItem: Text {
                 textFormat: Text.PlainText
                 text: bb.shownTip
-                font.family: theme.font; font.pixelSize: 12
+                font.family: bb.skin.font; font.pixelSize: 12
                 lineHeight: 16; lineHeightMode: Text.FixedHeight
-                color: theme.text
+                color: bb.skin.text
                 wrapMode: Text.Wrap
                 width: Math.min(implicitWidth, 218)
             }
             background: Item {
-                FluentSurface { anchors.fill: parent; depth: 8; radius: 4; color: theme.surface }
+                FluentSurface { anchors.fill: parent; depth: 8; radius: 4; color: bb.skin.surface }
                 Rectangle {
                     width: 8.48; height: 8.48; rotation: 45
-                    color: theme.surface
+                    color: bb.skin.surface
                     x: (bbTip.flip ? bbTip.width - 24 : 24) - width / 2 - 0.67
                     y: -width / 2
                 }
@@ -7414,15 +7422,15 @@ Window {
             topRightRadius: 4; bottomRightRadius: 4
             // The new controls: the hovered half in Teams' bar hover, the
             // other half a shade lighter (Leave in its red tints).
-            color: !win.newControls ? ((chevHover.hovered && bb.chevronEnabled || bb.chevronChecked) ? theme.rowHover : "transparent")
-                 : (chevHover.hovered && bb.chevronEnabled || bb.chevronChecked) ? (bb.danger ? theme.nmcLeaveHover : theme.nmcHover)
-                 : bbHover.hovered && bb.usable ? (bb.danger ? theme.nmcLeaveHoverOther : theme.nmcHoverOther) : "transparent"
+            color: !bb.host.newControls ? ((chevHover.hovered && bb.chevronEnabled || bb.chevronChecked) ? bb.skin.rowHover : "transparent")
+                 : (chevHover.hovered && bb.chevronEnabled || bb.chevronChecked) ? (bb.danger ? bb.skin.nmcLeaveHover : bb.skin.nmcHover)
+                 : bbHover.hovered && bb.usable ? (bb.danger ? bb.skin.nmcLeaveHoverOther : bb.skin.nmcHoverOther) : "transparent"
             // Disabled together with the button (Teams' split buttons).
             opacity: bb.chevronEnabled ? 1 : 0.45
             FluentIcon { x: bb.compact ? 4 : 3; y: bb.compact ? 10 : 16; name: "call-chevron"; size: bb.compact ? 12 : 16
-                         color: theme.onFill(hcFill14, !win.newControls || bb.strong || chevHover.hovered || bb.chevronChecked ? theme.text : theme.textStrong) }
+                         color: bb.skin.onFill(hcFill14, !bb.host.newControls || bb.strong || chevHover.hovered || bb.chevronChecked ? bb.skin.text : bb.skin.textStrong) }
             HoverHandler { id: chevHover; cursorShape: bb.chevronEnabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
-            TapHandler { enabled: bb.chevronEnabled; onTapped: if (!win.barClickSuppressed()) bb.chevronClicked() }
+            TapHandler { enabled: bb.chevronEnabled; onTapped: if (!bb.host.barClickSuppressed()) bb.chevronClicked() }
             Accessible.role: Accessible.Button
             Accessible.name: bb.chevronLabel
         }
@@ -7431,10 +7439,10 @@ Window {
             x: bb.bx; y: bb.by; width: bb.bw; height: bb.compact ? 32 : 48
             radius: 4
             topRightRadius: bb.split ? 0 : 4; bottomRightRadius: bb.split ? 0 : 4
-            color: !win.newControls ? (bbHover.hovered && bb.usable ? theme.rowHover : "transparent")
-                 : bb.dropTarget ? theme.nmcDropTarget
-                 : bbHover.hovered && bb.usable ? (bb.danger ? theme.nmcLeaveHover : theme.nmcHover)
-                 : bb.split && chevHover.hovered && bb.usable ? (bb.danger ? theme.nmcLeaveHoverOther : theme.nmcHoverOther) : "transparent"
+            color: !bb.host.newControls ? (bbHover.hovered && bb.usable ? bb.skin.rowHover : "transparent")
+                 : bb.dropTarget ? bb.skin.nmcDropTarget
+                 : bbHover.hovered && bb.usable ? (bb.danger ? bb.skin.nmcLeaveHover : bb.skin.nmcHover)
+                 : bb.split && chevHover.hovered && bb.usable ? (bb.danger ? bb.skin.nmcLeaveHoverOther : bb.skin.nmcHoverOther) : "transparent"
             opacity: bb.usable ? 1 : 0.45
             MicLevelIcon {
                 visible: bb.levelIcon
@@ -7442,16 +7450,16 @@ Window {
                 size: bb.compact ? 20 : 25; level: bb.level
                 // Teams' --volumeColor (light, dark, High contrast), and its
                 // hover colour.
-                fill: theme.pick(bbHover.hovered ? "#FFFFFF" : "#C5CBFA", bbHover.hovered ? "#3D3E78" : "#5B5FC7",
-                                 bbHover.hovered ? theme.text : theme.brand)
-                color: theme.onFill(hcFill15, bb.iconColor)
+                fill: bb.skin.pick(bbHover.hovered ? "#FFFFFF" : "#C5CBFA", bbHover.hovered ? "#3D3E78" : "#5B5FC7",
+                                 bbHover.hovered ? bb.skin.text : bb.skin.brand)
+                color: bb.skin.onFill(hcFill15, bb.iconColor)
             }
             FluentIcon {
                 visible: !bb.levelIcon
                 x: bb.compact ? 6 : (bb.bw - 25) / 2; y: bb.compact ? 6 : 3.5
                 // The new controls draw a checked control's glyph in brand
                 // (white in High contrast).
-                name: bb.icon; size: bb.compact ? 20 : 25; color: theme.onFill(hcFill15, win.newControls && (bb.checked || bb.dropTarget) ? theme.nmcChecked : bb.iconColor)
+                name: bb.icon; size: bb.compact ? 20 : 25; color: bb.skin.onFill(hcFill15, bb.host.newControls && (bb.checked || bb.dropTarget) ? bb.skin.nmcChecked : bb.iconColor)
                 // Teams' alert badge (roster-button-badge): 18 px with a
                 // 2 px white ring, #C50F1F, 10/700 white, 16 px right of
                 // and 1.8 px above the glyph's corner.
@@ -7459,30 +7467,30 @@ Window {
                     visible: bb.badge > 0 && bb.badgeAlert
                     x: 16; y: -1.8
                     width: Math.max(18, bbAlert.implicitWidth + 8); height: 18; radius: 10
-                    color: theme.hc("#C50F1F", "#000000")
+                    color: bb.skin.hc("#C50F1F", "#000000")
                     border.color: "white"; border.width: 2
                     Text {
                         id: bbAlert
                         anchors.centerIn: parent
                         textFormat: Text.PlainText
                         text: bb.badge
-                        font.family: theme.font; font.pixelSize: 10; font.weight: Font.Bold
+                        font.family: bb.skin.font; font.pixelSize: 10; font.weight: Font.Bold
                         color: "white"
                     }
                 }
                 Rectangle {
                     visible: bb.premium
                     x: -4; y: -3; width: 14; height: 14; radius: 7
-                    color: theme.pick("#E8EBFA", "#3D3E66", "#000000")
-                    FluentIcon { anchors.centerIn: parent; name: "premium-16"; size: 10; color: theme.onFill(hcFill15, theme.brand) }
+                    color: bb.skin.pick("#E8EBFA", "#3D3E66", "#000000")
+                    FluentIcon { anchors.centerIn: parent; name: "premium-16"; size: 10; color: bb.skin.onFill(hcFill15, bb.skin.brand) }
                 }
                 Text {
                     visible: bb.badge > 0 && !bb.badgeAlert
                     x: parent.width - 2; y: -1
                     textFormat: Text.PlainText
                     text: bb.badge
-                    font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold
-                    color: theme.onFill(hcFill15, bb.iconColor)
+                    font.family: bb.skin.font; font.pixelSize: 10; font.weight: Font.DemiBold
+                    color: bb.skin.onFill(hcFill15, bb.iconColor)
                 }
             }
             Text {
@@ -7492,8 +7500,8 @@ Window {
                 textFormat: Text.PlainText
                 text: bb.label
                 elide: Text.ElideRight
-                color: theme.onFill(hcFill15, bb.strong || bbHover.hovered || (win.newControls && bb.checked) ? theme.text : theme.textStrong)
-                font.family: theme.font; font.pixelSize: 11
+                color: bb.skin.onFill(hcFill15, bb.strong || bbHover.hovered || (bb.host.newControls && bb.checked) ? bb.skin.text : bb.skin.textStrong)
+                font.family: bb.skin.font; font.pixelSize: 11
             }
             // Teams' open-panel bar: 2 px, 66 % of the button, 5 px under it
                 // (the compact bar keeps it inside its 40 px).
@@ -7501,10 +7509,10 @@ Window {
                 visible: bb.checked
                 x: bb.compact ? 0.7 : bb.bw * 0.17; y: bb.compact ? 34.3 : 53
                 width: bb.compact ? bb.bw - 1.3 : bb.bw * 0.66; height: 2; radius: 1
-                color: win.newControls ? theme.nmcChecked : theme.brand
+                color: bb.host.newControls ? bb.skin.nmcChecked : bb.skin.brand
             }
             HoverHandler { id: bbHover; cursorShape: bb.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
-            TapHandler { onTapped: if (bb.usable && !win.barClickSuppressed()) bb.clicked() }
+            TapHandler { onTapped: if (bb.usable && !bb.host.barClickSuppressed()) bb.clicked() }
             TapHandler {
                 acceptedButtons: Qt.RightButton
                 onTapped: (ev) => bb.contextMenu(hcFill15.mapToItem(bb, ev.position.x, ev.position.y))
