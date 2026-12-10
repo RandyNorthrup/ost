@@ -332,7 +332,7 @@ async fn restored_window(token: &str) -> Option<super::shared_window::SharedWind
     let found: Result<
         (
             std::collections::HashMap<String, Vec<String>>,
-            zbus::zvariant::OwnedValue,
+            zbus::OwnedVariant,
         ),
         _,
     > = store.call("Lookup", &("screencast", token)).await;
@@ -340,8 +340,8 @@ async fn restored_window(token: &str) -> Option<super::shared_window::SharedWind
     let (_, data) = found.ok()?;
     // (Its payload is an opaque blob inside the variant: searched in the
     // variant's D-Bus encoding, which carries the blob's bytes as they are.)
-    let ctx = zbus::zvariant::serialized::Context::new_dbus(zbus::zvariant::LE, 0);
-    let bytes = zbus::zvariant::to_bytes(ctx, &*data).ok()?;
+    let ctx = zbus::wire::serialized::Context::new(zbus::wire::LE, 0);
+    let bytes = zbus::wire::to_bytes(ctx, &*data).ok()?;
     super::shared_window::kde_restore_windows(&bytes)
         .into_iter()
         .next()
