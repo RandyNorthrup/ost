@@ -26,6 +26,9 @@ shell_scripts() {
 
 lint_qml() {
   echo "== qmllint"
+  # The wrapper's own tests first: its check for files qmllint cuts short
+  # (tools/lint/test_qmllint.py), against this qmllint.
+  python3 -m unittest tools/lint/test_qmllint.py || return 1
   # In CI (GitHub sets CI=true) a qmllint other than the baseline's fails
   # instead of warning; locally another Qt only warns.
   if [ "${CI:-}" = true ]; then

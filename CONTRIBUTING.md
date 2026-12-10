@@ -125,7 +125,11 @@ and clang-format. An exception to a lint rule is made where the finding is
 for the whole project without a reason in its configuration file. The
 qmllint baseline only ever goes down: QML that adds a finding fails CI, and
 after fixing findings `just lint-qml-baseline` lowers it (with Ubuntu
-26.04's Qt, as CI uses; another Qt's qmllint only reports).
+26.04's Qt, as CI uses; another Qt's qmllint only reports). A file whose
+analysis qmllint cuts short fails too: Qt 6.10/6.11's qmllint silently stops
+at a `let` or `const` in a function nested in a QML function or binding (an
+arrow callback), so declare those with `var`, or move the function into a
+`.pragma library` .js/.mjs file.
 
 - `cargo fmt --all` (rustfmt defaults) and
   `cargo clippy --workspace --all-targets -- -D warnings` must be clean; CI
