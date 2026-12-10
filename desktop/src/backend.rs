@@ -34,6 +34,13 @@ fn xdg_user_dir(name: &str) -> Option<std::path::PathBuf> {
 static QT_THREAD: std::sync::OnceLock<cxx_qt::CxxQtThread<qobject::Backend>> =
     std::sync::OnceLock::new();
 
+/// Ctrl went down while watched (main.rs, ost_ctrl_pressed).
+pub fn request_ctrl_pressed() {
+    if let Some(qt) = QT_THREAD.get() {
+        let _ = qt.queue(|this| this.ctrl_pressed());
+    }
+}
+
 /// Another launch of OST asked for this window (main.rs).
 pub fn request_activate() {
     if let Some(qt) = QT_THREAD.get() {
@@ -531,6 +538,11 @@ pub mod qobject {
         #[qinvokable]
         fn preload_web_engine(self: Pin<&mut Backend>);
 
+        /// Report Ctrl's next press once (`ctrlPressed`), or stop: a web
+        /// app pinned at Ctrl+1 … 9 (TASK-0492).
+        #[qinvokable]
+        fn watch_ctrl(self: Pin<&mut Backend>, on: bool);
+
         /// Feedback (Report a problem / Give a compliment): the repo's new
         /// issue form filled in from `report_json` ({kind, text, area,
         /// context, share_logs, contact, files, dir, blank}) with only the
@@ -762,6 +774,10 @@ pub mod qobject {
         /// and a renewal already due (`due`) starts once it is (TASK-0492).
         #[qsignal]
         fn web_engine_preloaded(self: Pin<&mut Backend>, due: bool);
+
+        /// Ctrl went down while watched (`watch_ctrl`).
+        #[qsignal]
+        fn ctrl_pressed(self: Pin<&mut Backend>);
 
         /// Another account's hub asked this window to open a chat.
         #[qsignal]

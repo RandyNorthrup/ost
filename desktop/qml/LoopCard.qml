@@ -26,6 +26,8 @@ Rectangle {
     function warmWeb() { if (!root.webWarm) root.webWarm = ["WebProfile.qml", "LoopPageWeb.qml"].map(f => Qt.createComponent(f, Component.Asynchronous)) }
     // (The pointer on the card: its page may open next.)
     HoverHandler { onHoveredChanged: if (hovered) root.warmWeb() }
+    // (A touch has no hover: the press, before the tap.)
+    PointHandler { onActiveChanged: if (active) root.warmWeb() }
     /// "compose" (made here; `conversation` is where), "message" (a Loop
     /// component sent with the message) or "embed" (a Loop link Teams
     /// unfurls in the text, as an agent's Loop page: measured on winpc
