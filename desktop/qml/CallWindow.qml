@@ -3919,7 +3919,11 @@ Window {
                     id: meetingZoom
                     anchors.fill: parent
                     target: meetingShare
-                    enabled_: win.presenting && !win.contentShown && win.controlState.state !== "controlling"
+                    // Only on the stage's shared screen (not a flipped layout's
+                    // gallery tile, popped out, or hidden; Teams' zoom is per
+                    // stage item).
+                    enabled_: win.live && win.presenting && !win.sharing && !win.contentShown && !win.contentPoppedOut
+                              && tiles.visible && !tiles.flip && win.controlState.state !== "controlling"
                     onAnnounce: t => win.contentItem.Accessible.announce(t)
                 }
                 // In control of the presenter's screen: our mouse and keys
@@ -3938,6 +3942,8 @@ Window {
                     height: 24; radius: 4
                     width: contentTagRow.implicitWidth + 12
                     color: Qt.rgba(0, 0, 0, 0.5)
+                    // (Presses on the tag stay here: not a pan underneath.)
+                    MouseArea { anchors.fill: parent; acceptedButtons: Qt.LeftButton }
                     Row {
                         id: contentTagRow
                         x: 6; height: parent.height
@@ -4117,6 +4123,7 @@ Window {
             height: 24; radius: 4
             width: callTagRow.implicitWidth + 12
             color: Qt.rgba(0, 0, 0, 0.5)
+            MouseArea { anchors.fill: parent; acceptedButtons: Qt.LeftButton }
             Row {
                 id: callTagRow
                 x: 6; height: parent.height
@@ -4174,9 +4181,10 @@ Window {
                 }
             }
         }
-        // Their name chip, bottom left
+        // Their name chip, bottom left (a shared screen has its own name
+        // tag there, with the zoom buttons).
         Rectangle {
-            visible: !win.meeting
+            visible: !win.meeting && !shareVideo.visible
             z: 2
             anchors { left: parent.left; bottom: parent.bottom; margins: 8 }
             width: nameText.implicitWidth + 12; height: 24; radius: 4
