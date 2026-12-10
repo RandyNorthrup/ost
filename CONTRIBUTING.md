@@ -91,6 +91,7 @@ files in [.github/workflows](.github/workflows) are the source of truth.
 | A pull request that changes a fuzzed parser | Each fuzz target's seeds and fixed crashes, replayed | `fuzz-replay.yml` |
 | A pull request that changes the packaging, and every Monday | The release packages built twice and compared byte for byte | `reproducible.yml` |
 | Every push to `main` and every Monday | The unit tests under coverage, failing below the floor | `coverage.yml` |
+| Every night | The same unit tests under branch coverage (nightly Rust), reported | `coverage.yml` |
 | Every day | The dependency audit against the newest advisories | `advisories.yml` |
 | Every Sunday | Fuzzing with new inputs; ASan, UBSan and Miri | `fuzz.yml`, `sanitizers.yml` |
 | A release tag | The whole of `ci.yml` and fuzzing (every target, two minutes) on the tagged commit, before anything is published | `release.yml`, `fuzz.yml` |
