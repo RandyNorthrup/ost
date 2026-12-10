@@ -86,7 +86,9 @@ rm -rf "$S"
 tar -xJf "$T" -C "$W"
 
 # The components, one list each (see the top for what each is for).
-PROTOCOLS="file http https tcp tls crypto httpproxy"
+# (udp: FFmpeg's OpenSSL TLS code calls its address helpers, for DTLS; OST
+# opens no udp:// URL.)
+PROTOCOLS="file http https tcp tls crypto httpproxy udp"
 DEMUXERS="mov matroska mp3 aac ogg wav flac hls mpegts image2 image_jpeg_pipe image_png_pipe image_bmp_pipe image_webp_pipe"
 DECODERS="h264 hevc vp8 vp9 av1 libdav1d aac aac_latm mp3float mp3 opus vorbis flac
   pcm_s16le pcm_s16be pcm_s24le pcm_s24be pcm_s32le pcm_f32le pcm_f64le pcm_u8 pcm_alaw pcm_mulaw
@@ -157,6 +159,15 @@ done
 make -C "$S" -j "$JOBS" >"$W/make.log" 2>&1 || { tail -n 60 "$W/make.log" >&2; exit 1; }
 rm -rf "${P:?}/lib" "${P:?}/include" "${P:?}/share"
 make -C "$S" install >"$W/install.log" 2>&1 || { tail -n 30 "$W/install.log" >&2; exit 1; }
+# Every library links: a program against all of them fails on a symbol one
+# of them needs and no enabled component defines (a shared library is
+# built with it undefined, and fails only when loaded, bound now).
+printf 'int main(void) { return 0; }\n' > "$W/link-check.c"
+# shellcheck disable=SC2046,SC2086  # the libraries and the flags are words
+cc -o "$W/link-check" "$W/link-check.c" -L"$P/lib" -Wl,-rpath-link,"$P/lib" -Wl,--no-as-needed \
+  $(for l in "$P"/lib/lib*.so; do n=${l##*/lib}; echo "-l${n%.so}"; done) $ldflags \
+  || { echo "error: FFmpeg's libraries don't link (an undefined symbol above)" >&2; exit 1; }
+rm -f "$W/link-check" "$W/link-check.c"
 
 D=$P/share/doc/ffmpeg
 mkdir -p "$D"
