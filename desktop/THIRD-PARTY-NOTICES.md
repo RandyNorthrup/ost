@@ -11502,6 +11502,7 @@ icons/megaphone-loud-20.svg: 1.1.347 assets/Megaphone Loud/SVG/ic_fluent_megapho
 icons/mention-16.svg: 1.1.347 assets/Mention/SVG/ic_fluent_mention_16_regular.svg
 icons/mention-20-filled.svg: 1.1.310 assets/Mention/SVG/ic_fluent_mention_20_filled.svg
 icons/mention-20.svg: 1.1.310 assets/Mention/SVG/ic_fluent_mention_20_regular.svg
+icons/merge-calls.svg: 1.1.347 assets/Merge/SVG/ic_fluent_merge_20_regular.svg
 icons/mic-20-filled.svg: 1.1.347 assets/Mic/SVG/ic_fluent_mic_20_filled.svg
 icons/mic-20.svg: 1.1.347 assets/Mic/SVG/ic_fluent_mic_20_regular.svg
 icons/mic-24.svg: 1.1.347 assets/Mic/SVG/ic_fluent_mic_24_regular.svg
