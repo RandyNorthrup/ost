@@ -4466,6 +4466,19 @@ QtObject {
                 const c = needCalendar()
                 if (step === 4) console.warn("CALTEST oof", c.outOfOfficeForTest(new Date(arg("cal-start")), arg("cal-oof")))
                 else if (step === 9) { console.warn("CALTEST oof plan", JSON.stringify(c.workPlan.map(p => [p.type, p.start]))); Qt.quit() }
+            } else if (arg("cal-setup") && step >= 2) {
+                // --cal-setup=<act>|<act>…: the work plan set-up, an act
+                // each --cal-hold steps (planSetupForTest's), logging it.
+                const c = needCalendar(), hold = parseInt(arg("cal-hold", "2")), plan = arg("cal-setup").split("|"), k = Math.floor((step - 2) / hold), it = plan[k]
+                if (!it) { console.warn("CALTEST setup end", c.planSetupForTest("state")); Qt.quit(); return }
+                if ((step - 2) % hold === 0) console.warn("CALTEST setup", it, c.planSetupForTest(it), Date.now())
+            } else if (arg("cal-plan") && step >= 2) {
+                // --cal-plan=<act>|<act>…: the work plan card
+                // (planCardForTest's acts), held as --cal-setup.
+                const c = needCalendar(), hold = parseInt(arg("cal-hold", "2")), plan = arg("cal-plan").split("|"), k = Math.floor((step - 2) / hold), it = plan[k]
+                if (!it) { console.warn("CALTEST plan end", c.planCardForTest("state")); Qt.quit(); return }
+                if ((step - 2) % hold === 0) console.warn("CALTEST plan", it, c.planCardForTest(it), Date.now())
+                else console.warn("CALTEST plan state", c.planCardForTest("state"))
             } else if (arg("cal-groups") && step >= 2) {
                 // --cal-groups=<plan>: the pane's group menus, one step at a
                 // time ("name:act" or "name:act:new name", "|" apart; acts

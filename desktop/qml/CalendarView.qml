@@ -918,6 +918,41 @@ Item {
     /// Your recurring work days ({id, day, type, start, end, timeZone}).
     property var recurringDays: []
     property bool recurringAsked: false
+    /// Today's work plan button (for the test hooks).
+    property Item todayPlanButton: null
+    /// Test hook (--cal-setup): one act on the set-up ("open", "day:Monday",
+    /// "remote", "buildings", "office", "more", "kind:Monday:Office",
+    /// "set", "close" or "state"), then its state as JSON.
+    function planSetupForTest(act) {
+        const a = act.split(":")
+        if (a[0] === "open") openPlanSetup(todayPlanButton || root)
+        const p = planSetupLoader.item
+        if (p) {
+            if (a[0] === "day") p.toggleDay(a[1])
+            else if (a[0] === "remote") p.toggleRemote()
+            else if (a[0] === "buildings") p.openBuildingsForTest()
+            else if (a[0] === "office") p.chooseOfficeForTest()
+            else if (a[0] === "more") p.showReview()
+            else if (a[0] === "kind") { const k = Object.assign({}, p.kinds); k[a[1]] = a[2]; p.kinds = k }
+            else if (a[0] === "set") p.save(p.review ? p.kinds : p.plannedKinds())
+            else if (a[0] === "close") p.close()
+        }
+        return JSON.stringify({ setup: planSetup, days: recurringDays.map(d => d.day + ":" + d.type),
+            open: !!p && p.opened, w: p ? p.width : 0, h: p ? p.height : 0, x: p ? p.x : 0, y: p ? p.y : 0,
+            picked: p ? Object.keys(p.picked).filter(k => p.picked[k]) : [], remote: !!p && p.remote, place: !!p && p.placeChosen,
+            review: !!p && p.review, kinds: p ? p.kinds : {} })
+    }
+    /// Test hook (--cal-plan): "open:<yyyy-MM-dd>" opens that day's card,
+    /// "fold" folds People in office; then the card as JSON.
+    function planCardForTest(act) {
+        const a = act.split(":")
+        if (a[0] === "open") { const d = new Date(a[1] + "T12:00:00"); openPlanCard(d, planFor(d), todayPlanButton || root) }
+        else if (a[0] === "fold") officeOpen = !officeOpen
+        else if (a[0] === "close" && planCardLoader.item) planCardLoader.item.card.close()
+        const c = planCardLoader.item ? planCardLoader.item.card : null
+        return JSON.stringify({ open: !!c && c.opened, status: c ? planStatus(c.seg) : "", place: c ? c.place : "", colleagues: c ? c.colleagues : null,
+            officeOpen: officeOpen, h: c ? c.height : 0 })
+    }
     function openPlanSetup(item) {
         planSetupLoader.active = true
         const p = planSetupLoader.item
@@ -2384,6 +2419,9 @@ Item {
                         HeadButton {
                             id: planBtn
                             readonly property var seg: root.planFor(dayHead.day)
+                            readonly property bool todays: dayHead.today
+                            onTodaysChanged: if (todays) root.todayPlanButton = planBtn
+                            Component.onCompleted: if (todays) root.todayPlanButton = planBtn
                             visible: !!seg && (!root.planSetup || dayHead.today)
                             icon: !seg ? "" : root.planSetup ? "location-add-20-filled" : seg.type === "Office" ? "building-20-filled" : seg.type === "Remote" ? "home-20-filled" : root.pastDay(dayHead.dayIndex) ? "location-off-20" : "location-off-20-filled"
                             iconColor: root.planSetup ? root.calPrimary : root.pastDay(dayHead.dayIndex) ? theme.textSecondary : root.calPrimary
