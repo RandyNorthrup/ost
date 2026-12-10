@@ -140,6 +140,10 @@ export EXTRA_QT_PLUGINS="wayland-shell-integration;wayland-decoration-client;xcb
 EXCLUDES="libstdc++.so* libgcc_s.so* libpipewire-0.3.so* libasound.so* libpulse*.so* libdbus-1.so* libsystemd.so* libwayland-*.so* libssl.so* libcrypto.so* libGL*.so* libEGL*.so* libgbm.so* libdrm.so* libvulkan.so*"
 set --
 for e in $EXCLUDES; do set -- "$@" --exclude-library "$e"; done
+# Every FFmpeg library is deployed by name, not only those something links:
+# ost-desktop may open them itself when first used (TASK-0492), and Qt
+# Multimedia's plugin doesn't need libavfilter.
+for l in $FF_FILES; do set -- "$@" -l "$FF/lib/$l"; done
 
 LD_LIBRARY_PATH="$FF/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 linuxdeploy-x86_64.AppImage --appdir AppDir "$@" \
