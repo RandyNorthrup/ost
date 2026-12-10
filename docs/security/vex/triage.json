@@ -1117,11 +1117,12 @@
           ]
         },
         "CVE-2026-125072": {
-          "reason": "ffmpeg-upstream-not-built",
-          "notes": "The flaw is in libavcodec/mpegaudiodec_template.c (the record's description), which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "reason": "ffmpeg-upstream-fixed",
+          "notes": "FFmpeg 8.1.4 has the fix: 340faf9e30 \"avcodec/mpegaudiodec: fail on packets too large for the bit reader\".",
           "versions": [
             "8.1.4"
-          ]
+          ],
+          "manual": true
         },
         "CVE-2026-125073": {
           "reason": "ffmpeg-upstream-not-built",

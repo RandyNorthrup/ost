@@ -30,7 +30,7 @@
 // couldn't make, and ones a person made for this version ("manual": true),
 // are kept as they are.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { cmpDotted, ffmpegRecordIds, vulnName, vulnRecord } from "./build-vex.mjs";
@@ -157,6 +157,7 @@ function args(argv) {
 // upstream build (ffmpegRecords there).
 async function main() {
   const a = args(process.argv.slice(2));
+  if (a.cache) mkdirSync(a.cache, { recursive: true });
   const info = readFileSync(join(dirname(a.sources), "BUILD-INFO"), "utf8");
   const version = /^version: (.+)$/m.exec(info)?.[1];
   if (!version) throw new Error("BUILD-INFO has no version");
@@ -211,7 +212,8 @@ async function main() {
     if (ids[name]?.manual && (!ids[name].versions || ids[name].versions.includes(version))) continue;
     const d = decide(record, version, fixCommits(record, page).map(fact), sources, tree);
     if (!d) {
-      if (!ids[name]) open.push(`${name}: ${(record.details || record.summary || "").slice(0, 160)}`);
+      // Undecided for this version: none yet, or one made for another.
+      if (!ids[name] || (ids[name].versions && !ids[name].versions.includes(version))) open.push(`${name}: ${(record.details || record.summary || "").slice(0, 160)}`);
       continue;
     }
     counts[d.reason] = (counts[d.reason] || 0) + 1;

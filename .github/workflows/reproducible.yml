@@ -23,6 +23,7 @@ on:
       - desktop/packaging/compare-builds.sh
       - desktop/packaging/build-deb.sh
       - desktop/packaging/build-appimage.sh
+      - desktop/packaging/build-ffmpeg.sh
       - desktop/packaging/build-tarball.sh
       - desktop/packaging/bundled-libraries.sh
       - desktop/packaging/debian/**

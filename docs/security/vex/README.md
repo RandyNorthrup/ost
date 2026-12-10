@@ -89,9 +89,9 @@ Made from a release dry run's SBOM of main with TASK-0655 (`--version 0.5.0+main
   FFmpeg pulled in (libass, librist, mbedTLS, cJSON, libsrt, libbluray,
   libdvdnav, libgme, libzvbi, librsvg and cairo, ...) are gone with it.
 - **FFmpeg 8.1.4, built from upstream source:** 254 records, 8 of them
-  affected: 197 are in code the build doesn't compile, 2 are for other
-  platforms, 4 more are otherwise not affected, and 43 are fixed in the
-  release.
+  affected: 196 are in code the build doesn't compile (its SOURCES list
+  includes the files #included into others), 2 are for other platforms, 4
+  more are otherwise not affected, and 44 are fixed in the release.
 - **Chromium:** QtWebEngine 6.10.2 lacks 4,332 Chromium fixes, and 2,725 of
   them affect OST (142 critical). The Flatpak's 6.11.3 lacks 774 of them
   (40 critical). TASK-0654 bundles a current Qt and QtWebEngine.
