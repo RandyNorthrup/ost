@@ -1501,7 +1501,15 @@ Window {
             if (r === "transferred") { needCallWindow().retryReason = ""; needCallWindow().handoff = true; return }
             // The meeting wants its checks answered (again): Teams' pre-join
             // comes back with the CAPTCHA or the consent (TASK-0625).
-            if ((r === "captchaRequired" || r === "consentRequired") && window.preJoin) { window.preJoin.retryChecks(r); return }
+            if (r === "captchaRequired" || r === "consentRequired") {
+                // A join made without the pre-join (a chat's Join): its
+                // pre-join opens for that meeting to ask.
+                if (!window.preJoin) {
+                    const j = JSON.parse(window.calls.lastJoinJson() || "{}")
+                    if (j.url) window.needPreJoin().openFor(j.url, j.title || "", "", "")
+                }
+                if (window.preJoin) { window.preJoin.retryChecks(r); return }
+            }
             if (preJoin && (preJoin.lobby || (preJoin.visible && r !== "removed"))) preJoin.retryReason = r
             else needCallWindow().retryReason = r
         }

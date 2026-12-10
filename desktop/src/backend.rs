@@ -3177,6 +3177,11 @@ pub(crate) static PREJOIN_FRESH_JOIN: std::sync::atomic::AtomicU64 =
 pub(crate) static END_QUIETLY: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
+/// The pre-join's CAPTCHA requests so far: only the newest one's answer
+/// is shown.
+pub(crate) static CAPTCHA_REQUESTS: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+
 /// Number a new pre-join join.
 pub(crate) fn new_prejoin_join() -> u64 {
     PREJOIN_JOINS.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1

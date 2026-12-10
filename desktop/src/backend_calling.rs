@@ -807,6 +807,10 @@ pub mod qobject {
         /// or "Audio") into prejoin_captcha_json.
         #[qinvokable]
         fn fetch_prejoin_captcha(self: Pin<&mut CallBackend>, kind: &QString);
+        /// The meeting last joined ({url, title}): a check a direct join
+        /// was refused for opens its pre-join.
+        #[qinvokable]
+        fn last_join_json(self: &CallBackend) -> QString;
         /// The pre-join's answers for its next Join now: the CAPTCHA's
         /// solution ("" for none) and whether the pre-meeting consent was
         /// accepted.
@@ -6481,12 +6485,20 @@ impl qobject::CallBackend {
                 .as_str(),
         ));
         let qt = self.qt_thread();
+        // Only the newest request's answer counts (Refresh or a switch of
+        // type while one is pending).
+        let request = CAPTCHA_REQUESTS.fetch_add(1, Ordering::SeqCst) + 1;
+        let current = move || CAPTCHA_REQUESTS.load(Ordering::SeqCst) == request;
         // (Teams' X-Client-UI-Language: its locale, English when untranslated.)
         let language = Some(teams_cli::i18n::locale())
             .filter(|l| !l.is_empty())
             .unwrap_or_else(|| "en-US".to_string());
         runtime().spawn(async move {
-            let json = match fetch_captcha_signed_in(kind, &language).await {
+            let fetched = fetch_captcha_signed_in(kind, &language).await;
+            if !current() {
+                return;
+            }
+            let json = match fetched {
                 Ok(ch) => {
                     let json = serde_json::json!({ "loading": false, "kind": kind.as_str(), "dataUrl": ch.data_url() });
                     *PREJOIN_CAPTCHA.lock().unwrap_or_else(|e| e.into_inner()) = Some(ch);
@@ -6497,8 +6509,21 @@ impl qobject::CallBackend {
                     serde_json::json!({ "loading": false, "kind": kind.as_str(), "error": short_error(&e) })
                 }
             };
-            let _ = qt.queue(move |_| calling::set_prejoin_captcha_json(QString::from(json.to_string().as_str())));
+            let _ = qt.queue(move |_| {
+                if current() {
+                    calling::set_prejoin_captcha_json(QString::from(json.to_string().as_str()));
+                }
+            });
         });
+    }
+
+    pub fn last_join_json(&self) -> QString {
+        let (url, title) = &self.rust().last_join;
+        QString::from(
+            serde_json::json!({ "url": url.to_string(), "title": title.to_string() })
+                .to_string()
+                .as_str(),
+        )
     }
 
     pub fn set_prejoin_answers(self: Pin<&mut Self>, captcha_solution: &QString, consent: bool) {

@@ -209,6 +209,10 @@ pub struct OutgoingCall {
     /// The join response's `meetingDetails` (with its PSTN state), for the
     /// pre-join's Phone audio.
     joined_details: Option<serde_json::Value>,
+    /// What the meeting asks before it lets us in, read from the whole join
+    /// response (our participant's flags, the roster), which
+    /// `joined_details` doesn't keep.
+    join_checks: super::join_checks::JoinChecks,
     /// This call's turn for operations that change it (hold and resume,
     /// re-offers, published states): see [`super::call_request`].
     ops: OpQueue,
@@ -400,16 +404,7 @@ impl OutgoingCall {
     /// What the meeting asks of us before it lets us in (its CAPTCHA, the
     /// pre-meeting consent), from the join's answer.
     pub fn join_checks(&self) -> super::join_checks::JoinChecks {
-        let me = self
-            .me
-            .0
-            .get("id")
-            .and_then(|i| i.as_str())
-            .unwrap_or_default();
-        self.joined_details
-            .as_ref()
-            .map(|d| super::join_checks::join_checks(d, me))
-            .unwrap_or_default()
+        self.join_checks.clone()
     }
 
     /// Join now on a preheated call, as Teams' joinPreheatedCall: our
@@ -6527,6 +6522,9 @@ async fn start_tagged(
                     .find_map(|p| v.pointer(p).cloned())
             })
             .map(|d| serde_json::json!({ "meetingDetails": d })),
+        join_checks: serde_json::from_str::<serde_json::Value>(&created.response_body)
+            .map(|v| super::join_checks::join_checks(&v, params.caller_mri))
+            .unwrap_or_default(),
         ops: OpQueue::default(),
     };
     // Media that didn't connect (ICE, DTLS or SRTP setup failed): the call
