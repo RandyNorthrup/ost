@@ -567,8 +567,9 @@ Window {
         else if (id === "sharing-toolbar") { if (callBackend.callSharing) needCallWindow().goToSharingToolbar() }
         // The in-app card, else one the system shows (GNOME, or without
         // in-app banners).
-        else if (id === "join-from-toast") { if (!banners.meetingToastAction("join")) chatBackend.meetingToastAction("join") }
-        else if (id === "chat-from-toast") { if (!banners.meetingToastAction("chat")) chatBackend.meetingToastAction("chat") }
+        // (A system one's chat opens in Chat, whatever view is showing.)
+        else if (id === "join-from-toast") { if (!banners.meetingToastAction("join") && chatBackend.meetingToastAction("join")) rail.current = "chat" }
+        else if (id === "chat-from-toast") { if (!banners.meetingToastAction("chat") && chatBackend.meetingToastAction("chat")) rail.current = "chat" }
     }
     Connections {
         target: callBackend
@@ -1199,7 +1200,8 @@ Window {
     // test banner, and the incoming call, in the corner Settings picks.
     NotificationBanners {
         id: banners
-        onOpenChat: (chatId, chatName) => backend.openFromNotification(chatId, chatName)
+        // In Chat, whatever view is showing (Settings, Calendar…), as Teams.
+        onOpenChat: (chatId, chatName) => { rail.current = "chat"; backend.openFromNotification(chatId, chatName) }
         onOpenView: view => {
             if (view !== "reminders") return
             window.show(); window.raise(); window.requestActivate()
