@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-10T02:20:00Z'
-updated_date: '2026-12-10T13:00:00Z'
+updated_date: '2026-12-10T16:16:00Z'
 labels:
   - testing
   - openssf
@@ -50,4 +50,6 @@ Built so far (#371): content sharing's and other-device calls' decisions moved t
 Built so far (#374): engine tests batch 2: Join with an ID and a breakout room's kept main-meeting conversation (outgoing), a custom summary from Copilot's hub (streamed, cleaned, refused), event highlights over AugLoop, a voice signature over the speech service's WebSocket, a phone number's Teams user lookup, failed sends (sorting, texts, tooltips, Retry), search suggestions' scopes and filter annotations, voicemail transfer targets and per-kind ringtones.
 
 Built so far (#376): MUCHv2 loss concealment per speaker (and packets OST can't use), search's People section and terms, activity kinds Teams words (team added, channel shared, voicemail, unknown), calling and personal settings shown at once, and a knowledge-agent plan the VM refuses or whose host went away.
+
+Built so far (#386): call waiting's and presenting's decisions moved into tested call_waiting_logic.rs and presenting_logic.rs (when a second call can wait, the first call's hold and its undo, whose an event is, the second call's late ends, the held call's roster and hand; the call window's presenting JSON, give / take control's actions and control plane events, held keys and mouse input, the screen a share reports, a presenter's layout); call_waiting.rs and presenting.rs, now QObject and live-call glue, left out with the coordinator's approval; coverage.md states the rule for leaving a file out, and coverage.md and the OpenSSF page give both figures.
 <!-- SECTION:NOTES:END -->
