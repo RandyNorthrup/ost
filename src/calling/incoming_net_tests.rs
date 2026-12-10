@@ -135,6 +135,14 @@ async fn a_legacy_call_is_answered_accepted_and_hung_up_in_order() {
     server.json("POST", &cc("end"), 200, json!({}));
     let call = IncomingCall::parse(&legacy(Some(&sdes_offer())).to_string()).unwrap();
     let active = auth().answer(call, false, true).await.unwrap();
+    // A non-forked (v1) answer gives no callbacks of ours: the call has no
+    // callback tag and its events stay untagged, told apart as before
+    // (TASK-0661 tags forked answers only).
+    assert_eq!(active.call_tag(), None);
+    for path in ["answer", "accept"] {
+        let body = server.requests_to(&cc(path))[0].json().to_string();
+        assert!(!body.contains("callAgent"), "{path}: {body}");
+    }
 
     // No relay candidate: this media never goes through a TURN allocation
     // (one gathered was dropped at once, its candidate dead).
