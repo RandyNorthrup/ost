@@ -102,7 +102,9 @@ Rectangle {
     MenuPopup {
         id: moreMenu
         parent: header
-        x: header.width - 16 - 64 - implicitWidth + 32; y: 50
+        // (Its right edge at More actions' own: one button before Close, or
+        // the only one in the popped-out window.)
+        x: header.width - 16 - (root.popped ? 0 : 32) - implicitWidth; y: 50
         // (Teams desktop ends it with "Open in new window", its
         // popoutMenuExtraCommands, after a divider; not in the window
         // itself. "Add to Loop workspace" is Loop's own lower-case text.)

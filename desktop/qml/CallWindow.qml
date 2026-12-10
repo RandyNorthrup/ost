@@ -5322,7 +5322,8 @@ Window {
         backend.callMonitorSuggestionHandled()
     }
     function monitorSuggestionForTest() { return monitorSuggestion.item }
-    readonly property bool monitorShown: compactView.visible || compactView.putAway
+    // (Put away counts only while the call lasts: it ends with the call.)
+    readonly property bool monitorShown: compactView.visible || (compactView.putAway && win.state === "connected")
     onMonitorShownChanged: if (!monitorShown) monitorSuggestion.active = false
     // The meeting's notes in a window of their own (Teams desktop's notes
     // popout): the pane's page, made only while it's open; it closes with
@@ -5332,9 +5333,6 @@ Window {
         active: false
         sourceComponent: Window {
             id: nw
-            // (Teams opens it over the pane, the pane's size.)
-            width: Math.max(minimumWidth, meetingNotesPane.width > 0 ? meetingNotesPane.width : 324)
-            height: Math.max(minimumHeight, meetingNotesPane.height > 0 ? meetingNotesPane.height : win.height - 82)
             minimumWidth: 320; minimumHeight: 400
             title: qsTr("Notes") + " | " + win.peer + " | OST"
             color: theme.pane
@@ -5345,6 +5343,10 @@ Window {
                 meetingTitle: win.peer
             }
             Component.onCompleted: {
+                // Teams opens it over the pane, the pane's size (set once:
+                // the window is then yours to resize).
+                width = Math.max(minimumWidth, meetingNotesPane.width > 0 ? meetingNotesPane.width : 324)
+                height = Math.max(minimumHeight, meetingNotesPane.height > 0 ? meetingNotesPane.height : win.height - 82)
                 const u = meetingNotesPane.url || meetingNotesPane.sharedUrl
                 poppedNotes.adopt(u, meetingNotesPane.title)
                 const at = win.notesPopAt.x >= 0 ? win.notesPopAt : meetingNotesPane.visible ? meetingNotesPane.mapToGlobal(0, 0) : Qt.point(win.x + win.width - width, win.y + win.height - height)
