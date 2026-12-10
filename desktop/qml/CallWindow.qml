@@ -91,10 +91,29 @@ Window {
         if (sharing) callBackend.setShareScreen(Screen.width, Screen.height, Screen.desktopAvailableHeight, Screen.devicePixelRatio)
         // Stopping the screen share stops Annotate (Teams' stopAnnotationFromSharer).
         if (!sharing && annotating) callBackend.contentShareStop()
+        // Teams' sharer border around the shared screen (ShareBorder.qml).
+        sharedScreen = sharing && shareKind === "screen" ? findSharedScreen() : null
         if (sharing && meeting) showMinimized()
         else if (!sharing && minimizedNow) { showNormal(); raise(); requestActivate() }
         // Teams refreshes Call health at once when your media turns on or off.
         if (side === "callHealth") refreshCallHealth()
+    }
+    /// The monitor being shared (a Qt screen): where the portal says the
+    /// shared screen is, or the only screen there is; else null.
+    property var sharedScreen: null
+    function findSharedScreen() {
+        let g = null
+        try { const j = backend.sharedScreenJson(); g = j ? JSON.parse(j) : null } catch (e) { g = null }
+        const all = Qt.application.screens
+        if (g) return all.find(s => s.virtualX === g.x && s.virtualY === g.y) || null
+        return all.length === 1 ? all[0] : null
+    }
+    // Teams' sharer border: a frame around what you share, kept out of the
+    // share (ShareBorder.qml; a screen's only, as Linux doesn't say where a
+    // shared window is).
+    Loader {
+        active: !!win.sharedScreen
+        sourceComponent: ShareBorder { host: backend; target: win.sharedScreen }
     }
     /// The Sharing control bar's More ▸ Chat / People: the pane in the
     /// meeting window, shown again.

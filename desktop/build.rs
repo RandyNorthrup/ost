@@ -350,6 +350,7 @@ fn main() {
         "qml/RecapTab.qml",
         "qml/TestCallReport.qml",
         "qml/TestCallDevices.qml",
+        "qml/ShareBorder.qml",
         "qml/ShareTray.qml",
         "qml/SharingControlBar.qml",
         "qml/ContentStage.qml",
