@@ -27,6 +27,11 @@ fn hub(handshake: &'static str, frames: Vec<String>) -> (MockServer, Arc<Mutex<V
         kept.lock().unwrap().push(call);
         for f in &frames {
             peer.send_text(&format!("{f}{RS}"));
+            // A ping is answered before anything else is sent.
+            if f.contains("\"type\":6") {
+                let Some(pong) = peer.recv_text() else { return };
+                kept.lock().unwrap().push(pong);
+            }
         }
         // The ping's answer, if one was asked for.
         while let Some(more) = peer.recv_text() {
@@ -76,6 +81,7 @@ async fn a_summary_streams_in_and_comes_back_clean() {
     assert_eq!(call["type"], 4);
     assert_eq!(call["target"], "chat");
     assert_eq!(call["invocationId"], "0");
+    assert_eq!(seen[2], format!("{{\"type\":6}}{RS}"), "the ping answered");
 }
 
 #[tokio::test]

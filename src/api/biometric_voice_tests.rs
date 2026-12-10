@@ -30,12 +30,9 @@ fn service(event: Option<serde_json::Value>) -> (MockServer, Arc<Mutex<Vec<Strin
             Some(e) => peer.send_text(&format!(
                 "Path: speech.event\r\nContent-Type: application/json\r\n\r\n{e}"
             )),
-            None => {
-                // (after the recording is in: the client waits for its
-                // verdict)
-                std::thread::sleep(std::time::Duration::from_millis(500));
-                return peer.close();
-            }
+            // Closed before any verdict, whatever the client is still
+            // sending.
+            None => return peer.close_and_drain(),
         }
         while peer.recv_text().is_some() {}
     });
