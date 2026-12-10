@@ -31,15 +31,34 @@ passes it, tools/lint/lint.sh) a different version fails too, so an update
 of CI's Qt can't quietly turn the check into a warning: the baseline is
 then remade with --update in CI's container.
 
+qmllint can stop analysing a file part-way and still report success: Qt
+6.10 and 6.11's qmllint compile the file with QML's own code generator
+first, and when that rejects the file (a `let` or `const` in a function
+nested inside a QML function or binding, which the lint build
+visits twice and so takes for a second declaration: "Identifier x has
+already been declared"), the type analysis of that object and every object
+after it is skipped, and the error itself is dropped: no finding, exit 0,
+`"success": true`. Every file is therefore linted with a canary appended to
+its root object (CANARY: one unqualified name, in an object of its own, so it
+is analysed last); a file whose canary finding is missing was cut short, and
+fails the check whatever its baseline. Rewrite the construct (a `var`, or the
+function moved into a `.pragma library` .js/.mjs file); a file that can't be
+fixed yet goes in CUT_SHORT_ALLOWED below with its reason, and that list only
+shrinks. The canary file is linted in a scratch copy of its directory under
+target/ (hard links to the other files), so the source tree is never written
+to.
+
 Usage: tools/lint/qmllint.py [--update] [--strict] [--jobs N] [files...]
 """
 
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
@@ -49,6 +68,14 @@ BASELINE = os.path.join(ROOT, "tools", "lint", "qmllint-baseline.json")
 QMLLINT = os.environ.get("QMLLINT", "/usr/lib/qt6/bin/qmllint")
 # Categories no baseline may allow (see the module comment).
 NEVER = frozenset({"property-override"})
+# The canary appended to each file's root object (see the module comment):
+# its function reads a name nothing defines, so a file analysed to the end
+# has exactly one [unqualified] finding, on the canary's line.
+CANARY = "property QtObject qmllintCanary: QtObject { function qmllintCanary() { return qmllintCanaryUndefinedName } }"
+# Files qmllint may stop analysing part-way, each with why it isn't fixed
+# yet. Only ever remove entries: a listed file that is analysed to the end
+# fails the check until it is taken off.
+CUT_SHORT_ALLOWED = {}
 
 
 def qmllint_version():
@@ -60,25 +87,88 @@ def qmllint_version():
     return f"{out.stdout.strip()} (Qt {qt or 'unknown'})"
 
 
-def lint(path):
-    """(file, [(category, line, message)], error or None) for one file."""
-    with tempfile.NamedTemporaryFile(suffix=".json") as tmp:
-        run = subprocess.run(
-            [QMLLINT, "--json", tmp.name, path], capture_output=True, text=True, check=False, timeout=300
-        )
-        rel = os.path.relpath(path, ROOT)
-        if run.returncode < 0:
-            return rel, [], f"qmllint crashed (signal {-run.returncode})"
-        try:
-            with open(tmp.name, encoding="utf-8") as f:
-                data = json.load(f)
-        except (OSError, ValueError):
-            return rel, [], f"qmllint wrote no report (exit {run.returncode}): {run.stderr.strip()[:300]}"
-    found = []
+def with_canary(text):
+    """(text with CANARY before the root object's closing brace, its line)."""
+    end = text.rstrip().rfind("}")
+    if end < 0:
+        return None, 0
+    # (Re-enabled first: a file may turn [unqualified] off for its whole
+    # length, as HarnessTests.qml does.)
+    canary = "\n// qmllint enable unqualified\n" + CANARY + "\n"
+    return text[:end] + canary + text[end:], text.count("\n", 0, end) + 3
+
+
+_mirrors = threading.local()
+
+
+def place(source, dest):
+    """`dest` as a hard link to `source`, or a copy where links can't be made."""
+    try:
+        os.link(source, dest)
+    except OSError:
+        shutil.copy2(source, dest)
+
+
+def mirror_of(directory, scratch):
+    """This thread's scratch copy of `directory`'s files (hard links: qmllint
+    doesn't import a directory's types from symbolic links)."""
+    mirrors = _mirrors.__dict__.setdefault("by_dir", {})
+    if (scratch, directory) not in mirrors:
+        mirror = tempfile.mkdtemp(dir=scratch)
+        for name in os.listdir(directory):
+            if os.path.isfile(os.path.join(directory, name)):
+                place(os.path.join(directory, name), os.path.join(mirror, name))
+        mirrors[scratch, directory] = mirror
+    return mirrors[scratch, directory]
+
+
+def lint(path, scratch):
+    """(file, [(category, line, message)], error or None, cut short) for one file.
+
+    The file is linted with CANARY added, as itself in a scratch copy of its
+    directory (so its imports resolve as in the tree); the canary's finding
+    is left out of the list, and its absence is `cut short`.
+    """
+    rel = os.path.relpath(path, ROOT)
+    with open(path, encoding="utf-8") as f:
+        text, canary_line = with_canary(f.read())
+    if text is None:
+        return rel, [], "no closing brace to add the qmllint canary before", False
+    mirror = mirror_of(os.path.dirname(os.path.abspath(path)), scratch)
+    copy = os.path.join(mirror, os.path.basename(path))
+    os.unlink(copy)
+    try:
+        with open(copy, "w", encoding="utf-8") as f:
+            f.write(text)
+        with tempfile.NamedTemporaryFile(suffix=".json", dir=scratch) as tmp:
+            run = subprocess.run(
+                [QMLLINT, "--json", tmp.name, copy], capture_output=True, text=True, check=False, timeout=300
+            )
+            if run.returncode < 0:
+                return rel, [], f"qmllint crashed (signal {-run.returncode})", False
+            try:
+                with open(tmp.name, encoding="utf-8") as f:
+                    data = json.load(f)
+            except (OSError, ValueError):
+                return rel, [], f"qmllint wrote no report (exit {run.returncode}): {run.stderr.strip()[:300]}", False
+    finally:
+        os.unlink(copy)
+        place(path, copy)
+    found, canary = [], []
     for entry in data.get("files", []):
         for w in entry.get("warnings", []):
-            found.append((w.get("id") or w.get("type", "unknown"), w.get("line", 0), w.get("message", "")))
-    return rel, found, None
+            item = (w.get("id") or w.get("type", "unknown"), w.get("line", 0), w.get("message", ""))
+            (canary if item[1] == canary_line else found).append(item)
+    if any(cat != "unqualified" for cat, _, _ in canary) or len(canary) > 1:
+        return rel, found, f"the qmllint canary itself drew findings: {canary}", False
+    return rel, found, None, not canary
+
+
+def cut_short_problems(results, allowed):
+    """([files cut short and not allowed], [allowed files analysed to the end])."""
+    cut = {rel for rel, _, error, short in results if short and not error}
+    linted = {rel for rel, _, _, _ in results}
+    return sorted(cut - set(allowed)), sorted(rel for rel in allowed if rel in linted and rel not in cut)
 
 
 def main():
@@ -95,8 +185,12 @@ def main():
 
     files = args.files or sorted(os.path.join(QML, f) for f in os.listdir(QML) if f.endswith(".qml"))
     version = qmllint_version()
-    with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        results = list(pool.map(lint, files))
+    os.makedirs(os.path.join(ROOT, "target"), exist_ok=True)
+    with (
+        tempfile.TemporaryDirectory(prefix="qmllint-", dir=os.path.join(ROOT, "target")) as scratch,
+        ThreadPoolExecutor(max_workers=args.jobs) as pool,
+    ):
+        results = list(pool.map(lambda path: lint(path, scratch), files))
 
     try:
         with open(BASELINE, encoding="utf-8") as f:
@@ -108,23 +202,37 @@ def main():
 
     counts = {}
     errors = []
-    for rel, found, error in results:
+    for rel, found, error, _ in results:
         if error:
             errors.append(f"{rel}: {error}")
         c = Counter(cat for cat, _, _ in found)
         if c:
             counts[rel] = dict(sorted(c.items()))
 
-    never = [(rel, line, cat, msg) for rel, found, _ in results for cat, line, msg in found if cat in NEVER]
+    never = [(rel, line, cat, msg) for rel, found, _, _ in results for cat, line, msg in found if cat in NEVER]
     for rel, line, cat, msg in never:
         print(f"::error file={rel},line={line}::qmllint: [{cat}] {msg} (no baseline may allow this category)")
 
+    cut, stale = cut_short_problems(results, CUT_SHORT_ALLOWED)
+    for rel in cut:
+        print(
+            f"::error file={rel}::qmllint stopped analysing this file part-way and reported success, so its "
+            "findings from there on are unchecked: usually a `let` or `const` in a function nested "
+            "in a QML function or binding (use `var`, or move the function to a .pragma library .js/.mjs file; "
+            "tools/lint/qmllint.py's module comment)"
+        )
+    for rel in stale:
+        print(
+            f"{'::error file=' + rel + '::' if strict else ''}qmllint: {rel} is analysed to the end now; "
+            "take it off CUT_SHORT_ALLOWED in tools/lint/qmllint.py"
+        )
+
     if args.update:
-        if never:
+        if never or cut:
             print("qmllint: baseline not written: fix the findings above first", file=sys.stderr)
             return 1
         files_out = dict(baseline.get("files", {})) if args.files else {}
-        for rel, _, _ in results:
+        for rel, _, _, _ in results:
             files_out.pop(rel, None)
         files_out.update(counts)
         with open(BASELINE, "w", encoding="utf-8") as f:
@@ -136,7 +244,7 @@ def main():
         return 1 if errors else 0
 
     new, fewer = [], []
-    by_file = {rel: found for rel, found, _ in results}
+    by_file = {rel: found for rel, found, _, _ in results}
     for rel, c in sorted(counts.items()):
         allowed = baseline["files"].get(rel, {})
         for cat, n in c.items():
@@ -175,7 +283,7 @@ def main():
             f"qmllint: the baseline was made with {baseline.get('qmllint')}; this is {version}, "
             "so new findings are only reported"
         )
-    return 1 if (new and strict) or errors or never else 0
+    return 1 if (new and strict) or errors or never or cut or (stale and strict) else 0
 
 
 if __name__ == "__main__":
