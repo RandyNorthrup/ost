@@ -107,7 +107,8 @@ Item {
          // shows a member's General row without it.)
          root.canEdit ? { key: "edit", label: qsTr("Edit channel"), icon: "edit-20" } : null,
          root.threads ? null : { key: "manage", label: qsTr("Manage channel"), icon: "settings-20" },
-         !root.fromHierarchy && root.teamMember ? { key: "teamTags", label: qsTr("Manage team tags"), icon: "tag-20" } : null,
+         // (Teams' canShowManageTeamTags: a standard channel's only.)
+         !root.fromHierarchy && root.teamMember && (root.channel.channel_type || 0) === 0 ? { key: "teamTags", label: qsTr("Manage team tags"), icon: "tag-20" } : null,
          { key: "link", label: qsTr("Copy link"), icon: "link-20" },
          { key: "email", label: qsTr("Get email address"), icon: "mail-20" },
          { key: "workflows", label: qsTr("Workflows"), icon: "workflows-20" },
