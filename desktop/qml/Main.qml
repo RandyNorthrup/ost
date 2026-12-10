@@ -1796,6 +1796,24 @@ Window {
             if (mode === "minimized") { needCallWindow().smallView = true; needCallWindow().showMinimized() }
         }
     }
+    // Transfer the call (TASK-0622), wired from here: the dialog's state,
+    // who's who, Teams' callTransferSuggestions (OST offers the people you
+    // called with lately) and safe transfer (ECS enableSafeTransfer and
+    // safeTransferPolicy, or ignoreSafeTransferPolicy).
+    Binding { target: callWindowHolder.item; when: callWindowHolder.item !== null; property: "transferState"; value: window.callBe.callTransfer }
+    Binding { target: callWindowHolder.item; when: callWindowHolder.item !== null; property: "myOid"; value: window.be.userMri }
+    Binding { target: callWindowHolder.item; when: callWindowHolder.item !== null; property: "peerOid"; value: window.callBe.callPeerId }
+    Binding { target: callWindowHolder.item; when: callWindowHolder.item !== null; property: "transferSuggestions"; value: window.recentCallPeople() }
+    Binding {
+        target: callWindowHolder.item; when: callWindowHolder.item !== null; property: "safeTransferAllowed"
+        value: window.be.ecsSetting("calling", "enableSafeTransfer") === "true"
+            && (window.be.ecsSetting("calling", "safeTransferPolicy") === "true" || window.be.ecsSetting("calling", "ignoreSafeTransferPolicy") === "true")
+    }
+    Connections {
+        target: callWindowHolder.item
+        ignoreUnknownSignals: true
+        function onTransfer(oid, name, to, topic, ringBack) { window.callBe.transferCall(oid, to, topic, ringBack) }
+    }
     // A dropped call's Rejoin (a group chat's call, by its thread) and Call
     // back (TASK-0628), from the call window once it's made.
     Connections {
@@ -1877,17 +1895,6 @@ Window {
                 onDtmf: key => callBackend.sendDtmf(key)
                 directory: chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson) : []
                 onSearchPeople: q => chatBackend.searchPeople(q)
-                onTransfer: (oid, name, to, topic, ringBack) => callBackend.transferCall(oid, to, topic, ringBack)
-                transferState: callBackend.callTransfer
-                myOid: backend.userMri
-                peerOid: callBackend.callPeerId
-                // Teams' callTransferSuggestions (a people query); OST
-                // offers the people you called with lately.
-                transferSuggestions: window.recentCallPeople()
-                // Teams' safe transfer: ECS enableSafeTransfer and
-                // safeTransferPolicy (or ignoreSafeTransferPolicy).
-                safeTransferAllowed: backend.ecsSetting("calling", "enableSafeTransfer") === "true"
-                    && (backend.ecsSetting("calling", "safeTransferPolicy") === "true" || backend.ecsSetting("calling", "ignoreSafeTransferPolicy") === "true")
                 consultCall: callBackend.callConsultJson ? JSON.parse(callBackend.callConsultJson) : null
                 onConsultByCall: (oid, name) => callBackend.consultCall(oid, name)
                 onConsultTransfer: callBackend.consultTransfer()
@@ -2710,7 +2717,7 @@ Window {
     property var wlBanner: null
     /// The people of your latest 1:1 calls, newest first ({id, name, sub}).
     function recentCallPeople() {
-        const calls = callBackend.callsJson ? JSON.parse(callBackend.callsJson) : []
+        const calls = window.callBe.callsJson ? JSON.parse(window.callBe.callsJson) : []
         const seen = {}, out = []
         for (const c of calls) {
             const m = c.peer_mri || ""
