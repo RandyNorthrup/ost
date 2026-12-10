@@ -57,6 +57,7 @@ Window {
         connecting = false
         // (The last meeting's details go: the preheat brings this one's.)
         meetingType = ""; alertType = ""; presentCount = 0
+        joinChecks = ({}); consentGiven = false; captchaAnswered = false; captchaRequired = false
         prejoinPeople = { present: 0, organizers: 0, lobby: 0, people: [] }
         // (theme, callBackend and the other context objects Main.qml and Rust
         // register are invisible to qmllint.)
@@ -219,6 +220,7 @@ Window {
         if (win.titleFromDetails && i.title) win.subject = i.title
         if (!win.timesKnown) win.setTimes(i.start, i.end)
         win.meetingType = i.meetingType || ""
+        win.joinChecks = i.checks || {}
         win.alertType = i.alert || ""
         win.prejoinPeople = { present: i.present || 0, organizers: i.organizers || 0, lobby: i.lobby || 0, people: i.people || [] }
         // Teams mutes you once when the meeting already has its threshold
@@ -470,8 +472,49 @@ Window {
 
     Shortcut { sequence: "Escape"; onActivated: win.cancel() }
     /// Join now.
+    /// What the meeting asks before it lets us in (TASK-0625: the preheat's
+    /// {captcha, consent, consentTitle, consentContent, otpIdentity}), and
+    /// what's answered so far for this pre-join.
+    property var joinChecks: ({})
+    property bool consentGiven: false
+    /// Teams' dialog manager: Join now stops while the pre-meeting consent
+    /// (first) or a CAPTCHA is required, and goes on once both are
+    /// answered (calling-app vH). A CAPTCHA asked again after a failed
+    /// one (isCaptchaEnabledOnRetry) counts too.
+    property bool captchaRequired: false
+    function checksPending() {
+        if (win.joinChecks.consent && !win.consentGiven) {
+            consentDialog.show(win.joinChecks.consentTitle || "", win.joinChecks.consentContent || "")
+            return true
+        }
+        if ((win.joinChecks.captcha || win.captchaRequired) && !win.captchaAnswered) {
+            captchaDialog.show("Visual")
+            return true
+        }
+        return false
+    }
+    property bool captchaAnswered: false
+    /// The join was refused for the meeting's checks: the pre-join again,
+    /// asking for them (Teams' isCaptchaEnabledOnRetry; the consent).
+    function retryChecks(reason) {
+        win.connecting = false
+        win.show(); win.raise(); win.requestActivate()
+        if (reason === "captchaRequired") { win.captchaRequired = true; win.captchaAnswered = false }
+        else { win.joinChecks = Object.assign({}, win.joinChecks, { consent: true }); win.consentGiven = false }
+        win.checksPending()
+    }
+    PreMeetingConsentDialog {
+        id: consentDialog
+        onAccepted: { win.consentGiven = true; callBackend.setPrejoinAnswers("", true); win.joinNow() }
+        // (Declining or closing it leaves the pre-join as it was.)
+    }
+    CaptchaDialog {
+        id: captchaDialog
+        onSubmit: solution => { win.captchaAnswered = true; callBackend.setPrejoinAnswers(solution, win.consentGiven); win.joinNow() }
+    }
     function joinNow() {
         if (!win.canJoin) return
+        if (win.checksPending()) return
         if (win.audio === "computer" || win.audio === "phone") settingsBackend.setSetting("prejoinAudio", win.audio)
         // Teams caches the camera's state, and the mic's when you switched it.
         // (theme, callBackend and the other context objects Main.qml and Rust
