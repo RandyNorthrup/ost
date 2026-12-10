@@ -1,0 +1,47 @@
+---
+id: TASK-0657
+title: >-
+  Coverage to OpenSSF gold: line coverage at least 90% and branch coverage
+  measured nightly (test_statement_coverage90, test_branch_coverage80)
+status: In Progress
+assignee:
+  - '@claude-coverage'
+created_date: '2026-12-10T02:20:00Z'
+updated_date: '2026-12-10T06:59:00Z'
+labels:
+  - testing
+  - openssf
+dependencies: []
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+OpenSSF gold asks for 90% statement coverage (test_statement_coverage90) and 80% branch coverage (test_branch_coverage80). Main's Coverage run 48437631193 (head d81806d9, 2026-12-10, after TASK-0589's split) measures 87.64% of lines (21,035 of 170,181 missed) with docs/testing/coverage.md's files left out, and 75.01% with nothing left out; branch coverage isn't measured, because cargo-llvm-cov's --branch needs nightly Rust. Reaching 90% on the same base means about 4,020 more covered lines. Largest measured gaps: desktop/src/backend.rs (6,981 missed: the call engine's handlers and their Qt-thread closures), content_share.rs (968), src/calling/outgoing.rs (900), room_remote.rs (796), call_waiting.rs (712), webrtc_audio.rs (673), incoming.rs (599), presenting.rs (536), better_together.rs (489). Tests must exercise behaviour and assert outcomes; no new exclusions without a stated reason and Randy's approval; production code changes only to extract pure logic into tested functions, with no behaviour change. Work lands as several small PRs by area.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 Line coverage on main's Coverage run is at least 90% with docs/testing/coverage.md's files left out (no new exclusions unless Randy approves one with its reason in coverage.md), and COVERAGE_FLOOR is raised to match
+- [ ] #2 Branch coverage is measured by a scheduled nightly cargo llvm-cov --branch job, and its figure is in coverage.md and the OpenSSF doc (80% is gold's bar; the doc says honestly where it lands)
+- [ ] #3 Each new test checks behaviour and asserts outcomes (pure-logic unit tests or the MockServer net-test pattern), and runs in CI
+- [ ] #4 coverage.md's figures table and docs/security/openssf-best-practices.md quote the new line and branch figures with their run ids
+<!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Branch coverage: a nightly branch-coverage job in coverage.yml (dated nightly, its llvm-tools), reported in the run summary and a coverage-branch artifact; documented in coverage.md (this PR, which also runs both jobs on itself for a fresh measurement).
+2. Tests by area, each its own small PR with new test files/modules (other agents have open PRs in backend_*.rs and src/calling): desktop call-state logic (call_waiting, room_remote, better_together, room_ble, work_location, hfp_calls), backend.rs helpers, engine calling (outgoing/incoming/webrtc), engine API leftovers.
+3. Re-measure after each merge; raise COVERAGE_FLOOR as it grows; final PR records the figures in coverage.md and the OpenSSF doc and closes the task.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Measured base: main's Coverage run 48437631193 (head d81806d9, 2026-12-10 00:12 UTC, after TASK-0589's split): 87.64% of lines with the listed files left out (21,035 of 170,181 missed), 75.01% with nothing left out (50,818 of 203,390). 90% needs missed <= 17,018 at the same size: about 4,020 more covered lines.
+
+First branch figure (PR #366's Coverage run 48456006372, main 860e977): 72.02% of branches with the listed files left out (7,104 of 25,388 missed), 60.19% with nothing left out. Lines on the same run: 87.55% (21,337 of 171,365 missed) / 75.01%.
+
+Built so far: the nightly branch-coverage job (coverage.yml's branch-coverage, nightly-2026-11-20, -Zcoverage-options=branch) with its figure in coverage.md: 72.02% of branches / 87.55% of lines on 2026-12-10 (PR #366). Test PRs: engine tests batch 1 (#368: remote control keys and session, chat system rows, policy, pixel formats, dial-in, TLS groups, token redirects); the teams-cli test-support feature and the desktop's network tests (#367); content sharing's and other-device calls' logic in tested files, those two files excluded (#371); engine tests batch 2 (#374).
+<!-- SECTION:NOTES:END -->
