@@ -661,6 +661,13 @@ Item {
     function msGo(next, steps) { root.ms = next; root.msDeadline = root.step + (steps || 75) }
     function calEvents() { try { return JSON.parse(root.refs.kCalendarBackend.calendarJson || "[]") } catch (e) { return [] } }
     function testMeeting() { return root.calEvents().find(e => e.subject === root.meetingSubject && !e.is_cancelled) || null }
+    /// Its chat: the event's chat id, else the thread in its join link.
+    function meetingChat(ev) {
+        if (!ev) return ""
+        if (ev.chat_id) return ev.chat_id
+        const m = decodeURIComponent(ev.join_url || "").match(/19:meeting_[^@\/]+@thread\.v2/)
+        return m ? m[0] : ""
+    }
     function loadCal() {
         const from = new Date(Date.now() - 3600 * 1000), to = new Date(Date.now() + 2 * 86400 * 1000)
         root.refs.kCalendarBackend.loadCalendar(from.toISOString(), to.toISOString())
@@ -702,11 +709,12 @@ Item {
             return
         }
         if (root.ms === "post") {
-            if (s % 6 === 0) root.loadCal()
+            if (s % 6 === 0) { root.loadCal(); root.log("events:", root.calEvents().length, "meeting:", JSON.stringify(root.testMeeting() || {}).slice(0, 200)) }
             const ev = root.testMeeting()
-            if (!ev || !ev.chat_id) return
-            root.log("meeting chat:", ev.chat_id)
-            B.sendChatWindowMessage(ev.chat_id, "OST declined meeting check: a message so the chat would be listed", "[]", "")
+            const chat = root.meetingChat(ev)
+            if (!chat) return
+            root.log("meeting chat:", chat)
+            B.sendChatWindowMessage(chat, "OST declined meeting check: a message so the chat would be listed", "[]", "")
             root.msGo("posted", 20)
             return
         }
@@ -714,10 +722,12 @@ Item {
         if (root.ms === "find") {
             if (s % 6 === 0) { root.loadCal(); B.retryChats() }
             const ev = root.testMeeting()
-            if (!ev || !ev.chat_id) return
-            const listed = L.chats.some(c => c.id === ev.chat_id && !c.hidden)
+            const chat = root.meetingChat(ev)
+            if (s % 6 === 0) { const c = L.chats.find(x => x.id === chat); root.log("find: event", !!ev, "response", ev ? ev.response : "", "chat", chat, "in list", !!c, c ? "hidden " + c.hidden : "") }
+            if (!chat) return
+            const listed = L.chats.some(c => c.id === chat && !c.hidden)
             if (!listed) return
-            root.md = Object.assign({}, root.md, { ev: ev })
+            root.md = Object.assign({}, root.md, { ev: ev, chat: chat })
             root.check("the meeting chat is listed before declining", true)
             root.shot("meeting-before")
             Cal.calendarAction("respond", JSON.stringify({ id: ev.id, event: { id: ev.id, ical_uid: ev.ical_uid, event_type: ev.event_type, start_utc: ev.start_utc, series_master_id: ev.series_master_id }, series: false, response: "decline", send: true, note: "" }))
@@ -728,7 +738,7 @@ Item {
             if (!root.md.done_respond) return
             if (root.md.done_respond !== "ok") { root.check("declined", false); root.log(root.md.done_respond); finish(); return }
             if (s % 8 === 0) B.retryChats()
-            const id = root.md.ev.chat_id
+            const id = root.md.chat
             const c = L.chats.find(x => x.id === id)
             if (c && !c.hidden) return
             root.check("a declined meeting's chat leaves the list (Teams' rsvpStatus rule)", true)

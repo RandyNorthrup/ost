@@ -105,7 +105,7 @@ Item {
          root.canShare ? { key: "share", label: qsTr("Share channel"), icon: "share-20", submenu: root.shareTargets } : null,
          // (General: its owners only, as in the header; Teams on the web
          // shows a member's General row without it.)
-         root.channel.general !== true || root.teamOwner ? { key: "edit", label: qsTr("Edit channel"), icon: "edit-20" } : null,
+         root.canEdit ? { key: "edit", label: qsTr("Edit channel"), icon: "edit-20" } : null,
          root.threads ? null : { key: "manage", label: qsTr("Manage channel"), icon: "settings-20" },
          !root.fromHierarchy && root.teamMember ? { key: "teamTags", label: qsTr("Manage team tags"), icon: "tag-20" } : null,
          { key: "link", label: qsTr("Copy link"), icon: "link-20" },
@@ -167,6 +167,14 @@ Item {
     /// Leave channel: a private or shared channel (Teams' canLeave), not
     /// in an archived team.
     readonly property bool canLeave: (root.channel.channel_type || 0) !== 0 && root.teamEntry.archived !== true
+    /// Edit channel (Teams' canEdit): General by its team's owners; a
+    /// private or shared channel by its own owners (a member of one gets
+    /// none: Teams desktop 26304, OST Test 2 in a private channel,
+    /// 2026-12-10); another channel as before.
+    readonly property bool canEdit: root.teamEntry.archived !== true
+        && (root.channel.general === true ? root.teamOwner
+            : (root.channel.channel_type || 0) !== 0 ? root.channel.owner === true
+            : true)
     readonly property bool canDelete: root.channel.general !== true && teamEntry.archived !== true
         && (root.teamOwner || root.channelAdmin
             || ((root.channel.channel_type || 0) === 0 && (teamEntry.role === "guest" ? (teamEntry.member_delete_channels === true && teamEntry.guest_delete_channels === true) : teamEntry.member_delete_channels === true)))
@@ -192,7 +200,7 @@ Item {
          root.canShare ? { key: "share", label: qsTr("Share channel"), icon: "share-20", submenu: root.shareTargets } : null,
          // General is renamed by its owners only (Teams: rename General
          // needs the channel's admin).
-         root.channel.general !== true || root.teamOwner ? { key: "edit", label: qsTr("Edit channel"), icon: "edit-20" } : null,
+         root.canEdit ? { key: "edit", label: qsTr("Edit channel"), icon: "edit-20" } : null,
          root.channelAdmin && !root.threads ? { key: "manage", label: qsTr("Manage channel"), icon: "settings-20" } : null,
          { key: "link", label: qsTr("Copy link"), icon: "link-20" },
          { key: "email", label: qsTr("Get email address"), icon: "mail-20" },
