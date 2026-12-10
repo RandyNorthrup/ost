@@ -555,6 +555,8 @@ Options:
   -h, --help       Show this help and exit
   -V, --version    Show the version and exit
       --room       Run as a Teams Rooms device (also OST_ROOM=1)
+      --sign-in-without-passkeys
+                   Let Microsoft offer other sign-in methods in OST
       --print-policy  Show the organization's policy in force
                    (/etc/ost/policy.json) and exit
 
@@ -583,7 +585,7 @@ const QT_OPTIONS: &[(&str, bool)] = &[
 ];
 
 /// Why a build without the test harness won't start with these arguments
-/// (None: it will). Only OST's own options (--help, --version, --room),
+/// (None: it will). Only OST's own options,
 /// Qt's and one Teams link are taken; the harness's flags and positional
 /// capture paths are refused, so nothing a launch passes can drive the app
 /// or run script, and a link that isn't Teams' is refused too.
@@ -594,7 +596,13 @@ fn release_argument_error(args: &[String]) -> Option<String> {
     while i < args.len() {
         let a = args[i].as_str();
         match a {
-            "-h" | "--help" | "-V" | "--version" | "--room" | "--print-policy" => {}
+            "-h"
+            | "--help"
+            | "-V"
+            | "--version"
+            | "--room"
+            | "--print-policy"
+            | "--sign-in-without-passkeys" => {}
             _ if teams_link::parse(a).is_some() && links == 0 => links += 1,
             _ => match QT_OPTIONS.iter().find(|(o, _)| *o == a) {
                 Some((_, true)) if i + 1 < args.len() => i += 1,
@@ -1217,6 +1225,7 @@ mod tests {
             &["--room"],
             &["--help"],
             &["--print-policy"],
+            &["--sign-in-without-passkeys"],
             &["-V"],
             &["-platform", "xcb"],
             &["-session", "1234_5678", "-reverse"],

@@ -1,6 +1,7 @@
 import QtQuick
 import QtWebEngine
 import "sign_in_nav.mjs" as SignInNav
+import "sign_in_passkeys.mjs" as SignInPasskeys
 
 // Sign-in, as Teams: Microsoft's sign-in page (Teams on the web's sign-in,
 // in OST's web profile so embedded apps share the session). Its return
@@ -27,6 +28,16 @@ Rectangle {
         property bool ready: false
         Component.onCompleted: Qt.callLater(() => {
             if (root.webProfile) profile = root.webProfile.shared()
+            var fallback
+            if (Qt.application.arguments.includes("--sign-in-without-passkeys")) {
+                fallback = WebEngine.script()
+                fallback.name = "ost-sign-in-without-passkeys"
+                fallback.injectionPoint = WebEngineScript.DocumentCreation
+                fallback.worldId = WebEngineScript.MainWorld
+                fallback.runsOnSubFrames = false
+                fallback.sourceCode = SignInPasskeys.withoutPasskeys
+                userScripts.insert(fallback)
+            }
             // Teams desktop's sign-in takes a work or a personal address.
             // Microsoft's work page refuses a personal one ("You can't sign
             // in here with a personal account"): its refusal (the
