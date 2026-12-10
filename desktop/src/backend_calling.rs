@@ -1970,6 +1970,10 @@ pub(crate) fn set_call_e2ee_numbers(v: QString) {
 pub(crate) fn set_call_park_code(v: QString) {
     CALL.with(|o| o.set_call_park_code(v));
 }
+pub(crate) fn call_transfer() -> String {
+    CALL.with(|o| o.call_transfer().to_string())
+        .unwrap_or_default()
+}
 pub(crate) fn set_call_transfer(v: &str) {
     CALL.with(|o| o.set_call_transfer(QString::from(v)));
 }
