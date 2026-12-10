@@ -2971,7 +2971,8 @@ QtObject {
     // (Cancel while Connecting at each stage of Join now), speaker (the
     // pre-join's speaker off, then the next call's volume), automute (the
     // note in both layouts, its threshold lowered to 1), people (Edit
-    // display name and an invite with the People pane open), consent (the
+    // display name and an invite with the People pane open), camflyout (the
+    // camera flyout and Don't use audio, captured), consent (the
     // meeting's checks from the preheat, Join now, the pre-meeting consent
     // dialog captured and accepted, then the join). REVIEW lines,
     // -review-*.png.
@@ -3042,6 +3043,16 @@ QtObject {
                 else if (mark2 > 0 && t === mark2 + 12) pj.cancel()
                 else if (mark2 > 0 && t === mark2 + 20) Qt.quit()
                 else if (t === 160) { log("never auto-muted; info", callBackend.prejoinInfoJson.slice(0, 200)); pj.cancel(); Qt.quit() }
+                break
+            case "camflyout":
+                // TASK-0605 #8: the camera flyout (More video settings) and
+                // Don't use audio's text, captured.
+                if (mark > 0 && t === mark + 2) pj.deviceFlyoutForTest("camera")
+                else if (mark > 0 && t === mark + 6) grabPj("camflyout")
+                else if (mark > 0 && t === mark + 8) { pj.deviceFlyoutForTest(""); pj.audio = "none" }
+                else if (mark > 0 && t === mark + 10) grabPj("noaudio")
+                else if (mark > 0 && t === mark + 12) pj.cancel()
+                else if (mark > 0 && t === mark + 16) Qt.quit()
                 break
             case "consent": {
                 const cd = pj.consentDialogForTest()
