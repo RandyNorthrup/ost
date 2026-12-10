@@ -3,7 +3,8 @@
 // tarball and AUR ost-bin, made from it) bundles, from the AppImage's own
 // BUNDLED-LIBRARIES.md (desktop/packaging/bundled-libraries.sh): every
 // Ubuntu package a bundled file came from, at its exact version and source
-// package, and the components of the AppImage runtime. The crates compiled
+// package, the libraries built from an upstream release (FFmpeg:
+// build-ffmpeg.sh), and the components of the AppImage runtime. The crates compiled
 // into ost-desktop and teams-cli are in their own SBOMs (cargo-cyclonedx),
 // which the root component points to. The release workflow attaches all
 // three to the release (SECURITY.md, "Software bill of materials").
@@ -62,7 +63,20 @@ export function parseBundledLibraries(md) {
     if (c.length < 4 || !c[0]) throw new Error(`malformed runtime row: | ${c.join(" | ")} |`);
     return { name: c[0], version: c[1], licence: c[2], upstream: c[3] };
   });
-  return { packages, runtime };
+  const upstream = tableRows(md, "Built from upstream source").map((c) => {
+    if (c.length < 6 || !c[0] || !c[1] || !/^https:\/\//.test(c[3]) || !/^[0-9a-f]{64}$/.test(c[4])) {
+      throw new Error(`malformed upstream row: | ${c.join(" | ")} |`);
+    }
+    return { name: c[0], version: c[1], licence: c[2], source: c[3], sha256: c[4], files: c[5] };
+  });
+  return { packages, runtime, upstream };
+}
+
+// A Package URL for a library built from an upstream release tarball:
+// pkg:generic/<name>@<version> with the tarball's address and SHA-256.
+export function upstreamPurl(name, version, source, sha256) {
+  return `pkg:generic/${encodeURIComponent(name.toLowerCase())}@${encodeURIComponent(version)}` +
+    `?download_url=${encodeURIComponent(source)}&checksum=sha256:${sha256}`;
 }
 
 function serialNumber(content) {
@@ -74,7 +88,7 @@ function serialNumber(content) {
 }
 
 export function buildSbom(md, version, { epochSeconds } = {}) {
-  const { packages, runtime } = parseBundledLibraries(md);
+  const { packages, runtime, upstream } = parseBundledLibraries(md);
   const timestamp = new Date((epochSeconds ?? Math.floor(Date.now() / 1000)) * 1000)
     .toISOString()
     .replace(/\.\d{3}Z$/, "Z");
@@ -97,6 +111,25 @@ export function buildSbom(md, version, { epochSeconds } = {}) {
       ],
     };
     components.push(component);
+  }
+  for (const u of upstream) {
+    components.push({
+      type: "library",
+      "bom-ref": `upstream:${u.name.toLowerCase()}@${u.version}`,
+      name: u.name.toLowerCase(),
+      version: u.version,
+      purl: upstreamPurl(u.name, u.version, u.source, u.sha256),
+      supplier: { name: u.name },
+      licenses: [{ license: { id: u.licence } }],
+      hashes: [{ alg: "SHA-256", content: u.sha256 }],
+      externalReferences: [{ type: "distribution", url: u.source }],
+      properties: [
+        { name: "ost:upstream-component", value: u.name.toLowerCase() },
+        { name: "ost:bundled-files", value: u.files },
+        { name: "ost:licence-file", value: `usr/share/doc/${u.name.toLowerCase()}/` },
+        { name: "ost:build-info", value: `usr/share/doc/${u.name.toLowerCase()}/BUILD-INFO` },
+      ],
+    });
   }
   for (const r of runtime) {
     const component = {
@@ -133,8 +166,9 @@ export function buildSbom(md, version, { epochSeconds } = {}) {
         name: "OST AppImage",
         version,
         description:
-          "The system libraries OST's AppImage, its tarball and AUR ost-bin bundle (Ubuntu 26.04 builds) " +
-          "and its runtime. The Rust crates in ost-desktop and teams-cli are in their own SBOMs.",
+          "The system libraries OST's AppImage, its tarball and AUR ost-bin bundle (Ubuntu 26.04 builds, " +
+          "and FFmpeg built from its upstream release) and its runtime. The Rust crates in ost-desktop and " +
+          "teams-cli are in their own SBOMs.",
         licenses: [{ license: { id: "MIT" } }],
         externalReferences: [
           { type: "vcs", url: REPO },
@@ -168,7 +202,8 @@ function main(argv) {
   const bom = buildSbom(readFileSync(mdPath, "utf8"), version, { epochSeconds: epoch });
   writeFileSync(out, `${JSON.stringify(bom, null, 2)}\n`);
   const runtime = bom.components.filter((c) => c["bom-ref"].startsWith("appimage-runtime:")).length;
-  console.log(`${out}: ${bom.components.length - runtime} Ubuntu packages, ${runtime} runtime components`);
+  const upstream = bom.components.filter((c) => c["bom-ref"].startsWith("upstream:")).length;
+  console.log(`${out}: ${bom.components.length - runtime - upstream} Ubuntu packages, ${upstream} built from upstream source, ${runtime} runtime components`);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || "").href) main(process.argv.slice(2));

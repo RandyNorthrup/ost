@@ -5,7 +5,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { chromiumReason, cmpDotted, sourcePackages, statement, ubuntuFix, vulnName } from "../../tools/vex/build-vex.mjs";
+import { chromiumReason, cmpDotted, sourcePackages, statement, ubuntuFix, upstreamComponents, vulnName } from "../../tools/vex/build-vex.mjs";
+import { decide, fixCommits, fixedInBranch } from "../../tools/vex/ffmpeg-triage.mjs";
 import { releaseVex } from "../packaging/vex-release.mjs";
 
 const root = new URL("../../", import.meta.url);
@@ -69,6 +70,12 @@ test("every triage decision names a reason, and every reason follows OpenVEX's r
     }
   }
   for (const level of Object.values(triage.chromium.levels)) assert.match(level, /^\d+\.\d+\.\d+\.\d+$/);
+  for (const [name, u] of Object.entries(triage.upstream || {})) {
+    for (const [id, d] of Object.entries(u.ids || {})) {
+      const reason = typeof d === "string" ? d : d.reason;
+      assert.ok(triage.reasons[reason], `upstream ${name} ${id}: no reason ${reason}`);
+    }
+  }
 });
 
 test("Chrome CVEs are triaged by the platform and component their description names", () => {
@@ -125,14 +132,18 @@ test("a release's VEX keeps the statements on the libraries it bundles, about it
       { vulnerability: { name: "CVE-2" }, products: product(["pkg:deb/ubuntu/a@0"]), status: "fixed" },
       { vulnerability: { name: "CVE-3" }, products: product(["pkg:generic/qt/qtwebengine@6.11.3?d=x"]), status: "affected", action_statement: "a" },
       { vulnerability: { name: "CVE-4" }, products: product(["pkg:deb/ubuntu/w@0", "pkg:generic/qt/qtwebengine@6.11.3?d=x"]), status: "affected", action_statement: "a" },
+      { vulnerability: { name: "CVE-5" }, products: product(["pkg:generic/ffmpeg@8.1.3?d=x"]), status: "affected", action_statement: "a" },
+      { vulnerability: { name: "CVE-6" }, products: product(["pkg:generic/ffmpeg@8.1.4?d=x"]), status: "fixed" },
     ],
   };
-  const sbom = { components: [{ purl: "pkg:deb/ubuntu/a@1" }, { name: "runtime" }] };
+  const sbom = { components: [{ purl: "pkg:deb/ubuntu/a@1" }, { purl: "pkg:generic/ffmpeg@8.1.4?d=x" }, { name: "runtime" }] };
   const { doc: out, dropped, matched } = releaseVex(doc, sbom, "0.6.0", { epochSeconds: 0 });
-  // CVE-1 lost b@1, CVE-2 a@0 and CVE-4 w@0 (it stays for the Flatpak).
-  assert.equal(dropped, 3);
-  assert.equal(matched, 1);
-  assert.deepEqual(out.statements.map((s) => s.vulnerability.name), ["CVE-1", "CVE-3", "CVE-4"]);
+  // CVE-1 lost b@1, CVE-2 a@0, CVE-4 w@0 (it stays for the Flatpak) and
+  // CVE-5 the FFmpeg the release doesn't bundle (an upstream build is
+  // matched by its exact version, unlike the Flatpak's QtWebEngine).
+  assert.equal(dropped, 4);
+  assert.equal(matched, 2);
+  assert.deepEqual(out.statements.map((s) => s.vulnerability.name), ["CVE-1", "CVE-3", "CVE-4", "CVE-6"]);
   assert.deepEqual(out.statements[2].products[0].subcomponents, [{ "@id": "pkg:generic/qt/qtwebengine@6.11.3?d=x" }]);
   // The Flatpak's statements alone don't match a release.
   assert.equal(releaseVex(doc, { components: [] }, "0.6.0").matched, 0);
@@ -142,4 +153,46 @@ test("a release's VEX keeps the statements on the libraries it bundles, about it
   // The committed VEX matches the release it was triaged against.
   const v = /@v(\d+\.\d+\.\d+)/.exec(vex.statements[0].products[0]["@id"])[1];
   assert.ok(vex.tooling.includes(`OST ${v}'s bundled libraries`));
+});
+
+test("the upstream FFmpeg's vulnerabilities are decided from its fix commits and the build's sources", () => {
+  const rec = (details, urls = []) => ({ details, references: urls.map((url) => ({ type: "WEB", url })) });
+  assert.deepEqual(
+    fixCommits(rec("x", [
+      "https://github.com/FFmpeg/FFmpeg/commit/0cd2a70eacd510c2efed48b9fc177c7cb2bc549f",
+      "https://code.ffmpeg.org/FFmpeg/FFmpeg/commit/57A2E704B4",
+      "https://git.ffmpeg.org/gitweb/ffmpeg.git/commit/d377212904a19fc740d721cbda0ba58fa3805a29",
+      "https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/24383",
+    ])),
+    ["0cd2a70eacd510c2efed48b9fc177c7cb2bc549f", "57a2e704b4", "d377212904a19fc740d721cbda0ba58fa3805a29"],
+  );
+  assert.equal(fixedInBranch("FFmpeg before 8.1.3 and 9.x before 9.0.2 has a flaw", "8.1.4"), "8.1.3");
+  assert.equal(fixedInBranch("FFmpeg 9.x before 9.0.2", "8.1.4"), undefined);
+  const sources = new Set(["libavcodec/h264dec.c", "libavformat/mov.c"]);
+  // Code the build doesn't compile: not present, even without the fix.
+  assert.equal(
+    decide(rec("x"), "8.1.4", [{ sha: "a", inRelease: false, files: ["libavformat/tls_mbedtls.c", "libavformat/tls.h"] }], sources).reason,
+    "ffmpeg-upstream-not-built",
+  );
+  // Compiled, fixed in the release (directly or cherry-picked).
+  const fixed = decide(rec("x"), "8.1.4", [{ sha: "b".repeat(40), inRelease: true, as: "c".repeat(40), files: ["libavformat/mov.c"] }], sources);
+  assert.equal(fixed.reason, "ffmpeg-upstream-fixed");
+  assert.match(fixed.notes, /bbbbbbbbbb \(as cccccccccc\)/);
+  // One of its fixes missing, or a commit the clone doesn't have: not decided.
+  assert.equal(decide(rec("x"), "8.1.4", [{ sha: "d", inRelease: true, files: ["libavformat/mov.c"] }, { sha: "e", inRelease: false, files: [] }], sources), undefined);
+  assert.equal(decide(rec("x"), "8.1.4", [{ sha: "f", inRelease: undefined, files: [] }], sources), undefined);
+  // No commits: the record's own versions.
+  assert.equal(decide(rec("FFmpeg before 8.1.3"), "8.1.4", [], sources).reason, "ffmpeg-upstream-fixed");
+  assert.equal(decide(rec("FFmpeg before 8.1.5"), "8.1.4", [], sources), undefined);
+  // Only a header changed: whether it's compiled in isn't known from the list.
+  assert.equal(decide(rec("x"), "8.1.4", [{ sha: "g", inRelease: false, files: ["libavcodec/foo.h"] }], sources), undefined);
+});
+
+test("libraries built from an upstream release are found in the SBOM by their property", () => {
+  const sbom = { components: [
+    { name: "libx", purl: "pkg:deb/ubuntu/libx@1", properties: [{ name: "ost:source-package", value: "x" }] },
+    { name: "ffmpeg", version: "8.1.4", purl: "pkg:generic/ffmpeg@8.1.4?d=x", properties: [{ name: "ost:upstream-component", value: "ffmpeg" }] },
+  ] };
+  assert.deepEqual(upstreamComponents(sbom), [{ name: "ffmpeg", version: "8.1.4", purl: "pkg:generic/ffmpeg@8.1.4?d=x" }]);
+  assert.deepEqual([...sourcePackages(sbom).keys()], ["x"]);
 });

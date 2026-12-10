@@ -22,12 +22,31 @@ A=$1
 V=$2
 OUT=$3
 pkgs=$(mktemp)
-trap 'rm -f "$pkgs" "$pkgs.files" "$pkgs.names"' EXIT
+trap 'rm -f "$pkgs" "$pkgs.files" "$pkgs.names" "$pkgs.upstream" "$pkgs.tmp"' EXIT
 # Every bundled file, keyed as the system has it: a library by its name,
 # Qt's plugins, QML modules, libexec, resources and translations by their
 # path under qt6/ (usr/plugins/x/y.so is /usr/lib/<arch>/qt6/plugins/x/y.so).
 (cd "$A/usr" && find . -path ./bin -prune -o -path ./share -prune -o -type f -print) | sed 's|^\./||' \
   | sort > "$pkgs.files"
+# Libraries built here from an upstream release (build-ffmpeg.sh's FFmpeg),
+# each described by a usr/share/doc/<name>/BUILD-INFO: listed under "Built
+# from upstream source", not looked up in dpkg (Ubuntu's FFmpeg packages
+# have files of the same names).
+: > "$pkgs.upstream"
+for info in "$A"/usr/share/doc/*/BUILD-INFO; do
+  [ -f "$info" ] || continue
+  field() { sed -n "s/^$1: //p" "$info" | head -n 1; }
+  name=$(field name) ver=$(field version) lic=$(field licence) url=$(field source) sum=$(field sha256) files=$(field files)
+  for x in "$name" "$ver" "$lic" "$url" "$sum" "$files"; do
+    [ -n "$x" ] || { echo "error: $info misses a field (name, version, licence, source, sha256, files)" >&2; exit 1; }
+  done
+  for f in $files; do
+    grep -qxF "lib/$f" "$pkgs.files" || { echo "error: $info lists lib/$f, which isn't bundled" >&2; exit 1; }
+    grep -vxF "lib/$f" "$pkgs.files" > "$pkgs.tmp" || true
+    mv "$pkgs.tmp" "$pkgs.files"
+  done
+  printf '| %s | %s | %s | %s | %s | %s |\n' "$name" "$ver" "$lic" "$url" "$sum" "$(echo "$files" | sed 's/^/lib\//; s/ / lib\//g; s/ /, /g')" >> "$pkgs.upstream"
+done
 # The package each one came from, from dpkg's file lists.
 for l in /var/lib/dpkg/info/*.list; do
   p=$(basename "$l" .list)
@@ -47,7 +66,8 @@ grep -v '^- ' "$pkgs" | cut -d' ' -f1 | sort -u > "$pkgs.names"
 {
   echo "# Libraries bundled in OST $V's AppImage"
   echo
-  echo "Unmodified Ubuntu 26.04 builds, linked dynamically. Each package's"
+  echo "Unmodified Ubuntu 26.04 builds, linked dynamically (except those"
+  echo "under \"Built from upstream source\" below). Each package's"
   echo "copyright and licence terms are in usr/share/doc/<package>/copyright"
   echo "(the licence texts they refer to are in usr/share/common-licenses)."
   echo
@@ -76,6 +96,22 @@ grep -v '^- ' "$pkgs" | cut -d' ' -f1 | sort -u > "$pkgs.names"
       install -Dm644 "$(readlink -f "$c")" "$A/usr/share/doc/$p/copyright"
     fi
   done < "$pkgs.names"
+  if [ -s "$pkgs.upstream" ]; then
+    # Rows start with a capital, as the runtime's: not Ubuntu packages.
+    echo
+    echo "## Built from upstream source"
+    echo
+    echo "Built while the AppImage was built, from the upstream release below"
+    echo "(checked against its SHA-256), with only what OST uses. Each one's"
+    echo "licence and build record (BUILD-INFO: the configure line) are in"
+    echo "usr/share/doc/<component>/; the release tarball and the script that"
+    echo "built it (desktop/packaging/build-<component>.sh) are in the same"
+    echo "source archive (upstream/<component>-<version>/)."
+    echo
+    echo "| Component | Version | Licence | Source | SHA-256 | Files |"
+    echo "|---|---|---|---|---|---|"
+    cat "$pkgs.upstream"
+  fi
   # The AppImage runtime (build-appimage.sh's RUNTIME_URL; its source is in
   # the same archive: fetch-bundled-sources.sh). Its rows start with a
   # capital: they aren't Ubuntu packages (check-package-licenses.sh).
@@ -109,4 +145,4 @@ if [ "$copyright" = 1 ]; then
     if [ -f "$l" ]; then install -Dm644 "$l" "$A$l"; fi
   done
 fi
-echo "bundled libraries: $(wc -l < "$pkgs.names") packages; $(grep -c '^- ' "$pkgs" || true) files not from a package"
+echo "bundled libraries: $(wc -l < "$pkgs.names") packages, $(wc -l < "$pkgs.upstream") built from upstream source; $(grep -c '^- ' "$pkgs" || true) files not from a package"

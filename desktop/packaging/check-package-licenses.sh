@@ -139,6 +139,27 @@ for f in "$DIR"/*; do
         || { echo "::error::$b's BUNDLED-LIBRARIES.md doesn't list the AppImage runtime"; fail=1; }
       [ -s "$r/usr/share/common-licenses/LGPL-2.1" ] \
         || { echo "::error::$b has no usr/share/common-licenses/LGPL-2.1 (the runtime's libfuse)"; fail=1; }
+      # Each library built from an upstream release (FFmpeg): its licence
+      # and BUILD-INFO in the AppImage, its release tarball and build script
+      # in the source archive (fetch-bundled-sources.sh's upstream/).
+      nup=0
+      # shellcheck disable=SC2034  # lic: a column read past
+      while read -r name ver lic url; do
+        [ -n "$name" ] || continue
+        nup=$((nup + 1))
+        lc=$(echo "$name" | tr '[:upper:]' '[:lower:]')
+        need "$b" "$r" "usr/share/doc/$lc/BUILD-INFO"
+        ls "$r/usr/share/doc/$lc"/COPYING* "$r/usr/share/doc/$lc"/LICENSE* >/dev/null 2>&1 \
+          || { echo "::error::$b has no licence file in usr/share/doc/$lc"; fail=1; }
+        for sf in "${url##*/}" "build-$lc.sh"; do
+          grep -qxF "$n/upstream/$lc-$ver/$sf" "$T/src.list" \
+            || { echo "::error::$n.tar has no upstream/$lc-$ver/$sf ($name's source)"; fail=1; }
+        done
+      done <<EOF
+$(awk -F' [|] ' '/^## / { on = ($0 ~ /^## Built from upstream source/) } on && NF >= 6 && $1 ~ /^[|] [A-Z]/ && $1 != "| Component" { sub(/^[|] /, "", $1); print $1, $2, $3, $4 }' \
+    "$r/usr/share/doc/ost/BUNDLED-LIBRARIES.md")
+EOF
+      [ "$nup" -eq 0 ] || echo "  $nup libraries built from upstream source; their licences and source checked"
       echo "  $nsrc source packages; their .dsc files checked in $n.tar"
       # Qt is linked as shared libraries, not compiled in.
       if readelf -d "$r/usr/bin/ost-desktop" | grep -q 'NEEDED.*libQt6Core\.so\.6'; then
