@@ -5359,8 +5359,8 @@ Window {
     /// a town hall, or (enableUbarRestartNonTownhallMeetings) a meeting with
     /// a green room, for its organizers (Teams' resolver refuses others).
     readonly property bool restartEventShown: meeting && organizer && !streaming && myRole !== "attendee"
-        && backend.ecsSetting("calling", "enableUbarRestartEventLeaveMenuButton") === "true"
-        && (!!liveEvent.townHall || backend.ecsSetting("calling", "enableUbarRestartNonTownhallMeetings") === "true" && !!liveEvent.staging)
+        && mainApi.ecsSetting("calling", "enableUbarRestartEventLeaveMenuButton") === "true"
+        && (!!liveEvent.townHall || mainApi.ecsSetting("calling", "enableUbarRestartNonTownhallMeetings") === "true" && !!liveEvent.staging)
     Popup {
         id: leaveMenu
         parent: leaveButton
@@ -5415,7 +5415,7 @@ Window {
         title: qsTr("Are you sure you want to restart the event?")
         body: qsTr("All attendees will automatically rejoin as if joining the event for the first time.")
         confirmText: qsTr("Restart")
-        onConfirmed: { win.contentItem.Accessible.announce(qsTr("Restarting the event...")); callBackend.restartEvent() }
+        onConfirmed: { win.contentItem.Accessible.announce(qsTr("Restarting the event...")); win.calls.restartEvent() }
     }
     // Teams' confirm audio escalation dialog (350489): "Turn audio on?",
     // its call or meeting text, Cancel and Turn audio on (measured on
