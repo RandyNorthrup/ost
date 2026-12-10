@@ -96,7 +96,7 @@ impl<T: Clone> TokenCache<T> {
     /// Forget every kept token (sign-out, a new sign-in).
     pub fn clear(&self) {
         #[cfg(any(test, feature = "test-support"))]
-        if self.clear_this_threads() {
+        if crate::config::test_config::isolated() && self.clear_this_threads() {
             return;
         }
         self.generation.fetch_add(1, Ordering::SeqCst);

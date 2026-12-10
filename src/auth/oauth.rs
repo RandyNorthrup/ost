@@ -100,7 +100,7 @@ pub(crate) fn forget_account_caches() {
     // Tests sign in and out on many threads at once, and these caches
     // aren't per thread: only a test that asks for it clears them.
     #[cfg(any(test, feature = "test-support"))]
-    if !CLEAR_ACCOUNT_CACHES.with(std::cell::Cell::get) {
+    if crate::config::test_config::isolated() && !CLEAR_ACCOUNT_CACHES.with(std::cell::Cell::get) {
         return;
     }
     crate::api::directory::forget_picture_cookie();
@@ -131,7 +131,11 @@ fn identity_key(config: &Config) -> String {
     // Tests sign the same test account in on many threads at once, each
     // against its own server: each thread is its own "profile".
     #[cfg(any(test, feature = "test-support"))]
-    let key = format!("{key}\n{:?}", std::thread::current().id());
+    let key = if crate::config::test_config::isolated() {
+        format!("{key}\n{:?}", std::thread::current().id())
+    } else {
+        key
+    };
     key
 }
 
