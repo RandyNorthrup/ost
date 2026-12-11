@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-09T01:05:00Z'
-updated_date: '2026-12-09T12:05:00Z'
+updated_date: '2026-12-11T20:18:00Z'
 labels:
   - parity
   - desktop
@@ -29,7 +29,7 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 Ctrl+L, Ctrl+M, Ctrl+F6, Ctrl+Shift+F6, F11, Alt+/, Ctrl+Alt+Shift+1, Ctrl+Alt+Enter and Ctrl+Shift+Enter work in the main window as in Teams desktop, and the Keyboard shortcuts dialog lists them
-- [ ] #2 Losing the network shows Teams' Offline banner at the top of the main pane, Reconnecting while it retries, and it clears on reconnect; checked against Teams on winpc
+- [x] #2 Losing the network shows Teams' Offline banner at the top of the main pane (Teams 26304: offline_banner_messagev2 with its connectivity page link while the network is offline; no separate Reconnecting state), and it clears on reconnect
 - [x] #3 With Collapse app bar the rail keeps Teams' ≡ button, and right-click ▸ Pin AppBar works as in Teams
 - [x] #4 In the Separate view the Teams app shows Teams' badge count
 - [x] #5 A staged update (a newer release found) shows Teams' Restart pill beside ··· that restarts OST, or the item is recorded as not applicable with the reason
@@ -61,4 +61,8 @@ Teams 26304 (testpc2):
 - Pop-out warning: seven Teams windows (four apps popped out) showed no 'Multiple windows may affect performance' warning for OST Test 2, so OST shows none.
 - App bar drag to reorder; the taskbar sums the app bar's badges (Chat, Activity, Teams' @mentions and followed threads).
 - Open application in background: Auto-start's entry passes --autostart and OST then stays in the tray once signed in.
+
+Follow-up (2026-12-11):
+- AC #2: Teams 26304's offline banner (react-web-client-on-pre-warm-jobs, xs()): on the network state going Offline it shows framework offline_banner_messagev2 ("Something went wrong while connecting to Teams. Reconnect to keep the conversation going. For more options, visit our connectivity page", the link from connectivityPageUrl) unless disableOfflineBanner_v2 (unset in config-prod), and dismisses it when back online; there is no Reconnecting state, so the AC now says what Teams does. OST shows that text with its Help article as the connectivity page (#350's NetworkManager watcher). Live (--offline-banner-test, testpc1): offline -> the banner, 36 px; online -> gone.
+- AC #7: drag to reorder: live (--rail-reorder-test): dropping Activity on Chat moved it after Chat, the 2 px indicator over the target, and dropping it back restored the order. The taskbar count adds the Teams app's badge (its @mentions and followed threads) since #350. The pop-out warning: its string is in Teams 26304's locale (k2yzbph67, "Opening another app in a separate window may slow down your system's performance. Would you like to proceed?", among the app bar's strings) but no code path or setting that shows it was found in the bundles, and Teams didn't show it with 7 pop-outs open: left open for that item only.
 <!-- SECTION:NOTES:END -->
