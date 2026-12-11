@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic
 import "mention_query.mjs" as MentionQuery
+import "title_nav.mjs" as TitleNav
 
 // Top bar, laid out as Teams desktop's (measured from its DOM at 1x):
 // sidebar toggle, back/forward, search, settings-and-more, profile, and the
@@ -25,6 +26,29 @@ Rectangle {
     /// History navigation (Main keeps the stack).
     property bool canGoBack: false
     property bool canGoForward: false
+    /// The places Back and Forward go to, nearest first (Main.qml navBack /
+    /// navForward: {index, label, icon, image, photo, name, square}), for
+    /// Teams' history menus.
+    property var backPlaces: []
+    property var forwardPlaces: []
+    signal navTo(int index)
+    /// Teams' history menu rows (HistoryMenuItem*): the place's picture or
+    /// glyph and its name, which shows again as the row's tooltip.
+    function historyItems(list) {
+        return list.map(p => ({ label: p.label, tip: p.label,
+                                avatar: p.photo !== undefined ? { name: p.name || p.label, photo: p.photo, square: !!p.square } : null,
+                                image: p.photo === undefined && p.image ? p.image : "",
+                                icon: p.photo === undefined && !p.image ? (p.icon || "") : "" }))
+    }
+    /// Ctrl+H: Back's history menu, on its nearest place (Teams'
+    /// OpenBackHistoryMenu toggles it).
+    function toggleBackHistory() {
+        if (backHistory.opened) { backHistory.close(); return }
+        if (!canGoBack || !backPlaces.length) return
+        forwardHistory.close()
+        backHistory.focusRing = true
+        backHistory.open()
+    }
     /// Draw our own minimise/maximise/close (frameless window).
     property bool windowButtons: true
     signal signOut()
@@ -72,8 +96,16 @@ Rectangle {
     signal suggestFeature()
     /// Pin window on top (Ctrl+Shift+T).
     property bool pinned: false
+    // (The theme and backends through these, for the search box's parts.)
+    readonly property var th: theme
+    readonly property var be: backend
+    readonly property var cb: chatBackend
+    readonly property var ahb: appHostBackend
     signal togglePin()
-    function focusSearch() { field.forceActiveFocus() }
+    // (Out of a slash command first: its rows hide the field, and a hidden
+    // field can't take the focus.)
+    function focusSearch() { if (root.slashCmd || root.slashDone || root.slashPerson) root.leaveSlash(); field.forceActiveFocus() }
+    readonly property Item searchFieldItem: field
     // The profile flyout's parts (pages and menus), once what it shows is
     // made; profileParts() makes it first.
     property var pr: ({})
@@ -178,6 +210,9 @@ Rectangle {
         signal pressedDown()
         property alias icon: glyph.name
         property bool usable: true
+        /// Hovered a second (Teams' history menus: Fluent openOnHover with
+        /// hoverDelay 1000), or right-clicked (openOnContext).
+        signal held()
         signal clicked()
         /// The pointer is on it.
         readonly property bool hovered: hover.hovered
@@ -196,25 +231,87 @@ Rectangle {
         color: hover.hovered && btn.usable ? theme.titleHover : "transparent"
         HoverHandler { id: hover }
         TapHandler { enabled: btn.usable; onPressedChanged: if (pressed) btn.pressedDown(); onTapped: btn.clicked() }
-        FluentIcon { id: glyph; anchors.centerIn: parent; size: 20; color: theme.onFill(btn, btn.usable ? theme.titleIcon : theme.titleIconDisabled) }
+        TapHandler { enabled: btn.usable; acceptedButtons: Qt.RightButton; onTapped: btn.held() }
+        Timer { interval: 1000; running: hover.hovered && btn.usable; onTriggered: btn.held() }
+        property color glyphColor: btn.usable ? theme.titleIcon : theme.titleIconDisabled
+        FluentIcon { id: glyph; anchors.centerIn: parent; size: 20; color: theme.onFill(btn, btn.glyphColor) }
     }
 
+    // Collapse / Expand app bar (Ctrl+\; Teams 26304, measured on testpc2
+    // 2026-12-09): collapsed, the button carries the app bar's badges added
+    // up ("Expand app bar, 44 notifications"), and its right-click menu is
+    // the app bar's Customize app bar.
+    property bool railCollapsed: false
+    property int railBadge: 0
+    signal customizeRail()
     BarButton {
+        id: railButton
         icon: "panel-left-text-20-filled"; x: 18; anchors.verticalCenter: parent.verticalCenter
-        Accessible.name: qsTr("Collapse app bar")
+        readonly property string label: root.railCollapsed
+            ? (root.railBadge === 1 ? qsTr("Expand app bar, 1 notification") : root.railBadge > 1 ? qsTr("Expand app bar, %1 notifications").arg(root.railBadge) : qsTr("Expand app bar"))
+            : qsTr("Collapse app bar")
+        Accessible.name: label
         onClicked: root.toggleRail()
+        HoverHandler { id: railHover }
+        ToolTip.visible: railHover.hovered && !railMenu.opened; ToolTip.delay: 500; ToolTip.text: label + " (Ctrl+\\)"
+        TapHandler { acceptedButtons: Qt.RightButton; onTapped: railMenu.open() }
+        Rectangle {
+            id: railBadgeFill
+            visible: root.railCollapsed && root.railBadge > 0
+            x: 15; y: 2
+            width: Math.max(16, railBadgeText.implicitWidth + 8); height: 16; radius: 8
+            color: theme.badge
+            border.color: theme.titleBar; border.width: 1
+            Text {
+                id: railBadgeText
+                anchors.centerIn: parent
+                textFormat: Text.PlainText
+                text: root.railBadge > 99 ? "99+" : root.railBadge
+                color: theme.onFill(railBadgeFill, "white")
+                font.family: theme.font; font.pixelSize: theme.caption; font.weight: Font.DemiBold
+            }
+        }
+        MenuPopup {
+            id: railMenu
+            x: 0; y: railButton.height + 2
+            items: [{ label: qsTr("Customize app bar"), icon: "settings-20" }]
+            onPicked: root.customizeRail()
+        }
     }
+    // Back and Forward, each with Teams' history menu (title bar
+    // nav-control, Teams 26304 enableNavControlHistoryMenu, measured on
+    // testpc2 2026-12-09): the places that way, nearest first, each its
+    // picture or glyph (20 px at 6) and name (at 32, its tooltip under
+    // it), 180 wide on a surface flush under the button.
     BarButton {
+        id: backButton
         icon: "chevron-left-20"; x: 68; anchors.verticalCenter: parent.verticalCenter
         usable: root.canGoBack
         Accessible.name: qsTr("Back")
-        onClicked: root.goBack()
+        onClicked: { backHistory.close(); root.goBack() }
+        onHeld: if (root.backPlaces.length && !backHistory.opened) { forwardHistory.close(); backHistory.focusRing = false; backHistory.open() }
+        MenuPopup {
+            id: backHistory
+            x: 1; y: backButton.height
+            width: 188; labelInset: 32; tipBelow: true
+            items: root.historyItems(root.backPlaces)
+            onPicked: i => { if (root.backPlaces[i]) root.navTo(root.backPlaces[i].index) }
+        }
     }
     BarButton {
+        id: forwardButton
         icon: "chevron-right-20"; x: 100; anchors.verticalCenter: parent.verticalCenter
         usable: root.canGoForward
         Accessible.name: qsTr("Forward")
-        onClicked: root.goForward()
+        onClicked: { forwardHistory.close(); root.goForward() }
+        onHeld: if (root.forwardPlaces.length && !forwardHistory.opened) { backHistory.close(); forwardHistory.focusRing = false; forwardHistory.open() }
+        MenuPopup {
+            id: forwardHistory
+            x: 1; y: forwardButton.height
+            width: 188; labelInset: 32; tipBelow: true
+            items: root.historyItems(root.forwardPlaces)
+            onPicked: i => { if (root.forwardPlaces[i]) root.navTo(root.forwardPlaces[i].index) }
+        }
     }
 
     // Teams' title-bar search (measured on winpc at 800-1280 px, widths
@@ -225,7 +322,7 @@ Rectangle {
     // 720 px it folds into a search button until clicked.
     readonly property bool searchFolded: width < 720
     property bool searchOpen: false
-    readonly property real searchRoomEnd: (premiumPill.visible ? premiumPill.x : moreButton.x) - 9
+    readonly property real searchRoomEnd: (unpinButton.visible ? unpinButton.x : premiumPill.visible ? premiumPill.x : moreButton.x) - 9
     readonly property real searchWide: width >= 1680 ? 760 : width >= 1440 ? 664 : width >= 1280 ? 624 : 468
     BarButton {
         id: searchButton
@@ -242,23 +339,94 @@ Rectangle {
         height: 32; radius: theme.radius
         anchors.verticalCenter: parent.verticalCenter
         color: theme.titleSearchFill
-        border.color: field.activeFocus ? theme.brand : "transparent"
-        FluentIcon { visible: !root.gotoOn; name: "search-20"; size: 16; x: 25; anchors.verticalCenter: parent.verticalCenter; color: theme.onFill(search, theme.titleSearchIcon) }
+        border.color: field.activeFocus || slashMessage.activeFocus ? root.th.brand : "transparent"
+        FluentIcon { visible: !root.gotoOn && !root.slashCmd && !root.slashDone; name: "search-20"; size: 16; x: 25; anchors.verticalCenter: parent.verticalCenter; color: root.th.onFill(search, root.th.titleSearchIcon) }
+        // A status command's line: the status's badge and "Your status is
+        // being set to …" (bold), in the box until it's left.
+        Row {
+            id: slashDoneRow
+            visible: !!root.slashDone
+            x: 16; anchors.verticalCenter: parent.verticalCenter; spacing: 8
+            // (The keyboard stays in the box on this line, which goes once
+            // the focus leaves the box or with Esc.)
+            Keys.onEscapePressed: { root.leaveSlash(); root.searchOpen = false; focus = false }
+            onActiveFocusChanged: if (!activeFocus && root.slashDone && !root.keepSuggestionsOpen) root.leaveSlash()
+            Accessible.role: Accessible.StaticText
+            Accessible.name: root.slashDone
+            PresenceBadge { anchors.verticalCenter: parent.verticalCenter; total: 16; presence: root.slashDoneStatus }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.slashDone; font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(search, root.th.text) }
+        }
         // Go-to mode's "/goto" (Teams' command chip: the box's left, a line
         // after it).
         Rectangle {
             id: gotoChip
-            visible: root.gotoOn
+            visible: root.gotoOn || !!root.slashCmd
             x: 1; y: 1; height: parent.height - 2; width: gotoText.implicitWidth + 20
-            radius: theme.radius; color: "transparent"
-            Text { id: gotoText; anchors.centerIn: parent; text: "/" + qsTr("goto"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(search, theme.text) }
-            Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
+            radius: root.th.radius; color: "transparent"
+            Text { id: gotoText; anchors.centerIn: parent; textFormat: Text.PlainText; text: "/" + (root.slashCmd || qsTr("goto")); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(search, root.th.text) }
+            Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
+        }
+        // /chat and /call's person: a 20 px person glyph, then its name box
+        // ("Person"); /chat's message box after a line, and its send button.
+        Rectangle {
+            id: slashPersonGlyph
+            visible: !!root.slashCmd
+            x: gotoChip.width + 8; anchors.verticalCenter: parent.verticalCenter
+            width: 20; height: 20; radius: 10
+            color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000")
+            FluentIcon { anchors.centerIn: parent; name: "person-16"; size: 14; color: root.th.onFill(slashPersonGlyph, root.th.textStrong) }
+        }
+        Text {
+            visible: !!root.slashPerson
+            x: field.x; anchors.verticalCenter: parent.verticalCenter
+            width: root.slashCmd === "chat" ? 104 : field.width; elide: Text.ElideRight
+            textFormat: Text.PlainText; text: root.slashPerson ? root.slashPerson.name : ""
+            font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.onFill(search, root.th.text)
+        }
+        Rectangle {
+            visible: root.slashCmd === "chat"
+            x: field.x + 110; anchors.verticalCenter: parent.verticalCenter
+            width: 1; height: 20; color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
+        }
+        TextInput {
+            id: slashMessage
+            visible: root.slashCmd === "chat"
+            x: field.x + 120; width: Math.max(0, parent.width - x - 76)
+            anchors.verticalCenter: parent.verticalCenter
+            font.family: root.th.font; font.pixelSize: root.th.base; clip: true
+            color: root.th.onFill(search, root.th.text)
+            Keys.onReturnPressed: root.sendSlashMessage()
+            Keys.onEnterPressed: root.sendSlashMessage()
+            Keys.onEscapePressed: { root.leaveSlash(); focus = false; root.searchOpen = false }
+            onActiveFocusChanged: if (!activeFocus) Qt.callLater(() => { if (!field.activeFocus && !slashMessage.activeFocus && root.slashCmd) root.leaveSlash() })
+            Text {
+                visible: !slashMessage.text
+                textFormat: Text.PlainText; text: qsTr("Type a message")
+                font: slashMessage.font; color: root.th.onFill(search, root.th.textTertiary)
+            }
+            Accessible.role: Accessible.EditableText
+            Accessible.name: qsTr("Type a message")
+        }
+        Rectangle {
+            id: slashSend
+            visible: root.slashCmd === "chat"
+            anchors.right: parent.right; anchors.rightMargin: 42; anchors.verticalCenter: parent.verticalCenter
+            width: 24; height: 24; radius: 12
+            readonly property bool on: !!root.slashPerson && slashMessage.text.trim().length > 0
+            color: on ? (slashSendHover.hovered ? root.th.brandHover : root.th.brandFill) : root.th.brandFill
+            opacity: on ? 1 : 0.85
+            FluentIcon { anchors.centerIn: parent; name: "chevron-right-16"; size: 16; color: root.th.onFill(slashSend, "white") }
+            HoverHandler { id: slashSendHover; cursorShape: slashSend.on ? Qt.PointingHandCursor : Qt.ArrowCursor }
+            TapHandler { enabled: slashSend.on; onTapped: root.sendSlashMessage() }
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Execute command")
         }
         TextInput {
             id: field
             // The input starts at 51 px with 8.5 px of padding, as in Teams.
-            x: root.gotoOn ? gotoChip.width + 10 : 60
-            width: parent.width - x - (clearButton.visible ? 42 : 10)
+            x: root.slashCmd ? gotoChip.width + 36 : root.gotoOn ? gotoChip.width + 10 : 60
+            width: root.slashCmd === "chat" ? 104 : parent.width - x - (clearButton.visible ? 42 : 10)
+            visible: !root.slashDone && !root.slashPerson
             anchors.verticalCenter: parent.verticalCenter
             font.family: theme.font; font.pixelSize: theme.base
             // A scope and the picked filters show in the brand colour
@@ -269,9 +437,15 @@ Rectangle {
             onTextEdited: peopleDebounce.restart()
             Keys.onEscapePressed: {
                 if (root.gotoOn) { root.leaveGoto(); return }
+                if (root.slashCmd || root.slashDone) { root.leaveSlash(); focus = false; root.searchOpen = false; return }
                 text = ""; root.kqlPicks = []; focus = false; root.searchOpen = false
             }
-            onActiveFocusChanged: if (!activeFocus) { if (root.gotoOn && !root.keepSuggestionsOpen) root.leaveGoto(); if (text.length === 0) root.searchOpen = false }
+            onActiveFocusChanged: if (!activeFocus) {
+                if (root.gotoOn && !root.keepSuggestionsOpen) root.leaveGoto()
+                // (/chat keeps its person while the message box has it.)
+                if (root.slashCmd && !slashMessage.activeFocus && !root.keepSuggestionsOpen) Qt.callLater(() => { if (!field.activeFocus && !slashMessage.activeFocus) root.leaveSlash() })
+                if (text.length === 0 && !root.slashCmd) root.searchOpen = false
+            }
             // The arrows move through the suggestions; Enter opens the one
             // picked, else the results.
             Keys.onDownPressed: suggestions.move(1)
@@ -285,7 +459,10 @@ Rectangle {
                 else e.accepted = false
             }
             // Backspace in an empty go-to box leaves go-to mode.
-            Keys.onPressed: e => { if (e.key === Qt.Key_Backspace && root.gotoOn && !text) { root.leaveGoto(); e.accepted = true } }
+            Keys.onPressed: e => {
+                if (e.key === Qt.Key_Backspace && root.gotoOn && !text) { root.leaveGoto(); e.accepted = true }
+                else if (e.key === Qt.Key_Backspace && root.slashCmd && !text) { root.leaveSlash(); e.accepted = true }
+            }
             Keys.onReturnPressed: root.enter()
             Keys.onEnterPressed: root.enter()
             Text {
@@ -317,7 +494,7 @@ Rectangle {
             Text {
                 visible: !field.text
                 textFormat: Text.PlainText
-                text: root.gotoOn ? qsTr("Type a chat or channel")
+                text: root.slashCmd ? qsTr("Person") : root.gotoOn ? qsTr("Type a chat or channel")
                     : root.copilotSearch
                     ? (field.activeFocus ? qsTr("Look for people, messages, files and more or ask Copilot") : qsTr("Search or ask Copilot (%1)").arg("Ctrl+E"))
                     : field.activeFocus ? qsTr("Press %1 to go right to a chat or channel").arg("Ctrl+G") : qsTr("Search (%1)").arg("Ctrl+E")
@@ -329,15 +506,15 @@ Rectangle {
         // Teams' Clear query (Clear command in go-to mode).
         Rectangle {
             id: clearButton
-            visible: !!field.text || root.gotoOn
+            visible: !!field.text || root.gotoOn || !!root.slashCmd || !!root.slashDone
             anchors.right: parent.right; anchors.rightMargin: 1; anchors.verticalCenter: parent.verticalCenter
             width: 32; height: 30; radius: theme.radius
             color: clh.hovered ? theme.titleHover : "transparent"
             FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: theme.onFill(search, theme.titleSearchIcon) }
             HoverHandler { id: clh; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: { if (root.gotoOn && !field.text) root.leaveGoto(); else { field.text = ""; root.kqlPicks = [] } field.forceActiveFocus(); root.askSuggestions() } }
+            TapHandler { onTapped: { if (root.slashCmd || root.slashDone) root.leaveSlash(); else if (root.gotoOn && !field.text) root.leaveGoto(); else { field.text = ""; root.kqlPicks = [] } field.forceActiveFocus(); root.askSuggestions() } }
             Accessible.role: Accessible.Button
-            Accessible.name: root.gotoOn ? qsTr("Clear command") : qsTr("Clear query")
+            Accessible.name: root.gotoOn || root.slashCmd ? qsTr("Clear command") : qsTr("Clear query")
         }
     }
 
@@ -372,13 +549,13 @@ Rectangle {
     readonly property string searchScope: box.scope
     readonly property string searchWords: box.words
     readonly property bool kqlMode: !!box.scope || box.active.length > 0 || !!box.picker
-    readonly property string suggestMode: gotoOn ? "goto" : box.picker ? "picker" : kqlMode ? "scoped" : "plain"
+    readonly property string suggestMode: gotoOn ? "goto" : slashCmd ? "slashperson" : slashOn ? "slash" : box.picker ? "picker" : kqlMode ? "scoped" : "plain"
     readonly property string suggestKey: gotoOn ? "goto:" + field.text.trim() : kqlMode ? "kql:" + field.text.trim() : searchWords
     // The box with the scope and picked filters in the brand colour.
     readonly property string boxStyled: {
         if (!box.scopeToken && !box.active.length) return ""
         const t = field.text, marks = []
-        const add = tok => { const i = t.indexOf(tok); if (i >= 0) marks.push([i, i + tok.length]) }
+        const add = tok => { var i = t.indexOf(tok); if (i >= 0) marks.push([i, i + tok.length]) }
         if (box.scopeToken) add(box.scopeToken)
         for (const k of box.active) add(k.token)
         marks.sort((a, b) => a[0] - b[0])
@@ -415,6 +592,8 @@ Rectangle {
                  picker: b.picker ? b.picker.kw : "", picker_query: b.picker ? b.picker.q : "" }
     }
     function askSuggestions() {
+        if (root.slashOn) { root.loadSlashApps(); return }
+        if (root.slashCmd) { if (!root.slashPerson && field.text.trim()) root.searchPeople(field.text.trim()); else if (!root.topPeople.length) root.cb.searchSuggest(""); return }
         if (root.gotoOn) {
             // Teams' own list first; the service only when nothing matches
             // (your top people come with the empty box's suggestions).
@@ -476,6 +655,8 @@ Rectangle {
         { label: qsTr("PDF"), value: "Pdf", key: "pdf", ext: "pdf" }, { label: qsTr("PowerPoint"), value: "Powerpoint", key: "powerpoint", ext: "pptx" },
         { label: qsTr("Text file"), value: "Text", key: "text", ext: "txt" }, { label: qsTr("Word"), value: "Word", key: "word", ext: "docx" }]
     readonly property var localGroups: {
+        if (slashOn) return [{ id: "SLASH", title: "", items: slashMatches }]
+        if (slashCmd) return slashPerson ? [] : [{ id: "SLASHPEOPLE", title: "", items: slashPeople }]
         if (gotoOn) {
             const list = gotoLocal
             if (list.length || !field.text.trim()) return [{ id: "GOTO", title: "", items: list }]
@@ -497,12 +678,140 @@ Rectangle {
         if (!q) return null
         const words = q.split(" ")
         const parts = t => String(t || "").toLowerCase().split(/[\s@._\-]+/).filter(x => !!x)
-        const fits = t => { const p = parts(t); return words.every(w => p.some(x => x.startsWith(w))) }
+        const fits = t => { var p = parts(t); return words.every(w => p.some(x => x.startsWith(w))) }
         const store = gotoPeople.length ? gotoPeople : topPeople
         const hits = store.filter(p => fits(p.plain_name || p.name) || fits(p.mail || p.upn))
             .slice(0, 3).map(p => Object.assign({}, p, { kind: "person" }))
         return hits.length ? [{ id: "TOPHITS", title: "", items: hits }] : null
     }
+
+    // ---- Slash commands (Teams' powerbar, Teams 26304; measured on testpc2
+    // 2026-12-09) ----
+    // "/" first in the box lists Teams' commands, the first picked: /goto,
+    // /available, /chat, /call, /away, /busy, /dnd, /brb, /offline, then the
+    // apps with compose commands (yours, then Teams' suggested ones, which
+    // open their Store page) and More apps; typing narrows them to the
+    // commands the words start. A status command sets that status (with no
+    // end, as Teams' setPresenceAvailability without an expiry) and the box
+    // says "Your status is being set to …" until it's left; /goto is go-to
+    // mode; /chat and /call ask for a person (your top people first), /chat
+    // then for a message, sent as a quick message.
+    readonly property var slashBuiltins: [
+        { kind: "slash", name: "goto", desc: qsTr("Go right to a chat or channel %1").arg("(Ctrl+G)") },
+        { kind: "slash", name: "available", status: "Available", desc: qsTr("Set your status to available"), done: qsTr("Your status is being set to available") },
+        { kind: "slash", name: "chat", desc: qsTr("Send quick message to a person") },
+        { kind: "slash", name: "call", desc: qsTr("Call someone") },
+        { kind: "slash", name: "away", status: "Away", desc: qsTr("Set your status to away"), done: qsTr("Your status is being set to away") },
+        { kind: "slash", name: "busy", status: "Busy", desc: qsTr("Set your status to busy"), done: qsTr("Your status is being set to busy") },
+        { kind: "slash", name: "dnd", status: "DoNotDisturb", desc: qsTr("Set your status to do not disturb"), done: qsTr("Your status is being set to do not disturb") },
+        { kind: "slash", name: "brb", status: "BeRightBack", desc: qsTr("Set your status to be right back"), done: qsTr("Your status is being set to be right back") },
+        { kind: "slash", name: "offline", status: "Offline", desc: qsTr("Set your status to appear offline"), done: qsTr("Your status is being set to offline") }
+    ]
+    /// The apps with compose commands: yours, then Teams' suggestions
+    /// (appHostBackend's compose-apps lists), loaded once the list opens.
+    property var slashInstalled: []
+    property var slashSuggested: []
+    property bool slashAppsAsked: false
+    function loadSlashApps() {
+        if (slashAppsAsked) return
+        slashAppsAsked = true
+        root.ahb.composeAppRequest("list", "slash-apps", JSON.stringify({ conversation: "" }))
+        root.ahb.composeAppRequest("suggested", "slash-apps-suggested", JSON.stringify({ conversation: "" }))
+    }
+    Connections {
+        target: root.ahb
+        function onComposeAppReply(id, json) {
+            if (id !== "slash-apps" && id !== "slash-apps-suggested") return
+            let r = {}
+            try { r = JSON.parse(json) } catch (e) {}
+            if (!r.apps) { root.slashAppsAsked = false; return }
+            if (id === "slash-apps") root.slashInstalled = r.apps; else root.slashSuggested = r.apps
+        }
+    }
+    readonly property bool slashOn: !gotoOn && !slashCmd && !slashDone && field.text.charAt(0) === "/"
+    readonly property var slashMatches: {
+        if (!slashOn) return []
+        // (Teams describes only the suggested apps, in italics.)
+        const apps = slashInstalled.filter(a => a.commandBox).map(a => ({ kind: "slash", name: a.name, app: a, desc: "" }))
+            .concat(slashSuggested.map(a => ({ kind: "slash", name: a.name, app: a, suggested: true, desc: a.short || "" })))
+        return TitleNav.slashMatches(field.text, slashBuiltins, apps).concat([{ kind: "moreapps", title: qsTr("More apps") }])
+    }
+    /// /chat or /call while it asks for its person (and /chat its message).
+    property var slashCmd: null
+    property var slashPerson: null
+    /// The status line after a status command ("Your status is being set
+    /// to …"), with its status, until the box is left.
+    property string slashDone: ""
+    property string slashDoneStatus: ""
+    readonly property var slashPeople: {
+        if (!slashCmd || slashPerson) return []
+        const q = field.text.toLowerCase().replace(/\s+/g, " ").trim()
+        const words = q ? q.split(" ") : []
+        const parts = t => String(t || "").toLowerCase().split(/[\s@._\-]+/).filter(x => !!x)
+        const fits = t => { if (!words.length) return true; var p = parts(t); return words.every(w => p.some(x => x.startsWith(w))) }
+        const me = String(root.be.userMri || "").toLowerCase()
+        const store = (gotoPeople.length ? gotoPeople : topPeople).concat(q ? root.people.map(p => ({ name: p.displayName || p.name, plain_name: p.displayName || p.name, mri: p.mri || ("8:orgid:" + (p.id || p.oid || "")), sub: p.jobTitle || p.mail || "", mail: p.mail || "", upn: p.userPrincipalName || p.upn || "" })) : [])
+        const seen = {}
+        return store.filter(p => p.mri && fits((p.plain_name || p.name) + " " + (p.mail || p.upn || "")))
+            .filter(p => { var k = String(p.mri).toLowerCase(); if (seen[k]) return false; seen[k] = true; return true })
+            .slice(0, 8)
+            .map(p => Object.assign({}, p, { kind: "person", slash: true, you: String(p.mri).toLowerCase() === me, oid: String(p.mri).split(":").pop() }))
+    }
+    signal startCallWith(string mri, string name)
+    function runSlash(c) {
+        if (c.kind === "moreapps" || c.app) {
+            root.keepSuggestionsOpen = false; field.text = ""; field.focus = false
+            root.openAppStore(c.app ? c.app.id : "")
+            return
+        }
+        if (c.name === "goto") { root.gotoMode(); return }
+        if (c.status) {
+            root.setStatusUntil(c.status, "Never")
+            // (The line takes the keyboard from the field it hides.)
+            root.slashDoneStatus = c.status
+            root.slashDone = c.done
+            slashDoneRow.forceActiveFocus()
+            field.text = ""
+            return
+        }
+        // /chat, /call: their person first.
+        root.slashCmd = c.name; root.slashPerson = null
+        field.text = ""
+        field.forceActiveFocus()
+        root.askSuggestions()
+    }
+    function pickSlashPerson(p) {
+        const name = p.plain_name || p.name || ""
+        if (root.slashCmd === "call") {
+            root.leaveSlash()
+            field.focus = false
+            root.startCallWith(p.mri, name)
+            return
+        }
+        root.slashPerson = { mri: p.mri, name: name }
+        field.text = ""
+        slashMessage.forceActiveFocus()
+    }
+    function sendSlashMessage() {
+        const t = slashMessage.text.trim()
+        if (!t || !root.slashPerson) return
+        root.cb.sendQuickMessage(root.slashPerson.mri, t)
+        slashMessage.text = ""
+        root.leaveSlash()
+        field.focus = false
+    }
+    /// Ctrl+/ (Teams' SlashCommands): the box open on "/" and its list.
+    function showCommands() {
+        if (root.gotoOn) root.leaveGoto()
+        root.leaveSlash()
+        root.searchOpen = true
+        field.text = "/"
+        field.cursorPosition = 1
+        field.forceActiveFocus()
+        root.askSuggestions()
+    }
+    function leaveSlash() { root.slashCmd = null; root.slashPerson = null; root.slashDone = ""; root.slashDoneStatus = ""; field.text = ""; slashMessage.text = "" }
+    signal openAppStore(string appId)
 
     // Go-to mode (Ctrl+G, the tip): Teams' local go-to list (its
     // search-suggestions resolver, Teams 26304): your top people that match
@@ -537,14 +846,14 @@ Rectangle {
         const q = field.text.toLowerCase().replace(/\s+/g, " ").trim()
         const words = q ? q.split(" ") : []
         const parts = t => String(t || "").toLowerCase().split(/[\s@._\-]+/).filter(x => !!x)
-        const fits = t => { const p = parts(t); return words.every(w => p.some(x => x.startsWith(w))) }
+        const fits = t => { var p = parts(t); return words.every(w => p.some(x => x.startsWith(w))) }
         const match = function () { return !words.length || fits([].slice.call(arguments).join(" ")) }
         // Teams' match buckets (its RANK values: 2 the name holds the words
         // as typed, 4 they only start its words), by the first title that
         // fits; -1 none does.
         const bucket = titles => {
             if (!words.length) return 1
-            for (const t of titles) if (t && fits(t)) return String(t).toLowerCase().indexOf(q) >= 0 ? 2 : 4
+            for (var t of titles) if (t && fits(t)) return String(t).toLowerCase().indexOf(q) >= 0 ? 2 : 4
             return -1
         }
         const key = m => String(m || "").toLowerCase()
@@ -554,7 +863,7 @@ Rectangle {
         // on the name and the address), the first two.
         const tops = store.filter(p => match(p.plain_name || p.name, p.sub, p.mail || p.upn))
         const chatOf = mri => chats.find(c => !c.isGroup && !c.meeting && key(c.peerMri) === key(mri))
-        const asPerson = p => { const c = chatOf(p.mri); return Object.assign({}, p, { kind: "person" }, c ? { chat: c.id } : {}) }
+        const asPerson = p => { var c = chatOf(p.mri); return Object.assign({}, p, { kind: "person" }, c ? { chat: c.id } : {}) }
         const people = tops.slice(0, 2).map(asPerson)
         const shown = {}
         for (const p of people) shown[key(p.mri)] = true
@@ -603,8 +912,8 @@ Rectangle {
         const ranks = cands.map(x => 7 - x.b)
         const lo = Math.min.apply(null, ranks), hi = Math.max.apply(null, ranks)
         cands.forEach((x, i) => {
-            const m = hi > lo ? (ranks[i] - lo) / (hi - lo) : 0
-            const r = x.horizon > 0 ? Math.pow(0.97, (now - x.horizon) / 3600000) : 0
+            var m = hi > lo ? (ranks[i] - lo) / (hi - lo) : 0
+            var r = x.horizon > 0 ? Math.pow(0.97, (now - x.horizon) / 3600000) : 0
             x.score = (33 * m + 33 * r + 34 * x.aff) / 100
             x.i = i
         })
@@ -618,9 +927,10 @@ Rectangle {
         for (let i = 0, j = 0; i < convs.length || j < more.length; i += 3, j += 2)
             out.push.apply(out, convs.slice(i, i + 3).concat(more.slice(j, j + 2)))
         const seen = {}
-        return out.filter(r => { const k = r.kind === "person" ? key(r.mri) : r.thread; if (seen[k]) return false; seen[k] = true; return true }).slice(0, 10)
+        return out.filter(r => { var k = r.kind === "person" ? key(r.mri) : r.thread; if (seen[k]) return false; seen[k] = true; return true }).slice(0, 10)
     }
     function gotoMode() {
+        if (root.slashCmd || root.slashDone || root.slashPerson) root.leaveSlash()
         chatBackend.loadGotoAffinity()
         chatBackend.loadGotoPeople()
         root.gotoOn = true
@@ -760,6 +1070,9 @@ Rectangle {
     // The results for the box (the footer's Press Enter, Enter with no row
     // picked), with its filters.
     function submitResults() {
+        // (A slash command picks from its list: Enter with nothing in it
+        // does nothing.)
+        if (root.slashCmd || root.slashOn) return
         if (root.gotoOn) { const t = field.text.trim(); if (t) { root.gotoOn = false; root.submit(t) } return }
         if (root.kqlMode) {
             const f = root.resultFilters()
@@ -816,6 +1129,8 @@ Rectangle {
     // suggested search, "See more messages" and Enter run the search. A
     // picker's row becomes a filter; go-to mode's opens and leaves.
     function pick(item) {
+        if (root.slashOn && (item.kind === "slash" || item.kind === "moreapps")) { root.runSlash(item); return }
+        if (root.slashCmd && item.slash) { root.pickSlashPerson(item); return }
         if (item.kql === "from") { root.addPick(root.personPick(item, "from"), false); return }
         if (item.kql === "in") { root.addPick(root.placePick(item), false); return }
         if (item.kind === "filetype") { root.addPick({ kw: "filetype", token: "filetype:" + item.label, label: "filetype:" + item.value, value: item.value, icon: suggestions.fileIcon(item.ext) }, false); return }
@@ -860,6 +1175,20 @@ Rectangle {
         onActiveFocusChanged: if (activeFocus) root.prepareInside(moreInside)
         // (A touch has no hover: the press, before the tap.)
         onPressedDown: root.prepareInside(moreInside)
+    }
+    // Pinned on top, Teams' title bar shows "Unpin window" before ···
+    // (window-always-on-top-button; measured on testpc2 2026-12-09): the
+    // pin in brand, its tooltip with the shortcut.
+    BarButton {
+        id: unpinButton
+        visible: root.pinned
+        icon: "pin-20-filled"; glyphColor: root.th.brand
+        anchors.right: premiumPill.visible ? premiumPill.left : moreButton.left
+        anchors.verticalCenter: parent.verticalCenter
+        Accessible.name: qsTr("Unpin window")
+        onClicked: root.togglePin()
+        HoverHandler { id: unpinHover }
+        ToolTip.visible: unpinHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Unpin window") + " (Ctrl+Shift+T)"
     }
     // With Teams Premium's pill (api::premium::entry: a trial's "N days
     // left"; "Get Premium" during a promo, or for 14 days from when it
@@ -980,7 +1309,8 @@ Rectangle {
         parent: anchorButton
         x: anchorButton.width / 2 - width / 2
         y: anchorButton.height + 8
-        onVisibleChanged: if (!visible) feedbackMenu.visible = false
+        property bool updateStaged: false
+        onVisibleChanged: { if (!visible) feedbackMenu.visible = false; else updateStaged = root.be.updateStaged() }
         // What it shows, made when it first opens (TASK-0492).
         contentItem: Loader {
             id: moreInside
@@ -1047,6 +1377,11 @@ Rectangle {
                         spacing: 2
                         // Teams Premium: one row (Teams' "promo" item), then Teams
                         // Premium benefits for a Premium licence outside a trial.
+                // Teams' "Update and restart Teams" (more_options_menu_initiate_update,
+                // first while an update is waiting): a newer OST installed over
+                // this one, started by restarting.
+                MenuRow { id: updateRow; visible: moreMenu.updateStaged; icon: "arrow-sync-20"; label: qsTr("Update and restart OST"); onPicked: root.be.restartApp() }
+                MenuDivider { visible: updateRow.visible }
                         MenuRow { visible: backend.personalAccount; icon: "premium-24"; label: qsTr("Upgrade"); onPicked: root.openUpgrade() }
                         MenuDivider { visible: backend.personalAccount }
                         MenuRow { visible: root.premiumMenu === "unlock" && !backend.personalAccount; icon: "premium-20"; label: qsTr("Unlock Teams Premium"); onPicked: root.openPremium("offer") }
