@@ -1578,7 +1578,9 @@ Window {
             micDeviceCount = d.micNamed ? Math.max(1, (d.inputs || []).length) : (d.inputs || []).length
             speakerDeviceCount = (d.outputs || []).length
         } catch (e) { micDeviceCount = -1; speakerDeviceCount = -1 }
-        cameraDeviceCount = cameraCount()
+        // (-1, unknown, until the Camera portal was granted: counting
+        // mustn't ask for camera access in an audio call.)
+        cameraDeviceCount = calls.cameraCountQuietly()
     }
     onBarMountedChanged: if (barMounted) readDeviceCounts()
     // A mic or camera plugged in (or out) mid-call changes the disabled

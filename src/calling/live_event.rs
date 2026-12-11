@@ -132,30 +132,32 @@ pub fn conversation_start(json: &Value) -> Option<String> {
     .map(str::to_string)
 }
 
+/// Where an update lists the breakout room managers: the main meeting's
+/// list, or a room's.
+const BREAKOUT_MANAGER_LISTS: [&str; 2] = [
+    "/breakoutDetails/mainMeetingProperties/breakoutRoomManagers",
+    "/breakoutDetails/breakoutRoomProperties/breakoutRoomManagers",
+];
+
 /// Whether a conversation response or update says who manages breakout
-/// rooms (an update without `breakoutDetails` leaves them as they were).
+/// rooms: it carries a manager list (an empty one counts). An update
+/// without one (no `breakoutDetails`, or a room's properties and version
+/// only, as a room closing sends) leaves them as they were.
 pub fn names_breakout_managers(json: &Value) -> bool {
-    details(json).is_some_and(|d| d.get("breakoutDetails").is_some_and(Value::is_object))
+    breakout_managers(json).is_some()
 }
 
 /// The breakout room managers an update names (their MRIs), if it names
-/// them (`breakoutDetails`), with or without the meeting's capability.
+/// them, with or without the meeting's capability.
 pub fn breakout_managers(json: &Value) -> Option<Vec<String>> {
-    if !names_breakout_managers(json) {
-        return None;
-    }
     let d = details(json)?;
-    Some(
-        [
-            "/breakoutDetails/mainMeetingProperties/breakoutRoomManagers",
-            "/breakoutDetails/breakoutRoomProperties/breakoutRoomManagers",
-        ]
+    let list = BREAKOUT_MANAGER_LISTS
         .iter()
-        .find_map(|p| d.pointer(p).and_then(Value::as_array))
-        .into_iter()
-        .flatten()
-        .filter_map(|m| m.get("id").and_then(Value::as_str).map(str::to_string))
-        .collect(),
+        .find_map(|p| d.pointer(p).and_then(Value::as_array))?;
+    Some(
+        list.iter()
+            .filter_map(|m| m.get("id").and_then(Value::as_str).map(str::to_string))
+            .collect(),
     )
 }
 
@@ -435,6 +437,13 @@ mod tests {
         let m = live_event(&json!({"meetingDetails": {"meetingCapability": {}, "breakoutDetails": {"mainMeetingProperties":
             {"breakoutRoomManagers": [{"id": "8:orgid:a"}, {"id": "8:orgid:b"}]}}}})).unwrap();
         assert_eq!(m.breakout_managers, ["8:orgid:a", "8:orgid:b"]);
+        // A room's properties without a manager list (a room closing) name
+        // no managers; an explicitly empty list does.
+        let partial = json!({"meetingDetails": {"breakoutDetails": {"breakoutRoomProperties": {"version": 3}}}});
+        assert!(!names_breakout_managers(&partial));
+        assert_eq!(breakout_managers(&partial), None);
+        let none = json!({"meetingDetails": {"breakoutDetails": {"mainMeetingProperties": {"breakoutRoomManagers": []}}}});
+        assert_eq!(breakout_managers(&none), Some(vec![]));
     }
 
     #[test]

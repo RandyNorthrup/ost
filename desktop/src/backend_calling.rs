@@ -427,6 +427,10 @@ pub mod qobject {
         /// opens: "" while the chosen one is missing)}.
         #[qinvokable]
         fn video_devices(self: Pin<&mut CallBackend>) -> QString;
+        /// How many cameras there are, for the call bar (-1 while that
+        /// would mean asking the Camera portal for access).
+        #[qinvokable]
+        fn camera_count_quietly(self: &CallBackend) -> i32;
         /// Use this camera (a V4L2 path), switching a running call's camera
         /// to it at once.
         #[qinvokable]
@@ -2541,6 +2545,11 @@ impl qobject::CallBackend {
 
     pub fn video_slot_count(&self) -> i32 {
         i32::try_from(teams_cli::calling::meeting_media::SLOT_COUNT).unwrap_or(i32::MAX)
+    }
+
+    pub fn camera_count_quietly(&self) -> i32 {
+        teams_cli::calling::camera::camera_count_quietly()
+            .map_or(-1, |n| i32::try_from(n).unwrap_or(i32::MAX))
     }
 
     pub fn video_devices(self: Pin<&mut Self>) -> QString {

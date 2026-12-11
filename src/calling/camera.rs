@@ -85,6 +85,17 @@ pub fn cameras() -> Vec<CameraInfo> {
     cameras_probing(Probe::Nothing)
 }
 
+/// How many cameras there are, for the call bar's No camera reason,
+/// without asking for anything: None while the Camera portal hasn't been
+/// granted (counting would ask for camera access, which only choosing to
+/// use a camera should), and no node is opened to learn its name.
+pub fn camera_count_quietly() -> Option<usize> {
+    if camera_pw::use_portal() && !camera_pw::access_granted() {
+        return None;
+    }
+    Some(cameras().len())
+}
+
 /// The cameras for a camera list being shown (Settings > Devices, the
 /// pre-join screen, a call's camera menu).
 pub fn cameras_shown() -> Vec<CameraInfo> {
