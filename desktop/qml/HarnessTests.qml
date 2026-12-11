@@ -32,6 +32,7 @@ QtObject {
     readonly property var kOneDrive: oneDriveHolder.item
     readonly property var kPreJoin: preJoinHolder.item
     readonly property var kNewChat: newChatHolder.item
+    readonly property var kManageChannel: manageChannelHolder.item
     readonly property bool backendReady: backend.signedIn && chatList.chats.length > 0
 
     // (A list, not a default property: a document's root can't take

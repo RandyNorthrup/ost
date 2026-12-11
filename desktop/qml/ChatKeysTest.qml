@@ -514,7 +514,20 @@ Item {
     // both.
     readonly property string channelPhase: { const a = Qt.application.arguments.find(x => x.startsWith("--chat-channel-check=")); return a ? a.split("=")[1] : "" }
     readonly property var testChannelNames: ["OST leave check private", "OST leave check shared"]
+    // (make: one private channel, named anew each time since a deleted
+    // channel's name stays taken; cleanup deletes every "OST delete check"
+    // and "OST leave check" channel through OST.)
+    readonly property string deleteCheckName: "OST delete check " + Qt.formatDateTime(new Date(), "MMdd-hhmm")
+    function isTestChannelName(n) { return n.startsWith("OST delete check") || n.startsWith("OST leave check") }
     property string cs: "start"
+    property var tagLoads: []
+    Connections {
+        target: root.channelPhase === "tags" && root.refs ? root.refs.kChatBackend : null
+        function onChannelActionResultChanged() {
+            const r = JSON.parse(root.refs.kChatBackend.channelActionResult || "{}")
+            if (r.op === "tags-load") root.tagLoads = root.tagLoads.concat([{ channel: r.channel, ok: r.ok, error: r.error || "" }])
+        }
+    }
     property var csData: ({})
     property int csDeadline: 0
     function testTeam() { return root.list.teams.find(t => t.name === "OST Test Team") || null }
@@ -537,6 +550,11 @@ Item {
             if (root.channelPhase === "setup") { B.channelAction("add-member-search", t.id, t.thread_id, "OST Test"); root.csGo("people") }
             else if (root.channelPhase === "leave") root.csGo("listed", 120)
             else if (root.channelPhase === "cleanup") root.csGo("delete")
+            else if (root.channelPhase === "make") {
+                if ((t.channels || []).some(c => (c.channel_type || 0) === 1 && c.name.startsWith("OST delete check"))) { root.log("a delete-check channel is already there"); finish(); return }
+                B.channelAction("create-channel", t.id, t.thread_id, JSON.stringify({ name: root.deleteCheckName, description: "", type: "Private", layout: "PostReply", recommend: false }))
+                root.csGo("made", 150)
+            }
             else if (root.channelPhase === "tags") {
                 // Manage channel tags on a private channel of the team: the
                 // item, Manage channel on Tags, the channel's own tags read.
@@ -653,17 +671,30 @@ Item {
             return
         }
         if (root.cs === "tagsRead") {
-            const r = root.csResult()
-            if (r.op !== "tags-load") return
-            root.check("Manage channel ▸ Tags reads the channel's own tags", r.channel === root.csData.ch && r.ok)
-            if (!r.ok) root.log(r.error)
+            // (Every tags-load outcome is noted as it comes: Manage channel
+            // makes other calls that would hide it from a look at the last.)
+            const mc = root.refs.kManageChannel
+            if (s % 5 === 0) root.log("manage channel:", mc ? mc.channelId : "-", "tab", mc ? mc.tab : "-", "tags seen", root.tagLoads.length)
+            const mine = root.tagLoads.find(r => r.channel === root.csData.ch)
+            if (!mine) return
+            root.check("Manage channel opens on Tags", !!mc && mc.tab === "tags")
+            root.check("Manage channel ▸ Tags reads the channel's own tags", mine.ok)
+            if (!mine.ok) root.log(mine.error)
             root.shot("channel-tags")
             finish()
             return
         }
+        if (root.cs === "made") {
+            const r = root.csResult()
+            if (r.op !== "create-channel") return
+            root.check("made " + root.deleteCheckName, r.ok)
+            if (r.ok) root.log("its thread:", r.data.id); else root.log(r.error)
+            finish()
+            return
+        }
         if (root.cs === "delete") {
-            const left = root.testChannelNames.map(n => root.testChannel(n)).filter(c => !!c)
-            if (!left.length) { root.check("both test channels deleted", true); finish(); return }
+            const left = (t.channels || []).filter(c => root.isTestChannelName(c.name || ""))
+            if (!left.length) { root.check("the test channels deleted through OST", true); finish(); return }
             if (!root.csData.sent) { for (const c of left) B.channelAction("delete-channel", t.id, c.id, ""); root.csData = { sent: true }; return }
             if (s % 10 === 0) B.reloadTeams()
             return

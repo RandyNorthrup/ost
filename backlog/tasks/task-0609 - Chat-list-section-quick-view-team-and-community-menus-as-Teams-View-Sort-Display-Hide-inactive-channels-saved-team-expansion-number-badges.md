@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-10T06:24:00Z'
+updated_date: '2026-12-11T15:57:00Z'
 labels:
   - parity
   - desktop
@@ -44,7 +44,7 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 - [x] #7 Compared with Teams desktop on testpc1 (ost-test1) with a harness test
 - [x] #8 Sections can be dragged to a new place, and chats can be dragged from one section into another, saved where Teams saves them; invalid drops are refused
 - [ ] #9 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: the section emoji icon (Add icon / Change / Remove) and the 50 sections × 50 items limits (SectionDialog.qml:82 limits only the name); the "See all channels" row per team
-- [ ] #10 The channel ··· menu has Share channel (shared-channel owners), Leave channel (private/shared), Manage tags, Go to team and Remove from section, with Teams' permission rules
+- [x] #10 The channel ··· menu has Share channel (shared-channel owners), Leave channel (private/shared), Manage tags, Go to team and Remove from section, with Teams' permission rules
 - [x] #11 The channel header's More channel options has Leave channel for private and shared channels
 <!-- AC:END -->
 
@@ -84,4 +84,8 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
   - OST Test 3 left the private channel through OST's dialog, and it left the list a few minutes later.
   - Not done: adding OST Test 2/3 to the shared channel failed. ost-test1's chat-service thread read kept returning HTTP 429, so the shared channel's member side and its Teams comparison are unchecked.
   - Found: OST's Delete channel got 403 for these new private/shared channels. They lack what private_channel_group expects, so the call went to the middle tier instead of the provisioning service. Left for the channel-management task.
+
+- #10, 2026-12-11: Manage channel tags is built. Teams desktop 26304 (OST Test 2 in a private channel) lists it after Manage channel, and Teams' canManageChannelTags puts it on private and shared channels with tags on in them (both flags live). It opens Manage channel on Tags, which reads and edits the channel's own tags (the tag calls use the channel's thread there).
+  - Live on testpc1 as OST Test 3 (--chat-channel-check=make, tags, cleanup): the item after Manage channel on a fresh private channel, Manage channel opening on Tags, and the channel's tags loaded. The channel was deleted through OST afterwards.
+  - With Remove from section, Manage team tags (standard channels), Go to team, Share channel ▸ and Leave channel already in, every item of #10 is built. Share channel was checked in OST's owner menu only: no test account had a shared channel to compare on Teams desktop.
 <!-- SECTION:NOTES:END -->
