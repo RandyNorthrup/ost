@@ -91,6 +91,11 @@ is below gold's 80%; the largest gaps are the call engine's handlers in
 `src/calling/webrtc_audio.rs` (290), `call_waiting.rs` (218) and
 `room_remote.rs` (186).
 
+**App code only** (test code left out, 2026-12-11, the Coverage run
+48889669143 of PR #415 on main e37ded6): **76.56%** of branches with the
+files below left out (5,512 of 23,514 missed), **61.41%** of all app code
+(11,601 of 30,065). Gold's bar is 80% of the first figure.
+
 Run it locally with a nightly that has the `llvm-tools` component:
 
 ```bash
@@ -195,18 +200,24 @@ Line counts are llvm-cov's (lines with code) when the file was left out.
 
 ## The figures
 
-| Date | Nothing left out | With the files above left out | Floor |
+| Date | Nothing left out (app code only from the bold row) | With the files above left out | Floor |
 |------|-----------------:|------------------------------:|------:|
 | 2026-12-03 (before the tests in TASK-0529..0537) | 51.5% | 51.5% (nothing listed) | none |
 | 2026-12-05 (#222, #226, #227, #228, #236 merged, the files above left out (#234); CI run 47451514406) | 72.53% (52,997 of 192,932 lines missed) | 84.37% (25,310 of 161,976 lines missed) | 84% |
 | 2026-12-05 (TASK-0536 and TASK-0537's tests (#244), six more desktop files left out; CI run 47480550148) | 75.28% (47,717 of 193,015 lines missed) | 87.93% (19,498 of 161,527 lines missed) | 87% |
 | 2026-12-05 (main after #244 merged, head c68981dc; CI run 47500796279) | 75.27% (47,726 of 193,019 lines missed) | 87.92% (19,509 of 161,531 lines missed) | 87% |
 | 2026-12-10 (main 860e977 after TASK-0589's split, with PR #366's workflow; CI run 48456006372) | 75.01% (51,114 of 204,568 lines missed) | 87.55% (21,337 of 171,365 lines missed) | 87% |
+| 2026-12-11 (main e37ded6 after TASK-0657's tests through #397, test code counted; CI run 48853376941) | 76.04% (50,734 of 211,782 lines missed) | 90.15% (17,206 of 174,680 lines missed) | 87% |
+| **2026-12-11, app code only** (test code left out, PR #415 on main e37ded6; Coverage run 48889669143) | **69.88%** (50,102 of 166,330 lines missed) | **87.27%** (16,623 of 130,588 lines missed) | 87.2% |
 
-The files left out hold 31,488 of the 193,019 measured lines (16%), of
-which `backend_qobject.rs` is 23,005. Quote the two figures together, as in
-the table: line coverage is 87.92% of the code that can run in CI and
-75.27% of all of it (main's run 47500796279).
+Until 2026-12-11 the figures counted test code too (cargo-llvm-cov's
+default); from the row in bold on, only app code is counted ("How it's
+measured"). The same run's figures differ by about 2.9 points of lines:
+90.15% with test code counted, 87.27% without. The files left out hold
+35,742 of the 166,330 lines of app code (21%). Quote the two figures
+together, as in the table: line coverage is 87.27% of the app code that can
+run in CI and 69.88% of all of it (PR #415's run 48889669143); gold's bar is
+90% of the first.
 
 ## QML
 

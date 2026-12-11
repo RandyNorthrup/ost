@@ -72,14 +72,17 @@ reports it for every push to `main` and every week (the run's summary,
 plus an `lcov.info` artifact); run it locally with
 
 ```bash
+RUSTFLAGS="--cfg ost_coverage" RUSTC_BOOTSTRAP=teams_cli,ost_desktop,ost_vfx \
 cargo llvm-cov --lib --bins -p teams-cli -p ost-desktop -p ost-vfx \
-  --features teams-cli/audio,teams-cli/video,teams-cli/screencast --summary-only
+  --features teams-cli/audio,teams-cli/video,teams-cli/screencast --summary-only \
+  --ignore-filename-regex '(_tests|/src/test_support|desktop/src/call_slot_scopes)\.rs$'
 ```
 
-On 2026-12-05 it was 87.92% of lines with the device, portal and Qt-thread
-files left out, and 75.27% with nothing left out
+Only app code is measured: the tests themselves aren't counted. On
+2026-12-11 it was 87.27% of the lines of app code with the device, portal
+and Qt-thread files left out, and 69.88% of all app code
 ([docs/testing/coverage.md](docs/testing/coverage.md) lists the files and
-why). The workflow fails below its floor (87%, on the first figure); a
+why). The workflow fails below its floor (87.2%, on the first figure); a
 change shouldn't lower the coverage of the files it touches.
 
 **When the tests run.** Every suite runs on GitHub Actions; the workflow
