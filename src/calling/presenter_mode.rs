@@ -450,3 +450,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "presenter_mode_composite_tests.rs"]
+mod composite_tests;
