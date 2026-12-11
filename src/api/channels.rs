@@ -409,13 +409,26 @@ pub async fn set_hidden(
         enc(channel),
         super::path_segment(&me)
     );
-    client
+    let result = client
         .chat_request(
             reqwest::Method::PUT,
             &member,
             &serde_json::json!({ "interest": if hidden { "NotInterested" } else { "Interested" } }),
         )
-        .await?;
+        .await;
+    if let Err(error) = result {
+        // Some topic threads reject permanent NotInterested for inherited
+        // members. The user's conversation favorite still controls the sidebar.
+        let topic_rejected_interest = hidden
+            && error.downcast_ref::<super::client::HttpError>().is_some_and(|http| {
+                http.status == 400 && http.body.contains(
+                    "InvalidMemberUpdateRequest-NotInterested with perm expiry is not allowed on topic thread",
+                )
+            });
+        if !topic_rejected_interest {
+            return Err(error);
+        }
+    }
     if hidden || !general {
         set_property(client, channel, "favorite", favorite).await?;
     }
