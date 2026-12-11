@@ -282,24 +282,32 @@ pub fn current() -> Arc<Media> {
     slot().lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-/// A new call: forget the last one's counts. Its media session keeps the
-/// returned counts, so a held call's packets never count for the next one.
-pub fn begin_call() -> Arc<Media> {
-    begin_call_in(slot())
+/// A new media session's counts: its own (a held call's packets never
+/// count for the next call). They become the call's, what call health and
+/// the reconnect watch read, once its path works ([`adopt`]), so a session
+/// that fails to start never takes the place of the one running.
+pub fn new_session() -> Arc<Media> {
+    Arc::default()
 }
 
-fn begin_call_in(slot: &Mutex<Arc<Media>>) -> Arc<Media> {
-    let m = Arc::<Media>::default();
+/// A new media session's path works: its counts are the call's now.
+pub fn adopt(media: Arc<Media>) {
+    adopt_in(slot(), media);
+}
+
+fn adopt_in(slot: &Mutex<Arc<Media>>, media: Arc<Media>) {
     let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
     // A media session that replaces one of the same call (the peer's ICE
-    // restart, a re-offer) goes on from its path's last sign of life, so
-    // the reconnect watch keeps counting a silence the restarts don't end
-    // (a call's end forgets it: [`forget_path`] in the call window's
-    // reset).
-    m.path_ok_ms
-        .store(slot.path_ok_ms.load(Ordering::Relaxed), Ordering::Relaxed);
-    *slot = m.clone();
-    m
+    // restart, a re-offer) and hasn't heard from its path yet goes on from
+    // the last one's sign of life, so the reconnect watch keeps counting a
+    // silence the restarts don't end (a call's end forgets it:
+    // [`forget_path`] in the call window's reset).
+    if media.path_ok_ms.load(Ordering::Relaxed) == 0 {
+        media
+            .path_ok_ms
+            .store(slot.path_ok_ms.load(Ordering::Relaxed), Ordering::Relaxed);
+    }
+    *slot = media;
 }
 
 /// The call shown is a held one taken back (call waiting): its media path
@@ -781,9 +789,15 @@ mod tests {
         // (a slot of its own: other tests' sessions use the shared one)
         let slot = Mutex::<Arc<Media>>::default();
         let shown = |slot: &Mutex<Arc<Media>>| slot.lock().unwrap().clone();
-        let held = begin_call_in(&slot);
+        let held = new_session();
+        adopt_in(&slot, held.clone());
         held.path_alive();
-        let second = begin_call_in(&slot);
+        let second = new_session();
+        assert!(
+            Arc::ptr_eq(&shown(&slot), &held),
+            "a session not started yet isn't the call's"
+        );
+        adopt_in(&slot, second.clone());
         assert!(Arc::ptr_eq(&shown(&slot), &second));
         select_in(&slot, held.clone());
         assert!(Arc::ptr_eq(&shown(&slot), &held));
