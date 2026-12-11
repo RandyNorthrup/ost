@@ -4095,6 +4095,21 @@ Window {
         needCalendar().showChannelMeeting(group, m)
     }
     Component { id: channelWindowComponent; ChannelWindow {} }
+    // Quick views ▸ Discover ▸ Open in new window: one window, raised when
+    // asked again; what it opens shows here.
+    Component { id: discoverWindowComponent; DiscoverWindow {} }
+    property var discoverWindow: null
+    function openDiscoverWindow() {
+        if (window.discoverWindow) { window.discoverWindow.raise(); window.discoverWindow.requestActivate(); return window.discoverWindow }
+        const w = discoverWindowComponent.createObject(null, { myName: backend.userName })
+        w.openChannel.connect((id, name) => { window.raise(); window.requestActivate(); rail.current = "chat"; chatList.quickOpen = ""; chatBackend.selectChat(id, name) })
+        w.tellUsWhy.connect(() => window.openFeedback("problem", "Discover", ""))
+        w.openImage.connect((l, i, m) => { window.raise(); window.requestActivate(); conversation.openImageViewer(l, i, m) })
+        w.closing.connect(() => { window.discoverWindow = null; w.destroy() })
+        window.discoverWindow = w
+        w.show()
+        return w
+    }
     property var channelWindows: ({})
     function openChannelWindow(channelId) {
         const open = window.channelWindows[channelId]
@@ -4449,6 +4464,7 @@ Window {
         onOpenQuick: kind => window.leaving(() => { window.composing = false; copilotOpen = false; draftsOpen = false; mentionsOpen = false; requestsOpen = false; yourTeamsOpen = false; window.manage = null; window.manageTeamId = ""; quickOpen = kind; quickView.selectedKey = "" })
         onOpenCommunities: rail.openApp("communities")
         // A community's page beside the list, as Teams opens it.
+        onOpenDiscoverWindow: window.openDiscoverWindow()
         onOpenCommunity: c => window.leaving(() => { window.composing = false; copilotOpen = false; draftsOpen = false; mentionsOpen = false; quickOpen = ""; requestsOpen = false; window.manage = null; window.manageTeamId = ""; yourTeamsOpen = false; communityPage.community = c; communityOpen = c.id; if (c.unread) chatBackend.communityMarkRead(c.id) })
     }
     // A community's page (C-06), as Teams shows it beside the list (winpc,
