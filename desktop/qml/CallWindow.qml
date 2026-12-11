@@ -748,7 +748,7 @@ Window {
     /// Bumped by the backend when the meeting locks or unlocks.
     property int lockNotices: 0
     /// The People pane's More actions, as Teams offers them
-    /// (roster-header-more-menu): Mute all; Disable / Allow mic and camera
+    /// (roster-header-more-menu): Disable / Allow mic and camera
     /// for attendees when there are attendees; Lower all hands while hands
     /// are up; Download attendance list (organizer); Stop all spotlights
     /// with more than one; Lock / Unlock the meeting (organizer).
@@ -756,7 +756,9 @@ Window {
         if (!meeting) return []
         const out = []
         const manager = myRole === "organizer" || myRole === "presenter" || myRole === "coorganizer"
-        if (canMuteAll) out.push({ k: "muteAll", t: qsTr("Mute all"), icon: "mic-off-20" })
+        // (Not Mute all: Teams desktop 26304 has it only as the In this
+        // meeting header's button, which OST's pane has too; seen live
+        // 2026-12-11 with someone unmuted.)
         const attendees = others.some(p => p.active !== false && (p.role || "").toLowerCase() === "attendee")
         if (manager && attendees) {
             out.push(attendeeRestrictions & 1
