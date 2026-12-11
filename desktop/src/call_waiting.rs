@@ -15,9 +15,12 @@
 
 use super::*;
 
-/// How long after going back to the held call the second call's untagged
-/// ends (its conversation's, with no call id) may still come.
-const SECOND_CALL_ENDS: std::time::Duration = std::time::Duration::from_secs(30);
+// Its decisions, apart from the QObject's invokables, the live calls and
+// the Qt-thread glue below, so they're measured and unit-tested.
+#[path = "call_waiting_logic.rs"]
+mod logic;
+pub(super) use logic::waiting_key;
+use logic::*;
 
 /// The call or meeting put on hold to answer a waiting call.
 pub(super) struct Held {
@@ -619,54 +622,6 @@ pub(super) struct Ui {
     connected_at_ms: f64,
 }
 
-/// Whether a second call can wait: we're in a call or meeting (not placing
-/// one or consulting), and nothing else rings or waits.
-fn can_wait(slot: &CallSlot) -> bool {
-    (slot.active.is_some() || slot.outgoing.is_some())
-        && slot.ringing.is_none()
-        && cancel_placing().is_none()
-        && slot.waiting.is_none()
-        && held_count(slot) < MAX_HELD
-        && switch_blocked(slot).is_none()
-}
-
-/// What keeps the window from turning to a waiting call (checked when it
-/// rings and again, under the call lock, when it's accepted):
-/// - a consult, placed or on (its media isn't held with the call);
-/// - a breakout room (its main meeting, held, is left with the room);
-/// - the way back from one, in the main meeting's lobby (its admission
-///   takes the window over).
-fn switch_blocked(slot: &CallSlot) -> Option<&'static str> {
-    if slot.consult.is_some()
-        || slot.cancel_consult.is_some()
-        || slot.consult_state != teams_cli::calling::consult::Consult::Idle
-    {
-        Some("a consult call")
-    } else if slot.outgoing.as_ref().is_some_and(|c| c.in_lobby()) {
-        Some("a meeting's lobby")
-    } else if slot.held_main.is_some() {
-        Some("a breakout room")
-    } else if slot.lobby_return.is_some() {
-        Some("back to a meeting's lobby")
-    } else {
-        None
-    }
-}
-
-/// What keeps an accepted waiting call from switching now: what blocks
-/// any switch, or a merge still out (its outcome is the call shown's,
-/// which must stay shown until it comes). The waiting call rings on.
-fn accept_blocked(slot: &CallSlot) -> Option<&'static str> {
-    switch_blocked(slot).or_else(|| merge_pending(slot).then_some("a merge"))
-}
-
-/// The toast's text for the waiting call: who, whether it's a video
-/// call, and Teams' header and lines (`toast`).
-fn toast_json(name: &str, id: &str, video: bool, toast: &str) -> String {
-    let toast = serde_json::from_str::<serde_json::Value>(toast).unwrap_or_default();
-    serde_json::json!({ "name": name, "id": id, "video": video, "toast": toast }).to_string()
-}
-
 /// A call came while we're busy: ring it as the waiting call (Teams' toast
 /// over the call), when one can wait. Its end is already noted as not ours.
 pub(super) fn ring(
@@ -716,41 +671,18 @@ pub(super) fn ended(
     tag: Option<&str>,
     sender: Option<&str>,
 ) -> bool {
-    let Some(id) = ended_id else {
-        // The second call's conversation ends too, untagged and with no
-        // call id (live: conversationEnd "all participants left the
-        // audio-video modality", its transaction's sender us): just after
-        // going back to the held call, while it's still the call, that's
-        // the second call's, unless its sender is the held call's other
-        // side (they hung up).
-        let current = slot
-            .active
-            .as_ref()
-            .and_then(|c| c.call_id())
-            .or_else(|| slot.outgoing.as_ref().map(|c| c.call_id().to_string()));
-        let second_calls = slot.waiting_restored.as_ref().is_some_and(|r| {
-            r.at.elapsed() < SECOND_CALL_ENDS
-                && r.call.is_some()
-                && r.call == current
-                && !sender.is_some_and(|s| !r.peer.is_empty() && s.eq_ignore_ascii_case(&r.peer))
-        });
-        if tag.is_none() && second_calls {
+    match ended_call(slot, ended_id, tag, sender) {
+        Ended::SecondCall => {
             tracing::info!("call waiting: the second call's conversation ended");
-            return true;
+            true
         }
-        return false;
-    };
-    if slot
-        .waiting
-        .as_ref()
-        .is_some_and(|c| c.call_id().as_deref() == Some(id))
-    {
-        slot.waiting = None;
-        tracing::info!("call waiting: the second call ended before it was answered");
-        let _ = qt.queue(|_| calling::set_call_waiting_json(QString::default()));
-        return true;
+        Ended::Waiting => {
+            tracing::info!("call waiting: the second call ended before it was answered");
+            let _ = qt.queue(|_| calling::set_call_waiting_json(QString::default()));
+            true
+        }
+        Ended::Other => false,
     }
-    false
 }
 
 /// How long after a merge the held call's old leg may still end.
@@ -825,13 +757,6 @@ fn merged_leg_ended(
             .is_none_or(|s| m.me.as_deref().is_some_and(|me| s.eq_ignore_ascii_case(me)))
 }
 
-/// An event's call id (`debugContent.callId`).
-fn event_call_id(v: &serde_json::Value) -> Option<&str> {
-    v.pointer("/body/debugContent/callId")
-        .or_else(|| v.pointer("/debugContent/callId"))
-        .and_then(|c| c.as_str())
-}
-
 /// Whether a signaling event is the held call's. The one owner check for
 /// everything the held call gets (call waiting):
 /// - a callback tag decides alone: the held placed call's or meeting's
@@ -843,18 +768,6 @@ fn event_call_id(v: &serde_json::Value) -> Option<&str> {
 ///   (a 1:1 call answered) has none of its own.
 fn held_owns(held: &Held, v: &serde_json::Value, tag: Option<&str>, shown_placed: bool) -> bool {
     owns(&held.owner(), v, tag, shown_placed)
-}
-
-/// What tells the held call's events (see [`held_owns`]).
-#[derive(Default)]
-struct Owner {
-    /// A placed call's or meeting's callback tag.
-    tag: Option<String>,
-    call_id: Option<String>,
-    /// An answered call's other side (`8:orgid:…`).
-    answered_peer: Option<String>,
-    /// A placed call or meeting (its recording consent).
-    placed: bool,
 }
 
 impl Held {
@@ -870,40 +783,6 @@ impl Held {
             placed: self.outgoing.is_some(),
         }
     }
-}
-
-fn owns(o: &Owner, v: &serde_json::Value, tag: Option<&str>, shown_placed: bool) -> bool {
-    if let Some(t) = tag {
-        return o.tag.as_deref() == Some(t);
-    }
-    if let Some(id) = event_call_id(v) {
-        return o.call_id.as_deref() == Some(id);
-    }
-    let json = v.to_string();
-    if let Some(peer) = &o.answered_peer {
-        let peer = peer.to_ascii_lowercase();
-        if teams_cli::calling::incoming::is_call_end_event(&json) {
-            return teams_cli::calling::incoming::end_sender(&json)
-                .is_some_and(|s| s.eq_ignore_ascii_case(&peer));
-        }
-        if let Some(delta) = teams_cli::calling::roster::roster_delta(&json) {
-            let oid = peer.rsplit(':').next().unwrap_or_default().to_string();
-            let others: Vec<_> = delta.iter().filter(|p| !p.id.starts_with("28:")).collect();
-            return !oid.is_empty()
-                && !others.is_empty()
-                && others
-                    .iter()
-                    .all(|p| p.id.to_ascii_lowercase().ends_with(&oid));
-        }
-    }
-    o.placed && !shown_placed && is_consent_event(&json)
-}
-
-/// A meeting's recording consent, or our answer to it.
-fn is_consent_event(json: &str) -> bool {
-    json.contains("recordingConsentDetails")
-        || json.contains("meetingCapability")
-        || json.contains("onsentToRecording")
 }
 
 /// Call waiting: a signaling event of the held call goes to the held call
@@ -1052,7 +931,7 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
     }
     // Its content sharing (PowerPoint Live, Whiteboard...): kept for the
     // way back, where it's handled as it would have been.
-    if json.contains("conversation/addModality") || json.contains("conversation/contentSharing") {
+    if is_content_event(json) {
         held.ui.content_events.push(json.to_string());
         kept = true;
     }
@@ -1376,10 +1255,12 @@ impl calling::qobject::CallBackend {
                 let accepted = slot.waiting.as_ref().map(waiting_key);
                 let first_id = MediaCall::of(&mut slot).and_then(|c| media_call_id(&c));
                 (
-                    accept_blocked(&slot).is_none()
-                        && accepted.is_some()
-                        && first_id.is_some()
-                        && !ui.meeting,
+                    holds_first(
+                        accept_blocked(&slot).is_some(),
+                        accepted.is_some(),
+                        first_id.is_some(),
+                        ui.meeting,
+                    ),
                     accepted,
                     first_id,
                 )
@@ -1391,12 +1272,7 @@ impl calling::qobject::CallBackend {
             };
             let undo_hold = |slot: &CallSlot| {
                 // Not if a consult started meanwhile needs the first call held.
-                if matches!(first_held, Some(Ok(())))
-                    && matches!(
-                        slot.consult_state,
-                        teams_cli::calling::consult::Consult::Idle
-                    )
-                {
+                if undoes_hold(matches!(first_held, Some(Ok(()))), &slot.consult_state) {
                     let Some(first_id) = first_id.clone() else {
                         return;
                     };
@@ -1438,7 +1314,7 @@ impl calling::qobject::CallBackend {
             // hung up), and only while the first call is still the one
             // held for it.
             let first_now = MediaCall::of(&mut slot).and_then(|c| media_call_id(&c));
-            if first_now.is_some() && first_now != first_id {
+            if first_changed(&first_now, &first_id) {
                 tracing::info!("call waiting: the first call changed; not switched");
                 undo_hold(&slot);
                 return;
@@ -1747,23 +1623,7 @@ impl calling::qobject::CallBackend {
         calling::set_call_thread_id(ui.thread);
         // A 1:1 call keeps no roster in the window: what its roster said
         // while held is only for its other side's streams (below).
-        let mut roster = ui.roster;
-        let oid = peer.rsplit(':').next().unwrap_or_default().to_string();
-        let one_to_one_peer = (!ui.meeting)
-            .then(|| {
-                roster
-                    .iter()
-                    .find(|p| {
-                        p.streams_known
-                            && !oid.is_empty()
-                            && p.id.to_ascii_lowercase().ends_with(&oid)
-                    })
-                    .cloned()
-            })
-            .flatten();
-        if !ui.meeting {
-            roster.clear();
-        }
+        let (roster, one_to_one_peer) = held_roster(ui.roster, &peer, ui.meeting);
         let json = serde_json::to_string(&roster).unwrap_or_else(|_| "[]".into());
         self.as_mut().rust_mut().roster = roster;
         calling::set_call_roster_json(QString::from(json.as_str()));
@@ -1789,13 +1649,7 @@ impl calling::qobject::CallBackend {
                 calling::set_call_stream_json(ui.stream_json);
             }
             // Our raised hand as its roster has it.
-            let me = core_user_mri().to_ascii_lowercase();
-            let raised = self
-                .rust()
-                .roster
-                .iter()
-                .any(|p| p.id.eq_ignore_ascii_case(&me) && p.hand.is_some());
-            calling::set_call_hand_raised(raised);
+            calling::set_call_hand_raised(hand_raised(&self.rust().roster, &core_user_mri()));
             // Its lobby (who waits there changed, or the second call's
             // showed).
             self.as_mut().rust_mut().lobby_people.clear();
@@ -1818,120 +1672,9 @@ impl calling::qobject::CallBackend {
     }
 }
 
-/// Which waiting call it is (the service's call id, and the caller).
-pub(super) fn waiting_key(c: &IncomingCall) -> (Option<String>, Option<String>) {
-    (c.call_id(), c.caller_id())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_second_call_waits_only_in_a_call() {
-        let slot = CallSlot::default();
-        assert!(
-            !can_wait(&slot),
-            "nothing to wait behind: it rings as usual"
-        );
-        assert_eq!(
-            serde_json::from_str::<serde_json::Value>(&toast_json(
-                "OST Test 3",
-                "8:orgid:x",
-                true,
-                "{\"title\":\"OST Test 3\"}"
-            ))
-            .unwrap(),
-            serde_json::json!({"name": "OST Test 3", "id": "8:orgid:x", "video": true, "toast": {"title": "OST Test 3"}})
-        );
-    }
-
-    fn ev(v: serde_json::Value) -> serde_json::Value {
-        v
-    }
-
-    #[test]
-    fn the_held_calls_events_are_told_by_tag_then_call_id() {
-        let meeting = Owner {
-            tag: Some("held-tag".into()),
-            call_id: Some("held-call".into()),
-            placed: true,
-            ..Default::default()
-        };
-        let roster = ev(serde_json::json!({"callAgentPath": "conversation/rosterUpdate"}));
-        // A tag decides alone, a call id too.
-        assert!(owns(&meeting, &roster, Some("held-tag"), false));
-        assert!(!owns(&meeting, &roster, Some("shown-tag"), false));
-        let with_id = ev(serde_json::json!({"body": {"debugContent": {"callId": "held-call"}}}));
-        assert!(owns(&meeting, &with_id, None, false));
-        let other_id = ev(serde_json::json!({"body": {"debugContent": {"callId": "shown-call"}}}));
-        assert!(!owns(&meeting, &other_id, None, true));
-        // Untagged with no call id: nothing of a held meeting's but its
-        // recording consent, while the call shown (answered) has none.
-        let consent = ev(serde_json::json!({"recordingConsentDetails": {}}));
-        assert!(owns(&meeting, &consent, None, false));
-        assert!(!owns(&meeting, &consent, None, true));
-        assert!(!owns(&meeting, &roster, None, false));
-    }
-
-    #[test]
-    fn a_held_answered_calls_untagged_events_are_told_by_its_other_side() {
-        let call = Owner {
-            call_id: Some("held-call".into()),
-            answered_peer: Some("8:orgid:AAA".into()),
-            ..Default::default()
-        };
-        let end = |sender: &str| {
-            ev(serde_json::json!({
-                "callAgentPath": "conversation/conversationEnd",
-                "body": {"code": 0, "callControllerTransactionEnd": {"sender": {"id": sender}}}
-            }))
-        };
-        let theirs = end("8:orgid:aaa");
-        let ours = end("8:orgid:me");
-        assert!(
-            owns(&call, &theirs, None, false),
-            "they hung up the held call"
-        );
-        assert!(
-            !owns(&call, &ours, None, false),
-            "the second call's end is ours"
-        );
-        let consent = ev(serde_json::json!({"recordingConsentDetails": {}}));
-        assert!(
-            !owns(&call, &consent, None, false),
-            "a 1:1 call has no consent"
-        );
-    }
-    /// Two calls with the same person (their Teams on two devices): a held
-    /// answered call with its own callback tag (TASK-0661) owns only its
-    /// tagged events, not the other call's; untagged ones (a non-forked
-    /// answer's) are still told by its other side.
-    #[test]
-    fn a_tagged_held_answered_call_owns_only_its_own_events() {
-        let held = Owner {
-            tag: Some("aaaaaaaaaaaa".into()),
-            call_id: Some("held-call".into()),
-            answered_peer: Some("8:orgid:AAA".into()),
-            ..Default::default()
-        };
-        let end = |sender: &str| {
-            ev(serde_json::json!({
-                "callAgentPath": "conversation/conversationEnd",
-                "body": {"code": 0, "callControllerTransactionEnd": {"sender": {"id": sender}}}
-            }))
-        };
-        let theirs = end("8:orgid:aaa");
-        assert!(owns(&held, &theirs, Some("aaaaaaaaaaaa"), false));
-        assert!(
-            !owns(&held, &theirs, Some("bbbbbbbbbbbb"), false),
-            "the other call with the same person"
-        );
-        assert!(
-            owns(&held, &theirs, None, false),
-            "untagged: by its other side"
-        );
-    }
 
     /// Merge Calls: the server ends the held call's old leg (sent by its
     /// other side) after the merge took it; that's not the merged call's

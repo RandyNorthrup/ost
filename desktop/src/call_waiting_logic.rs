@@ -12,13 +12,14 @@ use super::*;
 pub(super) const SECOND_CALL_ENDS: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// Whether a second call can wait: we're in a call or meeting (not placing
-/// one or consulting), and nothing else rings or waits.
+/// one or consulting), nothing else rings or waits, and fewer than
+/// [`MAX_HELD`] calls are on hold (Teams desktop: up to three).
 pub(super) fn can_wait(slot: &CallSlot) -> bool {
     (slot.active.is_some() || slot.outgoing.is_some())
         && slot.ringing.is_none()
         && cancel_placing().is_none()
         && slot.waiting.is_none()
-        && slot.waiting_held.is_none()
+        && held_count(slot) < MAX_HELD
         && switch_blocked(slot).is_none()
 }
 
@@ -45,6 +46,13 @@ pub(super) fn switch_blocked(slot: &CallSlot) -> Option<&'static str> {
     }
 }
 
+/// What keeps an accepted waiting call from switching now: what blocks
+/// any switch, or a merge still out (its outcome is the call shown's,
+/// which must stay shown until it comes). The waiting call rings on.
+pub(super) fn accept_blocked(slot: &CallSlot) -> Option<&'static str> {
+    switch_blocked(slot).or_else(|| merge_pending(slot).then_some("a merge"))
+}
+
 /// Accepting: a 1:1 first call's hold (the service's) goes out before the
 /// switch, when it can happen (nothing blocks it, the call accepted is
 /// waiting, and there's a first call). A meeting is held locally.
@@ -63,9 +71,11 @@ pub(super) fn undoes_hold(held: bool, consult: &teams_cli::calling::consult::Con
     held && matches!(consult, teams_cli::calling::consult::Consult::Idle)
 }
 
-/// The toast's text for the waiting call.
-pub(super) fn toast_json(name: &str, id: &str, video: bool) -> String {
-    serde_json::json!({ "name": name, "id": id, "video": video }).to_string()
+/// The toast's text for the waiting call: who, whether it's a video
+/// call, and Teams' header and lines (`toast`).
+pub(super) fn toast_json(name: &str, id: &str, video: bool, toast: &str) -> String {
+    let toast = serde_json::from_str::<serde_json::Value>(toast).unwrap_or_default();
+    serde_json::json!({ "name": name, "id": id, "video": video, "toast": toast }).to_string()
 }
 
 /// Which waiting call it is (the service's call id, and the caller).
