@@ -1919,3 +1919,7 @@ mod tests {
         assert_eq!(v["people"].as_array().unwrap().len(), 2);
     }
 }
+
+#[cfg(test)]
+#[path = "roster_counts_tests.rs"]
+mod counts_tests;
