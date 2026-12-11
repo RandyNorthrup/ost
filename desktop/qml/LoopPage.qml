@@ -203,7 +203,7 @@ Item {
     // over the frame (LoopCommandingSurface.qml).
     LoopCommandingSurface {
         id: surface
-        view: webLoader.item
+        view: webLoader.item as Item
         onExec: (key, seq) => bridge.commanding(JSON.stringify({ op: "exec", key: key, seq: seq }))
         onDismissed: seq => bridge.commanding(JSON.stringify({ op: "dismiss", seq: seq }))
     }
