@@ -50,8 +50,11 @@ Window {
             // Back to a held call after ours was left (the window went
             // "ended" first): its "connected" picks it up. Still connected
             // (the other side hung up): its clock carries on now.
-            if (win.state !== "connected") { win.nextConnectedAt = at; return }
+            // The short-call prompt's mark goes with the clock: a held call
+            // back is no short call.
+            if (win.state !== "connected") { win.nextConnectedAt = at; win.nextConnectedMark = at; return }
             win.connectedAt = at
+            win.connectedMark = at
             win.seconds = Math.floor((Date.now() - at) / 1000)
         }
     }
@@ -8174,11 +8177,14 @@ Window {
     property real startedAt: 0
     // (connectedAt is cleared as the call ends; this one is kept for it)
     property real connectedMark: 0
+    // A held call's clock given back before its "connected" (see
+    // onCallConnectedAtMsChanged): its mark then.
+    property real nextConnectedMark: 0
     onLeave: leftByMe = true
     Connections {
         target: win
         function onStateChanged() {
-            if (win.state === "calling" || win.state === "connecting") { if (!win.startedAt) win.startedAt = Date.now(); win.leftByMe = false }
+            if (win.state === "calling" || win.state === "connecting") { if (!win.startedAt) win.startedAt = Date.now(); win.leftByMe = false; win.nextConnectedMark = 0 }
             if (win.state === "connected") {
                 win.qualitySurvey = null
                 if (!win.startedAt) win.startedAt = Date.now()
@@ -8186,7 +8192,8 @@ Window {
                 // except a meeting's, which runs from the meeting's start
                 // (joined late, yours is now, once per meeting).
                 var meetingClock = win.meetingStartedAt > 0 && win.connectedAt === win.meetingStartedAt
-                if (!meetingClock) win.connectedMark = win.connectedAt || Date.now()
+                if (win.nextConnectedMark > 0) { win.connectedMark = win.nextConnectedMark; win.nextConnectedMark = 0 }
+                else if (!meetingClock) win.connectedMark = win.connectedAt || Date.now()
                 else if (!win.connectedMark) win.connectedMark = Date.now()
                 return
             }

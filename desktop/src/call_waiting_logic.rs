@@ -46,11 +46,15 @@ pub(super) fn switch_blocked(slot: &CallSlot) -> Option<&'static str> {
     }
 }
 
-/// What keeps an accepted waiting call from switching now: what blocks
-/// any switch, or a merge still out (its outcome is the call shown's,
-/// which must stay shown until it comes). The waiting call rings on.
-pub(super) fn accept_blocked(slot: &CallSlot) -> Option<&'static str> {
-    switch_blocked(slot).or_else(|| merge_pending(slot).then_some("a merge"))
+/// What keeps the window from switching to another call now (a waiting
+/// call accepted, a held call resumed): what blocks any switch, a merge
+/// still out, or the call shown being transferred (`transferring`): their
+/// outcomes are the call shown's, which must stay shown until they come.
+/// A waiting call rings on.
+pub(super) fn accept_blocked(slot: &CallSlot, transferring: bool) -> Option<&'static str> {
+    switch_blocked(slot)
+        .or_else(|| merge_pending(slot).then_some("a merge"))
+        .or_else(|| transferring.then_some("a transfer"))
 }
 
 /// Accepting: a 1:1 first call's hold (the service's) goes out before the

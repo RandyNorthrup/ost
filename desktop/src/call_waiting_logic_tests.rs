@@ -59,17 +59,19 @@ fn a_consult_keeps_the_window_on_the_call() {
     assert_eq!(switch_blocked(&on), Some("a consult call"));
 }
 
-/// A merge still out keeps an accepted waiting call ringing (its outcome
-/// is the call shown's); nothing else does that a switch doesn't.
+/// A merge still out, or the call shown being transferred, keeps an
+/// accepted waiting call ringing and a held call held (their outcomes are
+/// the call shown's).
 #[test]
-fn a_merge_still_out_keeps_the_waiting_call_ringing() {
+fn a_merge_or_transfer_still_out_keeps_the_window_on_the_call() {
     let mut slot = CallSlot::default();
-    assert_eq!(accept_blocked(&slot), None);
+    assert_eq!(accept_blocked(&slot, false), None);
+    assert_eq!(accept_blocked(&slot, true), Some("a transfer"));
     begin_merge(&mut slot, "8:orgid:aaa".into(), None, "B, A".into(), None);
-    assert_eq!(accept_blocked(&slot), Some("a merge"));
+    assert_eq!(accept_blocked(&slot, false), Some("a merge"));
     let (tx, _rx) = tokio::sync::oneshot::channel();
     slot.cancel_consult = Some(tx);
-    assert_eq!(accept_blocked(&slot), Some("a consult call"));
+    assert_eq!(accept_blocked(&slot, false), Some("a consult call"));
 }
 
 /// Accepting: the service's hold goes out first only for a 1:1 call that
