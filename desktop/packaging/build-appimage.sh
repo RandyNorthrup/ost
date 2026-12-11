@@ -155,11 +155,15 @@ linuxdeploy-x86_64.AppImage --appdir AppDir "$@" \
   --plugin qt
 # Every library ffmpeg_lazy opens must be in the bundle: without one of
 # them it opens none, and video backgrounds and the clip editor stop
-# working in the AppImage only.
-for so in $FFMPEG_LIBS; do
-  [ "$so" = "-l" ] && continue
-  [ -f "AppDir/usr/lib/$(basename "$so")" ] || { echo "error: $(basename "$so") isn't in the AppImage's libraries" >&2; exit 1; }
+# working in the AppImage only. ost-desktop links none of them, so the
+# symbol check below doesn't see them: these are the sonames it was built
+# against (desktop/src/ffmpeg_lazy.cpp), named in the binary.
+ff_lazy=0
+for so in $(strings "$SRC/target/release/ost-desktop" | grep -xE 'lib(avutil|avcodec|avformat|avfilter|swscale)\.so\.[0-9]+' | LC_ALL=C sort -u); do
+  ff_lazy=$((ff_lazy + 1))
+  [ -f "AppDir/usr/lib/$so" ] || { echo "error: $so (ffmpeg_lazy opens it) isn't in the AppImage's libraries" >&2; exit 1; }
 done
+[ "$ff_lazy" = 5 ] || { echo "error: ost-desktop names $ff_lazy FFmpeg sonames for ffmpeg_lazy, not 5" >&2; exit 1; }
 
 # EGL on Wayland, which the Qt plugin doesn't pick, and LayerShellQt's
 # shell (Teams-style banners on Wayland).
