@@ -2481,11 +2481,23 @@ impl qobject::ChatBackend {
                             let before: Vec<serde_json::Value> =
                                 serde_json::from_str(&this.rust().activity_json.to_string())
                                     .unwrap_or_default();
-                            list.extend(before.into_iter().filter(|i| {
-                                i["id"].as_str().is_some_and(|id| !have.contains(id))
-                                    && i["time"].as_str().unwrap_or_default() < oldest.as_str()
-                            }));
-                            older = this.rust().activity_older.clone();
+                            // (The new first page reaches the items already
+                            // held: keep those and their older pages. If it
+                            // doesn't, a gap lies between, which only the
+                            // new page's own continuation can fill: start
+                            // paging over from it.)
+                            let joins = before
+                                .iter()
+                                .any(|i| i["id"].as_str().is_some_and(|id| have.contains(id)));
+                            if joins {
+                                list.extend(before.into_iter().filter(|i| {
+                                    i["id"].as_str().is_some_and(|id| !have.contains(id))
+                                        && i["time"].as_str().unwrap_or_default() < oldest.as_str()
+                                }));
+                                older = this.rust().activity_older.clone();
+                            } else {
+                                this.as_mut().rust_mut().activity_paged = false;
+                            }
                         }
                         let json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".into());
                         // Count first, so anything reacting to the feed sees it.
@@ -2532,9 +2544,7 @@ impl qobject::ChatBackend {
         let prefs = notify_prefs(&settings::settings_json(), &load_settings());
         let in_call = ["connected", "connecting", "calling"]
             .contains(&calling::call_state().to_string().as_str());
-        if prefs.mute_all
-            || (in_call && (calling::call_notifications_muted() || !prefs.during_calls))
-        {
+        if in_call && (calling::call_notifications_muted() || !prefs.during_calls) {
             return;
         }
         let availability = my_mri()
@@ -2543,10 +2553,27 @@ impl qobject::ChatBackend {
             .unwrap_or_default();
         let presenting = teams_cli::api::presence::changes().borrow().call
             == teams_cli::api::presence::CallState::Presenting;
-        let decision = toast_decision(&availability, presenting, false);
-        if decision == Toast::Drop || desktop_dnd_holds(false) {
-            return;
-        }
+        // Priority access, per item as for chat messages (Teams'
+        // isFromPriorityContact: a mention or a reaction from one of them):
+        // urgent to the toast rule, the desktop's Do not disturb and, with
+        // "Always allow urgent and priority contact notifications", Mute all.
+        let priority_people = self.rust().priority_people.clone();
+        let gate = |it: &api::activity::ActivityItem| -> Option<Toast> {
+            let priority = from_priority_contact(
+                false,
+                matches!(
+                    it.kind.as_str(),
+                    "mention" | "tagMention" | "mentionInChat" | "reaction"
+                ),
+                &it.actor_mri,
+                &priority_people,
+            );
+            if prefs.mute_all && !(priority && prefs.allow_urgent_when_muted) {
+                return None;
+            }
+            let decision = toast_decision(&availability, presenting, priority);
+            (decision != Toast::Drop && !desktop_dnd_holds(priority)).then_some(decision)
+        };
         let busy = matches!(
             teams_cli::api::presence::Kind::of(&availability),
             teams_cli::api::presence::Kind::Busy | teams_cli::api::presence::Kind::Dnd
@@ -2560,6 +2587,9 @@ impl qobject::ChatBackend {
             if !api::activity::banner_wanted(it, toast, apps, now) {
                 continue;
             }
+            let Some(decision) = gate(it) else {
+                continue;
+            };
             // (Not for the conversation you're looking at, as chat banners.)
             if open_chat.as_deref() == Some(it.thread_id.as_str()) {
                 continue;
