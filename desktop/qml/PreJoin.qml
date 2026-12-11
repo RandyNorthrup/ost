@@ -65,6 +65,9 @@ Window {
         // (The last meeting's details go: the preheat brings this one's.)
         meetingType = ""; alertType = ""; presentCount = 0
         joinChecks = ({}); consentGiven = false; captchaAnswered = false; captchaRequired = false; attendeeAfterChecks = false; consentRefused = false
+        // (Another meeting's check dialogs don't stay open over this one.)
+        consentDialog.close(); captchaDialog.close()
+        waitingForChecks = false; checksWait.stop()
         prejoinPeople = { present: 0, organizers: 0, lobby: 0, people: [] }
         micOn = win.settings.setting("prejoinMicState") !== "false"
         // (Not while it's covered by the companion choice: no camera
@@ -219,6 +222,8 @@ Window {
         if (win.titleFromDetails && i.title) win.subject = i.title
         if (!win.timesKnown) win.setTimes(i.start, i.end)
         win.meetingType = i.meetingType || ""
+        // (Join now was waiting for these: it goes on.)
+        Qt.callLater(win.checksKnown)
         // (A refusal that asked for the consent keeps asking for it.)
         win.joinChecks = Object.assign({}, i.checks || {}, win.consentRefused ? { consent: true } : {})
         // The consent dialog open while its text was on its way: it shows
@@ -487,6 +492,34 @@ Window {
     /// The join the checks stopped was Preview as Attendee (else Join now).
     property bool attendeeAfterChecks: false
     /// The checks answered: on with the join they stopped.
+    /// Join now (or the preview) pressed before the preheat said what the
+    /// meeting asks: Connecting until it does (or a few seconds pass),
+    /// then on through the checks. True while waiting.
+    property bool waitingForChecks: false
+    function awaitChecks(attendee) {
+        if (win.waitingForChecks || win.meetNow || !win.joinUrl || win.calls.prejoinInfoJson || checksWait.expired) return false
+        win.waitingForChecks = true
+        win.attendeeAfterChecks = attendee
+        win.connecting = true
+        checksWait.expired = false
+        checksWait.restart()
+        return true
+    }
+    function checksKnown() {
+        if (!win.waitingForChecks) return
+        win.waitingForChecks = false
+        checksWait.stop()
+        win.connecting = false
+        win.continueAfterChecks()
+        checksWait.expired = false
+    }
+    Timer {
+        id: checksWait
+        interval: 8000
+        // (Waited long enough: the join goes on without the details.)
+        property bool expired: false
+        onTriggered: { checksWait.expired = true; win.checksKnown() }
+    }
     function continueAfterChecks() {
         if (win.attendeeAfterChecks) win.previewAsAttendee()
         else win.joinNow()
@@ -529,6 +562,7 @@ Window {
     }
     function joinNow() {
         if (!win.canJoin) return
+        if (win.awaitChecks(false)) return
         if (win.checksPending()) { win.attendeeAfterChecks = false; return }
         if (win.audio === "computer" || win.audio === "phone") settingsBackend.setSetting("prejoinAudio", win.audio)
         // Teams caches the camera's state, and the mic's when you switched it.
@@ -557,6 +591,7 @@ Window {
         if (!win.canJoin) return
         // (The meeting's checks first, then the preview: Teams' dialog
         // manager stops either join.)
+        if (win.awaitChecks(true)) return
         if (win.checksPending()) { win.attendeeAfterChecks = true; return }
         win.settings.setSetting("prejoinVideoState", win.cameraOn ? "true" : "false")
         autoMuteTip.hide()
@@ -578,6 +613,8 @@ Window {
         win.stopping = false
     }
     function cancel() {
+        // (Still waiting for the meeting's checks: nothing placed yet.)
+        if (win.waitingForChecks) { win.waitingForChecks = false; checksWait.stop() }
         // (Connecting: Teams stops the call it's placing.)
         const joining = win.connecting
         if (joining && !win.lobby) win.stopWhileConnecting()

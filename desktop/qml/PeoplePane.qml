@@ -85,7 +85,7 @@ Rectangle {
     signal muteAll()
     /// The header's More actions (roster-header-more-menu), in Teams'
     /// order; each shows only when Teams would show it:
-    /// [{k, t, icon}] with k "muteAll", "restrictMic" / "allowMic",
+    /// [{k, t, icon}] with k "restrictMic" / "allowMic",
     /// "restrictCamera" / "allowCamera", "lowerHands", "attendance",
     /// "stopSpotlights", "lock" / "unlock".
     property var moreItems: []
