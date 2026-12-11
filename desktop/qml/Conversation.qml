@@ -7,6 +7,7 @@ import "html_text.mjs" as HtmlText
 import "bot_menu.mjs" as BotMenu
 import "timeline_nav.mjs" as TimelineNav
 import "message_group.mjs" as MessageGroup
+import "audio_dropin.mjs" as AudioDropIn
 
 // The open chat: header with tabs and actions, message list, compose box.
 Rectangle {
@@ -1332,6 +1333,21 @@ Rectangle {
         : qsTr("Calls aren't available in chats with more than %1 people").arg(20)
     // A member's name by MRI: call events name people only by MRI, and
     // Teams shows them by their roster name.
+    /// The audio drop-in's state for the harness (TASK-0652): who the header
+    /// shows, the popover and the Ring others to join dialog; `open` opens
+    /// "roster" or "ring".
+    function dropInForTest(open) {
+        if (open === "roster") liveRosterPopover.open()
+        else if (open === "ring") ringOthersDialog.ask()
+        return { callers: joinButton.callers.map(p => p.mri), shown: joinButton.shown, hidden: joinButton.hidden,
+                 visible: joinButton.visible, inCall: root.inThisCall, popover: liveRosterPopover.opened, ring: ringOthersDialog.stateForTest() }
+    }
+    /// The call backend, for the audio drop-in's Join and Ring (qualified).
+    readonly property var callApi: callBackend
+    function memberPresence(mri) {
+        var m = root.chatMembers.find(p => (p.mri || "").toLowerCase() === String(mri || "").toLowerCase())
+        return m ? (m.presence || "") : ""
+    }
     function memberName(mri) {
         const m = root.chatMembers.find(p => (p.mri || "").toLowerCase() === String(mri || "").toLowerCase())
         return m ? m.name : ""
@@ -2407,7 +2423,9 @@ Rectangle {
             visible: root.isGroup && !root.isChannel && !root.isSelf && !root.isMeetingChat && !root.callHidden && (root.callGoing || root.inThisCall)
             readonly property var starts: root.messages.filter(m => m.kind === "call" && m.call_state === "started" && m.call_active)
             // Who is in the call: the roster while we're in it, otherwise who
-            // started it. Teams shows at most 5, then a "+N" avatar.
+            // started it (people only). Teams' header shows 3 avatars at
+            // most; more than 3 show 1 and the rest as "+N" text (805363
+            // 349182, the facepile 45583 with showHiddenCountersAsTextOnly).
             readonly property var callers: {
                 const out = []
                 if (root.inThisCall) {
@@ -2422,9 +2440,10 @@ Rectangle {
                     const seen = {}
                     for (const m of starts) if (m.sender_mri && !seen[m.sender_mri]) { seen[m.sender_mri] = true; out.push({ mri: m.sender_mri, name: m.sender || root.memberName(m.sender_mri) }) }
                 }
-                return out
+                return out.filter(p => AudioDropIn.isPerson(p.mri))
             }
-            readonly property int hidden: Math.max(0, callers.length - 5)
+            readonly property int shown: AudioDropIn.visibleAvatars(callers.length)
+            readonly property int hidden: Math.max(0, callers.length - shown)
             x: rosterCount.leftEdge - 8 - width; anchors.verticalCenter: parent.verticalCenter
             width: pillRow.width + 2; height: 34; radius: 6
             gradient: Gradient {
@@ -2452,28 +2471,49 @@ Rectangle {
                         // Each overlaps the next by 10 (margin-right -10).
                         spacing: -10
                         Repeater {
-                            model: joinButton.callers.slice(0, 5)
+                            model: joinButton.callers.slice(0, joinButton.shown)
                             Avatar { required property var modelData; size: 24; name: modelData.name || "?"; photoId: modelData.mri }
                         }
-                        Rectangle {
+                        // The rest as text (NeutralForeground2, 14 px).
+                        Text {
                             visible: joinButton.hidden > 0
-                            width: 24; height: 24; radius: 12
-                            // Fluent's neutral avatar: NeutralBackground6,
-                            // NeutralForeground3, 10 px semibold at size 24.
-                            color: theme.pick("#EBEBEB", "#333333", "#000000")
-                            Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: "+" + joinButton.hidden; font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: theme.pick("#616161", "#ADADAD", "#FFFFFF") }
+                            leftPadding: 14
+                            anchors.verticalCenter: parent.verticalCenter
+                            textFormat: Text.PlainText
+                            text: "+" + joinButton.hidden
+                            font.family: theme.font; font.pixelSize: 14
+                            color: theme.textSecondary
                         }
                     }
                     HoverHandler { id: rosterPillHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: participants.visible = !participants.visible }
+                    // Teams' live roster popover (TASK-0652).
+                    TapHandler { onTapped: liveRosterPopover.opened ? liveRosterPopover.close() : liveRosterPopover.open() }
                     ToolTip {
-                        visible: rosterPillHover.hovered; delay: 500
+                        visible: rosterPillHover.hovered && !liveRosterPopover.opened; delay: 500
                         y: parent.height + 4; padding: 8
                         background: FluentSurface { depth: 16; radius: 4 }
-                        contentItem: Text { text: qsTr("View participants"); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                        contentItem: Text { text: qsTr("View participants", "messaging:k1yttbndw"); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
                     }
                     Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("View participants")
+                    Accessible.name: qsTr("View participants", "messaging:k1yttbndw")
+                    Accessible.onPressAction: liveRosterPopover.open()
+                    AudioDropInRoster {
+                        id: liveRosterPopover
+                        th: root.th
+                        anchorItem: liveRoster
+                        people: joinButton.callers.map(p => ({ mri: p.mri, name: p.name, presence: root.memberPresence(p.mri) }))
+                        inCall: root.inThisCall
+                        onRingOthers: ringOthersDialog.ask()
+                    }
+                    RingOthersDialog {
+                        id: ringOthersDialog
+                        th: root.th
+                        // (You are never listed: your row is left out here too.)
+                        members: root.chatMembers.filter(m => !m.me).map(m => ({ mri: m.mri, name: m.name, presence: m.presence || "" }))
+                        inCall: joinButton.callers
+                        me: (root.chatMembers.find(m => m.me) || {}).mri || ""
+                        onRing: people => { for (var i = 0; i < people.length; i++) root.callApi.inviteToCall(people[i].id, people[i].name) }
+                    }
                 }
                 Rectangle { visible: !root.inThisCall; width: 0.67; height: 32; color: theme.stroke }
                 Rectangle {
@@ -2484,7 +2524,7 @@ Rectangle {
                     color: joinHover.hovered ? theme.hover : theme.surface
                     Text { id: joinText; anchors.centerIn: parent; text: qsTr("Join"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill4, joinHover.hovered ? theme.brand : theme.textStrong) }
                     HoverHandler { id: joinHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { enabled: callBackend.callState === ""; onTapped: callBackend.joinGroupCall() }
+                    TapHandler { enabled: callBackend.callState === ""; onTapped: root.callApi.joinGroupCall() }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Join")
                 }
