@@ -1846,7 +1846,7 @@ pub struct WebRtcAudioSession {
     /// Teams' network strength for this call (0 Good, 1 Poor, 2 Bad),
     /// rated every second.
     strength: Arc<std::sync::atomic::AtomicU8>,
-    /// Its call health counts (made by `call_health::begin_call`, fed by
+    /// Its call health counts (made by `call_health::new_session`, fed by
     /// its receive loop): what the reconnect watch reads while its call is
     /// the one shown, held calls' sessions keeping theirs.
     health: Arc<super::call_health::Media>,
@@ -3204,8 +3204,9 @@ impl WebRtcAudioSession {
             tracker
         });
 
-        // Call health counts this call from here.
-        let health = super::call_health::begin_call();
+        // Call health counts this session from here (its counts are the
+        // call's once its path works: below).
+        let health = super::call_health::new_session();
         // Receive and demultiplex.
         let pending = ice::PendingChecks::default();
         tasks.push(tokio::spawn(recv_loop(RecvCtx {
@@ -3346,6 +3347,9 @@ impl WebRtcAudioSession {
         };
         *srtp_ctx.lock().await = Some(keys.streams()?);
         tracing::info!("DTLS-SRTP established");
+        // Its path works: its counts are the call's (a session that failed
+        // before this never took the running one's place).
+        super::call_health::adopt(health.clone());
         // Teams' verification numbers for this session (shown when the
         // call is end-to-end encrypted).
         let security_numbers = security_numbers(dtls.ssl());
