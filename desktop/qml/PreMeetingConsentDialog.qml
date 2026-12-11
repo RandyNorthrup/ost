@@ -16,7 +16,8 @@ Popup {
     parent: Overlay.overlay
     modal: true; focus: true
     padding: 0
-    width: 560
+    // (Narrower in a narrow pre-join, so the text and buttons stay in it.)
+    width: Math.min(560, parent ? parent.width - 32 : 560)
     height: Math.min(parent ? parent.height - 48 : 520, 24.67 + 31.33 + 16 + body.implicitHeight + 24 + 44 + 24.67)
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape

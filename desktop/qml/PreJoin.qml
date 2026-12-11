@@ -540,6 +540,8 @@ Window {
     /// asking for them (Teams' isCaptchaEnabledOnRetry; the consent).
     function retryChecks(reason) {
         win.connecting = false
+        // (The refused call is over: its "ended" doesn't block the retry.)
+        if (win.calls.callState === "ended") win.calls.callState = ""
         win.show(); win.raise(); win.requestActivate()
         if (reason === "captchaRequired") { win.captchaRequired = true; win.captchaAnswered = false }
         else { win.consentRefused = true; win.joinChecks = Object.assign({}, win.joinChecks, { consent: true }); win.consentGiven = false }
@@ -625,7 +627,11 @@ Window {
     /// The call connected (or failed): the pre-join goes, as Teams' turns
     /// into the meeting.
     // Closing the window while connecting is Cancel.
-    onClosing: if (connecting) { stopWhileConnecting(); connecting = false }
+    onClosing: {
+        // (A join still waiting for the meeting's checks goes with it.)
+        if (waitingForChecks) { waitingForChecks = false; checksWait.stop() }
+        if (connecting) { stopWhileConnecting(); connecting = false }
+    }
     function finishConnecting() {
         if (!connecting || stopping) return
         connecting = false
