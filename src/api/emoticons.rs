@@ -37,6 +37,296 @@ pub struct Emoticon {
     pub diverse: bool,
     #[serde(default)]
     pub keywords: Vec<String>,
+    /// How popular it is (1 the most): search ranks popular ones higher.
+    #[serde(
+        default,
+        rename = "popularityRank",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub popularity_rank: Option<f64>,
+}
+
+/// A row of the compose box's `:` emoji suggestions.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ShortcodeHit {
+    pub id: String,
+    /// What the row shows, `:name:`.
+    pub label: String,
+    /// Where the typed text is in `label` (UTF-16 units), for the bold
+    /// part; -1 when it isn't.
+    pub match_at: i32,
+    pub match_len: i32,
+    pub description: String,
+    pub diverse: bool,
+}
+
+/// Teams' text emoticons (`:)`, `;)`, `<3`): a shortcut that is one is
+/// left out of the shortcut search, and typed alone it becomes its
+/// emoticon (Teams' 486195 `a`, its compose box on Teams web 2026-12-09).
+/// A text emoticon in either case: the catalogue lists ":d" next to ":D",
+/// and Teams' pattern knows only the capital one. The lower-case reading
+/// is only for a short one with punctuation (":d", ":-p"): the pattern is
+/// anchored at its start only, so a word in capitals ("(D" of "(dogface)",
+/// "ID" of "idea", "BO" of "box;doc1") would match too.
+fn is_text_emoticon_any_case(w: &str) -> bool {
+    text_emoticon_re().is_match(w)
+        || (w.chars().count() <= 4
+            && !w.starts_with('(')
+            && w.chars().any(|c| !c.is_alphanumeric())
+            && text_emoticon_re().is_match(&w.to_uppercase()))
+}
+
+fn text_emoticon_re() -> &'static regex::Regex {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| {
+        regex::Regex::new(
+            r#"^(?:[*-]{0,2}[\:;|I><8B(X*\\+@_=]{1,2}'?[-=]?[D>)\]*PX#?|(&/\\SOI<$@{][/\\_3()]{0,2})|<3$"#,
+        )
+        .expect("text emoticon pattern")
+    })
+}
+
+/// A shortcut as the search reads it: without its parentheses and a
+/// Unicode id's number (`(1f601_beamingface)` → `beamingface`), and
+/// `name;doc` (custom emoji) as its name (Teams' 486195 `N9`).
+fn shortcut_word(s: &str) -> String {
+    let t = s
+        .strip_prefix('(')
+        .and_then(|x| x.strip_suffix(')'))
+        .unwrap_or(s);
+    let parts: Vec<&str> = t.split(';').collect();
+    if parts.len() == 2 {
+        return parts[0].to_string();
+    }
+    if t.chars().next().is_some_and(|c| c.is_ascii_digit())
+        && let Some(i) = t
+            .char_indices()
+            .skip(2)
+            .find(|(_, c)| *c == '_')
+            .map(|(i, _)| i)
+        && i + 1 < t.len()
+    {
+        return t[i + 1..].replace('_', "");
+    }
+    t.to_string()
+}
+
+fn utf16_len(s: &str) -> usize {
+    s.encode_utf16().count()
+}
+
+/// `needle`'s place in `hay` in UTF-16 units, as JavaScript's indexOf.
+fn utf16_find(hay: &str, needle: &str) -> Option<usize> {
+    hay.find(needle).map(|b| utf16_len(&hay[..b]))
+}
+
+fn split_marks(s: &str) -> String {
+    s.split(|c: char| c.is_whitespace() || c == '_' || c == '-')
+        .collect::<String>()
+}
+
+fn has_marks(s: &str) -> bool {
+    s.chars().any(|c| c.is_whitespace() || c == '_' || c == '-')
+}
+
+/// Teams' match score of a word against what's typed (127739 `c`).
+fn prefix_score(word: &str, typed: &str, r: f64) -> f64 {
+    let (s, a) = (word.to_lowercase(), typed.to_lowercase());
+    if s.starts_with(&a) {
+        utf16_len(typed) as f64 * r
+    } else if utf16_len(&split_marks(&a)) >= 2 && s.contains(&a) {
+        utf16_len(typed) as f64 * (r / 2.0)
+    } else {
+        0.0
+    }
+}
+
+/// The whole score of a shortcut against what's typed (127739's inner
+/// function): the best of a prefix, a match without separators, and a
+/// prefix of one of its words; then how much of it matched, and how early.
+fn shortcut_score(word: &str, typed: &str) -> f64 {
+    let mut s = prefix_score(word, typed, 2.0);
+    if !has_marks(typed) {
+        s = s.max(prefix_score(&split_marks(word), &split_marks(typed), 2.0));
+    }
+    for part in word.split(|c: char| c.is_whitespace() || c == '_' || c == '-') {
+        s = s.max(prefix_score(part, typed, 1.5));
+    }
+    if s == 0.0 {
+        return 0.0;
+    }
+    let (e, t) = (split_marks(word), split_marks(typed));
+    match utf16_find(&e, &t) {
+        Some(r) => {
+            let len = utf16_len(&e) as f64;
+            s + utf16_len(&t) as f64 / len + (1.0 - r as f64 / len)
+        }
+        None => s,
+    }
+}
+
+impl Catalog {
+    /// Every emoticon once, in the catalogue's order.
+    fn unique(&self) -> Vec<&Emoticon> {
+        let mut seen = std::collections::HashSet::new();
+        self.categories
+            .iter()
+            .flat_map(|c| c.emoticons.iter())
+            .filter(|e| seen.insert(e.id.as_str()))
+            .collect()
+    }
+
+    /// The compose box's `:` suggestions for `query` (without its colons),
+    /// as Teams ranks them (its emoji search worker, 127739, and the
+    /// colon autocomplete, 2026-12-09): an exact shortcut first (200), a
+    /// shortcut that starts with or contains it, a keyword that starts
+    /// with it, recent ones a tenth higher, popular ones a little higher;
+    /// ties by id. At most 40. `exact` (a closing colon typed) finds only
+    /// the emoticon whose shortcut or id is exactly `query`.
+    pub fn shortcode_search(
+        &self,
+        query: &str,
+        exact: bool,
+        recent: &[String],
+    ) -> Vec<ShortcodeHit> {
+        let g = query.trim().to_lowercase();
+        if g.is_empty() {
+            return Vec::new();
+        }
+        let all = self.unique();
+        if exact {
+            // The id or a shortcut as stored ("(sob)" typed ":sob:"), any
+            // case; else a shortcut as the list shows it (a numbered id's
+            // name, a custom emoji's name), so what's listed converts.
+            let plain = |e: &&Emoticon| {
+                e.id.to_lowercase() == g
+                    || e.shortcuts.iter().any(|s| {
+                        let s = s.to_lowercase();
+                        s == g
+                            || s.strip_prefix('(').and_then(|x| x.strip_suffix(')'))
+                                == Some(g.as_str())
+                    })
+            };
+            let listed = |e: &&Emoticon| {
+                e.shortcuts
+                    .iter()
+                    .chain(std::iter::once(&e.id))
+                    .any(|s| shortcut_word(s).to_lowercase() == g)
+            };
+            return all
+                .iter()
+                .copied()
+                .find(plain)
+                .or_else(|| all.iter().copied().find(listed))
+                .map(|e| self.hit(e, &g))
+                .into_iter()
+                .collect();
+        }
+        let mut ranked: Vec<(f64, &Emoticon)> = Vec::new();
+        for e in all {
+            let mut words: Vec<String> = Vec::new();
+            for w in e
+                .shortcuts
+                .iter()
+                .chain(std::iter::once(&e.id))
+                .filter(|w| !w.is_empty() && !is_text_emoticon_any_case(w))
+                .map(|w| shortcut_word(w))
+            {
+                if !words.contains(&w) {
+                    words.push(w);
+                }
+            }
+            let mut t = 0.0;
+            let exact_word = words.contains(&g);
+            if exact_word {
+                t += 200.0;
+            }
+            let f = words
+                .iter()
+                .map(|w| shortcut_score(w, &g))
+                .fold(0.0, f64::max);
+            t += f;
+            if exact_word || f > 0.0 {
+                t += 1000.0;
+            }
+            if e.keywords.iter().any(|k| k.starts_with(&g)) {
+                t += utf16_len(&g) as f64;
+            }
+            if recent.contains(&e.id) {
+                t *= 1.1;
+            }
+            if t > 0.0 {
+                if let Some(rank) = e.popularity_rank.filter(|r| *r > 0.0) {
+                    t += 1549.0 / rank / 100.0;
+                }
+                ranked.push((t + 1.0, e));
+            }
+        }
+        ranked.sort_by(|a, b| {
+            b.0.partial_cmp(&a.0)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.1.id.to_lowercase().cmp(&b.1.id.to_lowercase()))
+        });
+        ranked
+            .into_iter()
+            .take(40)
+            .map(|(_, e)| self.hit(e, query))
+            .collect()
+    }
+
+    /// A row's label: the first of its word shortcuts (then its id) that
+    /// holds what's typed, else its first shortcut that isn't a text
+    /// emoticon (Teams' getMenuShortcutForDisplay), as `:name:`. (A text
+    /// emoticon such as ":D" is never the label.)
+    fn hit(&self, e: &Emoticon, query: &str) -> ShortcodeHit {
+        let q = query.trim().trim_matches(':').to_lowercase();
+        let words: Vec<String> = e
+            .shortcuts
+            .iter()
+            .filter(|w| !is_text_emoticon_any_case(w))
+            .chain(std::iter::once(&e.id))
+            .map(|w| shortcut_word(w))
+            .collect();
+        let name = words
+            .iter()
+            .find(|w| !q.is_empty() && w.to_lowercase().contains(&q))
+            .cloned()
+            .or_else(|| {
+                e.shortcuts
+                    .iter()
+                    .find(|w| !w.is_empty() && !is_text_emoticon_any_case(w))
+                    .map(|w| shortcut_word(w))
+            })
+            .unwrap_or_else(|| shortcut_word(&e.id));
+        let at = if q.is_empty() {
+            None
+        } else {
+            utf16_find(&name.to_lowercase(), &q)
+        };
+        ShortcodeHit {
+            id: e.id.clone(),
+            label: format!(":{name}:"),
+            match_at: at.map_or(-1, |a| a as i32 + 1),
+            match_len: if at.is_some() {
+                utf16_len(&q) as i32
+            } else {
+                0
+            },
+            description: e.description.clone(),
+            diverse: e.diverse,
+        }
+    }
+
+    /// The emoticon a typed text emoticon (`:)`, `<3`, at most four
+    /// characters) becomes, as Teams' compose box turns it at once.
+    pub fn text_emoticon(&self, typed: &str) -> Option<&Emoticon> {
+        if typed.is_empty() || utf16_len(typed) > 4 || !text_emoticon_re().is_match(typed) {
+            return None;
+        }
+        self.unique()
+            .into_iter()
+            .find(|e| e.shortcuts.iter().any(|s| s == typed))
+    }
 }
 
 /// A picker category.
@@ -448,6 +738,18 @@ fn raster_kind(bytes: &[u8]) -> Option<&'static str> {
     } else {
         None
     }
+}
+
+/// A raster picture's media type by its magic bytes ([`is_raster`]'s
+/// formats), as an upload declares it.
+pub fn raster_media_type(bytes: &[u8]) -> Option<&'static str> {
+    raster_kind(bytes).map(|k| match k {
+        "jpg" => "image/jpeg",
+        "png" => "image/png",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        _ => "image/bmp",
+    })
 }
 
 /// Whether bytes are a picture in one of the raster formats OST shows
@@ -997,6 +1299,141 @@ async fn image_file_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Real records from Teams' catalogue (metadata ec457617…, en-us),
+    /// for the `:` suggestions.
+    const SHORTCODE_FIXTURE: &str = r##"{"categories": [{"id": "fixture", "title": "Fixture", "emoticons": [{"id": "smileeyes", "description": "Smile eyes", "shortcuts": ["(smileeyes)"], "keywords": ["adorable", "bliss", "blush", "cute", "delicate", "discrete", "eye", "eyes", "face", "funny", "glad", "happy", "joy", "satisfied", "smile", "smiling", "sweet", "thanks"], "popularityRank": 5, "diverse": false, "unicode": "😊"}, {"id": "smirk", "description": "Smirking", "shortcuts": ["(smirk)"], "keywords": ["boss", "dapper", "face", "flirt", "homie", "kidding", "leer", "maybe", "perhaps", "shade", "slick", "sly", "smirk", "smug", "snarky", "snicker", "suave", "suspicious", "swag"], "popularityRank": 48, "diverse": false, "unicode": "😏"}, {"id": "50th_smile", "description": "50th Smile", "shortcuts": ["(50th_smile)"], "keywords": ["50th", "emoji", "face", "happy", "pixel", "slightly", "smile", "smiling"], "popularityRank": 50, "diverse": false, "unicode": "🙂"}, {"id": "smile", "description": "Smile", "shortcuts": [":)", ":-)", ":=)", "(smile)"], "keywords": ["blissful", "face", "glad", "happy", "joy", "joyful", "slightly", "smile", "smiling"], "popularityRank": 50, "diverse": false, "unicode": "🙂"}, {"id": "smiledog", "description": "Smile dog", "shortcuts": ["(dogface)", "(smiledog)"], "keywords": ["adorbs", "animal", "dog", "face", "funny", "happy", "pet", "puppies", "puppy", "slightly", "smile", "smiling"], "popularityRank": 151, "diverse": false, "unicode": "🐶"}, {"id": "hearteyesmonkey", "description": "Heart eyes monkey", "shortcuts": ["(hearteyesmonkey)"], "keywords": ["143", "animal", "bae", "cheeky", "eye", "eyes", "face", "feels", "heart", "heart-eyes", "hearts", "ily", "kisses", "love", "monkey", "romance", "romantic", "smile", "smiling", "with", "xoxo"], "popularityRank": 3, "diverse": false, "unicode": "😍"}, {"id": "hearteyes", "description": "Heart eyes", "shortcuts": ["(hearteyes)"], "keywords": ["143", "adore", "amore", "bae", "excited", "eye", "face", "feels", "heart", "heart-eyes", "hearteyes", "hearts", "ily", "inlove", "kiss", "kisses", "like", "love", "loving", "pleased", "romance", "romantic", "smile", "wow", "xoxo"], "popularityRank": 3, "diverse": false, "unicode": "😍"}, {"id": "loudlycrying", "description": "Loudly crying", "shortcuts": ["(sob)", "(loudlycrying)"], "keywords": ["bawling", "cry", "crying", "face", "loudly", "sad", "smiley", "sob", "tear", "tears", "unhappy", "wail"], "popularityRank": 8, "diverse": false, "unicode": "😭"}, {"id": "1f601_beamingfacewithsmilingeyes", "description": "Beaming face with smiling eyes", "shortcuts": ["(beamingfacewithsmilingeyes)", "(1f601_beamingfacewithsmilingeyes)"], "keywords": ["beam", "beaming", "braces", "eye", "eyes", "face", "funny", "glee", "grin", "grinning", "happy", "joy", "jubilant", "laugh", "lmao", "nice", "rofl", "smile", "smiles", "smiling", "teehee", "teeth"], "popularityRank": 13, "diverse": false, "unicode": "😁"}, {"id": "grinningfacewithsmilingeyes", "description": "Grinning face with smiling eyes", "shortcuts": [":D", ":-D", ":=D", ":d", ":-d", ":=d", ":>", ":->", "(lol)"], "keywords": ["eye", "eyes", "face", "grin", "grinning", "happy", "laugh", "lol", "mouth", "open", "smile", "smiling"], "popularityRank": 53, "diverse": false, "unicode": "😄"}, {"id": "heart", "description": "Heart", "shortcuts": ["(heart)", "<3"], "keywords": ["love", "heart", "red"], "popularityRank": 2, "diverse": false, "unicode": "❤️"}, {"id": "wink", "description": "Wink", "shortcuts": [";)", ";-)", ";=)", "(wink)"], "keywords": ["cheeky", "doze", "face", "flirt", "heartbreaker", "sexy", "slide", "tease", "wink", "winking", "winks"], "popularityRank": 25, "diverse": false, "unicode": "😉"}, {"id": "sad", "description": "Sad", "shortcuts": [":(", ":-(", ":=(", "(sad)", ":<", ":-<"], "keywords": ["face", "frown", "frowning", "sad", "slightly", "upset"], "popularityRank": 163, "diverse": false, "unicode": "🙁"}]}]}"##;
+
+    fn ids(hits: &[ShortcodeHit]) -> Vec<&str> {
+        hits.iter().map(|h| h.id.as_str()).collect()
+    }
+
+    #[test]
+    fn shortcode_search_ranks_as_teams() {
+        let c = Catalog::from_json(SHORTCODE_FIXTURE.as_bytes()).unwrap();
+        // Teams web 2026-12-09 (OST Test 3), ":smi" and ":sm".
+        let hits = c.shortcode_search("smi", false, &[]);
+        assert_eq!(
+            ids(&hits)[..7],
+            [
+                "smileeyes",
+                "smirk",
+                "50th_smile",
+                "smile",
+                "smiledog",
+                "1f601_beamingfacewithsmilingeyes",
+                "grinningfacewithsmilingeyes"
+            ]
+        );
+        // Then the keyword matches (heart eyes' keywords hold "smi…").
+        let hits_sm = c.shortcode_search("sm", false, &[]);
+        assert_eq!(
+            ids(&hits_sm)[..3],
+            ["smileeyes", "hearteyesmonkey", "smirk"]
+        );
+        // Labels: the shortcut holding what's typed, the Unicode id's
+        // number left out, else the first word shortcut (":sob:").
+        let label = |id: &str| hits.iter().find(|h| h.id == id).unwrap().label.clone();
+        assert_eq!(label("50th_smile"), ":smile:");
+        assert_eq!(
+            label("1f601_beamingfacewithsmilingeyes"),
+            ":beamingfacewithsmilingeyes:"
+        );
+        // (Matched by its keywords: no shortcut holds "smi".)
+        assert_eq!(label("loudlycrying"), ":sob:");
+        let cry = c.shortcode_search("cry", false, &[]);
+        assert!(
+            cry.iter()
+                .any(|h| h.id == "loudlycrying" && h.label == ":loudlycrying:"),
+            "{cry:?}"
+        );
+        // A letter in a text emoticon (":D") doesn't make it the label.
+        let grin = c.get("grinningfacewithsmilingeyes").unwrap();
+        assert_eq!(c.hit(grin, "d").label, ":lol:");
+        assert_eq!(c.hit(grin, "lo").label, ":lol:");
+        assert!(is_text_emoticon_any_case(":d") && is_text_emoticon_any_case(":-p"));
+        for word in [
+            "(dogface)",
+            "(xp)",
+            "idea",
+            "birthdaycake",
+            "box;doc1",
+            "xoxo",
+            "bomb",
+        ] {
+            assert!(!is_text_emoticon_any_case(word), "{word}");
+        }
+        let dog = c.get("smiledog").unwrap();
+        assert_eq!(c.hit(dog, "d").label, ":dogface:");
+        // (Nor does it make the emoticon a hit: ":-d" isn't a word.)
+        assert!(
+            !c.shortcode_search("d", false, &[])
+                .iter()
+                .any(|h| h.id == "grinningfacewithsmilingeyes")
+        );
+        let smirk = hits.iter().find(|h| h.id == "smirk").unwrap();
+        assert_eq!((smirk.match_at, smirk.match_len), (1, 3));
+        // A closing colon: only the exact one.
+        assert_eq!(ids(&c.shortcode_search("smile", true, &[])), ["smile"]);
+        assert!(c.shortcode_search("smil", true, &[]).is_empty());
+        // Recent ones rank a tenth higher.
+        let recent = c.shortcode_search("smi", false, &["smile".to_string()]);
+        assert_eq!(recent[0].id, "smile");
+        assert!(c.shortcode_search("  ", false, &[]).is_empty());
+    }
+
+    #[test]
+    fn exact_shortcodes_match_as_listed() {
+        let c = Catalog::from_json(SHORTCODE_FIXTURE.as_bytes()).unwrap();
+        let id = |q: &str| {
+            c.shortcode_search(q, true, &[])
+                .first()
+                .map(|h| h.id.clone())
+        };
+        assert_eq!(id("sob").as_deref(), Some("loudlycrying"));
+        assert_eq!(id("SMILE").as_deref(), Some("smile"));
+        assert_eq!(id("dogface").as_deref(), Some("smiledog"));
+        // A numbered id's name, as the list shows it.
+        assert_eq!(
+            id("beamingfacewithsmilingeyes").as_deref(),
+            Some("1f601_beamingfacewithsmilingeyes")
+        );
+        assert_eq!(id("nosuch"), None);
+    }
+
+    #[test]
+    fn upload_types_by_their_bytes() {
+        assert_eq!(
+            raster_media_type(b"\x89PNG\r\n\x1a\n...."),
+            Some("image/png")
+        );
+        assert_eq!(
+            raster_media_type(&[0xff, 0xd8, 0xff, 0xe0]),
+            Some("image/jpeg")
+        );
+        assert_eq!(raster_media_type(b"GIF89a.."), Some("image/gif"));
+        assert_eq!(
+            raster_media_type(b"RIFF\0\0\0\0WEBPVP8 "),
+            Some("image/webp")
+        );
+        assert_eq!(raster_media_type(b"<svg xmlns="), None);
+    }
+
+    #[test]
+    fn text_emoticons_turn_as_teams() {
+        let c = Catalog::from_json(SHORTCODE_FIXTURE.as_bytes()).unwrap();
+        let id = |t: &str| c.text_emoticon(t).map(|e| e.id.clone());
+        assert_eq!(id(":)").as_deref(), Some("smile"));
+        assert_eq!(id(";)").as_deref(), Some("wink"));
+        assert_eq!(id(":(").as_deref(), Some("sad"));
+        assert_eq!(id(":D").as_deref(), Some("grinningfacewithsmilingeyes"));
+        assert_eq!(id("<3").as_deref(), Some("heart"));
+        // Word shortcuts aren't text emoticons; nor is anything longer.
+        assert_eq!(id("(smile)"), None);
+        assert_eq!(id("(heart)"), None);
+        assert_eq!(id(":)))))"), None);
+        assert_eq!(id(""), None);
+    }
 
     /// A picture kept by an earlier fetch is found without one, and an SVG
     /// only where the fetch would have kept it (TASK-0583).

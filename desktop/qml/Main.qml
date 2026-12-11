@@ -491,6 +491,8 @@ Window {
     // Teams' Reply to message: the last message quoted in the message box.
     Shortcut { sequence: "Alt+Shift+R"; onActivated: if (conversation.visible) conversation.replyToLatest() }
     Shortcut { sequence: "Alt+Shift+O"; onActivated: if (conversation.visible) conversation.attachFile() }
+    // Teams' Record video clip (Alt+Shift+E, the recorder's {hotkey}).
+    Shortcut { sequence: "Alt+Shift+E"; onActivated: if (conversation.visible) conversation.recordClipShortcut() }
     // Teams' Mark all as read (Shift+Esc) and Collapse all sections (Alt+Q)
     // are the chat list header's commands: they act while the list shows.
     // Shift+Esc asks first (enableMAARConfirmDialog) until "Don't ask
@@ -2227,6 +2229,14 @@ Window {
     // The Meeting Recaps app on Audio recaps (the audio recap mini player's
     // View generated audio recaps).
     function openAudioRecaps() { rail.openApp("recaps"); recapsView.openTab("audio"); window.raise(); window.requestActivate() }
+    // The compose box's /workflows in a chat (the chat list's Set workflows).
+    function chatWorkflowsFor(id, name) { workflowsDialog.startChat(id, name) }
+    // The compose box's /goto: the title bar's go-to list and its pick.
+    function gotoRowsFor(q) { return titleBar.gotoRowsFor(q) }
+    function gotoPick(item) {
+        if (item.kind === "person") { if (item.chat) titleBar.openChat(item.chat, item.plain_name || item.name); else titleBar.openPerson(item.oid, item.plain_name || item.name) }
+        else if (item.kind === "chat" || item.kind === "channel" || item.kind === "team") titleBar.openChat(item.thread, item.title || "")
+    }
     function showToast(d) {
         toast.toastData = d
         toastTimer.interval = d.duration || (d.intent === "error" ? 2000 : 5000)
@@ -5443,7 +5453,7 @@ Window {
         id: chatCopilotHistory
         readonly property bool shown: conversation.visible && conversation.copilotHistoryOpen
         visible: shown
-        anchors { top: appBanner.bottom; bottom: statusBar.top; right: findPane.left }
+        anchors { top: appBanner.bottom; bottom: statusBar.top; right: chatDetails.left }
         width: shown ? 360 : 0
         onClosed: conversation.copilotHistoryOpen = false
     }
@@ -5463,6 +5473,33 @@ Window {
             chatBackend.selectChat(thread, c ? c.name : "")
         }
         conversation.showFound(id, [], post)
+    }
+    // A chat's details, "In this chat" (Teams' chat info pane, where Find
+    // goes: TASK-0612).
+    ChatDetailsPane {
+        id: chatDetails
+        readonly property bool shown: conversation.visible && conversation.detailsPaneOpen && conversation.tab === "" && !conversation.isChannel
+        visible: shown
+        anchors { top: appBanner.bottom; bottom: statusBar.top; right: findPane.left }
+        width: shown ? theme.endSlotWidth(window.width, chatList.x + chatList.width) : 0
+        group: conversation.isGroup || conversation.isMeetingChat
+        chatId: chatBackend.currentChatId
+        members: shown ? conversation.detailsMembers() : []
+        pinned: shown ? conversation.detailsPinned() : []
+        files: shown ? conversation.detailsFiles() : []
+        onClosed: conversation.detailsPaneOpen = false
+        onFindRequested: conversation.toggleFind()
+        onSeeAllPeople: conversation.openParticipants()
+        // (A pin can be older than the loaded page: seek it, as the banner.)
+        onJumpTo: id => conversation.showMessage(id)
+        onUnpin: id => chatBackend.setMessagePinned(id, false)
+        onCopyMessageLink: id => conversation.copyLinkOf(id)
+        onOpenFile: f => conversation.openFileRequested(f)
+        onFileAction: (f, label) => conversation.fileCardAct(f, label)
+        Connections {
+            target: conversation
+            function onPinnedSeeAll() { chatDetails.view = "pinned" }
+        }
     }
     // Find in chat / channel (Teams' pane on the right).
     FindPane {

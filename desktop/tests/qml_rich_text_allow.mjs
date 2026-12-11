@@ -78,8 +78,11 @@ export const RICH_TEXT_ALLOW = [
   { file: "ComposeBox.qml", id: "1468a8f050", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("Uploading a copy because a file with the same name is shared %1"
   { file: "ComposeBox.qml", id: "5299751816", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // root.scheduleText(root.editing ? qsTr("Select <strong>Done</strong> to
   { file: "ComposeBox.qml", id: "79773493c4", why: "every outside string in it is escaped in QML first" }, // sug.modelData.count > 0 ? "<b>" + theme.esc(sug.modelData.averageText)
-  { file: "ComposeBox.qml", id: "4c0ddd2602", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // prow.action ? prow.modelData.name : root.boldMatch(prow.modelData.name
+  { file: "ComposeBox.qml", id: "11f2c86021", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>; the (You)/(External) postfix is a translation" }, // prow.action ? prow.modelData.name : root.boldMatch(prow.modelData.name
   { file: "ComposeBox.qml", id: "4233a12bb2", why: "your own roamed draft: edit_html from the engine's sanitizer, else its text escaped" }, // root.conflictDraft ? theme.messageHtml(String(root.conflictDraft.editH
+  { file: "ComposeBox.qml", id: "6d11efc422", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.gotoBold(grow.title, gotoField.text)
+  // ComposeSuggest.qml
+  { file: "ComposeSuggest.qml", id: "e49aae9ada", why: "every outside string in it is escaped in QML first" }, // at < 0 ? theme.esc(label) : theme.esc(label.slice(0, at)) + "<b>" + t
   // ConnectorCard.qml
   { file: "ConnectorCard.qml", id: "d39a1aef77", why: "connector HTML through the engine's sanitizer (backend.safeCardHtml); markdown and plain text escaped by inline()" }, // parent.modelData.para ? theme.linkCss(linkColor) + parent.modelData.pa
   { file: "ConnectorCard.qml", id: "17581d698c", why: "connector HTML through the engine's sanitizer (backend.safeCardHtml); markdown and plain text escaped by inline()" }, // theme.linkCss(linkColor) + parent.modelData

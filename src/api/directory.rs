@@ -116,6 +116,17 @@ pub async fn privacy_statement_url(client: &TeamsClient) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn group_picture_presets_are_teams_files() {
+        // As Teams' asset host names them (checked 2026-12-09).
+        let url = |n| super::group_picture_preset_url(n).unwrap();
+        assert!(url("Rocket").ends_with("/groupchatavatar/120/Rocket.png"));
+        assert!(url("Dog face").ends_with("/DogFace.png"));
+        assert!(url("Globe showing Europe-Africa").ends_with("/GlobeShowingEuropeAfrica.png"));
+        assert!(url("Buoy the beach guard").ends_with("/BuoyTheBeachGuard.png"));
+        assert!(super::group_picture_preset_url("Nope").is_none());
+    }
     #[test]
     fn short_names_as_teams() {
         use super::short_name;
@@ -165,6 +176,10 @@ mod tests {
         assert_eq!(one_on_one_chat_id(them, me), expected);
     }
 }
+
+/// A chat id's suffix asking for its members' merged picture even when it
+/// has a picture of its own.
+pub const MERGED_ONLY: &str = "#merged";
 
 /// Whose picture to fetch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -425,6 +440,12 @@ pub async fn photo(
     } else {
         (owner, id)
     };
+    // ("{thread}#merged": the members' merged picture even when the chat
+    // has its own.)
+    let (id, merged_only) = match id.strip_suffix(MERGED_ONLY) {
+        Some(thread) if owner == PhotoOwner::Chat => (thread, true),
+        _ => (id, false),
+    };
     let url = if owner == PhotoOwner::Chat {
         // A group chat: its members (the chat service) and their names
         // (one short-profile request), then the merged picture (64 px, as
@@ -441,10 +462,21 @@ pub async fn photo(
         let users: String =
             url::form_urlencoded::byte_serialize(merged_picture_users(&members).as_bytes())
                 .collect();
-        format!(
-            "{base}/beta/users/{}/mergedProfilePicturev2?usersInfo={users}&size=HR64x64",
-            crate::identity::mri_id(&me)
-        )
+        match super::chat::thread_picture(id).filter(|_| !merged_only) {
+            // Its own picture (Teams' pictureV2, the stored image's
+            // address as documentUrl, Teams web 2026-12-09).
+            Some(doc) => {
+                let doc: String = url::form_urlencoded::byte_serialize(doc.as_bytes()).collect();
+                format!(
+                    "{base}/beta/users/{}/threads/{id}/properties/pictureV2?usersInfo={users}&documentUrl={doc}&size=HR64x64",
+                    crate::identity::mri_id(&me)
+                )
+            }
+            None => format!(
+                "{base}/beta/users/{}/mergedProfilePicturev2?usersInfo={users}&size=HR64x64",
+                crate::identity::mri_id(&me)
+            ),
+        }
     } else if owner == PhotoOwner::Named {
         if display_name.trim().is_empty() {
             anyhow::bail!("No name to draw");
@@ -535,6 +567,148 @@ pub async fn photo(
     }
     let bytes = resp.bytes().await.context("Picture download")?;
     Ok((!bytes.is_empty()).then(|| bytes.to_vec()))
+}
+
+/// Teams' group chat picture presets (Change profile picture,
+/// `groupChatAvatarAssetsCdnPath`): the 120 px PNGs, by their names.
+pub const GROUP_PICTURE_PRESETS: [&str; 35] = [
+    "Beetle",
+    "Unicorn",
+    "Dog face",
+    "Thinking face",
+    "Globe showing Europe-Africa",
+    "Teamwork",
+    "Nurture growth",
+    "Fostering innovation",
+    "Holding magic",
+    "Partnership",
+    "Hands forming heart shape",
+    "Screaming megaphone",
+    "Multitasking octopus",
+    "Buoy the beach guard",
+    "Magic bunny",
+    "Research",
+    "Things gone wrong",
+    "Camera",
+    "Calendar",
+    "Rocket",
+    "Cup",
+    "Notification",
+    "Boombox",
+    "Heart",
+    "Reel",
+    "Balloon",
+    "Web browser",
+    "Instrument",
+    "Video",
+    "Bonding",
+    "Solidarity",
+    "Health",
+    "Growth",
+    "Rejuvenation",
+    "Celebration",
+];
+
+/// A preset's picture address on Teams' asset host (its words
+/// capitalised and joined: "Buoy the beach guard" is BuoyTheBeachGuard.png).
+pub fn group_picture_preset_url(name: &str) -> Option<String> {
+    GROUP_PICTURE_PRESETS.contains(&name).then(|| {
+        let file: String = name
+            .split([' ', '-'])
+            .map(|w| {
+                let mut c = w.chars();
+                c.next()
+                    .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+                    .unwrap_or_default()
+            })
+            .collect();
+        format!(
+            "{}/evergreen-assets/illustrations/tfw/groupchatavatar/120/{file}.png",
+            super::emoticons::STATICS
+        )
+    })
+}
+
+/// Set a group chat's picture, as Teams' Change profile picture saves it:
+/// `PUT {mt}/beta/threads/{thread}/properties/picture?size=HR120X120&
+/// imageBgColor=0xF0F0F0` with a preset's or an emoticon's PNG, and
+/// without `imageBgColor` for a picture of your `own`, sent as it is with
+/// its own type (image/jpeg…) (all captured on Teams web 2026-12-09). The chat then shows "{name} changed the group profile
+/// picture." to everyone.
+pub async fn set_group_picture(
+    client: &TeamsClient,
+    thread: &str,
+    picture: Vec<u8>,
+    own: bool,
+) -> Result<()> {
+    anyhow::ensure!(
+        thread.starts_with("19:") && !thread.contains(['/', '?', '#']),
+        "Not a chat id"
+    );
+    let base = client
+        .middle_tier_url()
+        .context("No Teams middle-tier endpoint")?;
+    let media = crate::api::emoticons::raster_media_type(&picture).context("Not a picture")?;
+    // (A preset or an emoticon goes on Teams' #F0F0F0; a picture of your
+    // own as it is.)
+    let url = if own {
+        format!("{base}/beta/threads/{thread}/properties/picture?size=HR120X120")
+    } else {
+        format!(
+            "{base}/beta/threads/{thread}/properties/picture?size=HR120X120&imageBgColor=0xF0F0F0"
+        )
+    };
+    let token = middle_tier_token().await?;
+    let resp = client
+        .http()
+        .put(&url)
+        .bearer_auth(token)
+        .header(reqwest::header::CONTENT_TYPE, media)
+        .header("x-ms-client-caller", "update-tfw-group-chat-picture")
+        .body(picture)
+        .send()
+        .await
+        .context("Group picture request")?;
+    let status = resp.status();
+    anyhow::ensure!(
+        status.is_success(),
+        "Group picture not saved: HTTP {}",
+        status.as_u16()
+    );
+    // The thread now names the new picture: read it, so the chat's
+    // picture is fetched again (thread_member_ids tells the app).
+    let _ = super::chat::thread_member_ids(client, thread).await;
+    Ok(())
+}
+
+/// Take a group chat's own picture away (back to its members' merged
+/// picture): `DELETE {mt}/beta/threads/{thread}/properties/picture`, as
+/// Teams' dialog does for the merged picture.
+pub async fn remove_group_picture(client: &TeamsClient, thread: &str) -> Result<()> {
+    anyhow::ensure!(
+        thread.starts_with("19:") && !thread.contains(['/', '?', '#']),
+        "Not a chat id"
+    );
+    let base = client
+        .middle_tier_url()
+        .context("No Teams middle-tier endpoint")?;
+    let token = middle_tier_token().await?;
+    let resp = client
+        .http()
+        .delete(format!("{base}/beta/threads/{thread}/properties/picture"))
+        .bearer_auth(token)
+        .header("x-ms-client-caller", "update-tfw-group-chat-picture")
+        .send()
+        .await
+        .context("Group picture request")?;
+    let status = resp.status();
+    anyhow::ensure!(
+        status.is_success() || status == reqwest::StatusCode::NOT_FOUND,
+        "Group picture not removed: HTTP {}",
+        status.as_u16()
+    );
+    let _ = super::chat::thread_member_ids(client, thread).await;
+    Ok(())
 }
 
 /// The picture cookie kept by [`picture_cookie`], with when it came.

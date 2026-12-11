@@ -931,6 +931,23 @@ pub mod qobject {
         #[qinvokable]
         fn emoticon_name(self: &Backend, key: &QString) -> QString;
 
+        /// The compose box's `:` emoji suggestions for `query` (without its
+        /// colons) in Teams' order, as JSON [{id, label, match_at,
+        /// match_len, description, diverse}]; `exact` (a closing colon)
+        /// finds only the emoticon named exactly that; `recent` (a JSON
+        /// list of ids) ranks a tenth higher. "[]" until the catalogue is
+        /// loaded.
+        #[qinvokable]
+        fn emoji_shortcodes(
+            self: &Backend,
+            query: &QString,
+            exact: bool,
+            recent: &QString,
+        ) -> QString;
+        /// The emoticon id a typed text emoticon (`:)`, `<3`) becomes, or "".
+        #[qinvokable]
+        fn text_emoticon(self: &Backend, typed: &QString) -> QString;
+
         /// An emoticon id in the preferred skin tone when it has tones
         /// (`{id}-tone{n}`), else the id.
         #[qinvokable]
@@ -1327,6 +1344,12 @@ impl cxx_qt::Constructor<()> for qobject::Backend {
 
     fn initialize(self: Pin<&mut Self>, _: ()) {
         BACKEND.register(self);
+        // A group chat's own picture seen for the first time, or changed
+        // (by anyone): its picture is read again (TASK-0611).
+        api::on_thread_picture_changed(|thread| {
+            let chat = thread.to_string();
+            BACKEND.queue(move |b| b.check_chat_picture(&chat));
+        });
     }
 }
 
@@ -8060,6 +8083,9 @@ fn pinned_banner_json(chat: &str) -> String {
     }
 }
 
+/// How many pins In this chat's Pinned shows (Teams: the newest 10).
+const PINNED_SHOWN: usize = 10;
+
 /// The open chat's pinned message ids, newest first.
 fn pinned_order() -> &'static std::sync::Mutex<(String, Vec<String>)> {
     static P: OnceLock<std::sync::Mutex<(String, Vec<String>)>> = OnceLock::new();
@@ -10004,27 +10030,67 @@ async fn load_messages(
         m.reminder_due = reminders.get(&m.id).copied().unwrap_or(0);
     }
     mark("load: merge pages", merge_watch.ms(), timeline.len() as i64);
-    // Teams' banner shows the newest pin; fetch it if it isn't loaded.
-    let banner = match pinned.first() {
-        None => serde_json::Value::Null,
-        Some(id) => {
-            let shown = timeline.iter().find(|m| &m.id == id).cloned();
-            let m = match shown {
-                Some(m) => Some(m),
-                None => timed(
-                    "req: pinned message",
-                    api::messages::read_message(&client, &chat_id, id),
-                )
-                .await
-                .ok(),
+    // Teams' banner shows the newest pin, and In this chat's Pinned the
+    // newest 10 (TASK-0612): each from the timeline, else fetched (a pin
+    // can be older than the loaded page). The newest is fetched on every
+    // load, as the banner always was; the others are kept from the last
+    // load only while the chat stays open (its reloads), and fetched again
+    // when it's opened (an edit made meanwhile shows).
+    let reload = pinned_order().lock().unwrap().0 == chat_id;
+    let known: Vec<serde_json::Value> = if reload {
+        pinned_banner()
+            .lock()
+            .unwrap()
+            .get(&chat_id)
+            .and_then(|b| b["items"].as_array().cloned())
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let pin_json = |m: &api::messages::MessageView| json!({ "id": m.id, "sender": m.sender, "sender_mri": m.sender_mri, "mine": m.mine, "text": m.text, "time": m.time });
+    let items: Vec<serde_json::Value> =
+        futures::future::join_all(pinned.iter().take(PINNED_SHOWN).enumerate().map(|(i, id)| {
+            let shown = timeline
+                .iter()
+                .find(|m| &m.id == id)
+                .map(|m| (m.deleted, pin_json(m)));
+            // (The newest is fetched each time: the banner's.)
+            let kept = if i == 0 {
+                None
+            } else {
+                known
+                    .iter()
+                    .find(|k| k["id"].as_str() == Some(id.as_str()))
+                    .cloned()
             };
-            match m {
-                Some(m) => {
-                    json!({ "id": m.id, "sender": m.sender, "sender_mri": m.sender_mri, "text": m.text, "time": m.time, "count": pinned.len() })
+            let (client, chat_id) = (&client, &chat_id);
+            async move {
+                match (shown, kept) {
+                    (Some((deleted, j)), _) => (!deleted).then_some(j),
+                    (None, Some(j)) => Some(j),
+                    (None, None) => timed(
+                        "req: pinned message",
+                        api::messages::read_message(client, chat_id, id),
+                    )
+                    .await
+                    .ok()
+                    .filter(|m| !m.deleted)
+                    .map(|m| pin_json(&m)),
                 }
-                None => serde_json::Value::Null,
             }
+        }))
+        .await
+        .into_iter()
+        .flatten()
+        .collect();
+    let banner = match (pinned.first(), items.first()) {
+        (Some(first), Some(m)) if m["id"].as_str() == Some(first.as_str()) => {
+            let mut b = m.clone();
+            b["count"] = json!(pinned.len());
+            b["items"] = json!(items.clone());
+            b
         }
+        _ => serde_json::Value::Null,
     };
     set_pinned_banner(&chat_id, banner);
     *pinned_order().lock().unwrap() = (chat_id.clone(), pinned);
@@ -13906,13 +13972,20 @@ fn photo_target(id: &str, my_oid: Option<&str>) -> Option<(api::directory::Photo
     if id.starts_with("8:teamsvisitor:") {
         return Some((PhotoOwner::Named, String::new()));
     }
-    // A group chat without its own picture: Teams' merged picture of its
-    // members.
-    if let Some(thread) = id.strip_prefix("chat:") {
+    // A group chat: its own picture, else Teams' merged picture of its
+    // members; "chatmembers:" always the merged one (Change profile
+    // picture's way back to it).
+    let merged = id.strip_prefix("chatmembers:");
+    if let Some(thread) = id.strip_prefix("chat:").or(merged) {
         let valid = thread.starts_with("19:")
             && thread.len() < 200
             && !thread.contains(['/', '?', '#', ' ']);
-        return valid.then(|| (PhotoOwner::Chat, thread.to_string()));
+        let target = if merged.is_some() {
+            format!("{thread}{}", api::directory::MERGED_ONLY)
+        } else {
+            thread.to_string()
+        };
+        return valid.then_some((PhotoOwner::Chat, target));
     }
     // Someone known by mail (an event's organizer): looked up when fetched.
     if let Some(mail) = id.strip_prefix("mail:") {
@@ -14770,6 +14843,16 @@ mod tests {
             Some((PhotoOwner::SharePoint, "ann.lee@contoso.com".to_string()))
         );
         assert_eq!(photo_target("sp:not an address", None), None);
+        // A group chat: its picture, or always its members' merged one.
+        assert_eq!(
+            photo_target("chat:19:abc@thread.v2", None),
+            Some((PhotoOwner::Chat, "19:abc@thread.v2".to_string()))
+        );
+        assert_eq!(
+            photo_target("chatmembers:19:abc@thread.v2", None),
+            Some((PhotoOwner::Chat, "19:abc@thread.v2#merged".to_string()))
+        );
+        assert_eq!(photo_target("chatmembers:19:a#b@thread.v2", None), None);
         // An organizer known by mail; nothing that isn't one.
         assert_eq!(
             photo_target("mail:Ann.Lee@Contoso.com", None),

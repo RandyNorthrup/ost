@@ -2146,6 +2146,19 @@ impl qobject::AppHostBackend {
                                 let t = api::loop_page::compose_target(&client, &channel).await?;
                                 cfg["create"] = json!({ "siteUrl": t.site_url, "driveId": t.drive_id, "filePath": t.file_path,
                                                         "fileName": "Loop paragraph.loop", "blueprintId": "paragraph", "noShareLink": true });
+                                // Make this collaborative: a code block's code
+                                // goes into the new component (TASK-0617).
+                                if let Some(code) = p.get("code").filter(|c| c.is_object()) {
+                                    cfg["create"]["code"] = json!({
+                                        "text": code.get("text").and_then(|t| t.as_str()).unwrap_or_default(),
+                                        "lang": code.get("lang").and_then(|t| t.as_str()).unwrap_or("plaintext"),
+                                    });
+                                    cfg["create"]["fileName"] = json!("Loop code block.loop");
+                                    // Teams' blueprint for the action
+                                    // (collaborativeCode: no title, no
+                                    // prompt; Teams web 26110100726).
+                                    cfg["create"]["blueprintId"] = json!("collaborativeCode");
+                                }
                             }
                         } else if s("mode") == "create" {
                             let t = api::loop_page::channel_page_target(&client, &s("channel")).await?;

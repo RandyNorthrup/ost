@@ -24,7 +24,9 @@ pub mod qobject {
         /// Type `text` into whatever has focus in this item's window
         /// ("\n" is Return, "\u{8}" Backspace, "\u{1}" Ctrl+End, "\u{2}"
         /// Shift+Home, "\u{3}" Shift+F10, "\u{16}" Ctrl+V, "\u{1a}" Ctrl+Z,
-        /// "\u{1b}" Escape).
+        /// "\u{1b}" Escape; U+E001..U+E007 Left, Right, Up, Down, Home,
+        /// End, Tab; U+E1xx Ctrl, U+E2xx Ctrl+Alt, U+E3xx Ctrl+Shift and
+        /// U+E4xx Alt+Shift with the ASCII key xx).
         #[qinvokable]
         #[cxx_name = "typeText"]
         fn type_text(self: Pin<&mut KeyTyper>, text: &QString);

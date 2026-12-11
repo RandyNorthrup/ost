@@ -10,6 +10,7 @@
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QPointer>
+#include <QtCore/QRegularExpression>
 #include <QtCore/QSet>
 #include <QtCore/QUuid>
 #include <QtGui/QAbstractTextDocumentLayout>
@@ -33,6 +34,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 
 namespace {
 
@@ -1377,6 +1379,20 @@ void applyOp(QTextDocument *doc, int a, int b, const QString &op, const QString 
                 break;
             blk = blk.next();
         }
+        // A quote that ends the box gets an empty paragraph after it, as
+        // Teams' Quote (button, Ctrl+Alt+4 or ">") makes one, so there is
+        // somewhere to type after the quote (it is sent too:
+        // "<blockquote>…</blockquote><p>&nbsp;</p>", Teams web 2026-12-09).
+        if (on && !last.next().isValid()) {
+            QTextCursor after(doc);
+            after.setPosition(last.position() + last.length() - 1);
+            // (A plain paragraph: no heading, list, indent or code of the
+            // quoted block carries into it.)
+            after.insertBlock(QTextBlockFormat(), QTextCharFormat());
+            if (QTextList *l = after.block().textList())
+                l->remove(after.block());
+            after.setBlockFormat(QTextBlockFormat());
+        }
     } else if (op == u"codeblock") {
         // A code line under the current paragraph (or this one, if empty).
         QTextCursor at(doc);
@@ -1461,6 +1477,40 @@ void applyOp(QTextDocument *doc, int a, int b, const QString &op, const QString 
         QTextCursor at(doc);
         at.movePosition(QTextCursor::End);
         at.insertBlock(QTextBlockFormat(), QTextCharFormat());
+    } else if (op == u"reset") {
+        // An emptied box starts again as a plain paragraph (CKEditor resets
+        // its whole content when everything goes, so a sent heading, quote,
+        // list or code block doesn't carry into the next message).
+        if (doc->characterCount() <= 1) {
+            QTextCursor all(doc);
+            if (QTextList *l = all.currentList())
+                l->remove(all.block());
+            all.setBlockFormat(QTextBlockFormat());
+            all.setBlockCharFormat(QTextCharFormat());
+            all.setCharFormat(QTextCharFormat());
+        }
+    } else if (op == u"uncode") {
+        // The blocks lose their code block marks (a code block moved into a
+        // Loop component: Make this collaborative).
+        QTextBlock blk = doc->findBlock(blocks.selectionStart());
+        const QTextBlock last = doc->findBlock(blocks.selectionEnd());
+        while (blk.isValid()) {
+            QTextBlockFormat bf = blk.blockFormat();
+            bf.clearProperty(CodeBlockP);
+            bf.clearProperty(BlockLang);
+            bf.clearProperty(CodeAuto);
+            bf.setLeftMargin(0);
+            bf.setRightMargin(0);
+            bf.setTopMargin(0);
+            bf.setBottomMargin(0);
+            bf.setLineHeight(100, QTextBlockFormat::ProportionalHeight);
+            QTextCursor bc(blk);
+            bc.setBlockFormat(bf);
+            bc.setBlockCharFormat(QTextCharFormat());
+            if (blk == last)
+                break;
+            blk = blk.next();
+        }
     } else if (op == u"lang" || op == u"autolang") {
         // The whole code block takes the language (picking one ends
         // auto-detection), or turns Auto-detect language on or off.
@@ -1482,7 +1532,204 @@ void applyOp(QTextDocument *doc, int a, int b, const QString &op, const QString 
     c.endEditBlock();
 }
 
+// Spaces as Teams' word rule sees them: white space, and a picture (an
+// emoticon) between words.
+bool wordGap(QChar ch)
+{
+    return ch.isSpace() || ch == QChar::ObjectReplacementCharacter || ch == QChar::LineSeparator;
+}
+
+// The word Ctrl+B/I/U (or the bar's button, or Ctrl+K's text) takes when
+// nothing is selected, as Teams' editor picks it (Teams web 2026-12-09):
+// the white-space-delimited run around the cursor ("alpha," with its
+// comma), when the cursor is inside its paragraph's text (not at its
+// start or end) and touches it; else none (-1, -1): the format is then
+// for the next text typed.
+std::pair<int, int> caretWord(QTextDocument *doc, int pos)
+{
+    const int last = doc->characterCount() - 1;
+    if (pos <= 0 || pos > last)
+        return {-1, -1};
+    const QTextBlock blk = doc->findBlock(pos);
+    const QString text = blk.text();
+    const int off = pos - blk.position();
+    if (off <= 0 || off >= text.size())
+        return {-1, -1};
+    if (wordGap(text.at(off - 1)) && wordGap(text.at(off)))
+        return {-1, -1};
+    int a = off, b = off;
+    while (a > 0 && !wordGap(text.at(a - 1)))
+        --a;
+    while (b < text.size() && !wordGap(text.at(b)))
+        ++b;
+    return {blk.position() + a, blk.position() + b};
+}
+
+// Teams' Markdown autoformat (its compose editor, measured on Teams web
+// 2026-12-09), run after a character is typed just before `pos`. It
+// returns {pos, off} (the cursor's new place and the inline format the
+// next typed text leaves off) or {} when nothing matched. The change is
+// one edit block, so one Ctrl+Z gives back the typed marks, as Teams'
+// does.
+// - At a paragraph's start: "# " Heading 1, "## " Heading 2, "### " (or
+//   more #) Heading 3, ">" a quote (no space needed), "1. " a numbered
+//   list, "- " or "* " a bulleted list, "```" a code block.
+// - Inline, when the closing mark is typed: *bold*, _italic_, ~strike~
+//   and `code` (the opening mark at the start or after a space, the text
+//   inside not starting or ending with a space; ** __ ~~ `` stay as typed).
+// - [text](https://…) a link (text of two characters or more).
+QJsonObject autoformat(QTextDocument *doc, int pos)
+{
+    QJsonObject none;
+    const int last = doc->characterCount() - 1;
+    if (pos <= 0 || pos > last)
+        return none;
+    const QTextBlock blk = doc->findBlock(pos);
+    const int start = blk.position();
+    if (pos <= start)
+        return none;
+    const QTextBlockFormat bf = blk.blockFormat();
+    if (bf.boolProperty(CodeBlockP) || bf.boolProperty(RuleBlock))
+        return none;
+    QTextCursor probe(doc);
+    probe.setPosition(pos);
+    // Typing inside inline code formats nothing.
+    if (probe.charFormat().boolProperty(InlineCode))
+        return none;
+    const QString before = blk.text().left(pos - start);
+    const QChar typed = before.back();
+    QTextCursor edit(doc);
+    auto done = [](int at, const QString &off) {
+        QJsonObject o;
+        o.insert(QStringLiteral("pos"), at);
+        o.insert(QStringLiteral("off"), off);
+        return o;
+    };
+
+    // At a plain paragraph's start (not in a list, quote, heading or table).
+    const bool plainBlock = !blk.textList() && !bf.boolProperty(QuoteBlock) && bf.headingLevel() == 0
+            && !QTextCursor(blk).currentTable();
+    if (plainBlock) {
+        QString op, arg;
+        static const QRegularExpression heading(QStringLiteral("^(#+) $"));
+        if (const auto m = heading.match(before); m.hasMatch()) {
+            op = QStringLiteral("heading");
+            arg = QString::number(qMin(3, int(m.capturedLength(1))));
+        } else if (before == u">") {
+            op = QStringLiteral("quote");
+        } else if (before == u"1. ") {
+            op = QStringLiteral("ol");
+        } else if (before == u"- " || before == u"* ") {
+            op = QStringLiteral("ul");
+        } else if (before == u"```") {
+            op = QStringLiteral("codeblock");
+        }
+        if (!op.isEmpty()) {
+            edit.beginEditBlock();
+            QTextCursor del(doc);
+            del.setPosition(start);
+            del.setPosition(pos, QTextCursor::KeepAnchor);
+            del.removeSelectedText();
+            applyOp(doc, start, start, op, arg);
+            edit.endEditBlock();
+            // (``` before text: the code block comes after that text, and
+            // the cursor goes into it.)
+            const QTextBlock made = doc->findBlock(start);
+            if (op == u"codeblock" && !made.blockFormat().boolProperty(CodeBlockP) && made.next().isValid())
+                return done(made.next().position(), QString());
+            return done(start, QString());
+        }
+    }
+
+    // Inline marks.
+    static const struct
+    {
+        char16_t mark;
+        const char *op;
+    } marks[] = {{u'*', "bold"}, {u'_', "italic"}, {u'~', "strike"}, {u'`', "code"}};
+    for (const auto &mk : marks) {
+        if (typed != QChar(mk.mark))
+            continue;
+        const QString d = QRegularExpression::escape(QString(QChar(mk.mark)));
+        const QRegularExpression re(QStringLiteral("(^|\\s)%1([^\\s%1](?:[^%1]*[^\\s%1])?)%1$").arg(d),
+                                    QRegularExpression::UseUnicodePropertiesOption);
+        const auto m = re.match(before);
+        if (!m.hasMatch())
+            return none;
+        const int open = start + int(m.capturedEnd(1));
+        const int innerLen = int(m.capturedLength(2));
+        edit.beginEditBlock();
+        QTextCursor del(doc);
+        del.setPosition(pos - 1);
+        del.setPosition(pos, QTextCursor::KeepAnchor);
+        del.removeSelectedText();
+        del.setPosition(open);
+        del.setPosition(open + 1, QTextCursor::KeepAnchor);
+        del.removeSelectedText();
+        const QString op = QString::fromLatin1(mk.op);
+        if (op == u"code") {
+            eachRun(doc, open, open + innerLen, [](QTextCharFormat &cf) {
+                cf.setProperty(InlineCode, true);
+                cf.setFontFamilies({QString::fromLatin1(Mono)});
+                cf.setBackground(Qt::white);
+                return true;
+            });
+        } else {
+            QTextCursor run(doc);
+            run.setPosition(open);
+            run.setPosition(open + innerLen, QTextCursor::KeepAnchor);
+            QTextCharFormat f;
+            if (op == u"bold")
+                f.setFontWeight(QFont::Bold);
+            else if (op == u"italic")
+                f.setFontItalic(true);
+            else
+                f.setFontStrikeOut(true);
+            run.mergeCharFormat(f);
+        }
+        edit.endEditBlock();
+        return done(pos - 2, op);
+    }
+
+    // [text](address)
+    if (typed == u')') {
+        static const QRegularExpression link(QStringLiteral("\\[([^\\]]{2,})\\]\\((https?://[^\\s)]+)\\)$"),
+                                             QRegularExpression::CaseInsensitiveOption);
+        const auto m = link.match(before);
+        if (!m.hasMatch())
+            return none;
+        const int from = start + int(m.capturedStart(0));
+        const QString text = m.captured(1);
+        edit.beginEditBlock();
+        applyOp(doc, from, pos, QStringLiteral("link"), m.captured(2) + QLatin1Char('\t') + text);
+        edit.endEditBlock();
+        return done(from + int(text.size()), QStringLiteral("link"));
+    }
+    return none;
+}
+
 } // namespace
+
+// The word a format takes with nothing selected ("a,b"), or "" (the
+// format is for the next text typed instead).
+extern "C" char *ost_rich_caret_word(void *helper, int pos) noexcept
+{
+    QTextDocument *doc = documentOf(helper);
+    if (!doc)
+        return dup(QString());
+    const auto [a, b] = caretWord(doc, pos);
+    return dup(a < 0 ? QString() : QStringLiteral("%1,%2").arg(a).arg(b));
+}
+
+// Teams' Markdown autoformat after a typed character (see autoformat), as
+// JSON {pos, off} or {}.
+extern "C" char *ost_rich_autoformat(void *helper, int pos) noexcept
+{
+    QTextDocument *doc = documentOf(helper);
+    if (!doc)
+        return dup(QStringLiteral("{}"));
+    return dup(QString::fromUtf8(QJsonDocument(autoformat(doc, pos)).toJson(QJsonDocument::Compact)));
+}
 
 extern "C" void ost_rich_apply(void *helper, int a, int b, const char *op_utf8, const char *arg_utf8) noexcept
 {
@@ -1848,29 +2095,21 @@ extern "C" char *ost_rich_blocks_to_html(const char *blocks_utf8) noexcept
     return dup(documentHtml(&doc));
 }
 
-// For src/rich_text.rs's tests: a document of `text`'s paragraphs (one per
-// line; a line starting "```" is an auto-detected code block line, a
-// line's "**...**" part bold), the formatting command `op` applied to
-// a..b, and then the regions read (as QML reads them after each change).
-// JSON {blocks: [{text, heading, lang}], runs: [{text, size, bold, code}],
-// regions, undone: [{lang, bold (its first run)}] after one undo}.
-extern "C" char *ost_rich_test_apply(const char *text_utf8, int a, int b, const char *op_utf8,
-                                     const char *arg_utf8) noexcept
+namespace {
+// A test document: one paragraph per line of `text`; a line starting
+// "```" is an auto-detected code block line, a line's "**...**" part bold.
+void buildTestDoc(QTextDocument &doc, const char *text_utf8)
 {
-    if (!QGuiApplication::instance()) {
-        static int argc = 3;
-        static char a0[] = "ost-test", a1[] = "-platform", a2[] = "offscreen";
-        static char *argv[] = {a0, a1, a2, nullptr};
-        static QGuiApplication *app = new QGuiApplication(argc, argv);
-        Q_UNUSED(app);
-    }
-    QTextDocument doc;
     QTextCursor c(&doc);
     const QStringList lines = QString::fromUtf8(text_utf8).split(QLatin1Char('\n'));
     for (qsizetype i = 0; i < lines.size(); ++i) {
         QString line = lines[i];
         QTextBlockFormat bf;
-        if (line.startsWith(QStringLiteral("```"))) {
+        // (A leading backslash keeps the line a plain paragraph: "\\```"
+        // is a paragraph holding "```".)
+        if (line.startsWith(QLatin1Char('\\'))) {
+            line = line.mid(1);
+        } else if (line.startsWith(QStringLiteral("```"))) {
             line = line.mid(3);
             bf.setProperty(CodeBlockP, true);
             bf.setProperty(BlockLang, QStringLiteral("plaintext"));
@@ -1892,6 +2131,32 @@ extern "C" char *ost_rich_test_apply(const char *text_utf8, int a, int b, const 
             c.insertText(line.mid(boldEnd + 2), QTextCharFormat());
         }
     }
+}
+
+void ensureTestApp()
+{
+    if (!QGuiApplication::instance()) {
+        static int argc = 3;
+        static char a0[] = "ost-test", a1[] = "-platform", a2[] = "offscreen";
+        static char *argv[] = {a0, a1, a2, nullptr};
+        static QGuiApplication *app = new QGuiApplication(argc, argv);
+        Q_UNUSED(app);
+    }
+}
+} // namespace
+
+// For src/rich_text.rs's tests: a document of `text`'s paragraphs (one per
+// line; a line starting "```" is an auto-detected code block line, a
+// line's "**...**" part bold), the formatting command `op` applied to
+// a..b, and then the regions read (as QML reads them after each change).
+// JSON {blocks: [{text, heading, lang}], runs: [{text, size, bold, code}],
+// regions, undone: [{lang, bold (its first run)}] after one undo}.
+extern "C" char *ost_rich_test_apply(const char *text_utf8, int a, int b, const char *op_utf8,
+                                     const char *arg_utf8) noexcept
+{
+    ensureTestApp();
+    QTextDocument doc;
+    buildTestDoc(doc, text_utf8);
     doc.clearUndoRedoStacks();
     applyOp(&doc, a, b, QString::fromUtf8(op_utf8), QString::fromUtf8(arg_utf8));
     const QString regions = regionsJson(&doc);
@@ -1930,6 +2195,58 @@ extern "C" char *ost_rich_test_apply(const char *text_utf8, int a, int b, const 
         undone.append(o);
     }
     out.insert(QStringLiteral("undone"), undone);
+    return dup(QString::fromUtf8(QJsonDocument(out).toJson(QJsonDocument::Compact)));
+}
+
+// For src/rich_text.rs's tests: `text` (as buildTestDoc makes it) with
+// the cursor at `pos` just after a typed character, Teams' autoformat
+// run there. JSON {result, blocks: [{text, heading, quote, list}], runs:
+// [{text, bold, italic, strike, code, link}], undone: [texts after one
+// undo], word: caretWord(pos) as [a, b]}.
+extern "C" char *ost_rich_test_autoformat(const char *text_utf8, int pos) noexcept
+{
+    ensureTestApp();
+    QTextDocument doc;
+    buildTestDoc(doc, text_utf8);
+    doc.clearUndoRedoStacks();
+    const auto [wa, wb] = caretWord(&doc, pos);
+    const QJsonObject result = autoformat(&doc, pos);
+    QJsonArray blocks, runs, undone;
+    for (QTextBlock blk = doc.begin(); blk.isValid(); blk = blk.next()) {
+        QJsonObject o;
+        o.insert(QStringLiteral("text"), blk.text());
+        o.insert(QStringLiteral("heading"), blk.blockFormat().headingLevel());
+        o.insert(QStringLiteral("quote"), blk.blockFormat().boolProperty(QuoteBlock));
+        o.insert(QStringLiteral("code"), blk.blockFormat().boolProperty(CodeBlockP));
+        QString list;
+        if (QTextList *l = blk.textList())
+            list = l->format().style() == QTextListFormat::ListDecimal ? QStringLiteral("ol") : QStringLiteral("ul");
+        o.insert(QStringLiteral("list"), list);
+        blocks.append(o);
+        for (auto it = blk.begin(); !it.atEnd(); ++it) {
+            const QTextFragment fr = it.fragment();
+            if (!fr.isValid())
+                continue;
+            const QTextCharFormat f = fr.charFormat();
+            QJsonObject r;
+            r.insert(QStringLiteral("text"), fr.text());
+            r.insert(QStringLiteral("bold"), f.fontWeight() >= QFont::DemiBold);
+            r.insert(QStringLiteral("italic"), f.fontItalic());
+            r.insert(QStringLiteral("strike"), f.fontStrikeOut());
+            r.insert(QStringLiteral("code"), f.boolProperty(InlineCode));
+            r.insert(QStringLiteral("link"), f.isAnchor() ? f.anchorHref() : QString());
+            runs.append(r);
+        }
+    }
+    doc.undo();
+    for (QTextBlock blk = doc.begin(); blk.isValid(); blk = blk.next())
+        undone.append(blk.text());
+    QJsonObject out;
+    out.insert(QStringLiteral("result"), result);
+    out.insert(QStringLiteral("blocks"), blocks);
+    out.insert(QStringLiteral("runs"), runs);
+    out.insert(QStringLiteral("undone"), undone);
+    out.insert(QStringLiteral("word"), QJsonArray {wa, wb});
     return dup(QString::fromUtf8(QJsonDocument(out).toJson(QJsonDocument::Compact)));
 }
 

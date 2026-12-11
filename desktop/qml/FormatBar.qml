@@ -95,6 +95,19 @@ Item {
     /// Insert link from a shortcut (Teams + Slack's Ctrl+E): under the
     /// bar's own button when it shows, else under the compose box.
     function showLink(anchor) { link.show(anchor) }
+    /// Ctrl+K (Teams web 2026-12-09): over the bar's Insert link button
+    /// when the bar shows it (false when it doesn't).
+    function showLinkOnBar() {
+        if (!visible) return false
+        const i = layout.shown.findIndex(s => s.item.k === "link")
+        if (i < 0) return false
+        const it = barRepeater.itemAt(i)
+        if (!it) return false
+        link.showAt(it, it.width - 16, 0)
+        return true
+    }
+    /// The link popover centred on (cx, top) of `item`, its bottom there.
+    function showLinkAt(item, cx, top) { link.showAt(item, cx, top) }
     function act(it, button) {
         if (it.popup) {
             if (it.k === "highlight") colors.show(button, true)
@@ -112,6 +125,7 @@ Item {
     }
 
     Repeater {
+        id: barRepeater
         model: root.layout.shown
         Item {
             id: slotItem
@@ -444,8 +458,9 @@ Item {
         parent: Overlay.overlay
         width: 303.3; height: 262.7; padding: 0
         modal: false; focus: true
-        function show(button) {
-            const p = button.mapToItem(Overlay.overlay, button.width / 2, 0)
+        function show(button) { showAt(button, button.width / 2, 0) }
+        function showAt(item, cx, top) {
+            const p = item.mapToItem(Overlay.overlay, cx, top)
             x = Math.max(8, p.x - width / 2); y = Math.max(8, p.y - height)
             shown.text = root.selectedText
             address.text = ""

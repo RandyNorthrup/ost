@@ -26,12 +26,23 @@ pub mod qobject {
     unsafe extern "RustQt" {
         /// Apply a command to the text from `a` to `b` (bold, italic,
         /// underline, strike, bg/fg/size with a value or "", code, clear,
-        /// heading 0-3, indent, outdent, hr, quote, codeblock, lang).
+        /// heading 0-3, indent, outdent, hr, quote, codeblock, lang, reset:
+        /// an empty box back to a plain paragraph).
         #[qinvokable]
         fn apply(self: Pin<&mut RichText>, a: i32, b: i32, op: &QString, arg: &QString);
         /// What applies at `pos`, as JSON.
         #[qinvokable]
         fn state(self: Pin<&mut RichText>, pos: i32) -> QString;
+        /// The word Ctrl+B/I/U takes with nothing selected, "a,b", or ""
+        /// when the format is for the next text typed (Teams' word rule).
+        #[qinvokable]
+        #[cxx_name = "caretWord"]
+        fn caret_word(self: Pin<&mut RichText>, pos: i32) -> QString;
+        /// Teams' Markdown autoformat after a character typed just before
+        /// `pos`: JSON {pos, off} (the cursor's place, the inline format
+        /// the next text leaves off), or {} when nothing matched.
+        #[qinvokable]
+        fn autoformat(self: Pin<&mut RichText>, pos: i32) -> QString;
         /// The text as clean HTML.
         #[qinvokable]
         #[cxx_name = "exportHtml"]
@@ -103,6 +114,8 @@ unsafe extern "C" {
         arg: *const core::ffi::c_char,
     );
     fn ost_rich_state(helper: *mut core::ffi::c_void, pos: i32) -> RichOwned;
+    fn ost_rich_caret_word(helper: *mut core::ffi::c_void, pos: i32) -> RichOwned;
+    fn ost_rich_autoformat(helper: *mut core::ffi::c_void, pos: i32) -> RichOwned;
     fn ost_rich_export(helper: *mut core::ffi::c_void) -> RichOwned;
     fn ost_rich_regions(helper: *mut core::ffi::c_void) -> RichOwned;
     fn ost_rich_import(
@@ -186,6 +199,18 @@ impl qobject::RichText {
         let me = self.this();
         // SAFETY: `me` is this live item.
         take(unsafe { ost_rich_state(me, pos) })
+    }
+
+    pub fn caret_word(self: Pin<&mut Self>, pos: i32) -> QString {
+        let me = self.this();
+        // SAFETY: `me` is this live item.
+        take(unsafe { ost_rich_caret_word(me, pos) })
+    }
+
+    pub fn autoformat(self: Pin<&mut Self>, pos: i32) -> QString {
+        let me = self.this();
+        // SAFETY: `me` is this live item.
+        take(unsafe { ost_rich_autoformat(me, pos) })
     }
 
     pub fn regions(self: Pin<&mut Self>) -> QString {
@@ -396,6 +421,138 @@ mod tests {
             op: *const core::ffi::c_char,
             arg: *const core::ffi::c_char,
         ) -> RichOwned;
+        fn ost_rich_test_autoformat(text: *const core::ffi::c_char, pos: i32) -> RichOwned;
+    }
+
+    /// Teams' autoformat on a document of `text` with the cursor at `pos`
+    /// (see ost_rich_test_autoformat).
+    fn autoformat(text: &str, pos: i32) -> serde_json::Value {
+        let t = CString::new(text).unwrap();
+        // SAFETY: a NUL-terminated string; the result is freed by `take`.
+        let out = take(unsafe { ost_rich_test_autoformat(t.as_ptr(), pos) });
+        serde_json::from_str(&out.to_string()).unwrap()
+    }
+
+    fn len16(s: &str) -> i32 {
+        s.encode_utf16().count() as i32
+    }
+
+    /// (Called from exported_code_blocks: Qt's GUI parts on one thread.)
+    fn markdown_autoformat() {
+        // Inline marks, formatted when the closing mark is typed (Teams web
+        // 2026-12-09): *bold*, _italic_, ~strike~, `code`; the next text
+        // leaves the format off.
+        for (text, kind) in [
+            ("a *bold*", "bold"),
+            ("a _it_", "italic"),
+            ("a ~st~", "strike"),
+            ("a `co`", "code"),
+            ("*b c*", "bold"),
+        ] {
+            let v = autoformat(text, len16(text));
+            assert_eq!(v["result"]["off"], kind, "{text}: {v}");
+            assert_eq!(v["result"]["pos"], len16(text) - 2, "{text}: {v}");
+            let runs = v["runs"].as_array().unwrap();
+            let last = runs.last().unwrap();
+            assert_eq!(last[kind], true, "{text}: {v}");
+            assert_eq!(
+                last["text"],
+                text.trim_start_matches("a ")
+                    .trim_matches(|c| "*_~`".contains(c)),
+                "{text}: {v}"
+            );
+            // One Ctrl+Z gives the marks back.
+            assert_eq!(v["undone"][0], text, "{text}: {v}");
+        }
+        // Not formatted: doubled marks, a space inside the marks, a mark
+        // inside a word, a single-character link text.
+        for text in [
+            "a **bold**",
+            "a __it__",
+            "a ~~st~~",
+            "a * b*",
+            "a*b*",
+            "a_b_",
+            "[t](https://example.com)",
+            "x [text](example.com)",
+        ] {
+            let v = autoformat(text, len16(text));
+            assert_eq!(v["result"], serde_json::json!({}), "{text}: {v}");
+        }
+        // Block marks at a paragraph's start.
+        for (text, field, want) in [
+            ("# ", "heading", serde_json::json!(1)),
+            ("## ", "heading", serde_json::json!(2)),
+            ("### ", "heading", serde_json::json!(3)),
+            ("##### ", "heading", serde_json::json!(3)),
+            (">", "quote", serde_json::json!(true)),
+            ("1. ", "list", serde_json::json!("ol")),
+            ("- ", "list", serde_json::json!("ul")),
+            ("* ", "list", serde_json::json!("ul")),
+            ("```", "code", serde_json::json!(true)),
+        ] {
+            // (The test document reads a leading "```" as a code block;
+            // a backslash keeps it a paragraph.)
+            let doc = if text == "```" { "\\```" } else { text };
+            let v = autoformat(doc, len16(text));
+            assert_eq!(v["blocks"][0][field], want, "{text}: {v}");
+            assert_eq!(v["blocks"][0]["text"], "", "{text}: {v}");
+            assert_eq!(v["result"]["pos"], 0, "{text}: {v}");
+            assert_eq!(v["undone"][0], text, "{text}: {v}");
+        }
+        // ``` before a paragraph's text: a code block after it, the cursor
+        // in that block.
+        let v = autoformat("\\```hello", 3);
+        assert_eq!(v["blocks"][0]["text"], "hello", "{v}");
+        assert_eq!(v["blocks"][1]["code"], true, "{v}");
+        assert_eq!(v["result"]["pos"], 6, "{v}");
+        // A quote that ends the box gets a paragraph after it.
+        let v = autoformat(">", 1);
+        assert_eq!(v["blocks"].as_array().unwrap().len(), 2, "{v}");
+        assert_eq!(v["blocks"][1]["quote"], false, "{v}");
+        // Not at a paragraph's start, or with other marks: nothing.
+        for text in ["x # ", "1) ", "2. ", "x - "] {
+            let v = autoformat(text, len16(text));
+            assert_eq!(v["result"], serde_json::json!({}), "{text}: {v}");
+        }
+        // Nothing inside a code block.
+        let v = autoformat("```a *b*", 5);
+        assert_eq!(v["result"], serde_json::json!({}), "{v}");
+        // [text](address): a link, the cursor after its text.
+        let v = autoformat(
+            "x [text](https://example.com)",
+            len16("x [text](https://example.com)"),
+        );
+        assert_eq!(v["result"]["pos"], 6, "{v}");
+        assert_eq!(v["result"]["off"], "link", "{v}");
+        assert_eq!(v["blocks"][0]["text"], "x text", "{v}");
+        assert_eq!(v["runs"][1]["link"], "https://example.com", "{v}");
+        // The word rule: inside a word (or touching one, not at the
+        // paragraph's ends) the whole space-delimited word; else none.
+        assert_eq!(
+            autoformat("alpha, beta", 3)["word"],
+            serde_json::json!([0, 6])
+        );
+        assert_eq!(
+            autoformat("alpha beta", 5)["word"],
+            serde_json::json!([0, 5])
+        );
+        assert_eq!(
+            autoformat("alpha beta", 6)["word"],
+            serde_json::json!([6, 10])
+        );
+        assert_eq!(
+            autoformat("alpha beta", 0)["word"],
+            serde_json::json!([-1, -1])
+        );
+        assert_eq!(
+            autoformat("alpha beta", 10)["word"],
+            serde_json::json!([-1, -1])
+        );
+        assert_eq!(
+            autoformat("alpha  beta", 6)["word"],
+            serde_json::json!([-1, -1])
+        );
     }
 
     /// richtext.cpp's formatting command on a document of `text` (see
@@ -489,6 +646,7 @@ mod tests {
     fn exported_code_blocks() {
         // One test (one thread) for everything needing Qt's GUI parts.
         formatting_commands();
+        markdown_autoformat();
         // A code block right before a table: the table follows the code
         // (its first cell isn't also sent as a paragraph).
         let html = blocks_to_html(

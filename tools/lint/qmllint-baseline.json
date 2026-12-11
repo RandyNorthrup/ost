@@ -258,13 +258,16 @@
   },
   "desktop/qml/ChannelPosts.qml": {
    "missing-property": 22,
-   "unqualified": 316
+   "unqualified": 344
   },
   "desktop/qml/ChannelWindow.qml": {
    "unqualified": 45
   },
   "desktop/qml/ChatBubble.qml": {
    "unqualified": 9
+  },
+  "desktop/qml/ChatDetailsPane.qml": {
+   "unqualified": 67
   },
   "desktop/qml/ChatList.qml": {
    "missing-property": 40,
@@ -336,9 +339,12 @@
   },
   "desktop/qml/ComposeBox.qml": {
    "import": 5,
-   "missing-property": 19,
-   "unqualified": 622,
+   "missing-property": 29,
+   "unqualified": 690,
    "use-proper-function": 3
+  },
+  "desktop/qml/ComposeSuggest.qml": {
+   "unqualified": 42
   },
   "desktop/qml/ConfirmDialog.qml": {
    "unqualified": 39
@@ -372,7 +378,7 @@
   "desktop/qml/Conversation.qml": {
    "import": 2,
    "missing-property": 61,
-   "unqualified": 1613
+   "unqualified": 1636
   },
   "desktop/qml/CopilotHistoryPane.qml": {
    "unqualified": 17
@@ -551,9 +557,12 @@
   "desktop/qml/GreetingDialog.qml": {
    "unqualified": 24
   },
+  "desktop/qml/GroupPictureDialog.qml": {
+   "unqualified": 69
+  },
   "desktop/qml/HarnessTimers.qml": {
    "import": 4,
-   "missing-property": 61,
+   "missing-property": 78,
    "unused-imports": 4
   },
   "desktop/qml/HelpView.qml": {
@@ -621,7 +630,7 @@
   },
   "desktop/qml/LoopCard.qml": {
    "missing-property": 4,
-   "unqualified": 32
+   "unqualified": 34
   },
   "desktop/qml/LoopChromeBar.qml": {
    "import": 2,
@@ -641,8 +650,8 @@
   "desktop/qml/Main.qml": {
    "import": 12,
    "incompatible-type": 68,
-   "missing-property": 598,
-   "unqualified": 855
+   "missing-property": 599,
+   "unqualified": 854
   },
   "desktop/qml/ManageAppsView.qml": {
    "unqualified": 85
@@ -719,7 +728,7 @@
    "unqualified": 142
   },
   "desktop/qml/MessageHost.qml": {
-   "unqualified": 150
+   "unqualified": 151
   },
   "desktop/qml/MessageStatusIcons.qml": {
    "unqualified": 12
@@ -1034,7 +1043,7 @@
   "desktop/qml/SettingsView.qml": {
    "import": 6,
    "missing-property": 23,
-   "unqualified": 1290,
+   "unqualified": 1289,
    "unresolved-type": 1
   },
   "desktop/qml/ShareChannelDialog.qml": {

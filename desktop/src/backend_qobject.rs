@@ -2474,6 +2474,29 @@ impl qobject::Backend {
         });
     }
 
+    pub fn emoji_shortcodes(&self, query: &QString, exact: bool, recent: &QString) -> QString {
+        let recent: Vec<String> = serde_json::from_str(&recent.to_string()).unwrap_or_default();
+        let hits = match emoticon_catalog().read().unwrap().as_ref() {
+            Some(c) => c.shortcode_search(&query.to_string(), exact, &recent),
+            None => Vec::new(),
+        };
+        QString::from(
+            serde_json::to_string(&hits)
+                .unwrap_or_else(|_| "[]".into())
+                .as_str(),
+        )
+    }
+
+    pub fn text_emoticon(&self, typed: &QString) -> QString {
+        let id = emoticon_catalog()
+            .read()
+            .unwrap()
+            .as_ref()
+            .and_then(|c| c.text_emoticon(&typed.to_string()).map(|e| e.id.clone()))
+            .unwrap_or_default();
+        QString::from(id.as_str())
+    }
+
     pub fn emoticon_toned(&self, key: &QString) -> QString {
         let tone = self.rust().skin_tone.clamp(0, 5) as u8;
         let out = api::emoticons::with_tone(
@@ -2503,7 +2526,41 @@ impl qobject::Backend {
 
     /// Forget a picture (memory and disk) so the next photo_for fetches it
     /// again, and tell the views (a team picture changed from OST).
+    /// A group chat's thread was read: its cached picture is dropped when
+    /// it shows another picture than the thread names now (or is not known
+    /// to show it), so a change made elsewhere, even while OST was closed,
+    /// shows.
+    pub(super) fn check_chat_picture(self: Pin<&mut Self>, chat: &str) {
+        // (A fetch on its way read the thread first: it brings the picture
+        // the thread names now, and notes it.)
+        let fetching = format!("chat:{chat}\u{1f}");
+        if self
+            .rust()
+            .photo_fetching
+            .iter()
+            .any(|k| k.starts_with(&fetching))
+        {
+            return;
+        }
+        let Some(note) = chat_picture_note(chat) else {
+            return;
+        };
+        let now = api::thread_picture(chat).unwrap_or_default();
+        match std::fs::read_to_string(&note) {
+            Ok(was) if was == now => {}
+            _ => self.forget_photos(&format!("chat:{chat}")),
+        }
+    }
+
     pub(super) fn forget_photos(mut self: Pin<&mut Self>, id: &str) {
+        if let Some(chat) = id.strip_prefix("chat:") {
+            *CHAT_PICTURE_GEN
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get_or_insert_with(Default::default)
+                .entry(chat.to_string())
+                .or_default() += 1;
+        }
         let prefix = format!("{id}\u{1f}");
         self.as_mut()
             .rust_mut()
@@ -2513,6 +2570,13 @@ impl qobject::Backend {
             && let Some(dir) = photo_dir()
             && let Ok(entries) = std::fs::read_dir(&dir)
         {
+            let hash = |src: &str| {
+                format!(
+                    "{:08x}",
+                    src.bytes().fold(0x811c9dc5u32, |h, b| (h ^ b as u32)
+                        .wrapping_mul(0x01000193))
+                )
+            };
             let oid_key = if matches!(
                 owner,
                 api::directory::PhotoOwner::Chat
@@ -2520,11 +2584,7 @@ impl qobject::Backend {
                     | api::directory::PhotoOwner::Consumer
                     | api::directory::PhotoOwner::SharePoint
             ) {
-                format!(
-                    "{:08x}",
-                    oid.bytes().fold(0x811c9dc5u32, |h, b| (h ^ b as u32)
-                        .wrapping_mul(0x01000193))
-                )
+                hash(&oid)
             } else {
                 oid.clone()
             };
@@ -2541,7 +2601,8 @@ impl qobject::Backend {
                 }
             );
             for e in entries.flatten() {
-                if e.file_name().to_string_lossy().starts_with(&lead) {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if name.starts_with(&lead) {
                     let _ = std::fs::remove_file(e.path());
                 }
             }
@@ -2559,7 +2620,7 @@ impl qobject::Backend {
         let name = name.to_string();
         let id_key = format!("{id}\u{1f}{name}");
         if let Some(known) = self.rust().photos.get(&id_key) {
-            return QString::from(known.as_deref().unwrap_or(""));
+            return QString::from(with_picture_mark(&id, known.as_deref().unwrap_or("")).as_str());
         }
         // A bot (28:…): Teams shows its app's icon.
         if id.starts_with("28:") {
@@ -2641,6 +2702,7 @@ impl qobject::Backend {
         });
         // Thread ids (and Teams free ids) aren't file names: they're keyed
         // by their hash.
+        let key_source = oid.clone();
         let oid_key = if matches!(
             owner,
             api::directory::PhotoOwner::Chat
@@ -2650,7 +2712,7 @@ impl qobject::Backend {
         ) {
             format!(
                 "{:08x}",
-                oid.bytes().fold(0x811c9dc5u32, |h, b| (h ^ b as u32)
+                key_source.bytes().fold(0x811c9dc5u32, |h, b| (h ^ b as u32)
                     .wrapping_mul(0x01000193))
             )
         } else {
@@ -2684,10 +2746,36 @@ impl qobject::Backend {
         {
             let qt = self.qt_thread();
             let id2 = id.clone();
+            // (A group chat's picture dropped while this one is on its way
+            // makes it stale: see the generation when it lands.)
+            let chat = (owner == api::directory::PhotoOwner::Chat
+                && !oid.ends_with(api::directory::MERGED_ONLY))
+            .then(|| oid.clone());
+            let gen0 = chat.as_deref().map(chat_picture_gen).unwrap_or(0);
             runtime().spawn(async move {
                 let result = fetch_photo(owner, &oid, &name, &key).await;
                 let _ = qt.queue(move |mut this| {
                     this.as_mut().rust_mut().photo_fetching.remove(&id_key);
+                    if let Some(chat) = &chat {
+                        if chat_picture_gen(chat) != gen0 {
+                            // Dropped while on its way: this file may show
+                            // the old picture. It goes, and the views ask
+                            // again (a fresh fetch, the generation as is).
+                            if let Some(dir) = photo_dir() {
+                                let _ = std::fs::remove_file(dir.join(format!("{key}.jpg")));
+                                let _ = std::fs::remove_file(dir.join(format!("{key}.none")));
+                            }
+                            this.as_mut().photo_ready(QString::from(id2.as_str()));
+                            return;
+                        }
+                        // (Which picture the chat's file now shows.)
+                        if result.is_ok()
+                            && let Some(note) = chat_picture_note(chat)
+                        {
+                            let _ =
+                                std::fs::write(note, api::thread_picture(chat).unwrap_or_default());
+                        }
+                    }
                     match result {
                         Ok(url) => {
                             this.as_mut().rust_mut().photos.insert(id_key, url);
@@ -2698,7 +2786,7 @@ impl qobject::Backend {
                 });
             });
         }
-        QString::from(cached.flatten().as_deref().unwrap_or(""))
+        QString::from(with_picture_mark(&id, cached.flatten().as_deref().unwrap_or("")).as_str())
     }
 
     pub fn file_thumbnail(mut self: Pin<&mut Self>, url: &QString) -> QString {
@@ -5302,4 +5390,38 @@ impl qobject::Backend {
             let _ = qt.queue(move |_| core_status(QString::from(msg.as_str())));
         });
     }
+}
+
+/// How many times each group chat's picture was dropped (forget_photos):
+/// its URL carries this, so a new picture loads anew although its file
+/// keeps the chat's name (Qt's image cache keys by URL).
+static CHAT_PICTURE_GEN: std::sync::Mutex<Option<std::collections::HashMap<String, u32>>> =
+    std::sync::Mutex::new(None);
+
+fn chat_picture_gen(chat: &str) -> u32 {
+    CHAT_PICTURE_GEN
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|m| m.get(chat).copied())
+        .unwrap_or(0)
+}
+
+/// A group chat's picture URL with its generation mark ("#g{n}") once its
+/// picture has been dropped; other pictures as they are.
+fn with_picture_mark(id: &str, url: &str) -> String {
+    let n = id.strip_prefix("chat:").map(chat_picture_gen).unwrap_or(0);
+    if url.is_empty() || n == 0 {
+        return url.to_string();
+    }
+    format!("{url}#g{n}")
+}
+
+/// The file noting which picture of its own a group chat's cached picture
+/// shows (its thread's picture address, or empty for the merged one).
+fn chat_picture_note(chat: &str) -> Option<std::path::PathBuf> {
+    let h = chat.bytes().fold(0x811c9dc5u32, |h, b| {
+        (h ^ b as u32).wrapping_mul(0x01000193)
+    });
+    Some(photo_dir()?.join(format!("chat-{h:08x}.pic")))
 }

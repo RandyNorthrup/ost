@@ -1565,18 +1565,54 @@ Item {
                 Avatar { x: 16; y: 12; size: 32; name: root.myName; photoId: backend.userMri || ""; presence: root.myPresence }
                 Rectangle {
                     id: hcFill2
-                    x: 46; y: 12; width: parent.width - 74; height: 31.3; radius: 4
+                    x: 46; y: 12; width: parent.width - 74 - (root.draftText !== "" ? 24 : 0); height: 31.3; radius: 4
                     color: startHover.hovered ? theme.rowHover : "transparent"
                     Text {
+                        visible: root.draftText === ""
                         x: 12.7; anchors.verticalCenter: parent.verticalCenter
                         text: qsTr("Post in channel")
                         font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
                         color: theme.onFill(hcFill2, theme.textStrong)
                     }
+                    // A saved draft: its text and "Continue your draft", as
+                    // the bottom card shows them (new posts at the top too).
+                    Row {
+                        visible: root.draftText !== ""
+                        x: 12.7; anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - 12.7 - 40; spacing: 8
+                        Text {
+                            id: topDraft
+                            width: Math.min(implicitWidth, parent.width - topDraftHint.implicitWidth - 8)
+                            elide: Text.ElideRight; textFormat: Text.PlainText
+                            text: root.draftText.replace(/\s+/g, " ")
+                            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                            color: theme.onFill(hcFill2, theme.brandForeground1)
+                        }
+                        Text {
+                            id: topDraftHint
+                            anchors.verticalCenter: topDraft.verticalCenter
+                            text: qsTr("Continue your draft")
+                            font.family: theme.font; font.pixelSize: 12; font.italic: true
+                            color: theme.onFill(hcFill2, theme.brandForeground1)
+                        }
+                    }
                     HoverHandler { id: startHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.startPost() }
                     Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("Post in channel")
+                    Accessible.name: root.draftText !== "" ? qsTr("Continue your draft") : qsTr("Post in channel")
+                }
+                // Discard the draft (asks first).
+                Rectangle {
+                    id: topDiscard
+                    visible: root.draftText !== ""
+                    x: parent.width - 16 - 32; y: 12; width: 32; height: 31.3; radius: 4
+                    color: topDiscardHover.hovered ? theme.rowHover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; name: "delete-20"; size: 20; color: theme.onFill(topDiscard, theme.textStrong) }
+                    HoverHandler { id: topDiscardHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: root.discardDraftRequested() }
+                    ToolTip.visible: topDiscardHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Discard")
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Discard")
                 }
                 // The post types: Post (chosen) and Announcement.
                 Rectangle {
@@ -1611,10 +1647,67 @@ Item {
         }
     }
 
+    /// A new post's draft (its text), kept while the composer is closed:
+    /// Teams then shows "Continue your draft" in Post in channel's place.
+    property string draftText: ""
+    signal discardDraftRequested()
+    // Teams' "Continue your draft" (expand-post-compose-draft-message,
+    // Teams web 2026-12-09): a card 16 in from the posts' sides (56 tall,
+    // radius 6, shadow 8) with the pencil at (18, 18), the draft's text
+    // (14 semibold brand) at 57 and "Continue your draft" (12 italic brand)
+    // 8 after it; Discard (32 px, Delete) 16 from its end asks first.
+    FluentSurface {
+        id: draftCard
+        visible: !root.posting && !root.newestAtTop && !root.selecting && root.draftText !== ""
+        x: postButton.x; anchors.bottom: parent.bottom; anchors.bottomMargin: 25
+        width: Math.max(200, (root.compact ? root.width - 60 : list.cardW) - 32); height: 56
+        depth: 8; radius: 6; color: theme.surface
+        FluentIcon { x: 18; y: 18; name: "edit-20"; size: 20; color: theme.textStrong }
+        Rectangle {
+            id: hcFillDraft
+            x: 44; y: 12; width: parent.width - 44 - 56; height: 32; radius: 4
+            color: draftHover.hovered ? theme.rowHover : "transparent"
+            Row {
+                x: 13; anchors.verticalCenter: parent.verticalCenter; spacing: 8
+                width: parent.width - 26
+                Text {
+                    id: draftLine
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.min(implicitWidth, parent.width - continueLabel.implicitWidth - 8)
+                    elide: Text.ElideRight; maximumLineCount: 1
+                    textFormat: Text.PlainText
+                    text: root.draftText.replace(/\s+/g, " ")
+                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                    color: theme.onFill(hcFillDraft, theme.brandForeground1)
+                }
+                Text {
+                    id: continueLabel
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("Continue your draft")
+                    font.family: theme.font; font.pixelSize: 12; font.italic: true
+                    color: theme.onFill(hcFillDraft, theme.brandForeground1)
+                }
+            }
+            HoverHandler { id: draftHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: root.startPost() }
+            Accessible.role: Accessible.Button
+            Accessible.name: draftLine.text + " " + continueLabel.text
+        }
+        Rectangle {
+            id: hcFillDraftX
+            x: parent.width - 16 - 32; y: 12; width: 32; height: 32; radius: 4
+            color: draftXHover.hovered ? theme.rowHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "delete-20"; size: 20; color: theme.onFill(hcFillDraftX, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
+            HoverHandler { id: draftXHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: root.discardDraftRequested() }
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Discard")
+        }
+    }
     // Post in channel
     Rectangle {
         id: postButton
-        visible: !root.posting && !root.newestAtTop && !root.selecting
+        visible: !root.posting && !root.newestAtTop && !root.selecting && root.draftText === ""
         x: root.compact ? 30 : root.windowed ? root.footerX + 88 : (root.width - list.cardW) / 2
         anchors.bottom: parent.bottom; anchors.bottomMargin: 25
         width: pbRow.implicitWidth + 32; height: 32; radius: theme.radius

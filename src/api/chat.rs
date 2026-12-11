@@ -1467,6 +1467,46 @@ pub(crate) fn html_escape(text: &str) -> String {
 }
 
 /// A thread's members' MRIs (lowercase), from the chat service.
+/// Group chats' own pictures as their threads last said (the stored
+/// image's address), by thread.
+static THREAD_PICTURES: std::sync::Mutex<
+    Option<std::collections::HashMap<String, Option<String>>>,
+> = std::sync::Mutex::new(None);
+
+/// Told when a group chat's thread is first read, and whenever its own
+/// picture changes (the app checks the chat's picture again).
+static THREAD_PICTURE_HOOK: std::sync::OnceLock<PictureHook> = std::sync::OnceLock::new();
+
+type PictureHook = Box<dyn Fn(&str) + Send + Sync>;
+
+/// Set what [`THREAD_PICTURE_HOOK`] calls (once).
+pub fn on_thread_picture_changed(f: impl Fn(&str) + Send + Sync + 'static) {
+    let _ = THREAD_PICTURE_HOOK.set(Box::new(f));
+}
+
+fn remember_thread_picture(thread: &str, picture: Option<String>) {
+    let changed = {
+        let mut m = THREAD_PICTURES.lock().unwrap_or_else(|e| e.into_inner());
+        let m = m.get_or_insert_with(Default::default);
+        // (The first time a thread is read counts as a change: the app
+        // checks it against the picture it has on disk.)
+        m.insert(thread.to_string(), picture.clone()) != Some(picture)
+    };
+    if changed && let Some(hook) = THREAD_PICTURE_HOOK.get() {
+        hook(thread);
+    }
+}
+
+/// A group chat's own picture (the stored image's address), when it has
+/// one; [`thread_member_ids`] reads it.
+pub fn thread_picture(thread: &str) -> Option<String> {
+    THREAD_PICTURES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|m| m.get(thread).cloned().flatten())
+}
+
 pub async fn thread_member_ids(client: &TeamsClient, thread: &str) -> Result<Vec<String>> {
     let url = format!(
         "{}/v1/threads/{}?view=msnp24Equivalent",
@@ -1487,6 +1527,14 @@ pub async fn thread_member_ids(client: &TeamsClient, thread: &str) -> Result<Vec
         .collect();
     tracing::debug!(thread, members = ids.len(), "chat members read");
     remember_members(thread, ids.clone());
+    // A group chat's own picture (Teams' Change profile picture): its
+    // `picture` property names the stored image ("URL@{address}").
+    let picture = v
+        .pointer("/properties/picture")
+        .and_then(|p| p.as_str())
+        .filter(|p| !p.is_empty())
+        .map(|p| p.rsplit('@').next().unwrap_or(p).to_string());
+    remember_thread_picture(thread, picture);
     // The thread's `cfet` (the chat list's conversations leave it out).
     let cfet = v.pointer("/properties/cfet").is_some_and(|c| {
         c.as_bool()
@@ -1619,6 +1667,32 @@ pub struct Member {
     /// person is not sharing their email in Teams.").
     #[serde(default)]
     pub mail_private: bool,
+    /// Someone from outside the organization, whom Teams' people labels
+    /// mark "(External)": federated, an extended-directory contact, or on
+    /// Teams free or Skype (Teams' shouldAddExternalTag).
+    #[serde(default)]
+    pub external: bool,
+}
+
+/// Whether a short-profile record is someone Teams labels "(External)"
+/// (shouldAddExternalTag: isFederated, or the type or user type
+/// Federated, OrgContact, PendingOrgContact, ExtendedDirectoryUser,
+/// TflConsumer or SkypeConsumer).
+pub fn is_external_record(r: &serde_json::Value) -> bool {
+    const EXTERNAL: [&str; 6] = [
+        "federated",
+        "orgcontact",
+        "pendingorgcontact",
+        "extendeddirectoryuser",
+        "tflconsumer",
+        "skypeconsumer",
+    ];
+    r["isFederated"].as_bool() == Some(true)
+        || ["type", "userType"].iter().any(|k| {
+            r[*k]
+                .as_str()
+                .is_some_and(|t| EXTERNAL.contains(&t.to_ascii_lowercase().as_str()))
+        })
 }
 
 /// A chat's members with their names and e-mail addresses, us included and
@@ -1668,6 +1742,11 @@ pub async fn chat_members(client: &TeamsClient, thread: &str) -> Result<Vec<Memb
             private.insert(mri.clone());
         }
     }
+    let external: std::collections::HashSet<String> = records
+        .iter()
+        .filter(|r| is_external_record(r))
+        .filter_map(|r| r["mri"].as_str().map(str::to_ascii_lowercase))
+        .collect();
     let profiles: std::collections::HashMap<String, (String, String)> = records
         .iter()
         .filter_map(|p| {
@@ -1692,6 +1771,9 @@ pub async fn chat_members(client: &TeamsClient, thread: &str) -> Result<Vec<Memb
     for mri in ids {
         let mut m = Member {
             me: mri == me,
+            // (A personal account's client labels people its own way.)
+            external: !client.is_personal()
+                && (external.contains(&mri) || crate::identity::is_consumer_mri(&mri)),
             ..Default::default()
         };
         if let Some((name, mail)) = profiles.get(&mri) {
@@ -2049,6 +2131,24 @@ fn thread_id_from_reply(location: Option<&str>, body: &str) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(body).ok()?;
     let id = v.get("id")?.as_str()?;
     valid(id).then(|| id.to_string())
+}
+
+#[cfg(test)]
+mod external_label_tests {
+    use super::is_external_record;
+    use serde_json::json;
+
+    #[test]
+    fn external_people_are_teams_labels() {
+        assert!(is_external_record(&json!({"isFederated": true})));
+        assert!(is_external_record(&json!({"type": "Federated"})));
+        assert!(is_external_record(&json!({"userType": "TflConsumer"})));
+        assert!(is_external_record(&json!({"userType": "OrgContact"})));
+        assert!(!is_external_record(
+            &json!({"type": "ADUser", "userType": "Member"})
+        ));
+        assert!(!is_external_record(&json!({"userType": "Guest"})));
+    }
 }
 
 #[cfg(test)]
