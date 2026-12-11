@@ -64,7 +64,7 @@ Window {
         connecting = false
         // (The last meeting's details go: the preheat brings this one's.)
         meetingType = ""; alertType = ""; presentCount = 0
-        joinChecks = ({}); consentGiven = false; captchaAnswered = false; captchaRequired = false; attendeeAfterChecks = false
+        joinChecks = ({}); consentGiven = false; captchaAnswered = false; captchaRequired = false; attendeeAfterChecks = false; consentRefused = false
         prejoinPeople = { present: 0, organizers: 0, lobby: 0, people: [] }
         micOn = win.settings.setting("prejoinMicState") !== "false"
         // (Not while it's covered by the companion choice: no camera
@@ -219,7 +219,12 @@ Window {
         if (win.titleFromDetails && i.title) win.subject = i.title
         if (!win.timesKnown) win.setTimes(i.start, i.end)
         win.meetingType = i.meetingType || ""
-        win.joinChecks = i.checks || {}
+        // (A refusal that asked for the consent keeps asking for it.)
+        win.joinChecks = Object.assign({}, i.checks || {}, win.consentRefused ? { consent: true } : {})
+        // The consent dialog open while its text was on its way: it shows
+        // the text now.
+        if (consentDialog.visible && consentDialog.status !== "")
+            consentDialog.show(win.joinChecks.consentTitle || "", win.joinChecks.consentContent || "", false)
         win.alertType = i.alert || ""
         win.prejoinPeople = { present: i.present || 0, organizers: i.organizers || 0, lobby: i.lobby || 0, people: i.people || [] }
         // Teams mutes you once when the meeting already has its threshold
@@ -477,6 +482,8 @@ Window {
     /// answered (calling-app vH). A CAPTCHA asked again after a failed
     /// one (isCaptchaEnabledOnRetry) counts too.
     property bool captchaRequired: false
+    /// The meeting refused a join for want of the consent (consentRequired).
+    property bool consentRefused: false
     /// The join the checks stopped was Preview as Attendee (else Join now).
     property bool attendeeAfterChecks: false
     /// The checks answered: on with the join they stopped.
@@ -486,7 +493,7 @@ Window {
     }
     function checksPending() {
         if (win.joinChecks.consent && !win.consentGiven) {
-            consentDialog.show(win.joinChecks.consentTitle || "", win.joinChecks.consentContent || "")
+            consentDialog.show(win.joinChecks.consentTitle || "", win.joinChecks.consentContent || "", !win.calls.prejoinInfoJson)
             return true
         }
         if ((win.joinChecks.captcha || win.captchaRequired) && !win.captchaAnswered) {
@@ -502,7 +509,7 @@ Window {
         win.connecting = false
         win.show(); win.raise(); win.requestActivate()
         if (reason === "captchaRequired") { win.captchaRequired = true; win.captchaAnswered = false }
-        else { win.joinChecks = Object.assign({}, win.joinChecks, { consent: true }); win.consentGiven = false }
+        else { win.consentRefused = true; win.joinChecks = Object.assign({}, win.joinChecks, { consent: true }); win.consentGiven = false }
         win.checksPending()
     }
     /// The harness's --prejoin-review=consent.
