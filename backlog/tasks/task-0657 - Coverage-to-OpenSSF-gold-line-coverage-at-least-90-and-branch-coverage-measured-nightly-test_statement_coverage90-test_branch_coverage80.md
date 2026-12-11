@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-10T02:20:00Z'
-updated_date: '2026-12-11T22:17:00Z'
+updated_date: '2026-12-11T22:18:00Z'
 labels:
   - testing
   - openssf
@@ -65,5 +65,5 @@ Built so far (#394): Better Together's decisions moved into tested better_togeth
 
 Built so far (#397): engine tests batch 5: a meeting's invitees from your calendar (found, not there, not an iCalUId), a new event's registration form, Share's ECS defaults, and a video packetizer made with its own SVC configuration describing it in its PACSI.
 
-Built so far (#PRNUM): branch tests, batch 2: mention and reminder records, website tab addresses, tab descriptions, the app host's origins and stage frames, outbox bodies, search's go-to, from: and channel scopes, roster counts, knowledge-agent plan results, live stream extensions, and a keyring that lost the tokens or can't be read.
+Built so far (#414): branch tests, batch 2: mention and reminder records, website tab addresses, tab descriptions, the app host's origins and stage frames, outbox bodies, search's go-to, from: and channel scopes, roster counts, knowledge-agent plan results, live stream extensions, and a keyring that lost the tokens or can't be read.
 <!-- SECTION:NOTES:END -->
