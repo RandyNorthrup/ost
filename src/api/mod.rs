@@ -330,3 +330,7 @@ mod tag_attr_tests {
         assert_eq!(tag_attr("", "src"), None);
     }
 }
+
+#[cfg(test)]
+#[path = "mod_tag_attr_tests.rs"]
+mod tag_attr_edge_tests;
