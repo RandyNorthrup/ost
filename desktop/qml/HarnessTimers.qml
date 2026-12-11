@@ -60,9 +60,10 @@ QtObject {
     // "<n> <command> [arg]" of the file, n counting up: call <oid> | accept |
     // acceptwaiting [video] | declinewaiting |
     // hangup | hold | share screen|window | stopshare | request | release |
-    // acceptcontrol | deny | give <source> | takeback | shot <name> |
-    // js <expression> | rxshots <name> | hand | mic | tone <n> | layout <name>
-    // | videosfirst on|off | react <name>. Logs
+    // acceptcontrol | deny | give <source> | takeback | control <name> |
+    // appsearch <text> | shot <name> | js <expression> | rxshots <name> |
+    // hand | mic | tone <n> | layout <name> | videosfirst on|off |
+    // react <name>. Logs
     // "RC" lines, and the call's give / take control state as it changes.
     readonly property string rcCommands: (Qt.application.arguments.find(a => a.startsWith("--rc-commands=")) || "").slice(14)
     readonly property string tlCommands: (Qt.application.arguments.find(a => a.startsWith("--tl-commands=")) || "").slice(14)
@@ -110,6 +111,8 @@ QtObject {
         else if (cmd === "deny") callWindow.screenControl("deny", callWindow.controlAlert && callWindow.controlAlert.mri || "")
         else if (cmd === "give") callWindow.screenControl("give", arg)
         else if (cmd === "takeback") callWindow.screenControl("takeBack", "")
+        else if (cmd === "control") { callWindow.runControl(arg); console.warn("RC control", arg, callWindow.side); var ap = callWindow.appsPaneForTest(); if (ap) Qt.callLater(() => console.warn("RC apps", ap.stateForTest())) }
+        else if (cmd === "appsearch") { var p = callWindow.appsPaneForTest(); if (p) p.searchForTest(arg); console.warn("RC appsearch", arg, p ? p.stateForTest() : "no pane") }
         else if (cmd === "shot") callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + arg + ".png")))
         // rxshots <name>: capture the call window 0.7, 1.4 and 2.8 s after
         // the next meeting reaction arrives (TASK-0604 checks).

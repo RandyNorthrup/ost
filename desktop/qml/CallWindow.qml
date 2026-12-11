@@ -1149,6 +1149,8 @@ Window {
         if (live && meeting && iSign && myInterpreters.length === 0 && !signAlertShown) { signAlertShown = true; signAlert.show() }
         // The notes' own window closes with the call.
         if (!live) closeNotesWindow()
+        // The meeting's app tabs (PlatformTabSection, the Apps pane).
+        loadAppTabs()
     }
     // Leaving the mode leaves its view.
     onSignModeChanged: if (!signMode && layout === "accessibility") layout = "gallery"
@@ -1164,6 +1166,12 @@ Window {
     property string optionsUrl: ""
     property string chatUrl: ""
     signal openApp(string key)
+    /// An app's details (`view` "permissions": on its Permissions page).
+    signal meetingAppDetails(string appId, string view, string thread)
+    signal meetingGetMoreApps()
+    /// Manage apps for the call's conversation: a chat's (`thread`, its
+    /// `name`), or a channel meeting's team's (`teamId`).
+    signal meetingManageApps(string thread, string teamId, string name)
     /// Transfer and Consult: the people search, and the person picked.
     property var directory: []
     signal searchPeople(string query)
@@ -1204,6 +1212,144 @@ Window {
     }
     /// The open side pane: "", "chat" or "people".
     property string side: ""
+    /// The meeting's app tabs (its chat's tabs that are apps), for the
+    /// bar's PlatformTabSection and the Apps pane; read when the meeting
+    /// connects and again after an app is added.
+    property var meetingAppTabs: []
+    // The app's objects the meeting apps read, each read once here (qmllint
+    // counts every read of a global, #364).
+    readonly property var appHost: appHostBackend
+    readonly property var appChats: chatBackend
+    readonly property var appCalls: callBackend
+    readonly property var appBackend: backend
+    /// A meeting app's icon (its picture once downloaded).
+    function appPicture(icon) { appBackend.emoticonsVersion; return icon ? appBackend.appPicture(icon) : "" }
+    /// The conversation whose apps the call's Apps pane and app tabs are:
+    /// a meeting's chat, a channel meeting's post
+    /// ("<channel>;messageid=<post>", the post from its meeting options'
+    /// messageId), or in a 1:1 call the chat with the other person; none
+    /// for a call to a phone number, or a channel meeting whose post isn't
+    /// known.
+    readonly property string appsThread: {
+        if (meeting) {
+            var t = appCalls.callThreadId
+            if (!t || !t.endsWith("@thread.tacv2")) return t
+            // (Only this meeting's options, of a scheduled channel meeting:
+            // a channel Meet now's post isn't known here, and an earlier
+            // meeting's options may linger.)
+            if (!scheduled) return ""
+            var th = /[?&]threadId=([^&]*)/.exec(optionsUrl), m = /[?&]messageId=(\d+)/.exec(optionsUrl)
+            var same = !!th && decodeURIComponent(th[1]).toLowerCase() === t.toLowerCase()
+            return same && m && m[1] !== "0" ? t + ";messageid=" + m[1] : ""
+        }
+        var p = appCalls.callPeerId
+        return p.indexOf("8:orgid:") === 0 ? appChats.oneOnOneChatId(p.slice(8)) : ""
+    }
+    /// A channel meeting's team (its thread), for its apps: known from the
+    /// meeting's channel even when its post isn't (a channel Meet now), so
+    /// Manage apps still opens the team's Apps.
+    readonly property var appsTeamEntry: {
+        var channel = appsThread.indexOf(";messageid=") >= 0 ? appsThread.split(";")[0]
+            : meeting && appCalls.callThreadId.endsWith("@thread.tacv2") ? appCalls.callThreadId : ""
+        if (!channel) return null
+        var teams = appChats.teamsJson ? JSON.parse(appChats.teamsJson) : []
+        return teams.find(t => (t.channels || []).some(c => c.id === channel)) || null
+    }
+    readonly property string appsTeam: appsTeamEntry ? (appsTeamEntry.thread_id || "") : ""
+    /// The app tabs afresh for this call's conversation (none from an
+    /// earlier call, a breakout room or the meeting before it moved).
+    function loadAppTabs() {
+        meetingAppTabs = []; pendingAppTabId = ""; pendingAppAdd = ""; pendingStaticPanel = null
+        if (side === "app") side = ""
+        meetingAppTab = null
+        if (live && appsThread) appHost.meetingTabsLoad(appsThread)
+    }
+    onAppsThreadChanged: loadAppTabs()
+    Connections {
+        target: win.appHost
+        function onMeetingTabsJsonChanged() {
+            var s = win.appHost.meetingTabsJson ? JSON.parse(win.appHost.meetingTabsJson) : null
+            if (!s || s.loading || !win.live || !win.appsThread || s.channel !== win.appsThread) return
+            // (Only an app with a meeting side panel: a chat-only app's tab
+            // isn't one of the meeting's apps.)
+            win.meetingAppTabs = (s.tabs || []).filter(t => t.kind === "Extension" && !!t.content_template && !!t.meeting_side_panel)
+            // An app just added: its side panel, once its tab is saved
+            // (an earlier load, from before the tab was saved, lacks it).
+            var added = win.pendingAppTabId ? (s.tabs || []).find(x => x.id === win.pendingAppTabId) : null
+            if (!added) return
+            win.pendingAppTabId = ""; win.pendingAppAdd = ""
+            win.openMeetingApp(added)
+        }
+    }
+    /// The meeting app whose side panel is open (side "app"): its tab.
+    property var meetingAppTab: null
+    /// An app being added from the Apps pane: its side panel opens once its
+    /// tab is saved.
+    property string pendingAppAdd: ""
+    function openMeetingApp(tab) { meetingAppTab = tab; side = "app" }
+    /// A static side panel app's panel, as a tab (its own: no tab is
+    /// pinned for it).
+    function staticPanelTab(app, panel) {
+        return { id: "static:" + app.id, name: app.name, app_id: app.id, entity_id: panel.entity || "",
+                 content_template: panel.url, icon: app.icon || "", kind: "Extension" }
+    }
+    /// A static side panel app being added from the Apps pane, {tab,
+    /// conversation}: its panel opens once it's added to this meeting's
+    /// conversation (the chat, or a channel meeting's channel, as its
+    /// details add it); forgotten when its details close without adding.
+    property var pendingStaticPanel: null
+    function holdStaticPanel(tab) {
+        pendingStaticPanel = tab ? { tab: tab, conversation: appsThread.split(";messageid=")[0] } : null
+    }
+    Connections {
+        target: win.appHost
+        function onAppAddedJsonChanged() {
+            var p = win.pendingStaticPanel
+            var a = win.appHost.appAddedJson ? JSON.parse(win.appHost.appAddedJson) : null
+            if (!p || !a || a.app !== p.tab.app_id || a.conversation !== p.conversation || a.busy) return
+            win.pendingStaticPanel = null
+            if (a.ok) win.openMeetingApp(p.tab)
+        }
+    }
+    /// The app details the Apps pane opened have closed: a static panel
+    /// waiting on them is dropped (after this event: an Add that closes
+    /// them is seen first).
+    function appDetailsClosed() { Qt.callLater(() => { win.pendingStaticPanel = null }) }
+    /// A channel meeting's id for its apps' context, as Teams builds it
+    /// (Teams 26304's app host: btoa(`0#${chatId.split(";")[0]}#${
+    /// channelMeetingMessageId}`); a chat's is "0#<chat>#0"): base64 of
+    /// "0#<channel>#<post>", or "" when `thread` isn't a channel post's.
+    function channelMeetingId(thread) {
+        var i = thread.indexOf(";messageid=")
+        return i > 0 ? Qt.btoa("0#" + thread.slice(0, i) + "#" + thread.slice(i + ";messageid=".length)) : ""
+    }
+    /// A meeting app's bar button: open its side panel, or close it.
+    function toggleMeetingApp(tab) {
+        if (side === "app" && meetingAppTab && meetingAppTab.id === tab.id) side = ""
+        else openMeetingApp(tab)
+    }
+    /// A PlatformTabSection button for `it` (its modelData a tab): set from
+    /// here (the bar's components can't see the window).
+    /// The bar's Apps button (MeetingAppsAddButton): checked while the
+    /// Apps pane shows.
+    function setUpAppsButton(b: CallBarButton) {
+        b.checked = Qt.binding(() => win.side === "apps")
+        b.tip = Qt.binding(() => win.side === "apps" ? qsTr("Close apps") : qsTr("Find apps and more"))
+        b.clicked.connect(() => win.runControl("MeetingAppsAddButton"))
+    }
+    function setUpAppTabs(r: Repeater) {
+        r.itemAdded.connect((i, it) => win.bindAppTab(it as CallBarButton, win.meetingAppTabs[i]))
+        r.model = Qt.binding(() => win.meetingAppTabs)
+    }
+    function bindAppTab(b: CallBarButton, tab) {
+        b.iconSource = Qt.binding(() => win.appPicture(tab.icon || ""))
+        b.label = tab.name
+        b.tip = tab.name
+        b.maxWidth = Qt.binding(() => win.ubarButton - 8)
+        b.checked = Qt.binding(() => win.side === "app" && !!win.meetingAppTab && win.meetingAppTab.id === tab.id)
+        b.clicked.connect(() => win.toggleMeetingApp(tab))
+    }
+
     /// Leave, asking first as Teams' hang-up speed bump does (ECS
     /// enableHangupSpeedbumpMode "Always"): always while you're sharing
     /// ("SharingOnly", seen on winpc leaving a Cast), otherwise when
@@ -1657,6 +1803,7 @@ Window {
         whiteboardSharing: !!contentState.mine && !!contentState.mine.content && ["whiteboard", "extensible_app"].indexOf(contentState.mine.content.type) >= 0,
         pptSharing: pptPresenting,
         pptViewing: pptViewed && myRole !== "attendee",
+        appTabs: meetingAppTabs.length,
         personal: backend.personalAccount,
         // Teams' forceDisabledReason states: the call over (OST keeps the
         // lobby on the pre-join). Not the other side's hold: held by OST
@@ -1978,6 +2125,8 @@ Window {
                                          StagingRoomEndMeetingButton: Math.max(48, Math.ceil(endEventMetrics.advanceWidth) + 1.33) + 8,
                                          // Teams' "Stop sharing" (62 wide) and PowerPoint Live's Layout + Stop sharing.
                                          WhiteboardControlsSection: 70, PptControlsSection: pptViewed ? 60 : 126,
+                                         // One bar button per meeting app tab.
+                                         PlatformTabSection: Math.max(1, meetingAppTabs.length) * ubarButton,
                                          default: ubarButton })
     // The middle slot's room: from 4 past the indicators (shield, timer)
     // to 17 before Leave; the new controls' slot ends 4 before the end
@@ -2050,7 +2199,7 @@ Window {
             CallConsultativeTransferButtonV2: cConsult, DialpadButton: cDialpad, HoldButton: cHold,
             ChatButton: cChat, RosterButton: cPeople, MeetingCollabButton: cCopilot, RaiseHandsButton: cRaise, ReactionButton: cReact,
             ViewModeButton: cView, OrganizerControlButton: cControls, MeetingDetailsButton: cNotes,
-            StartBreakoutRoomButton: cRooms, MeetingAppsAddButton: cApps, MoreButton: cMore,
+            StartBreakoutRoomButton: cRooms, MeetingAppsAddButton: cApps, MoreButton: cMore, PlatformTabSection: cAppTabs,
             ReturnToBreakoutRoomButton: cJoinRoom, BreakoutRoomReturnToMainButton: cReturnMain,
             StagingRoomStartMeetingButton: cStartEvent, StagingRoomEndMeetingButton: cEndEvent, YammerQnaButton: cQna,
             VideoButton: cCamera, MicrophoneButton: cMic, ShareButton: cShare,
@@ -2064,6 +2213,14 @@ Window {
     }
     // What each control does, from the bar or from More.
     function runControl(name) {
+        // An overflowed meeting app (More's PlatformTabOverflowSection).
+        // (Its side panel already open: closed, as its bar button does.)
+        if (name.indexOf("app:") === 0) {
+            var t = meetingAppTabs.find(x => "app:" + x.id === name)
+            if (t && side === "app" && meetingAppTab && meetingAppTab.id === t.id) side = ""
+            else if (t) openMeetingApp(t)
+            return
+        }
         if (name === "ChatButton") { side = side === "chat" ? "" : "chat"; if (side === "chat") openChat() }
         else if (name === "RosterButton") side = side === "people" ? "" : "people"
         else if (name === "MeetingCollabButton") openCopilot()
@@ -2074,7 +2231,7 @@ Window {
         else if (name === "OrganizerControlButton") { loadControls(); controlsMenu.open() }
         // Notes: the meeting's notes as a Loop page in the side pane.
         else if (name === "MeetingDetailsButton") { side = side === "notes" ? "" : "notes"; if (side === "notes") meetingNotesPane.open() }
-        else if (name === "MeetingAppsAddButton") { appsMenu.parent = barItem(name); appsMenu.open() }
+        else if (name === "MeetingAppsAddButton") side = side === "apps" ? "" : "apps"
         else if (name === "MoreButton") {
             if (newControls) { if (newMore.visible) newMore.close(); else newMore.openAt(barItem(name)) }
             else { moreMenu.parent = barItem(name); moreMenu.open() }
@@ -2268,7 +2425,11 @@ Window {
     /// control carries its items as a submenu.
     readonly property var barMoreItems: {
         const out = []
-        for (const n of ubar.overflowed) { const it = overflowItem(n); if (it) out.push(it) }
+        for (var n of ubar.overflowed) {
+            // Teams' PlatformTabOverflowSection: each meeting app, by name.
+            if (n === "PlatformTabSection") { meetingAppTabs.forEach(t => out.push({ name: "app:" + t.id, label: t.name, image: t.icon || "", checked: side === "app" && !!meetingAppTab && meetingAppTab.id === t.id })); continue }
+            var it = overflowItem(n); if (it) out.push(it)
+        }
         const sections = ubar.more.map(sec => sec.items.filter(i => !!moreLabel(i.name) && (!i.sections || submenuOf(i).length > 0)))
                                   .filter(sec => sec.length > 0)
         if (out.length > 0 && sections.length > 0) out.push({ separator: true })
@@ -4805,6 +4966,40 @@ Window {
     property bool chatPaneIsGroup: false
     function chatOptionsForTest() { return chatOptions }
     property alias meetingNotesPaneForTest: meetingNotesPane
+    function appsPaneForTest() { return appsPaneHost.pane }
+    /// The Apps pane just made: kept up to date, its signals handled here.
+    function setUpAppsPane(p: MeetingAppsPane) {
+        p.thread = Qt.binding(() => win.appsThread)
+        p.appTabs = Qt.binding(() => win.meetingAppTabs)
+        p.team = Qt.binding(() => win.appsTeam)
+        p.kind = Qt.binding(() => win.appsTeam ? "channelMeetingPanel" : "meetingPanel")
+        p.closed.connect(() => { win.side = "" })
+        p.openApp.connect(tab => win.openMeetingApp(tab))
+        p.addApp.connect(app => {
+            // The tab that is a meeting side panel: a configurable one is
+            // set up first (its own configuration page, not a chat-only
+            // tab's); a static one has nothing to set up: its panel opens,
+            // once the app is added here (its details add it).
+            // (In this meeting's install scope: a channel meeting's team, else
+            // the meeting chat.)
+            var mp = (win.appsTeam ? app.team_panel : app.chat_panel) || {}
+            var setup = mp.config_url || (!mp.url ? app.config_url : "")
+            if (setup) {
+                win.pendingAppAdd = app.id
+                meetingTabConfig.start(Object.assign({}, app, { config_url: setup }), win.appsThread, "", false)
+                return
+            }
+            var panel = mp.url ? win.staticPanelTab(app, mp) : null
+            if (panel && app.installed) { win.openMeetingApp(panel); return }
+            win.holdStaticPanel(panel)
+            win.meetingAppDetails(app.id, "", win.appsThread)
+        })
+        p.appDetails.connect((id, view) => win.meetingAppDetails(id, view, win.appsThread))
+        p.openLink.connect(url => win.appBackend.openExternal(url))
+        p.getMoreApps.connect(() => win.meetingGetMoreApps())
+        p.manageApps.connect(() => win.meetingManageApps(win.appsThread, win.appsTeamEntry ? win.appsTeamEntry.id : "", win.peer))
+        p.open()
+    }
     Rectangle {
         id: sidePane
         visible: win.side !== ""
@@ -5100,6 +5295,46 @@ Window {
                 hostContext: ({ entityId: "", subEntityId: "" })
             }
         }
+        // Apps (Teams' MeetingAppsAddButton: the in-meeting app picker)
+        // and a meeting app's side panel: each made when it shows, afresh,
+        // and gone when it closes (made here, with what they need handed
+        // in: a Loader's component can't see the window).
+        Item {
+            id: appsPaneHost
+            readonly property bool shown: win.side === "apps"
+            visible: shown
+            anchors.fill: parent
+            property MeetingAppsPane pane: null
+            onShownChanged: {
+                if (pane) pane.destroy()
+                pane = null
+                if (!shown) return
+                pane = appsPaneComponent.createObject(appsPaneHost, { th: theme, host: win.appHost, thread: win.appsThread,
+                                                                     appTabs: win.meetingAppTabs, team: win.appsTeam,
+                                                                     kind: win.appsTeam ? "channelMeetingPanel" : "meetingPanel" }) as MeetingAppsPane
+                win.setUpAppsPane(pane)
+            }
+        }
+        Component { id: appsPaneComponent; MeetingAppsPane { anchors.fill: parent } }
+        Item {
+            id: appPanelHost
+            readonly property string key: win.side === "app" && win.meetingAppTab ? win.meetingAppTab.id : ""
+            visible: !!key
+            anchors.fill: parent
+            property AppSidePanel panel: null
+            onKeyChanged: {
+                if (panel) panel.destroy()
+                panel = null
+                var t = win.meetingAppTab
+                if (!key || !t) return
+                panel = appPanelComponent.createObject(appPanelHost, { th: theme, tab: t, thread: win.appsThread,
+                                                                     teamThread: win.appsTeam, peer: win.peer,
+                                                                     meetingId: win.channelMeetingId(win.appsThread) }) as AppSidePanel
+                panel.picture = Qt.binding(() => win.appPicture(t.icon || ""))
+                panel.closeRequested.connect(() => { win.side = "" })
+            }
+        }
+        Component { id: appPanelComponent; AppSidePanel {} }
         MeetingNotesPane {
             id: meetingNotesPane
             visible: win.side === "notes"
@@ -6538,25 +6773,21 @@ Window {
         // Focus lost mid-hold (another window): mute again.
         onActiveFocusChanged: if (!activeFocus && win.talkHeld) { win.talkHeld = false; if (!win.muted) win.toggleMute() }
     }
-    // Apps: what Teams offers in a call. Planner and OneNote open in the
-    // main window; Whiteboard and Clipchamp are web apps.
-    MenuPopup {
-        id: appsMenu
-        x: parent ? parent.width - width : 0; y: parent ? parent.height + 4 : 0
-        width: 240
-        items: [
-            { label: "Whiteboard", icon: "board-20" },
-            { label: "Planner", icon: "clipboard-task-list-ltr-24" },
-            { label: "OneNote", icon: "notebook-20" },
-            { label: "Clipchamp", icon: "video" }
-        ]
-        onPicked: i => {
-            const l = items[i].label
-            if (l === "Whiteboard") backend.openExternal("https://whiteboard.cloud.microsoft/")
-            else if (l === "Clipchamp") backend.openExternal("https://app.clipchamp.com/")
-            else win.openApp(l.toLowerCase())
+    // Adding a meeting app from the Apps pane: its tab's configuration,
+    // then its side panel (Teams opens the app it just added).
+    TabConfigDialog {
+        id: meetingTabConfig
+        // (A channel meeting's: its team, for the app's context.)
+        teamThread: win.appsTeam
+        meetingId: win.channelMeetingId(win.appsThread)
+        onBack: win.side = "apps"
+        onAbout: app => win.meetingAppDetails(app.id, "", win.appsThread)
+        onSaved: tabId => {
+            win.pendingAppTabId = tabId
+            if (win.appsThread) win.appHost.meetingTabsLoad(win.appsThread)
         }
     }
+    property string pendingAppTabId: ""
     // More (Teams' "More actions" menu, measured on winpc): View's menu
     // style, at the button's left 5.3 px under it; what overflowed off the
     // bar first, then More's own items from Teams' config.
@@ -6603,7 +6834,7 @@ Window {
         else if (name === "ClosedCaptionsButton") e = { label: qsTr("Captions"), icon: "nmc-captions", checked: captionsOn }
         else if (name === "StartBreakoutRoomButton") e = { label: qsTr("Rooms"), icon: "nmc-rooms", checked: side === "rooms" }
         else if (name === "RealTimeTextButton") e = { label: qsTr("RTT"), icon: "nmc-rtt", checked: rttOn, enabled: !rttOn }
-        else if (name === "MeetingAppsAddButton") e = { label: qsTr("Get more apps and agents"), apps: true, checked: appsMenu.visible }
+        else if (name === "MeetingAppsAddButton") e = { label: qsTr("Get more apps and agents"), apps: true, checked: side === "apps" }
         // Bar controls that overflowed or were unpinned: their bar label.
         else if (name === "ChatButton") e = { label: qsTr("Chat"), icon: "nmc-chat", checked: side === "chat" }
         else if (name === "RosterButton") e = { label: qsTr("People"), icon: "nmc-people", checked: side === "people" }
@@ -6626,10 +6857,21 @@ Window {
     readonly property var newGridItems: {
         if (!newControls) return []
         const out = []
-        for (const n of ubar.overflowed) { const e = gridEntry(n); if (e) out.push(e) }
+        // Teams' PlatformTabSection in the grid (the new controls keep it
+        // in More's collaboration section): each meeting app, by name.
+        var add = n => {
+            if (n === "PlatformTabSection") {
+                for (var t of meetingAppTabs)
+                    out.push({ name: "app:" + t.id, label: t.name, iconSource: appPicture(t.icon || ""), enabled: true,
+                               checked: side === "app" && !!meetingAppTab && meetingAppTab.id === t.id })
+                return
+            }
+            var e = gridEntry(n); if (e) out.push(e)
+        }
+        for (var n of ubar.overflowed) add(n)
         for (const sec of ubar.more) if (sec.grid) for (const it of sec.items) {
             if (ubar.overflowed.indexOf(it.name) >= 0) continue
-            const e = gridEntry(it.name); if (e) out.push(e)
+            add(it.name)
         }
         return out
     }
@@ -6780,7 +7022,8 @@ Window {
                 const col = Math.floor((p.x - 12) / 96), row = Math.floor(p.y / 58)
                 if (col < 0 || col > 2 || row < 0 || p.x - 12 - col * 96 >= 70 || p.y - row * 58 >= 52) return ""
                 const c = cells[row * 3 + col]
-                return c ? c.name : ""
+                // (A meeting app isn't a control to move onto the bar.)
+                return c && c.name.indexOf("app:") !== 0 ? c.name : ""
             }
             // Dragging a grid item onto the bar (see dragBegin).
             HoverHandler { id: gridDragHover }
@@ -6825,6 +7068,12 @@ Window {
                             x: 22.5; y: 4.5; size: 25; name: cell.modelData.icon || ""
                             color: theme.onFill(hcFillCell, !cell.on ? theme.disabled : cell.modelData.checked ? theme.brand
                                                 : cellHover.hovered ? theme.text : theme.textStrong)
+                        }
+                        // A meeting app: its own icon.
+                        Image {
+                            visible: !!cell.modelData.iconSource
+                            x: 22.5; y: 4.5; width: 25; height: 25; fillMode: Image.PreserveAspectFit
+                            source: cell.modelData.iconSource || ""
                         }
                         Text {
                             x: 0.67; y: 33.3; width: 68.67; height: 16
@@ -7634,7 +7883,21 @@ Window {
         onClicked: win.runControl("StagingRoomEndMeetingButton") } }
     Component { id: cQna; CallBarButton { icon: "chat-bubbles-question-20"; label: "Q&A"; tip: "Q&A"; checked: win.side === "qna"; onClicked: win.runControl("YammerQnaButton") } }
     Component { id: cReturnMain; BarTextButton { label: qsTr("Return"); control: "BreakoutRoomReturnToMainButton" } }
-    Component { id: cApps; CallBarButton { id: appsB; icon: "call-apps"; label: qsTr("Apps"); tip: appsMenu.visible ? qsTr("Close apps") : qsTr("Find apps and more"); checked: appsMenu.visible && appsMenu.parent === appsB; enabled: win.transferState !== "transferring"; onClicked: win.runControl("MeetingAppsAddButton") } }
+    // Teams' PlatformTabSection: a button per meeting app tab (its icon and
+    // name) opening the app's side panel.
+    Component {
+        id: cAppTabs
+        Row {
+            // (Set up by the window: qmllint can't see the inline
+            // CallBarButton's properties from a delegate, nor the window from
+            // a component.)
+            Repeater {
+                CallBarButton { required property var modelData }
+                Component.onCompleted: win.setUpAppTabs(this)
+            }
+        }
+    }
+    Component { id: cApps; CallBarButton { icon: "call-apps"; label: qsTr("Apps"); enabled: win.transferState !== "transferring"; Component.onCompleted: win.setUpAppsButton(this) } }
     Component { id: cMore; CallBarButton { icon: win.newControls ? "nmc-more" : "call-more"; label: qsTr("More"); tip: qsTr("More actions"); checked: moreMenu.visible || newMore.visible; dropTarget: win.dragZone === "more"; enabled: win.transferState !== "transferring"; onClicked: win.runControl("MoreButton") } }
     /// Teams' Camera disabled reasons as their tooltips (ubar
     /// CameraReason, first match wins).
@@ -7764,6 +8027,56 @@ Window {
             }
         }
     }
+    // A meeting app's side panel (its tab in the meeting's side pane,
+    // frameContext sidePanel), under Teams' header: the app's icon and
+    // name, Close.
+    component AppSidePanel: Item {
+        id: ap
+        anchors.fill: parent
+        property var th
+        property var tab
+        property string picture: ""
+        property string thread: ""
+        property string teamThread: ""
+        property string peer: ""
+        /// The meeting's id for a channel meeting's panel ("" for a chat's).
+        property string meetingId: ""
+        signal closeRequested()
+        Item {
+            id: appHead
+            width: parent.width; height: 60
+            Image { x: 16; anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20; fillMode: Image.PreserveAspectFit
+                source: ap.picture
+            }
+            Text {
+                x: 44; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 44 - 56; elide: Text.ElideRight
+                textFormat: Text.PlainText; text: ap.tab.name
+                font.family: ap.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: ap.th.text
+                Accessible.role: Accessible.Heading; Accessible.name: text
+            }
+            Rectangle {
+                x: parent.width - 13 - width; anchors.verticalCenter: parent.verticalCenter; width: 32; height: 32; radius: 4
+                color: appCloseHover.hovered ? ap.th.rowHover : "transparent"
+                FluentIcon { anchors.centerIn: parent; name: appCloseHover.hovered ? "dismiss-20-filled" : "dismiss-20"; size: 20; color: ap.th.textStrong }
+                HoverHandler { id: appCloseHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: ap.closeRequested() }
+                Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
+            }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: ap.th.divider }
+        }
+        WebApp {
+            anchors { top: appHead.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
+            showHeader: false; teamsHost: true; validFirst: true
+            frameContext: "sidePanel"
+            appName: ap.tab.name; appId: ap.tab.app_id
+            // (A channel meeting's id is the meeting's (channelMeetingId); a
+            // chat's the app host fills itself.)
+            hostContext: ap.meetingId ? { entityId: ap.tab.entity_id || "", subEntityId: "", meetingId: ap.meetingId } : { entityId: ap.tab.entity_id || "", subEntityId: "" }
+            hostThread: ap.thread; hostTeamThread: ap.teamThread; hostTabId: ap.tab.id
+            location: ap.peer
+            homeTemplate: ap.tab.content_template
+        }
+    }
     component CallBarButton: Item {
         id: bb
         // The window and its theme, read once (the component's own scope
@@ -7771,6 +8084,9 @@ Window {
         readonly property var host: win
         readonly property var skin: theme
         property string icon
+        /// An image in place of the glyph (a meeting app's icon: its
+        /// picture's URL).
+        property string iconSource: ""
         property string label
         property bool checked: false
         /// Camera, Mic, Share and Leave: #242424 at rest.
@@ -7836,7 +8152,10 @@ Window {
         readonly property bool compact: bb.host.compactBar
         // 48 wide, or wider for a long label (Teams' "Leave room").
         property real labelPad: 8
-        readonly property real bw: compact ? 32 : Math.max(48, Math.ceil(bbLabelMetrics.advanceWidth) + labelPad)
+        /// The widest the button grows for its label (an app tab's name
+        /// is cut short instead).
+        property real maxWidth: 1e9
+        readonly property real bw: compact ? 32 : Math.min(maxWidth, Math.max(48, Math.ceil(bbLabelMetrics.advanceWidth) + labelPad))
         readonly property real bx: compact ? 2 : 4
         readonly property real by: compact ? 3.7 : 6
         readonly property real cw: compact ? 20 : 22
@@ -7910,6 +8229,14 @@ Window {
                  : bbHover.hovered && bb.usable ? (bb.danger ? bb.skin.nmcLeaveHover : bb.skin.nmcHover)
                  : bb.split && chevHover.hovered && bb.usable ? (bb.danger ? bb.skin.nmcLeaveHoverOther : bb.skin.nmcHoverOther) : "transparent"
             opacity: bb.usable ? 1 : 0.45
+            // A meeting app's button (PlatformTabSection): the app's own
+            // colour icon, 20 px, where the glyph goes.
+            Image {
+                visible: !!bb.iconSource
+                x: bb.compact ? 6 : (bb.bw - 20) / 2; y: bb.compact ? 6 : 6
+                width: 20; height: 20; fillMode: Image.PreserveAspectFit; asynchronous: true
+                source: bb.iconSource
+            }
             MicLevelIcon {
                 visible: bb.levelIcon
                 x: bb.compact ? 6 : (bb.bw - 25) / 2; y: bb.compact ? 6 : 3.5
@@ -7921,7 +8248,7 @@ Window {
                 color: bb.skin.onFill(hcFill15, bb.iconColor)
             }
             FluentIcon {
-                visible: !bb.levelIcon
+                visible: !bb.levelIcon && !bb.iconSource
                 x: bb.compact ? 6 : (bb.bw - 25) / 2; y: bb.compact ? 6 : 3.5
                 // The new controls draw a checked control's glyph in brand
                 // (white in High contrast).
