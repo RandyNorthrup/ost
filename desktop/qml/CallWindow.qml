@@ -1594,7 +1594,7 @@ Window {
         if (state === "calling") lobbyToast.resetForCall()
         if (state === "calling" || state === "connecting") { transcriptRan = false; openTranscriptWhenStarted = false }
         // (A new call's notices: TASK-0642.)
-        if (state === "calling" || state === "connecting") { maskAlertShown = false; complianceAlert = null; complianceShownFor = "" }
+        if (state === "calling" || state === "connecting") { maskAlertShown = false; overflowAlertShown = false; complianceAlert = null; complianceShownFor = "" }
         // The speaker's mute is the call's (Teams' toggleMuteSpeaker): a
         // call that ends muted gives the volume back. The volume itself
         // (as last set, loaded at start; Teams' starts at 50) carries into
@@ -5435,6 +5435,15 @@ Window {
     // once a call: an attendee hears their name is hidden; organizers and
     // presenters that attendees' names are (TASK-0642).
     property bool maskAlertShown: false
+    // Teams' OverflowRoomCreated notice: a meeting over its capacity lets us
+    // in view-only, streamed (not a town hall or webinar, whose own notices
+    // say so); once a call (TASK-0642).
+    property bool overflowAlertShown: false
+    readonly property bool overflowAlertDue: streaming && live && !isEvent && !overflowAlertShown
+    onOverflowAlertDueChanged: if (overflowAlertDue) {
+        overflowAlertShown = true
+        showBreakoutAlert(qsTr("For this event, attendee mics and cameras are turned off by default.", "broadcast:k6yikrufa"), "info-20")
+    }
     readonly property bool maskAlertDue: namesMasked && live && myRole !== "" && !maskAlertShown
     onMaskAlertDueChanged: if (maskAlertDue) {
         maskAlertShown = true

@@ -5361,9 +5361,20 @@ impl qobject::CallBackend {
                     if let Some(earlier) = moved_from {
                         runtime().spawn(leave_moved_from(earlier));
                     }
+                    // The meeting is full (413, not the lobby's 5807):
+                    // Teams' "This meeting is full" screen (TASK-0642).
+                    let full = e
+                        .downcast_ref::<outgoing::CallEnded>()
+                        .is_some_and(|end| end.code == 413 && end.sub_code != 5807);
                     let _ = qt.queue(move |mut this| {
                         // Cancelled (Cancel ended the call view): no error.
                         if prejoin_stopped(prejoin_join) {
+                            return;
+                        }
+                        if full {
+                            tracing::info!("the meeting is full");
+                            this.as_mut().end_call_ui();
+                            calling::set_call_end_reason(QString::from("meetingFull"));
                             return;
                         }
                         core_status(QString::from(
