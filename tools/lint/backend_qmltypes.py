@@ -94,53 +94,94 @@ def bridge_text(rust):
     return rust[start : start + m.start()] if m else rust[start:]
 
 
+def declarations(bridge):
+    """[(attribute lines, declaration)] in a bridge: each `type …;` and
+    `fn …;` with the attributes and doc comments right above it (an
+    attribute or a declaration may span lines). Read line by line: no
+    backtracking regular expression over the file."""
+    out, attrs, lines, i = [], [], bridge.split("\n"), 0
+    while i < len(lines):
+        t = lines[i].strip()
+        if t.startswith("#["):
+            text = t
+            while text.count("[") > text.count("]") and i + 1 < len(lines):
+                i += 1
+                text += " " + lines[i].strip()
+            attrs.append(text)
+        elif t.startswith("//"):
+            attrs.append(t)
+        elif re.match(r"(pub\s+)?(unsafe\s+)?(type|fn)\s", t):
+            text = t
+            while ";" not in text and i + 1 < len(lines):
+                i += 1
+                text += " " + lines[i].strip()
+            out.append((attrs, text))
+            attrs = []
+        elif t:
+            attrs = []
+        i += 1
+    return out
+
+
 def objects(rust):
     """[{name, base, properties: [(name, type)], methods: [(name, ret, [(arg, type)])],
     signals: [(name, [(arg, type)])]}] for one bridge file."""
     bridge = bridge_text(rust)
     if not bridge:
         return []
-    found = {}
-    order = []
-    # A QObject: its attribute run, then `type Name = super::X;`.
-    for m in re.finditer(r"((?:\s*(?:#\[[^\]]*\]|///[^\n]*))+)\s*type\s+(\w+)\s*=\s*super::\w+\s*;", bridge):
-        attrs, name = m.group(1), m.group(2)
-        if "#[qml_element]" not in attrs:
+    found, order, fns = {}, [], []
+    for attrs, decl in declarations(bridge):
+        joined = " ".join(attrs)
+        qobject = re.match(r"(?:pub\s+)?type\s+(\w+)\s*=\s*super::\w+\s*;", decl)
+        if qobject and "#[qml_element]" in joined:
+            name = qobject.group(1)
+            base = re.search(r"#\[base\s*=\s*(\w+)\s*\]", joined)
+            props = []
+            for a in attrs:
+                p = re.match(r"#\[qproperty\(([^,]+),\s*([a-z0-9_]+)(.*)\)\]$", a)
+                if p:
+                    named = re.search(r'cxx_name\s*=\s*"([^"]+)"', p.group(3))
+                    props.append((named.group(1) if named else camel(p.group(2)), qml_type(p.group(1))))
+            found[name] = {
+                "name": name,
+                "base": base.group(1) if base else "QObject",
+                "properties": props,
+                "methods": [],
+                "signals": [],
+            }
+            order.append(name)
+        elif re.match(r"(pub\s+)?(unsafe\s+)?fn\s", decl):
+            fns.append((joined, decl))
+    # Functions: #[qinvokable] or #[qsignal] (not #[inherit]: the base
+    # type's own), on one of this file's QObjects.
+    for joined, decl in fns:
+        kind = "signal" if "#[qsignal]" in joined else "method" if "#[qinvokable]" in joined else None
+        if not kind or "#[inherit]" in joined:
             continue
-        base = re.search(r"#\[base\s*=\s*(\w+)\s*\]", attrs)
-        props = []
-        for p in re.finditer(r"#\[qproperty\(\s*([^,]+?)\s*,\s*([a-z0-9_]+)([^\]]*)\)\]", attrs):
-            named = re.search(r'cxx_name\s*=\s*"([^"]+)"', p.group(3))
-            props.append((named.group(1) if named else camel(p.group(2)), qml_type(p.group(1))))
-        found[name] = {
-            "name": name,
-            "base": base.group(1) if base else "QObject",
-            "properties": props,
-            "methods": [],
-            "signals": [],
-        }
-        order.append(name)
-    # Functions: an attribute run with #[qinvokable] or #[qsignal], then the
-    # declaration up to its `;` (it may span lines).
-    for m in re.finditer(
-        r"((?:\s*(?:#\[[^\]]*\]|///[^\n]*))+)\s*(?:pub\s+)?(?:unsafe\s+)?fn\s+(\w+)\s*\(([^;]*?)\)\s*(?:->\s*([^;]+?))?\s*;",
-        bridge,
-        re.S,
-    ):
-        attrs, fname, args, ret = m.group(1), m.group(2), m.group(3), m.group(4)
-        kind = "signal" if "#[qsignal]" in attrs else "method" if "#[qinvokable]" in attrs else None
-        # (An inherited signal, QQuickItem's own: the base type has it.)
-        if not kind or "#[inherit]" in attrs:
+        head = re.match(r"(?:pub\s+)?(?:unsafe\s+)?fn\s+(\w+)\s*\(", decl)
+        if not head:
             continue
+        rest = decl[head.end() :]
+        depth, close = 1, -1
+        for k, c in enumerate(rest):
+            depth += c == "("
+            depth -= c == ")"
+            if depth == 0:
+                close = k
+                break
+        if close < 0:
+            continue
+        args, tail = rest[:close], rest[close + 1 :]
+        ret = tail.split("->", 1)[1].split(";")[0] if "->" in tail else ""
         parts = split_args(args)
         if not parts or not parts[0].startswith("self"):
             continue
-        owner = re.search(r"(\w+)\s*>?\s*$", parts[0].split(":", 1)[1].strip().rstrip(">"))
-        owner = owner.group(1) if owner else ""
+        owner = re.findall(r"\w+", parts[0].split(":", 1)[1])
+        owner = owner[-1] if owner else ""
         if owner not in found:
             continue
-        named = re.search(r'#\[cxx_name\s*=\s*"([^"]+)"\]', attrs)
-        qname = named.group(1) if named else camel(fname)
+        named = re.search(r'#\[cxx_name\s*=\s*"([^"]+)"\]', joined)
+        qname = named.group(1) if named else camel(head.group(1))
         params = []
         for a in parts[1:]:
             n, _, t = a.partition(":")
