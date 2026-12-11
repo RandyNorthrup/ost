@@ -2198,6 +2198,42 @@ impl qobject::Backend {
         show
     }
 
+    pub fn share_minimizes(&self, x: f64, y: f64, width: f64, height: f64, window: bool) -> bool {
+        use teams_cli::calling::call_monitor::{self, Rect, ShareMinimize};
+        // (The portal says where a shared screen is; a shared window's
+        // place it doesn't.)
+        let shared = if window {
+            None
+        } else {
+            teams_cli::calling::screencast::shared_geometry().and_then(|g| {
+                let ((x, y), (w, h)) = (g.position?, g.size?);
+                Some(Rect {
+                    x: f64::from(x),
+                    y: f64::from(y),
+                    width: f64::from(w),
+                    height: f64::from(h),
+                })
+            })
+        };
+        // (A width of 0: the window's place isn't known, as on Wayland.)
+        let stage = (width > 0.0).then_some(Rect {
+            x,
+            y,
+            width,
+            height,
+        });
+        let minimize =
+            call_monitor::minimize_on_share(&ShareMinimize::from_ecs(), window, shared, stage);
+        tracing::info!(
+            window,
+            ?shared,
+            ?stage,
+            minimize,
+            "sharing: minimize the call window?"
+        );
+        minimize
+    }
+
     pub fn call_monitor_suggestion_handled(&self) {
         use teams_cli::calling::call_monitor;
         let user = super::my_mri().unwrap_or_default();

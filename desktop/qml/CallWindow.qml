@@ -97,12 +97,21 @@ Window {
     signal setPresenterBackground(string json)
     signal setShareOptimize(bool on)
     signal screenControl(string action, string arg)
-    /// What we share ("screen" or "window"): the Sharing control bar's
-    /// badge and its Give control menu.
-    property string shareKind: "window"
-    /// Teams: sharing minimizes the meeting window (its compact view
-    /// shows) and the Sharing control bar opens; stopping brings the
-    /// window back.
+    /// What we share ("screen", "window", or "camera" for Content from
+    /// camera), however the share was started (the share tray, Cast, a
+    /// chat's Share screen, Present an app): the Sharing control bar's
+    /// badge and its Give control menu, minimize on share, the compact
+    /// view's gallery. (The picker's own choice counts as a window.)
+    readonly property string shareKind: {
+        var s = presentingState.source
+        return s === "screen" ? "screen" : s === "window" || s === "any" ? "window" : "camera"
+    }
+    /// Teams: sharing minimizes the call window (its compact view shows,
+    /// in a 1:1 call too) and the Sharing control bar opens; stopping
+    /// brings the window back (seen on testpc1's Teams desktop). Whether it
+    /// minimizes is the share tray's rule (call_monitor.rs
+    /// minimize_on_share: a window always, a screen when it covers this
+    /// window, as ECS says).
     onSharingChanged: {
         // The shared screen's size (Teams' screen sharer attributes, Annotate's board).
         if (sharing) callBackend.setShareScreen(Screen.width, Screen.height, Screen.desktopAvailableHeight, Screen.devicePixelRatio)
@@ -117,7 +126,12 @@ Window {
         sharedWindowFrame = null
         if (source === "window") shareHost.trackSharedWindow()
         else shareHost.untrackSharedWindow()
-        if (sharing && meeting) showMinimized()
+        // (A content camera isn't the share tray's screen or window.)
+        if (sharing && shareKind !== "camera") {
+            // (Wayland doesn't tell a window where it is.)
+            var placed = Qt.platform.pluginName.indexOf("wayland") < 0
+            if (compactView.shareMinimizes(x, y, placed ? width : 0, height, shareKind === "window")) showMinimized()
+        }
         else if (!sharing && minimizedNow) { showNormal(); raise(); requestActivate() }
         // Teams refreshes Call health at once when your media turns on or off.
         if (side === "callHealth") refreshCallHealth()
@@ -5524,7 +5538,7 @@ Window {
     WindowTool { id: windowTool }
     Timer {
         interval: 250; repeat: true
-        running: win.visible && (win.meeting || win.smallView) && win.state === "connected"
+        running: win.visible && (win.meeting || win.smallView || win.sharing) && win.state === "connected"
         onRunningChanged: if (!running) { win.unseenChecks = 0; win.unseen = false }
         onTriggered: {
             win.unseenChecks = windowTool.exposed() ? 0 : win.unseenChecks + 1
@@ -5538,7 +5552,7 @@ Window {
         call: win
         // "Hide Call Monitor when minimizing" (Accessibility) keeps it
         // away, except while you share (as Teams says).
-        visible: (win.meeting || win.smallView) && win.state === "connected" && win.minimizedNow && !putAway
+        visible: (win.meeting || win.smallView || win.sharing) && win.state === "connected" && win.minimizedNow && !putAway
                  && (win.accessibility.hideCallMonitorOnMinimize !== true || win.sharing)
         // "Maximize meeting window": shown and activated (on Wayland the
         // activation is what brings a minimized window back).
@@ -7724,7 +7738,7 @@ Window {
         cameraOn: win.cameraOn
         mode: win.presentingState.mode || "ContentOnly"
         backgroundId: win.presentingState.background ? win.presentingState.background.id : ""
-        onShare: kind => { close(); win.shareKind = kind; win.startShare(kind) }
+        onShare: kind => { close(); win.startShare(kind) }
         onPickMode: m => win.setPresenterMode(m)
         onPickBackground: b => win.setPresenterBackground(JSON.stringify(b))
         onContentCamera: type => contentCameraDialog.openFor(type)
@@ -7750,7 +7764,7 @@ Window {
     // content, as the screen does.
     ContentCameraDialog {
         id: contentCameraDialog
-        onShare: device => { win.shareKind = "camera"; callBackend.startContentCamera(device) }
+        onShare: device => callBackend.startContentCamera(device)
     }
     function contentCameraDialogForTest() { return contentCameraDialog }
     function sharingBarForTest() { return sharingBarLoader.item }

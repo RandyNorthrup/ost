@@ -917,6 +917,21 @@ pub mod qobject {
         /// The suggestion showed: it never shows again.
         #[qinvokable]
         fn call_monitor_suggestion_handled(self: &Backend);
+        /// Sharing just started from the call window at (x, y, width,
+        /// height; width 0 when its place isn't known, as on Wayland):
+        /// whether Teams would minimize it now (its compact view shows);
+        /// `window` a window's share, else a screen's
+        /// (call_monitor::minimize_on_share, the shared screen's place from
+        /// the portal).
+        #[qinvokable]
+        fn share_minimizes(
+            self: &Backend,
+            x: f64,
+            y: f64,
+            width: f64,
+            height: f64,
+            window: bool,
+        ) -> bool;
         /// A picker category's icon (Teams' 20 x 40 single-colour sprite):
         /// a file URL, or "" until it has downloaded.
         #[qinvokable]

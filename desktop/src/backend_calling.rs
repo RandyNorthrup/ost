@@ -7143,6 +7143,7 @@ impl qobject::CallBackend {
         camera.set_preview(false);
         // Control (Teams: give control is for screens and windows).
         self.as_mut().rust_mut().presenting.kind = None;
+        self.as_mut().show_presenting();
         let action = format!("contentCamera:{}", String::from(device));
         let qt = self.qt_thread();
         // Offered only to the call it was asked in, and shown only there
@@ -7221,6 +7222,7 @@ impl qobject::CallBackend {
         };
         if on {
             self.as_mut().rust_mut().presenting.kind = Some(kind);
+            self.as_mut().show_presenting();
         }
         let qt = self.qt_thread();
         // The result is shown only for the call it was asked in (the call
