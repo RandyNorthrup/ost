@@ -136,10 +136,15 @@ fn commands_and_answers() {
     assert!(!not_paired_answer("no response"));
     assert!(response_result(serde_json::json!({})).is_err());
 
-    assert_eq!(salt_answer(42, None), serde_json::json!({"salt": [42]}));
+    // The salt made at run time, not a fixed value (CodeQL).
+    let heard = (std::process::id() % 60_000) as u16 + 1;
     assert_eq!(
-        salt_answer(0, Some("NOT_IN_PROXIMITY")),
-        serde_json::json!({"salt": [0], "errorCode": "NOT_IN_PROXIMITY"})
+        salt_answer(heard, None),
+        serde_json::json!({"salt": [heard]})
+    );
+    assert_eq!(
+        salt_answer(heard, Some("NOT_IN_PROXIMITY")),
+        serde_json::json!({"salt": [heard], "errorCode": "NOT_IN_PROXIMITY"})
     );
 
     assert_eq!(pair_outcome::<(), ()>(Ok(Ok(true))), None);
