@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-10T02:20:00Z'
-updated_date: '2026-12-10T18:58:00Z'
+updated_date: '2026-12-11T15:52:00Z'
 labels:
   - testing
   - openssf
@@ -62,4 +62,6 @@ Built so far (#391): the headset call service's and Room audio Bluetooth's decis
 Built so far (#392): engine tests batch 4: leaving a shared or private channel (middle tier or provisioning, refusals), a channel meeting's People suggestions (contributors then members), a drive's folder and an item by name, knowledge agent citation types and primitive errors, a plain status note, Windows zone names, People and Channel suggestions, your teams' tag cards, the chat list's section order, and the send side's bandwidth estimate from transport-wide feedback.
 
 Built so far (#394): Better Together's decisions moved into tested better_together_logic.rs (the Manage devices list, a phone's status, the salt answers, a command's target and whether it's answered, a phone's response, a pairing kept, moved or forgotten, the pairing prompt's outcome, the keep-alive's misses); better_together.rs stays measured.
+
+Built so far (#PRNUM): engine tests batch 5: a meeting's invitees from your calendar (found, not there, not an iCalUId), a new event's registration form, Share's ECS defaults, and a video packetizer made with its own SVC configuration describing it in its PACSI.
 <!-- SECTION:NOTES:END -->
