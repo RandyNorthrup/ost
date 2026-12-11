@@ -1420,3 +1420,7 @@ mod js_tests;
 #[cfg(test)]
 #[path = "teams_strings_esm_tests.rs"]
 mod esm_tests;
+
+#[cfg(test)]
+#[path = "teams_strings_module_id_tests.rs"]
+mod module_id_tests;
