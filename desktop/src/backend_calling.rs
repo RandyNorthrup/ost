@@ -5716,8 +5716,9 @@ impl qobject::CallBackend {
         if calling::call_participant_renaming() != cap.participant_renaming {
             calling::set_call_participant_renaming(cap.participant_renaming);
         }
-        // (TASK-0642: a meeting that doesn't say keeps reactions on.)
-        let reactions_off = cap.reactions == Some(false);
+        // (TASK-0642: as Teams reads the meeting's Allow reactions; one a
+        // work account's meeting leaves out is off.)
+        let reactions_off = !cap.reactions_allowed(teams_cli::calling::consumer::is_personal());
         if calling::call_reactions_off() != reactions_off {
             calling::set_call_reactions_off(reactions_off);
         }

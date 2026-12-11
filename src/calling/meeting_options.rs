@@ -70,8 +70,12 @@ pub struct MeetingCapability {
     /// Premium).
     pub prevent_screen_capture: bool,
     /// The meeting's Allow reactions (`allowTeamsMeetingReactions`), when
-    /// it says (TASK-0642).
+    /// it says (TASK-0642); [`MeetingCapability::reactions_allowed`] reads
+    /// it as Teams does.
     pub reactions: Option<bool>,
+    /// Its join link is a personal Teams one (`joinUrl` on
+    /// teams.live.com).
+    pub live_meeting: bool,
     /// The tenant limits what presenters may do
     /// (`isPresenterCapabilitiesReduced`, the tenant's
     /// LimitPresenterRolePermissions; TASK-0642).
@@ -84,18 +88,21 @@ pub struct MeetingCapability {
 /// The meeting capability in a conversation response or update, if it
 /// carries one.
 pub fn meeting_capability(json: &Value) -> Option<MeetingCapability> {
-    let cap = [
-        "/meetingDetails/meetingCapability",
-        "/conversationResponse/meetingDetails/meetingCapability",
-        "/conversationUpdate/meetingDetails/meetingCapability",
-        "/conversation/meetingDetails/meetingCapability",
+    let (details, cap) = [
+        "/meetingDetails",
+        "/conversationResponse/meetingDetails",
+        "/conversationUpdate/meetingDetails",
+        "/conversation/meetingDetails",
         // A call event (`callAgentPath`, `body`).
-        "/body/meetingDetails/meetingCapability",
-        "/body/conversationUpdate/meetingDetails/meetingCapability",
+        "/body/meetingDetails",
+        "/body/conversationUpdate/meetingDetails",
     ]
     .iter()
-    .find_map(|p| json.pointer(p))?
-    .as_object()?;
+    .find_map(|p| {
+        let d = json.pointer(p)?;
+        Some((d, d.get("meetingCapability")?))
+    })?;
+    let cap = cap.as_object()?;
     Some(MeetingCapability {
         locked: cap
             .get("lockMeeting")
@@ -147,6 +154,12 @@ pub fn meeting_capability(json: &Value) -> Option<MeetingCapability> {
         reactions: cap
             .get("allowTeamsMeetingReactions")
             .and_then(Value::as_bool),
+        // Teams 26304's meeting details mapping (527114 `D2`):
+        // `!!r?.joinUrl?.includes("teams.live.com")`.
+        live_meeting: details
+            .get("joinUrl")
+            .and_then(Value::as_str)
+            .is_some_and(|u| u.contains("teams.live.com")),
         presenter_capabilities_reduced: cap
             .get("isPresenterCapabilitiesReduced")
             .and_then(Value::as_bool)
@@ -156,6 +169,34 @@ pub fn meeting_capability(json: &Value) -> Option<MeetingCapability> {
             .and_then(Value::as_bool)
             .unwrap_or(false),
     })
+}
+
+impl MeetingCapability {
+    /// Whether React is on in this meeting, as Teams 26304's
+    /// callingSupportService.allowMeetingReactions (527114) fills in the
+    /// capability's allowMeetingReactions that useMeetingReactionsEnabled
+    /// (module 104370) reads for a call with meeting details (`!!re`):
+    /// `!t||!this.isTflUser?!!i:this.config.enableTflMeetingOptionsV2()&&t?i!==!1:this.config.enableMeetingReactions()`,
+    /// `i` allowTeamsMeetingReactions and `t` a teams.live.com join link.
+    /// So a work account's meeting that leaves it out has reactions off,
+    /// and a personal account's teams.live.com one has them on unless it
+    /// says false (config-life turns on enableTflMeetingOptionsV2 and
+    /// enableMeetingReactions).
+    pub fn reactions_allowed(&self, personal: bool) -> bool {
+        if !(personal && self.live_meeting) {
+            return self.reactions == Some(true);
+        }
+        let flag = |k: &str| {
+            crate::api::ecs::setting("calling", k)
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true)
+        };
+        if flag("enableTflMeetingOptionsV2") {
+            self.reactions != Some(false)
+        } else {
+            flag("enableMeetingReactions")
+        }
+    }
 }
 
 /// The pre-join alert Teams shows above the pre-join for this meeting
@@ -556,17 +597,41 @@ mod tests {
             Some("preventScreenCaptureAudioOnly")
         );
         assert!(cap(serde_json::json!({ "enableParticipantRenaming": true })).participant_renaming);
-        // TASK-0642: reactions (unsaid when absent), the presenter limits
-        // and hidden attendee names.
+        // TASK-0642: reactions, the presenter limits and hidden attendee
+        // names, each absent as Teams 26304 reads it. Reactions: see
+        // reactions_allowed (527114 allowMeetingReactions, `!!i` for a work
+        // account). isPresenterCapabilitiesReduced: 879019's
+        // `meetingCapability?.isPresenterCapabilitiesReduced&&meetingRole===Presenter`.
+        // maskIdentitiesForRole: 855466's isMeetingAnonymized,
+        // `!!e?.meetingDetails?.meetingCapability?.maskIdentitiesForRole`.
+        // All three absent: off.
         let none = cap(serde_json::json!({}));
         assert_eq!(
             (
-                none.reactions,
+                none.reactions_allowed(false),
                 none.presenter_capabilities_reduced,
                 none.mask_identities
             ),
-            (None, false, false)
+            (false, false, false)
         );
+        let on = cap(serde_json::json!({ "allowTeamsMeetingReactions": true }));
+        assert!(on.reactions_allowed(false));
+        // A personal account in a teams.live.com meeting: on unless it
+        // says false (`i!==!1`); in any other meeting, as a work account.
+        let live = |c: serde_json::Value| {
+            meeting_capability(&serde_json::json!({ "meetingDetails": {
+                "joinUrl": "https://teams.live.com/meet/9300000000000?p=x", "meetingCapability": c } }))
+            .unwrap()
+        };
+        assert!(live(serde_json::json!({})).live_meeting);
+        assert!(live(serde_json::json!({})).reactions_allowed(true));
+        assert!(
+            !live(serde_json::json!({ "allowTeamsMeetingReactions": false }))
+                .reactions_allowed(true)
+        );
+        assert!(!live(serde_json::json!({})).reactions_allowed(false));
+        assert!(!none.live_meeting);
+        assert!(!none.reactions_allowed(true));
         let set = cap(serde_json::json!({ "allowTeamsMeetingReactions": false,
             "isPresenterCapabilitiesReduced": true, "maskIdentitiesForRole": true }));
         assert_eq!(
@@ -577,6 +642,7 @@ mod tests {
             ),
             (Some(false), true, true)
         );
+        assert!(!set.reactions_allowed(false));
     }
 
     #[test]

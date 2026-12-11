@@ -652,15 +652,23 @@ pub fn calling_policy_of(
         .and_then(|x| x.as_bool())
         .unwrap_or(false);
     let private_calling = b("allowPrivateCalling", false);
+    // The meeting policy's modes: Teams 26304 reads these from
+    // MeetingPolicySettingsStore, whose defaults fill in an absent one
+    // (screenSharingMode "EntireScreen", ipAudioMode and ipVideoMode
+    // "EnabledOutgoingIncoming"); see meeting_policy_absent_keys_as_teams.
     let ip_mode = |k: &str| {
         policies
             .pointer("/teamsMeetingPolicy/value")
             .and_then(|m| m.get(k))
             .and_then(|x| x.as_str())
     };
-    // The meeting policy leaves its false switches out (seen for
-    // allowIPVideo and allowMeetingReactions turned off, 2026-12-11): with
-    // a policy, a missing switch is off; with none at all, nothing's known.
+    // The meeting policy's switches Teams 26304 reads as policy settings
+    // (allowIPVideo as isVideoAllowedByPolicy, allowMeetingReactions as
+    // isMeetingReactionsAllowedByPolicy): they have no default value, and
+    // Teams tests them for truth, so a switch the policy leaves out is off
+    // (the middle tier leaves out the ones turned off, 2026-12-11). With no
+    // meeting policy at all (its fetch failed) nothing's known, and OST
+    // allows them; Teams would still have its cached policy then.
     let meeting_flag = |k: &str| {
         policies
             .pointer("/teamsMeetingPolicy/value")
@@ -859,6 +867,63 @@ mod tests {
         ));
     }
 
+    /// Each meeting-policy key the call gates on, left out of a policy the
+    /// way Teams 26304 reads it (the middle tier leaves out switches turned
+    /// off: OST-TEST-0642 temp with Video conferencing and Reactions off,
+    /// 2026-12-11).
+    #[test]
+    fn meeting_policy_absent_keys_as_teams() {
+        let admin = serde_json::json!({ "accountType": "User" });
+        let voice = serde_json::json!({});
+        // A policy that leaves out every key below.
+        let p = calling_policy_of(
+            &serde_json::json!({ "teamsMeetingPolicy": { "value": { "allowPowerPointSharing": true } } }),
+            &admin,
+            &voice,
+        );
+        // allowIPVideo: async-entry's policies mappings give
+        // `isVideoAllowedByPolicy:{name:"meetingPolicy.allowIPVideo"}` no
+        // defaultValue (PolicyProvider.mapPoliciesToSettings sets it
+        // undefined); unified-bar's useNetworkRoamingPolicy passes
+        // `allowIPVideo:D||Y` (D the setting, Y anonymous) and the camera's
+        // disabled reason (`$5`) reads `!l` as
+        // "calling_video_disabled_by_admin". Absent: off.
+        assert_eq!(p["videoAllowedByPolicy"].as_bool(), Some(false));
+        // allowMeetingReactions: `isMeetingReactionsAllowedByPolicy:{name:
+        // "meetingPolicy.allowMeetingReactions"}`, no defaultValue;
+        // useMeetingReactionsEnabled (module 104370) takes
+        // `X!=null?!!re:$?!0:!!R` (R the setting) for a call without
+        // meeting details. Absent: off.
+        assert_eq!(p["allowMeetingReactions"].as_bool(), Some(false));
+        // screenSharingMode: ScreenSharingService.setScreenSharingMode
+        // (527114) reads MeetingPolicySettingsStore, whose _defaultValues
+        // have `screenSharingMode:"EntireScreen"` merged under the policy;
+        // isDesktopSharingAvailable is `screenSharingMode===xm`
+        // ("EntireScreen") and isAppSharingAvailable `!==wF` ("Disabled").
+        // Absent: EntireScreen, screens and windows.
+        assert_eq!(p["screenSharingMode"].as_str(), Some("EntireScreen"));
+        // ipAudioMode and ipVideoMode: recalculateIPAudioVideoModes reads
+        // the same store, whose _defaultValues have both
+        // "EnabledOutgoingIncoming". Absent: audio and video over IP on.
+        assert_eq!(
+            (
+                p["avOverIpBlocked"].as_bool(),
+                p["ipVideoBlocked"].as_bool()
+            ),
+            (Some(false), Some(false))
+        );
+        // No meeting policy at all (its fetch failed): OST allows them all.
+        let p = calling_policy_of(&serde_json::json!({}), &admin, &voice);
+        assert_eq!(
+            (
+                p["videoAllowedByPolicy"].as_bool(),
+                p["allowMeetingReactions"].as_bool(),
+                p["screenSharingMode"].as_str()
+            ),
+            (Some(true), Some(true), Some("EntireScreen"))
+        );
+    }
+
     #[test]
     fn calls_app_controls_follow_teams_policy_checks() {
         // ost-test1 on 2026-11-27: a Teams Phone (trial) user in a tenant
@@ -921,18 +986,7 @@ mod tests {
             (Some(true), Some("EntireScreen"), Some(true))
         );
         // The policy's allowIPVideo, screenSharingMode and
-        // allowMeetingReactions (Teams' meetingPolicy.*); a policy leaves
-        // its false switches out, so a missing one is off.
-        let omitted = serde_json::json!({ "teamsMeetingPolicy": { "value": { "screenSharingMode": "Disabled" } } });
-        let p = calling_policy_of(&omitted, &admin, &voice);
-        assert_eq!(
-            (
-                p["videoAllowedByPolicy"].as_bool(),
-                p["screenSharingMode"].as_str(),
-                p["allowMeetingReactions"].as_bool()
-            ),
-            (Some(false), Some("Disabled"), Some(false))
-        );
+        // allowMeetingReactions (Teams' meetingPolicy.*), when it says.
         let gated = serde_json::json!({ "teamsMeetingPolicy": { "value": {
             "allowIPVideo": false, "screenSharingMode": "SingleApplication", "allowMeetingReactions": false } } });
         let p = calling_policy_of(&gated, &admin, &voice);
