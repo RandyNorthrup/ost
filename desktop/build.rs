@@ -814,6 +814,7 @@ fn bake_shaders() -> std::path::PathBuf {
     println!("cargo::rerun-if-changed=shaders");
     let mut qsb = None;
     let mut files: Vec<String> = Vec::new();
+    let mut sources: Vec<std::path::PathBuf> = Vec::new();
     let mut entries: Vec<_> = std::fs::read_dir("shaders")
         .expect("shaders")
         .flatten()
@@ -828,6 +829,7 @@ fn bake_shaders() -> std::path::PathBuf {
             continue;
         }
         println!("cargo::rerun-if-changed={}", src.display());
+        sources.push(src.clone());
         let name = format!("{}.qsb", src.file_name().unwrap().to_string_lossy());
         let dst = out.join(&name);
         let entry = format!(
@@ -870,6 +872,7 @@ fn bake_shaders() -> std::path::PathBuf {
         assert!(ok, "qsb failed on {}", src.display());
         write_if_changed(&dst, &std::fs::read(&baked).expect("baked shader"));
         let _ = std::fs::remove_file(&baked);
+        backdate(&dst, &[&src, std::path::Path::new("build.rs")]);
         files.push(entry);
     }
     let qrc = out.join("shaders.qrc");
@@ -881,7 +884,31 @@ fn bake_shaders() -> std::path::PathBuf {
         )
         .as_bytes(),
     );
+    let mut inputs = vec![std::path::Path::new("build.rs")];
+    inputs.extend(sources.iter().map(|p| p.as_path()));
+    backdate(&qrc, &inputs);
     qrc
+}
+
+/// Give `out`, a file this script wrote into OUT_DIR that cargo watches,
+/// the time of the newest of `inputs` (what it was made from). cargo reruns
+/// this script when a watched file is newer than the script's last start,
+/// and a file written during the run always is: so the first build in a
+/// fresh target folder (every CI job) left the script stale, and the next
+/// cargo command (CI's `cargo test` after `cargo build`) ran it again,
+/// every QML file's C++ included (TASK-0668). Dated by its inputs it stays
+/// fresh, and still no older than they are (baked_after).
+fn backdate(out: &std::path::Path, inputs: &[&std::path::Path]) {
+    let newest = inputs
+        .iter()
+        .filter_map(|i| std::fs::metadata(i).and_then(|m| m.modified()).ok())
+        .max();
+    if let Some(time) = newest {
+        let _ = std::fs::OpenOptions::new()
+            .write(true)
+            .open(out)
+            .and_then(|f| f.set_modified(time));
+    }
 }
 
 /// Whether `out` exists and was written no earlier than every one of
