@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-09T01:05:00Z'
-updated_date: '2026-12-09T12:08:00Z'
+updated_date: '2026-12-11T23:14:00Z'
 labels:
   - parity
   - desktop
@@ -29,10 +29,10 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 Every activity type Teams words has Teams' headline, place line and glyph in OST, checked against Teams desktop for the same feed
-- [ ] #2 Hovering an item shows Teams' ··· with its actions, and each works as in Teams
+- [x] #2 Hovering an item shows Teams' ··· with its actions, and each works as in Teams
 - [ ] #3 Scrolling to the end loads older items back to Teams' 30-day limit
 - [ ] #4 Opening an app activity (meeting recap, Planner task, other apps) goes where Teams goes
-- [ ] #5 Activity shortcuts and the filter set match Teams desktop 26304, checked side by side
+- [x] #5 Activity shortcuts and the filter set match Teams desktop 26304, checked side by side
 - [x] #6 Unit tests cover the new types' parsing and wording
 <!-- AC:END -->
 
@@ -56,4 +56,11 @@ Teams 26304 activity processors (shared worker m2n: mention_team/channel via the
 - App items open their customTapAction, else the thread, else the browser.
 - Keys in Activity: Ctrl+Alt+U, Ctrl+Alt+M, Shift+Esc; the dialog's Activity feed section as Teams'. Teams 26304 has no More filters dropdown.
 - --activity-check-test logs the feed, the first item's menu, the filters and paging (run pending a build that loads; the first run caught a binding on the wrong view, fixed).
+
+Side by side, 2026-12-11 (OST as test2 on testpc1 WSL, build b894f5a3; Teams 26304 as test2 on testpc2, read by UIA and CDP):
+- Feed: the same items in the same order with the same headlines and times. Meeting cancel/update items: subject plus 'Dec 10, 2:00 AM - 2:30 AM'. Missed calls and voicemail: Call / Chat. Reactions: 'reacted to your message'. Two differences, now fixed: Teams words being added to a private channel as 'OST Test 1 added you to a channel' with 'OST Test Team › OST leave check private' (its UC(): AddedToChannelTitle when the source thread is a channel), and an app item's details (a meeting's subject) wrap to two lines.
+- ··· on a calendar item: Teams' menu is Mark as unread, Remove | Notification settings, Turn off Calendar (red). OST's is the same.
+- Filters: Teams' chips are Unread, @Mentions and Tag mentions, the same as OST's; OST's Unread lists 26, @Mentions 4.
+- Paging: OST pages back to 2026-11-15 (84 items) until the service has no older page.
+- Still differs: opening a calendar item shows Teams' meeting details in Activity's own right pane (Remove from calendar, Show meeting info); OST goes by the item's link.
 <!-- SECTION:NOTES:END -->
