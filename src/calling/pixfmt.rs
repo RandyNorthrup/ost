@@ -532,3 +532,7 @@ mod tests {
 #[cfg(test)]
 #[path = "pixfmt_more_tests.rs"]
 mod more_tests;
+
+#[cfg(test)]
+#[path = "pixfmt_planes_tests.rs"]
+mod planes_tests;

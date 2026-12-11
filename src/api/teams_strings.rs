@@ -1411,3 +1411,7 @@ mod tests {
 #[cfg(test)]
 #[path = "teams_strings_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "teams_strings_esm_tests.rs"]
+mod esm_tests;
