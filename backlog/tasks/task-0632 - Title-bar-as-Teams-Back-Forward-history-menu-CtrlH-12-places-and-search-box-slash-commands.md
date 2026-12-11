@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-09T01:05:00Z'
-updated_date: '2026-12-09T12:05:00Z'
+updated_date: '2026-12-11T16:45:00Z'
 labels:
   - parity
   - desktop
@@ -28,7 +28,7 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Hovering Back or Forward, and Ctrl+H, open Teams' history list with up to 12 places, each opening that place, measured against Teams desktop
+- [ ] #1 Hovering Back or Forward, and Ctrl+H, open Teams' history list with up to 10 places (Teams 26304's maxWindowHistoryLength), each opening that place, measured against Teams desktop
 - [x] #2 History records chats, channels, channel and chat tabs, files and apps the way Teams does, and Back/Forward step through them
 - [ ] #3 Typing / in the search box lists Teams' commands, and each command does what it does in Teams (status changes reach the presence service, /goto enters go-to mode, /unread and /mentions open those views)
 - [ ] #4 Live side-by-side comparison with Teams desktop for the history menu and the command list
@@ -53,4 +53,7 @@ Teams 26304 (testpc2, OST Test 2, and its bundles):
 - History: Back/Forward open their menu after 1 s hover or right-click, Ctrl+H Back's; Teams keeps 10 places (maxWindowHistoryLength 10, not 12 as AC #1 says); rows 188 wide, labels 'Name (You)', 'Team > Channel' with the team's picture, 'Chat > Tab', 'Settings > Privacy', app name and icon. OST: title_nav.mjs (node tests) and the menus; --title-nav-test: Back lists 'OST Test 3, OST group test', Forward 'Settings > Privacy'.
 - Slash: /goto, /available, /chat, /call, /away, /busy, /dnd, /brb, /offline, then apps with command-box commands (Power BI, Praise for OST Test 2, as Teams), More apps. /unread and /mentions are gone in Teams 26304 (AC #3 names them). Teams' italic suggested apps (News, Weather, Stocks, AroundMe, Wikipedia Search, YouTube) aren't matched yet: their source isn't found.
 - AC #6 (Hide app and bot messages): Teams 26304's English strings carry no such filter; a live check of its search filters was cut short (a call held testpc2's Teams).
+
+- AC #1 said 12 places; Teams 26304 keeps 10 (config-life / config-dod: maxWindowHistoryLength [{value:10}]), which OST's title_nav.mjs HISTORY_MAX already uses: the AC now says 10.
+- AC #6: Teams sends Hide apps & bots to the service as the FilterBotMessagesOnTeamsFlight client flight (541863: filters.hideAppBot pushes SUBSTRATE.CLIENT_FLIGHTS.FILTER_BOT_MESSAGES_ON_TEAMS_FLIGHT into X-Client-Flights). OST's results page now sends it (api::search::flights_for) along with the filter; the loaded-hits filter stays as a backstop. Live check pending.
 <!-- SECTION:NOTES:END -->
