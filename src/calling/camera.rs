@@ -93,7 +93,51 @@ pub fn camera_count_quietly() -> Option<usize> {
     if camera_pw::use_portal() && !camera_pw::access_granted() {
         return None;
     }
-    Some(cameras().len())
+    let n = cameras().len();
+    // None listed while a node only opening it would tell about is left
+    // (a capture device PipeWire hasn't described, never probed): unknown,
+    // not "no camera" (the camera list, which may probe it, stays usable).
+    // Under the organization's list such a node can't be listed anyway.
+    if n == 0 && crate::policy::current().allowed_cameras.is_none() && unprobed_node_left() {
+        return None;
+    }
+    Some(n)
+}
+
+/// Whether a V4L2 node that only opening it would describe hasn't been
+/// opened yet (an earlier probe's answer counts).
+fn unprobed_node_left() -> bool {
+    if camera_pw::use_portal() {
+        return false;
+    }
+    let pw = camera_pw::cameras(PIPEWIRE_WAIT).unwrap_or_default();
+    let nodes = camera_node::sys_nodes(
+        std::path::Path::new(SYS_VIDEO4LINUX),
+        std::path::Path::new(UDEV_DATA),
+    );
+    let mut left = false;
+    v4l2_cameras(
+        &nodes,
+        &pw,
+        &camera_pw::v4l2_nodes(),
+        |_| false,
+        |n| {
+            left |= !probed_before(n);
+            None
+        },
+    );
+    left
+}
+
+/// Whether [`probe_node`] has already opened this node (as it is now).
+fn probed_before(n: &SysNode) -> bool {
+    let path = format!("/dev/{}", n.node);
+    let fingerprint = n.fingerprint();
+    PROBED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .any(|(p, f, _)| *p == path && *f == fingerprint)
 }
 
 /// The cameras for a camera list being shown (Settings > Devices, the
