@@ -790,6 +790,8 @@ impl qobject::Backend {
         forget_kept_listings_everywhere();
         // So do the timelines kept on disk (TASK-0493).
         crate::timeline_cache::clear();
+        // And the organization's backgrounds (TASK-0641).
+        crate::video_effects::forget_tenant();
         // And the queued sends, drafts and answered chat requests, of the
         // first account too (its profile stays for the next sign-in).
         forget_signed_out_account_state();
@@ -1490,10 +1492,15 @@ impl qobject::Backend {
                             }
                             .await;
                             match r {
-                                Ok(()) => tracing::info!(
-                                    "ECS settings loaded (ring {})",
-                                    api::ecs::segment("TeamsRing").unwrap_or_default()
-                                ),
+                                Ok(()) => {
+                                    tracing::info!(
+                                        "ECS settings loaded (ring {})",
+                                        api::ecs::segment("TeamsRing").unwrap_or_default()
+                                    );
+                                    // What it makes the organization enforce
+                                    // on your background (TASK-0641).
+                                    crate::video_effects::ecs_loaded();
+                                }
                                 Err(e) => tracing::warn!("ECS settings: {}", short_error(&e)),
                             }
                             // Write with Copilot needs the licence and the

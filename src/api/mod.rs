@@ -65,6 +65,7 @@ pub mod live_share;
 pub mod loop_page;
 pub mod manage_apps;
 mod me;
+pub mod meeting_branding;
 pub mod meeting_copilot;
 pub mod meeting_notes;
 pub mod meeting_options;
