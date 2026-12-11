@@ -1337,32 +1337,34 @@ Window {
                     Row {
                         x: 9; height: 53.2
                         Cell {
+                            visible: videoEffects.showNone
                             EffectTile {
                                 x: 4; y: 4; width: 74; height: 42
                                 kind: "none"; label: qsTr("None"); accessibleName: qsTr("No background effect")
-                                selected: videoEffects.background === "none"
+                                selected: videoEffects.applied === "none"
                                 onPicked: videoEffects.setBackground("none")
                             }
                         }
                         Cell {
+                            visible: videoEffects.showOps
                             EffectTile {
                                 x: 4; y: 4; width: 74; height: 42
                                 kind: "blur"; label: videoEffects.blurLabel
                                 blurKind: videoEffects.blurKind
-                                selected: videoEffects.background === "blur"
+                                selected: videoEffects.applied === "blur"
                                 onPicked: videoEffects.setBackground("blur")
                                 onBlurPicked: kind => videoEffects.setBlur(kind)
                             }
                         }
                         Repeater {
-                            model: videoEffects.catalog.slice(0, 4)
+                            model: videoEffects.quickImages(4)
                             Cell {
                                 required property var modelData
                                 EffectTile {
                                     x: 4; y: 4; width: 74; height: 42
                                     thumb: parent.modelData.thumb; animated: parent.modelData.animated
                                     label: parent.modelData.name; accessibleName: qsTr("%1 background effect").arg(parent.modelData.name)
-                                    selected: videoEffects.background === parent.modelData.id
+                                    selected: videoEffects.applied === parent.modelData.id
                                     onPicked: videoEffects.setBackground(parent.modelData.id)
                                 }
                             }

@@ -390,6 +390,18 @@ pub mod qobject {
         /// Your own backgrounds ([{id, thumb (file URL)}], oldest first).
         #[qinvokable]
         fn video_uploads(self: Pin<&mut CallBackend>) -> QString;
+        /// Your organization's backgrounds ({loaded, images: [{id, name,
+        /// isRequired, thumb (file URL)}]}, in the policy's order;
+        /// TASK-0641) as loaded; until they have, a call loads them and
+        /// video_tenant_backgrounds_ready follows.
+        #[qinvokable]
+        fn video_tenant_backgrounds(self: Pin<&mut CallBackend>) -> QString;
+        /// What Teams' effects pane reads from ECS Calling for the
+        /// backgrounds: {policy (customVideoBackgroundsFilterByPolicy:
+        /// NoFilters, BlurOnly, BlurAndDefaultBackgrounds, AllFilters),
+        /// tenantOn, mandatoryTenant, requiredOn, bannerOn, mandatoryBlur}.
+        #[qinvokable]
+        fn video_background_policy(self: &CallBackend) -> QString;
         /// Teams' Add new: keep the picture at `url` (a decoded file URL or
         /// a path) as one of your backgrounds, on a worker (decoding and
         /// scaling a large picture takes a while); `eventsReply(tag, …)`
@@ -575,6 +587,10 @@ pub mod qobject {
         /// Teams' background catalog loaded (video_backgrounds).
         #[qsignal]
         fn video_backgrounds_ready(self: Pin<&mut CallBackend>);
+        /// Your organization's backgrounds loaded (video_tenant_backgrounds),
+        /// or the background policy changed (ECS loaded): read both again.
+        #[qsignal]
+        fn video_tenant_backgrounds_ready(self: Pin<&mut CallBackend>);
         /// The Custom Filters app's definition loaded (video_filters).
         #[qsignal]
         fn video_filters_ready(self: Pin<&mut CallBackend>);
@@ -2453,6 +2469,46 @@ impl qobject::CallBackend {
         }
         let json: Vec<serde_json::Value> = list.iter().map(|e| e.json()).collect();
         QString::from(serde_json::Value::Array(json).to_string().as_str())
+    }
+
+    pub fn video_tenant_backgrounds(self: Pin<&mut Self>) -> QString {
+        // Loaded once (Teams reads them with its policies; an empty list is
+        // an answer too), with the thumbnails still missing; after a failed
+        // load, again only a while later (the ready signal reads this
+        // again: no request loop).
+        let _ = crate::video_effects::PICKER_QT.set(self.qt_thread());
+        if !crate::video_effects::tenant_loaded() || crate::video_effects::tenant_thumbs_missing() {
+            let qt = self.qt_thread();
+            crate::video_effects::start_tenant_load(move || {
+                let _ = qt.queue(|this| this.video_tenant_backgrounds_ready());
+            });
+        }
+        let images: Vec<serde_json::Value> = crate::video_effects::tenant()
+            .iter()
+            .map(|e| e.json())
+            .collect();
+        let v = serde_json::json!({ "loaded": crate::video_effects::tenant_loaded(), "images": images });
+        QString::from(v.to_string().as_str())
+    }
+
+    pub fn video_background_policy(&self) -> QString {
+        let raw = |k: &str| teams_cli::api::ecs::setting("calling", k);
+        let flag = crate::video_effects::ecs_flag;
+        let policy = raw("customVideoBackgroundsFilterByPolicy")
+            .and_then(|v| v.as_str().map(str::to_string))
+            .filter(|p| !p.is_empty())
+            .unwrap_or_else(|| "AllFilters".into());
+        let v = serde_json::json!({
+            "policy": policy,
+            "tenantOn": flag("enableTenantMeetingBackgroundImages", true),
+            "mandatoryTenant": flag("enableMandatoryTenantBackground", true),
+            "requiredOn": flag("enableRequiredTenantBackground", true),
+            "bannerOn": flag("enableManagedBackgroundEffectsBanner", true),
+            // Teams: enableMandatoryBackground and the tenant's
+            // enableMandatoryBackgroundPolicy.
+            "mandatoryBlur": flag("enableMandatoryBackground", true) && flag("enableMandatoryBackgroundPolicy", false),
+        });
+        QString::from(v.to_string().as_str())
     }
 
     pub fn video_filters(self: Pin<&mut Self>) -> QString {
