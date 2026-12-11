@@ -2313,3 +2313,7 @@ mod more_tests;
 #[cfg(test)]
 #[path = "autosuggest_convert_tests.rs"]
 mod convert_tests;
+
+#[cfg(test)]
+#[path = "autosuggest_file_tests.rs"]
+mod file_tests;
