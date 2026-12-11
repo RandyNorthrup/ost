@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -19,9 +20,12 @@ import QtQuick.Controls.Basic
 // move, Escape closes.
 Popup {
     id: root
+    /// The window's theme (its compose box's).
+    required property Theme th
     /// "emoji" or "slash".
     property string mode: "emoji"
-    /// emoji: [{id, label, match_at, match_len, description, diverse}];
+    /// emoji: [{id, key (with your skin tone), label, match_at, match_len,
+    /// description, diverse}];
     /// slash: [{name, label, icon}].
     property var rows: []
     property string header: mode === "emoji" ? qsTr("Emoji") : qsTr("Recently used")
@@ -37,7 +41,7 @@ Popup {
     padding: 0
     focus: false
     closePolicy: Popup.CloseOnPressOutside | Popup.CloseOnEscape
-    background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+    background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
     function move(d) { if (rows.length) current = (current + d + rows.length) % rows.length }
     function pick() { if (rows.length) picked(Math.max(0, Math.min(current, rows.length - 1))); else close() }
     onRowsChanged: { current = 0; list.contentY = 0 }
@@ -52,8 +56,8 @@ Popup {
         verticalAlignment: Text.AlignVCenter
         textFormat: Text.PlainText
         text: root.header
-        font.family: theme.font; font.pixelSize: root.slash ? 14 : 12
-        color: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
+        font.family: root.th.font; font.pixelSize: root.slash ? 14 : 12
+        color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF")
         Accessible.role: Accessible.StaticText
         Accessible.name: text
     }
@@ -77,13 +81,13 @@ Popup {
             Rectangle {
                 id: hcFill
                 y: 2.5; width: parent.width; height: parent.height - 5; radius: 2.5
-                color: row.on ? theme.pick("#E6E6E6", "#3D3D3D", "#1AEBFF") : rowHover.hovered ? theme.menuHover : "transparent"
+                color: row.on ? root.th.pick("#E6E6E6", "#3D3D3D", "#1AEBFF") : rowHover.hovered ? root.th.menuHover : "transparent"
             }
             // Emoji row: the emoticon and ":name:" with the typed part bold.
             Emoticon {
                 visible: !root.slash
                 x: 20; y: 8.5; size: 20
-                key: root.slash ? "" : backend.emoticonToned(row.modelData.id); named: "small"
+                key: root.slash ? "" : (row.modelData.key || row.modelData.id); named: "small"
             }
             Text {
                 visible: !root.slash
@@ -94,18 +98,18 @@ Popup {
                 readonly property string label: root.slash ? "" : String(row.modelData.label || "")
                 readonly property int at: root.slash ? -1 : row.modelData.match_at
                 readonly property int len: root.slash ? 0 : row.modelData.match_len
-                text: at < 0 ? theme.esc(label)
-                    : theme.esc(label.slice(0, at)) + "<b>" + theme.esc(label.slice(at, at + len)) + "</b>" + theme.esc(label.slice(at + len))
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.onFill(hcFill, theme.text)
+                text: at < 0 ? root.th.esc(label)
+                    : root.th.esc(label.slice(0, at)) + "<b>" + root.th.esc(label.slice(at, at + len)) + "</b>" + root.th.esc(label.slice(at + len))
+                font.family: root.th.font; font.pixelSize: 14
+                color: root.th.onFill(hcFill, root.th.text)
             }
             // Command row: the icon square, the command and what it does.
             Rectangle {
                 visible: root.slash
                 x: 20; y: 10.5; width: 32; height: 32; radius: 4
-                color: theme.pick("#FAFAFA", "#141414", "#000000")
-                border.color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF"); border.width: 0.67
-                FluentIcon { anchors.centerIn: parent; size: 20; name: root.slash ? row.modelData.icon : ""; color: theme.textStrong }
+                color: root.th.pick("#FAFAFA", "#141414", "#000000")
+                border.color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF"); border.width: 0.67
+                FluentIcon { anchors.centerIn: parent; size: 20; name: root.slash ? row.modelData.icon : ""; color: root.th.textStrong }
             }
             Text {
                 visible: root.slash
@@ -113,8 +117,8 @@ Popup {
                 verticalAlignment: Text.AlignVCenter
                 textFormat: Text.PlainText
                 text: root.slash ? row.modelData.name : ""
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.onFill(hcFill, theme.text)
+                font.family: root.th.font; font.pixelSize: 14
+                color: root.th.onFill(hcFill, root.th.text)
             }
             Text {
                 visible: root.slash
@@ -123,8 +127,8 @@ Popup {
                 elide: Text.ElideRight
                 textFormat: Text.PlainText
                 text: root.slash ? row.modelData.label : ""
-                font.family: theme.font; font.pixelSize: 12
-                color: theme.onFill(hcFill, theme.text)
+                font.family: root.th.font; font.pixelSize: 12
+                color: root.th.onFill(hcFill, root.th.text)
             }
             HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: { root.current = row.index; root.picked(row.index) } }

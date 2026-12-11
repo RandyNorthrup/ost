@@ -5478,6 +5478,7 @@ Window {
     // goes: TASK-0612).
     ChatDetailsPane {
         id: chatDetails
+        th: theme
         readonly property bool shown: conversation.visible && conversation.detailsPaneOpen && conversation.tab === "" && !conversation.isChannel
         visible: shown
         anchors { top: appBanner.bottom; bottom: statusBar.top; right: findPane.left }

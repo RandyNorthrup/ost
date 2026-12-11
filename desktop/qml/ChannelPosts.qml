@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic
@@ -12,6 +13,8 @@ import "hover_bar.js" as HoverPlace
 // "Post in channel" button.
 Item {
     id: root
+    /// The window's theme (Main.qml's), read once here.
+    readonly property Theme th: theme
     /// The channel's messages, oldest first (each with root_id).
     property var messages: []
     property string myName: ""
@@ -1585,15 +1588,15 @@ Item {
                             width: Math.min(implicitWidth, parent.width - topDraftHint.implicitWidth - 8)
                             elide: Text.ElideRight; textFormat: Text.PlainText
                             text: root.draftText.replace(/\s+/g, " ")
-                            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                            color: theme.onFill(hcFill2, theme.brandForeground1)
+                            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                            color: root.th.onFill(hcFill2, root.th.brandForeground1)
                         }
                         Text {
                             id: topDraftHint
                             anchors.verticalCenter: topDraft.verticalCenter
                             text: qsTr("Continue your draft")
-                            font.family: theme.font; font.pixelSize: 12; font.italic: true
-                            color: theme.onFill(hcFill2, theme.brandForeground1)
+                            font.family: root.th.font; font.pixelSize: 12; font.italic: true
+                            color: root.th.onFill(hcFill2, root.th.brandForeground1)
                         }
                     }
                     HoverHandler { id: startHover; cursorShape: Qt.PointingHandCursor }
@@ -1606,8 +1609,8 @@ Item {
                     id: topDiscard
                     visible: root.draftText !== ""
                     x: parent.width - 16 - 32; y: 12; width: 32; height: 31.3; radius: 4
-                    color: topDiscardHover.hovered ? theme.rowHover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: "delete-20"; size: 20; color: theme.onFill(topDiscard, theme.textStrong) }
+                    color: topDiscardHover.hovered ? root.th.rowHover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; name: "delete-20"; size: 20; color: root.th.onFill(topDiscard, root.th.textStrong) }
                     HoverHandler { id: topDiscardHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.discardDraftRequested() }
                     ToolTip.visible: topDiscardHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Discard")
@@ -1661,12 +1664,12 @@ Item {
         visible: !root.posting && !root.newestAtTop && !root.selecting && root.draftText !== ""
         x: postButton.x; anchors.bottom: parent.bottom; anchors.bottomMargin: 25
         width: Math.max(200, (root.compact ? root.width - 60 : list.cardW) - 32); height: 56
-        depth: 8; radius: 6; color: theme.surface
-        FluentIcon { x: 18; y: 18; name: "edit-20"; size: 20; color: theme.textStrong }
+        depth: 8; radius: 6; color: root.th.surface
+        FluentIcon { x: 18; y: 18; name: "edit-20"; size: 20; color: root.th.textStrong }
         Rectangle {
             id: hcFillDraft
             x: 44; y: 12; width: parent.width - 44 - 56; height: 32; radius: 4
-            color: draftHover.hovered ? theme.rowHover : "transparent"
+            color: draftHover.hovered ? root.th.rowHover : "transparent"
             Row {
                 x: 13; anchors.verticalCenter: parent.verticalCenter; spacing: 8
                 width: parent.width - 26
@@ -1677,15 +1680,15 @@ Item {
                     elide: Text.ElideRight; maximumLineCount: 1
                     textFormat: Text.PlainText
                     text: root.draftText.replace(/\s+/g, " ")
-                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                    color: theme.onFill(hcFillDraft, theme.brandForeground1)
+                    font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                    color: root.th.onFill(hcFillDraft, root.th.brandForeground1)
                 }
                 Text {
                     id: continueLabel
                     anchors.verticalCenter: parent.verticalCenter
                     text: qsTr("Continue your draft")
-                    font.family: theme.font; font.pixelSize: 12; font.italic: true
-                    color: theme.onFill(hcFillDraft, theme.brandForeground1)
+                    font.family: root.th.font; font.pixelSize: 12; font.italic: true
+                    color: root.th.onFill(hcFillDraft, root.th.brandForeground1)
                 }
             }
             HoverHandler { id: draftHover; cursorShape: Qt.PointingHandCursor }
@@ -1696,8 +1699,8 @@ Item {
         Rectangle {
             id: hcFillDraftX
             x: parent.width - 16 - 32; y: 12; width: 32; height: 32; radius: 4
-            color: draftXHover.hovered ? theme.rowHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "delete-20"; size: 20; color: theme.onFill(hcFillDraftX, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
+            color: draftXHover.hovered ? root.th.rowHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "delete-20"; size: 20; color: root.th.onFill(hcFillDraftX, root.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
             HoverHandler { id: draftXHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.discardDraftRequested() }
             Accessible.role: Accessible.Button

@@ -39,6 +39,9 @@ export const REMOTE_IMAGE_ALLOW = [
   { file: "FileActions.qml", id: "148ff5399d", why: "drive::location_picture's site logo, " + CACHE }, // locRow.pic.path
   { file: "FileActions.qml", id: "78c565f181", why: THUMB }, // pt.thumb
   { file: "FileCard.qml", id: "f62e000c0f", why: "callers pass backend.fileThumbnail (a cache file)" }, // root.thumbnail
+  { file: "GroupPictureDialog.qml", id: "fbad9b0214", why: "dlg.app is backend (Conversation passes it, so the file names it qualified): backend.picture of the picked preset's URL" }, // dlg.app.picture(dlg.presetUrl(dlg.picked))
+  { file: "GroupPictureDialog.qml", id: "c5221d0bde", why: "dlg.app is backend (Conversation passes it, so the file names it qualified): backend.picture of the picked picture's source" }, // dlg.app.picture(dlg.pickedSource())
+  { file: "GroupPictureDialog.qml", id: "46ef5cd252", why: "dlg.app is backend (Conversation passes it, so the file names it qualified): backend.picture of a preset's URL" }, // dlg.app.picture(dlg.presetUrl(choice.modelData))
   { file: "ImageLightbox.qml", id: "acb1cb30e4", why: "local_path: " + CACHE }, // root.current.local_path
   { file: "LoopChromeBar.qml", id: "42cd39269d", why: "loopGlyph(): a data:image/svg+xml from the bundled glyph list" }, // root.loopGlyph(...)
   { file: "LoopCommandingSurface.qml", id: "c34e593422", why: "iconSource(): a data:image/svg+xml from the bundled glyph list" }, // pop.iconSource(...)

@@ -427,6 +427,12 @@ Item {
             .map(x => x.it)
     }
     /// A pick, recorded where Teams records it (its usage of the action).
+    // A message menu's pick: its usage recorded, and a pin of yours told
+    // (Teams opens the chat's details on it).
+    function menuPicked(key) {
+        root.recordAction(key)
+        if (key === "pin") root.pinnedByMe()
+    }
     function recordAction(key) {
         const id = root.teamsActionIds[key]
         if (id && !backend.personalAccount) chatBackend.recordMessageAction(id)
@@ -479,7 +485,7 @@ Item {
             }
             onPicked: i => {
                 const it = items[i], m = message
-                root.recordAction(it.key)
+                root.menuPicked(it.key)
                 if (it.key === "reply") root.replyWithQuote(m)
                 else if (it.key === "edit") root.startEdit(m)
                 else if (it.key === "delete") root.deleteRequested(m.id)
@@ -489,7 +495,7 @@ Item {
                 else if (it.key === "report") { chatBackend.reportResult = ""; reportDialogNow().message = m; reportDialogNow().open() }
                 else if (it.key === "copy-link") chatBackend.copyMessageLink(JSON.stringify({ id: m.id, sender: m.sender || "", text: m.text || "", root_id: m.root_id || "" }), JSON.stringify({ team_id: root.teamId, team_name: root.teamName, channel_name: root.isChannel ? root.chatName : "", conversation: root.discoverActions ? root.chatId : "" }))
                 else if (it.key === "save" || it.key === "unsave") root.saveMessage(m, it.key === "save")
-                else if (it.key === "pin" || it.key === "unpin") { chatBackend.setMessagePinned(m.id, it.key === "pin"); if (it.key === "pin") root.pinnedByMe() }
+                else if (it.key === "pin" || it.key === "unpin") chatBackend.setMessagePinned(m.id, it.key === "pin")
                 else if (it.key === "unread") root.markUnread(m)
                 else if (it.key === "follow" || it.key === "unfollow") chatBackend.setThreadFollowing(m.id, it.key === "follow")
                 else if (it.key === "popout") root.threadWindowRequested(m)

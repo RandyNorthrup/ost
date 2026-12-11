@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
@@ -40,6 +41,14 @@ import "bot_menu.mjs" as BotMenu
 //   becomes "Add a subheading" 12 under it.
 Item {
     id: root
+    // The window's theme and backends (Main.qml's), each read once here.
+    readonly property Theme th: theme
+    readonly property var app: backend
+    readonly property var chats: chatBackend
+    readonly property var settingsApi: settingsBackend
+    readonly property var win: window
+    readonly property var appHost: appHostBackend
+    readonly property var calls: callBackend
     property bool editing: false
     // Editing a sent message (Teams' in-place edit box, measured on winpc
     // 2026-11-23, TASK-0263): Format, Emoji, Attach files, Write with
@@ -147,7 +156,7 @@ Item {
     /// (federated, Teams free, an org contact: shouldAddExternalTag).
     function personPostfix(p) {
         if (!p || p.kind || p.everyone || !p.mri) return ""
-        if (p.mri === backend.userMri) return " " + qsTr("(You)")
+        if (p.mri === root.app.userMri) return " " + qsTr("(You)")
         return p.external ? " " + qsTr("(External)") : ""
     }
     // Whether the picker also searches the directory (1:1 chats and
@@ -500,10 +509,10 @@ Item {
     // read with Settings' synced values), else the one kept on this device.
     function enterKeyNow() {
         let v = ""
-        try { const p = JSON.parse(settingsBackend.settingsJson || "{}").props || {}; v = (p.composeUserSettings || {}).enterKeyBehavior || "" } catch (e) { v = "" }
+        try { const p = JSON.parse(root.settingsApi.settingsJson || "{}").props || {}; v = (p.composeUserSettings || {}).enterKeyBehavior || "" } catch (e) { v = "" }
         if (v === "CreateNewLine") return "newline"
         if (v === "Default") return "send"
-        return settingsBackend.setting("enterKey") || "send"
+        return root.settingsApi.setting("enterKey") || "send"
     }
     readonly property alias editor: input
     readonly property bool empty: input.length === 0 && files.length === 0 && cloudFiles.length === 0 && !quote && !videoClip && !loop
@@ -981,15 +990,15 @@ Item {
                 id: hcFillCollab
                 visible: root.loopAllowed && !root.loop && !root.editing && root.scheduleAt === 0
                 width: parent.width; height: 32; radius: 4
-                color: collabHover.hovered ? theme.menuHover : "transparent"
+                color: collabHover.hovered ? root.th.menuHover : "transparent"
                 FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "loop-page-20"; size: 20 }
-                Text { x: 34; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Make this collaborative"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFillCollab, theme.textStrong) }
+                Text { x: 34; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Make this collaborative"); font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(hcFillCollab, root.th.textStrong) }
                 HoverHandler { id: collabHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { const r = codeMenu.region; codeMenu.close(); if (r) root.makeCollaborative(r) } }
                 Accessible.role: Accessible.MenuItem
                 Accessible.name: qsTr("Make this collaborative")
             }
-            Rectangle { visible: hcFillCollab.visible; x: -4; width: parent.width + 8; height: 9; color: "transparent"; Rectangle { y: 4; width: parent.width; height: 1; color: theme.divider } }
+            Rectangle { visible: hcFillCollab.visible; x: -4; width: parent.width + 8; height: 9; color: "transparent"; Rectangle { y: 4; width: parent.width; height: 1; color: root.th.divider } }
             Item {
                 width: parent.width; height: 32
                 Text { x: 6; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Display option"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
@@ -1171,10 +1180,10 @@ Item {
         if (!m || (m.index === 0 && m[1] === "" && from > 0)) { closeEmoji(); return }
         const token = m[2], at = pos - token.length
         if (typedOne) {
-            const t = String(backend.textEmoticon(token))
+            const t = String(root.app.textEmoticon(token))
             if (t) { closeEmoji(); insertEmoticonAt(at, pos, t); return }
             if (/^:[a-z][\w-]*:$/i.test(token)) {
-                const hit = JSON.parse(backend.emojiShortcodes(token.slice(1, -1), true, JSON.stringify(root.emojiRecent)) || "[]")
+                const hit = JSON.parse(root.app.emojiShortcodes(token.slice(1, -1), true, JSON.stringify(root.emojiRecent)) || "[]")
                 if (hit.length) { closeEmoji(); insertEmoticonAt(at, pos, hit[0].id); return }
             }
         }
@@ -1184,10 +1193,10 @@ Item {
         const oneLetter = token.length === 2 && emojiSuggest.opened
         const re = /^:[a-z]:$/i.test(token) || (oneLetter ? /^:[a-z][\w-]*:?$/i : /^:[a-z][\w-]+:?$/i).test(token)
         if (!re) { closeEmoji(); return }
-        const rows = JSON.parse(backend.emojiShortcodes(token.replace(/^:/, "").replace(/:$/, ""), /:$/.test(token), JSON.stringify(root.emojiRecent)) || "[]")
+        const rows = JSON.parse(root.app.emojiShortcodes(token.replace(/^:/, "").replace(/:$/, ""), /:$/.test(token), JSON.stringify(root.emojiRecent)) || "[]")
         if (!rows.length) {
             // (The catalogue loads on first use; the list follows.)
-            if (!emojiCatalogAsked) { emojiCatalogAsked = true; backend.emoticonUrl("yes", 20) }
+            if (!emojiCatalogAsked) { emojiCatalogAsked = true; root.app.emoticonUrl("yes", 20) }
             closeEmoji(); return
         }
         emojiAt = at; emojiToken = token
@@ -1200,11 +1209,11 @@ Item {
     // search ranks these a tenth higher. Like Teams' stored recent items
     // (getStoredRecentItems(emoji), kept on the device), the list is this
     // device's, not the roamed recentReactions.
-    property var emojiRecent: { try { return JSON.parse(settingsBackend.setting("composeEmojiRecent") || "[]") } catch (e) { return [] } }
+    property var emojiRecent: { try { return JSON.parse(root.settingsApi.setting("composeEmojiRecent") || "[]") } catch (e) { return [] } }
     function rememberEmoji(id) {
         const recent = [id].concat(emojiRecent.filter(n => n !== id)).slice(0, 30)
         emojiRecent = recent
-        settingsBackend.setSetting("composeEmojiRecent", JSON.stringify(recent))
+        root.settingsApi.setSetting("composeEmojiRecent", JSON.stringify(recent))
     }
     /// An emoticon's 20 px picture on Teams' CDN; a skin tone is the base
     /// emoticon's "_s{tone+1}" file ("yes-tone3": yes/default/20_f_s4.png).
@@ -1216,19 +1225,20 @@ Item {
     function insertEmoticonAt(at, to, id) {
         emojiBusy = true
         rememberEmoji(String(id))
-        const key = String(backend.emoticonToned(id))
+        const key = String(root.app.emoticonToned(id))
         input.remove(at, to)
         input.cursorPosition = at
         insertMedia({ src: root.emoticonSrc(key),
-                      kind: "emoji", id: key, title: backend.emoticonName(key), unicode: backend.emoticonUnicode(key) })
+                      kind: "emoji", id: key, title: root.app.emoticonName(key), unicode: root.app.emoticonUnicode(key) })
         emojiBusy = false
     }
     Connections {
-        target: backend
+        target: root.app
         function onEmoticonsVersionChanged() { if (input.activeFocus) root.checkEmoji(false) }
     }
     ComposeSuggest {
         id: emojiSuggest
+        th: root.th
         // (Placed in the box's own coordinates, so it follows the box when
         // the window or the panes beside it change; kept 8 inside the
         // window.)
@@ -1294,7 +1304,7 @@ Item {
     property bool slashChannel: false
     property bool slashMeeting: false
     // The commands used last (most recent first), kept on this device.
-    property var slashRecent: { try { return JSON.parse(settingsBackend.setting("slashRecent") || "[]") } catch (e) { return [] } }
+    property var slashRecent: { try { return JSON.parse(root.settingsApi.setting("slashRecent") || "[]") } catch (e) { return [] } }
     property bool slashFiltered: false
     function closeSlash() { if (slashSuggest.opened) slashSuggest.close() }
     function checkSlash() {
@@ -1318,11 +1328,11 @@ Item {
         emptyBox()
         const recent = [name].concat(slashRecent.filter(n => n !== name)).slice(0, 10)
         slashRecent = recent
-        settingsBackend.setSetting("slashRecent", JSON.stringify(recent))
+        root.settingsApi.setSetting("slashRecent", JSON.stringify(recent))
         const d = slashDef(name) || {}
         if (d.status) {
-            backend.setMyStatus(d.status)
-            window.showToast({ text: d.done, intent: "success" })
+            root.app.setMyStatus(d.status)
+            root.win.showToast({ text: d.done, intent: "success" })
         }
         else if (name === "code") format("codeblock", "")
         else if (name === "goto") openGoto()
@@ -1350,6 +1360,7 @@ Item {
     }
     ComposeSuggest {
         id: slashSuggest
+        th: root.th
         parent: root
         margins: 8
         mode: "slash"
@@ -1368,8 +1379,8 @@ Item {
     property var gotoRows: []
     property int gotoCurrent: 0
     function openGoto() {
-        chatBackend.loadGotoAffinity()
-        chatBackend.loadGotoPeople()
+        root.chats.loadGotoAffinity()
+        root.chats.loadGotoPeople()
         slashGoto = true
         gotoField.text = ""
         refreshGoto()
@@ -1382,7 +1393,7 @@ Item {
         input.forceActiveFocus()
     }
     function refreshGoto() {
-        gotoRows = window.gotoRowsFor ? window.gotoRowsFor(gotoField.text) : []
+        gotoRows = root.win.gotoRowsFor ? root.win.gotoRowsFor(gotoField.text) : []
         gotoCurrent = 0
         if (gotoRows.length && slashGoto) { if (!gotoList.opened) gotoList.open() }
         else if (gotoList.opened) gotoList.close()
@@ -1390,10 +1401,10 @@ Item {
     function pickGoto(i) {
         const r = gotoRows[i]
         closeGoto()
-        if (r && window.gotoPick) window.gotoPick(r)
+        if (r && root.win.gotoPick) root.win.gotoPick(r)
     }
     Connections {
-        target: chatBackend
+        target: root.chats
         function onGotoAffinityJsonChanged() { if (root.slashGoto) root.refreshGoto() }
         function onGotoPeopleJsonChanged() { if (root.slashGoto) root.refreshGoto() }
     }
@@ -1407,7 +1418,7 @@ Item {
         focus: false
         x: 0
         y: -height - 2
-        background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+        background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
         ListView {
             id: gotoView
             x: 4; y: 4; width: parent.width - 8; height: parent.height - 6
@@ -1424,8 +1435,8 @@ Item {
                 readonly property bool on: index === root.gotoCurrent
                 readonly property string title: modelData.kind === "person" ? (modelData.plain_name || modelData.name || "") : (modelData.title || "")
                 width: gotoView.width - (gotoView.contentHeight > gotoView.height ? 14 : 0); height: 46; radius: 4
-                color: growHover.hovered ? theme.menuHover : "transparent"
-                border.width: on ? 2 : 0; border.color: theme.textStrong
+                color: growHover.hovered ? root.th.menuHover : "transparent"
+                border.width: on ? 2 : 0; border.color: root.th.textStrong
                 Avatar {
                     x: 8; y: 7; size: 32
                     square: grow.modelData.kind === "channel"
@@ -1438,14 +1449,14 @@ Item {
                     x: 48; y: 6; height: 19; width: parent.width - x - 8
                     elide: Text.ElideRight; textFormat: Text.StyledText
                     text: root.gotoBold(grow.title, gotoField.text)
-                    font.family: theme.font; font.pixelSize: 14; color: theme.text
+                    font.family: root.th.font; font.pixelSize: 14; color: root.th.text
                 }
                 Text {
                     x: 48; y: 23; height: 17; width: parent.width - x - 8
                     visible: !!grow.modelData.sub
                     elide: Text.ElideRight; textFormat: Text.PlainText
                     text: grow.modelData.sub || ""
-                    font.family: theme.font; font.pixelSize: 12; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
+                    font.family: root.th.font; font.pixelSize: 12; color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF")
                 }
                 HoverHandler { id: growHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.pickGoto(grow.index) }
@@ -1460,7 +1471,7 @@ Item {
         const words = String(typed || "").toLowerCase().split(/\s+/).filter(w => !!w)
         return String(title).split(/(\s+)/).map(part => {
             var w = words.find(w => part.toLowerCase().startsWith(w))
-            return w ? "<b>" + theme.esc(part.slice(0, w.length)) + "</b>" + theme.esc(part.slice(w.length)) : theme.esc(part)
+            return w ? "<b>" + root.th.esc(part.slice(0, w.length)) + "</b>" + root.th.esc(part.slice(w.length)) : root.th.esc(part)
         }).join("")
     }
     // Ctrl+K: Teams' Insert link popover, its Text to display the selection
@@ -1719,7 +1730,7 @@ Item {
         y: root.bannerShownH
         width: parent.width; height: root.boxHeight
         radius: 6
-        color: root.blockedText ? theme.bgDisabled : theme.surface
+        color: root.blockedText ? root.th.bgDisabled : root.th.surface
         border.color: theme.divider
         border.width: 0.67
         clip: true
@@ -2076,21 +2087,21 @@ Item {
             id: gotoPill
             visible: root.slashGoto
             x: 8; y: root.headerH + 6; width: 334; height: 32; radius: 4
-            color: theme.pick("#EBEBEB", "#383838", "#000000")
-            border.color: theme.highContrast ? "#FFFFFF" : "transparent"; border.width: theme.highContrast ? 1 : 0
-            FluentIcon { x: 11; anchors.verticalCenter: parent.verticalCenter; name: "people-chat-20"; size: 16; color: theme.pick("#616161", "#ADADAD", "#FFFFFF") }
+            color: root.th.pick("#EBEBEB", "#383838", "#000000")
+            border.color: root.th.highContrast ? "#FFFFFF" : "transparent"; border.width: root.th.highContrast ? 1 : 0
+            FluentIcon { x: 11; anchors.verticalCenter: parent.verticalCenter; name: "people-chat-20"; size: 16; color: root.th.pick("#616161", "#ADADAD", "#FFFFFF") }
             Text {
                 x: 29; anchors.verticalCenter: parent.verticalCenter
                 text: "/goto"
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.textStrong
+                font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.textStrong
             }
             TextInput {
                 id: gotoField
                 x: 85; width: 202; height: 30; y: 1
                 verticalAlignment: TextInput.AlignVCenter
                 clip: true; selectByMouse: true
-                font.family: theme.font; font.pixelSize: 14; color: theme.text
-                selectionColor: theme.selectionFill
+                font.family: root.th.font; font.pixelSize: 14; color: root.th.text
+                selectionColor: root.th.selectionFill
                 onTextChanged: if (root.slashGoto) root.refreshGoto()
                 Keys.onUpPressed: { if (root.gotoRows.length) root.gotoCurrent = (root.gotoCurrent + root.gotoRows.length - 1) % root.gotoRows.length }
                 Keys.onDownPressed: { if (root.gotoRows.length) root.gotoCurrent = (root.gotoCurrent + 1) % root.gotoRows.length }
@@ -2102,15 +2113,15 @@ Item {
                     visible: !gotoField.text && !gotoField.preeditText
                     anchors.verticalCenter: parent.verticalCenter
                     text: qsTr("Type a chat or channel")
-                    font: gotoField.font; color: theme.pick("#616161", "#ADADAD", "#FFFFFF")
+                    font: gotoField.font; color: root.th.pick("#616161", "#ADADAD", "#FFFFFF")
                 }
                 Accessible.role: Accessible.EditableText
                 Accessible.name: qsTr("Type a chat or channel")
             }
             Rectangle {
                 x: 289; y: 6; width: 32; height: 20; radius: 4
-                color: gotoXHover.hovered ? theme.menuHover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF") }
+                color: gotoXHover.hovered ? root.th.menuHover : "transparent"
+                FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF") }
                 HoverHandler { id: gotoXHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.closeGoto() }
                 Accessible.role: Accessible.Button
@@ -2305,8 +2316,8 @@ Item {
                             visible: !!up && !up.done && !up.error
                             x: 1; anchors.bottom: parent.bottom; anchors.bottomMargin: 1
                             width: parent.width - 2; height: 2
-                            color: theme.pick("#E6E6E6", "#3D3D3D", "#FFFFFF")
-                            Rectangle { width: parent.width * Math.max(0, Math.min(1, upBar.up ? upBar.up.progress : 0)); height: 2; color: theme.brand }
+                            color: root.th.pick("#E6E6E6", "#3D3D3D", "#FFFFFF")
+                            Rectangle { width: parent.width * Math.max(0, Math.min(1, upBar.up ? upBar.up.progress : 0)); height: 2; color: root.th.brand }
                             Accessible.role: Accessible.ProgressBar
                             Accessible.name: qsTr("Uploading")
                         }
@@ -2637,8 +2648,8 @@ Item {
                     // Keyboard shortcuts): Ctrl+E Insert link, Ctrl+Alt+
                     // Shift+C code block, Ctrl+Shift+9 quote.
                     else if (window.slackShortcuts && alt && shift && event.key === Qt.Key_C) root.format("codeblock", "")
-                    else if (window.slackShortcuts && shift && (event.key === Qt.Key_9 || event.key === Qt.Key_ParenLeft)) root.quoteShortcut()
-                    else if (window.slackShortcuts && !shift && !alt && event.key === Qt.Key_E) root.showLinkShortcut()
+                    else if (root.win.slackShortcuts && shift && (event.key === Qt.Key_9 || event.key === Qt.Key_ParenLeft)) root.quoteShortcut()
+                    else if (root.win.slackShortcuts && !shift && !alt && event.key === Qt.Key_E) root.showLinkShortcut()
                     else if (shift && event.key === Qt.Key_I && root.deliveryOptions) root.importance = root.importance === "high" ? "" : "high"
                     else if (alt && event.key === Qt.Key_X) root.inlineFormat("strike")
                     else if (!shift && !alt && event.key === Qt.Key_B) root.wrapSelection("b")
@@ -2776,7 +2787,7 @@ Item {
         { id: "expand-compose", icon: "format-20", label: (root.formatting ? qsTr("Hide Formatting options") : qsTr("Show Formatting options")) + " (Ctrl+Shift+X)", pressed: root.formatting, hidden: root.personal && !root.textOnly },
         { id: "UnifiedFunPicker", icon: "emoji-20", label: qsTr("Emoji, GIFs and Stickers"), hidden: root.textOnly },
         // (Off with no network: Teams' attach menu, 916609.)
-        { id: "FilePicker", icon: "attach-20", label: root.personal ? qsTr("Attach files") : qsTr("Attach files") + " (Alt+Shift+O)", hidden: root.textOnly || !root.filesAllowed, disabled: backend.networkOffline },
+        { id: "FilePicker", icon: "attach-20", label: root.personal ? qsTr("Attach files") : qsTr("Attach files") + " (Alt+Shift+O)", hidden: root.textOnly || !root.filesAllowed, disabled: root.app.networkOffline },
         { id: "AttachMedia", icon: "image-20", label: qsTr("Attach media") + " (Alt+Shift+O)", hidden: !root.personal || root.textOnly || root.editing || !root.picturesAllowed },
         // (Also while editing a sent message: Teams' edit box keeps Write
         // with Copilot, its popover over the edit box, measured 2026-11-23.)
@@ -2875,7 +2886,7 @@ Item {
         loopTitleWait.stop()
         root.loopSending = null
         console.info("LOOPCOMPOSE title", JSON.stringify(title))
-        appHostBackend.loopHostRequest("composeRename", "compose-rename", JSON.stringify({ driveId: l.driveId, itemId: l.itemId, title: title, chatTitle: l.chatTitle, kindName: l.code ? qsTr("Loop code block") : qsTr("Loop paragraph") }))
+        root.appHost.loopHostRequest("composeRename", "compose-rename", JSON.stringify({ driveId: l.driveId, itemId: l.itemId, title: title, chatTitle: l.chatTitle, kindName: l.code ? qsTr("Loop code block") : qsTr("Loop paragraph") }))
     }
     Timer { id: loopTitleWait; interval: 5000; onTriggered: root.loopTitleRead("") }
     function discardLoop() {
@@ -3040,7 +3051,7 @@ Item {
     Shortcut {
         sequence: "Alt+A"
         // In a call Alt+A is mute (Main), as in Teams.
-        enabled: root.copilotAllowed && !root.blockedText && input.activeFocus && callBackend.callState !== "connected"
+        enabled: root.copilotAllowed && !root.blockedText && input.activeFocus && root.calls.callState !== "connected"
         onActivated: root.openCopilot(null)
     }
     readonly property var endModel: root.editing
@@ -3086,7 +3097,7 @@ Item {
             if (!url.startsWith("file:")) continue
             const ext = (url.split("?")[0].split(".").pop() || "").toLowerCase()
             if (pictureTypes.indexOf(ext) >= 0 && !root.textOnly && root.picturesAllowed && !root.editing && !root.personal) {
-                const copied = chatBackend.composePictureCopy(decodeURIComponent(url.replace(/^file:\/\//, "")))
+                const copied = root.chats.composePictureCopy(decodeURIComponent(url.replace(/^file:\/\//, "")))
                 if (!copied) continue
                 const path = JSON.parse(copied).path
                 mediaProbe.source = "file://" + path
@@ -3196,7 +3207,7 @@ Item {
     /// its name (as a sent one does).
     function editSent() {
         const l = root.loop
-        if (l && l.itemId) appHostBackend.loopHostRequest("composeRename", "compose-rename", JSON.stringify({ driveId: l.driveId, itemId: l.itemId, title: l.title || "", chatTitle: root.chatTitle, kindName: l.code ? qsTr("Loop code block") : qsTr("Loop paragraph") }))
+        if (l && l.itemId) root.appHost.loopHostRequest("composeRename", "compose-rename", JSON.stringify({ driveId: l.driveId, itemId: l.itemId, title: l.title || "", chatTitle: root.chatTitle, kindName: l.code ? qsTr("Loop code block") : qsTr("Loop paragraph") }))
         root.loop = null
         root.editLocalFiles = []
         if (root.editAttach) root.editAttach.clear()
@@ -3363,7 +3374,7 @@ Item {
     // Stickers, Attach files, Actions and apps).
     readonly property var postTools: [
         { id: "UnifiedFunPicker", icon: "emoji-20", label: qsTr("Emoji, GIFs and Stickers") },
-        { id: "FilePicker", icon: "attach-20", label: qsTr("Attach files"), disabled: backend.networkOffline },
+        { id: "FilePicker", icon: "attach-20", label: qsTr("Attach files"), disabled: root.app.networkOffline },
         { id: "open-compose-copilot", icon: "pen-sparkle-20", label: qsTr("Write with Copilot") + " (Alt+A)", hidden: !root.copilotAllowed, pressed: copilotPopover.opened },
         // (Loop components in posts and their edits too: measured
         // 2026-11-24 at 580.7, after Write with Copilot.)
@@ -4327,7 +4338,7 @@ Item {
                     // a 298.7 row.)
                     // (A bot's command: 20 in and 28 short of the end, what's
                     // typed after the bot in bold.)
-                    Text { x: prow.command ? 20 : prow.action ? 59 : 59.6; y: prow.command ? 6 : prow.action ? 14.5 : 5.6; height: 20; verticalAlignment: Text.AlignVCenter; width: prow.width - (prow.command ? 48 : 87.3); elide: Text.ElideRight; textFormat: prow.action ? Text.PlainText : Text.StyledText; text: prow.action ? prow.modelData.name : root.boldMatch(prow.modelData.name, prow.command ? root.botQuery : root.mentionQuery.trim()) + root.personPostfix(prow.modelData); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(prow, prow.modelData.disabled ? theme.disabled : theme.text) }
+                    Text { x: prow.command ? 20 : prow.action ? 59 : 59.6; y: prow.command ? 6 : prow.action ? 14.5 : 5.6; height: 20; verticalAlignment: Text.AlignVCenter; width: prow.width - (prow.command ? 48 : 87.3); elide: Text.ElideRight; textFormat: prow.action ? Text.PlainText : Text.StyledText; text: prow.action ? prow.modelData.name : root.boldMatch(prow.modelData.name, prow.command ? root.botQuery : root.mentionQuery.trim()) + root.personPostfix(prow.modelData); font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(prow, prow.modelData.disabled ? root.th.disabled : root.th.text) }
                     Text {
                         id: secondLine
                         readonly property bool wraps: prow.modelData.kind === "bot" || prow.command

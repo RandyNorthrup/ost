@@ -82,7 +82,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "ComposeBox.qml", id: "4233a12bb2", why: "your own roamed draft: edit_html from the engine's sanitizer, else its text escaped" }, // root.conflictDraft ? theme.messageHtml(String(root.conflictDraft.editH
   { file: "ComposeBox.qml", id: "6d11efc422", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.gotoBold(grow.title, gotoField.text)
   // ComposeSuggest.qml
-  { file: "ComposeSuggest.qml", id: "e49aae9ada", why: "every outside string in it is escaped in QML first" }, // at < 0 ? theme.esc(label) : theme.esc(label.slice(0, at)) + "<b>" + t
+  { file: "ComposeSuggest.qml", id: "5d1105fa75", why: "every outside string in it is escaped in QML first" }, // at < 0 ? root.th.esc(label) : root.th.esc(label.slice(0, at)) + "<b>" + t
   // ConnectorCard.qml
   { file: "ConnectorCard.qml", id: "d39a1aef77", why: "connector HTML through the engine's sanitizer (backend.safeCardHtml); markdown and plain text escaped by inline()" }, // parent.modelData.para ? theme.linkCss(linkColor) + parent.modelData.pa
   { file: "ConnectorCard.qml", id: "17581d698c", why: "connector HTML through the engine's sanitizer (backend.safeCardHtml); markdown and plain text escaped by inline()" }, // theme.linkCss(linkColor) + parent.modelData

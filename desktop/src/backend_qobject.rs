@@ -2476,12 +2476,28 @@ impl qobject::Backend {
 
     pub fn emoji_shortcodes(&self, query: &QString, exact: bool, recent: &QString) -> QString {
         let recent: Vec<String> = serde_json::from_str(&recent.to_string()).unwrap_or_default();
-        let hits = match emoticon_catalog().read().unwrap().as_ref() {
+        let tone = self.rust().skin_tone.clamp(0, 5) as u8;
+        let catalog = emoticon_catalog().read().unwrap();
+        let hits = match catalog.as_ref() {
             Some(c) => c.shortcode_search(&query.to_string(), exact, &recent),
             None => Vec::new(),
         };
+        // Each with its key in your skin tone (what the row shows and
+        // inserts).
+        let rows: Vec<serde_json::Value> = hits
+            .iter()
+            .map(|h| {
+                let mut v = serde_json::to_value(h).unwrap_or_default();
+                v["key"] = serde_json::Value::String(api::emoticons::with_tone(
+                    catalog.as_deref(),
+                    &h.id,
+                    tone,
+                ));
+                v
+            })
+            .collect();
         QString::from(
-            serde_json::to_string(&hits)
+            serde_json::to_string(&rows)
                 .unwrap_or_else(|_| "[]".into())
                 .as_str(),
         )

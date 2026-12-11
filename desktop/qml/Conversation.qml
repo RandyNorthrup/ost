@@ -270,6 +270,12 @@ Rectangle {
     function focusHeader() { (root.isChannel ? channelAvatar : headerAvatar).forceActiveFocus(Qt.TabFocusReason) }
     // (Theme through one property: qmllint's baseline counts each bare use.)
     readonly property var th: theme
+    // The window and its backends (Main.qml's), each read once here.
+    readonly property var app: backend
+    readonly property var chats: chatBackend
+    readonly property var filesApi: filesBackend
+    readonly property var callApi: callBackend
+    readonly property var win: window
     function focusCompose() { if (compose.visible) input.forceActiveFocus() }
     /// Teams' Move focus to message pane (Ctrl+M): the newest messages.
     function focusMessages() {
@@ -352,7 +358,7 @@ Rectangle {
         case "del":
             if (has("delete-scheduled")) return () => chatBackend.cancelScheduled(m.draft_id)
             return has("delete") ? () => { root.deleteMessage(m.id); root.listAnnounce(qsTr("Message deleted. Press enter to activate the undo button section.")) } : null
-        case "p": return has("pin") || has("unpin") ? () => { var pin = has("pin"); chatBackend.setMessagePinned(m.id, pin); if (pin) root.openDetailsOnPin() } : null
+        case "p": return has("pin") || has("unpin") ? () => { var pin = has("pin"); root.chats.setMessagePinned(m.id, pin); if (pin) root.openDetailsOnPin() } : null
         case "s": return has("save") || has("unsave") ? () => msgHost.saveMessage(m, has("save")) : null
         case "u": return has("unread") ? () => { chatBackend.markMessageUnread(m.id, m.client_message_id || ""); root.listAnnounce(qsTr("Message marked as unread", "messaging:k2g4wb4oj")) } : null
         case "f": return has("forward") && !root.selecting ? () => msgHost.forwardOne(m) : null
@@ -421,6 +427,9 @@ Rectangle {
     // chat info pane, TASK-0612); a channel keeps its people flyout.
     property bool detailsPaneOpen: false
     onDetailsPaneOpenChanged: if (detailsPaneOpen) { finding = false; copilotOpen = false; copilotHistoryOpen = false; participants.visible = false; loadDetailsShared() }
+    // A Loop component's Pin (its embed's menu): pinned, and the details
+    // pane opens as for a message's Pin.
+    function pinEmbedded(id) { root.chats.setMessagePinned(id, true); root.openDetailsOnPin() }
     function openGroupPictureForTest() { groupPictureDialog.start(root.chatId, root.chatName) }
     function closeGroupPictureForTest() { groupPictureDialog.close() }
     function openGroupPictureEmojiForTest() { groupPictureDialog.emojiPage = true }
@@ -439,7 +448,7 @@ Rectangle {
     // page too; the loaded page's own until it has.)
     function detailsPinned() {
         const items = root.pinnedBanner && root.pinnedBanner.items ? root.pinnedBanner.items : root.messages.filter(m => m.pinned && !m.deleted).slice().reverse().slice(0, 10)
-        return items.map(m => ({ id: m.id, text: m.text || "", sender: m.mine ? root.myName : (m.sender || ""), sender_mri: m.mine ? backend.userMri : (m.sender_mri || ""), time: m.time }))
+        return items.map(m => ({ id: m.id, text: m.text || "", sender: m.mine ? root.myName : (m.sender || ""), sender_mri: m.mine ? root.app.userMri : (m.sender_mri || ""), time: m.time }))
     }
     // Shared: the chat's files as Teams' service lists them (api::chat_shared,
     // the Shared tab's), older than the loaded page too, with the loaded
@@ -452,7 +461,7 @@ Rectangle {
         if (!root.chatId || root.isChannel) return
         root.detailsSharedReq++
         root.detailsSharedChat = root.chatId
-        filesBackend.driveAction(root.detailsSharedTag + "s" + root.detailsSharedReq + ":chat_shared", "{}", JSON.stringify({ chat: root.chatId }))
+        root.filesApi.driveAction(root.detailsSharedTag + "s" + root.detailsSharedReq + ":chat_shared", "{}", JSON.stringify({ chat: root.chatId }))
     }
     function detailsFiles() {
         const loaded = root.messages.reduce((a, m) => a.concat((m.files || []).map(f => Object.assign({ from: m.mine ? root.myName : m.sender, time: m.time, message_id: m.id }, f))), []).reverse()
@@ -466,7 +475,7 @@ Rectangle {
     function copyLinkOf(id) {
         // (A pin older than the loaded page: from the pins gathered.)
         const m = root.messages.find(x => x.id === id) || (root.pinnedBanner && root.pinnedBanner.items || []).find(x => x.id === id)
-        if (m) chatBackend.copyMessageLink(JSON.stringify({ id: m.id, sender: m.sender || "", text: m.text || "", root_id: m.root_id || "" }), JSON.stringify({ team_id: root.teamId, team_name: root.teamName, channel_name: "", conversation: "" }))
+        if (m) root.chats.copyMessageLink(JSON.stringify({ id: m.id, sender: m.sender || "", text: m.text || "", root_id: m.root_id || "" }), JSON.stringify({ team_id: root.teamId, team_name: root.teamName, channel_name: "", conversation: "" }))
     }
     /// Alt+Shift+E: the video clip recorder for this conversation's box.
     function recordClipShortcut() { if (compose.visible && compose.canRecordClip && !root.composeDisabled && !root.composeBlocked) clips.recordFor(compose) }
@@ -992,7 +1001,7 @@ Rectangle {
     }
     readonly property bool composeFocused: input.activeFocus
     readonly property bool detailsOpen: participants.visible
-    function attachFile() { if (compose.visible && compose.filesAllowed && !backend.networkOffline && !root.composeBlocked) root.openAttach(compose.attachButton()) }
+    function attachFile() { if (compose.visible && compose.filesAllowed && !root.app.networkOffline && !root.composeBlocked) root.openAttach(compose.attachButton()) }
     function replyForTest(text) { return channelPosts.replyToNewestForTest(text) }
     // Test hooks for the compose box.
     function setComposeText(t) { root.setPlain(t) }
@@ -1211,17 +1220,17 @@ Rectangle {
     }
     function runSlashCommand(name) {
         switch (name) {
-        case "hide": chatBackend.setChatHidden(root.chatId, true); break
-        case "mute": chatBackend.setChatMuted(root.chatId, true); break
-        case "unmute": chatBackend.setChatMuted(root.chatId, false); break
+        case "hide": root.chats.setChatHidden(root.chatId, true); break
+        case "mute": root.chats.setChatMuted(root.chatId, true); break
+        case "unmute": root.chats.setChatMuted(root.chatId, false); break
         case "participants": participants.visible = true; break
         case "removehistory": removeHistoryAsk.open(); break
         case "leavechat": leaveAsk.get().open(); break
-        case "meetnow": if (!root.callsDisabled && callBackend.callState === "") callBackend.meetNow(); break
-        case "workflows": if (root.isChannel || root.threadChannel) window.openWorkflows(root.threadChannel || root.chatId); else window.chatWorkflowsFor(root.chatId, root.chatName); break
+        case "meetnow": if (!root.callsDisabled && root.callApi.callState === "") root.callApi.meetNow(); break
+        case "workflows": if (root.isChannel || root.threadChannel) root.win.openWorkflows(root.threadChannel || root.chatId); else root.win.chatWorkflowsFor(root.chatId, root.chatName); break
         case "notifications": if (root.isChannel) channelMenu.needNotifyDialog().start(channelMenu.channel); break
-        case "settings": window.launchSettingsGeneral(); break
-        case "shortcuts": window.needShortcutsDialog().open(); break
+        case "settings": root.win.launchSettingsGeneral(); break
+        case "shortcuts": root.win.needShortcutsDialog().open(); break
         }
     }
     // Go to a message (a quote card's target), if it is loaded.
@@ -1627,9 +1636,9 @@ Rectangle {
         const bots = root.chatMembers.filter(m => String(m.mri || "").startsWith("28:"))
         return bots.length === 1 && root.chatMembers.length <= 2 ? bots[0].mri : ""
     }
-    onOneBotChanged: { root.botQuiet = false; if (root.oneBot) chatBackend.loadBotMessaging(root.chatId, root.oneBot) }
+    onOneBotChanged: { root.botQuiet = false; if (root.oneBot) root.chats.loadBotMessaging(root.chatId, root.oneBot) }
     Connections {
-        target: chatBackend
+        target: root.chats
         function onBotMessagingKnown(chat, quiet) { if (chat === root.chatId) root.botQuiet = quiet }
     }
     MessageHost {
@@ -2015,7 +2024,13 @@ Rectangle {
             TapHandler { enabled: parent.canChangePicture; onTapped: groupPictureDialog.start(root.chatId, root.chatName) }
             ToolTip.visible: canChangePicture && picHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Change profile picture")
         }
-        GroupPictureDialog { id: groupPictureDialog }
+        GroupPictureDialog {
+            id: groupPictureDialog
+            th: root.th
+            app: root.app
+            chats: root.chats
+            onToast: data => root.toastRequested(data)
+        }
         Avatar {
             id: channelAvatar
             visible: root.isChannel
@@ -2915,7 +2930,7 @@ Rectangle {
             // brand while the pane shows).
             readonly property bool chatOpen: !root.isChannel && root.detailsPaneOpen
             icon: meetings ? "calendar-ltr-20-filled" : root.isChannel ? "panel-right-expand-20" : chatOpen ? "panel-right-contract-20-filled" : "panel-right-expand-20"
-            iconColor: meetings || chatOpen ? theme.brand : root.hdrStrong
+            iconColor: meetings || chatOpen ? root.th.brand : root.hdrStrong
             Accessible.name: meetings ? qsTr("Close meetings") : root.isChannel ? qsTr("Open channel details") : chatOpen ? qsTr("Close chat details") : qsTr("Open chat details")
             ToolTip.visible: detailsHover.hovered && meetings; ToolTip.delay: 500; ToolTip.text: qsTr("Close meetings")
             HoverHandler { id: detailsHover }
@@ -3096,8 +3111,8 @@ Rectangle {
             visible: composeDrop.containsDrag
             anchors.fill: parent
             color: "transparent"
-            border.width: 2; border.color: theme.pick("#C5CBFA", "#3D3E78", "#FFFFFF")
-            Rectangle { anchors.fill: parent; anchors.margins: 2; color: theme.surface; opacity: 0.9 }
+            border.width: 2; border.color: root.th.pick("#C5CBFA", "#3D3E78", "#FFFFFF")
+            Rectangle { anchors.fill: parent; anchors.margins: 2; color: root.th.surface; opacity: 0.9 }
             Column {
                 anchors.centerIn: parent; spacing: 8
                 Image {
@@ -3108,9 +3123,9 @@ Rectangle {
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: root.isMeetingChat ? qsTr("Share in this meeting chat") : root.threadRoot ? qsTr("Share in this thread") : qsTr("Share in this chat")
-                    font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
+                    font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold
                     lineHeight: 28.57; lineHeightMode: Text.FixedHeight
-                    color: theme.textStrong
+                    color: root.th.textStrong
                     Accessible.role: Accessible.StaticText
                     Accessible.name: text
                 }
@@ -4563,7 +4578,7 @@ Rectangle {
                                     mode: "embed"
                                     width: msg.maxBubble - 2 * bubble.pad
                                     componentUrl: String(part.modelData.flowLoop || "")
-                                    onPinRequested: { chatBackend.setMessagePinned(msg.modelData.id, true); root.openDetailsOnPin() }
+                                    onPinRequested: root.pinEmbedded(msg.modelData.id)
                                     Component.onCompleted: appHostBackend.loopHostRequest("pageName", "embedloop:" + msg.modelData.id + ":" + part.index, JSON.stringify({ url: componentUrl }))
                                     Connections {
                                         target: appHostBackend
@@ -6886,7 +6901,7 @@ Rectangle {
     // {progress, done, error}}.
     readonly property var composeUploads: {
         let all = {}
-        try { all = JSON.parse(chatBackend.attachUploadsJson || "{}") } catch (e) { all = {} }
+        try { all = JSON.parse(root.chats.attachUploadsJson || "{}") } catch (e) { all = {} }
         const out = {}
         for (const p of root.pendingFiles) { const u = all[(root.filesChat || root.chatId) + "\n" + p]; if (u) out[p] = u }
         return out
@@ -7254,7 +7269,7 @@ Rectangle {
         pendingFiles = pendingFiles.concat(added)
         // A work account's files upload at once, as Teams' do (a personal
         // account's may be reshared instead: they go as it sends).
-        if (!root.personal) for (const p of added) chatBackend.startAttachUpload(root.filesChat || root.chatId, p)
+        if (!root.personal) for (const p of added) root.chats.startAttachUpload(root.filesChat || root.chatId, p)
         compose.storageFull = false
         root.checkFileConflicts(added)
     }
@@ -7652,7 +7667,7 @@ Rectangle {
         onReshareRequested: root.reshareOlder()
         onFileConflictDismissed: root.keepCopy()
         onQuoteDismissed: root.quoting = null
-        onFileRemoved: path => { chatBackend.cancelAttachUpload(root.filesChat || root.chatId, path); root.pendingFiles = root.pendingFiles.filter(p => p !== path) }
+        onFileRemoved: path => { root.chats.cancelAttachUpload(root.filesChat || root.chatId, path); root.pendingFiles = root.pendingFiles.filter(p => p !== path) }
         fileUploads: root.composeUploads
         onEmojiRequested: a => root.openEmojiFor(compose)
         onGifRequested: a => root.openGifsFor(compose)
@@ -7763,7 +7778,7 @@ Rectangle {
         mentionables: root.threadChannel ? [] : roster.filter(m => !m.me).map(m => ({ mri: m.mri, name: m.name, mail: m.mail, external: !!m.external }))
         urgentAllowed: !root.isGroup || root.chatMembers.length <= 20
         onScheduleMeetingRequested: root.scheduleMeeting()
-        onCancelled: { root.quoting = null; for (const p of root.pendingFiles) chatBackend.cancelAttachUpload(root.filesChat || root.chatId, p); root.clearFiles(); compose.resetPost(); compose.importance = ""; compose.scheduleAt = 0; root.posting = false; root.postDraftText = ""; if (root.draftChat) chatBackend.setDraft(root.draftChat, "") }
+        onCancelled: { root.quoting = null; for (const p of root.pendingFiles) root.chats.cancelAttachUpload(root.filesChat || root.chatId, p); root.clearFiles(); compose.resetPost(); compose.importance = ""; compose.scheduleAt = 0; root.posting = false; root.postDraftText = ""; if (root.draftChat) root.chats.setDraft(root.draftChat, "") }
         Connections {
             target: compose.editor
             function onTextChanged() { draftSave.restart() }
