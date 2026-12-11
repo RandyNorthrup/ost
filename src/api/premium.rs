@@ -753,3 +753,7 @@ mod tests {
 #[cfg(test)]
 #[path = "premium_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "premium_entry_tests.rs"]
+mod entry_tests;
