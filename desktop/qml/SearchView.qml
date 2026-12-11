@@ -148,7 +148,7 @@ Rectangle {
             in_kind: inPlace ? inPlace.kind : "", in_thread: inPlace ? inPlace.thread || "" : "", in_group: inPlace ? inPlace.group || "" : "",
             person_mail: person ? person.mail : "", person_oid: person ? String(person.mri || "").split(":").pop() : "", person_from: !!(person && person.from),
             start: r ? r[0].toISOString() : "", end: r ? r[1].toISOString() : "",
-            mentions: mentions, attachment: attachment, file_type: fileType, grid: fileGrid,
+            mentions: mentions, attachment: attachment, hide_bots: hideBots, file_type: fileType, grid: fileGrid,
         }
     }
     function run() {
@@ -713,7 +713,8 @@ Rectangle {
         width: Math.min(root.columnWidth, root.resultsWidth - 32)
         y: filterRow.visible ? 101.7 : 61.4; height: root.height - y
     }
-    // Messages without apps' and bots' (Hide apps & bots, the page's own).
+    // Messages without apps' and bots' (Hide apps & bots: the service
+    // leaves them out of the page it sends; this keeps any it missed off).
     function visibleMessages(hits) { return hideBots ? (hits || []).filter(h => !String(h.sender_mri || "").startsWith("28:")) : (hits || []) }
     // What the list shows: [{t: "heading"|"message"|"chat"|"channel"|"file"|"person"|"event"|"image-row"|"more"|"none"|"chatrow"|"channelrow", …}].
     readonly property var rows: {
