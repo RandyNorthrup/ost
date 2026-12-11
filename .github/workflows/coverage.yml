@@ -66,7 +66,7 @@ env:
   # The lowest line coverage (percent, to 0.1) the run passes with, on the
   # app-code figure with COVERAGE_IGNORE's files left out: raise it as
   # coverage grows, never lower it to pass.
-  COVERAGE_FLOOR: "85.0"
+  COVERAGE_FLOOR: "87.2"
   # Files that only run against hardware, a desktop portal, a live service
   # or the Qt thread with a signed-in account, each listed with its size
   # and reason in docs/testing/coverage.md. The run reports the app-code
