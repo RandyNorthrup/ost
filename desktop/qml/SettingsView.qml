@@ -248,14 +248,16 @@ Rectangle {
         id: previewPlayer
         MediaPlayer {
             audioOutput: AudioOutput {}
-            onPlaybackStateChanged: if (playbackState === MediaPlayer.StoppedState) root.previewFile = ""
         }
     }
     property var preview: null
     /// The sound being previewed.
     property string previewFile: ""
     function previewSound(file) {
-        if (!preview) preview = previewPlayer.createObject(root)
+        if (!preview) {
+            preview = previewPlayer.createObject(root)
+            preview.playbackStateChanged.connect(() => { if (preview.playbackState === MediaPlayer.StoppedState) root.previewFile = "" })
+        }
         preview.stop()
         if (root.previewFile === file) { root.previewFile = ""; return }
         preview.source = "../assets/sounds/" + file + ".mp3"
