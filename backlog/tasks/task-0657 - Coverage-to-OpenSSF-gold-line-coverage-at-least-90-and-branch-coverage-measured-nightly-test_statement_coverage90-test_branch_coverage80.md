@@ -65,5 +65,5 @@ Built so far (#394): Better Together's decisions moved into tested better_togeth
 
 Built so far (#397): engine tests batch 5: a meeting's invitees from your calendar (found, not there, not an iCalUId), a new event's registration form, Share's ECS defaults, and a video packetizer made with its own SVC configuration describing it in its PACSI.
 
-Built so far (#PRNUM): tests, batch 8: Interpreter's availability, the dial plan, OneDrive's places and pushed messages in the desktop backend; Teams free's People; why an invitation failed (Teams' reason tables); the sharing line Teams adds to a 1:1 call; minimize-on-share defaults; RTP headers and the H.264 summary; how remote control ends; Premium's entry points; log redaction's JSON edges; Add contact's picks; pasted pictures, custom emoji and stickers.
+Built so far (#413): tests, batch 8: Interpreter's availability, the dial plan, OneDrive's places and pushed messages in the desktop backend; Teams free's People; why an invitation failed (Teams' reason tables); the sharing line Teams adds to a 1:1 call; minimize-on-share defaults; RTP headers and the H.264 summary; how remote control ends; Premium's entry points; log redaction's JSON edges; Add contact's picks; pasted pictures, custom emoji and stickers.
 <!-- SECTION:NOTES:END -->
