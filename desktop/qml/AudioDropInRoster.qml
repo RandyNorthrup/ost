@@ -28,8 +28,18 @@ Popup {
 
     parent: Overlay.overlay
     padding: 0
-    width: Math.max(186, list.implicitWidth)
+    // (Focused, so Escape closes it.)
+    focus: true
+    // 186 wide, wider for a long name (Teams' menu sizes to its content).
+    width: Math.max(186, 47 + ringMetrics.advanceWidth(qsTr("Ring others to join", "messaging:kdmm083gw")) + 15,
+                    46 + 14 + Math.max(0, ...(people || []).map(p => nameMetrics.advanceWidth(p.name || ""))))
+    FontMetrics { id: nameMetrics; font.family: root.th.font; font.pixelSize: 14 }
+    FontMetrics { id: ringMetrics; font.family: root.th.font; font.pixelSize: 14 }
     height: list.implicitHeight
+    /// The rows fit the window: past it they scroll and Ring others to
+    /// join stays in view.
+    readonly property real rowsRoom: Math.max(33, (Overlay.overlay ? Overlay.overlay.height : 800) - y - 8
+                                              - 36 - (inCall ? 21 + 32 + 10 : 6))
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
     onAboutToShow: {
@@ -55,12 +65,18 @@ Popup {
             Accessible.name: text
         }
         Item { width: 1; height: 6.5 }
-        Repeater {
+        ListView {
+            id: rows
+            width: root.width
+            height: Math.min(contentHeight, root.rowsRoom)
+            clip: true
+            interactive: contentHeight > height
+            boundsBehavior: Flickable.StopAtBounds
             model: root.people
-            Item {
+            delegate: Item {
                 id: row
                 required property var modelData
-                width: Math.max(root.width, 46 + rowName.implicitWidth + 14); height: 33
+                width: root.width; height: 33
                 Avatar {
                     x: 13; anchors.verticalCenter: parent.verticalCenter
                     size: 20
@@ -71,6 +87,8 @@ Popup {
                 Text {
                     id: rowName
                     x: 46; anchors.verticalCenter: parent.verticalCenter
+                    width: row.width - 46 - 14
+                    elide: Text.ElideRight
                     textFormat: Text.PlainText
                     text: row.modelData.name || ""
                     font.family: root.th.font; font.pixelSize: 14
@@ -89,7 +107,7 @@ Popup {
         Rectangle {
             id: ringButton
             visible: root.inCall
-            x: 3; width: Math.max(root.width - 15, 47 + ringText.implicitWidth + 12); height: 32; radius: 4
+            x: 3; width: root.width - 15; height: 32; radius: 4
             color: ringHover.hovered ? root.th.menuHover : "transparent"
             FluentIcon {
                 x: 15; anchors.verticalCenter: parent.verticalCenter
