@@ -267,6 +267,11 @@ jobs:
       - name: Python (Ruff)
         if: ${{ !cancelled() }}
         run: sh tools/lint/lint.sh py
+      # Rust test code carries coverage(off), or lives in a file the
+      # Coverage workflow leaves out by name (docs/testing/coverage.md).
+      - name: Rust test code is left out of coverage
+        if: ${{ !cancelled() }}
+        run: sh tools/lint/lint.sh cov
 
   clippy:
     name: Clippy
