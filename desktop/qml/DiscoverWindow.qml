@@ -20,6 +20,8 @@ Window {
     color: feed.color
     flags: Qt.Window | (pinned ? Qt.WindowStaysOnTopHint : 0)
     readonly property var feedForTest: feed
+    // (The feed loads as it shows: here, when the window does.)
+    onVisibleChanged: if (visible) feed.load(false)
 
     ChildWindowTitleBar {
         id: titleRow
