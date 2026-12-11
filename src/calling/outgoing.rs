@@ -949,6 +949,30 @@ impl OutgoingCall {
         self.weather_person_op(layout).run(self).await
     }
 
+    /// Tell the meeting your network strength (Teams' reportToRemote,
+    /// TASK-0646): an endpoint-level `clientMediaUfd` state whose content is
+    /// the quality event (an object, as others' clients read it); they draw
+    /// your bars from it while it's poor or bad.
+    pub fn network_state_op(&mut self, level: u8) -> Op<Self, ()> {
+        self.state_seq += 1;
+        let content = super::network_quality::report_content(self.participant_id(), level);
+        let body = serde_json::json!({
+            "from": self.me.0.clone(),
+            "publishedState": {
+                "content": content,
+                "level": "endpoint",
+                "stateType": super::roster::NETWORK_STATE,
+                "sequenceNumber": self.state_seq,
+            },
+        });
+        self.state_request(
+            self.state_links.0.clone(),
+            "This call doesn't take published states",
+            body,
+            "Network strength",
+        )
+    }
+
     /// [`Self::weather_person`] as an operation.
     pub fn weather_person_op(&mut self, layout: Option<serde_json::Value>) -> Op<Self, ()> {
         self.state_seq += 1;

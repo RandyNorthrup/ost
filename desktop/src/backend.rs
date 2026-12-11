@@ -5407,6 +5407,8 @@ fn spawn_call_stats_logger(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend
         *health_sampler().lock().unwrap_or_else(|e| e.into_inner()) =
             teams_cli::calling::call_health::Sampler::new();
         let mut speaking_muted = false;
+        // Your network strength as told to the meeting (TASK-0646).
+        let mut nsi_report = teams_cli::calling::network_quality::Reporter::default();
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
             tick += 1;
@@ -5470,6 +5472,30 @@ fn spawn_call_stats_logger(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend
                     calling::set_call_network_strength(QString::from(name));
                 }
             });
+            // A meeting's others see your bars from what you tell it
+            // (Teams' reportToRemote: changes, at most every 10 s).
+            let people = {
+                let slot = call_slot().lock().await;
+                slot.outgoing
+                    .as_ref()
+                    .map(|_| calling::ROSTER_PEOPLE.load(std::sync::atomic::Ordering::Relaxed))
+            };
+            match people {
+                Some(people) => {
+                    if let Some(level) =
+                        nsi_report.due(strength, teams_cli::clock::now_ms(), people)
+                    {
+                        tokio::spawn(async move {
+                            if let Some(Err(e)) =
+                                outgoing_op(|call| call.network_state_op(level)).await
+                            {
+                                tracing::debug!("network strength not told: {}", short_error(&e));
+                            }
+                        });
+                    }
+                }
+                None => nsi_report = Default::default(),
+            }
             if !tick.is_multiple_of(5) {
                 continue;
             }
@@ -10701,6 +10727,49 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                     .map(teams_cli::calling::transcript::results_from_live)
             })
             .unwrap_or_default();
+        // The speech service's spoken-language check (TASK-0646).
+        let mismatch = serde_json::from_str::<serde_json::Value>(json)
+            .ok()
+            .and_then(|v| {
+                v.get("body")
+                    .and_then(teams_cli::calling::transcript::language_mismatch)
+            });
+        if let Some((detected, current, speaker)) = mismatch {
+            let differs = teams_cli::calling::transcript::language_differs(&detected, &current);
+            let at = teams_cli::clock::now_ms();
+            let _ = qt.queue(move |this| {
+                // Teams asks whoever started the transcript, or the
+                // meeting's organizer (the QML knows the role).
+                let me = core_user_mri();
+                let initiator = this
+                    .rust()
+                    .processing
+                    .transcript
+                    .as_deref()
+                    .is_some_and(|u| u.eq_ignore_ascii_case(&me));
+                // The locale Teams would offer, if it asks at all (a
+                // language you read; not English in a code-switching
+                // meeting).
+                let saved: Vec<String> = Some(settings::setting("spokenLanguage"))
+                    .filter(|l| !l.is_empty())
+                    .into_iter()
+                    .collect();
+                let locale = teams_cli::calling::transcript::mismatch_locale(
+                    &detected,
+                    // The language the service says the meeting is in.
+                    &current,
+                    &saved,
+                    &regional_in_effect().0,
+                );
+                let text = match locale {
+                    Some(locale) if differs => serde_json::json!({"detected": detected, "current": current, "locale": locale,
+                        "locales": teams_cli::calling::transcript::detected_locales(&detected),
+                        "speaker": speaker, "initiator": initiator, "at": at}).to_string(),
+                    _ => String::new(),
+                };
+                calling::set_call_language_mismatch(QString::from(text.as_str()));
+            });
+        }
         if !rows.is_empty() || !captions.is_empty() {
             let _ = qt.queue(move |mut this| {
                 if !captions.is_empty() && calling::call_captions_on() {

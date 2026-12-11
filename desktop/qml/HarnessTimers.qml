@@ -20321,6 +20321,15 @@ QtObject {
                 // TASK-0613: openchannel <team> / <channel>, card, header.
                 else if (cmd === "openchannel") { const [tn, cn] = arg.split(" / "); const t = JSON.parse(chatBackend.teamsJson || "[]").find(t => t.name === tn); const c = t && (t.channels || []).find(c => c.name === cn); console.warn("TL channel", c ? c.id : "none"); if (c) { rail.current = "chat"; chatBackend.selectChat(c.id, c.name) } }
                 else if (cmd === "chatflags") console.warn("TL chatflags", JSON.stringify(chatList.chats.filter(c => c.bot || c.alone || c.disabled || c.readOnly || c.messagingDisabled).map(c => ({ id: c.id, name: c.name, bot: !!c.bot, alone: !!c.alone, disabled: !!c.disabled, readOnly: !!c.readOnly }))))
+                // TASK-0646: meetnow, rec <command> <lang>, captlang <code>,
+                // mismatch, nsi, callshot <tag>, hangup.
+                else if (cmd === "meetnow") callBackend.meetNow()
+                else if (cmd === "rec") { var a = arg.split(" "); callBackend.recorderCommand(a[0], a[1] || "", false) }
+                else if (cmd === "captlang") callBackend.setCaptionsLanguage(arg)
+                else if (cmd === "mismatch") { var w = window.callWindow; console.warn("TL mismatch", callBackend.callLanguageMismatch, w ? JSON.stringify({ shown: w.mismatchShown, locale: w.mismatchLocale, transcribing: w.transcribing, role: w.myRole, lang: w.captionsLanguage }) : "no window") }
+                else if (cmd === "nsi") { var w = window.callWindow; console.warn("TL nsi", callBackend.callNetworkStrength, w ? JSON.stringify(w.roster.map(p => [p.name, p.network])) : "no window") }
+                else if (cmd === "callshot") { var w = window.callWindow; if (w) w.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + arg + ".png"))) }
+                else if (cmd === "hangup") callBackend.hangUp()
                 else if (cmd === "header") console.warn("TL header", JSON.stringify(conversation.headerForTest()))
                 // chatmenu: the header's More chat options (opened, listed);
                 // notify: its Manage notifications flyout; closemenu.

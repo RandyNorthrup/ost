@@ -52,6 +52,7 @@ export const RICH_TEXT_ALLOW = [
   // CallQualitySurvey.qml
   { file: "CallQualitySurvey.qml", id: "3becf19899", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("By pressing \"Send feedback\", Report a problem opens with your 
   // CallWindow.qml
+  { file: "CallWindow.qml", id: "990d80e687", why: "the spoken-language alert: a translated string, the language name escaped with theme.esc" }, // qsTr("Change meeting spoken language to <strong>%1</strong> for everyone
   { file: "CallWindow.qml", id: "53688e7226", why: "every outside string in it is escaped in QML first" }, // (win.controlValue("IsRecapEnabled") !== false ? qsTr("Copilot uses you
   { file: "CallWindow.qml", id: "60e6c299ba", why: "every outside string in it is escaped in QML first" }, // qsTr("Last updated by <0>%1</0>").replace("<0>", "<b>").replace("</0>"
   { file: "CallWindow.qml", id: "058b6da145", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // (!win.e2ee ? (win.meeting ? qsTr("This meeting is secured by OST data 

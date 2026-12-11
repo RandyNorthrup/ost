@@ -442,7 +442,10 @@ Window {
     }
     /// Teams' stage visual refresh (ECS Calling enableStageVisualRefresh):
     /// tile reactions sized by the tile's shorter side.
-    readonly property bool stageVisualRefresh: backend.ecsSetting("calling", "enableStageVisualRefresh") === "true"
+    // The app's and the call's backends, read through these (qualified).
+    readonly property var mainApi: backend
+    readonly property var callApi: callBackend
+    readonly property bool stageVisualRefresh: win.mainApi.ecsSetting("calling", "enableStageVisualRefresh") === "true"
     signal reactionFloated(string name, int tone)
     function showReaction(mri, name, tone) {
         if (!Stage.REACTION_ASSETS[name]) return
@@ -693,13 +696,23 @@ Window {
     // Whether this appearance of the bars asks "Was this accurate?" (Teams
     // draws once each time they show: callBackend.nsiFeedbackPrompt).
     property bool nsiFeedback: false
-    onNsiVisibleChanged: if (nsiVisible) nsiFeedback = callBackend.nsiFeedbackPrompt()
+    onNsiVisibleChanged: if (nsiVisible) nsiFeedback = win.callApi.nsiFeedbackPrompt()
     /// Turned off by "Turn off all video" (Teams then offers to turn it on).
     property bool nsiVideoOff: false
-    readonly property string networkHeading: networkStrength === "Bad" ? qsTr("Connection is weak")
-        : networkStrength === "Poor" ? qsTr("Connection is unstable") : qsTr("Connection is good")
+    /// Whose strength the network popover shows: "" yours, else someone
+    /// else's ("Poor" / "Bad") from their tile (Teams' remote NSI, the same
+    /// popover; TASK-0646).
+    property string networkShown: ""
+    /// Someone else's bars open a popover only with Teams' ECS
+    /// renderLocalNSIFeedbackForm, and then ask "Was this accurate?" under
+    /// the same draw as yours (rolled as their bars appear).
+    readonly property bool remoteNsiPopout: win.mainApi.ecsSetting("calling", "renderLocalNSIFeedbackForm") === "true"
+    property bool remoteNsiFeedback: false
+    readonly property string shownStrength: networkShown || networkStrength
+    readonly property string networkHeading: shownStrength === "Bad" ? qsTr("Connection is weak")
+        : shownStrength === "Poor" ? qsTr("Connection is unstable") : qsTr("Connection is good")
     readonly property string networkTip: {
-        const p2p = !meeting, cam = cameraOn, inc = !incomingVideoOff
+        const p2p = !meeting, cam = cameraOn, inc = !incomingVideoOff, networkStrength = shownStrength, wired = !networkShown && win.wired
         if (networkStrength === "Bad") {
             if (cam && inc) return p2p ? qsTr("One or both participants may have network problems. Try turning off your camera and incoming video to use less bandwidth.") : qsTr("Try turning off your camera and incoming video to use less bandwidth.")
             if (cam) return p2p ? qsTr("One or both participants may have network problems. Try turning off your camera to use less bandwidth.") : qsTr("Try turning off your camera to use less bandwidth.")
@@ -711,7 +724,56 @@ Window {
                 : p2p ? qsTr("One or both participants may have network problems. This might impact the quality of the call.") : qsTr("This may impact the quality of your call.")
         return qsTr("Turn on your camera and video anytime.")
     }
-    function showNetworkPopover(item) { networkPopoverClose.stop(); if (!networkPopover.opened) { networkPopover.anchorItem = item; networkPopover.open() } }
+    function nsiFeedbackDraw() { return win.callApi.nsiFeedbackPrompt() }
+    // Someone else's bars (Teams' CallingParticipantNsi): shown once their
+    // client says Poor or Bad, and for 120 s after it says Good again; the
+    // accuracy prompt is drawn once as they appear. Kept here by
+    // participant, as the tiles are made afresh when the roster changes.
+    property var remoteNsi: ({})
+    property double remoteNsiNow: 0
+    Timer {
+        id: remoteNsiTick
+        interval: 5000; repeat: true
+        onTriggered: {
+            win.remoteNsiNow = Date.now()
+            if (!Object.keys(win.remoteNsi).some(id => win.remoteNsi[id].goodAt > 0)) stop()
+        }
+    }
+    onRosterChanged: {
+        var now = Date.now(), next = {}
+        var changed = false
+        for (var i = 0; i < roster.length; i++) {
+            var p = roster[i]
+            var was = remoteNsi[p.id]
+            if (p.network === 2 || p.network === 3) {
+                next[p.id] = { goodAt: 0, feedback: was ? was.feedback : nsiFeedbackDraw() }
+                changed = changed || !was || was.goodAt !== 0
+            } else if (was && (was.goodAt === 0 || now - was.goodAt < 120000)) {
+                next[p.id] = { goodAt: was.goodAt || now, feedback: was.feedback }
+                changed = changed || was.goodAt === 0
+            } else if (was) changed = true
+        }
+        if (changed || Object.keys(next).length !== Object.keys(remoteNsi).length) {
+            remoteNsi = next
+            remoteNsiNow = now
+            if (Object.keys(next).some(id => next[id].goodAt > 0)) remoteNsiTick.start()
+        }
+    }
+    /// Someone's bars: "Bad", "Poor", "Good" (for 120 s after either) or
+    /// "" (none), and whether hovering them asks "Was this accurate?".
+    function remoteStrength(p) {
+        var s = p ? remoteNsi[p.id] : undefined
+        if (!s) return ""
+        if (p.network === 3) return "Bad"
+        if (p.network === 2) return "Poor"
+        return remoteNsiNow - s.goodAt < 120000 ? "Good" : ""
+    }
+    function remoteFeedback(p) { var s = p ? remoteNsi[p.id] : undefined; return !!s && s.feedback }
+    function showNetworkPopover(item, strength, feedback) {
+        if (strength && !remoteNsiPopout) return
+        networkPopoverClose.stop()
+        if (!networkPopover.opened) { networkShown = strength || ""; remoteNsiFeedback = !!feedback; networkPopover.anchorItem = item; networkPopover.open() }
+    }
     function leaveNetworkPopover() { networkPopoverClose.restart() }
     function networkPopoverForTest() { networkPopover.anchorItem = timerText; networkPopover.open() }
     Timer { id: networkPopoverClose; interval: 250; onTriggered: if (!networkPopover.hovered) networkPopover.close() }
@@ -2242,6 +2304,28 @@ Window {
     property bool captionsOn: false
     property var captions: []
     property string captionsLanguage: "en-us"
+    /// The speech service's spoken-language check (callBackend
+    /// callLanguageMismatch: {detected, current, locale, locales, speaker,
+    /// initiator, at}, or ""; locale is the one Teams offers, locales the
+    /// detected language's (the meeting's language becoming one of them
+    /// ends the prompt), initiator whether we started the transcript).
+    readonly property string languageMismatch: win.callApi.callLanguageMismatch
+    property string mismatchDismissed: ""
+    // Teams' MismatchedSpokenLanguage alert (527114, V3 live): while the
+    // meeting's transcript or Copilot runs, to whoever started the transcript or the
+    // meeting's organizer, when the language heard is one you read and not
+    // the meeting's (transcript::mismatch_locale); "Yes, change it" sets
+    // it for everyone, "Manage settings" opens the caption settings
+    // (TASK-0646).
+    readonly property var mismatch: { try { return languageMismatch ? JSON.parse(languageMismatch) : null } catch (e) { return null } }
+    readonly property string mismatchLocale: mismatch ? String(mismatch.locale || "") : ""
+    readonly property bool mismatchShown: !!mismatch && mismatchLocale !== "" && copilotOrTranscript
+        && (mismatch.initiator === true || myRole === "organizer")
+        && mismatchDismissed !== languageMismatch
+    // Teams takes the prompt down once the meeting's language is one of the
+    // heard language's locales: changed here after the check came (the
+    // service's next check clears it for a change made elsewhere).
+    onCaptionsLanguageChanged: if (mismatch && (mismatch.locales || []).indexOf(String(captionsLanguage).toLowerCase()) >= 0) mismatchDismissed = languageMismatch
     /// Teams' calling accessibility settings ({startCaptionsAutomatically,
     /// profanityFilterEnabled, …}).
     property var accessibility: ({})
@@ -5320,6 +5404,63 @@ Window {
     // "Another user took control" / "{name} is now in control of the
     // presentation." with Take back (takes it again).
     property string pptTakenDismissed: ""
+    // Teams' MismatchedSpokenLanguage alert as Teams desktop draws it
+    // (measured 2026-12-10 in a test meeting, MSTeams 26304): the titled
+    // calling-alert card, 320 wide, #FAFAFA, radius 8, centred 10.7 under
+    // the bar; the 20 px warning outline and the title (12 px) 12.7 down,
+    // the title at 40.7; Close (16) at 291.3; the text 14/20 #616161 at
+    // 12.7, 40.7 with the language in bold; Manage settings and Yes,
+    // change it (143.3 x 32) 12 under it, 12.7 above the bottom. Teams
+    // shows one alert there at a time: an alert already showing (the
+    // recording notice) stays on top and this one waits behind it.
+    Rectangle {
+        id: mismatchCard
+        visible: win.mismatchShown && recordingConsent.noticeHeight === 0
+        z: 6
+        x: stage.x + (stage.width - width) / 2; y: win.belowBar + 10.7
+        width: 320; height: mismatchText.y + mismatchText.implicitHeight + 12 + 32 + 12.7; radius: 8
+        color: theme.pick("#FAFAFA", "#292929", "#000000")
+        border.width: theme.highContrast ? 1 : 0
+        border.color: "#FFFFFF"
+        Accessible.role: Accessible.AlertMessage
+        Accessible.name: mismatchTitle.text
+        FluentIcon { x: 12.7; y: 12.7; size: 20; name: "warning-20"; color: theme.text }
+        Text {
+            id: mismatchTitle
+            x: 40.7; y: 12.7; height: 20; verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
+            text: qsTr("Spoken language setting may be incorrect", "calling:kblgzure7")
+            font.family: theme.font; font.pixelSize: 12; color: theme.text
+        }
+        FluentIcon {
+            x: 291.3; y: 14.7; size: 16; name: "dismiss-16"; color: mismatchClose.hovered ? theme.text : theme.textSecondary
+            HoverHandler { id: mismatchClose; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: win.mismatchDismissed = win.languageMismatch }
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Close")
+            Accessible.onPressAction: win.mismatchDismissed = win.languageMismatch
+        }
+        Text {
+            id: mismatchText
+            x: 12.7; y: 40.7; width: 296.7
+            textFormat: Text.StyledText
+            text: qsTr("Change meeting spoken language to <strong>%1</strong> for everyone to ensure the accuracy of features that process audio.", "calling:ka60eukwg").arg(theme.esc(win.languageName(win.mismatchLocale)))
+            wrapMode: Text.Wrap
+            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+            color: theme.textSecondary
+        }
+        SettingsParts.Button {
+            x: 12.7; y: mismatchText.y + mismatchText.implicitHeight + 12; width: 143.3
+            label: qsTr("Manage settings", "calling:kouvursi")
+            onClicked: { win.mismatchDismissed = win.languageMismatch; win.openCaptionSettings(stage) }
+        }
+        SettingsParts.Button {
+            x: 164; y: mismatchText.y + mismatchText.implicitHeight + 12; width: 143.3; primary: true
+            label: qsTr("Yes, change it", "calling:kbg5nxuuu")
+            onClicked: { win.mismatchDismissed = win.languageMismatch; win.setCaptionsLanguage(win.mismatchLocale) }
+        }
+    }
+    function mismatchCardForTest() { return { visible: mismatchCard.visible, width: mismatchCard.width, height: mismatchCard.height, text: mismatchText.text } }
     CallAlert {
         readonly property string takenBy: win.contentState.takenBy || ""
         visible: takenBy !== "" && win.pptTakenDismissed !== takenBy && !win.breakoutAlert && win.pptViewed

@@ -67,6 +67,10 @@ pub mod qobject {
         #[qproperty(i32, call_muted_remotely)]
         /// Teams' network strength for the call: "Good", "Poor" or "Bad".
         #[qproperty(QString, call_network_strength)]
+        /// The speech service heard another language than the meeting's
+        /// spoken language (TASK-0646): JSON {detected, current, speaker,
+        /// at}, or "".
+        #[qproperty(QString, call_language_mismatch)]
         /// The meeting is locked (Teams' Lock the meeting).
         #[qproperty(bool, call_meeting_locked)]
         /// The call is a scheduled meeting joined from its link (not a
@@ -1551,8 +1555,16 @@ pub(crate) fn set_call_meeting(v: bool) {
     CALL.with(|o| o.set_call_meeting(v));
 }
 pub(crate) fn set_call_roster_json(v: QString) {
+    // How many are in the call now, for code off the Qt thread (Teams'
+    // network report is skipped at first in a meeting of 100 or more).
+    let people =
+        serde_json::from_str::<Vec<serde::de::IgnoredAny>>(&v.to_string()).map_or(0, |r| r.len());
+    ROSTER_PEOPLE.store(people, std::sync::atomic::Ordering::Relaxed);
     CALL.with(|o| o.set_call_roster_json(v));
 }
+/// The call's roster size as last shown (0 without a call).
+pub(crate) static ROSTER_PEOPLE: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
 pub(crate) fn call_video_json() -> QString {
     CALL.with(|o| o.call_video_json().clone())
         .unwrap_or_default()
@@ -1609,6 +1621,9 @@ pub(crate) fn call_network_strength() -> QString {
 }
 pub(crate) fn set_call_network_strength(v: QString) {
     CALL.with(|o| o.set_call_network_strength(v));
+}
+pub(crate) fn set_call_language_mismatch(v: QString) {
+    CALL.with(|o| o.set_call_language_mismatch(v));
 }
 pub(crate) fn call_meeting_locked() -> bool {
     CALL.with(|o| *o.call_meeting_locked()).unwrap_or_default()
@@ -2170,6 +2185,7 @@ pub struct CallRust {
     call_muted_remotely: i32,
     call_meeting_locked: bool,
     call_network_strength: QString,
+    call_language_mismatch: QString,
     call_scheduled: bool,
     call_adhoc_meeting: bool,
     call_group: bool,
@@ -6051,6 +6067,8 @@ impl qobject::CallBackend {
         calling::set_call_rtt_initiator(false);
         calling::set_call_captions_json(QString::from("[]"));
         calling::set_call_captions_on(false);
+        // The last meeting's spoken-language check doesn't carry over.
+        calling::set_call_language_mismatch(QString::default());
     }
 
     pub(super) fn show_timers(
