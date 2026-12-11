@@ -4,6 +4,7 @@ import QtQuick.Window
 import QtQuick.Dialogs
 import com.ost.desktop
 import "calendar_place.mjs" as CalPlace
+import "collab_pane.mjs" as CollabPane
 import "title_nav.mjs" as TitleNav
 import "activity_menu.mjs" as ActivityMenu
 
@@ -359,7 +360,11 @@ Window {
     // Opening a channel shows the Teams app, a chat Chat.
     Connections {
         target: chatBackend
-        function onCurrentChatIdChanged() { if (window.splitView && chatBackend.currentChatId) window.collabPane = chatBackend.currentChatId.endsWith("@thread.tacv2") ? "teams" : "chats" }
+        function onCurrentChatIdChanged() {
+            const id = chatBackend.currentChatId
+            if (window.splitView && id)
+                window.collabPane = CollabPane.paneForConversation(id, !!chatList.channelById(id))
+        }
     }
     property var newChatWin: null
     property string popOutChatName: ""
@@ -5496,7 +5501,7 @@ Window {
         readonly property bool notMember: { const m = chatBackend.chatMembersJson ? JSON.parse(chatBackend.chatMembersJson) : []; return m.length > 0 && !m.some(x => x.me) && chatBackend.currentChatId.endsWith("@thread.v2") }
         composeDisabled: notMember
         composeDisabledText: notMember ? qsTr("You can't send messages because you are not a member of the chat.") : ""
-        isChannel: chatBackend.currentChatId.endsWith("@thread.tacv2")
+        isChannel: CollabPane.isChannelConversation(chatBackend.currentChatId, !!chatList.channelById(chatBackend.currentChatId))
         isSelf: chatBackend.currentChatId === "48:notes"
         isGroup: window.chatIsGroup(chatBackend.currentChatId)
         teamName: {

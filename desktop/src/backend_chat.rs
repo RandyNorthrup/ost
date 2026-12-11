@@ -5871,8 +5871,9 @@ impl qobject::ChatBackend {
         self.as_mut().load_chat_meeting();
         self.as_mut().set_scheduled_json(QString::from("[]"));
         self.as_mut().rust_mut().scheduled_after_load = true;
-        if chat_id.to_string().ends_with("@thread.tacv2") {
-            self.as_mut().check_channel_layout(chat_id.to_string());
+        let id = chat_id.to_string();
+        if self.is_channel_conversation(&id) {
+            self.as_mut().check_channel_layout(id);
         }
         mark("select: members and meeting asked", watch.ms(), 0);
     }
@@ -6434,7 +6435,7 @@ impl qobject::ChatBackend {
 
     pub fn open_thread_window(mut self: Pin<&mut Self>, channel_id: &QString, root_id: &QString) {
         let (channel, root) = (channel_id.to_string(), root_id.to_string());
-        if !channel.ends_with("@thread.tacv2")
+        if !self.is_channel_conversation(&channel)
             || root.is_empty()
             || !root.bytes().all(|b| b.is_ascii_digit())
         {
@@ -6718,6 +6719,18 @@ impl qobject::ChatBackend {
         });
     }
 
+    fn is_channel_conversation(&self, id: &str) -> bool {
+        id.ends_with("@thread.tacv2")
+            || (id.ends_with("@thread.skype")
+                && serde_json::from_str::<serde_json::Value>(&self.rust().teams_json.to_string())
+                    .unwrap_or_default()
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .flat_map(|team| team["channels"].as_array().into_iter().flatten())
+                    .any(|channel| channel["id"].as_str() == Some(id)))
+    }
+
     /// Whether a channel is in the threads layout (Conversational), as
     /// the chat service or the teams list has it.
     pub(super) fn channel_is_threads(&self, channel: &str) -> bool {
@@ -6850,7 +6863,7 @@ impl qobject::ChatBackend {
         media: Vec<api::messages::ComposeMedia>,
     ) {
         let (channel, root) = (reply.channel.clone(), reply.root.clone());
-        if !channel.ends_with("@thread.tacv2")
+        if !self.is_channel_conversation(&channel)
             || root.is_empty()
             || !root.bytes().all(|b| b.is_ascii_digit())
         {
@@ -6936,7 +6949,7 @@ impl qobject::ChatBackend {
         let channel = self.rust().current_chat_id.to_string();
         // Replies go to "<channel>;messageid=<post>"; post ids are digits.
         if body.trim().is_empty()
-            || !channel.ends_with("@thread.tacv2")
+            || !self.is_channel_conversation(&channel)
             || root.is_empty()
             || !root.bytes().all(|b| b.is_ascii_digit())
         {
@@ -7906,7 +7919,7 @@ impl qobject::ChatBackend {
         let Some(p) = self.as_mut().rust_mut().next_post.take() else {
             return;
         };
-        if !o.conversation_id.ends_with("@thread.tacv2")
+        if !self.is_channel_conversation(&o.conversation_id)
             || o.conversation_id.contains(";messageid=")
         {
             return;

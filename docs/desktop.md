@@ -18,6 +18,7 @@ Microsoft branding.
   people picker, including group chats with a name.
 - **Channels**: posts as cards with their replies, "Reply in thread",
   "Post in channel", reactions, and the team's picture in the header.
+  This includes legacy `@thread.skype` channels in your team list.
 - **Activity**: the Teams activity feed (mentions, reactions, replies,
   missed calls, team changes), live as it changes, with unread state
   synced to Teams.
