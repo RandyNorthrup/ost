@@ -113,7 +113,14 @@ Rectangle {
     /// button, so its first open costs no more than the next (TASK-0492).
     /// (Made at once: made in the background, the menus inside it did part
     /// of their making at their own first open, 10 ms more, measured.)
-    function prepareInside(l) { l.active = true }
+    function prepareInside(l) {
+        if (l.active) return
+        l.active = true
+        // With the profile flyout, its status menu's rows: their presence
+        // icons are decoded now, not inside the menu's first open (they were
+        // 3-7 ms of it, measured with perf; TASK-0492).
+        if (l === menuInside && root.pr.statusMenu) root.pr.statusMenu.built = true
+    }
     function prepareProfileForTest() { prepareInside(menuInside) }
     function prepareMoreForTest() { prepareInside(moreInside) }
     /// The keyboard (or a screen reader) on the profile button and Settings
