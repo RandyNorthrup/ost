@@ -32,19 +32,17 @@ fn token_shaped_strings_in_a_credentials_list_go() {
     let opaque = "a".repeat(40);
     let line = format!(r#"{{"skypeToken":{{"list":["{opaque}","short"],"expiresIn":86399}}}}"#);
     let out = scrub_secrets(&line);
-    assert!(!out.contains(&opaque), "{out}");
-    assert!(out.contains(r#""list":["<redacted>","short"]"#), "{out}");
-    assert!(out.contains(r#""expiresIn":86399"#), "{out}");
+    // (The output isn't printed on failure: it is what a log would get.)
+    assert!(!out.contains(&opaque));
+    assert!(out.contains(r#""list":["<redacted>","short"]"#));
+    assert!(out.contains(r#""expiresIn":86399"#));
 }
 
 #[test]
 fn a_decryption_keys_strings_go_wherever_they_are() {
     let out = scrub_secrets(r#"{"decryptionKey":["k1","k2",""],"n":{"decryptionKey":7}}"#);
-    assert!(
-        out.contains(r#""decryptionKey":["<redacted>","<redacted>",""]"#),
-        "{out}"
-    );
-    assert!(out.contains(r#""decryptionKey":7"#), "{out}");
+    assert!(out.contains(r#""decryptionKey":["<redacted>","<redacted>",""]"#));
+    assert!(out.contains(r#""decryptionKey":7"#));
 }
 
 #[test]
