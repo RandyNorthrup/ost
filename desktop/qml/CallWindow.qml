@@ -1152,7 +1152,8 @@ Window {
     /// Teams' Leave announcements: "Leaving..." as you leave, then "You
     /// have left the call" once the call is over.
     property bool leaving: false
-    onLeave: { leaving = true; contentItem.Accessible.announce(qsTr("Leaving...")) }
+    // (leftByMe: you hung up, for the short-call prompt below)
+    onLeave: { leaving = true; leftByMe = true; contentItem.Accessible.announce(qsTr("Leaving...")) }
     function announceLeft() {
         if (!leaving) return
         leaving = false
@@ -8180,7 +8181,6 @@ Window {
     // A held call's clock given back before its "connected" (see
     // onCallConnectedAtMsChanged): its mark then.
     property real nextConnectedMark: 0
-    onLeave: leftByMe = true
     Connections {
         target: win
         function onStateChanged() {
@@ -8199,7 +8199,7 @@ Window {
             }
             if (win.state === "") { win.startedAt = 0; win.connectedMark = 0; win.leftByMe = false }
             if (win.state !== "ended" || win.testCall || win.qualitySurvey || win.retryReason || win.handoff) return
-            const kind = win.qualityCallKind()
+            var kind = win.qualityCallKind()
             var connectedMs = win.connectedMark > 0 ? Date.now() - win.connectedMark : 0
             if (connectedMs < (kind === "meeting" ? 8000 : 5000)) {
                 // Only for a call that connected and that you ended.
@@ -8212,7 +8212,7 @@ Window {
                 win.qualitySurvey = JSON.parse(shortJson)
                 return
             }
-            const json = callBackend.callQualitySurvey(kind, win.canVideo)
+            var json = callBackend.callQualitySurvey(kind, win.canVideo)
             if (!json) return
             win.qualityKind = kind
             win.qualitySeconds = win.seconds
@@ -8227,7 +8227,7 @@ Window {
         visible: win.state === "ended" && !!win.qualitySurvey
         survey: win.qualitySurvey || ({})
         onSendFeedback: reasons => {
-            const all = (win.qualitySurvey.categories || []).reduce((a, c) => a.concat(c.items), [])
+            var all = (win.qualitySurvey.categories || []).reduce((a, c) => a.concat(c.items), [])
             var labels = reasons.map(r => r.indexOf("other: ") === 0 ? r.slice(7) : (all.find(i => i.id === r) || {}).label).filter(l => !!l)
             var text = (win.qualitySurvey["short"] ? "The call was short" : "The call quality had issues") + (labels.length ? ": " + labels.join("; ") : ".")
             win.qualityFeedback(text, callBackend.callQualityDetails(win.qualityKind, win.qualitySeconds, JSON.stringify(reasons)))
