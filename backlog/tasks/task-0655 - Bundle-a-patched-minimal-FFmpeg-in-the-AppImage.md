@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude-security'
 created_date: '2026-12-09T15:02:00Z'
-updated_date: '2026-12-10T17:55:00Z'
+updated_date: '2026-12-11T16:55:00Z'
 labels:
   - security
 dependencies: []
@@ -46,6 +46,8 @@ Found by the VEX triage (TASK-0653, docs/security/vex/ost.openvex.json). The App
 - VEX refreshed from dry run 48509151438's SBOM (version 0.5.0+main): Ubuntu records 432 -> 101 (affected 165 -> 22, packages 41 -> 27); upstream FFmpeg 8.1.4: 254 records, 8 affected.
 - AppImage: 257.2 MB (0.5.0) -> 222.4 MB before the orphan prune (57 more libraries, 80 MB unpacked, removed after).
 - Live check (testpc1 WSL, dry-run AppImage, OST Test 3): Qt Multimedia reports FFmpeg 8.1.4 GPL v3; a message from OST Test 2 played the notification sound (MP3 demux+decode to end of stream). Decoder smoke tests on linuxlt for 8.1.4 and 9.1: H.264/HEVC/VP8/VP9/AV1, AAC/MP3/Opus/Vorbis/FLAC/WAV, JPEG/PNG/BMP/WebP, HLS AES-128 TS and fMP4, HTTPS via system OpenSSL; AVI/MPEG-4 refused.
+
+Built so far: #375 ships the AppImage's FFmpeg 8.1.4 built from upstream source (build-ffmpeg.sh: minimal configure, pinned SHA-256, OpenSSL TLS, VAAPI/NVDEC/NVENC, GPL-3.0-or-later with x264), its deploy and checks in build-appimage.sh (build IDs, imported symbols, distro FFmpeg's orphaned libraries pruned), BUNDLED-LIBRARIES "From upstream releases", the SBOM purl, the bundled-sources tar and licence checks, and the VEX: tools/vex/ffmpeg-triage.mjs plus the refreshed ost.openvex.json (Ubuntu records 432 -> 101, affected 165 -> 22; FFmpeg 8.1.4: 254 records, 195 not built, 45 fixed, 8 affected). Still open: AC #2, the GUI checks that video clips, live events, recap audio, ringtones and the clip editor play and render with the bundled FFmpeg (only the notification sound was checked live; the formats and protocols are covered by decoder smoke tests). TASK-0659 (LGPL FFmpeg) follows.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
