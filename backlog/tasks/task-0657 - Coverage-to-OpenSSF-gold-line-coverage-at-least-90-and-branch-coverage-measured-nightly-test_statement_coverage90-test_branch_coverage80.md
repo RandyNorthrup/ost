@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-10T02:20:00Z'
-updated_date: '2026-12-11T16:40:00Z'
+updated_date: '2026-12-11T22:17:00Z'
 labels:
   - testing
   - openssf
@@ -64,4 +64,6 @@ Built so far (#392): engine tests batch 4: leaving a shared or private channel (
 Built so far (#394): Better Together's decisions moved into tested better_together_logic.rs (the Manage devices list, a phone's status, the salt answers, a command's target and whether it's answered, a phone's response, a pairing kept, moved or forgotten, the pairing prompt's outcome, the keep-alive's misses); better_together.rs stays measured.
 
 Built so far (#397): engine tests batch 5: a meeting's invitees from your calendar (found, not there, not an iCalUId), a new event's registration form, Share's ECS defaults, and a video packetizer made with its own SVC configuration describing it in its PACSI.
+
+Built so far (#PRNUM): branch tests, batch 2: mention and reminder records, website tab addresses, tab descriptions, the app host's origins and stage frames, outbox bodies, search's go-to, from: and channel scopes, roster counts, knowledge-agent plan results, live stream extensions, and a keyring that lost the tokens or can't be read.
 <!-- SECTION:NOTES:END -->
