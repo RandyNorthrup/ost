@@ -2632,3 +2632,7 @@ mod tests {
 #[cfg(test)]
 #[path = "tab_add_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "tab_add_url_tests.rs"]
+mod url_tests;
