@@ -65,5 +65,5 @@ Built so far (#394): Better Together's decisions moved into tested better_togeth
 
 Built so far (#397): engine tests batch 5: a meeting's invitees from your calendar (found, not there, not an iCalUId), a new event's registration form, Share's ECS defaults, and a video packetizer made with its own SVC configuration describing it in its PACSI.
 
-Built so far (#PRNUM): branch tests, batch 3: webpack module ids, cut-off locale chunks and object literals; STUN attributes; screen control's stray messages; More like this for an organization's own apps; recap reasons and mentions.
+Built so far (#416): branch tests, batch 3: webpack module ids, cut-off locale chunks and object literals; STUN attributes; screen control's stray messages; More like this for an organization's own apps; recap reasons and mentions.
 <!-- SECTION:NOTES:END -->
