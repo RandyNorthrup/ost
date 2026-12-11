@@ -467,14 +467,15 @@ pub(super) fn keep_held(slot: &mut CallSlot) {
 /// started took call health's slot once its path worked
 /// (`call_health::adopt`), so the call shown, whichever
 /// it is by now, is watched on its own session's counts again (a held
-/// call's session keeps its own, read once it's shown). A consult's own
-/// session stays the one watched.
+/// call's session keeps its own, read once it's shown). During a consult,
+/// it's the consult call's session that's watched.
 async fn watch_shown_call() {
     let slot = call_slot().lock().await;
-    if slot.consult.is_some() {
-        return;
-    }
-    if let Some(health) = shown_media_health(&slot) {
+    let health = match &slot.consult {
+        Some(consult) => consult.media_health(),
+        None => shown_media_health(&slot),
+    };
+    if let Some(health) = health {
         teams_cli::calling::call_health::select(health);
     }
 }
@@ -1214,6 +1215,8 @@ impl calling::qobject::CallBackend {
     /// turns to the second call.
     pub fn accept_waiting_call(self: Pin<&mut Self>, with_video: bool) {
         let ui = shown_ui(self.rust());
+        // (the call shown's Transferring state stays with it: no switch)
+        let transferring = calling::call_transfer() == "transferring";
         calling::set_call_waiting_json(QString::default());
         let qt = self.qt_thread();
         runtime().spawn(async move {
@@ -1229,7 +1232,7 @@ impl calling::qobject::CallBackend {
                 let first_id = MediaCall::of(&mut slot).and_then(|c| media_call_id(&c));
                 (
                     holds_first(
-                        accept_blocked(&slot).is_some(),
+                        accept_blocked(&slot, transferring).is_some(),
                         accepted.is_some(),
                         first_id.is_some(),
                         ui.meeting,
@@ -1267,7 +1270,7 @@ impl calling::qobject::CallBackend {
             let mut slot = call_slot().lock().await;
             // Something began after it rang that the switch would break:
             // it goes on ringing.
-            if let Some(why) = accept_blocked(&slot) {
+            if let Some(why) = accept_blocked(&slot, transferring) {
                 undo_hold(&slot);
                 if let Some(c) = slot.waiting.as_ref() {
                     tracing::info!(why, "call waiting: not now");
@@ -1397,6 +1400,7 @@ impl calling::qobject::CallBackend {
     pub fn resume_held_call(self: Pin<&mut Self>, call_id: &QString) {
         let target = call_id.to_string();
         let ui = shown_ui(self.rust());
+        let transferring = calling::call_transfer() == "transferring";
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let shown_id = {
@@ -1405,12 +1409,8 @@ impl calling::qobject::CallBackend {
                     tracing::info!("call waiting: resume: that call isn't held");
                     return;
                 }
-                if let Some(why) = switch_blocked(&slot) {
+                if let Some(why) = accept_blocked(&slot, transferring) {
                     tracing::info!(why, "call waiting: resume: not now");
-                    return;
-                }
-                if merge_pending(&slot) {
-                    tracing::info!("call waiting: resume: a merge is still out");
                     return;
                 }
                 MediaCall::of(&mut slot).and_then(|c| media_call_id(&c))
@@ -1436,7 +1436,7 @@ impl calling::qobject::CallBackend {
             let mut slot = call_slot().lock().await;
             let now = MediaCall::of(&mut slot).and_then(|c| media_call_id(&c));
             // (a merge asked while the hold was out waits for its outcome)
-            if now != shown_id || switch_blocked(&slot).is_some() || merge_pending(&slot) {
+            if now != shown_id || accept_blocked(&slot, transferring).is_some() {
                 tracing::info!("call waiting: resume: the call shown changed; not switched");
                 undo_hold(&first_held);
                 return;
