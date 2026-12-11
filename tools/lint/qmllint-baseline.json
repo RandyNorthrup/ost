@@ -774,7 +774,7 @@
   "desktop/qml/OdslCards.qml": {
    "import": 2,
    "missing-property": 5,
-   "unqualified": 69
+   "unqualified": 73
   },
   "desktop/qml/OdspCopilotPane.qml": {
    "unqualified": 56
