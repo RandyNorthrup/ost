@@ -118,6 +118,7 @@ pub fn join_checks(answer: &Value, me: &str) -> JoinChecks {
     // the one-time passcode's identity.
     let roster = [
         "/roster/participants",
+        "/conversationResponse/roster/participants",
         "/body/participants",
         "/participants",
     ];
@@ -505,6 +506,14 @@ mod tests {
         let c = join_checks(&ev, ME);
         assert_eq!(c.otp_identity.as_deref(), Some("ann@contoso.com"));
         assert!(c.captcha);
+        // The join answer's own roster (conversationResponse) too.
+        let join = serde_json::json!({ "conversationResponse": { "roster": { "participants": {
+            "8:orgid:ME": { "enforceConsentToJoin": true,
+                "preMeetingConsentInfo": { "languageId": "en-US", "consentTitle": "T", "consentContent": "x" } }
+        } } } });
+        let c = join_checks(&join, ME);
+        assert!(c.consent);
+        assert_eq!(c.consent_info.map(|i| i.content).as_deref(), Some("x"));
     }
 
     #[test]

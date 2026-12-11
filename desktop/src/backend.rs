@@ -3547,6 +3547,14 @@ async fn preheat_for_prejoin(
                                 let _ = qt.queue(move |_| calling::set_prejoin_info_json(QString::from(info.as_str())));
                             }
                         }
+                        // No meeting details to go with them: the checks go
+                        // out on their own (later updates then add to them).
+                        if !info_out {
+                            checks.merge(&call.join_checks());
+                            info_out = true;
+                            let info = serde_json::json!({ "checks": checks.to_json() }).to_string();
+                            let _ = qt.queue(move |_| calling::set_prejoin_info_json(QString::from(info.as_str())));
+                        }
                         // A town hall we present in: Teams' split Join now.
                         let e = call.event();
                         let ev = if e.streaming && !call.streaming() {
