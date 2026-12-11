@@ -497,7 +497,9 @@ Window {
     /// then on through the checks. True while waiting.
     property bool waitingForChecks: false
     function awaitChecks(attendee) {
-        if (win.waitingForChecks || win.meetNow || !win.joinUrl || win.calls.prejoinInfoJson || checksWait.expired) return false
+        // (Not in another call: Join now leaves that case as it was.)
+        if (win.waitingForChecks || win.meetNow || !win.joinUrl || win.calls.prejoinInfoJson || checksWait.expired
+                || win.calls.callState !== "") return false
         win.waitingForChecks = true
         win.attendeeAfterChecks = attendee
         win.connecting = true
@@ -615,8 +617,9 @@ Window {
         win.stopping = false
     }
     function cancel() {
-        // (Still waiting for the meeting's checks: nothing placed yet.)
-        if (win.waitingForChecks) { win.waitingForChecks = false; checksWait.stop() }
+        // (Still waiting for the meeting's checks: nothing was placed, so
+        // there's nothing to stop.)
+        if (win.waitingForChecks) { win.waitingForChecks = false; checksWait.stop(); win.connecting = false }
         // (Connecting: Teams stops the call it's placing.)
         const joining = win.connecting
         if (joining && !win.lobby) win.stopWhileConnecting()
@@ -629,7 +632,7 @@ Window {
     // Closing the window while connecting is Cancel.
     onClosing: {
         // (A join still waiting for the meeting's checks goes with it.)
-        if (waitingForChecks) { waitingForChecks = false; checksWait.stop() }
+        if (waitingForChecks) { waitingForChecks = false; checksWait.stop(); connecting = false }
         if (connecting) { stopWhileConnecting(); connecting = false }
     }
     function finishConnecting() {
