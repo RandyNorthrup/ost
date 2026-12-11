@@ -2005,3 +2005,7 @@ mod net_tests;
 #[cfg(test)]
 #[path = "knowledge_agent_more_tests.rs"]
 mod more_tests;
+
+#[cfg(test)]
+#[path = "knowledge_agent_plan_tests.rs"]
+mod plan_tests;
