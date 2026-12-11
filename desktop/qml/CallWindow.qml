@@ -719,7 +719,11 @@ Window {
         const loaded = Object.keys(controlsOptions).length > 0
         const lockTip = qsTr("This option is locked because everyone in this meeting already has presenter permissions.")
         return [
-            { label: qsTr("Lock meeting"), key: "lock", checked: locked, tip: qsTr("When the meeting is locked, nobody else can join the meeting.") },
+            // (Greyed while the meeting has breakout rooms, as the More
+            // menu leaves Lock out then: seen in Teams desktop's Meeting
+            // controls with a room open, 2026-12-11.)
+            { label: qsTr("Lock meeting"), key: "lock", checked: locked, enabled: !inBreakoutRoom && !heldMeeting && breakoutRooms.length === 0,
+              tip: qsTr("When the meeting is locked, nobody else can join the meeting.") },
             { label: qsTr("Enable lobby"), key: "AutoAdmittedUsers", checked: loaded && controlValue("AutoAdmittedUsers") !== "Everyone", enabled: loaded,
               tip: qsTr("When lobby is enabled, participants will wait in a lobby until admitted by an organizer.") },
             { separator: true },
