@@ -7627,7 +7627,7 @@ pub async fn office_colleagues_now(
         .collect();
     let presences = super::presence::get_presences(client.http(), &mris).await?;
     let now = in_office_now(&people, &presences);
-    tracing::info!(
+    tracing::debug!(
         collaborators = addresses.len(),
         with_ids = mris.len(),
         presences = presences.len(),
