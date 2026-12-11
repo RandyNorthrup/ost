@@ -481,7 +481,12 @@ Window {
     }
     // Teams offers Mute all in meetings to organizers and presenters
     // while someone else is connected and not muted by the meeting.
-    readonly property bool canMuteAll: meeting && ["organizer", "presenter"].indexOf(((roster.find(p => p.id === selfId) || {}).role || "").toLowerCase()) >= 0
+    /// A presenter whose tenant limits presenters (Teams'
+    /// isPresenterCapabilitiesReduced, LimitPresenterRolePermissions;
+    /// TASK-0642): no role changes, muting, removing, lowering hands or
+    /// attendee restrictions.
+    readonly property bool presenterLimited: myRole === "presenter" && calls.callPresenterLimited
+    readonly property bool canMuteAll: meeting && !presenterLimited && ["organizer", "presenter"].indexOf(((roster.find(p => p.id === selfId) || {}).role || "").toLowerCase()) >= 0
         && others.some(p => p.active !== false && !p.muted && !p.calling)
     /// Your own MRI, to tell you apart in the roster.
     property string selfId: ""
@@ -575,8 +580,20 @@ Window {
     // group call too), also whoever is still being rung (Teams' "Calling..."
     // tile). A meeting's invitees, and a failed invite anywhere, are only in
     // the People pane.
-    readonly property var others: roster.filter(p => p.id !== selfId)
+    readonly property var others: shownRoster.filter(p => p.id !== selfId)
         .concat(meeting && !groupCall ? [] : invitees.filter(i => i.calling))
+    /// Hidden attendee names (Teams' maskIdentitiesForRole, TASK-0642): an
+    /// attendee (not someone who dialled in) shows as "Attendee", or
+    /// "Attendee (name)" where the meeting tells organizers and presenters
+    /// their real name; you, as an attendee, as "Attendee (You)".
+    readonly property bool namesMasked: meeting && calls.callIdentitiesMasked
+    function maskedName(p) {
+        if (!namesMasked || (p.role || "").toLowerCase() !== "attendee" || String(p.id || "").indexOf("4:") === 0) return p.name
+        return p.unmasked_name ? qsTr("Attendee (%1)", "calling:k9os0bzbw").arg(p.unmasked_name) : qsTr("Attendee", "calling:k7m6osqk7")
+    }
+    /// The roster as the window shows it (names masked when the meeting
+    /// hides them).
+    readonly property var shownRoster: namesMasked ? roster.map(p => Object.assign({}, p, { name: win.maskedName(p) })) : roster
     // In-room attendees (Teams' hybrid companion join): once you add a
     // nearby Teams Room (Cast, Room audio), your endpoint names it
     // (meetingRoom) and everyone in the room with you, the room too, is
@@ -839,7 +856,7 @@ Window {
         // meeting header's button, which OST's pane has too; seen live
         // 2026-12-11 with someone unmuted.)
         const attendees = others.some(p => p.active !== false && (p.role || "").toLowerCase() === "attendee")
-        if (manager && attendees) {
+        if (manager && !presenterLimited && attendees) {
             out.push(attendeeRestrictions & 1
                 ? { k: "allowMic", t: qsTr("Allow mic for attendees"), icon: "mic-20" }
                 : { k: "restrictMic", t: qsTr("Disable mic for attendees"), icon: "mic-prohibited-20" })
@@ -847,7 +864,7 @@ Window {
                 ? { k: "allowCamera", t: qsTr("Allow camera for attendees"), icon: "video-20" }
                 : { k: "restrictCamera", t: qsTr("Disable camera for attendees"), icon: "video-prohibited-20" })
         }
-        if (manager && hands.length > 0) out.push({ k: "lowerHands", t: qsTr("Lower all hands"), icon: "hand-right-off-20" })
+        if (manager && !presenterLimited && hands.length > 0) out.push({ k: "lowerHands", t: qsTr("Lower all hands"), icon: "hand-right-off-20" })
         if (organizer) out.push({ k: "attendance", t: qsTr("Download attendance list"), icon: "arrow-download-20" })
         if (manager && spotlighted.length > 1) out.push({ k: "stopSpotlights", t: qsTr("Stop all spotlights"), icon: "spotlight-20" })
         // (Teams' Ta: not in a breakout room or its main meeting while it
@@ -964,13 +981,15 @@ Window {
     /// Your name in this meeting: the one you gave yourself with Edit
     /// display name (the roster's displayNameOverride), else your own.
     readonly property string selfMeetingName: {
+        // (An attendee in a meeting that hides attendee names.)
+        if (namesMasked && myRole === "attendee") return qsTr("Attendee (You)", "calling:k21b3anu0")
         const r = roster.find(p => p.id === selfId)
         return r && r.rename_seq && r.name ? r.name : (selfName || qsTr("You"))
     }
     readonly property var people: meeting
         ? [{ name: selfMeetingName, id: "me", you: true, mutedNow: muted || !hasAudio, hand: handRaised,
              role: (roster.find(p => p.id === selfId) || {}).role || "", interpreter: !!(roster.find(p => p.id === selfId) || {}).interpreter, spotlight: (roster.find(p => p.id === selfId) || {}).spotlight || "", restrictions: (roster.find(p => p.id === selfId) || {}).restrictions || {}, meetingRoom: myRoom }]
-          .concat(roster.filter(p => p.id !== selfId).concat(invitees).map(p => ({ name: p.name, id: p.id, you: false, mutedNow: p.muted, role: p.role, hand: !!p.hand, handState: p.hand || "", restrictions: p.restrictions || {}, guest: !!p.guest, suspected: !!p.suspected, spotlight: p.spotlight || "", signLine: signLine(p), signFirst: signMode && (iSign ? p.sign_role === "signLanguageInterpreter" : p.sign_role === "dhhSigner"),
+          .concat(shownRoster.filter(p => p.id !== selfId).concat(invitees).map(p => ({ name: p.name, id: p.id, you: false, mutedNow: p.muted, role: p.role, hand: !!p.hand, handState: p.hand || "", restrictions: p.restrictions || {}, guest: !!p.guest, suspected: !!p.suspected, spotlight: p.spotlight || "", signLine: signLine(p), signFirst: signMode && (iSign ? p.sign_role === "signLanguageInterpreter" : p.sign_role === "dhhSigner"),
                                      room: !!p.room, meetingRoom: p.meeting_room || "", calling: !!p.calling, failed: p.failed || "", interpreter: !!p.interpreter })))
         : [{ name: selfName || qsTr("You"), id: "me", you: true, mutedNow: muted || !hasAudio },
            { name: peer, id: callBackend.callPeerId, you: false, mutedNow: false }]
@@ -1641,8 +1660,12 @@ Window {
     readonly property var ubarFacts: ({
         p2p: !meeting, pstn: pstnCall, consult: false, heldCall: !!heldCall, scheduled: scheduled, adhoc: adhocMeeting,
         organizer: organizer, onHold: held, canPopOut: (presenting || contentShown) && !contentPoppedOut,
-        // A town hall or webinar shows React only where the meeting allows reactions.
-        reactions: !isEvent || !!liveEvent.reactions,
+        // A town hall or webinar shows React only where the meeting allows
+        // reactions; a meeting follows its Allow reactions, and a group
+        // call (no meeting details) your meeting policy's
+        // allowMeetingReactions (Teams' allowMeetingReactions, TASK-0642).
+        reactions: (!isEvent || !!liveEvent.reactions) && !callBackend.callReactionsOff
+            && !(groupCall && callingPolicy.allowMeetingReactions === false),
         roomToJoin: roomToJoin, canReturnToMain: canReturnToMain, breakoutRoom: callBackend.callBreakoutRoomJson !== "" || !!heldMeeting,
         centered: newControls, customization: dragPreview || controlsCustomization, echo: testCall, copilot: copilotAllowed,
         canTakeControl: (presenting || (!meeting && shareShown)) && !!controlState.capable,
@@ -1678,11 +1701,11 @@ Window {
         muted: muted, cameraOn: cameraOn || cameraPending,
         micRestricted: micRestricted, videoRestricted: videoRestricted,
         noMic: micDeviceCount === 0, noAudioDevices: micDeviceCount === 0 && speakerDeviceCount === 0, noCamera: !canVideo || cameraDeviceCount === 0 && !(avatarsOffered && effects.avatarCamera), cameraBusy: calls.callCameraBusy,
-        // Video off by the meeting's capability (Teams' isVideoAllowedByPolicy
-        // also reads meetingPolicy.videoAllowed: wired when TASK-0642's
-        // meetingPolicy lands).
+        // Video off by the meeting's capability, or by your meeting policy's
+        // allowIPVideo (Teams' isVideoAllowedByPolicy, TASK-0642).
         ipVideoBlocked: !!callingPolicy.ipVideoBlocked,
-        meetingVideoBlocked: !!liveEvent.ipVideoBlocked
+        meetingVideoBlocked: !!liveEvent.ipVideoBlocked,
+        videoPolicyBlocked: callingPolicy.videoAllowedByPolicy === false
     })
     /// Microphones and cameras connected (read as the bar appears and
     /// whenever a device menu closes; -1 before).
@@ -2022,6 +2045,8 @@ Window {
         connected: live, sharing: sharing, oneToOne: !meeting && !groupCall,
         attendee: myRole === "attendee" || streaming, forceDisabled: !holdOk("ShareButton"),
         sharingServerMuted: callBackend.callSharingServerMuted, e2ee: e2ee,
+        // Your meeting policy's ScreenSharingMode Disabled (TASK-0642).
+        policyScreenSharingDisabled: callingPolicy.screenSharingMode === "Disabled",
         meeting: callBackend.callShareMeeting ? JSON.parse(callBackend.callShareMeeting) : ({})
     })))
     /// Teams' Share tooltip for shareGate.tip.
@@ -5149,8 +5174,7 @@ Window {
             canManage: win.organizer
             canReport: win.scheduled || win.adhocMeeting
             canLowerHands: win.meeting && win.myRole !== "attendee"
-            // (presenterLimited: set from the meeting policies' hook,
-            // callPresenterLimited, once it lands.)
+            presenterLimited: win.presenterLimited
             canRename: win.meeting && win.calls.callParticipantRenaming
             attendeeRestrictions: win.attendeeRestrictions
             meHidden: win.hideMe
@@ -5366,6 +5390,18 @@ Window {
     // "We'll move you to your assigned room in 10 seconds." …).
     property var breakoutAlert: null
     function showBreakoutAlert(text, icon) { breakoutAlert = { text: text, icon: icon || "" }; breakoutAlertTimer.restart() }
+    // Teams' MaskIdentitiesForRole alert (raiseAnonymizedAttendeesAlert),
+    // once a call: an attendee hears their name is hidden; organizers and
+    // presenters that attendees' names are (TASK-0642).
+    property bool maskAlertShown: false
+    readonly property bool maskAlertDue: namesMasked && live && myRole !== "" && !maskAlertShown
+    onMaskAlertDueChanged: if (maskAlertDue) {
+        maskAlertShown = true
+        showBreakoutAlert(myRole === "attendee"
+            ? qsTr("Your name is hidden from other attendees.", "calling:k79b574sf") + " · " + qsTr("Organizers and presenters can see your real name.", "calling:k432emifj")
+            : qsTr("Attendee names are hidden", "calling:kqv7kisw") + " · " + qsTr("Only organizers and presenters can see names to protect attendee privacy.", "calling:k7xpv313s"),
+            "eye-off-20")
+    }
     Timer { id: breakoutAlertTimer; interval: 10000; onTriggered: win.breakoutAlert = null }
     // The room you're assigned to opened (no automatic move): Teams'
     // "Join breakout room?" invite, until Later, Join room, or the room
@@ -8130,6 +8166,7 @@ Window {
         id: shareTray
         parent: win.contentItem
         cameraOn: win.cameraOn
+        screenSharingMode: win.callingPolicy.screenSharingMode || "EntireScreen"
         mode: win.presentingState.mode || "ContentOnly"
         backgroundId: win.presentingState.background ? win.presentingState.background.id : ""
         onShare: kind => { close(); win.startShare(kind) }

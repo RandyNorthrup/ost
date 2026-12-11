@@ -967,6 +967,10 @@ pub struct Facts {
     pub ip_video_blocked: bool,
     /// The meeting's own `allowIPVideo` false (any call type).
     pub meeting_video_blocked: bool,
+    /// Your meeting policy's `allowIPVideo` false (Teams'
+    /// isVideoAllowedByPolicy): the camera is disabled in every call, 1:1
+    /// ones too, on or off (TASK-0642).
+    pub video_policy_blocked: bool,
 }
 
 /// Why Teams disables the Mic button, the first that holds
@@ -1091,7 +1095,9 @@ impl Facts {
             Some(CameraReason::InUse)
         } else if off && self.no_camera {
             Some(CameraReason::NoCamera)
-        } else if off && (self.ip_video_blocked && !self.p2p || self.meeting_video_blocked) {
+        } else if self.video_policy_blocked
+            || off && (self.ip_video_blocked && !self.p2p || self.meeting_video_blocked)
+        {
             Some(CameraReason::Admin)
         } else if self.video_restricted {
             Some(if self.staging_room {
@@ -2922,5 +2928,14 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(meeting_off.camera_reason(), Some(CameraReason::Admin));
+        // The policy's allowIPVideo off: in a 1:1 call too, and with the
+        // camera on.
+        let policy_off = Facts {
+            video_policy_blocked: true,
+            p2p: true,
+            camera_on: true,
+            ..Default::default()
+        };
+        assert_eq!(policy_off.camera_reason(), Some(CameraReason::Admin));
     }
 }

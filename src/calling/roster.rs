@@ -54,6 +54,10 @@ pub struct Participant {
     /// Their display name override's sequence number, once they renamed
     /// themselves (Teams sends its own back when it renames again).
     pub rename_seq: Option<u64>,
+    /// Their real name when the meeting hides attendee names (Teams'
+    /// `details.nonMaskedDisplayName`, which organizers and presenters
+    /// get): shown as "Attendee (name)" (TASK-0642).
+    pub unmasked_name: Option<String>,
     /// Still in the meeting.
     pub active: bool,
     /// Waiting in the meeting's lobby: every endpoint is in the lobby
@@ -451,6 +455,9 @@ fn delta_on(json: &str, prefix: &str) -> Option<Vec<Participant>> {
                     rename_seq: p
                         .pointer("/propertyBag/displayNameOverride/sequenceNumber")
                         .and_then(|n| n.as_u64()),
+                    unmasked_name: Some(s("/details/nonMaskedDisplayName"))
+                        .filter(|n| !n.is_empty())
+                        .map(str::to_string),
                     // Someone waiting in the lobby (endpoints only in the
                     // lobby modality) isn't in the meeting yet.
                     active: s("/state") == "active" && !lobby_only(p),
@@ -1006,7 +1013,11 @@ pub fn apply(roster: &mut Vec<Participant>, delta: Vec<Participant>) {
                 if p.role.is_empty() {
                     p.role = std::mem::take(&mut x.role);
                     p.interpreter = x.interpreter;
-                    // (Nor their name for the meeting.)
+                    // (Nor their real name, nor their name for the
+                    // meeting.)
+                    if p.unmasked_name.is_none() {
+                        p.unmasked_name = x.unmasked_name.take();
+                    }
                     if p.rename_seq.is_none() && x.rename_seq.is_some() {
                         p.name = std::mem::take(&mut x.name);
                         p.rename_seq = x.rename_seq;
@@ -1875,6 +1886,23 @@ mod tests {
                 ("attendeeVideoUnrestricted", "s2")
             ]
         );
+    }
+
+    #[test]
+    fn a_masked_attendees_real_name_is_read_and_kept() {
+        // Hidden attendee names: organizers and presenters get the real
+        // name (details.nonMaskedDisplayName); a later name-only update
+        // keeps it (TASK-0642).
+        let json = r#"{"callAgentPath":"conversation/rosterUpdate/","body":{"participants":{
+            "8:orgid:ann":{"state":"active","meetingRole":"attendee","details":{"displayName":"Attendee",
+                "isIdentityMasked":true,"nonMaskedDisplayName":"Ann Lee"}}}}}"#;
+        let mut r = Vec::new();
+        apply(&mut r, roster_delta(json).unwrap());
+        assert_eq!(r[0].unmasked_name.as_deref(), Some("Ann Lee"));
+        let later = r#"{"callAgentPath":"conversation/rosterUpdate/","body":{"participants":{
+            "8:orgid:ann":{"state":"active","details":{"displayName":"Attendee"}}}}}"#;
+        apply(&mut r, roster_delta(later).unwrap());
+        assert_eq!(r[0].unmasked_name.as_deref(), Some("Ann Lee"));
     }
 
     #[test]

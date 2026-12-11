@@ -30,6 +30,17 @@ Popup {
     id: tray
     property bool includeSound: false
     property bool cameraOn: false
+    /// Your meeting policy's ScreenSharingMode (Teams' setScreenSharingMode,
+    /// TASK-0642): "EntireScreen"; "SingleApplication", windows only;
+    /// "Disabled", neither screens nor windows.
+    property string screenSharingMode: "EntireScreen"
+    readonly property bool screensOff: screenSharingMode !== "EntireScreen"
+    readonly property bool windowsOff: screenSharingMode === "Disabled"
+    /// Teams' share tray reasons (calling_share_tray_screens_tab_disabled_by_policy_tooltip
+    /// and its entire-screen form).
+    readonly property string screensOffTip: screenSharingMode === "Disabled"
+        ? qsTr("Your admin turned off the ability to share your screen")
+        : qsTr("Your admin turned off the ability to share your entire screen")
     /// The presenter mode picked (Teams' names).
     property string mode: "ContentOnly"
     /// Add background's picture id ("" for Teams' default).
@@ -194,6 +205,7 @@ Popup {
                 Tile {
                     x: 18.7; y: 124.3
                     accessibleName: qsTr("Screen %1").arg(1)
+                    off: tray.screensOff; offTip: tray.screensOffTip
                     onPicked: tray.share("screen")
                     Rectangle {
                         anchors.fill: parent; anchors.margins: 4.67; radius: 4
@@ -210,6 +222,7 @@ Popup {
                 Tile {
                     x: 186.7; y: 124.3
                     accessibleName: qsTr("Opens list of active windows")
+                    off: tray.windowsOff; offTip: tray.screensOffTip
                     onPicked: tray.share("window")
                     Rectangle {
                         anchors.fill: parent; anchors.margins: 4.67; radius: 4
@@ -376,15 +389,22 @@ Popup {
     component Tile: Rectangle {
         id: tile
         property string accessibleName
+        /// Turned off by your admin's policy: dimmed, its reason on hover.
+        property bool off: false
+        property string offTip: ""
         signal picked()
         width: 154; height: 90; radius: 4
         color: "transparent"
-        border.width: th.hovered ? 2 : 0
+        opacity: off ? 0.4 : 1
+        border.width: th.hovered && !off ? 2 : 0
         border.color: theme.brand
-        HoverHandler { id: th; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: tile.picked() }
+        HoverHandler { id: th; cursorShape: tile.off ? Qt.ArrowCursor : Qt.PointingHandCursor }
+        TapHandler { enabled: !tile.off; onTapped: tile.picked() }
+        ToolTip.visible: tile.off && th.hovered && tile.offTip.length > 0
+        ToolTip.text: tile.offTip
         Accessible.role: Accessible.Button
         Accessible.name: accessibleName
+        Accessible.description: off ? offTip : ""
     }
     // A 312-wide row: a 32 px tile, then its title (14/600) and a 12 px
     // line, 42 in.

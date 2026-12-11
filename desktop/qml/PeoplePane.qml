@@ -1106,7 +1106,7 @@ Rectangle {
                 })[k])
             // Lower hand: someone else's raised hand, for anyone who isn't
             // an attendee (Teams' DismissParticipantHand capability).
-            if (w.hand && w.handState && root.canLowerHands) out.push({ k: "lowerHand", t: qsTr("Lower hand", "calling:kc336cl5p"), icon: "hand-right-off-20" })
+            if (w.hand && w.handState && root.canLowerHands && !root.presenterLimited) out.push({ k: "lowerHand", t: qsTr("Lower hand", "calling:kc336cl5p"), icon: "hand-right-off-20" })
             out.push(root.pinnedIds.indexOf(w.id) >= 0 ? { k: "unpin", t: qsTr("Unpin for me"), icon: "pin-off-20" }
                      : { k: "pin", t: qsTr("Pin for me"), icon: "pin-20", off: root.pinningFull, tip: root.pinningFull ? qsTr("You reached the maximum number of pins") : "" })
             if (root.canManage) {

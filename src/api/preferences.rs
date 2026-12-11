@@ -658,6 +658,12 @@ pub fn calling_policy_of(
             .and_then(|m| m.get(k))
             .and_then(|x| x.as_str())
     };
+    let meeting_flag = |k: &str| {
+        policies
+            .pointer("/teamsMeetingPolicy/value")
+            .and_then(|m| m.get(k))
+            .and_then(|x| x.as_bool())
+    };
     let pstn = private_calling && sfb_cloud && ev && (online || !hybrid_off || byot);
     // Each forwarding target needs PSTN calling too (recalculateIs…Allowed).
     let voicemail = allow_voicemail != "AlwaysDisabled" && pstn;
@@ -682,6 +688,15 @@ pub fn calling_policy_of(
         // audio and `ipVideoMode` not Disabled.
         "avOverIpBlocked": ip_mode("ipAudioMode") == Some("Disabled"),
         "ipVideoBlocked": ip_mode("ipAudioMode") == Some("Disabled") || ip_mode("ipVideoMode") == Some("Disabled"),
+        // Teams' isVideoAllowedByPolicy (meetingPolicy.allowIPVideo): off
+        // disables the camera in every call, 1:1 ones too (TASK-0642).
+        "videoAllowedByPolicy": meeting_flag("allowIPVideo") != Some(false),
+        // Teams' setScreenSharingMode: "EntireScreen", "SingleApplication"
+        // (windows only) or "Disabled" (no screens or windows).
+        "screenSharingMode": ip_mode("screenSharingMode").unwrap_or("EntireScreen"),
+        // Teams' meetingPolicy.allowMeetingReactions: React in a call
+        // without meeting details (an ad hoc group call).
+        "allowMeetingReactions": meeting_flag("allowMeetingReactions") != Some(false),
     })
 }
 
@@ -890,6 +905,30 @@ mod tests {
                 p["ipVideoBlocked"].as_bool()
             ),
             (Some(true), Some(true))
+        );
+        // No meeting policy: video, entire-screen sharing and reactions
+        // allowed.
+        let p = calling_policy_of(&policies, &admin, &voice);
+        assert_eq!(
+            (
+                p["videoAllowedByPolicy"].as_bool(),
+                p["screenSharingMode"].as_str(),
+                p["allowMeetingReactions"].as_bool()
+            ),
+            (Some(true), Some("EntireScreen"), Some(true))
+        );
+        // The policy's allowIPVideo, screenSharingMode and
+        // allowMeetingReactions (Teams' meetingPolicy.*).
+        let gated = serde_json::json!({ "teamsMeetingPolicy": { "value": {
+            "allowIPVideo": false, "screenSharingMode": "SingleApplication", "allowMeetingReactions": false } } });
+        let p = calling_policy_of(&gated, &admin, &voice);
+        assert_eq!(
+            (
+                p["videoAllowedByPolicy"].as_bool(),
+                p["screenSharingMode"].as_str(),
+                p["allowMeetingReactions"].as_bool()
+            ),
+            (Some(false), Some("SingleApplication"), Some(false))
         );
         let video_off = serde_json::json!({ "teamsMeetingPolicy": { "value": { "ipAudioMode": "EnabledOutgoingIncoming", "ipVideoMode": "Disabled" } } });
         let p = calling_policy_of(&video_off, &admin, &voice);

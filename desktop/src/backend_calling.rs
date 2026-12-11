@@ -135,6 +135,13 @@ pub mod qobject {
         /// People may change their display name for the meeting (its
         /// enableParticipantRenaming): Edit display name.
         #[qproperty(bool, call_participant_renaming)]
+        /// The meeting turned reactions off (its allowTeamsMeetingReactions
+        /// false; on when it doesn't say). TASK-0642.
+        #[qproperty(bool, call_reactions_off)]
+        /// The tenant limits presenters (isPresenterCapabilitiesReduced).
+        #[qproperty(bool, call_presenter_limited)]
+        /// Attendee names are hidden (maskIdentitiesForRole).
+        #[qproperty(bool, call_identities_masked)]
         /// The meeting's transcript (or Copilot's) runs: AI is on.
         #[qproperty(bool, call_ai_on)]
         /// Teams' recording indicator: "Transcribing", "Recording",
@@ -1780,6 +1787,26 @@ pub(crate) fn call_participant_renaming() -> bool {
 pub(crate) fn set_call_participant_renaming(v: bool) {
     CALL.with(|o| o.set_call_participant_renaming(v));
 }
+pub(crate) fn call_reactions_off() -> bool {
+    CALL.with(|o| *o.call_reactions_off()).unwrap_or_default()
+}
+pub(crate) fn set_call_reactions_off(v: bool) {
+    CALL.with(|o| o.set_call_reactions_off(v));
+}
+pub(crate) fn call_presenter_limited() -> bool {
+    CALL.with(|o| *o.call_presenter_limited())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_presenter_limited(v: bool) {
+    CALL.with(|o| o.set_call_presenter_limited(v));
+}
+pub(crate) fn call_identities_masked() -> bool {
+    CALL.with(|o| *o.call_identities_masked())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_identities_masked(v: bool) {
+    CALL.with(|o| o.set_call_identities_masked(v));
+}
 pub(crate) fn call_ai_on() -> bool {
     CALL.with(|o| *o.call_ai_on()).unwrap_or_default()
 }
@@ -2226,6 +2253,9 @@ pub struct CallRust {
     call_share_meeting: QString,
     call_sharing_server_muted: bool,
     call_participant_renaming: bool,
+    call_reactions_off: bool,
+    call_presenter_limited: bool,
+    call_identities_masked: bool,
     call_ai_on: bool,
     call_recording_state: QString,
     call_recording_tip: QString,
@@ -4321,6 +4351,10 @@ impl qobject::CallBackend {
         self.as_mut().rust_mut().active_signers.clear();
         calling::set_call_signing_json(QString::from("[]"));
         calling::set_call_muted_by_meeting(false);
+        // (The last meeting's capability doesn't carry over: TASK-0642.)
+        calling::set_call_reactions_off(false);
+        calling::set_call_presenter_limited(false);
+        calling::set_call_identities_masked(false);
         calling::set_call_share_mri(QString::default());
         self.as_mut().rust_mut().lobby_people.clear();
         calling::set_call_lobby_json(QString::from("[]"));
@@ -5546,6 +5580,9 @@ impl qobject::CallBackend {
         calling::set_call_share_meeting(QString::default());
         calling::set_call_sharing_server_muted(false);
         calling::set_call_participant_renaming(false);
+        calling::set_call_reactions_off(false);
+        calling::set_call_presenter_limited(false);
+        calling::set_call_identities_masked(false);
         calling::set_call_speaking_while_muted(false);
         calling::set_call_timer_json(QString::default());
         calling::set_call_ai_indicator(false);
@@ -5654,6 +5691,17 @@ impl qobject::CallBackend {
         }
         if calling::call_participant_renaming() != cap.participant_renaming {
             calling::set_call_participant_renaming(cap.participant_renaming);
+        }
+        // (TASK-0642: a meeting that doesn't say keeps reactions on.)
+        let reactions_off = cap.reactions == Some(false);
+        if calling::call_reactions_off() != reactions_off {
+            calling::set_call_reactions_off(reactions_off);
+        }
+        if calling::call_presenter_limited() != cap.presenter_capabilities_reduced {
+            calling::set_call_presenter_limited(cap.presenter_capabilities_reduced);
+        }
+        if calling::call_identities_masked() != cap.mask_identities {
+            calling::set_call_identities_masked(cap.mask_identities);
         }
         if calling::call_ai_facilitator() != cap.facilitator {
             calling::set_call_ai_facilitator(cap.facilitator);

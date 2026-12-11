@@ -69,6 +69,16 @@ pub struct MeetingCapability {
     /// Prevent screen capture is on (`preventScreenCapture`, Teams
     /// Premium).
     pub prevent_screen_capture: bool,
+    /// The meeting's Allow reactions (`allowTeamsMeetingReactions`), when
+    /// it says (TASK-0642).
+    pub reactions: Option<bool>,
+    /// The tenant limits what presenters may do
+    /// (`isPresenterCapabilitiesReduced`, the tenant's
+    /// LimitPresenterRolePermissions; TASK-0642).
+    pub presenter_capabilities_reduced: bool,
+    /// Attendee names are hidden from attendees (`maskIdentitiesForRole`,
+    /// Hide attendee names; TASK-0642).
+    pub mask_identities: bool,
 }
 
 /// The meeting capability in a conversation response or update, if it
@@ -132,6 +142,17 @@ pub fn meeting_capability(json: &Value) -> Option<MeetingCapability> {
         }),
         prevent_screen_capture: cap
             .get("preventScreenCapture")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        reactions: cap
+            .get("allowTeamsMeetingReactions")
+            .and_then(Value::as_bool),
+        presenter_capabilities_reduced: cap
+            .get("isPresenterCapabilitiesReduced")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        mask_identities: cap
+            .get("maskIdentitiesForRole")
             .and_then(Value::as_bool)
             .unwrap_or(false),
     })
@@ -535,6 +556,27 @@ mod tests {
             Some("preventScreenCaptureAudioOnly")
         );
         assert!(cap(serde_json::json!({ "enableParticipantRenaming": true })).participant_renaming);
+        // TASK-0642: reactions (unsaid when absent), the presenter limits
+        // and hidden attendee names.
+        let none = cap(serde_json::json!({}));
+        assert_eq!(
+            (
+                none.reactions,
+                none.presenter_capabilities_reduced,
+                none.mask_identities
+            ),
+            (None, false, false)
+        );
+        let set = cap(serde_json::json!({ "allowTeamsMeetingReactions": false,
+            "isPresenterCapabilitiesReduced": true, "maskIdentitiesForRole": true }));
+        assert_eq!(
+            (
+                set.reactions,
+                set.presenter_capabilities_reduced,
+                set.mask_identities
+            ),
+            (Some(false), true, true)
+        );
     }
 
     #[test]
