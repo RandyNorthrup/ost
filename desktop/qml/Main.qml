@@ -42,7 +42,10 @@ Window {
     // "Chat | OST Test Team | General | OST", "Calendar | OST".
     title: {
         const app = rail.apps.concat(rail.extraApps).find(a => a.key === rail.current)
-        const item = rail.current !== "chat" || !conversation.visible || !chatBackend.currentChatName ? ""
+        // (Activity's open meeting: its subject, as Teams titles it,
+        // "Activity | Canceled: <subject> | …".)
+        const item = rail.current === "activity" && activityMeetingPane.visible && activityMeetingPane.hosting ? calendarView.form.event.subject || ""
+            : rail.current !== "chat" || !conversation.visible || !chatBackend.currentChatName ? ""
             : conversation.isChannel && conversation.teamName ? conversation.teamName + " | " + chatBackend.currentChatName
             : chatBackend.currentChatName
         // With another account on the device each window also names its
@@ -4965,6 +4968,49 @@ Window {
             }
         }
     }
+    // A Calendar item's meeting beside the feed, as Teams shows it (its
+    // page: Remove from calendar, Copy link, the time, Show meeting info,
+    // notes): the calendar's own event page, hosted here while it shows
+    // (TASK-0635, Teams 26304 on testpc2 2026-12-11).
+    property var activityMeeting: null
+    readonly property string calendarAppId: "ef56c0de-36fc-4ef8-b417-3d82ba9d073c"
+    /// {eventId, start, subject} for a Calendar app's Activity item, or
+    /// null for any other item.
+    function activityMeetingOf(item) {
+        if (!item || item.kind !== "app" || String(item.app_id || "").toLowerCase() !== window.calendarAppId) return null
+        var id = /[?&]eventId=([^&#]+)/.exec(item.link || "")
+        var st = /<StartDateTime>([^<]+)<\/StartDateTime>/.exec(item.context || "")
+        return { eventId: id ? decodeURIComponent(id[1]) : "", start: st ? st[1] : "", subject: item.preview || "" }
+    }
+    Rectangle {
+        id: activityMeetingPane
+        readonly property bool shown: rail.current === "activity" && !!window.activityMeeting && activityView.selectedId.length > 0
+        visible: shown
+        color: theme.surface
+        anchors { top: appBanner.bottom; bottom: statusBar.top; left: activityView.right; right: parent.right }
+        // (Its page back in the calendar while it's gone; here again as
+        // Activity shows the item again.)
+        onShownChanged: {
+            if (!window.calendarView) return
+            if (!shown) window.calendarView.releaseForm()
+            else if (!hosting && !window.calendarView.pendingHosted && !window.calendarView.showEventIn(activityMeetingPane, window.activityMeeting)) window.activityMeeting = null
+        }
+        /// Whether the calendar's page is in this pane now.
+        readonly property bool hosting: !!window.calendarView && window.calendarView.formHost === activityMeetingPane
+        // (Teams' calendar's words for an event it can't read.)
+        Text {
+            visible: !activityMeetingPane.hosting && !!window.calendarView && window.calendarView.hostedMissing
+            anchors.centerIn: parent
+            text: qsTr("Couldn't find event. It may have been deleted.")
+            font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
+        }
+    }
+    Connections {
+        target: window.calendarView
+        // (Closed by its own action: nothing open beside the feed, not
+        // the chat that was open before.)
+        function onHostedFormClosed() { window.activityMeeting = null; activityView.selectedId = "" }
+    }
     readonly property var activityPostView: activityPostHolder.item
     function needActivityPost() { return activityPostHolder.get() }
     // (Made the first time a Threads channel's thread shows here; see
@@ -5143,6 +5189,11 @@ Window {
                 callBackend.loadCalls()
                 return
             }
+            // A Calendar item: its meeting's page beside the feed (the
+            // newest Activity opens by itself too, as Teams does).
+            window.activityMeeting = null
+            const meeting = backend.personalAccount ? null : window.activityMeetingOf(item)
+            if (meeting && needCalendar().showEventIn(activityMeetingPane, meeting)) { window.activityMeeting = meeting; return }
             // An app's activity goes where its customTapAction leads (a
             // recap, a Planner task, an app's page), as Teams follows it;
             // a link that isn't Teams' opens in the browser.
@@ -5396,7 +5447,7 @@ Window {
         onManageTeamChannels: id => window.openManageTeam(id, "channels")
         myName: backend.userName
         visible: (rail.current === "chat" && !chatList.draftsOpen && !chatList.copilotOpen && !chatList.communityOpen && (!chatList.mentionsOpen || mentionsView.selectedId.length > 0) && (!chatList.quickOpen || (quickView.selectedKey.length > 0 && !quickView.threadPick)) && (!chatList.requestsOpen || requestsView.selectedId.length > 0) && !manageChannelHolder.visible && !manageTeamHolder.visible && !yourTeamsHolder.visible && !window.teamPage)
-            || (rail.current === "activity" && activityView.selectedId.length > 0 && !window.activityCalls && !window.activityPost)
+            || (rail.current === "activity" && activityView.selectedId.length > 0 && !window.activityCalls && !window.activityPost && !window.activityMeeting)
         chatId: chatBackend.currentChatId
         anchors { top: appBanner.bottom; bottom: statusBar.top; right: chatCopilot.left
             left: conversation.tabExpanded || conversation.channelAttendance ? rail.right : rail.current === "activity" ? activityView.right : chatList.right

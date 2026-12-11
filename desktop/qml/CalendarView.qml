@@ -461,7 +461,7 @@ Item {
     /// An added tab's Settings on a channel meeting's page.
     signal updateMeetingTab(var tab, string home, string teamThread)
     /// The channel meeting page's added tabs read again (after Settings).
-    function reloadMeetingTabs() { if (formLayer.visible && form) form.loadAddedTabs() }
+    function reloadMeetingTabs() { if (pageOpen && form) form.loadAddedTabs() }
     signal searchPeople(string query)
     /// Join with an ID: the meeting ID and passcode.
     signal joinWithId(string meetingId, string passcode)
@@ -673,7 +673,7 @@ Item {
             if (!error && a.response && personalPeek.visible && personalPeek.ev.id === a.id)
                 personalPeek.ev = Object.assign({}, personalPeek.ev, { response: a.response })
         }
-        if (op === "detail" && !error && formLayer.visible && form && form.event && r.id === form.event.id) {
+        if (op === "detail" && !error && pageOpen && form && form.event && r.id === form.event.id) {
             // A team calendar's meeting invites the team itself: Teams'
             // page tracks the people.
             const team = String(form.event.group_address || "").toLowerCase()
@@ -748,7 +748,7 @@ Item {
         else if (op === "propose" && !error) details.close()
         else if (op === "meetingTabs" && !error) { if (form && r.home === form.tabHome) form.addedTabs = r.tabs || [] }
         else if (op === "availability" && !error) { if (form) form.freeBusy = r.freeBusy || {}; if (r.timeZone) mtTimeZone = r.timeZone }
-        else if ((op === "schedule" || op === "update" || op === "cancel" || op === "addToMyCalendar") && !error) { formLayer.visible = false; loadExtraEvents() }
+        else if ((op === "schedule" || op === "update" || op === "cancel" || op === "addToMyCalendar") && !error) { closeForm(); loadExtraEvents() }
         // A change made elsewhere (Teams' push): the other calendars shown
         // are read again with yours.
         else if (op === "pushed") loadExtraEvents()
@@ -3136,8 +3136,89 @@ Item {
         root.start = root.startFor(d)
         return true
     }
+    // An event's page shown in another view's pane (Activity's: Teams
+    // shows a calendar item's meeting there, TASK-0635): the form moves
+    // into `host` and back, as its Open in new window does. The week shown
+    // here stays as it was.
+    property Item formHost: null
+    /// The event page is showing (here or in another view's pane).
+    readonly property bool pageOpen: formLayer.visible || !!formHost
+    property var pendingHosted: null
+    /// The pending event isn't in its week as read (Teams' "Couldn't find
+    /// event"); it shows still if a later read has it.
+    property bool hostedMissing: false
+    signal hostedFormClosed()
+    /// Whether the form can go to another pane: not while it's popped out
+    /// or holds changes not saved here.
+    function formFree() {
+        return !form || (!form.poppedOut && !(formLayer.visible && !form.readOnly && (form.dirty || form.outlookChanged)))
+    }
+    /// The event `m` names ({eventId, start (ISO), subject}) among the
+    /// loaded ones: by id (Outlook's URL-safe or not), else by its start
+    /// and subject (an invitee's canceled copy's is "Canceled: …").
+    function hostedEventOf(m) {
+        var norm = function (id) { return String(id || "").replace(/-/g, "/").replace(/_/g, "+") }
+        var want = norm(m.eventId)
+        var byId = want ? root.events.find(function (x) { return norm(x.id) === want }) : null
+        if (byId) return byId
+        var t = Date.parse(m.start || "")
+        var subject = String(m.subject || "").toLowerCase()
+        return root.events.find(function (x) {
+            var s = String(x.subject || "").toLowerCase()
+            return !isNaN(t) && Math.abs(Date.parse(x.start_utc || "") - t) < 60000 && (!subject || s === subject || subject.indexOf(s) >= 0 || s.indexOf(subject) >= 0)
+        }) || null
+    }
+    /// Show `m`'s event page in `host`, reading its week first when it
+    /// isn't loaded. False when it can't (no date, or the form is busy).
+    function showEventIn(host, m) {
+        if (!formFree()) return false
+        hostedMissing = false
+        var e = hostedEventOf(m)
+        if (e) { hostEvent(host, e); return true }
+        var d = new Date(m.start || "")
+        if (isNaN(d)) return false
+        pendingHosted = { host: host, m: m, week: pendingHosted ? pendingHosted.week : root.start }
+        root.start = root.startFor(d)
+        return true
+    }
+    function hostEvent(host, e) {
+        var week = pendingHosted ? pendingHosted.week : null
+        pendingHosted = null
+        hostedMissing = false
+        if (!backend.personalAccount) needForm().teamsPage = true
+        openPage(e, "")
+        if (form) {
+            form.parent = host
+            formLayer.visible = false
+            formHost = host
+        }
+        // (The calendar back on the week it showed.)
+        if (week && week.getTime() !== root.start.getTime()) root.start = week
+    }
+    /// The form back in the calendar (its pane closed or left).
+    function releaseForm() {
+        if (pendingHosted && pendingHosted.week && pendingHosted.week.getTime() !== root.start.getTime()) root.start = pendingHosted.week
+        pendingHosted = null
+        hostedMissing = false
+        if (!formHost || !form) return
+        form.parent = formLoader
+        form.teamsPage = false
+        formHost = null
+    }
+    /// The event page closed by its own action (Back, Escape, an answer,
+    /// Remove from calendar): its pane closes too when it's elsewhere.
+    function closeForm() {
+        formLayer.visible = false
+        if (formHost) hostedFormClosed()
+    }
     onEventsChanged: {
         moved = ({})
+        if (pendingHosted) {
+            var ph = pendingHosted
+            var he = hostedEventOf(ph.m)
+            if (he) hostEvent(ph.host, he)
+            else hostedMissing = true
+        }
         if (pendingMeeting) {
             const p = pendingMeeting
             const e = root.events.find(x => (p.joinUrl && x.join_url === p.joinUrl) || (p.icalUid && x.ical_uid === p.icalUid))
@@ -5344,7 +5425,7 @@ Item {
                     onCalendarCall: (op, args) => root.calendarAction(op, JSON.stringify(Object.assign({ id: form.event.id || "" }, args || {})))
                     onCopilotPrompt: label => { if (label) root.openCopilotWith(label, true); else root.copilotOpen = !root.copilotOpen }
                     onSearchPeople: q => root.searchPeople(q)
-                    onClosed: formLayer.visible = false
+                    onClosed: root.closeForm()
                     // "+" on a channel meeting's page: Teams' Add a tab picker.
                     onAddTabRequested: home => root.addMeetingTab(home, form.channel ? form.channel.teamId || "" : "")
                     onUpdateTabRequested: (t, home) => root.updateMeetingTab(t, home, form.teamThread)
@@ -5390,7 +5471,7 @@ Item {
                         const e = form.event
                         const id = series && e.series_master_id ? e.series_master_id : e.id
                         root.calendarAction("respond", JSON.stringify({ id: id, event: { id: e.id, ical_uid: e.ical_uid, event_type: e.event_type, start_utc: e.start_utc, series_master_id: e.series_master_id }, series: !!series, response: response, send: send, note: msg }))
-                        formLayer.visible = false
+                        root.closeForm()
                     }
                     onJoin: root.joinMeeting(form.event.join_url, form.event.subject || qsTr("Meeting"))
                     onOpenChat: root.openMeetingChat(form.event.join_url, form.event.subject || qsTr("Meeting"), false)
@@ -5426,13 +5507,17 @@ Item {
         else if (a === "private") calendarAction("patchEvent", JSON.stringify({ id: e.id, patch: { sensitivity: form.sensitivity } }))
         else if (a.startsWith("patch:")) calendarAction("patchEvent", JSON.stringify({ id: e.id, patch: JSON.parse(a.slice(6)) }))
         else if (a.startsWith("csv:")) calendarAction("saveCsv", JSON.stringify({ name: (e.subject || "Tracking") + ".csv", rows: JSON.parse(a.slice(4)) }))
-        else if (a === "delete") { formLayer.visible = false; tileAct(e, "delete") }
+        else if (a === "delete") { closeForm(); tileAct(e, "delete") }
+        // (A canceled invitation's Remove from calendar, on Teams' page.)
+        else if (a === "remove") { closeForm(); root.deleteEvent(e.id) }
         else if (a === "apps") openOwaItem(e, "")
         else tileAct(e, a)
     }
     /// The event page in a window of its own (Outlook's form's Open in new
     /// window): the form moves into the window and back when it closes.
     function popOutForm() {
+        // (From another view's pane: the page leaves it for the window.)
+        if (formHost) { formHost = null; hostedFormClosed() }
         const w = formWindow.createObject(null, { title: (form.event.subject || qsTr("(No title)")) + " | " + qsTr("Calendar") })
         form.parent = w.contentItem
         form.poppedOut = true
@@ -5450,6 +5535,7 @@ Item {
             onClosing: {
                 form.parent = formLoader
                 form.poppedOut = false
+                form.teamsPage = false
                 Qt.callLater(() => fw.destroy())
             }
             Connections { target: form; function onClosed() { if (form.poppedOut) fw.close() } }
