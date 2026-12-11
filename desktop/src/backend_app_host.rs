@@ -413,8 +413,12 @@ pub struct AppHostRust {
     store_json: QString,
     channel_tabs_json: QString,
     meeting_tabs_json: QString,
-    /// Each picker kind's latest tab store search: an answer to an older
-    /// one of that kind is dropped (each picker searches its own kind).
+    /// The conversation whose tabs the call window loads
+    /// (meeting_tabs_load): a tab added there reloads into its answer.
+    meeting_conversation: String,
+    /// Each picker kind's latest store search ("agent" for Add agents, else
+    /// a tab picker's kind): an answer to an older one of that kind is
+    /// dropped (each picker searches its own kind).
     tab_search_latest: std::collections::HashMap<String, String>,
     channel_tab_result: QString,
     page_link_json: QString,
@@ -1522,6 +1526,12 @@ impl qobject::AppHostBackend {
     ) {
         let conv = conversation_id.to_string();
         let q = query.to_string();
+        // (The agents picker's searches are its own: the call's Apps pane
+        // searching in between doesn't drop its answer.)
+        self.as_mut()
+            .rust_mut()
+            .tab_search_latest
+            .insert("agent".to_string(), q.clone());
         self.as_mut().set_agent_search_json(QString::from(
             json!({ "query": q, "loading": true }).to_string().as_str(),
         ));
@@ -1545,11 +1555,8 @@ impl qobject::AppHostBackend {
             }
             .await;
             let _ = qt.queue(move |mut this| {
-                // Only the newest query's answer shows.
-                let current: serde_json::Value =
-                    serde_json::from_str(&this.rust().agent_search_json.to_string())
-                        .unwrap_or_default();
-                if current.get("query").and_then(|x| x.as_str()) != Some(q.as_str()) {
+                // Only the agents picker's newest query's answer shows.
+                if this.rust().tab_search_latest.get("agent") != Some(&q) {
                     return;
                 }
                 let v = match result {
@@ -1906,7 +1913,21 @@ impl qobject::AppHostBackend {
             return;
         }
         if team.is_empty() {
-            self.as_mut().chat_tabs_load(&QString::from(conversation));
+            // The call window's meeting: its own answer. The main window's
+            // only when it shows that conversation (or it isn't the
+            // meeting's): a tab added from the call doesn't replace the
+            // main window's tabs of another conversation.
+            let meeting = self.rust().meeting_conversation == conversation;
+            if meeting {
+                self.as_mut()
+                    .meeting_tabs_load(&QString::from(conversation));
+            }
+            let shown: serde_json::Value =
+                serde_json::from_str(&self.rust().channel_tabs_json.to_string())
+                    .unwrap_or_default();
+            if !meeting || shown.get("channel").and_then(|c| c.as_str()) == Some(conversation) {
+                self.as_mut().chat_tabs_load(&QString::from(conversation));
+            }
         } else {
             let name = QString::from(self.rust().channel_tabs_name.as_str());
             self.as_mut().channel_tabs_load(
@@ -1921,7 +1942,8 @@ impl qobject::AppHostBackend {
         self.tabs_load_into(chat_id, false);
     }
 
-    pub fn meeting_tabs_load(self: Pin<&mut Self>, chat_id: &QString) {
+    pub fn meeting_tabs_load(mut self: Pin<&mut Self>, chat_id: &QString) {
+        self.as_mut().rust_mut().meeting_conversation = chat_id.to_string();
         self.tabs_load_into(chat_id, true);
     }
 

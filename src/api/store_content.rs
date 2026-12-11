@@ -1713,6 +1713,11 @@ pub async fn add_app(
             .await?
             .error_for_status()
             .context("Add the app to the conversation")?;
+        // (Its state there changed: read afresh next time.)
+        super::tab_add::forget_conversation_apps(match target {
+            AddTarget::Chat(chat) => chat,
+            AddTarget::Channel { channel, .. } => channel,
+        });
     }
     let (bot, notification_only) = bot_of(&def).unwrap_or_default();
     Ok(Added {
@@ -1746,6 +1751,7 @@ pub async fn remove_from_chat(client: &TeamsClient, thread_id: &str, app_id: &st
         .await?
         .error_for_status()
         .context("Remove the app")?;
+    super::tab_add::forget_conversation_apps(thread_id);
     Ok(())
 }
 

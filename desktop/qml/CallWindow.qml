@@ -7934,7 +7934,9 @@ Window {
             // (A channel meeting's id is the meeting's (channelMeetingId); a
             // chat's the app host fills itself.)
             hostContext: ap.meetingId ? { entityId: ap.tab.entity_id || "", subEntityId: "", meetingId: ap.meetingId } : { entityId: ap.tab.entity_id || "", subEntityId: "" }
-            hostThread: ap.thread; hostTeamThread: ap.teamThread; hostTabId: ap.tab.id
+            // (A channel meeting's: its channel, as the app host knows
+            // channels; the meeting is in meetingId.)
+            hostThread: ap.thread.split(";messageid=")[0]; hostTeamThread: ap.teamThread; hostTabId: ap.tab.id
             location: ap.peer
             homeTemplate: ap.tab.content_template
         }

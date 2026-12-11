@@ -1585,19 +1585,33 @@ pub async fn your_apps(client: &TeamsClient) -> Result<Vec<(String, String)>> {
         .collect())
 }
 
+/// Each conversation's app catalogue as last read ([`conversation_apps`]).
+static CONVERSATION_APPS: Mutex<Option<HashMap<String, std::sync::Arc<Vec<serde_json::Value>>>>> =
+    Mutex::new(None);
+
+/// Forget a conversation's kept app catalogue (an app was added to it or
+/// removed): the next [`conversation_apps`] reads its states afresh.
+pub fn forget_conversation_apps(thread_id: &str) {
+    let thread_id = meeting_post(thread_id).map_or(thread_id, |(c, _)| c);
+    if let Ok(mut c) = CONVERSATION_APPS.lock()
+        && let Some(m) = c.as_mut()
+    {
+        m.remove(thread_id);
+    }
+}
+
 /// A conversation's app catalogue with each app's `state` there
 /// (`GET {mt}/beta/chats/{thread}/apps/definitionsv2`, paged with
-/// `x-ms-continuation`), kept for the session.
+/// `x-ms-continuation`), kept for the session (until an app is added to it
+/// or removed: [`forget_conversation_apps`]).
 pub async fn conversation_apps(
     client: &TeamsClient,
     thread_id: &str,
 ) -> Result<std::sync::Arc<Vec<serde_json::Value>>> {
-    static CACHE: Mutex<Option<HashMap<String, std::sync::Arc<Vec<serde_json::Value>>>>> =
-        Mutex::new(None);
     // (A channel meeting's apps are its channel's.)
     let thread_id = meeting_post(thread_id).map_or(thread_id, |(c, _)| c);
     check_thread(thread_id)?;
-    if let Some(c) = CACHE
+    if let Some(c) = CONVERSATION_APPS
         .lock()
         .ok()
         .and_then(|c| c.as_ref()?.get(thread_id).cloned())
@@ -1641,7 +1655,7 @@ pub async fn conversation_apps(
         }
     }
     let all = std::sync::Arc::new(all);
-    if let Ok(mut c) = CACHE.lock() {
+    if let Ok(mut c) = CONVERSATION_APPS.lock() {
         c.get_or_insert_with(HashMap::new)
             .insert(thread_id.to_string(), all.clone());
     }
