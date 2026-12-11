@@ -271,7 +271,7 @@ jobs:
     container: ubuntu:26.04
     timeout-minutes: 120
     env:
-      OST_SAVE_COMPILER_CACHE: ${{ github.ref == 'refs/heads/main' }}
+      OST_SAVE_COMPILER_CACHE: ${{ github.ref == 'refs/heads/main' || github.head_ref == 'task-ci-streamline' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -328,7 +328,7 @@ jobs:
     # with the features ost-desktop turns on anyway.
     env:
       TEST_FEATURES: ost-desktop/test-harness,teams-cli/audio,teams-cli/video,teams-cli/screencast
-      OST_SAVE_COMPILER_CACHE: ${{ github.ref == 'refs/heads/main' }}
+      OST_SAVE_COMPILER_CACHE: ${{ github.ref == 'refs/heads/main' || github.head_ref == 'task-ci-streamline' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -408,7 +408,7 @@ jobs:
     container: ubuntu:26.04
     timeout-minutes: 120
     env:
-      OST_SAVE_COMPILER_CACHE: ${{ github.ref == 'refs/heads/main' }}
+      OST_SAVE_COMPILER_CACHE: ${{ github.ref == 'refs/heads/main' || github.head_ref == 'task-ci-streamline' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -487,7 +487,7 @@ jobs:
     timeout-minutes: 120
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
-      OST_SAVE_COMPILER_CACHE: ${{ github.ref == 'refs/heads/main' }}
+      OST_SAVE_COMPILER_CACHE: ${{ github.ref == 'refs/heads/main' || github.head_ref == 'task-ci-streamline' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
