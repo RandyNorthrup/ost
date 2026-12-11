@@ -33,12 +33,18 @@ coverage of OST, so both are left out:
   the nightly branch job has it, and the line job's stable distribution
   rustc takes it for OST's own crates only through
   `RUSTC_BOOTSTRAP=teams_cli,ost_desktop,ost_vfx` (dependencies build as
-  stable Rust). A new test module needs the attribute too; without it the
-  module's lines count, and the figure is the lower for it.
+  stable Rust). A new test module, test function or test `impl` needs the
+  attribute too: CI's Lint job (`tools/lint/lint.sh cov`, which runs
+  [`tools/lint/coverage_off.py`](../../tools/lint/coverage_off.py) and its
+  tests) fails on one without it and says what to add, and
+  `python3 tools/lint/coverage_off.py --fix` adds it. A
+  `cfg(any(test, <another build>))` item is app code in that build and
+  stays measured.
 - Files that hold only tests are left out by name (`COVERAGE_TEST_CODE`):
   the `*_tests.rs` files, the engine's test server (`src/test_support.rs`)
   and the desktop's call-slot lint (`desktop/src/call_slot_scopes.rs`, a
-  test-only module).
+  test-only module). The same check fails on a test-only module in a file
+  of its own (`#[cfg(test)] mod x;`) that the pattern doesn't match.
 
 It runs on every push to `main`, every Monday, by hand, and on pull
 requests that change the workflow. The run's summary has the totals and a
