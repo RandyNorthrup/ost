@@ -1597,3 +1597,7 @@ mod people_list_tests {
 #[cfg(test)]
 #[path = "contacts_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "contacts_picked_tests.rs"]
+mod picked_tests;
