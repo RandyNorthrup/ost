@@ -40,6 +40,7 @@ Item {
             if (root.sectionsCheck) { root.sectionStep(s); return }
             if (root.channelPhase) { root.channelStep(s); return }
             if (root.meetingPhase) { root.meetingStep(s); return }
+            if (root.iconPhase) { root.iconStep(s); return }
             switch (s) {
             case 0: {
                 root.refs.kRail.current = "chat"
@@ -504,6 +505,82 @@ Item {
             root.check("and put back", JSON.stringify(L.groupOrder("sections")) === JSON.stringify(root.sectionOrder))
         }
         else if (s === 56) { console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit() }
+    }
+    // --chat-icon-check=<phase> (TASK-0609 #9): a section's icon as Teams
+    // desktop 26304 sets it. make: Create a new section with Add icon ▸
+    // Heart, read back from the server; then Rename section ▸ Section icon
+    // ▸ Remove (Save enabled by the icon alone) and Add icon ▸ Like, saved
+    // as likeWithFaceMSER and read back as Like. The section stays for
+    // Teams to show; cleanup removes every "OST icon check" section.
+    readonly property string iconPhase: { const a = Qt.application.arguments.find(x => x.startsWith("--chat-icon-check=")); return a ? a.split("=")[1] : "" }
+    readonly property string iconName: "OST icon check " + Qt.formatDateTime(new Date(), "MMdd-hhmm")
+    function iconFolder() { return root.list.folders.find(f => f.title === root.iconName) }
+    function iconStep(s) {
+        const w = root.win, L = root.list, d = L.sectionDialogForTest()
+        if (s === 0) { root.refs.kRail.current = "chat"; w.requestActivate(); L.clearFilters() }
+        else if (root.iconPhase === "cleanup") {
+            if (s === 2) {
+                const mine = L.folders.filter(f => f.kind === "UserCreated" && f.title.indexOf("OST icon check") === 0)
+                root.log("removing", mine.map(f => f.title).join(", "))
+                for (const f of mine) root.refs.kChatBackend.folderAction("delete", JSON.stringify({ id: f.id }))
+            }
+            else if (s === 8) {
+                root.check("no OST icon check section is left", !L.folders.some(f => f.title.indexOf("OST icon check") === 0))
+                console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit()
+            }
+        }
+        else if (s === 2) {
+            d.create("", "")
+            root.check("Create a new section: the icon button is Add icon", d.iconButtonForTest.Accessible.name === "Add icon" && d.emoji === "")
+            d.iconPressed()
+        }
+        else if (s === 3) {
+            const p = d.iconPickerForTest
+            root.check("Add icon opens the emoji picker (318 x 427)", p.opened && p.width === 318 && p.height === 427)
+            root.shot("iconpicker")
+            p.contentItem.choose("heart")
+        }
+        else if (s === 4) {
+            root.check("a pick shows Heart on the button and gives it the focus", d.emoji === "heart" && !d.iconPickerForTest.opened && d.iconButtonForTest.Accessible.name === "Section icon heart" && d.iconButtonForTest.activeFocus)
+            d.setNameForTest(root.iconName)
+            root.shot("iconcreate")
+            d.confirm()
+        }
+        else if (s === 9) {
+            const f = root.iconFolder()
+            root.check("the new section comes back with its icon (heart)", !!f && f.emoji === "heart")
+            const h = f ? L.rowsForTest["sec:" + L.sectionKey(f)] : null
+            root.check("its header draws the icon before the name", !!h && h.emoji === "heart")
+            root.shot("iconheader")
+            if (!f) { root.step = 40; return }
+            d.rename(f)
+            root.check("Rename: the icon is there and Save waits for a change", d.emoji === "heart" && !d.canConfirm)
+            d.iconPressed()
+        }
+        else if (s === 10) {
+            const m = d.iconMenuForTest
+            root.check("with an icon the button opens Section icon: Change / Remove", m.opened && root.labels(m.items) === "[Section icon], Change, Remove")
+            root.shot("iconmenu")
+            m.close()
+            m.picked(2)
+        }
+        else if (s === 11) {
+            root.check("Remove takes the icon off and enables Save", d.emoji === "" && d.canConfirm && d.iconButtonForTest.Accessible.name === "Add icon")
+            d.iconPressed()
+        }
+        else if (s === 12) {
+            d.iconPickerForTest.contentItem.choose("like")
+        }
+        else if (s === 13) {
+            root.check("then Like", d.emoji === "like")
+            d.confirm()
+        }
+        else if (s === 18) {
+            const f = root.iconFolder()
+            root.check("the icon change is saved and read back as Like (likeWithFaceMSER)", !!f && f.emoji === "like")
+            root.shot("iconlike")
+        }
+        else if (s >= 20) { console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit() }
     }
     // --chat-channel-check=<phase> (TASK-0609 #10/#11): a private and a
     // shared channel in OST Test Team. setup (ost-test1, the team's owner):

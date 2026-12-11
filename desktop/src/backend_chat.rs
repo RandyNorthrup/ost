@@ -9252,12 +9252,21 @@ impl qobject::ChatBackend {
                             &a("name"),
                             (!item.is_empty()).then_some(item.as_str()),
                             (!from.is_empty()).then_some(from.as_str()),
+                            args.get("emoji").and_then(|e| e.as_str()),
                         )
                         .await
                     }
                     "rename" => {
                         let f = find(&a("id")).context("No such section")?;
-                        folders::rename(&client, version, &f, &a("name")).await
+                        // (The icon only when the dialog changed it: "" takes it off.)
+                        folders::rename(
+                            &client,
+                            version,
+                            &f,
+                            &a("name"),
+                            args.get("emoji").and_then(|e| e.as_str()),
+                        )
+                        .await
                     }
                     "delete" => folders::delete(&client, version, &a("id")).await,
                     "move" => {

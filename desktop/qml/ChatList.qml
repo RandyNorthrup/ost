@@ -1849,6 +1849,7 @@ Rectangle {
                         seeRead: root.unreadOnly(sec.folder)
                         badge: sec.folder.expanded ? 0 : root.sectionBadge(sec.folder)
                         strong: sec.folder.kind === "QuickViews" && root.quickViewsUnread > 0
+                        emoji: sec.folder.emoji || ""
                         onSeeReadRequested: anchor => root.openSeeRead(sec.folder, anchor)
                         onToggled: root.backendRef.folderAction(sec.folder.expanded ? "collapse" : "expand", JSON.stringify({ id: sec.folder.id }))
                         onMenuRequested: (px, py) => root.openSectionMenu(sec.folder, this, px, py)
@@ -3406,6 +3407,10 @@ Rectangle {
         property int badge: 0
         /// Teams: the Quick views header is bold while a view is unread.
         property bool strong: false
+        /// Your section's icon (a Teams emoticon key): Teams 26304 draws it
+        /// 20 px at 16 in the row (y 4), the name moving from 16 to 40, with
+        /// the emoticon's name as its tooltip.
+        property string emoji: ""
         property string navId: ""
         /// Its section's id: a section moves by dragging its header (Teams
         /// desktop 26304: every section's header is draggable, Copilot's row
@@ -3441,9 +3446,19 @@ Rectangle {
             name: sh.open ? "chevron-down-12" : "chevron-right-12"; size: 12
             color: theme.textSecondary
         }
+        Emoticon {
+            id: shEmoji
+            visible: !!sh.emoji
+            x: 32; y: 4
+            key: sh.emoji; size: 20
+            HoverHandler { id: shEmojiHover }
+            ToolTip.visible: shEmojiHover.hovered && !!sh.emoji
+            ToolTip.delay: 600
+            ToolTip.text: sh.emoji ? root.appBackend.emoticonName(sh.emoji) : ""
+        }
         Text {
             id: shLabel
-            x: 32; y: 4
+            x: sh.emoji ? 56 : 32; y: 4
             width: Math.min(implicitWidth, parent.width - x - 24 - (shBadge.visible ? shBadge.width + 12 : 0) - (hcFill4.visible ? 32 : 0) - (seeReadButton.visible ? 24 : 0))
             elide: Text.ElideRight
             textFormat: Text.PlainText

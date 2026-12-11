@@ -601,9 +601,16 @@ the team." / "We couldn't expand the team.".
   base request plus `actions: [{action: "ReorderFolders", newFoldersOrder:
   [folder ids]}]`. A section's icon is `emojiMetadataId` in the create and
   update bodies (behind `enableSimpleCollabConversationFolderEmojis`, on
-  for OST Test 2 though the bundled config has it off: Teams
-  desktop's Create a new section has **Add icon**, 32 × 32 before the name,
-  opening the emoji picker; menu **Section icon**: **Change** / **Remove**).
+  for OST Test 2 though the bundled config has it off; see §3.2). Its
+  value is the emoticon's service key, as for reactions (module 35652:
+  the client's `like` is `likeWithFaceMSER`, `star` is `starMSER`, `yes`
+  is `like`; the rest as they are), and an update with `""` takes the icon
+  off. Captured from Teams desktop 26304 on 2026-12-11: create `{folderName,
+  emojiMetadataId: "heart", actions: [{action: "AddFolder"}]}`; update
+  `{folderName, emojiMetadataId: ""}` and `{folderName, emojiMetadataId:
+  "likeWithFaceMSER"}`. The section's header draws the icon 20 px at 16
+  in the row (y 4), the name moving from 16 to 40, with the emoticon's
+  name ("Like") as its tooltip.
   Limits: "You've reached the 50-section limit. Remove a section to create
   a new one." and "You've reached the 50-item limit in this section.
   Remove one and try again."
@@ -619,15 +626,30 @@ Every write carries the last `folderHierarchyVersion`.
 
 ### 3.2 Section dialogs
 
-- Create: title **"Create a new section"**, placeholder **"Enter a
-  section name"**, **Create** / **Cancel**; duplicate name: **"This
-  section name already exists."** Sections can carry an emoji icon
-  (**Add icon**, menu **Section icon**: **Change** / **Remove**).
-- Rename: **"Rename section"**, subtitle **"The section will be renamed
-  in both Chat and Channels."**, **Save**.
-- Remove: **"Remove {0}?"**, **"The items in this section will still be
-  available in your list."**, subtitle **"The section will be removed in
-  both Chat and Channels."**, **Remove** / **Cancel**.
+As Teams desktop 26304 draws them (measured 2026-12-11): a 600 px dialog
+(padding 24), the title 20/28 semibold, 8 down to the row, 10 down to the
+96 × 32 buttons.
+- Create: title **"Create a new section"**. The row: the section icon
+  button (32 × 32, white, a #D1D1D1 edge, radius 4) and, 10 after it, the
+  name field (32 tall, #F5F5F5, placeholder **"Enter a section name"**,
+  a 24 px **Clear** button, dismiss-20 #424242, 11 in from its end while
+  it has text). **Create** / **Cancel**; duplicate name: **"This section
+  name already exists."**
+- Rename: **"Rename section"** and the same row, **Save** (enabled once
+  the name or the icon changed).
+- Remove: **"Remove {0}?"**, **Remove** / **Cancel**. (The bundle's
+  "The section will be renamed / removed in both Chat and Channels." and
+  "The items in this section will still be available in your list." are
+  not shown by 26304.)
+- The icon button is **Add icon** (emoji-add-20) and opens the emoji
+  picker: 318 × 427 (radius 4), centred under the button and kept in the
+  window; the search across (286 × 32, "Find something fun"), Recent,
+  the categories and Your org's emoji, no Customize. A pick shows the
+  emoticon on the button (20 px; its name **"Section icon {id}"**) and
+  the focus comes back to it. With an icon the button opens the
+  **Section icon** menu (128 × 96, under the button): **Change** (edit,
+  the picker again) / **Remove** (delete; the button is Add icon again and
+  has the focus).
 
 ## 4. Filter pills (sticky filter, module 855406 `sI`/`Kh`)
 
@@ -1644,9 +1666,8 @@ OST Guest accounts; all were removed afterwards.
   "Delete emoji for org." (delete icon) over "Created by {name} on {date}",
   then "Are you sure you want to delete it?" (600 × 124.7, radius 8,
   padding 24.67, title 20/28 semibold) with Cancel / Delete.
-- **Remove section**: "Remove {section}?", "The items in this section will
-  still be available in your list.", Cancel / Remove; its chats go back to
-  Chats.
+- **Remove section**: "Remove {section}?", Cancel / Remove (§3.2); its
+  chats go back to Chats.
 - **Communities search card** (Search ▸ +3 ▸ Communities, "OST Test
   Community"): a 60 px `search-card` (white, radius 8, shadow 2, padding
   12) with one 36 px row: the 32 px square picture (radius 4; Fluent's
