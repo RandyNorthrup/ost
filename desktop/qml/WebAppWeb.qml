@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtCore
 import QtQuick.Window
@@ -118,7 +119,10 @@ WebEngineView {
     onPdfPrintingFinished: (filePath, success) => web.app.printed(filePath, success)
     onNewWindowRequested: req => {
         const w = popup.createObject(null, {})
+        // (createObject gives a QObject; the pop-up window has its view.)
+        // qmllint disable missing-property
         req.openIn(w.view)
+        // qmllint enable missing-property
     }
     // Camera, microphone, location, notifications: as the app's App
     // permissions allow (Teams' device permissions, kept on this

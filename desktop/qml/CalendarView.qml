@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtCore
@@ -2469,7 +2470,10 @@ Item {
                             visible: !!w
                             icon: w ? root.weatherIcon(w.cap) : ""
                             iconColor: theme.textSecondary
+                            // (Bound lets qmllint read this delegate; the card is Loader-made, as the lines above.)
+                            // qmllint disable missing-property
                             onClicked: { weatherCardLoader.active = true; weatherCardLoader.item.pop.openFor(dayHead.day, w, weatherBtn) }
+                            // qmllint enable missing-property
                             Accessible.name: w ? qsTr("%1, %2").arg(theme.fmtDate(dayHead.day, "MMMM d")).arg(root.weatherLine(w)) : ""
                         }
                     }
